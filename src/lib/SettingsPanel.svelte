@@ -3,7 +3,7 @@
   import { DEFAULT_SETTINGS, TRADE_RANGE_MAX, TRADE_RANGE_MIN, type Settings } from "./types";
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
-  let rangeInput = $state(String(DEFAULT_SETTINGS.trade_range_pct));
+  let rangeInput = $state<number | null>(DEFAULT_SETTINGS.trade_range_pct);
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let toggle = $state<HTMLInputElement | null>(null);
@@ -14,7 +14,7 @@
     invoke<Settings>("get_settings")
       .then((s) => {
         settings = s;
-        rangeInput = String(s.trade_range_pct);
+        rangeInput = s.trade_range_pct;
       })
       .catch((e: unknown) => (error = `Could not load settings: ${errorText(e)}`))
       .finally(() => (loaded = true));
@@ -29,11 +29,11 @@
     settings = next;
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
-      rangeInput = String(settings.trade_range_pct);
+      rangeInput = settings.trade_range_pct;
       error = null;
     } catch (e: unknown) {
       settings = previous;
-      rangeInput = String(previous.trade_range_pct);
+      rangeInput = previous.trade_range_pct;
       error = `Could not save settings: ${errorText(e)}`;
     }
   }
@@ -43,13 +43,14 @@
   }
 
   function onRange() {
-    const n = Math.round(Number(rangeInput));
-    if (!Number.isFinite(n) || rangeInput.trim() === "") {
-      rangeInput = String(settings.trade_range_pct);
+    // bind:value on a number input yields number | null (null when empty).
+    const n = rangeInput === null ? NaN : Math.round(rangeInput);
+    if (!Number.isFinite(n)) {
+      rangeInput = settings.trade_range_pct;
       return;
     }
     const clamped = Math.min(TRADE_RANGE_MAX, Math.max(TRADE_RANGE_MIN, n));
-    rangeInput = String(clamped);
+    rangeInput = clamped;
     if (clamped !== settings.trade_range_pct) save({ ...settings, trade_range_pct: clamped });
   }
 </script>
@@ -69,8 +70,8 @@
     Price rares with the trade site
   </label>
   <p id="trade-note" class="note">
-    The trade site API is unofficial and may be rate-limited; lookups only happen when you press
-    <kbd>Alt</kbd>+<kbd>D</kbd>.
+    The trade site API is unofficial and may be rate-limited. Item searches only happen when you press
+    <kbd>Alt</kbd>+<kbd>D</kbd>; the stat list is downloaded once when trade is turned on.
   </p>
 
   <label class="row">
