@@ -1,0 +1,17 @@
+Item Class: Two Hand Maces
+Rarity: Magic
+Humming Forge Maul of the Bear
+--------
+Physical Damage: 22-46
+Lightning Damage: 2-31 (lightning)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.05
+--------
+Requires: Level 22, 44 (augmented) Str
+--------
+Item Level: 25
+--------
+{ Prefix Modifier "Humming" (Tier: 8) — Damage, Elemental, Lightning, Attack }
+Adds 2(1-3) to 31(28-40) Lightning Damage
+{ Suffix Modifier "of the Bear" (Tier: 6) — Attribute }
++11(9-12) to Strength

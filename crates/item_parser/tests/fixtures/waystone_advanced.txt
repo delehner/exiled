@@ -1,0 +1,22 @@
+Item Class: Waystones
+Rarity: Rare
+Silent Path
+Waystone (Tier 15)
+--------
+Revives Available: 0 (augmented)
+Pack Size: +21% (augmented)
+Rare Monsters: +33% (augmented)
+Waystone Drop Chance: +80% (augmented)
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Burning" (Tier: 1) }
+Area has patches of Ignited Ground — Unscalable Value
+{ Suffix Modifier "of Haste" (Tier: 2) }
+Monsters have 24(20-25)% increased Attack, Cast and Movement Speed
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+--------
+Corrupted
+--------
+Note: ~price 3 exalted

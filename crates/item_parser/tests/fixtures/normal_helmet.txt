@@ -1,0 +1,10 @@
+Item Class: Helmets
+Rarity: Normal
+Expert Warrior Greathelm
+--------
+Quality: +7% (augmented)
+Armour: 215 (augmented)
+--------
+Requires: Level 65, 151 (augmented) Str
+--------
+Item Level: 74

@@ -1,0 +1,15 @@
+Item Class: Gloves
+Rarity: Rare
+Storm Grip
+Ornate Gauntlets
+--------
+Armour: 120
+--------
+Requirements:
+Level: 45
+Str: 78 (unmet)
+--------
+Item Level: 60
+--------
++40 to maximum Life
++15% to Fire Resistance

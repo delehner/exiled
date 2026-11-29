@@ -1,0 +1,11 @@
+Item Class: Body Armours
+Rarity: Rare
+Expert Hexer's Robe
+--------
+Energy Shield: 158
+--------
+Requires: Level 65, 157 Int
+--------
+Item Level: 82
+--------
+Unidentified
