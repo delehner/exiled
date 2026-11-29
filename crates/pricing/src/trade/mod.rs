@@ -26,8 +26,10 @@ use rate_limit::{Policy, RateLimiter};
 
 /// The stat list changes with patches; reload it once a day at most.
 const STATS_REFRESH: Duration = Duration::from_secs(24 * 60 * 60);
-/// Backoff after a 429 without a `Retry-After` header.
+/// Backoff after a 429 without a usable `Retry-After` header.
 const DEFAULT_BACKOFF: Duration = Duration::from_secs(60);
+/// After a failed stat list download, don't ask again on every key press.
+const STATS_BACKOFF: Duration = Duration::from_secs(60);
 const CACHE_CAP: usize = 256;
 
 pub(crate) struct TradeSource {
@@ -74,15 +76,41 @@ impl TradeSource {
         {
             return Ok(index.clone());
         }
+        self.lock_limiter()
+            .acquire(&[Policy::Stats], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        match self.download_stats().await {
+            Ok(index) => {
+                *stats = Some((Instant::now(), index.clone()));
+                Ok(index)
+            }
+            Err(e) => {
+                // A 429 already blocked the policy for its Retry-After; anything else
+                // gets a fixed backoff.
+                if !matches!(e, Error::RateLimited { .. }) {
+                    self.lock_limiter()
+                        .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    async fn download_stats(&self) -> Result<Arc<StatIndex>, Error> {
         let url = format!("{}/api/trade2/data/stats", self.base_url);
         let res = self.http.get(&url).send().await?;
-        let res = check_status(res, None, &self.limiter).await?;
-        let index = Arc::new(StatIndex::from_response(res.json::<StatsResponse>().await?));
+        let res = check_status(res, Policy::Stats, &self.limiter).await?;
+        let index = StatIndex::from_response(res.json::<StatsResponse>().await?);
         if index.len() == 0 {
             return Err(Error::Rejected("empty stat list".into()));
         }
-        *stats = Some((Instant::now(), index.clone()));
-        Ok(index)
+        Ok(Arc::new(index))
+    }
+
+    fn lock_limiter(&self) -> std::sync::MutexGuard<'_, RateLimiter> {
+        self.limiter.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn cached(&self, key: &(String, String)) -> Option<Quote> {
@@ -107,7 +135,8 @@ impl TradeSource {
         let index = self.stat_index().await?;
         let built = index.build(req.item, req.options)?;
         let body = built.body.to_string();
-        let key = (req.league.to_string(), body.clone());
+        let n = usize::from(req.options.listings);
+        let key = (req.league.to_string(), format!("{n}:{body}"));
         if let Some(mut quote) = self.cached(&key) {
             quote.skipped_mods = built.skipped;
             return Ok(quote);
@@ -115,9 +144,7 @@ impl TradeSource {
 
         // Reserve the search and the fetch together: either both fit in the limits, or we
         // send nothing.
-        self.limiter
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.lock_limiter()
             .acquire(&[Policy::Search, Policy::Fetch], Instant::now())
             .map_err(rate_limited)?;
 
@@ -130,21 +157,24 @@ impl TradeSource {
             .body(body)
             .send()
             .await?;
-        let res = check_status(res, Some(Policy::Search), &self.limiter).await?;
+        let res = check_status(res, Policy::Search, &self.limiter).await?;
         let search: SearchResponse = res.json().await?;
         if search.result.is_empty() || search.total == Some(0) {
             return Err(Error::NoListings);
         }
 
-        let n = usize::from(req.options.listings);
-        let ids = search.result[..search.result.len().min(n)].join(",");
+        let ids = search.result[..search.result.len().min(n)]
+            .iter()
+            .map(|id| encode(id))
+            .collect::<Vec<_>>()
+            .join(",");
         let url = format!(
             "{}/api/trade2/fetch/{ids}?query={}&realm=poe2",
             self.base_url,
             encode(&search.id)
         );
         let res = self.http.get(&url).send().await?;
-        let res = check_status(res, Some(Policy::Fetch), &self.limiter).await?;
+        let res = check_status(res, Policy::Fetch, &self.limiter).await?;
         let fetch: FetchResponse = res.json().await?;
 
         let summary = listings::summarize(&fetch, req.rates, n)?;
@@ -183,36 +213,35 @@ impl RarePriceSource for TradeSource {
 
 fn rate_limited(wait: Duration) -> Error {
     Error::RateLimited {
-        wait_secs: wait.as_secs() + u64::from(wait.subsec_nanos() > 0),
+        wait_secs: round_up(wait),
     }
+}
+
+fn round_up(wait: Duration) -> u64 {
+    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
 }
 
 /// Feeds the limiter and turns error statuses into [`Error`]s. Never retries.
 async fn check_status(
     res: reqwest::Response,
-    policy: Option<Policy>,
+    policy: Policy,
     limiter: &StdMutex<RateLimiter>,
 ) -> Result<reqwest::Response, Error> {
     let now = Instant::now();
     let status = res.status();
-    if let Some(p) = policy {
+    // `update` applies `Retry-After` and active penalties from `X-Rate-Limit-*-State`.
+    let blocked_for = {
         let mut limiter = limiter.lock().unwrap_or_else(PoisonError::into_inner);
-        limiter.update(p, res.headers(), now);
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            limiter.block(p, now, DEFAULT_BACKOFF);
+        limiter.update(policy, res.headers(), now);
+        if status == StatusCode::TOO_MANY_REQUESTS && limiter.blocked_for(policy, now).is_none() {
+            // 429 without a usable Retry-After or penalty: back off on our own.
+            limiter.block(policy, now, DEFAULT_BACKOFF);
         }
-    }
+        limiter.blocked_for(policy, now)
+    };
     match status {
         s if s.is_success() => Ok(res),
-        StatusCode::TOO_MANY_REQUESTS => {
-            let wait = res
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .unwrap_or(DEFAULT_BACKOFF.as_secs());
-            Err(Error::RateLimited { wait_secs: wait })
-        }
+        StatusCode::TOO_MANY_REQUESTS => Err(rate_limited(blocked_for.unwrap_or(DEFAULT_BACKOFF))),
         StatusCode::UNAUTHORIZED => Err(Error::LoginRequired),
         StatusCode::FORBIDDEN => Err(Error::Refused(status.as_u16())),
         StatusCode::BAD_REQUEST => {

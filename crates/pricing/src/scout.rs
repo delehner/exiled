@@ -108,6 +108,7 @@ impl Client {
         let http = reqwest::Client::builder()
             .user_agent(user_agent)
             .timeout(std::time::Duration::from_secs(20))
+            .connect_timeout(std::time::Duration::from_secs(5))
             .build()
             .expect("valid reqwest client");
         Self {

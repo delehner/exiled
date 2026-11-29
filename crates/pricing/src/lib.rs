@@ -35,6 +35,8 @@ pub enum Error {
     NoConvertibleListings,
     #[error("trade rate limit reached; try again in {wait_secs}s")]
     RateLimited { wait_secs: u64 },
+    #[error("trade API unavailable after a failed request; try again in {wait_secs}s")]
+    Cooldown { wait_secs: u64 },
     #[error("the trade API asks for a login; exiled never logs in, so rare prices are unavailable")]
     LoginRequired,
     #[error("the trade API refused the request (HTTP {0})")]
@@ -216,11 +218,16 @@ pub trait RarePriceSource: Send + Sync {
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>>;
 }
 
+/// With no snapshot yet, a failed poe2scout download is not retried by rare checks for
+/// this long, so a dead aggregator doesn't stall every trade lookup.
+const SCOUT_RETRY: Duration = Duration::from_secs(60);
+
 pub struct Pricer {
     config: Config,
     scout: scout::Client,
     rare: Box<dyn RarePriceSource>,
     cache: Mutex<Option<(Instant, Arc<Snapshot>)>>,
+    scout_failed_at: std::sync::Mutex<Option<Instant>>,
 }
 
 impl Pricer {
@@ -242,6 +249,7 @@ impl Pricer {
             scout,
             rare,
             cache: Mutex::new(None),
+            scout_failed_at: std::sync::Mutex::new(None),
         }
     }
 
@@ -275,8 +283,16 @@ impl Pricer {
         }
         let snapshot = {
             let mut cache = self.cache.lock().await;
-            // Trade still works without rates when the league is configured.
-            let _ = self.refresh(&mut cache).await;
+            // Trade still works without rates when the league is configured, so a recent
+            // poe2scout failure is not retried here.
+            let recently_failed = self
+                .scout_failed_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some_and(|at| at.elapsed() < SCOUT_RETRY);
+            if cache.is_some() || !recently_failed {
+                let _ = self.refresh(&mut cache).await;
+            }
             cache.as_ref().map(|(_, snap)| snap.clone())
         };
         let league = snapshot
@@ -299,7 +315,13 @@ impl Pricer {
             .as_ref()
             .is_none_or(|(at, _)| at.elapsed() >= self.config.refresh);
         if stale {
-            match self.scout.snapshot(self.config.league.as_deref()).await {
+            let result = self.scout.snapshot(self.config.league.as_deref()).await;
+            *self
+                .scout_failed_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                result.is_err().then(Instant::now);
+            match result {
                 Ok(snap) => *cache = Some((Instant::now(), Arc::new(snap))),
                 // Keep serving the old snapshot if a refresh fails.
                 Err(e) if cache.is_none() => return Err(e),
@@ -469,6 +491,8 @@ mod tests {
             .unwrap();
         assert_eq!(q.source, "fake");
         assert_eq!(q.skipped_mods, vec!["skipped line".to_string()]);
+        // poe2scout was unreachable: remembered, so the next rare check skips it.
+        assert!(pricer.scout_failed_at.lock().unwrap().is_some());
         let seen = fake.seen.lock().unwrap();
         assert_eq!(
             seen[0],

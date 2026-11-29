@@ -49,6 +49,8 @@ struct State {
     click_through: AtomicBool,
     settings: RwLock<Settings>,
     settings_file: PathBuf,
+    /// Serializes `set_settings` so the file on disk and `settings` never diverge.
+    save_lock: tauri::async_runtime::Mutex<()>,
 }
 
 impl State {
@@ -86,6 +88,7 @@ pub fn run() {
                 click_through: AtomicBool::new(false),
                 settings: RwLock::new(loaded),
                 settings_file,
+                save_lock: tauri::async_runtime::Mutex::new(()),
             });
             app.manage(state.clone());
             tauri::async_runtime::spawn(async move {
@@ -128,6 +131,8 @@ async fn set_settings(
 ) -> Result<Settings, String> {
     let state = state.inner().clone();
     let settings = settings.validated();
+    // Held across the save and the in-memory update.
+    let guard = state.save_lock.lock().await;
     let file = state.settings_file.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &settings))
         .await
@@ -143,6 +148,7 @@ async fn set_settings(
         *current = settings;
         was
     };
+    drop(guard);
     if settings.trade_enabled && !was_enabled {
         tauri::async_runtime::spawn(async move { warm_up_trade(&state).await });
     }

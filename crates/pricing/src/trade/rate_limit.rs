@@ -18,11 +18,13 @@ use std::time::{Duration, Instant};
 
 use reqwest::header::HeaderMap;
 
-/// The trade API limits searches and fetches separately.
+/// The trade API limits searches and fetches separately. `Stats` (the CDN-cached stat
+/// list) has no published limits; it only gets blocked after a failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Policy {
     Search,
     Fetch,
+    Stats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +79,9 @@ impl PolicyState {
             }
             for obs in &self.observed {
                 let still_counts = obs.at + obs.period > now;
-                if obs.period == rule.period && still_counts && obs.hits >= rule.max {
+                // Hits the server reported, plus what we sent since that report.
+                let since = self.sent.iter().filter(|t| **t > obs.at).count() as u32;
+                if obs.period == rule.period && still_counts && obs.hits + since >= rule.max {
                     wait = wait.max((obs.at + obs.period).saturating_duration_since(now));
                 }
             }
@@ -111,6 +115,7 @@ impl PolicyState {
 pub(crate) struct RateLimiter {
     search: PolicyState,
     fetch: PolicyState,
+    stats: PolicyState,
 }
 
 impl Default for RateLimiter {
@@ -124,6 +129,7 @@ impl Default for RateLimiter {
         Self {
             search: PolicyState::new(vec![rule(5, 10), rule(15, 60), rule(30, 300)]),
             fetch: PolicyState::new(vec![rule(12, 4), rule(16, 12), rule(50, 300)]),
+            stats: PolicyState::new(Vec::new()),
         }
     }
 }
@@ -133,6 +139,7 @@ impl RateLimiter {
         match policy {
             Policy::Search => &mut self.search,
             Policy::Fetch => &mut self.fetch,
+            Policy::Stats => &mut self.stats,
         }
     }
 
@@ -198,13 +205,23 @@ impl RateLimiter {
         }
     }
 
-    /// A 429 without a usable `Retry-After`: back off for a minute.
+    /// Blocks a policy for `at_least` (a 429 without `Retry-After`, or a failed request
+    /// that must not be repeated on every key press). Never shortens an existing block.
     pub(crate) fn block(&mut self, policy: Policy, now: Instant, at_least: Duration) {
         let state = self.state(policy);
         let until = now + at_least;
         if state.blocked_until.is_none_or(|u| u < until) {
             state.blocked_until = Some(until);
         }
+    }
+
+    /// Time left on the policy's block (from `Retry-After`, an active penalty or
+    /// [`RateLimiter::block`]), if any.
+    pub(crate) fn blocked_for(&mut self, policy: Policy, now: Instant) -> Option<Duration> {
+        self.state(policy)
+            .blocked_until
+            .filter(|u| *u > now)
+            .map(|u| u - now)
     }
 }
 
@@ -261,11 +278,12 @@ mod tests {
         let mut rl = RateLimiter::default();
         let t0 = Instant::now();
         rl.update(Policy::Search, &fixture(), t0);
-        for i in 0..5 {
+        // The server already counted one search; four more fit in 5 per 10 s.
+        for i in 1..=4 {
             rl.acquire(&[Policy::Search], t0 + Duration::from_millis(i))
                 .unwrap();
         }
-        // Sixth search inside 10 s: refused, and nothing is sent.
+        // The next one inside 10 s is refused, and nothing is sent.
         let wait = rl
             .acquire(&[Policy::Search], t0 + Duration::from_secs(1))
             .unwrap_err();
@@ -313,6 +331,61 @@ mod tests {
         assert!(
             rl.acquire(&[Policy::Search], t0 + Duration::from_secs(61))
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn our_sends_after_a_report_add_to_server_hits() {
+        let mut rl = RateLimiter::default();
+        let t0 = Instant::now();
+        let h = headers(
+            "x-rate-limit-rules: Ip\nx-rate-limit-ip: 5:10:60\nx-rate-limit-ip-state: 4:10:0",
+        );
+        rl.update(Policy::Search, &h, t0);
+        rl.acquire(&[Policy::Search], t0 + Duration::from_millis(1))
+            .unwrap();
+        assert!(
+            rl.acquire(&[Policy::Search], t0 + Duration::from_millis(2))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn block_does_not_extend_retry_after_and_reports_the_real_wait() {
+        let mut rl = RateLimiter::default();
+        let t0 = Instant::now();
+        rl.update(
+            Policy::Fetch,
+            &headers("x-rate-limit-rules: Ip\nx-rate-limit-ip: 12:4:10\nx-rate-limit-ip-state: 13:4:10\nretry-after: 10"),
+            t0,
+        );
+        assert_eq!(
+            rl.blocked_for(Policy::Fetch, t0),
+            Some(Duration::from_secs(10))
+        );
+        rl.block(Policy::Fetch, t0, Duration::from_secs(5));
+        assert_eq!(
+            rl.blocked_for(Policy::Fetch, t0),
+            Some(Duration::from_secs(10))
+        );
+        assert_eq!(
+            rl.blocked_for(Policy::Fetch, t0 + Duration::from_secs(11)),
+            None
+        );
+    }
+
+    #[test]
+    fn stats_policy_only_blocks_after_failure() {
+        let mut rl = RateLimiter::default();
+        let t0 = Instant::now();
+        for i in 0..50 {
+            rl.acquire(&[Policy::Stats], t0 + Duration::from_millis(i))
+                .unwrap();
+        }
+        rl.block(Policy::Stats, t0, Duration::from_secs(60));
+        assert!(
+            rl.acquire(&[Policy::Stats], t0 + Duration::from_secs(1))
+                .is_err()
         );
     }
 
