@@ -16,15 +16,17 @@ Read-only, always. Any change that breaks one of these is out of scope, no matte
 ## Layout
 
 - `crates/item_parser`: pure Rust, no Tauri. Item text → `Item`. Fixtures in `tests/fixtures/*.txt`; every parser change adds or updates a fixture. Prefer real in-game captures over hand-written ones.
-- `src-tauri/`, `src/`: overlay app (coming in the next PR).
+- `crates/pricing`: price sources (poe2scout today; trade API next, isolated and optional). Pure Rust, testable offline with JSON fixtures; `cargo test -p pricing -- --ignored` hits the live API.
+- `src-tauri/`: overlay shell (window, hotkeys Alt+D price check and Alt+Shift+T click-through, clipboard). `src/`: Svelte 5 UI, no SvelteKit.
 - `data/`: league-versioned game data (bases, mods, weights, crafting rules). Crafting rules live in data, never in code.
 
 ## Verification
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
+cargo test --workspace --exclude exiled
+npm run check && npm run build
 ```
 
 The Tauri app only builds on Windows (or Linux with webkit2gtk); the dev machine is WSL2 without webkit, so app checks run in CI on `windows-latest`.

@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
+  libs:
+    name: Rust libraries (Linux)
     if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
@@ -21,5 +22,33 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # The Tauri app needs webkit2gtk on Linux; it is checked on Windows below.
+      - run: cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude exiled
+
+  app:
+    name: Overlay app (Windows)
+    if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run check
+      # generate_context! needs the built frontend (frontendDist) to exist.
+      - run: npm run build
+      - run: cargo clippy -p exiled --all-targets -- -D warnings
+      # Unsigned NSIS installer for testing, attached to the run as an artifact.
+      - run: npm run tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exiled-windows-${{ github.sha }}
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error

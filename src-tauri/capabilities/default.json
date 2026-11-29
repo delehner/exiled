@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Overlay window: listen to events and hide itself. Clipboard and shortcuts are used from Rust only.",
+  "windows": ["overlay"],
+  "permissions": ["core:default", "core:window:allow-hide", "core:window:allow-start-dragging"]
+}
