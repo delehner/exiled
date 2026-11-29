@@ -194,7 +194,7 @@ Projeto a avaliar antes de escrever o motor do zero: **pyoe2-craftpath** (Rust),
 
 - [x] Texto original da política da GGG sobre leitura de clipboard: "Reading from the screen or clipboard may only be performed once per manual key press". Falta confirmar a regra para logs (`log_watcher`).
 - [ ] Termos de uso do poe2scout e do poe.ninja para consumo por apps.
-- [ ] Decidir se a API de trade entra, e sob quais limites.
+- [x] Decidir se a API de trade entra, e sob quais limites: entra opcional, desligada por padrão e isolada atrás de uma interface; uma busca + um fetch por tecla, rate limit pelos headers, sem credenciais nem cookies ([ADR 0002](adr/0002-trade-api-optional.md)).
 - [ ] Status do registro de apps OAuth na GGG (fechado em nov/2026).
 - [ ] Formato de exportação do Path of Building para PoE 2.
 - [ ] APIs públicas do poe2scout e poe.ninja para PoE 2.
