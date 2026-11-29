@@ -28,8 +28,10 @@ export interface Item {
   modifiers: Modifier[];
 }
 
+export type QuoteSource = "poe2scout" | "trade";
+
 export interface Quote {
-  source: string;
+  source: QuoteSource;
   source_url: string | null;
   league: string;
   value: number;
@@ -37,10 +39,23 @@ export interface Quote {
   low: number | null;
   high: number | null;
   volume: number | null;
+  skipped_mods: string[];
 }
+
+export interface Settings {
+  trade_enabled: boolean;
+  trade_range_pct: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = { trade_enabled: false, trade_range_pct: 10 };
+
+export const TRADE_RANGE_MIN = 1;
+export const TRADE_RANGE_MAX = 50;
+
+export type NoPriceReason = "trade_disabled" | (string & {});
 
 export type CheckEvent =
   | { status: "parsed"; item: Item }
   | { status: "priced"; item: Item; quote: Quote }
-  | { status: "no_price"; item: Item; reason: string }
+  | { status: "no_price"; item: Item; reason: NoPriceReason }
   | { status: "not_an_item" };
