@@ -1,0 +1,249 @@
+//! Parser for Path of Exile 2 item text, as the game puts it on the clipboard with
+//! Ctrl+C (simple) or Ctrl+Alt+C (advanced, with affix names, tiers and roll ranges).
+//!
+//! Only the English client text is supported for now.
+
+mod model;
+mod mods;
+
+pub use model::*;
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+const SEPARATOR: &str = "--------";
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ParseError {
+    #[error("text is empty")]
+    Empty,
+    #[error("not a Path of Exile item: missing `Rarity:` line")]
+    MissingRarity,
+    #[error("item header has no name or base type")]
+    MissingBaseType,
+}
+
+/// Parses item text copied from the game.
+pub fn parse(text: &str) -> Result<Item, ParseError> {
+    let text = text.replace("\r\n", "\n");
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(ParseError::Empty);
+    }
+
+    let sections: Vec<Vec<&str>> = text
+        .split(SEPARATOR)
+        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect())
+        .filter(|s: &Vec<&str>| !s.is_empty())
+        .collect();
+
+    let (header, body) = sections.split_first().ok_or(ParseError::Empty)?;
+    let mut item = parse_header(header)?;
+
+    // Sections before `Item Level:` describe the base (properties, requirements, sockets);
+    // after it come modifiers and descriptions.
+    let mut seen_item_level = false;
+    let mut seen_explicit_block = false;
+
+    for section in body {
+        if let [single] = section.as_slice() {
+            match *single {
+                "Corrupted" => {
+                    item.corrupted = true;
+                    continue;
+                }
+                "Unidentified" => {
+                    item.unidentified = true;
+                    continue;
+                }
+                "Mirrored" => {
+                    item.mirrored = true;
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some(note) = single.strip_prefix("Note: ") {
+                item.note = Some(note.to_string());
+                continue;
+            }
+            if let Some(level) = single.strip_prefix("Item Level: ") {
+                item.item_level = level.trim().parse().ok();
+                seen_item_level = true;
+                continue;
+            }
+            if let Some(sockets) = single.strip_prefix("Sockets: ") {
+                item.sockets = Some(sockets.trim().to_string());
+                continue;
+            }
+        }
+
+        if section[0].starts_with("Requires: ") || section[0] == "Requirements:" {
+            item.requirements = parse_requirements(section);
+            continue;
+        }
+
+        if mods::is_advanced_section(section) {
+            item.advanced = true;
+            item.modifiers.extend(mods::parse_advanced(section));
+            continue;
+        }
+
+        if let Some(kind) = mods::annotated_section_kind(section) {
+            item.modifiers.extend(mods::parse_simple(section, kind));
+            continue;
+        }
+
+        if !seen_item_level && is_property_section(section) {
+            parse_properties(&mut item, section);
+            continue;
+        }
+
+        // Simple text: the first plain section after the item level of a magic/rare/unique
+        // item holds the explicit mods; later plain sections are flavour or usage text.
+        if seen_item_level
+            && !seen_explicit_block
+            && !item.advanced
+            && !item.unidentified
+            && matches!(item.rarity, Rarity::Magic | Rarity::Rare | Rarity::Unique)
+        {
+            seen_explicit_block = true;
+            item.modifiers
+                .extend(mods::parse_simple(section, ModKind::Explicit));
+        }
+    }
+
+    Ok(item)
+}
+
+fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
+    let mut item_class = None;
+    let mut rarity = None;
+    let mut names = Vec::new();
+
+    for line in header {
+        if let Some(class) = line.strip_prefix("Item Class: ") {
+            item_class = Some(class.trim().to_string());
+        } else if let Some(r) = line.strip_prefix("Rarity: ") {
+            rarity = Some(Rarity::parse(r));
+        } else {
+            names.push(*line);
+        }
+    }
+
+    let rarity = rarity.ok_or(ParseError::MissingRarity)?;
+    let (name, base_type) = match names.as_slice() {
+        [] => return Err(ParseError::MissingBaseType),
+        [base] => (None, base.to_string()),
+        [name, base, ..] => (Some(name.to_string()), base.to_string()),
+    };
+
+    static WAYSTONE_TIER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\(Tier (\d+)\)").expect("valid regex"));
+    let waystone_tier = WAYSTONE_TIER
+        .captures(&base_type)
+        .and_then(|c| c[1].parse().ok());
+
+    Ok(Item {
+        item_class,
+        rarity,
+        name,
+        base_type,
+        item_level: None,
+        quality: None,
+        requirements: Requirements::default(),
+        properties: Vec::new(),
+        sockets: None,
+        stack_size: None,
+        waystone_tier,
+        corrupted: false,
+        unidentified: false,
+        mirrored: false,
+        note: None,
+        modifiers: Vec::new(),
+        advanced: false,
+    })
+}
+
+/// Handles both `Requires: Level 79, 89 (unmet) Str, 89 Dex` and the older multi-line
+/// `Requirements:` / `Level: 65` / `Str: 121` layout.
+fn parse_requirements(section: &[&str]) -> Requirements {
+    let mut req = Requirements::default();
+    let mut set = |key: &str, value: Option<u32>| match key {
+        "Level" => req.level = value,
+        "Str" => req.str = value,
+        "Dex" => req.dex = value,
+        "Int" => req.int = value,
+        _ => {}
+    };
+
+    if let Some(rest) = section[0].strip_prefix("Requires: ") {
+        for part in rest.split(',') {
+            let part = strip_annotations(part);
+            let words: Vec<&str> = part.split_whitespace().collect();
+            match words.as_slice() {
+                ["Level", n] => set("Level", n.parse().ok()),
+                [n, attr] => set(attr, n.parse().ok()),
+                _ => {}
+            }
+        }
+    } else {
+        for line in &section[1..] {
+            if let Some((key, value)) = line.split_once(": ") {
+                set(key.trim(), strip_annotations(value).trim().parse().ok());
+            }
+        }
+    }
+    req
+}
+
+fn is_property_section(section: &[&str]) -> bool {
+    section.iter().all(|l| {
+        l.split_once(": ")
+            .is_some_and(|(k, _)| !k.is_empty() && !k.contains(['{', '}']))
+    })
+}
+
+fn parse_properties(item: &mut Item, section: &[&str]) {
+    static QUALITY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\+?(\d+)%").expect("valid regex"));
+    static STACK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^([\d,]+)\s*/\s*([\d,]+)").expect("valid regex"));
+
+    for line in section {
+        let Some((name, raw)) = line.split_once(": ") else {
+            continue;
+        };
+        let augmented = raw.contains("(augmented)");
+        let value = strip_annotations(raw).trim().to_string();
+
+        match name {
+            "Quality" => {
+                item.quality = QUALITY.captures(&value).and_then(|c| c[1].parse().ok());
+            }
+            "Stack Size" => {
+                item.stack_size = STACK.captures(&value).and_then(|c| {
+                    Some(StackSize {
+                        current: c[1].replace(',', "").parse().ok()?,
+                        max: c[2].replace(',', "").parse().ok()?,
+                    })
+                });
+            }
+            _ => {}
+        }
+
+        item.properties.push(Property {
+            name: name.to_string(),
+            value,
+            augmented,
+        });
+    }
+}
+
+/// Removes "(augmented)", "(unmet)" and similar markers, keeping damage-type markers
+/// inside values such as "27-36 (fire), 9-13 (cold)".
+fn strip_annotations(s: &str) -> String {
+    static ANNOTATION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s*\((augmented|unmet)\)").expect("valid regex"));
+    ANNOTATION.replace_all(s, "").trim().to_string()
+}

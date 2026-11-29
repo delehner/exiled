@@ -1,0 +1,129 @@
+use serde::Serialize;
+
+/// An item as copied from the game with Ctrl+C (simple) or Ctrl+Alt+C (advanced).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Item {
+    /// `Item Class:` header (e.g. "Body Armours", "Stackable Currency").
+    pub item_class: Option<String>,
+    pub rarity: Rarity,
+    /// Rare/unique name (e.g. "Oblivion Strike"). `None` for normal, magic and currency.
+    pub name: Option<String>,
+    /// Base type line. For magic items this is the full magic name until base data is wired in.
+    pub base_type: String,
+    pub item_level: Option<u32>,
+    /// Quality in percent, from the `Quality:` property.
+    pub quality: Option<u32>,
+    pub requirements: Requirements,
+    /// `Key: value` lines from the property sections (armour, damage, waystone stats...).
+    pub properties: Vec<Property>,
+    /// Raw `Sockets:` value (e.g. "S S").
+    pub sockets: Option<String>,
+    pub stack_size: Option<StackSize>,
+    /// Waystone tier, from a base type like "Waystone (Tier 14)".
+    pub waystone_tier: Option<u32>,
+    pub corrupted: bool,
+    pub unidentified: bool,
+    pub mirrored: bool,
+    /// Premium stash / trade note (`Note:` line).
+    pub note: Option<String>,
+    pub modifiers: Vec<Modifier>,
+    /// True when the text came from Ctrl+Alt+C (has `{ ... Modifier ... }` headers with tiers).
+    pub advanced: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rarity {
+    Normal,
+    Magic,
+    Rare,
+    Unique,
+    Currency,
+    Gem,
+    QuestItem,
+    Other,
+}
+
+impl Rarity {
+    pub(crate) fn parse(s: &str) -> Self {
+        match s.trim() {
+            "Normal" => Self::Normal,
+            "Magic" => Self::Magic,
+            "Rare" => Self::Rare,
+            "Unique" => Self::Unique,
+            "Currency" => Self::Currency,
+            "Gem" => Self::Gem,
+            "Quest" => Self::QuestItem,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Requirements {
+    pub level: Option<u32>,
+    pub str: Option<u32>,
+    pub dex: Option<u32>,
+    pub int: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Property {
+    pub name: String,
+    /// Value with annotations such as "(augmented)" removed.
+    pub value: String,
+    /// The value is modified by quality or mods.
+    pub augmented: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct StackSize {
+    pub current: u32,
+    pub max: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModKind {
+    Implicit,
+    Prefix,
+    Suffix,
+    /// Unique item modifier (advanced text).
+    Unique,
+    /// Explicit modifier whose affix type is unknown (simple Ctrl+C text).
+    Explicit,
+    Rune,
+    Enchant,
+}
+
+/// One modifier. In advanced text a hybrid mod has several lines under one header.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Modifier {
+    pub kind: ModKind,
+    /// Affix name (e.g. "Merciless"), advanced text only.
+    pub name: Option<String>,
+    /// Tier (1 = best), advanced text only.
+    pub tier: Option<u32>,
+    /// Mod tags (e.g. "Damage", "Physical"), advanced text only.
+    pub tags: Vec<String>,
+    pub fractured: bool,
+    pub desecrated: bool,
+    pub lines: Vec<ModLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ModLine {
+    /// Line as shown in game, without annotations and roll ranges.
+    pub text: String,
+    /// Line with each number replaced by `#` (e.g. "+#% to Fire Resistance"), the key for stat lookups.
+    pub template: String,
+    pub values: Vec<Roll>,
+}
+
+/// A numeric value in a mod line, with its roll range when the advanced text shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Roll {
+    pub value: f64,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}

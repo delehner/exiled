@@ -1,0 +1,28 @@
+Item Class: Crossbows
+Rarity: Rare
+Iron Verdict
+Bombard Crossbow
+--------
+Quality: +20% (augmented)
+Physical Damage: 230-611 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.85 (augmented)
+Reload Time: 0.75 (augmented)
+--------
+Requires: Level 72, 81 (unmet) Str, 81 Dex
+--------
+Sockets: S S
+--------
+Item Level: 81
+--------
+30% increased Physical Damage (rune)
+--------
+{ Implicit Modifier }
+Grenade Skills Fire an additional Projectile
+--------
+{ Prefix Modifier "Tyrannical" (Tier: 2) — Damage, Physical, Attack }
+151(145-169)% increased Physical Damage
+{ Prefix Modifier "Gleaming" (Tier: 4) — Damage, Physical, Attack }
+Adds 21(17-24) to 39(35-44) Physical Damage (desecrated)
+{ Suffix Modifier "of Celebration" — Attack, Speed }
+22(20-25)% increased Attack Speed (fractured)

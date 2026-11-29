@@ -1,0 +1,15 @@
+[package]
+name = "item_parser"
+version = "0.1.0"
+description = "Parses Path of Exile 2 item text (Ctrl+C / Ctrl+Alt+C) into a typed model"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"

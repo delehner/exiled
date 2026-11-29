@@ -1,0 +1,26 @@
+Item Class: Bows
+Rarity: Rare
+Gale Song
+Dualstring Bow
+--------
+Quality: +12% (augmented)
+Physical Damage: 41-77 (augmented)
+Elemental Damage: 18-31 (fire), 4-66 (lightning)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.10
+--------
+Requires: Level 60, 128 (augmented) Dex
+--------
+Item Level: 78
+--------
+{ Prefix Modifier "Heated" (Tier: 6) — Damage, Elemental, Fire, Attack }
+Adds 18(15-22) to 31(26-37) Fire Damage
+{ Prefix Modifier "Arcing" (Tier: 5) — Damage, Elemental, Lightning, Attack }
+Adds 4(1-6) to 66(55-80) Lightning Damage
+{ Prefix Modifier "Robust" (Tier: 3) — Damage, Physical, Attack }
+42(40-49)% increased Physical Damage
++88(77-95) to Accuracy Rating
+{ Suffix Modifier "of the Falcon" (Tier: 2) — Attack, Speed }
+14(11-14)% increased Attack Speed
+{ Suffix Modifier "of Ferocity" (Tier: 4) — Damage, Critical }
++19(17-21)% to Critical Damage Bonus

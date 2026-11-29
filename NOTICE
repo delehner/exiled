@@ -1,0 +1,10 @@
+exiled
+Copyright (c) 2026 Denilson Lehner
+
+The item text format used by the item_parser test fixtures was studied from the
+test fixtures of Exiled Exchange 2 (https://github.com/Kvan7/Exiled-Exchange-2),
+licensed under the MIT License. No code or fixture text was copied; values and
+item names in the fixtures are original.
+
+Path of Exile and Path of Exile 2 are trademarks of Grinding Gear Games.
+This project is not affiliated with or endorsed by Grinding Gear Games.

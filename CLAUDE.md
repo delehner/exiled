@@ -1,0 +1,30 @@
+# exiled
+
+Desktop overlay for Path of Exile 2 (Tauri 2 + Svelte 5, Rust). Plan and phases: [`docs/plan.md`](docs/plan.md). Decisions: [`docs/adr/`](docs/adr/).
+
+## Non-negotiable (GGG third-party policy)
+
+Read-only, always. Any change that breaks one of these is out of scope, no matter who asks:
+
+- One server action per key press; no synthetic input (never send Ctrl+C or any key to the game), no cursor movement, no clicks.
+- Clipboard/screen read only once per manual key press, with the user aware of it. Never log clipboard text that is not an item.
+- No game memory reads, no client file changes, no information the game does not show.
+- No reverse-engineered endpoints except behind an isolated, optional, rate-limited interface (trade API, see plan).
+- No credentials in code or binaries; user API keys go to the OS keyring.
+- Keep the "not affiliated with Grinding Gear Games" notice in the README and the UI.
+
+## Layout
+
+- `crates/item_parser`: pure Rust, no Tauri. Item text → `Item`. Fixtures in `tests/fixtures/*.txt`; every parser change adds or updates a fixture. Prefer real in-game captures over hand-written ones.
+- `src-tauri/`, `src/`: overlay app (coming in the next PR).
+- `data/`: league-versioned game data (bases, mods, weights, crafting rules). Crafting rules live in data, never in code.
+
+## Verification
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+The Tauri app only builds on Windows (or Linux with webkit2gtk); the dev machine is WSL2 without webkit, so app checks run in CI on `windows-latest`.

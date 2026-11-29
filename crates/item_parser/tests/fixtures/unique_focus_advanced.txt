@@ -1,0 +1,20 @@
+Item Class: Foci
+Rarity: Unique
+Whisper of the Tide
+Antique Focus
+--------
+Energy Shield: 61 (augmented)
+--------
+Requires: Level 33, 55 (augmented) Int
+--------
+Item Level: 70
+--------
+{ Unique Modifier — Defences }
+63(50-70)% increased Energy Shield
+{ Unique Modifier — Elemental, Cold, Resistance }
++24(20-30)% to Cold Resistance
+{ Unique Modifier — Mana }
+30% increased Mana Regeneration Rate
+--------
+The sea keeps what it is given,
+and gives back only salt.
