@@ -67,7 +67,7 @@ impl Default for Config {
             user_agent: concat!(
                 "exiled/",
                 env!("CARGO_PKG_VERSION"),
-                " (+https://github.com/delehner/exiled)"
+                " (+https://exiled.denilsonlehner.com)"
             )
             .into(),
             refresh: Duration::from_secs(60 * 60),
