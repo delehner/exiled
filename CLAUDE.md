@@ -21,6 +21,10 @@ Read-only, always. Any change that breaks one of these is out of scope, no matte
 - `src-tauri/src/updater.rs`: auto-update (ADR 0003). Official Tauri updater, Rust-only; checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and on demand, installs only after the player's click. Releases: `.github/workflows/release.yml` on a `v*` tag, see [`docs/release.md`](docs/release.md); the tag is Denilson's call.
 - `data/`: league-versioned game data (bases, mods, weights, crafting rules). Crafting rules live in data, never in code.
 
+## Conventions
+
+- Minimal external dependencies (ADR 0004): a crate, npm package or external service enters only when it pays its way, justified in the PR, and [`docs/dependencies.md`](docs/dependencies.md) is updated in the same PR. Craft of Exile is not used at all; crafting probabilities come from our own data (uniform within a mod group, labelled as estimates). poe2scout is the single aggregated price source.
+
 ## Verification
 
 ```sh

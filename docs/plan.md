@@ -45,7 +45,6 @@ Referências:
 | API de trade do PoE 2 | Listagens e preços de itens raros | Não documentada oficialmente; a política proíbe engenharia reversa de endpoints. Ferramentas existentes a usam, mas é risco. Tratar como **opcional e isolada** atrás de uma interface, com rate limit rigoroso |
 | API oficial com OAuth | Personagens e equipamento | **Indisponível por ora:** a GGG não está aceitando novos registros de aplicação. Reavaliar periodicamente |
 | RePoE / PoE2DB | Bases, mods, tiers, grupos de mods | Dados extraídos do jogo |
-| Craft of Exile | Pesos estimados de mods | Ver seção 7 |
 | Path of Building (fork PoE 2) | Definição do build: árvore, gemas, itens | Importar por código/arquivo; não reimplementar cálculo de DPS |
 
 ## 4. Stack sugerida
@@ -164,14 +163,14 @@ O agente conversa e decide o que consultar; o código determinístico faz as con
 
 O cliente do PoE 2 não expõe os pesos dos modificadores, ao contrário do PoE 1. Consequências:
 
-- Toda probabilidade de craft é **estimativa** baseada em dados da comunidade (Craft of Exile).
+- Toda probabilidade de craft é **estimativa**, calculada com dados próprios: dados do jogo (bases, mods, tiers, grupos de mods) e peso uniforme dentro de cada grupo de mods. O Craft of Exile não é usado ([ADR 0004](adr/0004-minimal-external-dependencies.md)).
 - Alguns sistemas (ex.: desecration) não têm pesos conhecidos.
 - A UI deve mostrar **faixas** e deixar claro que são estimativas.
 - Os pesos ficam em `data/`, versionados por liga, fáceis de atualizar.
 
-Projeto a avaliar antes de escrever o motor do zero: **pyoe2-craftpath** (Rust), que calcula caminhos de craft entre um item inicial e um alvo, classificando por mais provável, mais eficiente e mais barato. Verificar licença e compatibilidade com o patch atual.
-- https://docs.rs/crate/pyoe2-craftpath
-- https://www.craftofexile.com/?game=poe2
+- Passos determinísticos sempre que o resultado não depender de sorteio.
+
+O motor de craft é nosso. O **pyoe2-craftpath** (Rust) pode servir de referência de algoritmo, mas não entra como dependência ([ADR 0004](adr/0004-minimal-external-dependencies.md)).
 
 ## 8. Fora do escopo
 
@@ -199,7 +198,7 @@ Projeto a avaliar antes de escrever o motor do zero: **pyoe2-craftpath** (Rust),
 - [ ] Formato de exportação do Path of Building para PoE 2.
 - [ ] APIs públicas do poe2scout e poe.ninja para PoE 2.
 - [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures; falta o do `Client.txt`.
-- [ ] Licença e estado do pyoe2-craftpath.
+- [x] Licença e estado do pyoe2-craftpath: não entra como dependência, só como referência de algoritmo ([ADR 0004](adr/0004-minimal-external-dependencies.md)).
 - [ ] Mecânicas de crafting do patch/liga atual.
 
 ## 11. Primeiro passo no Claude Code

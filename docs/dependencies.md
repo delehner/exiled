@@ -1,0 +1,53 @@
+# Dependencies
+
+Direct dependencies of the workspace and why each one stays ([ADR 0004](adr/0004-minimal-external-dependencies.md)). Update this file in the same PR that adds, removes or replaces a dependency. Last audit: 2026-11-30.
+
+"In the tree anyway" means Tauri, reqwest or another dependency already pulls the crate into the shipped app, so removing our direct use saves nothing in the binary.
+
+## Rust
+
+Tree size (normal dependencies, unique crates): `item_parser` 19, `pricing` 96, the app on `x86_64-pc-windows-msvc` 276.
+
+| Crate | Where | Used for | Verdict |
+|---|---|---|---|
+| `regex` | `item_parser` | 6 patterns: advanced mod header, value + roll range, waystone tier, quality, stack size, annotations | **Keep.** In the tree anyway (`tauri-utils`, `urlpattern`). Hand-written parsers are possible but riskier for zero gain in the app; revisit only if `item_parser` must be standalone-light |
+| `serde` (derive) | `item_parser`, `pricing`, app | `Item`/`Quote` sent to the UI, settings, API responses | **Keep.** Required by Tauri commands; in the tree anyway |
+| `thiserror` | `item_parser`, `pricing` | `ParseError` (3 variants), `pricing::Error` (11 variants, `#[from] reqwest::Error`) | **Keep.** In the tree anyway (`tauri-utils`, `global-hotkey`, `json-patch`). Replaceable by manual `Display`/`Error` impls (~60 lines) if we ever want the libraries lighter |
+| `serde_json` (dev) | `item_parser` | Test that pins the JSON shape of `Item` (`tests/fixtures.rs`) | **Keep.** Dev-only, in the tree anyway |
+| `reqwest` 0.12 (`json`, `rustls-tls`, no defaults) | `pricing` | HTTPS to poe2scout and the trade API | **Keep, upgrade candidate.** TLS and HTTP are not ours to write. `tauri-plugin-updater` brings reqwest **0.13**, so the app ships two reqwest versions; moving `pricing` to 0.13 (`rustls-no-provider` + the ring provider the updater already installs, or `rustls` with aws-lc) removes the duplicate. Separate PR: changes the TLS setup and root store (webpki-roots → platform verifier) |
+| `serde_json` | `pricing`, app | JSON parsing (poe2scout, trade), `settings.json` | **Keep.** In the tree anyway |
+| `tokio` (`sync`; dev: `macros`, `rt-multi-thread`) | `pricing` | `tokio::sync::Mutex` held across `.await` (single refresh of the price cache and the trade stat list); `#[tokio::test]` | **Keep.** `std::sync::Mutex` can't be held across `.await`; in the tree anyway (reqwest, Tauri) |
+| `item_parser`, `pricing` (path) | `pricing`, app | Our own crates | Ours |
+| `tauri` (`tray-icon`) | app | Window, tray, commands | **Keep.** The app shell (ADR 0001) |
+| `tauri-build` (build) | app | `generate_context!`, capabilities | **Keep.** Required by Tauri |
+| `tauri-plugin-clipboard-manager` | app | One clipboard read per key press | **Keep.** Native clipboard per OS; ADR 0001 |
+| `tauri-plugin-global-shortcut` | app | Alt+D, Alt+Shift+T | **Keep.** Global hotkeys per OS; ADR 0001 |
+| `tauri-plugin-updater` | app | Signed auto-update | **Keep.** Signature checks are not ours to write; ADR 0003 |
+| `log` | app | `log::warn!` in 8 places | **Keep, but see below.** In the tree anyway |
+
+Finding: the app installs no logger, so every `log::warn!` (hotkey taken, invalid settings, failed warm-up, failed update check) goes nowhere today. Fixing it means either a file logger of our own on top of `log`, or `tauri-plugin-log` (a new dependency, to be justified per ADR 0004). Separate issue.
+
+## npm
+
+Tree size: 49 packages installed (dev included); 1 in production (`@tauri-apps/api`).
+
+| Package | Kind | Used for | Verdict |
+|---|---|---|---|
+| `@tauri-apps/api` | prod | `invoke` and events from the Svelte UI | **Keep.** The only alternative is the untyped `window.__TAURI__` global (`withGlobalTauri`), which widens what the webview exposes |
+| `@tauri-apps/cli` | dev | `npm run tauri build` in CI and release | **Keep** |
+| `svelte` | dev | UI framework (ADR 0001) | **Keep** |
+| `@sveltejs/vite-plugin-svelte` | dev | Compiles `.svelte` in Vite, `vitePreprocess` for TypeScript | **Keep** |
+| `vite` | dev | Dev server and production bundle | **Keep** |
+| `svelte-check` | dev | `npm run check` (types and Svelte diagnostics in CI) | **Keep** |
+| `typescript` | dev | Used by `svelte-check` and `vitePreprocess` | **Keep** |
+| ~~`@tsconfig/svelte`~~ | dev | Base `tsconfig.json` | **Removed** (2026-11-30): its options (`verbatimModuleSyntax`, `sourceMap`, `esModuleInterop`) are now inline in `tsconfig.json` |
+| ~~`@types/node`~~ | dev | Types for `process.env.TAURI_DEV_HOST` in `vite.config.ts` | **Removed** (2026-11-30): `TAURI_DEV_HOST` only matters for mobile dev on a device; the app is desktop only |
+
+## External services
+
+| Service | Used for | Verdict |
+|---|---|---|
+| poe2scout (`api.poe2scout.com`) | Aggregated prices of currency and uniques | **Single price source** (PR #16, ADR 0004) |
+| PoE 2 trade API (`/api/trade2`) | Rare prices | Optional, off by default (ADR 0002) |
+| `exiled.denilsonlehner.com/updates/` | Auto-update manifest and installers | Ours (ADR 0003) |
+| Craft of Exile | — | **Not used** (ADR 0004) |
