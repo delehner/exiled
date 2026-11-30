@@ -41,6 +41,8 @@ pub enum CraftSource {
     LastChecked,
     /// The build's item in this PoB slot.
     Slot { slot: String },
+    /// An item the player builds by hand in the Craft tab: the view sends the target.
+    Custom,
 }
 
 /// Crafting state of the shell.
@@ -741,6 +743,12 @@ async fn start(
                 reason,
             ))
         }
+        CraftSource::Custom => Ok(CraftStart::new(
+            source.clone(),
+            String::new(),
+            None,
+            Some("a custom item is built in the Craft tab".into()),
+        )),
         CraftSource::Slot { slot } => {
             let (name, target, _) = slot_item(state, slot).await?;
             let craft = CraftTarget::from_slot(&target);
@@ -772,6 +780,7 @@ fn buy_options(
                 });
             }
         }
+        CraftSource::Custom => {}
         CraftSource::Slot { slot } => {
             if let Some(summary) = state.builds.cost_summary()
                 && let Some(s) = summary
@@ -852,6 +861,7 @@ fn source_label(source: &CraftSource) -> String {
     match source {
         CraftSource::LastChecked => "the last checked item".into(),
         CraftSource::Slot { slot } => format!("slot {slot}"),
+        CraftSource::Custom => "a custom item".into(),
     }
 }
 
@@ -1047,19 +1057,30 @@ async fn run_plan(
     // come from the same item, and a newer check makes the result stale.
     let checked = match source {
         CraftSource::LastChecked => state.last_checked(),
-        CraftSource::Slot { .. } => None,
+        CraftSource::Slot { .. } | CraftSource::Custom => None,
     };
-    let start = start(state, &source, checked.as_ref())
-        .await
-        .map_err(fail)?;
-    let Some(own) = start.target.clone() else {
-        return Err(CraftFailure::new(
-            id,
-            start.reason.unwrap_or_else(|| "not craftable".into()),
-        ));
+    let (own, name) = if matches!(source, CraftSource::Custom) {
+        // The player's own item: the whole target comes from the view.
+        let own = target
+            .clone()
+            .ok_or_else(|| CraftFailure::new(id, "a custom item needs a target"))?;
+        let name = own.base_type.clone().unwrap_or_default();
+        (own, name)
+    } else {
+        let start = start(state, &source, checked.as_ref())
+            .await
+            .map_err(fail)?;
+        let Some(own) = start.target.clone() else {
+            return Err(CraftFailure::new(
+                id,
+                start.reason.unwrap_or_else(|| "not craftable".into()),
+            ));
+        };
+        (own, start.name)
     };
     // The view edits stats, tiers and item level; base and slot stay the source's.
     let target = match target {
+        Some(t) if matches!(source, CraftSource::Custom) => t,
         Some(t) => CraftTarget {
             slot: own.slot.clone(),
             item_class: own.item_class.clone(),
@@ -1090,7 +1111,7 @@ async fn run_plan(
             .filter(|c| c.item.rarity == item_parser::Rarity::Normal)
             .and_then(|c| c.price(Some(rates.as_ref())))
             .and_then(|p| p.base_value),
-        CraftSource::Slot { .. } => None,
+        CraftSource::Slot { .. } | CraftSource::Custom => None,
     };
     let plan_rates = rates.clone();
     watch.start_work();
@@ -1105,7 +1126,7 @@ async fn run_plan(
     }
     Ok(CraftView {
         id,
-        name: start.name,
+        name,
         buy: buy_options(state, &source, checked.as_ref(), Some(rates.as_ref())),
         divine_price: rates.divine_price(),
         league: rates.league().to_string(),
@@ -1163,6 +1184,59 @@ pub async fn craft_currencies(
         .collect())
 }
 
+/// The classes and base types of the crafting data, for the custom item builder.
+#[tauri::command]
+pub async fn craft_catalog(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<::crafting::custom::Catalog, String> {
+    let state = state.inner().clone();
+    let loaded = loaded_for_catalog(&app, &state).await?;
+    Ok(loaded.planner.catalog())
+}
+
+/// The mods `base` can roll at `item_level`, for the custom item builder.
+#[tauri::command]
+pub async fn craft_mod_pool(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    base: String,
+    item_level: u32,
+) -> Result<Vec<::crafting::custom::PoolMod>, String> {
+    let state = state.inner().clone();
+    let loaded = loaded_for_catalog(&app, &state).await?;
+    loaded
+        .planner
+        .mod_pool(
+            &base,
+            item_level.clamp(1, ::crafting::custom::MAX_ITEM_LEVEL),
+        )
+        .ok_or_else(|| format!("no crafting data for the base {base}"))
+}
+
+/// What is wrong with a custom target (empty = it can be planned).
+#[tauri::command]
+pub async fn craft_validate_custom(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    target: CraftTarget,
+) -> Result<Vec<::crafting::custom::CustomIssue>, String> {
+    let state = state.inner().clone();
+    let loaded = loaded_for_catalog(&app, &state).await?;
+    Ok(loaded.planner.validate_custom(&target))
+}
+
+/// The league data for the catalog commands: the poe2scout league when known, else the
+/// cached planner's.
+async fn loaded_for_catalog(app: &AppHandle, state: &Arc<State>) -> Result<Loaded, String> {
+    let rates = state.pricer.rates_snapshot().await;
+    let league = rates
+        .as_ref()
+        .map(|r| r.league().to_string())
+        .unwrap_or_default();
+    planner(app, state, &league).await
+}
+
 /// "Search buy price": one trade search + one fetch for the source's item, on the player's
 /// click only (ADR 0005), through the rate limiter; only with trade pricing on. The result
 /// joins the buy prices of this source.
@@ -1179,11 +1253,12 @@ pub async fn craft_buy_price(
     // The checked item is read once: a search result never lands on a newer check.
     let checked = match &source {
         CraftSource::LastChecked => state.last_checked(),
-        CraftSource::Slot { .. } => None,
+        CraftSource::Slot { .. } | CraftSource::Custom => None,
     };
     let item = match &source {
         CraftSource::LastChecked => checked.as_ref().map(|c| c.item.clone()),
         CraftSource::Slot { slot } => slot_item(&state, slot).await.map_err(SearchError::new)?.2,
+        CraftSource::Custom => None,
     }
     .ok_or_else(|| SearchError::new("no item to search for"))?;
     if item.rarity == item_parser::Rarity::Unique {
@@ -1231,11 +1306,12 @@ pub async fn craft_fractured_base_price(
     }
     let checked = match &source {
         CraftSource::LastChecked => state.last_checked(),
-        CraftSource::Slot { .. } => None,
+        CraftSource::Slot { .. } | CraftSource::Custom => None,
     };
     let item = match &source {
         CraftSource::LastChecked => checked.as_ref().map(|c| c.item.clone()),
         CraftSource::Slot { slot } => slot_item(&state, slot).await.map_err(SearchError::new)?.2,
+        CraftSource::Custom => None,
     }
     .ok_or_else(|| SearchError::new("no item to search for"))?;
     if !item.modifiers.iter().any(|m| m.fractured) {

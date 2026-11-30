@@ -6,6 +6,10 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ## [Unreleased]
 
+### Added
+
+- A **Craft** tab: choose what to craft from the last price-checked item, a slot of your build, or a custom item you build by hand (class, base type, item level, mods with a tier each, optionally one fractured or desecrated), with the checks on what an item can hold. "Change item" goes back to the choice.
+
 ### Changed
 
 - Craft: the best policy now has a diagram (the route it most often takes to the target, with the branches at each step) and its p50, p90 and cost chart. Plans that cost over 20 times the best are hidden behind a button, the "no price" note is said once, and the older-data notice shows a date instead of a technical error.

@@ -26,6 +26,7 @@
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
   import WealthPanel from "./lib/WealthPanel.svelte";
   import CraftPanel from "./lib/CraftPanel.svelte";
+  import CraftSources from "./lib/CraftSources.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -158,12 +159,13 @@
 
   const hide = () => invoke("hide_overlay");
 
-  /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "wealth" | "agent"; label: MessageKey; icon: IconName }[] = [
+  /** Views reachable from the tab row. */
+  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "craft" | "wealth" | "agent"; label: MessageKey; icon: IconName }[] = [
     { view: "price", label: "app.tab.price", icon: "price" },
     { view: "build", label: "app.tab.build", icon: "build" },
     { view: "guide", label: "app.tab.guide", icon: "guide" },
     { view: "upgrades", label: "app.tab.upgrades", icon: "upgrades" },
+    { view: "craft", label: "app.tab.craft", icon: "craft" },
     { view: "wealth", label: "app.tab.wealth", icon: "wealth" },
     { view: "agent", label: "app.tab.agent", icon: "agent" },
   ];
@@ -251,7 +253,11 @@
   <nav class="tabs" aria-label={t("app.views")}>
     {#each TABS as tab (tab.view)}
       <button
-        onclick={() => navigate({ view: tab.view })}
+        onclick={() => {
+          // Already in the Craft tab (a plan open): the tab keeps it; "Change item" leaves it.
+          if (tab.view === "craft" && nav.route.view === "craft") return;
+          navigate({ view: tab.view });
+        }}
         aria-current={nav.route.view === tab.view ? "page" : undefined}
         class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={20} /><span>{t(tab.label)}</span></button
       >
@@ -323,7 +329,9 @@
     {#key nav.route}
       <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />
     {/key}
-  {:else if nav.route.view === "craft"}
+  {:else if nav.route.view === "craft" && !nav.route.target}
+    <CraftSources item={check && "item" in check ? check.item : null} {clickThrough} />
+  {:else if nav.route.view === "craft" && nav.route.target}
     {#key nav.route}
       <CraftPanel
         source={nav.route.target}
