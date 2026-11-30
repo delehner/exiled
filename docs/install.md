@@ -48,7 +48,7 @@ Currency and uniques are priced with [poe2scout](https://poe2scout.com). Normal,
 
 **Why two keys?** exiled never sends keys to the game, per the GGG third-party policy ([ADR 0001](adr/0001-first-architecture-decisions.md)). You copy the item, exiled reads the copy.
 
-exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings** and **Quit**.
+exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates** and **Quit**.
 
 ### Settings
 
@@ -61,7 +61,7 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
 ### Updates
 
-Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, but find nothing until the first release.
+Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings or in the tray menu. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, but find nothing until the first release.
 
 ### Quit
 

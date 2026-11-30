@@ -13,17 +13,18 @@
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   function onStatus(status: UpdateStatus) {
+    // Every event comes from the startup check or one the player asked for (settings or
+    // tray), so each one reopens the banner, even for a version dismissed before.
+    dismissed = false;
     if (status.status === "available") {
-      if (status.version !== version) dismissed = false;
       version = status.version;
       note = null;
     } else if (status.status === "up_to_date") {
-      // Only checks the player asked for (tray) announce this; a newer check wins.
+      // Only checks the player asked for announce this; a newer check wins.
       version = null;
-      dismissed = false;
       note = "exiled is up to date.";
-    } else if (!version) {
-      dismissed = false;
+    } else {
+      // Only checks the player asked for announce errors; a known update stays offered.
       note = `Update check failed: ${status.message}`;
     }
   }
