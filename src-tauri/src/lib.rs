@@ -34,12 +34,14 @@ mod guide;
 mod hotkeys;
 mod league;
 mod logging;
+mod money;
 mod overlay;
 mod settings;
 mod telemetry;
 mod updater;
 mod upgrades;
 mod vendor;
+mod wealth;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -104,6 +106,8 @@ struct State {
     search_busy: AtomicBool,
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
+    /// Wealth snapshots for the chart (`wealth.rs`).
+    wealth: wealth::Wealth,
     game_log: Arc<game_log::GameLog>,
     /// The last price check, already parsed (never the clipboard text), with its quote once
     /// priced. In memory only: a restart clears it. `None` until the first check, and after
@@ -235,6 +239,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
+            let builds = builds::Builds::load(&config_dir, loaded.league.as_deref());
             let state = Arc::new(State {
                 pricer: pricing::Pricer::new(pricing::Config {
                     league: loaded.league.clone(),
@@ -245,7 +250,8 @@ pub fn run() {
                 settings_file,
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 search_busy: AtomicBool::new(false),
-                builds: builds::Builds::load(&config_dir),
+                builds,
+                wealth: wealth::Wealth::load(&config_dir),
                 game_log: Arc::default(),
                 telemetry: telemetry::Telemetry::load(&data_dir),
                 last_check: Mutex::new(None),
@@ -334,6 +340,12 @@ pub fn run() {
             builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
+            money::get_currency_rates,
+            money::get_unit_prefs,
+            money::set_view_unit,
+            wealth::get_wealth,
+            wealth::add_wealth_snapshot,
+            wealth::delete_wealth_snapshot,
             upgrades::get_upgrade_context,
             upgrades::compare_with_slot,
             upgrades::suggest_upgrades,
@@ -481,6 +493,8 @@ async fn set_settings(
     // Window places only change when the player moves or resizes a window (`overlay.rs`).
     settings.window = state.settings().window;
     settings.launcher_position = state.settings().launcher_position;
+    // Per-view units only change through `set_view_unit`; the default comes from the UI.
+    settings.currency_units.views = state.settings().currency_units.views;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))

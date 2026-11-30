@@ -200,16 +200,30 @@ pub async fn compare_with_slot(
     })
 }
 
-/// Suggestions and the build-wide plan for an optional budget (divines) and slot. Only
-/// data in memory and the poe2scout rates; never a trade search.
+/// Suggestions and the build-wide plan for an optional budget and slot. The budget comes
+/// as `budget` in `budget_unit` (converted once to divines, the planner's unit, at the
+/// current poe2scout rates; refused when the unit has no price), or as `budget_divines`.
+/// Only data in memory and the poe2scout rates; never a trade search.
 #[tauri::command]
 pub async fn suggest_upgrades(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
     budget_divines: Option<f64>,
+    budget: Option<f64>,
+    budget_unit: Option<String>,
     slot: Option<String>,
 ) -> Result<UpgradeReport, String> {
     let state = state.inner().clone();
+    let budget_divines = match (budget, budget_unit.as_deref()) {
+        (Some(amount), Some(unit)) => Some(
+            state
+                .pricer
+                .convert(amount, unit, "Divine Orb")
+                .await
+                .map_err(|e| e.to_string())?,
+        ),
+        _ => budget_divines,
+    };
     // A newer view request (another budget, slot or click) replaces this one: it stops
     // planning between slots.
     let id = state

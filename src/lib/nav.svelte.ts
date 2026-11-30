@@ -34,6 +34,8 @@ export type Route =
   | { view: "craft"; target: ItemSource }
   /** The assistant chat; `prompt` pre-fills (never sends) a question. */
   | { view: "agent"; prompt?: string }
+  /** Wealth over time: gear (last build price) and the currency the player typed in. */
+  | { view: "wealth" }
   | { view: "settings" };
 
 export type View = Route["view"];
