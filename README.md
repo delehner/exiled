@@ -22,6 +22,7 @@ Early development. What exists today:
 - `crates/hotkey`: parses and checks hotkeys (refuses clipboard and Windows shortcuts, warns about Path of Exile 2 default keys) and the hotkey settings.
 - `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
 - Build view: paste a Path of Building (PoE 2) export code to see the class, ascendancy, level, skill groups (main skill) and the items per slot. **Price this build** prices every equipped item in three tiers (budget, recommended, ideal) with a total: uniques with poe2scout, the rest with the trade site when it is on, one search at a time within its rate limit, only when you click ([ADR 0006](docs/adr/0006-build-cost-searches-on-click.md)).
+- Craft view: from a price check (**Craft this**) or a Build view slot (**Craft**), the cheapest ways to craft the item with mean, p50/p90, chance within a budget and the steps, and buy vs craft against the build or trade price; estimates from the game data, no trade request unless you click **Search buy price** ([`docs/install.md`](docs/install.md#craft-plans-buy-vs-craft)).
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config) and the summary the Build view shows.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases. What the app does, requirement by requirement, is specified with OpenSpec in [`openspec/specs/`](openspec/specs/); work in progress is in [`openspec/changes/`](openspec/changes/).

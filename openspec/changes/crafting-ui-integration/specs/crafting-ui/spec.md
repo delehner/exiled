@@ -21,11 +21,22 @@ Código: `crates/crafting/src/domain.rs` (`EnginePlanner`), `crates/domain/src/c
 - **WHEN** uma linha do alvo não corresponde a nenhum mod dos dados
 - **THEN** ela fica fora do plano e aparece em `unmatched`, e a UI diz que não foi considerada
 
-### Requirement: Estratégias ranqueadas com orçamento e currencies
+### Requirement: Estratégias ranqueadas
 
-`CraftPlanner::plans(target, rates, base_price, request)` SHALL devolver as melhores estratégias do otimizador do motor (inclusive a política ótima do MDP), da menor para a maior média de custo, cada uma com custo esperado, p50/p90, chance por tentativa, chance de terminar dentro do orçamento (`CraftRequest::budget`), risco, guia passo a passo com pontos de decisão e notas de modelagem. Com `CraftRequest::currencies` preenchido, o plano MUST usar só essas currencies; currencies sem preço no snapshot MUST NOT ser usadas. A busca SHALL respeitar um orçamento de tempo e um cancelamento, devolvendo o que deu tempo com `timed_out`. A mesma entrada SHALL dar os mesmos números.
+`CraftPlanner::plans` SHALL devolver as melhores estratégias do otimizador (inclusive a política ótima do MDP), da menor para a maior média de custo, cada uma com média, p50/p90, chance por tentativa, chance dentro do orçamento, risco, guia com pontos de decisão e notas. A mesma entrada SHALL dar os mesmos números.
 
 Código: `crates/crafting/src/domain.rs`, `crates/domain/src/craft.rs` (`CraftRequest`, `CraftPlans`, `CraftPlanOption`)
+
+#### Scenario: Orçamento
+
+- **WHEN** o jogador informa um orçamento
+- **THEN** cada estratégia mostra a chance de terminar dentro dele
+
+### Requirement: Currencies do jogador, tempo e cancelamento
+
+Com `CraftRequest::currencies` preenchido, o plano MUST usar só essas currencies; currencies sem preço no snapshot MUST NOT ser usadas. A busca SHALL respeitar um orçamento de tempo e um cancelamento, devolvendo o que deu tempo com `timed_out`.
+
+Código: `crates/crafting/src/domain.rs`, `src-tauri/src/crafting.rs` (`cancel_craft_plan`)
 
 #### Scenario: Só as currencies do jogador
 
@@ -52,7 +63,7 @@ Código: `crates/crafting/src/domain.rs` (`SlotCrafts`), `crates/domain/src/craf
 
 `craft_plan(target: ItemRef)` SHALL aceitar um slot do build ou o último item checado, carregar os dados da liga de `data/` (regras de crafting só em dados, nunca no código), usar só `Pricer::rates_snapshot` e rodar fora da thread da UI, emitindo `craft-plan`. O comando MUST NOT fazer requisição ao trade.
 
-Código: `src-tauri/src/crafting.rs` (planejado)
+Código: `src-tauri/src/crafting.rs` (`craft_plan`, `craft_start`, `cancel_craft_plan`)
 
 #### Scenario: Um clique a partir do Build view
 
@@ -63,7 +74,7 @@ Código: `src-tauri/src/crafting.rs` (planejado)
 
 O app MUST NOT oferecer plano de craft para itens únicos, nem no Build view nem no price check.
 
-Código: `src/lib/CraftPanel.svelte` (planejado), `src-tauri/src/crafting.rs` (planejado)
+Código: `src/lib/CraftPanel.svelte`, `src/App.svelte`, `src/lib/BuildPanel.svelte`, `src-tauri/src/crafting.rs`, `crates/domain/src/craft.rs` (`CraftTarget::from_item`, `from_slot`)
 
 #### Scenario: Único checado
 
@@ -74,7 +85,7 @@ Código: `src/lib/CraftPanel.svelte` (planejado), `src-tauri/src/crafting.rs` (p
 
 O preço de compra SHALL vir do tier do último build cost para o slot ou do preço do último item checado; uma busca de trade nova SHALL acontecer só por clique em "Search buy price" (uma busca + um fetch, ADR 0005). Média, p50/p90 e chance por tentativa SHALL ser rotulados como estimativa, com a origem dos pesos e de cada preço.
 
-Código: `src/lib/CraftPanel.svelte` (planejado), `crates/pricing/src/trade/`
+Código: `src/lib/CraftPanel.svelte`, `src-tauri/src/crafting.rs` (`craft_buy_price`), `crates/pricing/src/trade/`
 
 #### Scenario: Sem preço de compra
 
@@ -85,7 +96,7 @@ Código: `src/lib/CraftPanel.svelte` (planejado), `crates/pricing/src/trade/`
 
 A ferramenta `craft_plan` SHALL ser atendida pelo mesmo planner, com os mesmos números do painel, e MUST NOT fazer requisição ao trade.
 
-Código: `crates/domain/src/tools.rs`, `src-tauri/src/agent.rs` (planejado)
+Código: `crates/domain/src/tools.rs`, `crates/crafting/src/domain.rs` (`craft_plan_tool`), `src-tauri/src/crafting.rs` (`craft_plan_for_agent`)
 
 #### Scenario: Agente pede plano
 

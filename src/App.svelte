@@ -7,6 +7,11 @@
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
+  import CraftPanel from "./lib/CraftPanel.svelte";
+  import { nav, navigate, back, showPriceCheck } from "./lib/nav.svelte";
+
+  /** Rarities a craft plan is offered for (never uniques). */
+  const CRAFTABLE = ["normal", "magic", "rare"];
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -27,6 +32,7 @@
       listen<CheckEvent>("check", (e) => {
         check = e.payload;
         buildOpen = false;
+        showPriceCheck();
       }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
@@ -94,7 +100,10 @@
     {#if clickThrough}<span class="badge">click-through</span>{/if}
     <button
       class="text"
-      onclick={() => (buildOpen = !buildOpen)}
+      onclick={() => {
+        if (nav.route.view === "craft") showPriceCheck();
+        buildOpen = !buildOpen;
+      }}
       aria-pressed={buildOpen}
       class:active={buildOpen}>Build</button
     >
@@ -158,7 +167,15 @@
       }}
     />{/if}
 
-  {#if buildOpen}
+  {#if nav.route.view === "craft"}
+    <button class="link" onclick={back}>← Back</button>
+    <CraftPanel
+      source={nav.route.target}
+      {clickThrough}
+      tradeEnabled={settings.trade_enabled}
+      onopensettings={() => (settingsOpen = true)}
+    />
+  {:else if buildOpen}
     <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
   {:else if !check}
     {#if !priceKey}
@@ -221,6 +238,13 @@
       {/if}
     </section>
 
+    {#if CRAFTABLE.includes(item.rarity)}
+      <p class="links">
+        <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
+          >Craft this</button
+        >
+      </p>
+    {/if}
     {#if item.modifiers.length}
       <ul class="mods">
         {#each item.modifiers as mod}

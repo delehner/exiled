@@ -8,15 +8,17 @@
 
 ## 2. Shell
 
-- [ ] 2.1 `src-tauri/src/crafting.rs`: dados da liga de `data/`, planner no `State`
-- [ ] 2.2 `craft_plan(target: ItemRef)` fora da thread da UI com `rates_snapshot`; evento `craft-plan`
-- [ ] 2.3 "Search buy price": uma busca + um fetch por clique (ADR 0005)
-- [ ] 2.4 Ferramenta `craft_plan` do agente atendida pelo planner
+- [x] 2.1 `src-tauri/src/crafting.rs`: dados da liga de `data/`, planner no `State`
+- [x] 2.2 `craft_plan(target: ItemRef)` fora da thread da UI com `rates_snapshot`; evento `craft-plan`
+- [x] 2.3 "Search buy price": uma busca + um fetch por clique (ADR 0005)
+- [x] 2.4 Ferramenta `craft_plan` do agente atendida pelo planner (`crafting::craft_plan_tool`, `craft_plan_for_agent` no shell; o `ToolBackend` de #66 chama)
 
 ## 3. UI
 
-- [ ] 3.1 `CraftPanel.svelte`: alvo editável como filtro local, passos, pontos de decisão, comprar × craftar, origem dos preços, links para upgrades
-- [ ] 3.2 `docs/install.md`: seção de crafting
+- [x] 3.1 `CraftPanel.svelte`: alvo editável como filtro local, passos, pontos de decisão, comprar × craftar, origem dos preços, links para upgrades
+- [x] 3.2 `docs/install.md`: seção de crafting
+
+- [x] 3.3 Links "Craft this" (price check, não únicos) e "Craft" (slot do Build view, não únicos) com a rota `craft`
 
 ## 4. Verificação
 

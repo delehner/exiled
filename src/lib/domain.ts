@@ -126,6 +126,49 @@ export interface CraftPlanSummary {
   weights: WeightsOrigin;
 }
 
+/** `domain::CraftRequest`. Money in the base unit; `cancel` stays on the Rust side. */
+export interface CraftRequest {
+  budget: number | null;
+  /** Only these currencies (price names); empty = any with a price. */
+  currencies: string[];
+  /** Plans to return; 0 = the planner's default. */
+  top: number;
+  time_budget_ms: number | null;
+}
+
+/** `domain::CraftRisk`. */
+export type CraftRisk = "low" | "medium" | "high" | "unknown";
+
+/** `domain::CraftPlanOption`. */
+export interface CraftPlanOption {
+  id: string;
+  /** The optimal policy (decides at every step) rather than a fixed recipe. */
+  policy: boolean;
+  chance_within_budget: number | null;
+  risk: CraftRisk;
+  notes: string[];
+  plan: CraftPlanSummary;
+}
+
+/** `domain::CraftSkipped`. */
+export interface CraftSkipped {
+  id: string;
+  reason: string;
+}
+
+/** `domain::CraftPlans`: cheapest expected cost first; every number is an estimate. */
+export interface CraftPlans {
+  target: CraftTarget;
+  base_unit: string;
+  options: CraftPlanOption[];
+  skipped: CraftSkipped[];
+  /** Target stats the crafting data has no mod for (left out). */
+  unmatched: string[];
+  timed_out: boolean;
+  data_version: string;
+  weights: WeightsOrigin;
+}
+
 /** `domain::StatDelta`. */
 export interface StatDelta {
   template: string;

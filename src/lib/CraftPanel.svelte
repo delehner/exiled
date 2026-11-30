@@ -1,0 +1,623 @@
+<script lang="ts">
+  // Craft view (issue #67): the best ways to craft a build slot or the last checked item,
+  // and "buy vs craft".
+  //
+  // Policy: opening the view or planning reads only the poe2scout currency prices (no
+  // trade request); plans run in the backend off the UI thread, with a time budget and
+  // Cancel. A trade search happens only on a click on "Search buy price" (one search + one
+  // fetch, ADR 0005). The target is edited here only as a local filter. Every number is an
+  // estimate from the crafting data, labelled with where its weights come from.
+  import { invoke } from "@tauri-apps/api/core";
+  import { untrack } from "svelte";
+  import type { ItemSource } from "./nav.svelte";
+  import { navigate } from "./nav.svelte";
+  import type {
+    CraftError,
+    CraftPlanOption,
+    CraftPlans,
+    CraftRequest,
+    CraftTarget,
+    Price,
+    PriceOrigin,
+    StatTarget,
+    WeightsOrigin,
+  } from "./domain";
+
+  let {
+    source,
+    clickThrough,
+    tradeEnabled,
+    onopensettings,
+  }: {
+    source: ItemSource;
+    clickThrough: boolean;
+    tradeEnabled: boolean;
+    onopensettings: () => void;
+  } = $props();
+
+  interface CraftStart {
+    source: ItemSource;
+    name: string;
+    target: CraftTarget | null;
+    reason: string | null;
+  }
+  interface BuyOption {
+    label: string;
+    base_value: number | null;
+    price: Price | null;
+    origin: PriceOrigin | null;
+  }
+  interface CraftView {
+    id: number;
+    source: ItemSource;
+    name: string;
+    plans: CraftPlans;
+    buy: BuyOption[];
+    divine_price: number | null;
+    league: string;
+  }
+  interface CraftFailure {
+    id: number;
+    error: CraftError | null;
+    message: string;
+  }
+  interface CurrencyOption {
+    name: string;
+    base_value: number | null;
+  }
+  interface SearchError {
+    message: string;
+    wait_secs: number | null;
+    no_listings: boolean;
+  }
+  /** A target stat as the view edits it. */
+  interface EditStat {
+    stat: StatTarget;
+    on: boolean;
+  }
+
+  let start = $state<CraftStart | null>(null);
+  let startError = $state<string | null>(null);
+  let stats = $state<EditStat[]>([]);
+  let itemLevel = $state<number | null>(null);
+  let budget = $state<number | null>(null);
+  let currencies = $state<CurrencyOption[]>([]);
+  let owned = $state<string[]>([]);
+  let ownedOpen = $state(false);
+
+  let view = $state<CraftView | null>(null);
+  let failure = $state<string | null>(null);
+  let running = $state(false);
+  let open = $state<string | null>(null);
+  let skippedOpen = $state(false);
+
+  let searching = $state(false);
+  let searchError = $state<string | null>(null);
+
+  /** Latest request; older answers are ignored. */
+  let requestSeq = 0;
+
+  $effect(() => {
+    // Re-run when the source changes (another slot, a new check).
+    // Only `source` is a dependency: what `load` reads must not re-run it.
+    const src = source;
+    untrack(() => load(src));
+  });
+
+  async function load(src: ItemSource) {
+    start = null;
+    startError = null;
+    view = null;
+    failure = null;
+    try {
+      const s = await invoke<CraftStart>("craft_start", { source: src });
+      start = s;
+      stats = (s.target?.stats ?? []).map((stat) => ({ stat: { ...stat }, on: true }));
+      itemLevel = s.target?.min_item_level ?? null;
+      if (s.target) plan();
+    } catch (e) {
+      startError = String(e);
+    }
+    if (!currencies.length) {
+      invoke<CurrencyOption[]>("craft_currencies")
+        .then((c) => (currencies = c))
+        .catch((e) => console.warn("could not read the crafting currencies", e));
+    }
+  }
+
+  function editedTarget(): CraftTarget | null {
+    if (!start?.target) return null;
+    return {
+      ...start.target,
+      min_item_level: itemLevel && itemLevel > 0 ? Math.round(itemLevel) : null,
+      stats: stats.filter((s) => s.on).map((s) => ({ ...s.stat })),
+    };
+  }
+
+  async function plan() {
+    const target = editedTarget();
+    if (!target) return;
+    const seq = ++requestSeq;
+    running = true;
+    failure = null;
+    const request: CraftRequest = {
+      budget: budget && budget > 0 ? budget : null,
+      currencies: owned,
+      top: 5,
+      time_budget_ms: null,
+    };
+    try {
+      const v = await invoke<CraftView>("craft_plan", { source, target, request });
+      if (seq !== requestSeq) return;
+      view = v;
+      open = v.plans.options[0]?.id ?? null;
+    } catch (e) {
+      if (seq !== requestSeq) return;
+      const f = e as CraftFailure;
+      failure = f?.message ?? String(e);
+      view = null;
+    } finally {
+      if (seq === requestSeq) running = false;
+    }
+  }
+
+  function cancel() {
+    invoke("cancel_craft_plan").catch((e) => console.warn("could not cancel the craft plan", e));
+  }
+
+  async function searchBuyPrice() {
+    if (searching || clickThrough) return;
+    searching = true;
+    searchError = null;
+    try {
+      const price = await invoke<Price>("craft_buy_price", { source });
+      if (view) {
+        view.buy = [
+          ...view.buy.filter((b) => b.label !== "Trade search"),
+          { label: "Trade search", base_value: price.base_value, price, origin: price.origin },
+        ];
+      }
+    } catch (e) {
+      const err = e as SearchError;
+      if (err?.message === "trade_disabled") searchError = "The trade site is off in the settings.";
+      else if (err?.no_listings) searchError = "No listings found for this item.";
+      else if (err?.wait_secs) searchError = `Trade rate limit: try again in ${err.wait_secs}s.`;
+      else searchError = err?.message ?? String(e);
+    } finally {
+      searching = false;
+    }
+  }
+
+  function toggleOwned(name: string) {
+    owned = owned.includes(name) ? owned.filter((n) => n !== name) : [...owned, name];
+  }
+
+  const short = (unit: string) => (unit === "Exalted Orb" ? "ex" : unit === "Divine Orb" ? "div" : unit);
+
+  function fmtNum(n: number): string {
+    return n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2);
+  }
+
+  /** An amount in the base unit, in divines above one divine. */
+  function money(v: number | null | undefined): string {
+    if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+    const unit = view?.plans.base_unit ?? "Exalted Orb";
+    const div = view?.divine_price;
+    if (div && v >= div) return `${fmtNum(v / div)} div`;
+    return `${fmtNum(v)} ${short(unit)}`;
+  }
+
+  function pct(p: number | null | undefined): string {
+    if (p === null || p === undefined) return "—";
+    if (p > 0 && p < 0.001) return "<0.1%";
+    return `${(p * 100).toFixed(p < 0.1 ? 1 : 0)}%`;
+  }
+
+  const WEIGHTS: Record<WeightsOrigin, string> = {
+    uniform: "estimate: every mod equally likely",
+    data: "estimate from the game data (no real spawn weights)",
+    local: "learned on this machine",
+    server: "from players' aggregated crafts",
+  };
+
+  const ORIGIN: Record<PriceOrigin, string> = {
+    poe2scout: "poe2scout",
+    trade: "trade",
+    craft_estimate: "craft estimate",
+  };
+
+  function tierLabel(s: StatTarget): string {
+    if (s.max_tier) return `T${s.max_tier}+`;
+    if (s.min !== null) return `≥ ${s.min}`;
+    return "any";
+  }
+
+  /** The cheapest known buy price. */
+  const bestBuy = $derived(
+    (view?.buy ?? [])
+      .filter((b) => b.base_value !== null)
+      .sort((a, b) => (a.base_value ?? 0) - (b.base_value ?? 0))[0] ?? null,
+  );
+  const bestCraft = $derived(view?.plans.options[0]?.plan ?? null);
+
+  function verdict(): string | null {
+    if (!bestBuy || bestBuy.base_value === null || !bestCraft || bestCraft.expected_cost === null) return null;
+    const buy = bestBuy.base_value;
+    if (buy < bestCraft.expected_cost) {
+      return bestCraft.p50 !== null && bestCraft.p50 < buy
+        ? "Buying is cheaper on average, but half of the crafts cost less than buying."
+        : "Buying is cheaper.";
+    }
+    return bestCraft.p90 !== null && bestCraft.p90 > buy
+      ? "Crafting is cheaper on average, but 1 craft in 10 costs more than buying."
+      : "Crafting is cheaper.";
+  }
+
+  /** Guide lines that are decision points ("2. If …:", "Otherwise:", "Stop here", "Start over"). */
+  const DECISION = /^\s*(?:[\d.]+\s+)?(If\b|Otherwise|Repeat until|Stop\b|Start over|If no preview)/;
+
+  const isSlot = $derived(source.kind === "slot");
+  const slotName = $derived(source.kind === "slot" ? source.slot : null);
+</script>
+
+<section class="craft">
+  <h3>
+    Craft{#if start}: {start.name}{/if}
+    {#if slotName}<span class="slot">{slotName}</span>{/if}
+  </h3>
+
+  {#if startError}
+    <p class="error">{startError}</p>
+  {:else if start && !start.target}
+    <p class="note">{start.reason ?? "This item is not crafted."}</p>
+  {:else if start?.target}
+    <p class="base">
+      {start.target.base_type ?? "Unknown base"}
+      <label class="ilvl"
+        >ilvl <input type="number" min="1" max="100" bind:value={itemLevel} placeholder="auto" disabled={clickThrough} /></label
+      >
+    </p>
+    <ul class="stats">
+      {#each stats as s}
+        <li class:off={!s.on}>
+          <label>
+            <input type="checkbox" bind:checked={s.on} disabled={clickThrough} />
+            {s.stat.template}
+          </label>
+          {#if s.stat.max_tier !== null}
+            <select bind:value={s.stat.max_tier} disabled={clickThrough || !s.on} aria-label="Worst tier for {s.stat.template}">
+              {#each [1, 2, 3, 4, 5, 6, 7, 8] as t}<option value={t}>T{t}+</option>{/each}
+            </select>
+          {:else}
+            <span class="tier">{tierLabel(s.stat)}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    <div class="controls">
+      <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} />
+        {short(view?.plans.base_unit ?? "Exalted Orb")}</label
+      >
+      <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
+        >Currencies{#if owned.length} ({owned.length}){/if}</button
+      >
+    </div>
+    {#if ownedOpen}
+      <div class="owned">
+        <p class="note">Only use the currencies checked here (none checked = any with a price).</p>
+        {#each currencies as c}
+          <label class="cur">
+            <input type="checkbox" checked={owned.includes(c.name)} onchange={() => toggleOwned(c.name)} disabled={clickThrough} />
+            {c.name}
+            <span class="muted">{c.base_value !== null ? money(c.base_value) : "no price"}</span>
+          </label>
+        {/each}
+      </div>
+    {/if}
+    <div class="actions">
+      <button class="primary" onclick={plan} disabled={running || clickThrough}>{running ? "Planning…" : "Plan"}</button>
+      {#if running}<button onclick={cancel}>Cancel</button>{/if}
+      {#if isSlot && slotName}
+        <button class="link" onclick={() => navigate({ view: "upgrades", slot: slotName })}>Upgrades for this slot</button>
+      {/if}
+    </div>
+  {:else}
+    <p class="note">Loading…</p>
+  {/if}
+
+  {#if failure}
+    <p class="error">No plan: {failure}</p>
+  {/if}
+
+  {#if view}
+    {@const plans = view.plans}
+    <p class="label">
+      Estimates · weights {WEIGHTS[plans.weights]} · data {plans.data_version} · prices poe2scout ({view.league})
+    </p>
+    {#if plans.unmatched.length}
+      <p class="note">Not in the crafting data, left out: {plans.unmatched.join("; ")}</p>
+    {/if}
+    {#if plans.timed_out}
+      <p class="note">Stopped before every strategy was priced; the list may miss cheaper ones.</p>
+    {/if}
+
+    <div class="buy">
+      <h4>Buy vs craft</h4>
+      {#if view.buy.length}
+        <ul>
+          {#each view.buy as b}
+            <li>
+              {b.label}: <strong>{money(b.base_value)}</strong>
+              {#if b.origin}<span class="origin">{ORIGIN[b.origin]}</span>{/if}
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="note">No buy price yet{#if isSlot} (price the build or search){/if}.</p>
+      {/if}
+      {#if bestCraft}
+        <p>
+          Craft ({bestCraft.method}): mean <strong>{money(bestCraft.expected_cost)}</strong>, p50 {money(bestCraft.p50)},
+          p90 {money(bestCraft.p90)} <span class="origin">craft estimate</span>
+        </p>
+      {/if}
+      {#if verdict()}<p class="verdict">{verdict()}</p>{/if}
+      {#if tradeEnabled}
+        <button onclick={searchBuyPrice} disabled={searching || clickThrough}
+          >{searching ? "Searching…" : "Search buy price"}</button
+        >
+      {:else}
+        <p class="note">
+          The trade site is off: <button class="link" onclick={onopensettings}>open settings</button> to search a buy price.
+        </p>
+      {/if}
+      {#if searchError}<p class="error">{searchError}</p>{/if}
+    </div>
+
+    {#if plans.options.length}
+      <ol class="plans">
+        {#each plans.options as o (o.id)}
+          {@const p = o.plan}
+          <li>
+            <button class="plan" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}>
+              <span class="name">{p.method}{#if o.policy}<span class="badge">best policy</span>{/if}</span>
+              <span class="cost">{money(p.expected_cost)}</span>
+            </button>
+            <p class="figures">
+              p50 {money(p.p50)} · p90 {money(p.p90)}
+              {#if p.success_chance !== null} · {pct(p.success_chance)} per attempt{/if}
+              {#if o.chance_within_budget !== null} · {pct(o.chance_within_budget)} within budget{/if}
+              · risk {o.risk} · {p.figures}
+            </p>
+            {#if p.unpriced.length}<p class="note">Counted as free (no price): {p.unpriced.join(", ")}</p>{/if}
+            {#if open === o.id}
+              <ol class="steps">
+                {#each p.steps as step}
+                  <li class:decision={DECISION.test(step)}>{step}</li>
+                {/each}
+              </ol>
+              {#if o.notes.length}
+                <ul class="notes">
+                  {#each o.notes as n}<li>{n}</li>{/each}
+                </ul>
+              {/if}
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p class="error">No strategy reaches this target with the available currencies.</p>
+    {/if}
+    {#if plans.skipped.length}
+      <button class="text" onclick={() => (skippedOpen = !skippedOpen)} aria-expanded={skippedOpen}
+        >{skippedOpen ? "Hide" : "Show"} {plans.skipped.length} strategies not used</button
+      >
+      {#if skippedOpen}
+        <ul class="skipped">
+          {#each plans.skipped as s}<li><code>{s.id}</code>: {s.reason}</li>{/each}
+        </ul>
+      {/if}
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .craft {
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: #c8a46a;
+  }
+  h4 {
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: #c8a46a;
+  }
+  .slot {
+    margin-left: 6px;
+    font-size: 10px;
+    color: #7d7466;
+  }
+  .base {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px 0 4px;
+    color: #e6d46a;
+  }
+  .ilvl input {
+    width: 44px;
+  }
+  .stats {
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+  }
+  .stats li {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 1px 0;
+    color: #8888ff;
+  }
+  .stats li.off {
+    opacity: 0.5;
+  }
+  .tier {
+    color: #9a9080;
+    font-size: 11px;
+  }
+  .controls,
+  .actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin: 6px 0;
+  }
+  .controls input {
+    width: 60px;
+  }
+  input,
+  select {
+    font: inherit;
+    font-size: 11px;
+    color: #e8e2d6;
+    background: #1d1812;
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
+  }
+  input[type="checkbox"] {
+    width: auto;
+  }
+  .owned {
+    max-height: 140px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid #3b2f1f;
+  }
+  .cur {
+    display: flex;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .muted {
+    margin-left: auto;
+    color: #7d7466;
+  }
+  button {
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 12px;
+    color: #e8e2d6;
+    background: #2a231a;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  button.primary,
+  .link {
+    color: #c8a46a;
+    background: #3b2f1f;
+  }
+  .link {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  button.text {
+    background: none;
+    border: none;
+    color: #c8a46a;
+    padding: 0;
+    font-size: 11px;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
+  }
+  .label,
+  .note {
+    margin: 4px 0;
+    font-size: 11px;
+    color: #9a9080;
+  }
+  .error {
+    margin: 4px 0;
+    font-size: 11px;
+    color: #e07a6a;
+  }
+  .buy {
+    margin: 6px 0;
+    padding: 6px;
+    border: 1px solid #3b2f1f;
+    border-radius: 4px;
+  }
+  .buy ul {
+    margin: 0 0 4px;
+    padding-left: 16px;
+  }
+  .buy p {
+    margin: 4px 0;
+  }
+  .origin {
+    margin-left: 4px;
+    padding: 0 4px;
+    font-size: 9px;
+    color: #9a9080;
+    border: 1px solid #3b2f1f;
+    border-radius: 3px;
+  }
+  .verdict {
+    color: #e8e2d6;
+  }
+  .plans {
+    margin: 6px 0;
+    padding-left: 18px;
+  }
+  .plans > li {
+    margin-bottom: 6px;
+  }
+  .plan {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    text-align: left;
+  }
+  .badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    font-size: 9px;
+    color: #1d1812;
+    background: #c8a46a;
+    border-radius: 3px;
+  }
+  .figures {
+    margin: 2px 0;
+    font-size: 11px;
+    color: #9a9080;
+  }
+  .steps {
+    margin: 4px 0;
+    padding-left: 16px;
+    font-size: 11px;
+    white-space: pre-wrap;
+  }
+  .steps li {
+    list-style: none;
+  }
+  .steps li.decision {
+    color: #e6d46a;
+  }
+  .notes,
+  .skipped {
+    margin: 4px 0;
+    padding-left: 16px;
+    font-size: 10px;
+    color: #9a9080;
+  }
+</style>
