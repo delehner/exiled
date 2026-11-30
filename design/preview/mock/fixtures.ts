@@ -529,6 +529,44 @@ export const COMMANDS: Record<string, unknown> = {
     { name: "Regal Orb", base_value: 0.6 },
     { name: "Exalted Orb", base_value: 1 },
   ],
+  craft_catalog: {
+    classes: ["Body Armours", "Crossbows", "Rings", "Staves"],
+    bases: [
+      { name: "Siege Crossbow", class: "Crossbows" },
+      { name: "Gale Thrower", class: "Crossbows" },
+      { name: "Onslaught Core", class: "Crossbows" },
+      { name: "Hunter Hood Coat", class: "Body Armours" },
+      { name: "Dusk Shell", class: "Body Armours" },
+      { name: "Sapphire Ring", class: "Rings" },
+      { name: "Iron Ring", class: "Rings" },
+      { name: "Ashen Staff", class: "Staves" },
+    ],
+  },
+  craft_mod_pool: (args: unknown) => {
+    const level = (args as { itemLevel?: number } | undefined)?.itemLevel ?? 82;
+    const mod = (template: string, affix: "prefix" | "suffix", tiers: number, best: number, desecrated = false) => ({
+      template,
+      group: template,
+      affix,
+      tiers,
+      best_tier: best,
+      desecrated,
+    });
+    return [
+      mod("#% increased Physical Damage", "prefix", 9, level >= 82 ? 1 : 3),
+      mod("Adds # to # Physical Damage", "prefix", 9, level >= 82 ? 1 : 3),
+      mod("+# to Level of all Projectile Skills", "prefix", 3, level >= 80 ? 1 : 2),
+      mod("#% increased Attack Speed", "suffix", 8, level >= 77 ? 1 : 2),
+      mod("+#% to Critical Hit Chance", "suffix", 8, level >= 79 ? 1 : 3),
+      mod("+# to Accuracy Rating", "suffix", 8, 1),
+      mod("#% of Damage is taken from Mana before Life", "suffix", 3, 1, true),
+    ];
+  },
+  craft_validate_custom: (args: unknown) => {
+    const t = (args as { target?: { stats: { kind: string }[] } } | undefined)?.target;
+    const suffixes = t?.stats.filter((s) => s.kind === "suffix").length ?? 0;
+    return suffixes > 3 ? [{ code: "too_many", affix: "suffix", max: 3, have: suffixes }] : [];
+  },
   craft_plan: CRAFT_VIEW,
   get_guide: {
     steps: GUIDE_STEPS,

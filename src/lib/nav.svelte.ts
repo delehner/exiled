@@ -19,7 +19,9 @@ export type ItemSource =
   /** The last price-checked item (held by the Rust side; the UI never re-reads the clipboard). */
   | { kind: "last_checked" }
   /** The build's item in a PoB slot ("Body Armour", "Ring 1"...). */
-  | { kind: "slot"; slot: string };
+  | { kind: "slot"; slot: string }
+  /** An item built by hand in the Craft tab (the target is `craftCustom`'s, kept in memory). */
+  | { kind: "custom" };
 
 export type Route =
   /** The price check result (default view). */
@@ -30,8 +32,8 @@ export type Route =
   | { view: "guide"; stepId?: string }
   /** Upgrade suggestions, all slots or one; `compare` puts an item side by side with the slot. */
   | { view: "upgrades"; slot?: string; compare?: ItemSource }
-  /** Craft plan for a build slot, or for the checked item's base. */
-  | { view: "craft"; target: ItemSource }
+  /** The Craft tab: the plan for a source, or (no target) the screen to choose one. */
+  | { view: "craft"; target?: ItemSource }
   /** The assistant chat; `prompt` pre-fills (never sends) a question. */
   | { view: "agent"; prompt?: string }
   /** Wealth over time: gear (last build price) and the currency the player typed in. */

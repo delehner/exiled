@@ -438,3 +438,33 @@ export interface Text {
   nested?: Record<string, Text>;
   items?: Text[];
 }
+
+/** `crafting::custom::Catalog`: the classes and base types of the crafting data. */
+export interface CraftCatalog {
+  classes: string[];
+  bases: { name: string; class: string }[];
+}
+
+/** `crafting::custom::PoolMod`: a mod group a base can roll at an item level. */
+export interface PoolMod {
+  template: string;
+  group: string;
+  affix: "prefix" | "suffix";
+  /** Tiers of the group on this base (T1 is the best). */
+  tiers: number;
+  /** The best tier the item level allows. */
+  best_tier: number;
+  /** Only desecration gives it. */
+  desecrated: boolean;
+}
+
+/** `crafting::custom::CustomIssue`: why a custom target can't be crafted. */
+export type CustomIssue =
+  | { code: "unknown_base" }
+  | { code: "item_level"; min: number; max: number }
+  | { code: "no_stats" }
+  | { code: "too_many"; affix: "prefix" | "suffix"; max: number; have: number }
+  | { code: "same_group"; a: string; b: string }
+  | { code: "not_in_pool"; template: string }
+  | { code: "tier_unreachable"; template: string; best: number }
+  | { code: "too_many_origin"; origin: "fractured" | "desecrated"; max: number };

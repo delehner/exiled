@@ -16,6 +16,7 @@
   import { untrack } from "svelte";
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
+  import { customTarget } from "./craftCustom.svelte";
   import { fmtIn, money as units, unitOf } from "./money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
@@ -153,7 +154,10 @@
     view = null;
     failure = null;
     try {
-      const s = await invoke<CraftStart>("craft_start", { source: src });
+      const s: CraftStart =
+        src.kind === "custom"
+          ? { source: src, name: customTarget().base_type ?? "", target: customTarget(), reason: null }
+          : await invoke<CraftStart>("craft_start", { source: src });
       start = s;
       stats = (s.target?.stats ?? []).map((stat) => ({ stat: { ...stat }, on: true }));
       itemLevel = s.target?.min_item_level ?? null;
@@ -442,6 +446,7 @@
   <h3>
     {#if start}{t("craft.titleOf", { name: start.name })}{:else}{t("craft.title")}{/if}
     {#if slotName}<span class="slot">{slotLabel(slotName)}</span>{/if}
+    <button class="link change" onclick={() => navigate({ view: "craft" })}>{t("craft.changeItem")}</button>
   </h3>
 
   {#if startError}
@@ -660,6 +665,10 @@
   .craft {
     margin-top: 8px;
     font-size: var(--fs-sm);
+  }
+  .change {
+    margin-left: 8px;
+    font-size: var(--fs-xs);
   }
   .slot {
     margin-left: 6px;
