@@ -23,7 +23,7 @@ use crate::{BusyGuard, State};
 const FILE: &str = "build.json";
 /// Event with a `pricing::BuildProgress` payload while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
-/// Event with the `pricing::BuildCost` when a run ends.
+/// Event when a run ends: the `pricing::BuildCost`, or `null` when it ended without one.
 const DONE_EVENT: &str = "build-price-done";
 
 /// What `build.json` holds: the export code only.
@@ -246,10 +246,8 @@ pub async fn price_build(
 ) -> Result<pricing::BuildCost, String> {
     let state = state.inner().clone();
     let builds = &state.builds;
-    let build = builds
-        .active()
-        .await?
-        .ok_or_else(|| "Import a build first".to_string())?;
+    // Taken before loading the build, so a Remove or a Cancel during the first decode is
+    // not lost and nothing is searched for a build that is gone.
     if builds.busy.swap(true, Ordering::SeqCst) {
         return Err(if builds.running.load(Ordering::SeqCst) {
             "The build is already being priced".into()
@@ -257,11 +255,33 @@ pub async fn price_build(
             busy_message(builds)
         });
     }
-    let _busy = BusyGuard(&builds.busy);
+    let busy = BusyGuard(&builds.busy);
     builds.cancel.store(false, Ordering::SeqCst);
     *lock(&builds.progress) = None;
     builds.running.store(true, Ordering::SeqCst);
     let running = BusyGuard(&builds.running);
+
+    let result = run_price(&window, &state).await;
+    drop(running);
+    drop(busy);
+    // For views that opened during the run and have no pending call; `null` without a
+    // result.
+    let _ = window.emit(DONE_EVENT, result.as_ref().ok());
+    result
+}
+
+async fn run_price(
+    window: &WebviewWindow,
+    state: &Arc<State>,
+) -> Result<pricing::BuildCost, String> {
+    let builds = &state.builds;
+    let build = builds
+        .active()
+        .await?
+        .ok_or_else(|| "Import a build first".to_string())?;
+    if builds.cancel.load(Ordering::SeqCst) {
+        return Err("cancelled".into());
+    }
 
     let slots: Vec<pricing::BuildSlot> = build
         .equipped_items()
@@ -295,17 +315,14 @@ pub async fn price_build(
             .map(|s| format!(", stopped: {s}"))
             .unwrap_or_default()
     );
-    // Keep the result only if the build did not change meanwhile (import is refused
-    // while busy, so it can't, but stay safe).
+    // Import and removal are refused while busy, so the build can't have changed; check
+    // anyway before keeping the result.
     let same = lock(&builds.current)
         .as_ref()
         .is_some_and(|current| Arc::ptr_eq(current, &build));
     if same {
         *lock(&builds.cost) = Some(cost.clone());
     }
-    drop(running);
-    // For views that opened during the run and have no pending call.
-    let _ = window.emit(DONE_EVENT, &cost);
     Ok(cost)
 }
 

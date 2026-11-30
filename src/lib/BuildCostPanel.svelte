@@ -36,26 +36,32 @@
     invoke<BuildCost | null>("get_build_cost")
       .then((c) => (cost = c))
       .catch((e) => console.warn("could not read the build cost", e));
-    invoke<BuildPriceState>("get_build_price_state")
-      .then((s) => {
-        if (!s.running) return;
-        busy = true;
-        cancelling = s.cancelling;
-        progress = s.progress;
-      })
-      .catch((e) => console.warn("could not read the build price state", e));
+    // A done event that arrives before the state reply makes that reply stale.
+    let doneSeen = false;
     const unlisten = [
       listen<BuildProgress>("build-price", (e) => {
         busy = true;
         progress = e.payload;
       }),
-      listen<BuildCost>("build-price-done", (e) => {
-        cost = e.payload;
+      // `null` when the run ended without a result (error, cancelled while loading).
+      listen<BuildCost | null>("build-price-done", (e) => {
+        doneSeen = true;
+        if (e.payload) cost = e.payload;
         busy = false;
         cancelling = false;
         progress = null;
       }),
     ];
+    // Listen first, then read the state, so no event of a running build falls between.
+    Promise.all(unlisten)
+      .then(() => invoke<BuildPriceState>("get_build_price_state"))
+      .then((s) => {
+        if (!s.running || doneSeen) return;
+        busy = true;
+        cancelling = s.cancelling;
+        progress = s.progress;
+      })
+      .catch((e) => console.warn("could not read the build price state", e));
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 

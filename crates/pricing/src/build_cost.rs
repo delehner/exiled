@@ -562,6 +562,8 @@ pub(crate) fn item_class(slot: &str, base_type: &str) -> Option<&'static str> {
         ("hammer", "One Hand Maces"),
         ("club", "One Hand Maces"),
         ("mace", "One Hand Maces"),
+        ("pick", "One Hand Maces"),
+        ("star", "One Hand Maces"),
         ("bow", "Bows"),
         ("staff", "Staves"),
         ("wand", "Wands"),

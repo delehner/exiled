@@ -351,6 +351,13 @@ fn item_class_from_slot_and_base() {
         item_class("Weapon 1", "Flanged Mace"),
         Some("One Hand Maces")
     );
+    for base in ["Warpick", "Strife Pick", "Morning Star"] {
+        assert_eq!(
+            item_class("Weapon 1", base),
+            Some("One Hand Maces"),
+            "{base}"
+        );
+    }
     assert_eq!(item_class("Weapon 2", "Painted Targe"), Some("Shields"));
     assert_eq!(item_class("Weapon 1", "Heavy Maul of the Bear"), None);
     assert_eq!(item_class("Weapon 1", "Unknown Thing"), None);
