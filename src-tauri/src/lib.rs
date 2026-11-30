@@ -362,10 +362,16 @@ fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// Shows and focuses the overlay. Only from the tray: the player is outside the game
-/// then, so taking focus is fine (the hotkey path never takes it).
+/// Shows and focuses the overlay with click-through off, so the panel is clickable. Only
+/// from the tray: the player is outside the game then, so taking focus is fine (the
+/// hotkey path never takes it).
 fn show_from_tray(app: &AppHandle) -> Option<WebviewWindow> {
     let window = app.get_webview_window(OVERLAY)?;
+    let state = app.state::<Arc<State>>();
+    if state.click_through.swap(false, Ordering::SeqCst) {
+        let _ = window.set_ignore_cursor_events(false);
+        let _ = window.emit("click-through", false);
+    }
     show_near_right_edge(&window);
     let _ = window.set_focus();
     Some(window)

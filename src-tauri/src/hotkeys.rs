@@ -1,5 +1,9 @@
 //! Global hotkeys that could not be registered (usually because another app owns them).
 //!
+//! The tests here are not run in CI: the `exiled` test binary fails to load on Windows
+//! (comctl32 v6 manifest is only embedded in the bin) and the crate does not build on
+//! Linux without webkit2gtk. Run them with `cargo test -p exiled` on Linux with webkit2gtk.
+//!
 //! A failed hotkey never stops the app: it is logged, shown in the tray and reported to
 //! the UI so the overlay can warn the player.
 

@@ -9,6 +9,8 @@
   let clickThrough = $state(false);
   let settingsOpen = $state(false);
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
+  // Dismissed for this session only; the tray menu still lists the issues.
+  let hotkeyWarningDismissed = $state(false);
 
   $effect(() => {
     const unlisten = [
@@ -22,7 +24,9 @@
 
   // Hotkeys are registered once at startup, so one read is enough.
   $effect(() => {
-    invoke<HotkeyIssue[]>("get_hotkey_issues").then((issues) => (hotkeyIssues = issues));
+    invoke<HotkeyIssue[]>("get_hotkey_issues")
+      .then((issues) => (hotkeyIssues = issues))
+      .catch((e) => console.warn("could not read hotkey issues", e));
   });
 
   const hide = () => invoke("hide_overlay");
@@ -48,12 +52,15 @@
     <button onclick={hide} aria-label="Hide">×</button>
   </header>
 
-  {#if hotkeyIssues.length}
-    <ul class="warning" role="alert">
-      {#each hotkeyIssues as issue}
-        <li><kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Close that app and restart exiled.</li>
-      {/each}
-    </ul>
+  {#if hotkeyIssues.length && !hotkeyWarningDismissed}
+    <div class="warning" role="alert">
+      <ul>
+        {#each hotkeyIssues as issue}
+          <li><kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Close that app and restart exiled.</li>
+        {/each}
+      </ul>
+      <button onclick={() => (hotkeyWarningDismissed = true)} aria-label="Dismiss hotkey warning">×</button>
+    </div>
   {/if}
 
   {#if settingsOpen}<SettingsPanel />{/if}
@@ -158,13 +165,30 @@
     outline-offset: 1px;
   }
   .warning {
-    list-style: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
     margin: 0 0 8px;
     padding: 6px 8px;
     color: #e8b36a;
     background: #3b2a12;
     border: 1px solid #7a5520;
     border-radius: 4px;
+  }
+  .warning ul {
+    flex: 1;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .warning button {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
   }
   .link {
     padding: 2px 8px;
