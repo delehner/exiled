@@ -26,4 +26,4 @@
 - [x] 5.1 Busca do preço da base fraturada no trade, por clique (`craft_fractured_base_price`)
 - [x] 5.2 Política do MDP também a partir da base fraturada
 - [x] 5.3 `cargo xtask ... --essences fetch|<dir>`: essências das tabelas do jogo (`pathofexile-dat`), mods garantidos no `mods.json`
-- [ ] 5.4 Rodar a exportação real (0.5.5.10) e publicar as essências (precisa de permissão para baixar do CDN da GGG)
+- [x] 5.4 Rodar a exportação real (0.5.5.10) e publicar as essências: `--essences fetch` nos jobs de build de dados do `release.yml` e do `data.yml` (autorizado pelo Denilson)

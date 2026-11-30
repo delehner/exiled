@@ -7,8 +7,9 @@
 #      GGG's export pinned in data/passive-tree/manifest.json and checks it
 #      against the manifest's hashes,
 #   3. crafting-data-build (Linux, no secrets): builds every league of
-#      xtask/rules/ with `cargo run --locked -p xtask -- crafting-publish`
-#      (the game-derived data is never in git) and checks each bundle the way
+#      xtask/rules/ with `cargo run --locked -p xtask -- crafting-publish
+#      --essences fetch` (essences from GGG's patch CDN through the pinned
+#      pathofexile-dat; the game-derived data is never in git) and checks each bundle the way
 #      the app does,
 #      It also builds the item text dictionaries (`xtask item-text`, from the
 #      official trade sites' public data lists) for item text copied from a
@@ -111,7 +112,9 @@ jobs:
         needs: verify
         runs-on: ubuntu-latest
         # No environment, no secrets, no OIDC token: it compiles and runs
-        # xtask (Cargo build scripts) and downloads the pinned RePoE export.
+        # xtask (Cargo build scripts), downloads the pinned RePoE export and
+        # runs the pinned pathofexile-dat (npx) to export the essence tables
+        # from GGG's patch CDN (`--essences fetch`, into the xtask cache).
         permissions:
             contents: read
         steps:
@@ -123,9 +126,16 @@ jobs:
               with:
                   toolchain: stable
 
+            # npx runs pathofexile-dat at the version pinned in xtask (DAT_TOOL).
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 22
+
+            # --essences fetch fails the build when the tables yield no essences.
             - name: Build bundles
               run: |
-                  cargo run --locked --package xtask -- crafting-publish --out crafting-data
+                  cargo run --locked --package xtask -- crafting-publish --out crafting-data --essences fetch
                   cat crafting-data/index.json
 
             - name: Build item text dictionaries
