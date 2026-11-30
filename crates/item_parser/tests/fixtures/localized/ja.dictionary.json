@@ -3,40 +3,40 @@
  "realm": "international",
  "supported": true,
  "rarities": {
-  "カレンシー": "currency",
-  "ジェム": "gem",
-  "ノーマル": "normal",
-  "マジック": "magic",
-  "ユニーク": "unique",
-  "レア": "rare"
+  "ムラカレチ": "currency",
+  "ロソセ": "gem",
+  "タリホネ": "normal",
+  "ロヘキト": "magic",
+  "コソレト": "unique",
+  "ムリ": "rare"
  },
  "labels": {
   "item_level": [
-   "アイテムレベル"
+   "サナフモハハミ"
   ],
   "quality": [
-   "品質",
-   "アイテム品質"
+   "卯甲",
+   "セツクヒ卯甲"
   ],
   "stack_size": [
-   "スタック数",
-   "スタックサイズ"
+   "マフフカ戌",
+   "ヘレカヒテフコ"
   ],
   "corrupted": [
-   "コラプト状態"
+   "クルレリ壬午"
   ],
   "mirrored": [
-   "ミラー状態",
-   "ミラー化"
+   "ナマフ壬午",
+   "ナマフ乙"
   ],
   "unidentified": [
-   "未鑑定"
+   "亥辰庚"
   ],
   "fractured_item": [
-   "フラクチャーアイテム"
+   "コタツナロタニケミヒ"
   ],
   "implicit": [
-   "暗黙モッド",
+   "癸辰トサミ",
    "(implicit)"
   ],
   "rune": [
@@ -46,15 +46,15 @@
    "(enchant)"
   ],
   "crafted": [
-   "クラフト",
+   "キコクツ",
    "(crafted)"
   ],
   "fractured": [
-   "フラクチャー",
+   "カツスムフハ",
    "(fractured)"
   ],
   "desecrated": [
-   "冒涜",
+   "辰癸",
    "(desecrated)"
   ],
   "augmented": [
@@ -64,43 +64,43 @@
    "(unmet)"
   ],
   "prefix": [
-   "プレフィックスモッド"
+   "タメルテソメナスヒラ"
   ],
   "suffix": [
-   "サフィックスモッド"
+   "クセタスクカフロサ"
   ],
   "unique": [
-   "ユニークモッド"
+   "コルルヘレテテ"
   ]
  },
  "classes": {
-  "スタック可能カレンシー": "Stackable Currency",
-  "弓": "Bows",
-  "指輪": "Rings"
+  "マフフカ午丁ムラカレチ": "Stackable Currency",
+  "丁": "Bows",
+  "子乙": "Rings"
  },
  "names": {
-  "サファイアの指輪": {
+  "マシメミチト子乙": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "デュアルストリングボウ": {
+  "マホコミモヌココニツリ": {
    "en": "Dualstring Bow",
    "kind": "base"
   },
-  "高貴なオーブ": {
+  "庚子レルニシ": {
    "en": "Exalted Orb",
    "kind": "currency"
   }
  },
  "stats": {
-  "最大ライフ #": "# to maximum Life",
-  "火耐性 #%": "#% to Fire Resistance",
-  "冷気耐性 #%": "#% to Cold Resistance",
-  "雷耐性 #%": "#% to Lightning Resistance",
-  "器用さ #": "# to Dexterity",
-  "物理ダメージが#%増加する": "#% increased Physical Damage",
-  "命中力 #": "# to Accuracy Rating",
-  "#から#の火ダメージを追加する": "Adds # to # Fire Damage",
-  "アタックスピードが#%増加する": "#% increased Attack Speed"
+  "卯乙トクサ #": "# to maximum Life",
+  "申申未 #%": "#% to Fire Resistance",
+  "酉午寅乙 #%": "#% to Cold Resistance",
+  "壬己子 #%": "#% to Lightning Resistance",
+  "戌酉サ #": "# to Dexterity",
+  "乙未タシミメツ#%卯丙レリ": "#% increased Physical Damage",
+  "申辰巳 #": "# to Accuracy Rating",
+  "#クキ#ヒ丑ミソホヒモ申癸レリ": "Adds # to # Fire Damage",
+  "スツハモヒヒホスソ#%卯丙レリ": "#% increased Attack Speed"
  }
 }

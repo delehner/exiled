@@ -3,40 +3,40 @@
  "realm": "international",
  "supported": true,
  "rarities": {
-  "Валюта": "currency",
-  "Волшебный": "magic",
-  "Камень": "gem",
-  "Обычный": "normal",
-  "Редкий": "rare",
-  "Уникальный": "unique"
+  "Зузуби": "currency",
+  "Весулипив": "magic",
+  "Симозу": "gem",
+  "Ланасал": "normal",
+  "Песиде": "rare",
+  "Ругуретезо": "unique"
  },
  "labels": {
   "item_level": [
-   "Уровень предмета"
+   "Зигукег кузазуре"
   ],
   "quality": [
-   "Качество",
-   "Качество предмета"
+   "Мигепуре",
+   "Мигепуре кузазуре"
   ],
   "stack_size": [
-   "Размер стопки"
+   "Газоло кидаго"
   ],
   "corrupted": [
-   "Осквернено",
-   "Осквернённый"
+   "Гопувонузе",
+   "Норенимегаба"
   ],
   "mirrored": [
-   "Отражено",
-   "Отзеркаленный"
+   "Тимараке",
+   "Сасанавунунаг"
   ],
   "unidentified": [
-   "Неопознано"
+   "Ликисугана"
   ],
   "fractured_item": [
-   "Расколотый предмет"
+   "Голопемугу керутиб"
   ],
   "implicit": [
-   "Собственное свойство",
+   "Демидокемев дукузота",
    "(implicit)"
   ],
   "rune": [
@@ -46,15 +46,15 @@
    "(enchant)"
   ],
   "crafted": [
-   "Ремесленное",
+   "Деганоделал",
    "(crafted)"
   ],
   "fractured": [
-   "Расколотое",
+   "Бовозубобу",
    "(fractured)"
   ],
   "desecrated": [
-   "Очернённое",
+   "Радувиназе",
    "(desecrated)"
   ],
   "augmented": [
@@ -64,45 +64,45 @@
    "(unmet)"
   ],
   "prefix": [
-   "Префикс"
+   "Доломог"
   ],
   "suffix": [
-   "Суффикс"
+   "Мукисар"
   ],
   "unique": [
-   "Уникальное свойство"
+   "Сиказонупе дукузота"
   ]
  },
  "classes": {
-  "валюта": "Stackable Currency",
-  "кольца": "Rings",
-  "кольцо": "Rings",
-  "лук": "Bows",
-  "луки": "Bows"
+  "зузуби": "Stackable Currency",
+  "вивазо": "Rings",
+  "касети": "Rings",
+  "леп": "Bows",
+  "кисо": "Bows"
  },
  "names": {
-  "Кольцо с сапфиром": {
+  "Касети вев самесосе": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "Спаренный лук": {
+  "Гезумадев леп": {
    "en": "Dualstring Bow",
    "kind": "base"
   },
-  "Сфера возвышения": {
+  "Судаг лисеперосе": {
    "en": "Exalted Orb",
    "kind": "currency"
   }
  },
  "stats": {
-  "# к максимуму здоровья": "# to maximum Life",
-  "#% к сопротивлению огню": "#% to Fire Resistance",
-  "#% к сопротивлению холоду": "#% to Cold Resistance",
-  "#% к сопротивлению молнии": "#% to Lightning Resistance",
-  "# к ловкости": "# to Dexterity",
-  "#% увеличение физического урона": "#% increased Physical Damage",
-  "# к меткости": "# to Accuracy Rating",
-  "добавляет от # до # урона от огня": "Adds # to # Fire Damage",
-  "#% повышение скорости атаки": "#% increased Attack Speed"
+  "# зип розумоток таговени": "# to maximum Life",
+  "#% зип кузогирозунок сого": "#% to Fire Resistance",
+  "#% зип кузогирозунок тосипи": "#% to Cold Resistance",
+  "#% зип кузогирозунок кегаби": "#% to Lightning Resistance",
+  "# зип мотагасу": "# to Dexterity",
+  "#% заканапове ватабаренис латем": "#% increased Physical Damage",
+  "# зип никокосе": "# to Accuracy Rating",
+  "гибонокик сир # кев # латем сир зуру": "Adds # to # Fire Damage",
+  "#% дамосотуд гасегале ведоб": "#% increased Attack Speed"
  }
 }

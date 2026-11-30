@@ -186,9 +186,11 @@ fn english_text_needs_no_dictionary() {
 /// The full generated dictionaries: `EXILED_ITEM_TEXT=<dir of cargo xtask item-text>`.
 #[test]
 #[ignore = "needs the generated dictionaries (cargo xtask item-text)"]
-fn generated_dictionaries_read_the_fixtures() {
+fn generated_dictionaries_read_their_own_text() {
+    // Real dictionaries (`cargo xtask item-text --out <dir>`), never committed: each one reads
+    // a rare ring written with its own words.
     let dir = std::env::var("EXILED_ITEM_TEXT").expect("EXILED_ITEM_TEXT");
-    let mut dicts = Vec::new();
+    let mut dicts: Vec<Dictionary> = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap().flatten() {
         if !entry.path().is_dir() {
             continue;
@@ -200,9 +202,50 @@ fn generated_dictionaries_read_the_fixtures() {
         }
     }
     for code in SUPPORTED {
-        let item = parse_localized(&fixture(&format!("{code}_rare_ring_simple.txt")), &dicts)
-            .unwrap_or_else(|e| panic!("{code}: {e}"));
-        assert_eq!(item.base_type, "Sapphire Ring", "{code}");
-        assert_eq!(item.modifiers.len(), 5, "{code}");
+        let d = dicts
+            .iter()
+            .find(|d| d.language.code() == code)
+            .unwrap_or_else(|| panic!("{code}: no dictionary"));
+        let rare = d
+            .rarities
+            .iter()
+            .find(|(_, r)| **r == Rarity::Rare)
+            .map(|(w, _)| w.clone())
+            .unwrap();
+        let ring = d
+            .names
+            .iter()
+            .find(|(_, n)| n.en == "Sapphire Ring")
+            .map(|(k, _)| k.clone())
+            .unwrap();
+        let class = d
+            .classes
+            .iter()
+            .find(|(_, c)| c.as_str() == "Rings")
+            .map(|(k, _)| k.clone())
+            .unwrap();
+        let stat = |en: &str, value: &str| {
+            let local = d
+                .stats
+                .iter()
+                .filter(|(_, e)| e.as_str() == en)
+                .map(|(k, _)| k.as_str())
+                .min_by_key(|k| k.len())
+                .unwrap_or_else(|| panic!("{code}: no `{en}`"));
+            local.replacen('#', value, 1)
+        };
+        let text = format!(
+            "Klasse: {class}\nRaritet: {rare}\nGrim Coil\n{ring}\n--------\n{}: 81\n--------\n{}\n{}\n",
+            d.labels.item_level[0],
+            stat("# to maximum Life", "+68"),
+            stat("#% to Fire Resistance", "+31"),
+        );
+        let item = parse_localized(&text, &dicts).unwrap_or_else(|e| panic!("{code}: {e}\n{text}"));
+        assert_eq!(
+            item.base_type, "Sapphire Ring",
+            "{code}: {:?} {text}",
+            item.language
+        );
+        assert_eq!(item.modifiers.len(), 2, "{code}");
     }
 }

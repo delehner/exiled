@@ -1,14 +1,14 @@
-Clase de objeto: Arcos
-Rareza: Raro
+Tarum laz tinigi: Lufop
+Funize: Buta
 Gale Song
-Arco de doble cuerda
+Pabo laz sufot galipo
 --------
-Nivel de objeto: 78
+Medup laz tinigi: 78
 --------
-{ Mod. de prefijo "Heated" (Grado: 6) }
-Agrega de 18(15-22) a 31(26-37) de daño de fuego
-{ Mod. de prefijo "Robust" (Grado: 3) }
-Daño físico aumentado un 42(40-49)%
-+88(77-95) a la precisión
-{ Mod. de sufijo "of the Falcon" (Grado: 2) }
-Velocidad de ataque aumentada un 14(11-14)%
+{ Pag. laz vizubas "Heated" (Safip: 6) }
+Fikodo laz 18(15-22) lus 31(26-37) laz kozi laz masos
+{ Pag. laz vizubas "Robust" (Safip: 3) }
+Kozi fatufa paropamud tan 42(40-49)%
++88(77-95) lus mof dalodideb
+{ Pag. laz genage "of the Falcon" (Safip: 2) }
+Ridararuv laz tevemo sizokanet tan 14(11-14)%

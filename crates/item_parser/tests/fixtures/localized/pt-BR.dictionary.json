@@ -3,39 +3,39 @@
  "realm": "international",
  "supported": true,
  "rarities": {
-  "Gema": "gem",
-  "Moeda": "currency",
-  "Mágico": "magic",
-  "Normal": "normal",
-  "Raro": "rare",
-  "Único": "unique"
+  "Rini": "gem",
+  "Madun": "currency",
+  "Rulufu": "magic",
+  "Nirume": "normal",
+  "Buta": "rare",
+  "Runeg": "unique"
  },
  "labels": {
   "item_level": [
-   "Nível do Item"
+   "Famob ben Tobi"
   ],
   "quality": [
-   "Qualidade",
-   "Qualidade de Item"
+   "Gubepamab",
+   "Gubepamab laz Tobi"
   ],
   "stack_size": [
-   "Tamanho da Pilha",
-   "Tamanho do Agrupamento"
+   "Kusufep nok Tizil",
+   "Kusufep ben Pevagemosum"
   ],
   "corrupted": [
-   "Corrompido"
+   "Didilagobo"
   ],
   "mirrored": [
-   "Espelhado"
+   "Resupidos"
   ],
   "unidentified": [
-   "Sem Identificação"
+   "Sop Vumogelimedet"
   ],
   "fractured_item": [
-   "Item Rompido"
+   "Tobi Dosezup"
   ],
   "implicit": [
-   "Modificador Implícito",
+   "Pifusuvogid Nozevonar",
    "(implicit)"
   ],
   "rune": [
@@ -45,15 +45,15 @@
    "(enchant)"
   ],
   "crafted": [
-   "Criou",
+   "Zusil",
    "(crafted)"
   ],
   "fractured": [
-   "Rompido",
+   "Dosezup",
    "(fractured)"
   ],
   "desecrated": [
-   "Profanado",
+   "Ruririnad",
    "(desecrated)"
   ],
   "augmented": [
@@ -63,45 +63,45 @@
    "(unmet)"
   ],
   "prefix": [
-   "Modificador de Prefixo"
+   "Pifusuvogid laz Gefolaz"
   ],
   "suffix": [
-   "Modificador de Sufixo"
+   "Pifusuvogid laz Zibero"
   ],
   "unique": [
-   "Modificador Único"
+   "Pifusuvogid Runeg"
   ]
  },
  "classes": {
-  "anel": "Rings",
-  "anéis": "Rings",
-  "arco": "Bows",
-  "arcos": "Bows",
-  "moedas empilháveis": "Stackable Currency"
+  "pego": "Rings",
+  "zafen": "Rings",
+  "pabo": "Bows",
+  "lufop": "Bows",
+  "pakapu terunegeteg": "Stackable Currency"
  },
  "names": {
-  "Anel de Safira": {
+  "Pego laz Netibe": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "Arco de Corda Dupla": {
+  "Pabo laz Pozob Kovob": {
    "en": "Dualstring Bow",
    "kind": "base"
   },
-  "Orbe Exaltado": {
+  "Bela Zofakezi": {
    "en": "Exalted Orb",
    "kind": "currency"
   }
  },
  "stats": {
-  "# de vida máxima": "# to maximum Life",
-  "#% à resistência a dano de fogo": "#% to Fire Resistance",
-  "#% à resistência a dano de frio": "#% to Cold Resistance",
-  "#% à resistência a dano elétrico": "#% to Lightning Resistance",
-  "# à destreza": "# to Dexterity",
-  "dano físico aumentado em #%": "#% increased Physical Damage",
-  "# de precisão": "# to Accuracy Rating",
-  "adiciona de # a # de dano de fogo": "Adds # to # Fire Damage",
-  "velocidade de ataque aumentada em #%": "#% increased Attack Speed"
+  "# laz nube dorizi": "# to maximum Life",
+  "#% map fuvovomemig lus nefi laz nido": "#% to Fire Resistance",
+  "#% map fuvovomemig lus nefi laz puse": "#% to Cold Resistance",
+  "#% map fuvovomemig lus nefi kukativi": "#% to Lightning Resistance",
+  "# map rumumama": "# to Dexterity",
+  "nefi fatufa paropamud tab #%": "#% increased Physical Damage",
+  "# laz mevufula": "# to Accuracy Rating",
+  "tasanoza laz # lus # laz nefi laz nido": "Adds # to # Fire Damage",
+  "ziruvoguni laz tevemo sizokanet tab #%": "#% increased Attack Speed"
  }
 }

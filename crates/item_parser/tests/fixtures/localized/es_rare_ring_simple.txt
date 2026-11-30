@@ -1,15 +1,15 @@
-Clase de objeto: Anillos
-Rareza: Raro
+Tarum laz tinigi: Durovok
+Funize: Buta
 Grim Coil
-Anillo de zafiro
+Gomesi laz gudeda
 --------
-Requiere: Nivel 52
+Satasiso: Medup 52
 --------
-Nivel de objeto: 81
+Medup laz tinigi: 81
 --------
-+24% a la resistencia al hielo (implicit)
++24% lus mof ludakuvafes nib bokos (implicit)
 --------
-+68 a la vida máxima
-+31% a la resistencia al fuego
-+12% a la resistencia al rayo
-+9 a la destreza
++68 lus mof nube dorizi
++31% lus mof ludakuvafes nib masos
++12% lus mof ludakuvafes nib bage
++9 lus mof rumumama

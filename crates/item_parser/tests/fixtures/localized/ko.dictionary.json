@@ -3,40 +3,40 @@
  "realm": "kakao",
  "supported": true,
  "rarities": {
-  "고유": "unique",
-  "마법": "magic",
-  "일반": "normal",
-  "젬": "gem",
-  "화폐": "currency",
-  "희귀": "rare"
+  "찄챍": "unique",
+  "럻짰": "magic",
+  "쩄럏": "normal",
+  "앉": "gem",
+  "궨쵾": "currency",
+  "뺶럥": "rare"
  },
  "labels": {
   "item_level": [
-   "아이템 레벨"
+   "쵘놂쀮 톈펫"
   ],
   "quality": [
-   "퀄리티",
-   "아이템 퀄리티"
+   "뜊튾훢",
+   "쵘놂쀮 뜊튾훢"
   ],
   "stack_size": [
-   "중첩 개수",
-   "스택 크기"
+   "냻혥 틋푟",
+   "릉쫇 뺍틛"
   ],
   "corrupted": [
-   "타락"
+   "쵲튍"
   ],
   "mirrored": [
-   "복제",
-   "복제된"
+   "뺹냽",
+   "챓꾔쪊"
   ],
   "unidentified": [
-   "미확인"
+   "훉퉴챳"
   ],
   "fractured_item": [
-   "분열된 아이템"
+   "쌘멗챭 쵘놂쀮"
   ],
   "implicit": [
-   "고정 속성 부여",
+   "챳폪 횲쀠 뭙쉐",
    "(implicit)"
   ],
   "rune": [
@@ -46,15 +46,15 @@
    "(enchant)"
   ],
   "crafted": [
-   "제작된",
+   "죧샩풎",
    "(crafted)"
   ],
   "fractured": [
-   "분열된",
+   "쌘멗챭",
    "(fractured)"
   ],
   "desecrated": [
-   "훼손된",
+   "붳칟륈",
    "(desecrated)"
   ],
   "augmented": [
@@ -64,43 +64,43 @@
    "(unmet)"
   ],
   "prefix": [
-   "접두어 속성 부여"
+   "샩붑쟛 횲쀠 뭙쉐"
   ],
   "suffix": [
-   "접미어 속성 부여"
+   "횜꾶뗡 횲쀠 뭙쉐"
   ],
   "unique": [
-   "고유 속성 부여"
+   "찄챍 횲쀠 뭙쉐"
   ]
  },
  "classes": {
-  "반지": "Rings",
-  "중첩 가능 화폐": "Stackable Currency",
-  "활": "Bows"
+  "텕뇄": "Rings",
+  "냻혥 턬쪷 궨쵾": "Stackable Currency",
+  "텭": "Bows"
  },
  "names": {
-  "사파이어 반지": {
+  "핥폥턗륎 텕뇄": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "이중시위 활": {
+  "횢묌쨽쑲 텭": {
    "en": "Dualstring Bow",
    "kind": "base"
   },
-  "엑잘티드 오브": {
+  "뵑왉쥙섣 땞땇": {
    "en": "Exalted Orb",
    "kind": "currency"
   }
  },
  "stats": {
-  "생명력 최대치 #": "# to maximum Life",
-  "화염 저항 #%": "#% to Fire Resistance",
-  "냉기 저항 #%": "#% to Cold Resistance",
-  "번개 저항 #%": "#% to Lightning Resistance",
-  "민첩 #": "# to Dexterity",
-  "물리 피해 #% 증가": "#% increased Physical Damage",
-  "정확도 #": "# to Accuracy Rating",
-  "화염 피해 #~# 추가": "Adds # to # Fire Damage",
-  "공격 속도 #% 증가": "#% increased Attack Speed"
+  "꾯니늫 췸닷곊 #": "# to maximum Life",
+  "곃갢 쁋퉢 #%": "#% to Fire Resistance",
+  "쮄섪 쁋퉢 #%": "#% to Cold Resistance",
+  "붃밇 쁋퉢 #%": "#% to Lightning Resistance",
+  "봑럥 #": "# to Dexterity",
+  "샌턎 턑뱚 #% 슲밍": "#% increased Physical Damage",
+  "갵췟혥 #": "# to Accuracy Rating",
+  "곃갢 턑뱚 #~# 톋죱": "Adds # to # Fire Damage",
+  "뽑쯞 섗퍜 #% 슲밍": "#% increased Attack Speed"
  }
 }
