@@ -45,7 +45,7 @@ Referências:
 | API de trade do PoE 2 | Listagens e preços de itens raros | Não documentada oficialmente; a política proíbe engenharia reversa de endpoints. Ferramentas existentes a usam, mas é risco. Tratar como **opcional e isolada** atrás de uma interface, com rate limit rigoroso |
 | API oficial com OAuth | Personagens e equipamento | **Indisponível por ora:** a GGG não está aceitando novos registros de aplicação. Reavaliar periodicamente |
 | RePoE / PoE2DB | Bases, mods, tiers, grupos de mods | Dados extraídos do jogo |
-| Craft of Exile | Pesos estimados de mods | Ver seção 7 |
+| Craft of Exile | Pesos estimados de mods | **Não usado** (ADR 0004, [PR #22](https://github.com/delehner/exiled/pull/22)); ver seção 7 |
 | Path of Building (fork PoE 2) | Definição do build: árvore, gemas, itens | Importar por código/arquivo; não reimplementar cálculo de DPS |
 
 ## 4. Stack sugerida
@@ -170,7 +170,7 @@ O cliente do PoE 2 não expõe os pesos dos modificadores, ao contrário do PoE 
 - Os pesos ficam em `data/`, versionados por liga, fáceis de atualizar.
 - Os pesos do Craft of Exile não têm licença pública: **não podem ser distribuídos sem autorização do autor** ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
 
-**Decisão (Denilson):** a Fase 4 começa sem o Craft of Exile. Passos determinísticos do guia sempre que possível, mais faixas estimadas claramente rotuladas, com peso uniforme dentro de cada grupo de mods. Pedir autorização ao Craft of Exile fica como opção para depois.
+**Decisão (Denilson):** a Fase 4 começa sem o Craft of Exile. Passos determinísticos do guia sempre que possível, mais faixas estimadas claramente rotuladas, com peso uniforme dentro de cada grupo de mods. O Craft of Exile não é usado (ADR 0004, [PR #22](https://github.com/delehner/exiled/pull/22)).
 
 **pyoe2-craftpath** (Rust, MIT) calcula caminhos de craft entre um item inicial e um alvo, classificando por mais provável, mais eficiente e mais barato. Serve só como **referência de algoritmo**, não como dependência: a versão publicada (0.5.1) foi testada no patch 0.4.0, está parada e baixa os pesos do Craft of Exile em tempo de execução.
 - https://docs.rs/crate/pyoe2-craftpath
@@ -202,7 +202,7 @@ O cliente do PoE 2 não expõe os pesos dos modificadores, ao contrário do PoE 
 - [ ] Formato de exportação do Path of Building para PoE 2.
 - [x] APIs públicas do poe2scout e poe.ninja para PoE 2: endpoints do poe2scout em `api.poe2scout.com/openapi/v1.json` (realm `poe2`, liga atual Forbidden Rites); poe.ninja em `/poe2/api/economy/...` ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
 - [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures; falta o do `Client.txt`.
-- [x] Licença e estado do pyoe2-craftpath: MIT, última versão 0.5.1 (dez/2025), testado no patch 0.4.0, parado na linha publicada; serve de referência de algoritmo, não como dependência. Pesos do Craft of Exile sem licença pública: pedir autorização ao autor antes de usar ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
+- [x] Licença e estado do pyoe2-craftpath: MIT, última versão 0.5.1 (dez/2025), testado no patch 0.4.0, parado na linha publicada; serve de referência de algoritmo, não como dependência. Pesos do Craft of Exile sem licença pública; o Craft of Exile não é usado (ADR 0004, [PR #22](https://github.com/delehner/exiled/pull/22)) ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
 - [x] Mecânicas de crafting do patch/liga atual: 0.5.5 (Forbidden Rites) sem mudanças de crafting; o 1.0 sai em 11/12/2026 com Reforging. Fase 4 só depois das notas do 1.0 ([pesquisa](research/policies-and-data-sources.md#5-crafting-mechanics-current-patch-for-phase-4)).
 
 ## 11. Primeiro passo no Claude Code

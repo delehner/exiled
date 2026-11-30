@@ -94,7 +94,7 @@ Source: https://www.pathofexile.com/developer/docs (application registration sec
 
 - https://www.craftofexile.com/?game=poe2, /about, /weightings: **no terms of use, data licence, API or export documentation** found. Footer: "craftofexile.com is not affiliated with or endorsed by Grinding Gear Games".
 - Weights are estimates — weightings page: recombinable bases via a method "using recombinators"; others: "The data is obtained from parsing trade-site listings."; "I'm sure these are not perfect and there might be errors or inconsistencies."; "anytime there is a new patch applied to the game its possible that weightings have been changed."
-- **Conclusion: reuse of Craft of Exile weights in `data/` is not authorized by any public text**, so they are not distributed. pyoe2-craftpath shows the author grants permission on request. Direction: Phase 4 starts without CoE (deterministic guide steps where possible, plus clearly labelled estimated ranges with uniform weights within each mod group); asking CoE for permission is optional, later.
+- **Conclusion: reuse of Craft of Exile weights in `data/` is not authorized by any public text**, so they are not distributed. pyoe2-craftpath shows the author grants permission on request. Direction: Phase 4 starts without CoE (deterministic guide steps where possible, plus clearly labelled estimated ranges with uniform weights within each mod group); Craft of Exile is not used at all (ADR 0004, [PR #22](https://github.com/delehner/exiled/pull/22)).
 
 ## 5. Crafting mechanics (current patch, for Phase 4)
 
@@ -121,6 +121,5 @@ Core currencies modelled by pyoe2-craftpath against 0.4.0 (transmute/augment/reg
 
 - poe.ninja terms and limits: read https://poe.ninja/docs/api in a browser.
 - poe2scout rate limits: none published; ask on their Discord if usage grows.
-- Craft of Exile: permission to reuse weights (optional, later).
 - Full 1.0 patch notes (crafting changes) after Dec 11, 2026.
 - Path of Building PoE 2 export format: not covered here.
