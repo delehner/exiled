@@ -132,7 +132,13 @@ pub fn run() {
                 game_log: Arc::default(),
             });
             app.manage(state.clone());
-            state.game_log.apply(app.handle(), &state.settings());
+            // Looking for the default Client.txt locations touches the disk: off the main
+            // thread.
+            let log_state = state.clone();
+            let log_app = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                log_state.game_log.apply(&log_app, &log_state.settings());
+            });
             let warm = state.clone();
             tauri::async_runtime::spawn(async move {
                 let state = warm;
@@ -199,10 +205,13 @@ fn get_hotkey_issues(state: tauri::State<'_, Arc<State>>) -> Vec<HotkeyIssue> {
         .clone()
 }
 
-/// Game log watcher state, for the overlay's level and zone line.
+/// Game log watcher state, for the overlay's level and zone line. Async so it never runs
+/// on the main thread while a watcher report holds the `GameLog` lock to emit.
 #[tauri::command]
-fn get_log_status(state: tauri::State<'_, Arc<State>>) -> game_log::LogStatus {
-    state.game_log.status()
+async fn get_log_status(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<game_log::LogStatus, String> {
+    Ok(state.game_log.status())
 }
 
 #[tauri::command]

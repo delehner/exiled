@@ -26,7 +26,9 @@ impl Default for TailOptions {
     }
 }
 
-/// A line longer than this without a newline is dropped.
+/// An unfinished line (no newline yet) is kept for the next poll only up to this size;
+/// beyond it, that line is dropped. Complete lines read in one poll are not limited here
+/// (`max_read_bytes` bounds the whole read).
 const MAX_LINE: usize = 64 * 1024;
 
 /// Reads the lines appended to a file since the last poll.

@@ -64,7 +64,11 @@ fn level_up(text: &str) -> Option<Event> {
         && character
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-    let valid_class = !class.is_empty() && class.chars().all(char::is_alphabetic);
+    // Classes and ascendancies: "Monk", "Blood Mage", "Acolyte of Chayula". Words of
+    // letters joined by single spaces.
+    let valid_class = class
+        .split(' ')
+        .all(|word| !word.is_empty() && word.chars().all(char::is_alphabetic));
     if !valid_name || !valid_class || !(1..=100).contains(&level) {
         return None;
     }
@@ -127,6 +131,33 @@ mod tests {
                 level: 12
             })
         );
+    }
+
+    #[test]
+    fn ascendancy_with_spaces() {
+        for class in [
+            "Acolyte of Chayula",
+            "Blood Mage",
+            "Smith of Kitava",
+            "Gemling Legionnaire",
+        ] {
+            assert_eq!(
+                parse_line(&format!("{H} : Test_Char ({class}) is now level 40")),
+                Some(Event::LevelUp {
+                    character: "Test_Char".into(),
+                    class: class.into(),
+                    level: 40
+                }),
+                "{class}"
+            );
+        }
+        for class in [" Blood Mage", "Blood Mage ", "Blood  Mage", "", "Mage2"] {
+            assert_eq!(
+                parse_line(&format!("{H} : Test_Char ({class}) is now level 40")),
+                None,
+                "{class:?}"
+            );
+        }
     }
 
     #[test]

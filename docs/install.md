@@ -120,6 +120,7 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 | "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
 | "Game log not found" | The game is not in a default folder. Set **Client.txt path** in the settings to the full path of `logs\Client.txt` in the game folder. |
 | "Waiting for the game log" | The file does not exist yet at that path: start the game once, or fix the path. |
+| Wrong level or class shown | At start exiled reads the end of the log, so until your character levels up it can show the last level-up from a previous session, possibly of another character. Switching characters writes no line to the log; the next level-up corrects it. |
 | Level or zone stays "?" | Nothing was logged yet since exiled started reading: change zone or level up. A client in another language is not supported. |
 
 ### Log file

@@ -13,6 +13,8 @@
   // Dismissed for this session only; the tray menu still lists the issues.
   let hotkeyWarningDismissed = $state(false);
   let logStatus = $state<LogStatus>({ kind: "off" });
+  // Plain variable: only read in callbacks, not rendered.
+  let logEventSeen = false;
 
   $effect(() => {
     const unlisten = [
@@ -20,10 +22,16 @@
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => (settingsOpen = true)),
-      listen<LogStatus>("log-status", (e) => (logStatus = e.payload)),
+      listen<LogStatus>("log-status", (e) => {
+        logStatus = e.payload;
+        logEventSeen = true;
+      }),
     ];
+    // An event that arrived first is newer than this reply.
     invoke<LogStatus>("get_log_status")
-      .then((s) => (logStatus = s))
+      .then((s) => {
+        if (!logEventSeen) logStatus = s;
+      })
       .catch((e) => console.warn("could not read the game log status", e));
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
