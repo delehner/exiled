@@ -41,7 +41,7 @@ Referências:
 |---|---|---|
 | Clipboard (Ctrl+C sobre o item) | Texto completo do item | Base de todo o price check |
 | `Client.txt` (log do jogo) | Zona atual, level up, mortes, whispers | Leitura contínua permitida, só leitura e com o usuário ciente (seção 2) |
-| poe2scout / poe.ninja | Preços agregados de currency e únicos | **Fonte principal de preços.** Verificar termos de uso de cada um |
+| poe2scout | Preços agregados de currency e únicos | **Fonte única de preços agregados** (API pública, `User-Agent` com contato). O poe.ninja não é usado ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)) |
 | API de trade do PoE 2 | Listagens e preços de itens raros | Não documentada oficialmente; a política proíbe engenharia reversa de endpoints. Ferramentas existentes a usam, mas é risco. Tratar como **opcional e isolada** atrás de uma interface, com rate limit rigoroso |
 | API oficial com OAuth | Personagens e equipamento | **Indisponível por ora:** a GGG não está aceitando novos registros de aplicação. Reavaliar periodicamente |
 | RePoE / PoE2DB | Bases, mods, tiers, grupos de mods | Dados extraídos do jogo |
@@ -85,7 +85,7 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 ### Fase 1 — Price check (MVP)
 - Janela transparente + hotkey global.
 - Hotkey → captura do clipboard → `item_parser` → consulta de preço.
-- Currency e únicos: preço agregado (poe2scout/poe.ninja).
+- Currency e únicos: preço agregado (poe2scout, fonte única).
 - Raros: query no trade por mods, com faixa de ±% configurável.
 - Rate limiter que respeita os headers da API + cache local.
 
@@ -164,12 +164,15 @@ O agente conversa e decide o que consultar; o código determinístico faz as con
 
 O cliente do PoE 2 não expõe os pesos dos modificadores, ao contrário do PoE 1. Consequências:
 
-- Toda probabilidade de craft é **estimativa** baseada em dados da comunidade (Craft of Exile).
+- Toda probabilidade de craft é **estimativa**.
 - Alguns sistemas (ex.: desecration) não têm pesos conhecidos.
 - A UI deve mostrar **faixas** e deixar claro que são estimativas.
 - Os pesos ficam em `data/`, versionados por liga, fáceis de atualizar.
+- Os pesos do Craft of Exile não têm licença pública: **não podem ser distribuídos sem autorização do autor** ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
 
-Projeto a avaliar antes de escrever o motor do zero: **pyoe2-craftpath** (Rust), que calcula caminhos de craft entre um item inicial e um alvo, classificando por mais provável, mais eficiente e mais barato. Verificar licença e compatibilidade com o patch atual.
+**Decisão (Denilson):** a Fase 4 começa sem o Craft of Exile. Passos determinísticos do guia sempre que possível, mais faixas estimadas claramente rotuladas, com peso uniforme dentro de cada grupo de mods. Pedir autorização ao Craft of Exile fica como opção para depois.
+
+**pyoe2-craftpath** (Rust, MIT) calcula caminhos de craft entre um item inicial e um alvo, classificando por mais provável, mais eficiente e mais barato. Serve só como **referência de algoritmo**, não como dependência: a versão publicada (0.5.1) foi testada no patch 0.4.0, está parada e baixa os pesos do Craft of Exile em tempo de execução.
 - https://docs.rs/crate/pyoe2-craftpath
 - https://www.craftofexile.com/?game=poe2
 
