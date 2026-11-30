@@ -9,6 +9,10 @@
 //! - [`Engine::evaluate`]: chance per attempt, expected attempts and cost (exact when the
 //!   strategy is small enough), and a seeded Monte Carlo for the spread (p10/p50/p90).
 //! - [`Engine::guide`]: the same tree as readable steps with decision points.
+//! - [`strategies`]: the strategy library (templates built from what the data offers: omen
+//!   pairs, essences, alloys, bones, fracturing, foresight) and [`Engine::optimize`], which
+//!   prices them all and ranks them next to the best policy from [`mdp`] (stochastic
+//!   shortest path over item states, solved on concrete items or on the lumped [`Mdp`]).
 //! - [`weights`]: pluggable mod weights ([`Engine::with_weights`]) with a [`Confidence`] on
 //!   each chance; [`Engine::infer`]: which method explains an observed before/after change.
 //!
@@ -18,11 +22,16 @@
 pub mod data;
 mod engine;
 mod evaluate;
+mod from_parsed;
 mod guide;
 mod infer;
+pub mod loader;
 pub mod lumped;
+pub mod mdp;
 mod model;
+pub mod remote;
 mod rng;
+pub mod strategies;
 pub mod strategy;
 mod target;
 pub mod weights;
@@ -32,9 +41,13 @@ pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
 pub use evaluate::{
     Estimate, Evaluation, ExactModel, FnPrices, Prices, SimOptions, SimStop, Simulation, Usage,
 };
+pub use from_parsed::{Mapped, normalize};
 pub use infer::Inference;
+pub use loader::{League, LoadError};
 pub use lumped::{Mdp, MdpAction, MdpState};
+pub use mdp::{Decision, Process, Solution, SolveOptions};
 pub use rng::Rng;
+pub use strategies::{Candidate, OptimizeRequest, Optimized, PartialBase, Ranked, Risk, Skipped};
 pub use strategy::{Condition, Step, Strategy};
 pub use target::{Item, ItemMod, Requirement, Target};
 pub use weights::{Confidence, Weight, WeightKind, WeightSource, WeightsOrigin};

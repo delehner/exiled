@@ -74,12 +74,12 @@ impl Engine {
         let values_changed = kept.iter().any(|(_, _, x, y)| x != y);
 
         let mut out = Vec::new();
-        for (mi, def) in self.data().methods.iter().enumerate() {
+        for (mi, def) in self.methods().iter().enumerate() {
             let weight = prior(&def.id);
             if weight.is_nan() || weight <= 0.0 || self.final_rarity(mi, b.rarity) != a.rarity {
                 continue;
             }
-            let Ok(dist) = self.apply_exact(&ctx, &b, mi, &split, Some(&keep)) else {
+            let Ok(dist) = self.apply_exact(&ctx, &b, mi, &split, Some(&keep), &[]) else {
                 continue;
             };
             let mut likelihood: f64 = dist

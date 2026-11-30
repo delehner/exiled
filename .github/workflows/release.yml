@@ -10,6 +10,11 @@
 #   3. publish (Linux, environment `release`): uploads installer and
 #      signature to updates/ in the site bucket, then latest.json last, and
 #      invalidates latest.json. No signing key here.
+#   4. crafting-data (Linux, environment `release`, after verify): builds the
+#      league crafting data bundles with `cargo xtask crafting-publish` (the
+#      game-derived data is never in git), uploads them under
+#      updates/crafting-data/ (content-addressed, immutable), then index.json
+#      last, and invalidates index.json. Same release role, no signing key.
 # Secrets (including AWS_RELEASE_ROLE_ARN, a secret so the account ID stays
 # masked in logs) belong to the GitHub
 # Environment `release`, which only accepts tags v*. The site and its
@@ -387,4 +392,92 @@ jobs:
                     echo "| Commit | \`$(git rev-parse HEAD)\` |"
                     echo "| Installer | https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
                     echo "| Endpoint | https://${SITE_HOSTNAME}/updates/latest.json |"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+    crafting-data:
+        name: Publish crafting league data
+        needs: [verify]
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            id-token: write
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+              with:
+                  toolchain: stable
+
+            # Before any credential: the build runs Cargo build scripts and
+            # downloads the pinned RePoE export.
+            - name: Build bundles
+              run: |
+                  cargo xtask crafting-publish --out release/crafting-data
+                  cat release/crafting-data/index.json
+
+            - name: Check release role
+              env:
+                  AWS_RELEASE_ROLE_ARN: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+              run: |
+                  if [ -z "${AWS_RELEASE_ROLE_ARN}" ]; then
+                    echo "::error::Secret AWS_RELEASE_ROLE_ARN of the release environment is not set (value: the release role ARN from delehner/exiled-site; docs/release.md)."
+                    exit 1
+                  fi
+
+            - name: Configure AWS credentials
+              uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+              with:
+                  role-to-assume: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+                  aws-region: ${{ env.AWS_REGION }}
+
+            - name: Resolve targets
+              run: |
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
+                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
+                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
+                    --output text)
+                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
+                    echo "::error::No CloudFront distribution with alias ${SITE_HOSTNAME}. Deploy the site (delehner/exiled-site) first."
+                    exit 1
+                  fi
+                  {
+                    echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
+                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                  } >> "$GITHUB_ENV"
+
+            - name: Upload to S3
+              run: |
+                  # Bundles are named by their SHA-256: uploading one again is
+                  # harmless, and cached copies never go stale. index.json last,
+                  # so it never names a bundle that is not there yet.
+                  aws s3 cp release/crafting-data "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data" \
+                    --recursive --exclude "index.json" \
+                    --content-type "application/json" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp release/crafting-data/index.json "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data/index.json" \
+                    --content-type "application/json" \
+                    --cache-control "no-cache, max-age=0, must-revalidate"
+
+            - name: Invalidate index.json
+              run: |
+                  aws cloudfront create-invalidation \
+                    --distribution-id "${DISTRIBUTION_ID}" \
+                    --paths "/updates/crafting-data/index.json" \
+                    --query 'Invalidation.Id' --output text
+
+            - name: Summary
+              run: |
+                  {
+                    echo "### Crafting data for ${TAG}"
+                    echo ""
+                    echo "Index: https://${SITE_HOSTNAME}/updates/crafting-data/index.json"
+                    echo ""
+                    echo '```json'
+                    cat release/crafting-data/index.json
+                    echo '```'
                   } >> "$GITHUB_STEP_SUMMARY"

@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::data::{Affix, Dataset, Effect, Rarity, Requires, SCHEMA_VERSION};
+use crate::data::{
+    Affix, CostItem, Dataset, Effect, MethodDef, ModKind, OmenDef, OmenModifier, OmenOn, Rarity,
+    RarityLimits, Requires, SCHEMA_VERSION,
+};
 use crate::rng::Rng;
 use crate::target::{Item, ItemMod, Requirement, Target};
 use crate::weights::{Confidence, DataWeights, Weight, WeightSource};
@@ -22,6 +25,8 @@ pub enum Error {
     InvalidItem(String),
     /// The strategy is too big to evaluate exactly; use the simulation.
     TooLarge,
+    /// The strategy breaks a rule (message says which).
+    InvalidStrategy(String),
 }
 
 impl fmt::Display for Error {
@@ -31,6 +36,7 @@ impl fmt::Display for Error {
             Error::Unknown { kind, id } => write!(f, "unknown {kind} `{id}`"),
             Error::InvalidItem(msg) => write!(f, "invalid item: {msg}"),
             Error::TooLarge => write!(f, "too many item states to evaluate exactly"),
+            Error::InvalidStrategy(msg) => write!(f, "invalid strategy: {msg}"),
         }
     }
 }
@@ -53,6 +59,14 @@ pub enum Blocked {
     GuaranteedTaken,
     /// The method would not change the item (e.g. no mod can roll).
     NothingToDo,
+    /// The item already has as many crafted or desecrated mods as the data allows.
+    Limit,
+    /// The item level is above what the method accepts.
+    ItemLevel,
+    /// The method is not for this kind of item (bones by class).
+    ItemClass,
+    /// Too many fractured mods, or too few mods in total.
+    ModCount,
 }
 
 /// The chance of one mod, by id.
@@ -92,13 +106,21 @@ pub struct Engine {
     method_index: HashMap<String, usize>,
     pub(crate) mods: Vec<CMod>,
     pub(crate) methods: Vec<CMethod>,
+    /// Every method: the data's, then one per (method, omen) pair.
+    defs: Vec<MethodDef>,
+    /// For the omen pairs: (method, omen) indices, by method index.
+    variant_of: Vec<Option<(usize, usize)>>,
     /// Class tags + base tags, per base.
     base_tags: Vec<Vec<String>>,
+    /// Affix caps, per base (the class's, else the dataset's).
+    base_caps: Vec<RarityLimits>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct CMod {
     pub(crate) affix: Affix,
+    pub(crate) kind: ModKind,
+    pub(crate) tags: Vec<String>,
     pub(crate) groups: Vec<u32>,
     pub(crate) tier: u32,
     pub(crate) level: u32,
@@ -122,12 +144,47 @@ pub(crate) enum CEffect {
     RemoveRandom(u32, Option<Affix>),
     RerollValues,
     AddGuaranteed(Vec<(Vec<String>, usize)>),
+    /// A random addition with more than the plain options (another pool, a tag filter,
+    /// options to choose from, making room, filling one side first). The lumped model
+    /// doesn't follow these; strategies using them are evaluated on concrete items.
+    AddSpecial(AddC),
+    /// A removal of the lowest-level mod, or of one kind only.
+    RemoveSpecial(RemoveC),
+    Fracture,
+    Foresee,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct AddC {
+    pub(crate) count: u32,
+    pub(crate) min_level: u32,
+    pub(crate) affix: Option<Affix>,
+    pub(crate) pool: ModKind,
+    pub(crate) tag: Option<String>,
+    /// Options shown (1 = plain random addition).
+    pub(crate) choose: u32,
+    /// Extra rounds of options when none helps the target.
+    pub(crate) rerolls: u32,
+    pub(crate) make_room: bool,
+    pub(crate) fill_first: Option<Affix>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RemoveC {
+    pub(crate) count: u32,
+    pub(crate) affix: Option<Affix>,
+    pub(crate) kind: Option<ModKind>,
+    pub(crate) lowest_level: bool,
 }
 
 /// What stays fixed during a craft: the base, its tags and item level.
 #[derive(Debug, Clone)]
 pub(crate) struct Ctx {
     pub(crate) tags: Vec<String>,
+    pub(crate) caps: RarityLimits,
+    pub(crate) item_level: u32,
+    /// Desecrated mods that can roll here, with their weight (a pool of their own).
+    pub(crate) special: Vec<(usize, Weight)>,
     /// Tier of every mod on this base (1 = best), see [`rank_tiers`].
     pub(crate) tiers: Vec<u32>,
     /// Mods that can roll on this base at this item level, with their weight.
@@ -154,6 +211,8 @@ pub(crate) struct Inst {
 #[derive(Debug, Clone)]
 pub(crate) struct ReqC {
     pub(crate) group: u32,
+    /// The side the group's mods are on, when they all agree.
+    pub(crate) affix: Option<Affix>,
     pub(crate) max_tier: Option<u32>,
     pub(crate) stat: Option<String>,
     pub(crate) min_value: Option<i32>,
@@ -208,6 +267,7 @@ impl Engine {
         let method_index = index(data.methods.iter().map(|m| m.id.as_str()), "method")?;
 
         let mut base_tags = Vec::with_capacity(data.bases.len());
+        let mut base_caps = Vec::with_capacity(data.bases.len());
         for base in &data.bases {
             let Some(&class) = class_index.get(&base.class) else {
                 return bad(format!(
@@ -218,6 +278,7 @@ impl Engine {
             let mut tags = data.classes[class].tags.clone();
             tags.extend(base.tags.iter().cloned());
             base_tags.push(tags);
+            base_caps.push(data.classes[class].rarities.unwrap_or(data.rarities));
         }
 
         let mut groups: HashMap<String, u32> = HashMap::new();
@@ -259,6 +320,8 @@ impl Engine {
             }
             mods.push(CMod {
                 affix: m.affix,
+                kind: m.kind,
+                tags: m.tags.clone(),
                 groups: ids,
                 tier: m.tier,
                 level: m.level,
@@ -268,66 +331,47 @@ impl Engine {
 
         let mut methods = Vec::with_capacity(data.methods.len());
         for method in &data.methods {
-            if method.effects.is_empty() {
-                return bad(format!("method `{}`: no effects", method.id));
-            }
-            if method
-                .cost
-                .iter()
-                .any(|c| c.count == 0 || c.item.trim().is_empty())
-            {
-                return bad(format!(
-                    "method `{}`: cost needs an item and a count",
-                    method.id
-                ));
-            }
-            let mut effects = Vec::with_capacity(method.effects.len());
-            for e in &method.effects {
-                effects.push(match e {
-                    Effect::SetRarity { rarity } => CEffect::SetRarity(*rarity),
-                    Effect::AddRandom {
-                        count,
-                        min_mod_level,
-                        affix,
-                    } => {
-                        if *count == 0 {
-                            return bad(format!("method `{}`: add_random count 0", method.id));
-                        }
-                        CEffect::AddRandom {
-                            count: *count,
-                            min_level: *min_mod_level,
-                            affix: *affix,
-                        }
-                    }
-                    Effect::RemoveRandom { count, affix } => {
-                        if *count == 0 {
-                            return bad(format!("method `{}`: remove_random count 0", method.id));
-                        }
-                        CEffect::RemoveRandom(*count, *affix)
-                    }
-                    Effect::RerollValues => CEffect::RerollValues,
-                    Effect::AddGuaranteed { mods: list } => {
-                        if list.is_empty() {
-                            return bad(format!("method `{}`: add_guaranteed is empty", method.id));
-                        }
-                        let mut resolved = Vec::with_capacity(list.len());
-                        for g in list {
-                            let Some(&m) = mod_index.get(&g.mod_id) else {
-                                return bad(format!(
-                                    "method `{}`: unknown mod `{}`",
-                                    method.id, g.mod_id
-                                ));
-                            };
-                            resolved.push((g.tags.clone(), m));
-                        }
-                        CEffect::AddGuaranteed(resolved)
-                    }
-                });
-            }
             methods.push(CMethod {
                 requires: method.requires.clone(),
-                effects,
+                effects: compile_method(method, &mod_index)?,
             });
+        }
+        let mut defs = data.methods.clone();
+        let mut variant_of = vec![None; defs.len()];
+        let mut omen_ids = HashMap::new();
+        for (oi, omen) in data.omens.iter().enumerate() {
+            if omen.id.trim().is_empty() || omen.id.contains('+') {
+                return bad(format!("omen #{oi}: id empty or containing `+`"));
+            }
+            if omen_ids.insert(omen.id.clone(), oi).is_some() {
+                return bad(format!("duplicate omen id `{}`", omen.id));
+            }
+            if omen.applies_to.is_empty() || omen.modifiers.is_empty() {
+                return bad(format!(
+                    "omen `{}`: needs `applies_to` and `modifiers`",
+                    omen.id
+                ));
+            }
+            for target in &omen.applies_to {
+                let Some(&mi) = method_index.get(target) else {
+                    return bad(format!("omen `{}`: unknown method `{target}`", omen.id));
+                };
+                let effects = with_omen(&methods[mi].effects, omen).map_err(|msg| {
+                    Error::InvalidData(format!("omen `{}` on `{target}`: {msg}", omen.id))
+                })?;
+                defs.push(omen_def(&data.methods[mi], omen));
+                variant_of.push(Some((mi, oi)));
+                methods.push(CMethod {
+                    requires: methods[mi].requires.clone(),
+                    effects,
+                });
+            }
+        }
+        let mut method_index = method_index;
+        for (i, d) in defs.iter().enumerate().skip(data.methods.len()) {
+            if method_index.insert(d.id.clone(), i).is_some() {
+                return bad(format!("duplicate method id `{}`", d.id));
+            }
         }
 
         Ok(Self {
@@ -339,7 +383,10 @@ impl Engine {
             method_index,
             mods,
             methods,
+            defs,
+            variant_of,
             base_tags,
+            base_caps,
         })
     }
 
@@ -356,6 +403,49 @@ impl Engine {
     /// Where the current weights come from.
     pub fn weights_origin(&self) -> crate::weights::WeightsOrigin {
         self.weights.origin()
+    }
+
+    /// Every method: the data's, in order, then one per (method, omen) pair (id
+    /// `"<method>+<omen>"`, name `"<method name> + <omen name>"`, cost of both).
+    pub fn methods(&self) -> &[MethodDef] {
+        &self.defs
+    }
+
+    /// The (method, omen) pairs built on `method`: the omen and the pair's method id.
+    pub fn omen_variants(&self, method: &str) -> Vec<(&OmenDef, &str)> {
+        let Ok(mi) = self.method(method) else {
+            return Vec::new();
+        };
+        self.variant_of
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| match v {
+                Some((m, o)) if *m == mi => Some((&self.data.omens[*o], self.defs[i].id.as_str())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Class tags plus base tags of a base.
+    pub fn base_tags(&self, base: &str) -> Result<&[String], Error> {
+        Ok(&self.base_tags[self.base(base)?])
+    }
+
+    /// Affix caps of a base (its class's when the class overrides the dataset's).
+    pub fn caps(&self, base: &str) -> Result<RarityLimits, Error> {
+        Ok(self.base_caps[self.base(base)?])
+    }
+
+    /// The side a mod group is on, when all its mods agree.
+    pub fn group_affix(&self, group: &str) -> Option<Affix> {
+        let mut sides = self
+            .data
+            .mods
+            .iter()
+            .filter(|m| m.groups.iter().any(|g| g == group))
+            .map(|m| m.affix);
+        let first = sides.next()?;
+        sides.all(|a| a == first).then_some(first)
     }
 
     /// Uses `weights` for every chance from now on (default: [`DataWeights`]).
@@ -384,6 +474,10 @@ impl Engine {
                     min_level, affix, ..
                 } => {
                     let pool = self.pool_of(&ctx, &st, *min_level, *affix);
+                    return Ok(self.chances(&pool));
+                }
+                CEffect::AddSpecial(a) => {
+                    let pool = self.add_pool(&ctx, &st, a);
                     return Ok(self.chances(&pool));
                 }
                 _ => {}
@@ -421,7 +515,7 @@ impl Engine {
             None => Vec::new(),
         };
         let split = self.roll_split(&ctx, &reqs);
-        let def = &self.data.methods[mi];
+        let def = &self.defs[mi];
         let mut out = StepChance {
             method: def.id.clone(),
             name: def.name.clone(),
@@ -430,7 +524,7 @@ impl Engine {
             added: Vec::new(),
             exact: true,
         };
-        let dist = match self.apply_exact(&ctx, &st, mi, &split, None) {
+        let dist = match self.apply_exact(&ctx, &st, mi, &split, None, &reqs) {
             Ok(d) => d,
             Err(ApplyError::Blocked(b)) => {
                 out.blocked = Some(b);
@@ -443,7 +537,7 @@ impl Engine {
                 let w = 1.0 / f64::from(STEP_SAMPLES);
                 let mut sampled: Dist = Vec::with_capacity(STEP_SAMPLES as usize);
                 for _ in 0..STEP_SAMPLES {
-                    match self.apply_sample(&ctx, &st, mi, &mut rng) {
+                    match self.apply_sample(&ctx, &st, mi, &reqs, &mut rng) {
                         Ok(s) => sampled.push((s, w)),
                         Err(b) => {
                             out.blocked = Some(b);
@@ -485,8 +579,7 @@ impl Engine {
 
     /// [`Engine::step`] for every method in the data, in data order.
     pub fn step_all(&self, item: &Item, target: Option<&Target>) -> Result<Vec<StepChance>, Error> {
-        self.data
-            .methods
+        self.defs
             .iter()
             .map(|m| self.step(item, &m.id, target))
             .collect()
@@ -533,8 +626,8 @@ impl Engine {
         Ok(ctx.tiers[m])
     }
 
-    pub(crate) fn rarity_limit(&self, rarity: Rarity, affix: Affix) -> u32 {
-        self.data.rarities.get(rarity).of(affix)
+    pub(crate) fn rarity_limit(&self, ctx: &Ctx, rarity: Rarity, affix: Affix) -> u32 {
+        ctx.caps.get(rarity).of(affix)
     }
 
     /// Checks an item against the data and splits it into the fixed and the changing part.
@@ -548,7 +641,7 @@ impl Engine {
                 (w > 0).then_some((i, w))
             })
             .collect();
-        let rollable: Vec<(usize, Weight)> = on_base
+        let all: Vec<(usize, Weight)> = on_base
             .iter()
             .filter(|(i, _)| self.mods[*i].level <= item.item_level)
             .filter_map(|&(i, w)| {
@@ -556,6 +649,12 @@ impl Engine {
                 (weight.value.is_finite() && weight.value > 0.0).then_some((i, weight))
             })
             .collect();
+        // Regular mods are the random pool; desecrated ones have their own (crafted mods are
+        // never random).
+        let (rollable, special): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .filter(|(i, _)| self.mods[*i].kind != ModKind::Crafted)
+            .partition(|(i, _)| self.mods[*i].kind == ModKind::Regular);
         let on_base: Vec<usize> = on_base.into_iter().map(|(i, _)| i).collect();
         let tiers = rank_tiers(&self.mods, &on_base);
         let mut acc = 0.0;
@@ -568,6 +667,9 @@ impl Engine {
             .collect();
         let ctx = Ctx {
             tags,
+            caps: self.base_caps[base],
+            item_level: item.item_level,
+            special,
             tiers,
             rollable,
             cum,
@@ -584,7 +686,7 @@ impl Engine {
         };
         for affix in [Affix::Prefix, Affix::Suffix] {
             let n = self.count(&st, affix);
-            let cap = self.rarity_limit(st.rarity, affix);
+            let cap = self.rarity_limit(&ctx, st.rarity, affix);
             if n > cap {
                 return Err(Error::InvalidItem(format!(
                     "{n} {}es on a {} item (at most {cap})",
@@ -653,6 +755,7 @@ impl Engine {
         })?;
         Ok(ReqC {
             group,
+            affix: self.group_affix(&r.group),
             max_tier: r.max_tier,
             stat: r.stat.clone(),
             min_value: r.min_value,
@@ -684,6 +787,10 @@ impl Engine {
     /// Group and tier (on this base) match, values aside.
     pub(crate) fn req_kind_matches(&self, ctx: &Ctx, r: &ReqC, m: usize) -> bool {
         self.mods[m].groups.contains(&r.group) && r.max_tier.is_none_or(|t| ctx.tiers[m] <= t)
+    }
+
+    pub(crate) fn affix_of(&self, m: usize) -> Affix {
+        self.mods[m].affix
     }
 
     pub(crate) fn req_met_by(&self, ctx: &Ctx, r: &ReqC, inst: &Inst) -> bool {
@@ -722,6 +829,7 @@ impl Engine {
             .filter(|&i| {
                 !ctx.rollable
                     .iter()
+                    .chain(&ctx.special)
                     .map(|(m, _)| *m)
                     .chain(guaranteed.iter().copied())
                     .any(|m| self.req_kind_matches(ctx, &reqs[i], m))
@@ -736,8 +844,203 @@ impl Engine {
             .count() as u32
     }
 
-    pub(crate) fn has_free(&self, st: &State, affix: Affix) -> bool {
-        self.count(st, affix) < self.rarity_limit(st.rarity, affix)
+    pub(crate) fn has_free(&self, ctx: &Ctx, st: &State, affix: Affix) -> bool {
+        self.count(st, affix) < self.rarity_limit(ctx, st.rarity, affix)
+    }
+
+    fn count_kind(&self, st: &State, kind: ModKind) -> u32 {
+        st.mods
+            .iter()
+            .filter(|i| self.mods[i.m].kind == kind)
+            .count() as u32
+    }
+
+    pub(crate) fn at_limit(&self, st: &State, kind: ModKind) -> bool {
+        self.data
+            .limits
+            .of(kind)
+            .is_some_and(|l| self.count_kind(st, kind) >= l)
+    }
+
+    pub(crate) fn mod_kind(&self, m: usize) -> ModKind {
+        self.mods[m].kind
+    }
+
+    /// A mod is useful to the player's choice when it could meet an unmet goal requirement.
+    fn useful(&self, ctx: &Ctx, goal: &[ReqC], st: &State, m: usize) -> bool {
+        goal.iter()
+            .any(|r| self.req_kind_matches(ctx, r, m) && !self.req_met(ctx, r, st))
+    }
+
+    /// For an addition that shows `n` options (independent weighted draws), keeping the most
+    /// useful (useful first, then data order), with `rerolls` new rounds while none is useful:
+    /// the chance each pool entry is the one added. `n = 1, rerolls = 0` is the plain draw.
+    fn choice(
+        &self,
+        ctx: &Ctx,
+        pool: &[(usize, Weight)],
+        n: u32,
+        rerolls: u32,
+        goal: &[ReqC],
+        st: &State,
+    ) -> Vec<(usize, f64)> {
+        let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
+        if n <= 1 && rerolls == 0 {
+            return pool.iter().map(|&(m, w)| (m, w.value / total)).collect();
+        }
+        let mut ranked: Vec<(usize, f64, bool)> = pool
+            .iter()
+            .map(|&(m, w)| (m, w.value / total, self.useful(ctx, goal, st, m)))
+            .collect();
+        ranked.sort_by_key(|&(m, _, useful)| (!useful, m));
+        let n = n.max(1) as i32;
+        // tail[i] = share of the entries ranked i or worse.
+        let mut tail = vec![0.0; ranked.len() + 1];
+        for i in (0..ranked.len()).rev() {
+            tail[i] = tail[i + 1] + ranked[i].1;
+        }
+        let none_useful = tail[ranked.iter().take_while(|r| r.2).count()].powi(n);
+        let keep_useful: f64 = (0..=rerolls as i32).map(|k| none_useful.powi(k)).sum();
+        let keep_any = none_useful.powi(rerolls as i32);
+        ranked
+            .iter()
+            .enumerate()
+            .map(|(i, &(m, _, useful))| {
+                let first = tail[i].powi(n) - tail[i + 1].powi(n);
+                (m, first * if useful { keep_useful } else { keep_any })
+            })
+            .filter(|(_, p)| *p > 0.0)
+            .collect()
+    }
+
+    /// One draw of [`Engine::choice`].
+    #[allow(clippy::too_many_arguments)]
+    fn choice_sample(
+        &self,
+        ctx: &Ctx,
+        pool: &[(usize, Weight)],
+        n: u32,
+        rerolls: u32,
+        goal: &[ReqC],
+        st: &State,
+        rng: &mut Rng,
+    ) -> usize {
+        let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
+        let draw = |rng: &mut Rng| {
+            let mut pick = rng.unit() * total;
+            for &(m, w) in pool {
+                if pick < w.value {
+                    return m;
+                }
+                pick -= w.value;
+            }
+            pool[pool.len() - 1].0
+        };
+        let mut round = 0;
+        loop {
+            let mut best: Option<(bool, usize)> = None;
+            for _ in 0..n.max(1) {
+                let m = draw(rng);
+                let key = (!self.useful(ctx, goal, st, m), m);
+                if best.is_none_or(|b| key < b) {
+                    best = Some(key);
+                }
+            }
+            let (useless, m) = best.unwrap_or((true, pool[0].0));
+            if !useless || round >= rerolls {
+                return m;
+            }
+            round += 1;
+        }
+    }
+
+    /// The pool one addition of `a` draws from, `fill_first` applied.
+    fn add_pool(&self, ctx: &Ctx, st: &State, a: &AddC) -> Vec<(usize, Weight)> {
+        if self.at_limit(st, a.pool) {
+            return Vec::new();
+        }
+        let list = match a.pool {
+            ModKind::Regular => &ctx.rollable,
+            _ => &ctx.special,
+        };
+        let pick = |only: Option<Affix>| -> Vec<(usize, Weight)> {
+            let ok = self.eligible(ctx, st, a.min_level, only);
+            list.iter()
+                .filter(|(m, _)| {
+                    ok(*m)
+                        && a.tag
+                            .as_deref()
+                            .is_none_or(|t| self.mods[*m].tags.iter().any(|x| x == t))
+                })
+                .copied()
+                .collect()
+        };
+        if let Some(first) = a.fill_first
+            && a.affix.is_none_or(|x| x == first)
+            && self.has_free(ctx, st, first)
+        {
+            let only = pick(Some(first));
+            if !only.is_empty() {
+                return only;
+            }
+        }
+        pick(a.affix)
+    }
+
+    /// Whether an addition of `a` first removes a mod to make room.
+    fn needs_room(&self, ctx: &Ctx, st: &State, a: &AddC) -> bool {
+        a.make_room
+            && !self.has_free(ctx, st, Affix::Prefix)
+            && !self.has_free(ctx, st, Affix::Suffix)
+            && !self.at_limit(st, a.pool)
+    }
+
+    /// Indices of the mods an extended removal can pick (each equally likely).
+    fn removable_special(&self, st: &State, r: &RemoveC) -> Vec<usize> {
+        let idx: Vec<usize> = (0..st.mods.len())
+            .filter(|&i| {
+                let inst = &st.mods[i];
+                let d = &self.mods[inst.m];
+                !inst.fractured
+                    && r.affix.is_none_or(|a| d.affix == a)
+                    && r.kind.is_none_or(|k| d.kind == k)
+            })
+            .collect();
+        if !r.lowest_level {
+            return idx;
+        }
+        let Some(low) = idx.iter().map(|&i| self.mods[st.mods[i].m].level).min() else {
+            return idx;
+        };
+        idx.into_iter()
+            .filter(|&i| self.mods[st.mods[i].m].level == low)
+            .collect()
+    }
+
+    fn remove_exact(&self, s: &State, p: f64, idx: &[usize], out: &mut Dist) {
+        if idx.is_empty() {
+            out.push((s.clone(), p));
+            return;
+        }
+        let q = p / idx.len() as f64;
+        for &i in idx {
+            let mut t = s.clone();
+            t.mods.remove(i);
+            out.push((t, q));
+        }
+    }
+
+    fn remove_sample(s: &mut State, idx: &[usize], rng: &mut Rng) {
+        if idx.is_empty() {
+            return;
+        }
+        let i = idx[rng.below(idx.len() as u64) as usize];
+        s.mods.remove(i);
+    }
+
+    /// Whether a method only foresees (Hinekora's Lock).
+    pub(crate) fn foresees(&self, method: usize) -> bool {
+        matches!(self.methods[method].effects.as_slice(), [CEffect::Foresee])
     }
 
     pub(crate) fn roll_split(&self, ctx: &Ctx, reqs: &[ReqC]) -> RollSplit {
@@ -795,7 +1098,7 @@ impl Engine {
         min_level: u32,
         only: Option<Affix>,
     ) -> Vec<(usize, Weight)> {
-        let ok = self.eligible(st, min_level, only);
+        let ok = self.eligible(ctx, st, min_level, only);
         ctx.rollable
             .iter()
             .filter(|(m, _)| ok(*m))
@@ -806,13 +1109,14 @@ impl Engine {
     /// Whether mod `m` could be added to `st` now (affix free, group open, level).
     fn eligible(
         &self,
+        ctx: &Ctx,
         st: &State,
         min_level: u32,
         only: Option<Affix>,
     ) -> impl Fn(usize) -> bool + '_ {
         let free = [
-            self.has_free(st, Affix::Prefix),
-            self.has_free(st, Affix::Suffix),
+            self.has_free(ctx, st, Affix::Prefix),
+            self.has_free(ctx, st, Affix::Suffix),
         ];
         let taken: Vec<u32> = st
             .mods
@@ -841,7 +1145,7 @@ impl Engine {
         only: Option<Affix>,
         rng: &mut Rng,
     ) -> Option<usize> {
-        let ok = self.eligible(st, min_level, only);
+        let ok = self.eligible(ctx, st, min_level, only);
         // Rejection: draw from every mod that can roll by weight, keep the first eligible
         // one. Exact for the eligible pool; a scan takes over when most draws are rejected.
         if let Some(&full) = ctx.cum.last() {
@@ -905,8 +1209,10 @@ impl Engine {
             .map(|(_, m)| *m)
     }
 
-    pub(crate) fn can_add(&self, st: &State, m: usize) -> bool {
-        self.has_free(st, self.mods[m].affix) && !self.group_taken(st, m)
+    pub(crate) fn can_add(&self, ctx: &Ctx, st: &State, m: usize) -> bool {
+        self.has_free(ctx, st, self.mods[m].affix)
+            && !self.group_taken(st, m)
+            && !self.at_limit(st, self.mods[m].kind)
     }
 
     /// Whether `method` can be used on the item (same answer for exact and sampled use).
@@ -916,7 +1222,22 @@ impl Engine {
         if !req.rarity.is_empty() && !req.rarity.contains(&st.rarity) {
             return Err(Blocked::Rarity);
         }
-        if req.free_affix && !self.has_free(st, Affix::Prefix) && !self.has_free(st, Affix::Suffix)
+        if req.max_item_level.is_some_and(|l| ctx.item_level > l) {
+            return Err(Blocked::ItemLevel);
+        }
+        if !req.any_tag.is_empty() && !req.any_tag.iter().any(|t| ctx.tags.contains(t)) {
+            return Err(Blocked::ItemClass);
+        }
+        if (st.mods.len() as u32) < req.min_total_mods
+            || req
+                .max_fractured
+                .is_some_and(|f| st.mods.iter().filter(|i| i.fractured).count() as u32 > f)
+        {
+            return Err(Blocked::ModCount);
+        }
+        if req.free_affix
+            && !self.has_free(ctx, st, Affix::Prefix)
+            && !self.has_free(ctx, st, Affix::Suffix)
         {
             return Err(Blocked::NoFreeAffix);
         }
@@ -961,11 +1282,35 @@ impl Engine {
                     if self.group_taken(&probe, m) {
                         return Err(Blocked::GuaranteedTaken);
                     }
-                    if !removed && !self.has_free(&probe, self.mods[m].affix) {
+                    if self.at_limit(&probe, self.mods[m].kind) {
+                        return Err(Blocked::Limit);
+                    }
+                    if !removed && !self.has_free(ctx, &probe, self.mods[m].affix) {
                         return Err(Blocked::NoFreeAffix);
                     }
                     changed = true;
                 }
+                CEffect::AddSpecial(a) => {
+                    if a.pool != ModKind::Regular && self.at_limit(&probe, a.pool) {
+                        return Err(Blocked::Limit);
+                    }
+                    if !changed
+                        && (!self.add_pool(ctx, &probe, a).is_empty()
+                            || (self.needs_room(ctx, &probe, a) && Self::removable(&probe) > 0))
+                    {
+                        changed = true;
+                    }
+                }
+                CEffect::RemoveSpecial(r) => {
+                    if !self.removable_special(&probe, r).is_empty() {
+                        changed = true;
+                        removed = true;
+                    }
+                }
+                CEffect::Fracture => {
+                    changed |= probe.mods.iter().any(|i| !i.fractured);
+                }
+                CEffect::Foresee => {}
             }
         }
         if changed {
@@ -987,6 +1332,7 @@ impl Engine {
         method: usize,
         split: &RollSplit,
         keep: Option<&[usize]>,
+        goal: &[ReqC],
     ) -> Result<Dist, ApplyError> {
         self.check(ctx, st, method).map_err(ApplyError::Blocked)?;
         let allowed = |m: usize| keep.is_none_or(|k| k.contains(&m));
@@ -1088,7 +1434,7 @@ impl Engine {
                         return Err(ApplyError::Blocked(Blocked::NoGuaranteedMod));
                     };
                     for (s, p) in dist {
-                        if self.can_add(&s, m) {
+                        if self.can_add(ctx, &s, m) {
                             if allowed(m) {
                                 for (vals, q) in split.of(m) {
                                     next.push((with(&s, m, vals.clone()), p * q));
@@ -1099,6 +1445,69 @@ impl Engine {
                         }
                     }
                 }
+                CEffect::AddSpecial(a) => {
+                    next = dist;
+                    if a.make_room {
+                        let mut step = Vec::with_capacity(next.len());
+                        for (s, p) in next {
+                            if self.needs_room(ctx, &s, a) {
+                                let idx = self.removable_idx(&s, None);
+                                self.remove_exact(&s, p, &idx, &mut step);
+                            } else {
+                                step.push((s, p));
+                            }
+                        }
+                        next = merge(step);
+                    }
+                    for _ in 0..a.count {
+                        let mut step = Vec::with_capacity(next.len());
+                        for (s, p) in next {
+                            let pool = self.add_pool(ctx, &s, a);
+                            if pool.is_empty() {
+                                step.push((s, p));
+                                continue;
+                            }
+                            for (m, q) in self.choice(ctx, &pool, a.choose, a.rerolls, goal, &s) {
+                                if !allowed(m) {
+                                    continue;
+                                }
+                                for (vals, r) in split.of(m) {
+                                    step.push((with(&s, m, vals.clone()), p * q * r));
+                                }
+                            }
+                            over(step.len())?;
+                        }
+                        next = merge(step);
+                    }
+                }
+                CEffect::RemoveSpecial(r) => {
+                    next = dist;
+                    for _ in 0..r.count {
+                        let mut step = Vec::with_capacity(next.len());
+                        for (s, p) in next {
+                            let idx = self.removable_special(&s, r);
+                            self.remove_exact(&s, p, &idx, &mut step);
+                            over(step.len())?;
+                        }
+                        next = merge(step);
+                    }
+                }
+                CEffect::Fracture => {
+                    for (s, p) in dist {
+                        let idx: Vec<usize> = (0..s.mods.len())
+                            .filter(|&i| !s.mods[i].fractured)
+                            .collect();
+                        if idx.is_empty() {
+                            next.push((s, p));
+                            continue;
+                        }
+                        let q = p / idx.len() as f64;
+                        for i in idx {
+                            next.push((fractured(&s, i), q));
+                        }
+                    }
+                }
+                CEffect::Foresee => next = dist,
             }
             over(next.len())?;
             dist = merge(next);
@@ -1125,6 +1534,7 @@ impl Engine {
         ctx: &Ctx,
         st: &State,
         method: usize,
+        goal: &[ReqC],
         rng: &mut Rng,
     ) -> Result<State, Blocked> {
         self.check(ctx, st, method)?;
@@ -1168,11 +1578,46 @@ impl Engine {
                     let Some(m) = self.guaranteed(ctx, list) else {
                         return Err(Blocked::NoGuaranteedMod);
                     };
-                    if self.can_add(&s, m) {
+                    if self.can_add(ctx, &s, m) {
                         let vals = self.roll(m, rng);
                         s = with(&s, m, vals);
                     }
                 }
+                CEffect::AddSpecial(a) => {
+                    if self.needs_room(ctx, &s, a) {
+                        let idx = self.removable_idx(&s, None);
+                        Self::remove_sample(&mut s, &idx, rng);
+                    }
+                    for _ in 0..a.count {
+                        let pool = self.add_pool(ctx, &s, a);
+                        if pool.is_empty() {
+                            break;
+                        }
+                        let chosen =
+                            self.choice_sample(ctx, &pool, a.choose, a.rerolls, goal, &s, rng);
+                        let vals = self.roll(chosen, rng);
+                        s = with(&s, chosen, vals);
+                    }
+                }
+                CEffect::RemoveSpecial(r) => {
+                    for _ in 0..r.count {
+                        let idx = self.removable_special(&s, r);
+                        if idx.is_empty() {
+                            break;
+                        }
+                        Self::remove_sample(&mut s, &idx, rng);
+                    }
+                }
+                CEffect::Fracture => {
+                    let idx: Vec<usize> = (0..s.mods.len())
+                        .filter(|&i| !s.mods[i].fractured)
+                        .collect();
+                    if !idx.is_empty() {
+                        let i = idx[rng.below(idx.len() as u64) as usize];
+                        s = fractured(&s, i);
+                    }
+                }
+                CEffect::Foresee => {}
             }
         }
         Ok(s)
@@ -1231,6 +1676,13 @@ fn with(s: &State, m: usize, vals: Vec<i32>) -> State {
     t
 }
 
+fn fractured(s: &State, i: usize) -> State {
+    let mut t = s.clone();
+    t.mods[i].fractured = true;
+    t.mods.sort();
+    t
+}
+
 /// Adds up equal states. Ordered, so results don't depend on hashing.
 pub(crate) fn merge(dist: Dist) -> Dist {
     if dist.len() < 2 {
@@ -1276,4 +1728,267 @@ fn rank_tiers(mods: &[CMod], on_base: &[usize]) -> Vec<u32> {
         }
     }
     out
+}
+
+/// Compiles a data method's effects, checking each.
+fn compile_method(
+    method: &MethodDef,
+    mod_index: &HashMap<String, usize>,
+) -> Result<Vec<CEffect>, Error> {
+    let bad = |msg: String| Err(Error::InvalidData(format!("method `{}`: {msg}", method.id)));
+    if method.effects.is_empty() {
+        return bad("no effects".into());
+    }
+    if method
+        .cost
+        .iter()
+        .any(|c| c.count == 0 || c.item.trim().is_empty())
+    {
+        return bad("cost needs an item and a count".into());
+    }
+    let mut effects = Vec::with_capacity(method.effects.len());
+    for e in &method.effects {
+        effects.push(match e {
+            Effect::SetRarity { rarity } => CEffect::SetRarity(*rarity),
+            Effect::AddRandom {
+                count,
+                min_mod_level,
+                affix,
+                pool,
+                choose_from,
+                make_room,
+            } => {
+                if *count == 0 {
+                    return bad("add_random count 0".into());
+                }
+                if *pool == ModKind::Crafted {
+                    return bad("crafted mods are only added by add_guaranteed".into());
+                }
+                if *pool == ModKind::Regular && *choose_from <= 1 && !make_room {
+                    CEffect::AddRandom {
+                        count: *count,
+                        min_level: *min_mod_level,
+                        affix: *affix,
+                    }
+                } else {
+                    CEffect::AddSpecial(AddC {
+                        count: *count,
+                        min_level: *min_mod_level,
+                        affix: *affix,
+                        pool: *pool,
+                        tag: None,
+                        choose: (*choose_from).max(1),
+                        rerolls: 0,
+                        make_room: *make_room,
+                        fill_first: None,
+                    })
+                }
+            }
+            Effect::RemoveRandom { count, affix } => {
+                if *count == 0 {
+                    return bad("remove_random count 0".into());
+                }
+                CEffect::RemoveRandom(*count, *affix)
+            }
+            Effect::RerollValues => CEffect::RerollValues,
+            Effect::AddGuaranteed { mods: list } => {
+                if list.is_empty() {
+                    return bad("add_guaranteed is empty".into());
+                }
+                let mut resolved = Vec::with_capacity(list.len());
+                for g in list {
+                    let Some(&m) = mod_index.get(&g.mod_id) else {
+                        return bad(format!("unknown mod `{}`", g.mod_id));
+                    };
+                    resolved.push((g.tags.clone(), m));
+                }
+                CEffect::AddGuaranteed(resolved)
+            }
+            Effect::Fracture => CEffect::Fracture,
+            Effect::Foresee => {
+                if method.effects.len() != 1 {
+                    return bad("`foresee` must be the method's only effect".into());
+                }
+                CEffect::Foresee
+            }
+        });
+    }
+    Ok(effects)
+}
+
+fn special(count: u32, min_level: u32, affix: Option<Affix>) -> AddC {
+    AddC {
+        count,
+        min_level,
+        affix,
+        pool: ModKind::Regular,
+        tag: None,
+        choose: 1,
+        rerolls: 0,
+        make_room: false,
+        fill_first: None,
+    }
+}
+
+/// A method's effects with an omen applied; every modifier must change at least one effect.
+fn with_omen(effects: &[CEffect], omen: &OmenDef) -> Result<Vec<CEffect>, String> {
+    let mut out = effects.to_vec();
+    for modifier in &omen.modifiers {
+        if let OmenModifier::SetCount { count: 0, .. } = modifier {
+            return Err("set_count 0".into());
+        }
+        let mut hit = false;
+        for e in &mut out {
+            // Modifiers the plain effects can't express turn them into their extended form.
+            let needs_special_add = matches!(
+                modifier,
+                OmenModifier::FillFirst { .. } | OmenModifier::RequireTag { .. }
+            );
+            let needs_special_remove = matches!(
+                modifier,
+                OmenModifier::RemoveLowestLevel | OmenModifier::RemoveOnlyKind { .. }
+            );
+            if let CEffect::AddRandom {
+                count,
+                min_level,
+                affix,
+            } = e
+                && needs_special_add
+            {
+                *e = CEffect::AddSpecial(special(*count, *min_level, *affix));
+            }
+            if let CEffect::RemoveRandom(count, affix) = e
+                && needs_special_remove
+            {
+                *e = CEffect::RemoveSpecial(RemoveC {
+                    count: *count,
+                    affix: *affix,
+                    kind: None,
+                    lowest_level: false,
+                });
+            }
+            hit |= match (modifier, e) {
+                (
+                    OmenModifier::OnlyAffix {
+                        on: OmenOn::Add,
+                        affix,
+                    },
+                    CEffect::AddRandom { affix: a, .. },
+                ) => {
+                    *a = Some(*affix);
+                    true
+                }
+                (
+                    OmenModifier::OnlyAffix {
+                        on: OmenOn::Add,
+                        affix,
+                    },
+                    CEffect::AddSpecial(a),
+                ) => {
+                    a.affix = Some(*affix);
+                    true
+                }
+                (
+                    OmenModifier::OnlyAffix {
+                        on: OmenOn::Remove,
+                        affix,
+                    },
+                    CEffect::RemoveRandom(_, a),
+                ) => {
+                    *a = Some(*affix);
+                    true
+                }
+                (
+                    OmenModifier::OnlyAffix {
+                        on: OmenOn::Remove,
+                        affix,
+                    },
+                    CEffect::RemoveSpecial(r),
+                ) => {
+                    r.affix = Some(*affix);
+                    true
+                }
+                (
+                    OmenModifier::SetCount {
+                        on: OmenOn::Add,
+                        count,
+                    },
+                    CEffect::AddRandom { count: c, .. },
+                ) => {
+                    *c = *count;
+                    true
+                }
+                (
+                    OmenModifier::SetCount {
+                        on: OmenOn::Add,
+                        count,
+                    },
+                    CEffect::AddSpecial(a),
+                ) => {
+                    a.count = *count;
+                    true
+                }
+                (
+                    OmenModifier::SetCount {
+                        on: OmenOn::Remove,
+                        count,
+                    },
+                    CEffect::RemoveRandom(c, _),
+                ) => {
+                    *c = *count;
+                    true
+                }
+                (
+                    OmenModifier::SetCount {
+                        on: OmenOn::Remove,
+                        count,
+                    },
+                    CEffect::RemoveSpecial(r),
+                ) => {
+                    r.count = *count;
+                    true
+                }
+                (OmenModifier::RemoveLowestLevel, CEffect::RemoveSpecial(r)) => {
+                    r.lowest_level = true;
+                    true
+                }
+                (OmenModifier::RemoveOnlyKind { kind }, CEffect::RemoveSpecial(r)) => {
+                    r.kind = Some(*kind);
+                    true
+                }
+                (OmenModifier::FillFirst { affix }, CEffect::AddSpecial(a)) => {
+                    a.fill_first = Some(*affix);
+                    true
+                }
+                (OmenModifier::RequireTag { tag }, CEffect::AddSpecial(a)) => {
+                    a.tag = Some(tag.clone());
+                    true
+                }
+                (OmenModifier::RerollChoices { times }, CEffect::AddSpecial(a)) if a.choose > 1 => {
+                    a.rerolls += *times;
+                    true
+                }
+                _ => false,
+            };
+        }
+        if !hit {
+            return Err(format!("{modifier:?} changes none of the method's effects"));
+        }
+    }
+    Ok(out)
+}
+
+fn omen_def(method: &MethodDef, omen: &OmenDef) -> MethodDef {
+    let mut cost = method.cost_items();
+    cost.push(CostItem {
+        item: omen.name.clone(),
+        count: 1,
+    });
+    MethodDef {
+        id: format!("{}+{}", method.id, omen.id),
+        name: format!("{} + {}", method.name, omen.name),
+        cost,
+        requires: method.requires.clone(),
+        effects: method.effects.clone(),
+    }
 }
