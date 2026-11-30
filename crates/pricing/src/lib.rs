@@ -1,12 +1,18 @@
 //! Price lookups for parsed items.
 //!
-//! Today: aggregated prices for currency and uniques from poe2scout, cached in memory and
-//! refreshed at most once per `Config::refresh`. Rares (trade API, isolated and optional)
-//! come next.
+//! - Currency and uniques: aggregated prices from poe2scout, cached in memory and refreshed
+//!   at most once per `Config::refresh`.
+//! - Normal, magic and rare items: an optional [`RarePriceSource`] (the PoE 2 trade API in
+//!   `trade`, off by default in the app). The rest of the crate only sees the trait, so the
+//!   trade code stays isolated and can be dropped without touching anything else.
 
 mod scout;
+mod trade;
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use item_parser::{Item, Rarity};
@@ -19,6 +25,24 @@ pub enum Error {
     Http(#[from] reqwest::Error),
     #[error("league not found in price source")]
     NoLeague,
+    #[error("this item is not priced by the trade search")]
+    NotTradeable,
+    #[error("none of the item's mods match a trade stat")]
+    NoMatchingMods { skipped: Vec<String> },
+    #[error("no listings found on trade for this item")]
+    NoListings,
+    #[error("trade listings use currencies that can't be converted")]
+    NoConvertibleListings,
+    #[error("trade rate limit reached; try again in {wait_secs}s")]
+    RateLimited { wait_secs: u64 },
+    #[error("trade API unavailable after a failed request; try again in {wait_secs}s")]
+    Cooldown { wait_secs: u64 },
+    #[error("the trade API asks for a login; exiled never logs in, so rare prices are unavailable")]
+    LoginRequired,
+    #[error("the trade API refused the request (HTTP {0})")]
+    Refused(u16),
+    #[error("the trade API rejected the search: {0}")]
+    Rejected(String),
 }
 
 #[derive(Debug, Clone)]
@@ -26,8 +50,12 @@ pub struct Config {
     /// `None` = the source's current challenge league.
     pub league: Option<String>,
     pub scout_url: String,
+    /// Origin of the PoE 2 trade API (`/api/trade2/...`) and site (`/trade2/...`).
+    pub trade_url: String,
     pub user_agent: String,
     pub refresh: Duration,
+    /// How long a trade search result is reused for the same league and query.
+    pub trade_cache_ttl: Duration,
 }
 
 impl Default for Config {
@@ -35,13 +63,15 @@ impl Default for Config {
         Self {
             league: None,
             scout_url: "https://api.poe2scout.com".into(),
+            trade_url: "https://www.pathofexile.com".into(),
             user_agent: concat!(
                 "exiled/",
                 env!("CARGO_PKG_VERSION"),
-                " (Path of Exile 2 price-check overlay)"
+                " (+https://exiled.denilsonlehner.com)"
             )
             .into(),
             refresh: Duration::from_secs(60 * 60),
+            trade_cache_ttl: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -55,11 +85,15 @@ pub struct Quote {
     /// Price of one unit, in `unit`.
     pub value: f64,
     pub unit: String,
-    /// Lowest/highest daily price over the last week, in `unit`.
+    /// poe2scout: lowest/highest daily price over the last week. Trade: cheapest/most
+    /// expensive of the listings the quote is based on. In `unit`.
     pub low: Option<f64>,
     pub high: Option<f64>,
-    /// Trade volume reported by the source for the last day.
+    /// poe2scout: trade volume for the last day. Trade: number of listings used.
     pub volume: Option<u32>,
+    /// Mod lines left out of the trade search because no trade stat matched them.
+    /// Always empty for poe2scout.
+    pub skipped_mods: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,12 +126,7 @@ impl Snapshot {
             _ => None,
         }?;
 
-        let (scale, unit) = match self.divine_price {
-            Some(div) if div > 0.0 && entry.price >= div && item.base_type != "Divine Orb" => {
-                (div, "Divine Orb".to_string())
-            }
-            _ => (1.0, self.unit.clone()),
-        };
+        let (scale, unit) = self.display_scale(entry.price, &item.base_type);
 
         Some(Quote {
             source: "poe2scout".into(),
@@ -108,23 +137,119 @@ impl Snapshot {
             low: entry.low.map(|v| v / scale),
             high: entry.high.map(|v| v / scale),
             volume: entry.volume,
+            skipped_mods: Vec::new(),
         })
     }
+
+    /// Price of one unit of a currency (by full name, e.g. "Regal Orb") in `self.unit`.
+    pub fn currency_value(&self, name: &str) -> Option<f64> {
+        if name == self.unit {
+            return Some(1.0);
+        }
+        if name == "Divine Orb"
+            && let Some(div) = self.divine_price.filter(|d| *d > 0.0)
+        {
+            return Some(div);
+        }
+        self.currency
+            .get(name)
+            .map(|e| e.price)
+            .filter(|p| *p > 0.0)
+    }
+
+    /// Divisor and unit to show `price` (in `self.unit`) with: divines above one divine.
+    pub(crate) fn display_scale(&self, price: f64, item_base: &str) -> (f64, String) {
+        match self.divine_price {
+            Some(div) if div > 0.0 && price >= div && item_base != "Divine Orb" => {
+                (div, "Divine Orb".to_string())
+            }
+            _ => (1.0, self.unit.clone()),
+        }
+    }
 }
+
+/// Boxed future, so [`RarePriceSource`] stays usable as a trait object.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Knobs for one rare price check, set by the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RareOptions {
+    /// Each mod value is searched within ±this percent (clamped to 1..=50).
+    pub range_pct: u8,
+    /// How many of the cheapest listings the quote uses (clamped to 1..=10: the trade
+    /// fetch endpoint returns at most 10 listings per call, and we make one call).
+    pub listings: u8,
+}
+
+impl Default for RareOptions {
+    fn default() -> Self {
+        Self {
+            range_pct: 10,
+            listings: 10,
+        }
+    }
+}
+
+impl RareOptions {
+    pub fn clamped(self) -> Self {
+        Self {
+            range_pct: self.range_pct.clamp(1, 50),
+            listings: self.listings.clamp(1, 10),
+        }
+    }
+}
+
+/// One rare price lookup handed to a [`RarePriceSource`].
+pub struct RareRequest<'a> {
+    pub item: &'a Item,
+    pub league: &'a str,
+    /// Aggregated prices used to convert listing currencies, when available.
+    pub rates: Option<&'a Snapshot>,
+    pub options: RareOptions,
+}
+
+/// A price source for items without an aggregated price (normal, magic, rare).
+///
+/// Implementations make at most one search and one listing fetch per call and never retry.
+pub trait RarePriceSource: Send + Sync {
+    fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>>;
+
+    /// Loads static data (e.g. the stat list) ahead of the first check.
+    fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>>;
+}
+
+/// With no snapshot yet, a failed poe2scout download is not retried by rare checks for
+/// this long, so a dead aggregator doesn't stall every trade lookup.
+const SCOUT_RETRY: Duration = Duration::from_secs(60);
 
 pub struct Pricer {
     config: Config,
     scout: scout::Client,
-    cache: Mutex<Option<(Instant, Snapshot)>>,
+    rare: Box<dyn RarePriceSource>,
+    cache: Mutex<Option<(Instant, Arc<Snapshot>)>>,
+    scout_failed_at: std::sync::Mutex<Option<Instant>>,
 }
 
 impl Pricer {
+    /// poe2scout plus the trade API as the rare source. Creating it makes no request;
+    /// the trade API is only called by [`Pricer::price_rare`].
     pub fn new(config: Config) -> Self {
+        let rare = Box::new(trade::TradeSource::new(
+            &config.trade_url,
+            &config.user_agent,
+            config.trade_cache_ttl,
+        ));
+        Self::with_rare_source(config, rare)
+    }
+
+    pub fn with_rare_source(config: Config, rare: Box<dyn RarePriceSource>) -> Self {
         let scout = scout::Client::new(&config.scout_url, &config.user_agent);
         Self {
             config,
             scout,
+            rare,
             cache: Mutex::new(None),
+            scout_failed_at: std::sync::Mutex::new(None),
         }
     }
 
@@ -134,7 +259,13 @@ impl Pricer {
         self.refresh(&mut cache).await
     }
 
-    /// Price for an item, or `None` when the source has no data for it.
+    /// Loads the rare source's static data. Call only when the player enabled it.
+    pub async fn warm_up_rare(&self) -> Result<(), Error> {
+        self.rare.warm_up().await
+    }
+
+    /// Aggregated price for currency, uniques and gems, or `None` when the source has no
+    /// data for it (or the item is normal/magic/rare: see [`Pricer::price_rare`]).
     pub async fn price(&self, item: &Item) -> Result<Option<Quote>, Error> {
         if !matches!(item.rarity, Rarity::Currency | Rarity::Unique | Rarity::Gem) {
             return Ok(None);
@@ -144,13 +275,54 @@ impl Pricer {
         Ok(cache.as_ref().and_then(|(_, snap)| snap.quote(item)))
     }
 
-    async fn refresh(&self, cache: &mut Option<(Instant, Snapshot)>) -> Result<(), Error> {
+    /// Price of a normal, magic or rare item from the rare source (one search and one
+    /// fetch at most). The poe2scout snapshot, when available, converts currencies.
+    pub async fn price_rare(&self, item: &Item, options: RareOptions) -> Result<Quote, Error> {
+        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+            return Err(Error::NotTradeable);
+        }
+        let snapshot = {
+            let mut cache = self.cache.lock().await;
+            // Trade still works without rates when the league is configured, so a recent
+            // poe2scout failure is not retried here.
+            let recently_failed = self
+                .scout_failed_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some_and(|at| at.elapsed() < SCOUT_RETRY);
+            if cache.is_some() || !recently_failed {
+                let _ = self.refresh(&mut cache).await;
+            }
+            cache.as_ref().map(|(_, snap)| snap.clone())
+        };
+        let league = snapshot
+            .as_ref()
+            .map(|s| s.league.clone())
+            .or_else(|| self.config.league.clone())
+            .ok_or(Error::NoLeague)?;
+        self.rare
+            .quote(RareRequest {
+                item,
+                league: &league,
+                rates: snapshot.as_deref(),
+                options: options.clamped(),
+            })
+            .await
+    }
+
+    async fn refresh(&self, cache: &mut Option<(Instant, Arc<Snapshot>)>) -> Result<(), Error> {
         let stale = cache
             .as_ref()
             .is_none_or(|(at, _)| at.elapsed() >= self.config.refresh);
         if stale {
-            match self.scout.snapshot(self.config.league.as_deref()).await {
-                Ok(snap) => *cache = Some((Instant::now(), snap)),
+            let result = self.scout.snapshot(self.config.league.as_deref()).await;
+            *self
+                .scout_failed_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                result.is_err().then(Instant::now);
+            match result {
+                Ok(snap) => *cache = Some((Instant::now(), Arc::new(snap))),
                 // Keep serving the old snapshot if a refresh fails.
                 Err(e) if cache.is_none() => return Err(e),
                 Err(_) => {}
@@ -158,6 +330,18 @@ impl Pricer {
         }
         Ok(())
     }
+}
+
+/// Minimal percent-encoding for a URL path segment or query value.
+pub(crate) fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -233,6 +417,148 @@ mod tests {
         assert!(snap
             .quote(&item("Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81"))
             .is_none());
+    }
+
+    /// Records what it was asked and answers with a fixed quote.
+    struct FakeRare {
+        seen: std::sync::Mutex<Vec<(String, RareOptions, bool)>>,
+    }
+
+    impl RarePriceSource for FakeRare {
+        fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
+            self.seen.lock().unwrap().push((
+                req.league.to_string(),
+                req.options,
+                req.rates.is_some(),
+            ));
+            Box::pin(async move {
+                Ok(Quote {
+                    source: "fake".into(),
+                    source_url: None,
+                    league: req.league.to_string(),
+                    value: 1.0,
+                    unit: "Exalted Orb".into(),
+                    low: None,
+                    high: None,
+                    volume: None,
+                    skipped_mods: vec!["skipped line".into()],
+                })
+            })
+        }
+
+        fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    fn offline_pricer(rare: std::sync::Arc<FakeRare>) -> Pricer {
+        struct Shared(std::sync::Arc<FakeRare>);
+        impl RarePriceSource for Shared {
+            fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
+                self.0.quote(req)
+            }
+            fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
+                self.0.warm_up()
+            }
+        }
+        let config = Config {
+            league: Some("Standard".into()),
+            // Nothing listens there: poe2scout is unavailable, trade still works.
+            scout_url: "http://127.0.0.1:9".into(),
+            ..Config::default()
+        };
+        Pricer::with_rare_source(config, Box::new(Shared(rare)))
+    }
+
+    #[tokio::test]
+    async fn rare_items_go_to_the_rare_source_with_clamped_options() {
+        let fake = std::sync::Arc::new(FakeRare {
+            seen: std::sync::Mutex::new(Vec::new()),
+        });
+        let pricer = offline_pricer(fake.clone());
+        let rare = item(
+            "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81",
+        );
+        let q = pricer
+            .price_rare(
+                &rare,
+                RareOptions {
+                    range_pct: 200,
+                    listings: 20,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(q.source, "fake");
+        assert_eq!(q.skipped_mods, vec!["skipped line".to_string()]);
+        // poe2scout was unreachable: remembered, so the next rare check skips it.
+        assert!(pricer.scout_failed_at.lock().unwrap().is_some());
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(
+            seen[0],
+            (
+                "Standard".to_string(),
+                RareOptions {
+                    range_pct: 50,
+                    listings: 10
+                },
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn uniques_and_currency_never_reach_the_rare_source() {
+        let fake = std::sync::Arc::new(FakeRare {
+            seen: std::sync::Mutex::new(Vec::new()),
+        });
+        let pricer = offline_pricer(fake.clone());
+        let unique = item(
+            "Item Class: Body Armours\nRarity: Unique\nTemporalis\nSilk Robe\n--------\nItem Level: 80",
+        );
+        assert!(matches!(
+            pricer.price_rare(&unique, RareOptions::default()).await,
+            Err(Error::NotTradeable)
+        ));
+        assert!(fake.seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn options_clamp() {
+        let o = RareOptions {
+            range_pct: 0,
+            listings: 0,
+        }
+        .clamped();
+        assert_eq!(
+            o,
+            RareOptions {
+                range_pct: 1,
+                listings: 1
+            }
+        );
+    }
+
+    #[test]
+    fn quote_serializes_skipped_mods() {
+        let snap = snapshot();
+        let q = snap
+            .quote(&item("Item Class: Body Armours\nRarity: Unique\nTemporalis\nSilk Robe\n--------\nItem Level: 80"))
+            .unwrap();
+        let json = serde_json::to_value(&q).unwrap();
+        assert_eq!(json["skipped_mods"], serde_json::json!([]));
+        for key in [
+            "source",
+            "source_url",
+            "league",
+            "value",
+            "unit",
+            "low",
+            "high",
+            "volume",
+        ] {
+            assert!(json.get(key).is_some(), "{key}");
+        }
     }
 
     /// Hits the real API. Run with `cargo test -p pricing -- --ignored`.

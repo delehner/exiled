@@ -16,8 +16,8 @@ Read-only, always. Any change that breaks one of these is out of scope, no matte
 ## Layout
 
 - `crates/item_parser`: pure Rust, no Tauri. Item text → `Item`. Fixtures in `tests/fixtures/*.txt`; every parser change adds or updates a fixture. Prefer real in-game captures over hand-written ones.
-- `crates/pricing`: price sources (poe2scout today; trade API next, isolated and optional). Pure Rust, testable offline with JSON fixtures; `cargo test -p pricing -- --ignored` hits the live API.
-- `src-tauri/`: overlay shell (window, hotkeys Alt+D price check and Alt+Shift+T click-through, clipboard). `src/`: Svelte 5 UI, no SvelteKit.
+- `crates/pricing`: price sources. poe2scout for currency and uniques; the trade API for normal/magic/rare items in `src/trade/`, behind the `RarePriceSource` trait, off by default, rate-limited from the response headers, one search + one fetch per key press, no credentials (ADR 0002). Pure Rust, testable offline with JSON fixtures; `cargo test -p pricing -- --ignored` hits the live APIs.
+- `src-tauri/`: overlay shell (window, hotkeys Alt+D price check and Alt+Shift+T click-through, clipboard, settings in `settings.json` in the app config dir). `src/`: Svelte 5 UI, no SvelteKit.
 - `data/`: league-versioned game data (bases, mods, weights, crafting rules). Crafting rules live in data, never in code.
 
 ## Verification

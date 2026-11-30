@@ -1,0 +1,374 @@
+{
+ "result": [
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a000",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-28T12:13:33Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "regal"
+    },
+    "account": {
+     "name": "seller#0000",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a000",
+    "name": "Placeholder Name",
+    "typeLine": "Iron Ring",
+    "baseType": "Iron Ring",
+    "rarity": "Rare",
+    "ilvl": 83,
+    "identified": true,
+    "explicitMods": [
+     "+115 to [Evasion] Rating",
+     "+30 to maximum Life",
+     "+33 to maximum Mana",
+     "+25 to [Strength|Strength]",
+     "+34% to [Resistances|Fire Resistance]"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a001",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-26T05:18:10Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "regal"
+    },
+    "account": {
+     "name": "seller#0001",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a001",
+    "name": "Placeholder Name",
+    "typeLine": "Ruby Ring",
+    "baseType": "Ruby Ring",
+    "rarity": "Rare",
+    "ilvl": 40,
+    "identified": true,
+    "explicitMods": [
+     "+128 to [Accuracy|Accuracy] Rating",
+     "+71 to maximum Life",
+     "+23% to [Resistances|Lightning Resistance]"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a002",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-16T23:08:03Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0002",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a002",
+    "name": "Placeholder Name",
+    "typeLine": "Unset Ring",
+    "baseType": "Unset Ring",
+    "rarity": "Rare",
+    "ilvl": 64,
+    "identified": true,
+    "explicitMods": [
+     "19% increased [Chaos] Damage",
+     "+69 to maximum Life",
+     "16% increased [ItemRarity|Rarity of Items] found",
+     "+10 to [Intelligence|Intelligence]",
+     "+32% to [Resistances|Fire Resistance]",
+     "[ManaLeech|Leech] 6.79% of [Physical] [Attack] Damage as Mana"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a003",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-10-31T03:53:44Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0003",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a003",
+    "name": "Placeholder Name",
+    "typeLine": "Stout Lazuli Ring of the Furnace",
+    "baseType": "Lazuli Ring",
+    "rarity": "Magic",
+    "ilvl": 78,
+    "identified": true,
+    "explicitMods": [
+     "+63 to maximum Life",
+     "+28% to [Resistances|Fire Resistance]"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a004",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-29T17:25:01Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0004",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a004",
+    "name": "Placeholder Name",
+    "typeLine": "Ruby Ring",
+    "baseType": "Ruby Ring",
+    "rarity": "Rare",
+    "ilvl": 81,
+    "identified": true,
+    "explicitMods": [
+     "Adds 23 to 34 [Cold] damage to [Attack|Attacks]",
+     "26% increased [Lightning] Damage",
+     "+77 to maximum Life",
+     "+21% to [Resistances|Cold Resistance]",
+     "Gain 22 Life per enemy killed"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a005",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-09-09T21:47:04Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0005",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a005",
+    "name": "Placeholder Name",
+    "typeLine": "Reliable Ruby Ring of the Titan",
+    "baseType": "Ruby Ring",
+    "rarity": "Magic",
+    "ilvl": 82,
+    "identified": true,
+    "explicitMods": [
+     "+60 to [Accuracy|Accuracy] Rating",
+     "+32 to [Strength|Strength]"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a006",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-27T17:09:29Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0006",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a006",
+    "name": "Placeholder Name",
+    "typeLine": "Ruby Ring",
+    "baseType": "Ruby Ring",
+    "rarity": "Rare",
+    "ilvl": 81,
+    "identified": true,
+    "explicitMods": [
+     "Adds 10 to 12 [Physical|Physical] Damage to [Attack|Attacks]",
+     "+70 to maximum Life",
+     "+119 to maximum Mana",
+     "13% increased [ItemRarity|Rarity of Items] found",
+     "55% increased Mana Regeneration Rate",
+     "15% increased [LightRadius|Light Radius]"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a007",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-11T21:25:29Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0007",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a007",
+    "name": "Placeholder Name",
+    "typeLine": "Ruby Ring",
+    "baseType": "Ruby Ring",
+    "rarity": "Rare",
+    "ilvl": 70,
+    "identified": true,
+    "explicitMods": [
+     "+202 to [Evasion] Rating",
+     "+68 to maximum Life",
+     "+20 to [Dexterity|Dexterity]",
+     "17.5 Life Regeneration per second"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a008",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-09-10T17:23:03Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0008",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a008",
+    "name": "Placeholder Name",
+    "typeLine": "Ruby Ring",
+    "baseType": "Ruby Ring",
+    "rarity": "Rare",
+    "ilvl": 65,
+    "identified": true,
+    "explicitMods": [
+     "+73 to maximum Life",
+     "+25 to [Dexterity|Dexterity]",
+     "8.6 Life Regeneration per second"
+    ]
+   }
+  },
+  {
+   "id": "000000000000000000000000000000000000000000000000000000000000a009",
+   "listing": {
+    "method": "psapi",
+    "indexed": "2026-11-15T08:38:48Z",
+    "stash": {
+     "name": "~price",
+     "x": 0,
+     "y": 0
+    },
+    "price": {
+     "type": "~b/o",
+     "amount": 1,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "seller#0009",
+     "online": null
+    }
+   },
+   "item": {
+    "league": "Forbidden Rites",
+    "id": "000000000000000000000000000000000000000000000000000000000000a009",
+    "name": "Placeholder Name",
+    "typeLine": "Amethyst Ring",
+    "baseType": "Amethyst Ring",
+    "rarity": "Rare",
+    "ilvl": 81,
+    "identified": true,
+    "explicitMods": [
+     "+60 to maximum Life",
+     "23% increased Cast Speed",
+     "+35% to [Resistances|Fire Resistance]",
+     "[ManaLeech|Leech] 6.65% of [Physical] [Attack] Damage as Mana"
+    ]
+   }
+  }
+ ]
+}

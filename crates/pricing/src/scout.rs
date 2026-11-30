@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use crate::{Entry, Error, Snapshot};
+use crate::{Entry, Error, Snapshot, encode};
 
 pub(crate) const CURRENCY_CATEGORIES: &[&str] = &[
     "currency",
@@ -108,6 +108,7 @@ impl Client {
         let http = reqwest::Client::builder()
             .user_agent(user_agent)
             .timeout(std::time::Duration::from_secs(20))
+            .connect_timeout(std::time::Duration::from_secs(5))
             .build()
             .expect("valid reqwest client");
         Self {
@@ -174,18 +175,6 @@ impl Client {
             page += 1;
         }
     }
-}
-
-/// Minimal percent-encoding for a league name in a URL path.
-fn encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 #[cfg(test)]

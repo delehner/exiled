@@ -2,9 +2,12 @@
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
   import type { CheckEvent } from "./lib/types";
+  import QuoteView from "./lib/QuoteView.svelte";
+  import SettingsPanel from "./lib/SettingsPanel.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
+  let settingsOpen = $state(false);
 
   $effect(() => {
     const unlisten = [
@@ -15,7 +18,6 @@
   });
 
   const hide = () => invoke("hide_overlay");
-  const fmt = (n: number) => (n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2));
 
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") hide();
@@ -28,8 +30,17 @@
   <header data-tauri-drag-region>
     <span class="brand">exiled</span>
     {#if clickThrough}<span class="badge">click-through</span>{/if}
+    <button
+      onclick={() => (settingsOpen = !settingsOpen)}
+      aria-label="Settings"
+      aria-expanded={settingsOpen}
+      aria-controls="settings"
+      class:active={settingsOpen}>⚙︎</button
+    >
     <button onclick={hide} aria-label="Hide">×</button>
   </header>
+
+  {#if settingsOpen}<SettingsPanel />{/if}
 
   {#if !check}
     <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>Alt</kbd>+<kbd>D</kbd>.</p>
@@ -52,14 +63,12 @@
       {#if check.status === "parsed"}
         <p class="muted">Looking up price…</p>
       {:else if check.status === "priced"}
-        {@const q = check.quote}
-        <p class="value">{fmt(q.value)} <span class="unit">{q.unit}</span></p>
-        {#if q.low !== null && q.high !== null}
-          <p class="muted">range {fmt(q.low)}–{fmt(q.high)} {q.unit}</p>
+        <QuoteView quote={check.quote} />
+      {:else if check.reason === "trade_disabled"}
+        <p class="muted">Rare, magic and normal items are priced with the trade site, which is off.</p>
+        {#if !settingsOpen}
+          <button class="link" onclick={() => (settingsOpen = true)}>Open settings</button>
         {/if}
-        <p class="source">
-          {q.source} · {q.league}{#if q.volume !== null} · vol {q.volume}{/if}
-        </p>
       {:else}
         <p class="muted">{check.reason}</p>
       {/if}
@@ -116,11 +125,30 @@
     border-radius: 4px;
     background: #3b2f1f;
   }
-  button {
+  header button {
     background: none;
     border: none;
     color: inherit;
     font-size: 18px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+  }
+  header button.active {
+    color: #c8a46a;
+  }
+  button:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
+  }
+  .link {
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 12px;
+    color: #c8a46a;
+    background: #3b2f1f;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
     cursor: pointer;
   }
   h1,
@@ -136,8 +164,7 @@
   .item.magic h2 { color: #8888ff; }
   .item.currency h2 { color: #bba77a; }
   .meta,
-  .muted,
-  .source {
+  .muted {
     color: #9a9080;
     margin: 4px 0;
   }
@@ -148,17 +175,6 @@
     border-top: 1px solid #3b2f1f;
     border-bottom: 1px solid #3b2f1f;
   }
-  .value {
-    font-size: 22px;
-    font-weight: 600;
-    margin: 0;
-  }
-  .unit {
-    font-size: 13px;
-    font-weight: 400;
-    color: #c8a46a;
-  }
-  .source { font-size: 11px; }
   .mods {
     list-style: none;
     padding: 0;
