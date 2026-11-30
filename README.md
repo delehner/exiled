@@ -24,7 +24,7 @@ Early development. What exists today:
 - Build view: paste a Path of Building (PoE 2) export code to see the class, ascendancy, level, skill groups (main skill) and the items per slot. **Price this build** prices every equipped item in three tiers (budget, recommended, ideal) with a total: uniques with poe2scout, the rest with the trade site when it is on, one search at a time within its rate limit, only when you click ([ADR 0006](docs/adr/0006-build-cost-searches-on-click.md)).
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config) and the summary the Build view shows.
 
-See [`docs/plan.md`](docs/plan.md) for the full plan and phases.
+See [`docs/plan.md`](docs/plan.md) for the full plan and phases. What the app does, requirement by requirement, is specified with OpenSpec in [`openspec/specs/`](openspec/specs/); work in progress is in [`openspec/changes/`](openspec/changes/).
 
 ## What the app reads (and what it never does)
 
@@ -45,7 +45,10 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 cargo fmt --all --check
 cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
 cargo test --workspace --exclude exiled
+npx --yes @fission-ai/openspec@2.2.0 validate --all --strict --no-interactive
 ```
+
+A behavior change starts as an OpenSpec change in `openspec/changes/`; see the "Specs (OpenSpec)" section of [`CLAUDE.md`](CLAUDE.md).
 
 The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`domain`, `item_parser`, `pricing`, `build`, `log_watcher`, `hotkey`, `file_log`) build and test on any platform.
 
