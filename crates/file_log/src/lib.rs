@@ -66,14 +66,146 @@ pub fn init(config: Config) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Logs panics (message and location) at `Error` before the previous hook runs. With
-/// `panic = "abort"` in release, this is the only trace a crash leaves.
-pub fn install_panic_hook() {
+/// Logs panics at `Error` before the previous hook runs, as one line with `context` (the
+/// app version and [`os_description`], so the line stands alone even after the startup
+/// line rotated out), the thread, the location and the message with quoted text removed
+/// ([`redact`]). With `panic = "abort"` in release, this is the only trace a crash
+/// leaves; the file is unbuffered, so the line is on disk before the abort.
+pub fn install_panic_hook(context: String) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        log::error!(target: "panic", "{info}");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
+        let thread = std::thread::current();
+        log::error!(
+            target: "panic",
+            "{}",
+            panic_line(
+                &context,
+                thread.name(),
+                location.as_deref(),
+                panic_message(info.payload())
+            )
+        );
         previous(info);
     }));
+}
+
+/// The crash line written by the panic hook.
+pub fn panic_line(
+    context: &str,
+    thread: Option<&str>,
+    location: Option<&str>,
+    message: &str,
+) -> String {
+    format!(
+        "crash in {context}: thread '{}' panicked at {}: {}",
+        thread.unwrap_or("<unnamed>"),
+        location.unwrap_or("<unknown location>"),
+        redact(message)
+    )
+}
+
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-text panic payload>")
+}
+
+/// Longest panic message kept, in characters.
+const MAX_MESSAGE_CHARS: usize = 300;
+
+/// A panic message safe to log: text between backticks or double quotes is replaced by
+/// `<redacted>` (std quotes the string it was slicing, `Debug` quotes strings, and either
+/// could be clipboard text that is not an item), and the result is capped at
+/// [`MAX_MESSAGE_CHARS`] characters. An unclosed quote redacts the rest.
+pub fn redact(message: &str) -> String {
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = message.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            None if c == '`' || c == '"' => {
+                quote = Some(c);
+                out.push(c);
+                out.push_str("<redacted>");
+            }
+            None => out.push(c),
+            Some(q) if c == q => {
+                quote = None;
+                out.push(c);
+            }
+            // `Debug` escapes quotes inside strings: `\"` does not end the string.
+            Some('"') if c == '\\' => {
+                chars.next();
+            }
+            Some(_) => {}
+        }
+    }
+    if out.chars().count() > MAX_MESSAGE_CHARS {
+        out = out.chars().take(MAX_MESSAGE_CHARS).collect();
+        out.push('…');
+    }
+    out
+}
+
+/// The operating system for the log, e.g. `Windows 11 (10.0.26100) x86_64`. Elsewhere
+/// only the OS family and architecture, e.g. `linux x86_64`.
+pub fn os_description() -> String {
+    let arch = std::env::consts::ARCH;
+    match windows_version() {
+        Some((major, minor, build)) => {
+            let name = match (major, build) {
+                (10, b) if b >= 22_000 => "Windows 11",
+                (10, _) => "Windows 10",
+                _ => "Windows",
+            };
+            format!("{name} ({major}.{minor}.{build}) {arch}")
+        }
+        None => format!("{} {arch}", std::env::consts::OS),
+    }
+}
+
+/// (major, minor, build) from `RtlGetVersion`, which, unlike `GetVersionEx`, reports the
+/// real version without an application manifest. No dependency: one ntdll function.
+#[cfg(windows)]
+fn windows_version() -> Option<(u32, u32, u32)> {
+    /// `RTL_OSVERSIONINFOW`.
+    #[repr(C)]
+    struct OsVersionInfo {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        service_pack: [u16; 128],
+    }
+
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+    }
+
+    let mut info = OsVersionInfo {
+        size: std::mem::size_of::<OsVersionInfo>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: `info` is a valid, writable `RTL_OSVERSIONINFOW` with its size field set,
+    // as RtlGetVersion requires; it only writes within that struct and always succeeds.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    (status == 0).then_some((info.major, info.minor, info.build))
+}
+
+#[cfg(not(windows))]
+fn windows_version() -> Option<(u32, u32, u32)> {
+    None
 }
 
 pub struct FileLogger {
@@ -270,6 +402,58 @@ mod tests {
                 .args(format_args!("{msg}"))
                 .build(),
         );
+    }
+
+    #[test]
+    fn redacts_quoted_text_from_panic_messages() {
+        // What std writes when slicing a string at a bad index.
+        assert_eq!(
+            redact(
+                "byte index 3 is not a char boundary; it is inside 'é' (bytes 2..4) of `Rarity: Raré secret`"
+            ),
+            "byte index 3 is not a char boundary; it is inside 'é' (bytes 2..4) of `<redacted>`"
+        );
+        // `Debug` of a string, with an escaped quote inside.
+        assert_eq!(
+            redact(r#"called `Result::unwrap()` on an `Err` value: Parse("my \"password\" here")"#),
+            "called `<redacted>` on an `<redacted>` value: Parse(\"<redacted>\")"
+        );
+        assert_eq!(redact("unclosed `secret text"), "unclosed `<redacted>");
+        assert_eq!(
+            redact("index out of bounds: the len is 3 but the index is 7"),
+            "index out of bounds: the len is 3 but the index is 7"
+        );
+        let long = redact(&"x".repeat(1000));
+        assert_eq!(long.chars().count(), MAX_MESSAGE_CHARS + 1);
+        assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn panic_line_has_context_location_and_no_quoted_text() {
+        let line = panic_line(
+            "exiled 0.3.0 on Windows 11 (10.0.26100) x86_64",
+            Some("main"),
+            Some("src/lib.rs:10:5"),
+            "slice of `clipboard text`",
+        );
+        assert_eq!(
+            line,
+            "crash in exiled 0.3.0 on Windows 11 (10.0.26100) x86_64: thread 'main' panicked at src/lib.rs:10:5: slice of `<redacted>`"
+        );
+        assert!(
+            panic_line("x", None, None, "m")
+                .contains("thread '<unnamed>' panicked at <unknown location>")
+        );
+    }
+
+    #[test]
+    fn os_description_names_the_os_and_arch() {
+        let os = os_description();
+        assert!(os.ends_with(std::env::consts::ARCH), "{os}");
+        #[cfg(not(windows))]
+        assert!(os.starts_with(std::env::consts::OS), "{os}");
+        #[cfg(windows)]
+        assert!(os.starts_with("Windows"), "{os}");
     }
 
     #[test]

@@ -20,7 +20,9 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::{BoxFuture, Error, Quote, RarePriceSource, RareRequest, RareSearch, encode};
+use crate::{
+    BoxFuture, Error, Quote, RarePriceSource, RareRequest, RareSearch, encode, http_reason,
+};
 use listings::{FetchResponse, SearchResponse};
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
@@ -102,9 +104,10 @@ impl TradeSource {
 
     async fn download_stats(&self) -> Result<Arc<StatIndex>, Error> {
         let url = format!("{}/api/trade2/data/stats", self.base_url);
-        let res = self.http.get(&url).send().await?;
+        let res = self.http.get(&url).send().await.map_err(unavailable)?;
         let res = check_status(res, Policy::Stats, &self.limiter).await?;
-        let index = StatIndex::from_response(res.json::<StatsResponse>().await?);
+        let index =
+            StatIndex::from_response(res.json::<StatsResponse>().await.map_err(unavailable)?);
         if index.len() == 0 {
             return Err(Error::Rejected("empty stat list".into()));
         }
@@ -173,9 +176,12 @@ impl TradeSource {
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body)
             .send()
-            .await?;
-        let res = check_status(res, Policy::Search, &self.limiter).await?;
-        let search: SearchResponse = res.json().await?;
+            .await
+            .map_err(unavailable)?;
+        let res = check_status(res, Policy::Search, &self.limiter)
+            .await
+            .map_err(|e| unknown_league(e, req.league))?;
+        let search: SearchResponse = res.json().await.map_err(unavailable)?;
         if search.result.is_empty() || search.total == Some(0) {
             return Err(Error::NoListings);
         }
@@ -190,9 +196,9 @@ impl TradeSource {
             self.base_url,
             encode(&search.id)
         );
-        let res = self.http.get(&url).send().await?;
+        let res = self.http.get(&url).send().await.map_err(unavailable)?;
         let res = check_status(res, Policy::Fetch, &self.limiter).await?;
-        let fetch: FetchResponse = res.json().await?;
+        let fetch: FetchResponse = res.json().await.map_err(unavailable)?;
 
         let summary = listings::summarize(&fetch, req.rates, n)?;
         let quote = Quote {
@@ -236,6 +242,23 @@ fn rate_limited(wait: Duration) -> Error {
     }
 }
 
+/// No connection, timeout, error status or a body in another format: a short reason,
+/// never the URL.
+fn unavailable(e: reqwest::Error) -> Error {
+    Error::TradeUnavailable(http_reason(&e))
+}
+
+/// A search refused because of its league (e.g. a new league the trade site does not
+/// list yet) gets a message that points at the league setting.
+fn unknown_league(e: Error, league: &str) -> Error {
+    match e {
+        Error::Rejected(message) if message.to_ascii_lowercase().contains("league") => {
+            Error::TradeUnknownLeague(league.to_owned())
+        }
+        e => e,
+    }
+}
+
 fn round_up(wait: Duration) -> u64 {
     wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
 }
@@ -272,7 +295,7 @@ async fn check_status(
             Err(Error::Rejected(message.chars().take(200).collect()))
         }
         _ => match res.error_for_status() {
-            Err(e) => Err(Error::Http(e)),
+            Err(e) => Err(unavailable(e)),
             // Informational/redirect statuses that reqwest did not follow.
             Ok(_) => Err(Error::Refused(status.as_u16())),
         },
@@ -331,6 +354,92 @@ mod tests {
             .filter(|id| !crate::filters::valid_id(id))
             .collect();
         assert!(bad.is_empty(), "ids rejected by valid_id: {bad:?}");
+    }
+
+    fn ring_filters() -> crate::TradeFilters {
+        use crate::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
+        let off = RangeFilter {
+            enabled: false,
+            min: None,
+            max: None,
+        };
+        TradeFilters {
+            stats: vec![StatFilter {
+                id: "pseudo.pseudo_total_life".into(),
+                label: "+# total maximum Life".into(),
+                enabled: true,
+                value: Some(68.0),
+                min: Some(60.0),
+                max: None,
+            }],
+            item_level: off,
+            quality: off,
+            corrupted: ToggleFilter {
+                enabled: false,
+                value: false,
+            },
+            category: Some("accessory.ring".into()),
+            rarity: TradeRarity::Nonunique,
+            base_type: None,
+        }
+    }
+
+    /// One edited search against a fake trade site that answers every request with
+    /// `status` and `body`.
+    async fn search_with_answer(status: u16, body: &'static str) -> (Error, String) {
+        let server = crate::test_server::TestServer::start(move |_, _| (status, body.into()));
+        let source = TradeSource::new(&server.url, "exiled-test", Duration::from_secs(60));
+        let filters = ring_filters();
+        let err = source
+            .quote_inner(RareRequest {
+                search: RareSearch::Filters(&filters),
+                league: "Dawn",
+                rates: None,
+                options: RareOptions::default(),
+            })
+            .await
+            .unwrap_err();
+        (err, server.url)
+    }
+
+    #[tokio::test]
+    async fn trade_down_says_so_without_the_url() {
+        for (status, body, reason) in [
+            (503, "{}", "HTTP 503"),
+            (502, "<html>bad gateway</html>", "HTTP 502"),
+            (200, "<html>maintenance</html>", "unexpected answer"),
+        ] {
+            let (err, url) = search_with_answer(status, body).await;
+            assert!(
+                matches!(&err, Error::TradeUnavailable(r) if r == reason),
+                "{err:?}"
+            );
+            let message = err.to_string();
+            assert!(
+                message.starts_with("the trade site is unavailable right now")
+                    && !message.contains(&url),
+                "{message}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_league_points_at_the_setting() {
+        let (err, _) =
+            search_with_answer(400, r#"{"error":{"code":2,"message":"Unknown league"}}"#).await;
+        assert!(
+            matches!(&err, Error::TradeUnknownLeague(l) if l == "Dawn"),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("Settings"));
+
+        // Other rejections keep the API's message.
+        let (err, _) =
+            search_with_answer(400, r#"{"error":{"code":2,"message":"Invalid query"}}"#).await;
+        assert!(
+            matches!(&err, Error::Rejected(m) if m == "Invalid query"),
+            "{err:?}"
+        );
     }
 
     #[test]

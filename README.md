@@ -12,7 +12,7 @@ Windows 10 or 11. Download the installer of the latest release, 0.1.0: [`exiled_
 
 Early development. What exists today:
 
-- Overlay app (Windows): copy an item in game with Ctrl+C, press Alt+D, and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com).
+- Overlay app (Windows): copy an item in game with Ctrl+C, press Alt+D, and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com). Prices follow poe2scout's current league without a restart; for the first hours of a new league, the league can be set by hand in the settings.
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)). The search can be edited (include or exclude mods, change their values, filter on item level, quality and corrupted) and run again with a click, to compare with a slightly different item ([ADR 0005](docs/adr/0005-trade-search-again-on-click.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
 - `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.

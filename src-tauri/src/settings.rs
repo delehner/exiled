@@ -19,6 +19,10 @@ pub struct Settings {
     /// `Client.txt` set by the player; `None` = look in the default Steam and standalone
     /// locations.
     pub log_path: Option<String>,
+    /// League to price in, as poe2scout and the trade site name it; `None` = poe2scout's
+    /// current league. For the first hours of a new league, before poe2scout marks it
+    /// current.
+    pub league: Option<String>,
 }
 
 impl Default for Settings {
@@ -28,6 +32,7 @@ impl Default for Settings {
             trade_range_pct: 10,
             log_enabled: false,
             log_path: None,
+            league: None,
         }
     }
 }
@@ -40,6 +45,10 @@ impl Settings {
                 .log_path
                 .map(|p| p.trim().trim_matches('"').trim().to_owned())
                 .filter(|p| !p.is_empty()),
+            league: self
+                .league
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty()),
             ..self
         }
     }
@@ -97,7 +106,8 @@ mod tests {
                 "trade_enabled": false,
                 "trade_range_pct": 10,
                 "log_enabled": false,
-                "log_path": null
+                "log_path": null,
+                "league": null
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -140,6 +150,23 @@ mod tests {
     }
 
     #[test]
+    fn league_is_trimmed_and_blank_means_current() {
+        let with = |l: &str| {
+            Settings {
+                league: Some(l.into()),
+                ..Settings::default()
+            }
+            .validated()
+            .league
+        };
+        assert_eq!(with(" \t "), None);
+        assert_eq!(
+            with("  Dawn of the Hunt ").as_deref(),
+            Some("Dawn of the Hunt")
+        );
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -149,6 +176,7 @@ mod tests {
             trade_range_pct: 15,
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
+            league: Some("Dawn of the Hunt".into()),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

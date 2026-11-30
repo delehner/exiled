@@ -1,11 +1,19 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { DEFAULT_SETTINGS, TRADE_RANGE_MAX, TRADE_RANGE_MIN, type Settings } from "./types";
+  import {
+    DEFAULT_SETTINGS,
+    TRADE_RANGE_MAX,
+    TRADE_RANGE_MIN,
+    type LeagueInfo,
+    type Settings,
+  } from "./types";
   import UpdateCheck from "./UpdateCheck.svelte";
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   let rangeInput = $state<number | null>(DEFAULT_SETTINGS.trade_range_pct);
   let logPathInput = $state("");
+  let leagueInput = $state("");
+  let leagues = $state<LeagueInfo[]>([]);
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let toggle = $state<HTMLInputElement | null>(null);
@@ -18,10 +26,20 @@
         settings = s;
         rangeInput = s.trade_range_pct;
         logPathInput = s.log_path ?? "";
+        leagueInput = s.league ?? "";
       })
       .catch((e: unknown) => (error = `Could not load settings: ${errorText(e)}`))
       .finally(() => (loaded = true));
   });
+
+  // Suggestions only: without them (poe2scout down) the field still takes any name.
+  $effect(() => {
+    invoke<LeagueInfo[]>("get_leagues")
+      .then((l) => (leagues = l))
+      .catch(() => (leagues = []));
+  });
+
+  const currentLeague = $derived(leagues.find((l) => l.current)?.name ?? null);
 
   $effect(() => {
     if (loaded) toggle?.focus();
@@ -34,11 +52,13 @@
       settings = await invoke<Settings>("set_settings", { settings: next });
       rangeInput = settings.trade_range_pct;
       logPathInput = settings.log_path ?? "";
+      leagueInput = settings.league ?? "";
       error = null;
     } catch (e: unknown) {
       settings = previous;
       rangeInput = previous.trade_range_pct;
       logPathInput = previous.log_path ?? "";
+      leagueInput = previous.league ?? "";
       error = `Could not save settings: ${errorText(e)}`;
     }
   }
@@ -55,6 +75,12 @@
     const path = logPathInput.trim();
     const next = path === "" ? null : path;
     if (next !== settings.log_path) save({ ...settings, log_path: next });
+  }
+
+  function onLeague() {
+    const name = leagueInput.trim();
+    const next = name === "" ? null : name;
+    if (next !== settings.league) save({ ...settings, league: next });
   }
 
   function onRange() {
@@ -103,6 +129,27 @@
     />
     %
   </label>
+
+  <label class="row path">
+    League
+    <input
+      type="text"
+      list="league-options"
+      bind:value={leagueInput}
+      disabled={!loaded}
+      onchange={onLeague}
+      placeholder={currentLeague ? `Current (${currentLeague})` : "Current league (from poe2scout)"}
+      spellcheck="false"
+      aria-describedby="league-note"
+    />
+  </label>
+  <datalist id="league-options">
+    {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
+  </datalist>
+  <p id="league-note" class="note">
+    Leave empty to follow poe2scout's current league. On a league start, before poe2scout lists the new league,
+    type its name as the trade site shows it.
+  </p>
 
   <label class="row">
     <input

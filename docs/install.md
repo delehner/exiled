@@ -70,6 +70,7 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 
 - **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D or click **Search again**; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
+- **League**: the league prices come from. Leave it empty (default) to follow poe2scout's current league: when a new league starts, exiled switches by itself within about 10 minutes of poe2scout listing it, without a restart. In the first hours of a league, before poe2scout lists it, type the league's name as the trade site shows it (suggestions come from poe2scout): rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them. Clear the field afterwards.
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 
@@ -117,6 +118,11 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 | The overlay does not show over the game | Switch the game to Windowed Fullscreen or Windowed. |
 | "The clipboard does not hold a Path of Exile item" | Hover the item in game and press Ctrl+C before Alt+D. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
+| "poe2scout has no prices for the league … yet" | Normal in the first hours of a league. Try again later; once poe2scout lists the league, clear **League** in the settings. |
+| "the current league is unknown …" | poe2scout is down or marks no league as current yet. Type the league in **League** in the settings. |
+| "poe2scout is unavailable right now (…)" | poe2scout is down or slow. Currency and unique prices come back by themselves; rare prices from the trade site still work. |
+| "the trade site is unavailable right now (…)" | The trade site is down, in maintenance or overloaded (common at a league start). Try again in a few minutes. |
+| "the trade site does not know the league …" | The league name differs on the trade site, or the league has not opened yet. Type the league as the trade site shows it in **League** in the settings. |
 | "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
 | "Game log not found" | The game is not in a default folder. Set **Client.txt path** in the settings to the full path of `logs\Client.txt` in the game folder. |
 | "Waiting for the game log" | The file does not exist yet at that path: start the game once, or fix the path. |
@@ -126,6 +132,8 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 ### Log file
 
 exiled writes what goes wrong (a hotkey taken by another app, an invalid settings file, a failed price lookup or update check, a crash) to `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log`. Right-click the tray icon → **Open log folder** to open it. The file is capped at 1 MB; when it fills up it becomes `exiled.log.1` (replacing the older one) and a new `exiled.log` starts, so the logs never take more than about 2 MB. Times are in UTC.
+
+If exiled crashes, the log keeps one `ERROR panic:` line with the exiled version, the Windows version, where in the code it happened and the error message, with any quoted text removed. The first line of each session has the exiled and Windows versions too.
 
 The log never holds clipboard text that is not an item, nor keys or tokens. Attach `exiled.log` (and `exiled.log.1`, if there is one) when you report a problem.
 

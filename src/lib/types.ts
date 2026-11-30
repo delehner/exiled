@@ -92,6 +92,14 @@ export interface Settings {
   log_enabled: boolean;
   /** Client.txt set by the player; null = default Steam/standalone locations. */
   log_path: string | null;
+  /** League to price in; null = poe2scout's current league. */
+  league: string | null;
+}
+
+/** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
+export interface LeagueInfo {
+  name: string;
+  current: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -99,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trade_range_pct: 10,
   log_enabled: false,
   log_path: null,
+  league: null,
 };
 
 /** What the game log says (`log_watcher::Progress`). */

@@ -20,6 +20,7 @@
 
 mod game_log;
 mod hotkeys;
+mod league;
 mod logging;
 mod settings;
 mod updater;
@@ -122,7 +123,10 @@ pub fn run() {
             let settings_file = settings::path(&app.path().app_config_dir()?);
             let loaded = settings::load(&settings_file);
             let state = Arc::new(State {
-                pricer: pricing::Pricer::new(pricing::Config::default()),
+                pricer: pricing::Pricer::new(pricing::Config {
+                    league: loaded.league.clone(),
+                    ..pricing::Config::default()
+                }),
                 click_through: AtomicBool::new(false),
                 settings: RwLock::new(loaded),
                 settings_file,
@@ -181,6 +185,7 @@ pub fn run() {
             set_settings,
             get_hotkey_issues,
             get_log_status,
+            league::get_leagues,
             search_again,
             updater::check_update,
             updater::pending_update,
@@ -219,8 +224,8 @@ fn get_settings(state: tauri::State<'_, Arc<State>>) -> Settings {
     state.settings()
 }
 
-/// Validates (range clamped to 1..=50, blank log path = auto), saves and applies the
-/// settings; returns what was saved.
+/// Validates (range clamped to 1..=50, blank log path or league = auto), saves and
+/// applies the settings; returns what was saved.
 #[tauri::command]
 async fn set_settings(
     app: AppHandle,
@@ -245,6 +250,8 @@ async fn set_settings(
             .unwrap_or_else(PoisonError::into_inner),
         settings.clone(),
     );
+    // Under the save lock, so two quick saves reach the pricer in order.
+    league::apply(&state, settings.league.clone());
     drop(guard);
     if (previous.log_enabled, &previous.log_path) != (settings.log_enabled, &settings.log_path) {
         let state = state.clone();
