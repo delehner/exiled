@@ -309,3 +309,30 @@ fn tiers_are_read_per_base() {
         out.skipped
     );
 }
+
+#[test]
+fn salvage_and_prices_are_validated() {
+    let e = engine();
+    for (salvage, base) in [
+        (3.0, 2.0),
+        (-1.0, 2.0),
+        (f64::NAN, 2.0),
+        (0.0, f64::INFINITY),
+    ] {
+        let mut req = OptimizeRequest::new(target(), 50, base);
+        req.salvage = salvage;
+        assert!(
+            matches!(
+                e.optimize(&req, &prices()),
+                Err(crafting::Error::InvalidStrategy(_))
+            ),
+            "salvage {salvage}, base {base}"
+        );
+    }
+    // Selling a failed item at the base's full price is allowed and never earns money.
+    let mut req = request();
+    req.salvage = 2.0;
+    let out = e.optimize(&req, &prices()).unwrap();
+    let policy = out.ranked.iter().find(|r| r.policy).unwrap();
+    assert!(policy.expected_cost.unwrap() > 0.0);
+}

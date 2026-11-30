@@ -40,7 +40,7 @@ pub struct OptimizeRequest {
     pub policy: bool,
     /// States the MDP may enumerate before giving up.
     pub policy_max_states: usize,
-    /// What a failed item sells for when the policy starts over.
+    /// What a failed item sells for when the policy starts over: 0 to `base_price`.
     pub salvage: f64,
 }
 
@@ -159,6 +159,25 @@ impl Engine {
         request: &OptimizeRequest,
         prices: &dyn Prices,
     ) -> Result<Optimized, Error> {
+        if !(request.base_price.is_finite() && request.base_price >= 0.0) {
+            return Err(Error::InvalidStrategy(
+                "the base price must be a finite amount, at least 0".into(),
+            ));
+        }
+        // Selling a failed item for more than a new base would make starting over earn money.
+        if !(request.salvage.is_finite()
+            && request.salvage >= 0.0
+            && request.salvage <= request.base_price)
+        {
+            return Err(Error::InvalidStrategy(
+                "salvage must be between 0 and the base price".into(),
+            ));
+        }
+        if request.budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
+            return Err(Error::InvalidStrategy(
+                "the budget must be a finite amount, at least 0".into(),
+            ));
+        }
         let deadline = request.time_budget.map(|d| Instant::now() + d);
         let late = || deadline.is_some_and(|d| Instant::now() >= d);
         let t = &request.target;
