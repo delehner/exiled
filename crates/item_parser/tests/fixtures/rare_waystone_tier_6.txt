@@ -1,0 +1,28 @@
+Item Class: Waystones
+Rarity: Rare
+Iron Determination
+Waystone (Tier 6)
+--------
+Revives Available: 0 (augmented)
+Item Rarity: +39% (augmented)
+Pack Size: +17% (augmented)
+Monster Effectiveness: +15% (augmented)
+Waystone Drop Chance: +90% (augmented)
+--------
+Item Level: 75
+--------
+{ Prefix Modifier "Thunderous" (Tier: 1) }
+Monsters deal 10(10-14)% of Damage as Extra Lightning
+{ Prefix Modifier "Destructive" (Tier: 1) }
+Monsters have 150(140-180)% increased Critical Hit Chance
+Monsters have +16(16-20)% Critical Damage Bonus
+{ Prefix Modifier "Profane" (Tier: 1) }
+Monsters deal 12(10-14)% of Damage as Extra Chaos
+{ Suffix Modifier "Flaming" (Tier: 1) }
+Area has patches of Ignited Ground
+{ Suffix Modifier "of Buffering" (Tier: 1) }
+Monsters gain 23(12-25)% of maximum Life as Extra maximum Energy Shield
+{ Suffix Modifier "of Overpowering" (Tier: 1) }
+Monster have 97(80-99)% increased Elemental Ailment Application
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.

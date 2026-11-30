@@ -1,0 +1,10 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Thaumaturgic Flux (Level 15)
+--------
+Stack Size: 2/20
+--------
+Upgrades a Kalguuran Skill Gem to level 15
+--------
+Right click this item then left click a Kalguuran Skill gem to apply it.
+Shift click to unstack.

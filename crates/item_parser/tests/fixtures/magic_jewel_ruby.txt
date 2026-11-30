@@ -1,0 +1,10 @@
+Item Class: Jewels
+Rarity: Magic
+Haemorrhaging Ruby
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Haemorrhaging" (Tier: 1) - Damage, Physical, Attack, Ailment }
+6(5-15)% increased Magnitude of Bleeding you inflict
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

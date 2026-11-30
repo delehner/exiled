@@ -76,7 +76,7 @@ src/              UI do overlay
 data/             bases, mods, pesos estimados, regras de crafting por liga
 ```
 
-*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).*
+*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).* *O `build` (importação do PoB) segue o mesmo padrão em `crates/build`.*
 
 O **`item_parser` é a fundação**: preço, build e crafting dependem todos do mesmo modelo de item. Modelar bem e cobrir com testes usando textos reais de itens.
 
@@ -196,7 +196,7 @@ Projeto a avaliar antes de escrever o motor do zero: **pyoe2-craftpath** (Rust),
 - [ ] Termos de uso do poe2scout e do poe.ninja para consumo por apps.
 - [x] Decidir se a API de trade entra, e sob quais limites: entra opcional, desligada por padrão e isolada atrás de uma interface; uma busca + um fetch por tecla, rate limit pelos headers, sem credenciais nem cookies ([ADR 0002](adr/0002-trade-api-optional.md)).
 - [ ] Status do registro de apps OAuth na GGG (fechado em nov/2026).
-- [ ] Formato de exportação do Path of Building para PoE 2.
+- [x] Formato de exportação do Path of Building para PoE 2: XML `<PathOfBuilding2>` comprimido com zlib e codificado em base64 URL-safe; árvore em `<Tree><Spec nodes>`, gemas em `<Skills><SkillSet><Skill><Gem>`, itens em `<Items><Item>` (texto no formato próprio do PoB, não o do Ctrl+C) e `<ItemSet><Slot>`. Lido pelo `crates/build`; detalhes, fontes e perguntas em aberto em [`research/pob-poe2-format.md`](research/pob-poe2-format.md). Falta um código real exportado como fixture.
 - [ ] APIs públicas do poe2scout e poe.ninja para PoE 2.
 - [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures; falta o do `Client.txt`.
 - [ ] Licença e estado do pyoe2-craftpath.

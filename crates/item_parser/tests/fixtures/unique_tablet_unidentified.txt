@@ -1,0 +1,13 @@
+Item Class: Tablet
+Rarity: Unique
+Overseer Tablet
+--------
+Item Level: 84
+--------
+{ Implicit Modifier }
+Empowers the Map Boss of a Map
+5 uses remaining
+--------
+Unidentified
+--------
+Can be used in a personal Map Device to add modifiers to a Map.
