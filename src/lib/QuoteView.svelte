@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { Quote } from "./types";
+  import TradeFilterEditor from "./TradeFilterEditor.svelte";
 
-  let { quote }: { quote: Quote } = $props();
+  // Remounted for every price check (App keys it on the check), so `edited` starts empty.
+  let { quote, clickThrough = false }: { quote: Quote; clickThrough?: boolean } = $props();
+
+  /** Result of "Search again"; the hotkey quote until the player searches with edits. */
+  let edited = $state<Quote | null>(null);
+  const shown = $derived(edited ?? quote);
 
   const INLINE_SKIPPED_MAX = 2;
 
@@ -22,21 +28,24 @@
     }
   }
 
-  const isTrade = $derived(quote.source === "trade");
-  const listings = $derived(quote.volume ?? 0);
+  const isTrade = $derived(shown.source === "trade");
+  const listings = $derived(shown.volume ?? 0);
 </script>
 
-<p class="value">{fmt(quote.value)} <span class="unit">{quote.unit}</span></p>
+<p class="value">{fmt(shown.value)} <span class="unit">{shown.unit}</span></p>
 
 {#if isTrade}
-  <p class="muted">median of {listings} {listings === 1 ? "listing" : "listings"}</p>
-  {#if quote.low !== null && quote.high !== null}
+  <p class="muted">
+    median of {listings} {listings === 1 ? "listing" : "listings"}{#if edited}
+      <span class="edited">· edited search</span>{/if}
+  </p>
+  {#if shown.low !== null && shown.high !== null}
     <p class="muted">
-      cheapest–{ordinal(listings)}: {fmt(quote.low)}–{fmt(quote.high)} {quote.unit}
+      cheapest–{ordinal(listings)}: {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}
     </p>
   {/if}
-{:else if quote.low !== null && quote.high !== null}
-  <p class="muted">range {fmt(quote.low)}–{fmt(quote.high)} {quote.unit}</p>
+{:else if shown.low !== null && shown.high !== null}
+  <p class="muted">range {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}</p>
 {/if}
 
 {#if quote.skipped_mods.length > INLINE_SKIPPED_MAX}
@@ -51,9 +60,13 @@
 {/if}
 
 <p class="source">
-  {isTrade ? "trade site" : quote.source} · {quote.league}{#if !isTrade && quote.volume !== null}
-    · vol {quote.volume}{/if}
+  {isTrade ? "trade site" : shown.source} · {shown.league}{#if !isTrade && shown.volume !== null}
+    · vol {shown.volume}{/if}
 </p>
+
+{#if quote.filters}
+  <TradeFilterEditor initial={quote.filters} {clickThrough} onquote={(q) => (edited = q)} />
+{/if}
 
 <style>
   .value {
@@ -73,6 +86,9 @@
   }
   .source {
     font-size: 11px;
+  }
+  .edited {
+    color: #c8a46a;
   }
   .skipped {
     margin: 4px 0;

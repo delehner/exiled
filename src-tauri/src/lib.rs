@@ -3,7 +3,10 @@
 //! Policy (see CLAUDE.md): the price-check hotkey reads the clipboard exactly once per
 //! key press, after the player copied the item with Ctrl+C. Nothing here sends input to
 //! the game. Normal/magic/rare items are priced by the trade API only when the player
-//! turned it on in the settings (off by default, ADR 0002).
+//! turned it on in the settings (off by default, ADR 0002). The only other trade call is
+//! `search_again`, run by an explicit click on "Search again" with filters the player
+//! edited: one search and one fetch per click, through the same rate limiter, and no
+//! clipboard read.
 //!
 //! The tray icon is the way to reach the overlay without a hotkey and to quit. A hotkey
 //! another app already owns does not stop the app: it is logged, shown in the tray and
@@ -68,6 +71,8 @@ struct State {
     save_lock: tauri::async_runtime::Mutex<()>,
     /// Hotkeys that failed to register at startup.
     hotkey_issues: RwLock<Vec<HotkeyIssue>>,
+    /// A `search_again` is in flight; a second one is refused instead of queued.
+    search_busy: AtomicBool,
 }
 
 impl State {
@@ -108,6 +113,7 @@ pub fn run() {
                 settings_file,
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 hotkey_issues: RwLock::new(Vec::new()),
+                search_busy: AtomicBool::new(false),
             });
             app.manage(state.clone());
             let warm = state.clone();
@@ -151,6 +157,7 @@ pub fn run() {
             get_settings,
             set_settings,
             get_hotkey_issues,
+            search_again,
             updater::check_update,
             updater::pending_update,
             updater::install_update
@@ -212,6 +219,83 @@ async fn set_settings(
     Ok(settings)
 }
 
+/// Why `search_again` failed. `message` never contains clipboard text; it is
+/// `"trade_disabled"` while trade pricing is off. `wait_secs` is set when the rate limiter
+/// refused the search, so the UI can count down before allowing another click.
+#[derive(Serialize)]
+struct SearchError {
+    message: String,
+    wait_secs: Option<u64>,
+}
+
+impl SearchError {
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            wait_secs: None,
+        }
+    }
+}
+
+impl From<pricing::Error> for SearchError {
+    fn from(e: pricing::Error) -> Self {
+        let wait_secs = match &e {
+            pricing::Error::RateLimited { wait_secs } | pricing::Error::Cooldown { wait_secs } => {
+                Some(*wait_secs)
+            }
+            _ => None,
+        };
+        Self {
+            message: e.to_string(),
+            wait_secs,
+        }
+    }
+}
+
+/// Clears `search_busy` when the search ends, also on error.
+struct BusyGuard<'a>(&'a AtomicBool);
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Searches the trade site again with filters the player edited in the quote view. Only
+/// the "Search again" button calls it (never on input): one search and one fetch at most
+/// per click, through the same rate limiter and cache as the hotkey. Reads no clipboard
+/// and sends nothing to the game.
+#[tauri::command]
+async fn search_again(
+    state: tauri::State<'_, Arc<State>>,
+    filters: pricing::TradeFilters,
+) -> Result<pricing::Quote, SearchError> {
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    if state.search_busy.swap(true, Ordering::SeqCst) {
+        return Err(SearchError::new("A search is already running"));
+    }
+    let _busy = BusyGuard(&state.search_busy);
+    state
+        .pricer
+        .search_rare(&filters, rare_options(&settings))
+        .await
+        .map_err(|e| {
+            log::warn!("trade search again failed: {e}");
+            SearchError::from(e)
+        })
+}
+
+fn rare_options(settings: &Settings) -> pricing::RareOptions {
+    pricing::RareOptions {
+        range_pct: settings.trade_range_pct,
+        ..pricing::RareOptions::default()
+    }
+}
+
 /// Loads the trade stat list ahead of the first rare check.
 async fn warm_up_trade(state: &State) {
     if let Err(e) = state.pricer.warm_up_rare().await {
@@ -231,11 +315,11 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                     reason: TRADE_DISABLED.into(),
                 };
             }
-            let options = pricing::RareOptions {
-                range_pct: settings.trade_range_pct,
-                ..pricing::RareOptions::default()
-            };
-            state.pricer.price_rare(&item, options).await.map(Some)
+            state
+                .pricer
+                .price_rare(&item, rare_options(&settings))
+                .await
+                .map(Some)
         }
         _ => state.pricer.price(&item).await,
     };
