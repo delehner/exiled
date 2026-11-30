@@ -22,6 +22,7 @@ Decisão do Denilson (2026-11-30, issue #68, corpo reescrito que substitui o tex
 
 ## Impact
 
-- Issue #68; sem branch nem PR no momento desta change.
-- `crates/crafting` (`WeightSource`, depende de #57/#70), `src-tauri/src/settings.rs`, UI do toggle e do termo, `src/lib/domain.ts`.
+- Issue #68; branch `agent/68-telemetry` (PR draft); backend em PR draft separado no `exiled-site` (mesma branch).
+- Novo crate `crates/telemetry` (registros, detecção de craft, contagens locais, fila, cliente HTTP, formato `weights.json` do `crates/crafting` do #70); `src-tauri/src/telemetry.rs`, `src-tauri/src/settings.rs` (campo `telemetry`), `src-tauri/src/lib.rs`, `crates/pricing` (`Pricer::current_league`), UI do toggle e do termo. Sem mudança de tipo do `domain` (o `domain.ts` não muda).
+- A ligação com o motor (`FileWeights`/`ObservedWeights`, `Engine::infer`) fica para quando #70 e #67 estiverem na `main`.
 - Infraestrutura nova no repositório `exiled-site` com custo recorrente: o merge desse PR é pendência do Denilson (ADR 0009 do handbook).

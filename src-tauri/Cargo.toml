@@ -29,6 +29,7 @@ pricing = { path = "../crates/pricing" }
 # league data bundles (crafting.rs); same version and features as crates/pricing, so no
 # new crate.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+telemetry = { path = "../crates/telemetry" }
 upgrades = { path = "../crates/upgrades" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-clipboard-manager = "2"

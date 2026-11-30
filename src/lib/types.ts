@@ -1,5 +1,7 @@
 // Mirrors the Rust types serialized by item_parser and pricing.
 
+import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
+
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
 
 export interface ModLine {
@@ -151,6 +153,8 @@ export interface Settings {
   assistant_trade: boolean;
   /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
   assistant_share_progress: boolean;
+  /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
+  telemetry: TelemetryConsent;
 }
 
 /** Mirrors `settings::AssistantProvider`. */
@@ -176,7 +180,23 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant_model: "claude-sonnet-5-5",
   assistant_trade: false,
   assistant_share_progress: false,
+  telemetry: { enabled: false, accepted_version: null, data_types: [], accepted_at: null, install_id: null },
 };
+
+/** `get_telemetry` and the `telemetry-status` event (`src-tauri/src/telemetry.rs`). */
+export interface TelemetryStatus {
+  state: TelemetryState;
+  /** Terms version this app ships: the one the terms screen shows and accepts. */
+  terms_version: number;
+  data_types: TelemetryDataType[];
+  accepted_at: string | null;
+  /** A deletion can be requested. */
+  has_install_id: boolean;
+  queued: number;
+  last_sent_at: string | null;
+  last_error: string | null;
+  weights_origin: WeightsOrigin;
+}
 
 /** What the game log says (`log_watcher::Progress`). */
 export interface LogProgress {

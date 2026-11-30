@@ -20,6 +20,7 @@ Early development. What exists today:
 - Optional game log: with **Read game log (Client.txt)** turned on in the settings (off by default), the overlay shows your character's level and the current zone, read from the game's log file.
 - `crates/log_watcher`: follows the game's `Client.txt` read-only and turns it into typed events (level up, zone entered, area level).
 - `crates/hotkey`: parses and checks hotkeys (refuses clipboard and Windows shortcuts, warns about Path of Exile 2 default keys) and the hotkey settings.
+- `crates/telemetry`: opt-in crafting telemetry: records from parsed price checks, crafts detected from two checks of the same item, local learning, batched upload and the server aggregates ([`docs/telemetry.md`](docs/telemetry.md)).
 - `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
 - Build view: paste a Path of Building (PoE 2) export code to see the class, ascendancy, level, skill groups (main skill) and the items per slot. **Price this build** prices every equipped item in three tiers (budget, recommended, ideal) with a total: uniques with poe2scout, the rest with the trade site when it is on, one search at a time within its rate limit, only when you click ([ADR 0006](docs/adr/0006-build-cost-searches-on-click.md)).
 - Upgrades view: compare the last checked item with your build's slot, rank upgrades by gain per divine and, for a budget, the slots to invest in first (buy or craft), with the chance the plan fits the budget. Uses only what the app already has: no new trade search.
@@ -43,7 +44,8 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - The assistant (**Ask**) runs only when you send it a question, with your own Anthropic API key, kept in the Windows Credential Manager. Each question sends your message, your build and the items and prices it looks up to Anthropic. It searches the trade site at most once per question, and only if you turn on **Let the assistant search trade** (off by default).
 - A pasted build code is decoded locally and saved in the app's config folder; build site links (pobb.in, poe.ninja) are never opened.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
-- It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". The first time you open the build guide it downloads the passive tree data from the same site (checked against a hash built into the app). No telemetry.
+- It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". The first time you open the build guide it downloads the passive tree data from the same site (checked against a hash built into the app).
+- Telemetry is off by default. The **Share anonymous item data to improve crafting odds** box sends parsed item data from your price checks (class, base, item level, rarity, modifier stat text without numbers; never item names, values, account, character, clipboard text or the game log) only after you accept its terms, and you can turn it off or request deletion at any time ([`docs/telemetry.md`](docs/telemetry.md)). Without it, crafting odds use only data on your computer.
 
 ## Development
 
@@ -56,7 +58,7 @@ npx --yes @fission-ai/openspec@2.2.0 validate --all --strict --no-interactive
 
 A behavior change starts as an OpenSpec change in `openspec/changes/`; see the "Specs (OpenSpec)" section of [`CLAUDE.md`](CLAUDE.md).
 
-The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`domain`, `item_parser`, `pricing`, `build`, `log_watcher`, `hotkey`, `file_log`) build and test on any platform.
+The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`domain`, `item_parser`, `pricing`, `build`, `log_watcher`, `hotkey`, `file_log`, `telemetry`) build and test on any platform.
 
 ## License
 

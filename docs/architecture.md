@@ -196,6 +196,7 @@ Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
 - **Local without telemetry.** Without consent the player uses only local data: `WeightsOrigin::Uniform` or `WeightsOrigin::Local` (learned from their own checks and crafts). Every craft estimate shows its `WeightsOrigin`.
 - **Never sent:** item names, account, character, clipboard text, `Client.txt` data. Records are built from parsed fields (base, item level, rarity, mod ids and tiers), never raw text.
 - Collection piggybacks on what the player already does (the price-check hotkey); telemetry never adds a clipboard read, a game input or a trade request.
+- Implementation: `crates/telemetry` (records, craft detection, local counts, queue, client), `src-tauri/src/telemetry.rs` (consent commands, background sending, `get_crafting_weights` for the craft view), the backend in `exiled-site` (`api/`, `iac/`). Details and the terms text: [`telemetry.md`](telemetry.md).
 
 ## 10. Open questions
 

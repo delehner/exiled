@@ -51,6 +51,9 @@ pub struct Settings {
     /// "Share level and zone with the AI provider": level, class/ascendancy and zone from
     /// the game log, only while the log is on too. Off by default (CLAUDE.md, ADR 0009).
     pub assistant_share_progress: bool,
+    /// Crafting telemetry consent: off by default; changed only by the terms screen, turning
+    /// it off and the deletion request (`telemetry.rs`), never by a settings save.
+    pub telemetry: domain::TelemetryConsent,
 }
 
 fn legacy_defaults_version() -> u32 {
@@ -108,6 +111,7 @@ impl Default for Settings {
             assistant_model: DEFAULT_ASSISTANT_MODEL.to_string(),
             assistant_trade: false,
             assistant_share_progress: false,
+            telemetry: domain::TelemetryConsent::default(),
         }
     }
 }
@@ -250,7 +254,14 @@ mod tests {
                 "assistant_provider": "anthropic",
                 "assistant_model": "claude-sonnet-5-5",
                 "assistant_trade": false,
-                "assistant_share_progress": false
+                "assistant_share_progress": false,
+                "telemetry": {
+                    "enabled": false,
+                    "accepted_version": null,
+                    "data_types": [],
+                    "accepted_at": null,
+                    "install_id": null
+                }
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -276,6 +287,11 @@ mod tests {
         assert_eq!(
             s.league, None,
             "no league field = poe2scout's current league"
+        );
+        assert_eq!(
+            s.telemetry.state(),
+            domain::TelemetryState::Off,
+            "no telemetry field = off"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -481,6 +497,10 @@ mod tests {
             assistant_model: "claude-haiku-5-5".into(),
             assistant_trade: true,
             assistant_share_progress: true,
+            telemetry: domain::TelemetryConsent::accept(
+                "2026-12-11T00:00:00Z".into(),
+                "0123456789abcdef0123456789abcdef".into(),
+            ),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

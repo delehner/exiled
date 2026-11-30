@@ -20,6 +20,7 @@
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
   import CraftPanel from "./lib/CraftPanel.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
+  import TelemetryToggle from "./lib/TelemetryToggle.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -349,6 +350,8 @@
       </ul>
     {/if}
   {/if}
+
+  {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
 
   <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
 </main>

@@ -18,6 +18,10 @@
 //! The game log (`Client.txt`) is read only when the player turned it on in the settings
 //! (off by default), read-only, for the level and zone line in the overlay (`game_log`).
 //!
+//! Crafting telemetry is opt-in and off by default ([`telemetry`], issue #68): it only
+//! turns on through the terms screen, reuses the item each price check already parsed,
+//! and sends from its own thread.
+//!
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
@@ -31,6 +35,7 @@ mod hotkeys;
 mod league;
 mod logging;
 mod settings;
+mod telemetry;
 mod updater;
 mod upgrades;
 
@@ -115,6 +120,8 @@ struct State {
     crafting: crate::crafting::Crafting,
     /// The assistant's conversation and run state (`agent.rs`).
     agent: agent::Agent,
+    /// Opt-in crafting telemetry and local learning (`telemetry.rs`).
+    telemetry: telemetry::Telemetry,
 }
 
 impl State {
@@ -210,6 +217,7 @@ pub fn run() {
             // First, so every later warning (settings, hotkeys, tray) lands in the file.
             logging::init(app.handle());
             let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
             let state = Arc::new(State {
@@ -224,6 +232,7 @@ pub fn run() {
                 search_busy: AtomicBool::new(false),
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
+                telemetry: telemetry::Telemetry::load(&data_dir),
                 last_check: Mutex::new(None),
                 check_seq: AtomicU64::new(0),
                 upgrades: upgrades::Upgrades::default(),
@@ -233,6 +242,7 @@ pub fn run() {
             });
             app.manage(state.clone());
             guide::follow_log(app.handle());
+            telemetry::start(app.handle(), state.clone());
             // Looking for the default Client.txt locations touches the disk: off the main
             // thread.
             let log_state = state.clone();
@@ -307,7 +317,12 @@ pub fn run() {
             agent::open_api_key_page,
             updater::check_update,
             updater::pending_update,
-            updater::install_update
+            updater::install_update,
+            telemetry::get_telemetry,
+            telemetry::accept_telemetry_terms,
+            telemetry::turn_off_telemetry,
+            telemetry::request_telemetry_deletion,
+            telemetry::get_crafting_weights
         ])
         .run(tauri::generate_context!())
         .expect("error while running exiled");
@@ -412,6 +427,9 @@ async fn set_settings(
     // Once dismissed, the copy notice stays dismissed, even if a stale copy of the settings
     // (the open settings panel) is saved later.
     settings.copy_item_notice_seen |= state.settings().copy_item_notice_seen;
+    // Telemetry consent only changes through its own commands (terms screen, turn off,
+    // deletion), never through a settings save.
+    settings.telemetry = state.settings().telemetry;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -643,6 +661,12 @@ fn price_check(app: &AppHandle) {
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check(Some(item.clone()));
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
+    // Same parsed item, no new read: local learning, and records only with telemetry on.
+    state.telemetry.on_check(
+        &item,
+        state.pricer.current_league().as_deref(),
+        &state.settings().telemetry,
+    );
 
     tauri::async_runtime::spawn(async move {
         let event = price_event(&state, item).await;

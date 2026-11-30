@@ -190,7 +190,11 @@ What it does and doesn't do:
 - **Let the assistant search trade** (off by default): with it on, and **Price rares with the trade site** on too, the assistant may run one trade search per question, for the first item it prices, within the trade site's rate limit and without retries. Off, it prices rares only when you price-check them.
 - **Share level and zone with the AI provider** (off by default): with it on, and **Read game log** on too, your level, class or ascendancy and current zone with its area level are sent to Anthropic when the assistant looks at your build or guide. Nothing else from the log, and never your character's name. Off, it asks you for your level.
 - It never starts **Price this build**: it uses the last build price, or asks you to click the button.
-- Guide, upgrade and crafting answers arrive with those features; until then the assistant says they are not available yet.
+- Guide, upgrade and crafting answers come from the same features as their views: the guide's next steps, the upgrades plan for a budget and the Craft view's planner.
+
+### Crafting telemetry (optional)
+
+Off by default. The box **Share anonymous item data to improve crafting odds** at the bottom of the overlay opens the terms; nothing is sent until you accept them. Once on, the items you price-check are sent as parsed data (class, base, item level, rarity, modifier stat text without numbers; never names, values, account, character, clipboard text or the game log), and a craft is recognized when you check the same item before and after using a currency. Uncheck the box to stop at once; **Delete my shared data** in the settings removes what your installation sent. Without it, crafting odds use only data on your computer. Details: [`telemetry.md`](telemetry.md).
 
 ### Updates
 

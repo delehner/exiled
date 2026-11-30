@@ -14,6 +14,7 @@
   import HotkeyField from "./HotkeyField.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
+  import TelemetryToggle from "./TelemetryToggle.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -238,6 +239,9 @@
   </p>
 
   <AssistantSettings {settings} {loaded} {save} />
+
+  <h3>Telemetry</h3>
+  <TelemetryToggle detailed />
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
