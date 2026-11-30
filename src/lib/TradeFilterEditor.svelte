@@ -45,9 +45,13 @@
 
   const problem = $derived.by(() => {
     const enabledRanges: RangeFilter[] = [filters.item_level, filters.quality].filter((r) => r.enabled);
-    if (filters.stats.some(badBounds) || enabledRanges.some(badBounds)) return "A min is above its max.";
-    if (filters.stats.length && filters.base_type === null && !filters.stats.some((s) => s.enabled))
+    // Excluded stats are not sent, so their leftover bounds don't matter.
+    const enabledStats = filters.stats.filter((s) => s.enabled);
+    if (enabledStats.some(badBounds) || enabledRanges.some(badBounds)) return "A min is above its max.";
+    if (filters.stats.length && filters.base_type === null && !enabledStats.length)
       return "Select at least one mod.";
+    if (!enabledStats.length && filters.category === null && filters.base_type === null)
+      return "Nothing to search on.";
     return null;
   });
 
@@ -122,7 +126,7 @@
             bind:value={stat.min}
             disabled={!stat.enabled}
             aria-label={`${label(stat)} minimum`}
-            aria-invalid={badBounds(stat)}
+            aria-invalid={stat.enabled && badBounds(stat)}
           />
           <input
             class="num"
@@ -132,7 +136,7 @@
             disabled={!stat.enabled}
             placeholder="any"
             aria-label={`${label(stat)} maximum`}
-            aria-invalid={badBounds(stat)}
+            aria-invalid={stat.enabled && badBounds(stat)}
           />
         {:else}
           <span class="num"></span><span class="num"></span>

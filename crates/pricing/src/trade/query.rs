@@ -14,7 +14,7 @@ use item_parser::{Item, ModKind, ModLine, Rarity};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
+use crate::filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity, valid_id};
 use crate::{Error, RareOptions};
 
 #[derive(Debug, Deserialize)]
@@ -48,7 +48,10 @@ impl StatIndex {
         let mut by_text = HashMap::new();
         let mut text_by_id = HashMap::new();
         for group in res.result {
-            for entry in group.entries {
+            // An id the edited-search validation would reject is dropped here, so the
+            // default search never fails on it: lines that would match it are skipped
+            // and shown to the player as "not searched".
+            for entry in group.entries.into_iter().filter(|e| valid_id(&e.id)) {
                 text_by_id
                     .entry(entry.id.clone())
                     .or_insert_with(|| entry.text.clone());
@@ -281,12 +284,19 @@ fn merge(stats: &mut Vec<Matched>, id: String, label: &str, value: Option<f64>) 
     }
 }
 
-/// Search body for (possibly edited) filters: enabled stats with the bounds that are set,
-/// item level and quality as type filters and corrupted as a misc filter when enabled.
-/// Validates the filters first, since they may come back from the UI.
+/// Search body for filters edited in the UI: validated first, since they come back from
+/// the webview.
 pub(crate) fn body(filters: &TradeFilters) -> Result<Value, Error> {
     filters.validate(|c| CATEGORIES.iter().any(|(_, cat)| *cat == c))?;
+    Ok(default_body(filters))
+}
 
+/// Search body without validation, for the default search built by
+/// [`StatIndex::filters`] (ids from the filtered stat list, category from
+/// [`CATEGORIES`]), so the hotkey check never fails on the edit rules. Enabled stats with
+/// the bounds that are set, item level and quality as type filters and corrupted as a misc
+/// filter when enabled.
+pub(crate) fn default_body(filters: &TradeFilters) -> Value {
     let stats: Vec<Value> = filters
         .stats
         .iter()
@@ -338,7 +348,7 @@ pub(crate) fn body(filters: &TradeFilters) -> Result<Value, Error> {
     if let Some(base) = &filters.base_type {
         query["type"] = json!(base);
     }
-    Ok(json!({ "query": query, "sort": { "price": "asc" } }))
+    json!({ "query": query, "sort": { "price": "asc" } })
 }
 
 /// `{ "min": .., "max": .. }` with only the bounds that are set; `None` when neither is.
@@ -487,7 +497,7 @@ mod tests {
         fn build(&self, item: &Item, options: RareOptions) -> Result<Built, Error> {
             let search = self.filters(item, options)?;
             Ok(Built {
-                body: body(&search.filters)?,
+                body: default_body(&search.filters),
                 skipped: search.skipped,
             })
         }
@@ -886,6 +896,32 @@ mod tests {
             "true"
         );
         assert!(body["query"]["type"].is_string());
+    }
+
+    #[test]
+    fn stat_ids_the_edit_rules_reject_are_skipped_not_fatal() {
+        let res: StatsResponse = serde_json::from_value(json!({ "result": [
+            { "id": "explicit", "entries": [
+                { "id": "explicit.Stat 1", "text": "#% increased Attack Speed" },
+                { "id": "explicit.stat_3299347043", "text": "# to Maximum Energy Shield" },
+            ] },
+        ] }))
+        .unwrap();
+        let index = StatIndex::from_response(res);
+        assert_eq!(index.len(), 1);
+        let item = with_mods(
+            "Rings",
+            "Rare",
+            "7% increased Attack Speed\n+30 to maximum Energy Shield",
+        );
+        let search = index.filters(&item, RareOptions::default()).unwrap();
+        assert_eq!(
+            search.skipped,
+            vec!["7% increased Attack Speed".to_string()]
+        );
+        assert_eq!(search.filters.stats.len(), 1);
+        // The default search passes the edit rules too.
+        body(&search.filters).unwrap();
     }
 
     #[test]

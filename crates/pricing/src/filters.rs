@@ -84,8 +84,10 @@ impl TradeRarity {
 }
 
 impl TradeFilters {
-    /// Checks what came back from the UI. `known_category` tells whether a category is
-    /// one the app itself would search.
+    /// Checks what came back from the UI (edited filters only; the default search from
+    /// the hotkey is built from the stat list and never fails here). `known_category`
+    /// tells whether a category is one the app itself would search. Bounds of excluded
+    /// stats are ignored: they are not sent.
     pub(crate) fn validate(&self, known_category: impl Fn(&str) -> bool) -> Result<(), Error> {
         let invalid = |msg: String| Err(Error::InvalidFilters(msg));
         if self.stats.len() > MAX_STATS {
@@ -95,7 +97,9 @@ impl TradeFilters {
             if !valid_id(&stat.id) {
                 return invalid("unknown stat id".into());
             }
-            check_bounds(stat.min, stat.max)?;
+            if stat.enabled {
+                check_bounds(stat.min, stat.max)?;
+            }
         }
         if self.item_level.enabled {
             check_bounds(self.item_level.min, self.item_level.max)?;
@@ -115,24 +119,26 @@ impl TradeFilters {
         {
             return invalid("invalid base type".into());
         }
-        if !self.stats.is_empty()
-            && self.base_type.is_none()
-            && !self.stats.iter().any(|s| s.enabled)
-        {
+        let any_stat = self.stats.iter().any(|s| s.enabled);
+        if !self.stats.is_empty() && self.base_type.is_none() && !any_stat {
             return invalid("select at least one mod".into());
+        }
+        if !any_stat && self.category.is_none() && self.base_type.is_none() {
+            return invalid("nothing to search on".into());
         }
         Ok(())
     }
 }
 
-/// "group.name" with lowercase ASCII letters, digits and `_`.
-fn valid_id(id: &str) -> bool {
+/// "group.name" with lowercase ASCII letters, digits, `_`, and `|` for the option
+/// variants of a stat (e.g. "explicit.stat_3642528642|7", seen in the live stat list).
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID_LEN
         && id.contains('.')
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+        && id.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'|')
+        })
 }
 
 fn check_bounds(min: Option<f64>, max: Option<f64>) -> Result<(), Error> {
@@ -209,6 +215,12 @@ mod tests {
     }
 
     #[test]
+    fn accepts_option_variant_ids() {
+        let f = filters(vec![stat("explicit.stat_3642528642|7", true, None, None)]);
+        f.validate(known).unwrap();
+    }
+
+    #[test]
     fn rejects_bad_ids() {
         for id in ["", "nodot", "Pseudo.Life", "explicit.stat 1", "a.\"b\""] {
             let f = filters(vec![stat(id, true, None, None)]);
@@ -236,12 +248,22 @@ mod tests {
         assert_eq!(err(&f), "bound out of range");
         let f = filters(vec![stat("explicit.stat_1", true, Some(-2e9), None)]);
         assert_eq!(err(&f), "bound out of range");
-        // Disabled stats are still checked: they are part of what the UI sends back.
+    }
+
+    #[test]
+    fn ignores_bounds_of_excluded_stats() {
+        // Excluded stats are not sent, so leftover bounds must not block the search.
         let f = filters(vec![
             stat("explicit.stat_1", true, None, None),
             stat("explicit.stat_2", false, Some(3.0), Some(1.0)),
         ]);
+        f.validate(known).unwrap();
+        let mut f = filters(vec![stat("explicit.stat_1", true, Some(3.0), Some(1.0))]);
         assert_eq!(err(&f), "min is above max");
+        f.stats[0].enabled = false;
+        f.stats
+            .push(stat("explicit.stat_2", true, Some(1.0), Some(3.0)));
+        f.validate(known).unwrap();
     }
 
     #[test]
@@ -282,6 +304,21 @@ mod tests {
         assert_eq!(err(&f), "select at least one mod");
         // Items without mods (category or base type only) stay searchable.
         filters(Vec::new()).validate(known).unwrap();
+        let mut f = filters(Vec::new());
+        f.category = None;
+        f.base_type = Some("Iron Hat".into());
+        f.validate(known).unwrap();
+    }
+
+    #[test]
+    fn rejects_a_search_with_nothing_to_search_on() {
+        let mut f = filters(Vec::new());
+        f.category = None;
+        assert_eq!(err(&f), "nothing to search on");
+        // Item level, quality or corrupted alone would list every item on trade.
+        f.item_level.enabled = true;
+        f.corrupted.enabled = true;
+        assert_eq!(err(&f), "nothing to search on");
     }
 
     #[test]

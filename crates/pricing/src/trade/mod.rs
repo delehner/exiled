@@ -134,15 +134,21 @@ impl TradeSource {
     }
 
     async fn quote_inner(&self, req: RareRequest<'_>) -> Result<Quote, Error> {
-        let (filters, skipped) = match req.search {
+        let (filters, skipped, body) = match req.search {
             RareSearch::Item(item) => {
                 let search = self.stat_index().await?.filters(item, req.options)?;
-                (search.filters, search.skipped)
+                // Built from the stat list: not held to the edit rules, never fails.
+                let body = query::default_body(&search.filters);
+                (search.filters, search.skipped, body)
             }
-            // Edited filters already carry stat ids: no stat list needed.
-            RareSearch::Filters(filters) => (filters.clone(), Vec::new()),
+            // Edited filters already carry stat ids: no stat list needed, but they come
+            // from the webview, so they are validated.
+            RareSearch::Filters(filters) => {
+                let body = query::body(filters)?;
+                (filters.clone(), Vec::new(), body)
+            }
         };
-        let body = query::body(&filters)?.to_string();
+        let body = body.to_string();
         let n = usize::from(req.options.listings);
         let key = (req.league.to_string(), format!("{n}:{body}"));
         if let Some(quote) = self.cached(&key) {
@@ -296,6 +302,35 @@ mod tests {
         assert!(q.value > 0.0);
         assert!(q.low.unwrap() <= q.high.unwrap());
         assert!(q.source_url.unwrap().contains("/trade2/search/poe2/"));
+    }
+
+    /// Every id in the live stat list must pass the edit rules, or edited searches with
+    /// it would be refused. Run with `cargo test -p pricing -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_stat_ids_pass_validation() {
+        let config = Config::default();
+        let res: StatsResponse = reqwest::Client::builder()
+            .user_agent(&config.user_agent)
+            .build()
+            .unwrap()
+            .get(format!("{}/api/trade2/data/stats", config.trade_url))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let bad: Vec<String> = res
+            .result
+            .iter()
+            .flat_map(|g| &g.entries)
+            .map(|e| e.id.clone())
+            .filter(|id| !crate::filters::valid_id(id))
+            .collect();
+        assert!(bad.is_empty(), "ids rejected by valid_id: {bad:?}");
     }
 
     #[test]
