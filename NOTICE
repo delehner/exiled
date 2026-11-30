@@ -6,5 +6,11 @@ test fixtures of Exiled Exchange 2 (https://github.com/Kvan7/Exiled-Exchange-2),
 licensed under the MIT License. No code or fixture text was copied; values and
 item names in the fixtures are original.
 
+The Path of Building build format read by crates/build was studied from the
+source of Path of Building Community (PoE 2 fork,
+https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), licensed under
+the MIT License. No code or data was copied; the build test fixture is
+synthetic.
+
 Path of Exile and Path of Exile 2 are trademarks of Grinding Gear Games.
 This project is not affiliated with or endorsed by Grinding Gear Games.
