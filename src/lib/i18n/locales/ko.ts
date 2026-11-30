@@ -237,6 +237,8 @@ export const ko: Catalog = {
   "craft.flow.miss.foresee": "충분히 좋은 미리보기가 없습니다. 아이템에 아무것도 쓰지 않고 '아니면' 단계를 실행합니다.",
   "craft.flow.miss.restart": "이 아이템으로 더 시도할 것이 없습니다. 실패입니다. 새 기반으로 처음부터 다시 합니다.",
   "craft.flow.miss.stop": "더 할 일이 없습니다.",
+  "craft.flow.approx": "이 수치는 시뮬레이션 시도가 적거나 도중에 멈춘 결과라 대략적인 값입니다.",
+  "craft.flow.d.taken": "옵션을 적용한 미리보기 비율",
   "craft.fracturedBase": "분열된 기반",
   "craft.fracturedBase.title": "분열 속성이 있는 기반의 가격. 비워 두면 일반 기반으로 계산",
   "craft.hideSkipped": { other: "사용하지 않은 전략 {count}개 숨기기" },

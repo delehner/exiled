@@ -129,8 +129,11 @@ pub struct Ranked {
     pub p90_cost: Option<f64>,
     /// 5th, 10th ... 95th percentile of the total cost (templates).
     pub quantiles: Vec<f64>,
-    /// The strategy as flow steps (templates).
+    /// The strategy as flow steps (templates), built for the plans kept.
     pub flow: Vec<domain::FlowStep>,
+    pub flow_approximate: bool,
+    #[serde(skip)]
+    pub(crate) traced: Option<(crate::strategy::Strategy, crate::evaluate::Trace)>,
     pub p_within_budget: Option<f64>,
     pub risk: Risk,
     pub start: Item,
@@ -336,6 +339,14 @@ impl Engine {
             key(a).total_cmp(&key(b)).then_with(|| a.id.cmp(&b.id))
         });
         out.ranked.truncate(request.top.max(1));
+        for r in &mut out.ranked {
+            if let Some((strategy, trace)) = r.traced.take() {
+                r.flow_approximate = trace.approximate;
+                r.flow = self
+                    .flow_of(&r.start, &strategy, &request.target, prices, &trace)
+                    .unwrap_or_default();
+            }
+        }
         Ok(out)
     }
 
@@ -507,7 +518,9 @@ impl Engine {
             p50_cost: p50,
             p90_cost: p90,
             quantiles,
-            flow: ev.flow.clone(),
+            flow: Vec::new(),
+            flow_approximate: false,
+            traced: ev.trace.map(|t| (c.strategy.clone(), t)),
             p_within_budget: within,
             risk: Risk::of(expected, std_dev),
             start: c.start.clone(),
@@ -621,6 +634,8 @@ impl Engine {
                         p90_cost: if complete { sol.p90_cost } else { None },
                         quantiles: Vec::new(),
                         flow: Vec::new(),
+                        flow_approximate: false,
+                        traced: None,
                         p_within_budget: sol.p_within_budget,
                         risk: Risk::Unknown,
                         start,
@@ -666,5 +681,27 @@ impl Engine {
             Err(e) => return Err(e),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod quantile_tests {
+    use super::geometric_quantile;
+
+    #[test]
+    fn geometric_fallback_quantiles() {
+        // p = 0.5: the median is one attempt, the 90th percentile four (1 - 0.5^4 >= 0.9).
+        assert_eq!(geometric_quantile(0.5, 10.0, 0.5), Some(10.0));
+        assert_eq!(geometric_quantile(0.5, 10.0, 0.9), Some(40.0));
+        // A sure hit costs one attempt at every percentile.
+        assert_eq!(geometric_quantile(1.0, 7.0, 0.95), Some(7.0));
+        // Impossible or invalid chances give nothing.
+        assert_eq!(geometric_quantile(0.0, 7.0, 0.5), None);
+        assert_eq!(geometric_quantile(1.5, 7.0, 0.5), None);
+        // Percentiles never decrease.
+        let q: Vec<f64> = (1..20)
+            .map(|i| geometric_quantile(0.1, 3.0, f64::from(i) * 0.05).unwrap())
+            .collect();
+        assert!(q.windows(2).all(|w| w[0] <= w[1]));
     }
 }

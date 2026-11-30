@@ -237,6 +237,8 @@ export const ja: Catalog = {
   "craft.flow.miss.foresee": "十分に良いプレビューがありません。アイテムには何も使わず、「そうでなければ」のステップを実行します。",
   "craft.flow.miss.restart": "このアイテムで試せることはもうありません。失敗です。新しいベースからやり直します。",
   "craft.flow.miss.stop": "これ以上することはありません。",
+  "craft.flow.approx": "これらの数値は少ない試行（または途中で止まったシミュレーション）に基づくため、おおまかな目安です。",
+  "craft.flow.d.taken": "オプションを適用したプレビューの割合",
   "craft.fracturedBase": "フラクチャーベース",
   "craft.fracturedBase.title": "フラクチャーモッド付きベースの価格。空欄 = 通常のベースとして計算",
   "craft.hideSkipped": { other: "使わなかった戦略 {count} 個を隠す" },

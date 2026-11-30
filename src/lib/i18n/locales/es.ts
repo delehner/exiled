@@ -237,6 +237,8 @@ export const es: Catalog = {
   "craft.flow.miss.foresee": "Ninguna vista previa es lo bastante buena: no se gasta nada en el objeto y se ejecutan los pasos del «si no».",
   "craft.flow.miss.restart": "Ya no queda nada que probar con este objeto: se ha estropeado. Empieza de nuevo con una base nueva.",
   "craft.flow.miss.stop": "No hay nada más que hacer.",
+  "craft.flow.approx": "Estas cifras salen de pocos intentos simulados (o de una simulación que paró pronto): tómalas como aproximadas.",
+  "craft.flow.d.taken": "Vistas previas tras las que se aplica una opción",
   "craft.fracturedBase": "Base fracturada",
   "craft.fracturedBase.title": "Lo que cuesta una base con el mod fracturado; vacío = se cuenta como una base normal",
   "craft.hideSkipped": { one: "Ocultar {count} estrategia no usada", many: "Ocultar {count} estrategias no usadas", other: "Ocultar {count} estrategias no usadas" },

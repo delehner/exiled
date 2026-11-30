@@ -280,6 +280,7 @@ const crossbowPlan = (): CraftPlanSummary => {
     target: { slot: "Weapon 1", item_class: "Crossbows", base_type: "Siege Crossbow", min_item_level: 80, stats: CRAFT_TARGET.stats, notes: [] },
     p10: q[1],
     flow: crossbowFlow,
+    flow_approximate: true,
     cost_quantiles: q,
   };
 };

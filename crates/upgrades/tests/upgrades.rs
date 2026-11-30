@@ -120,6 +120,7 @@ fn boots_plan(expected: f64, p90: f64) -> CraftPlanSummary {
         weights: WeightsOrigin::Data,
         flow: Vec::new(),
         cost_quantiles: Vec::new(),
+        flow_approximate: false,
     }
 }
 

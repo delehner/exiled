@@ -99,7 +99,12 @@
   .mark.p10,
   .mark.p90 {
     stroke: var(--text-muted);
-    stroke-dasharray: 3 3;
+  }
+  .mark.p10 {
+    stroke-dasharray: 4 3;
+  }
+  .mark.p90 {
+    stroke-dasharray: 1 3;
   }
   .mark.p50 {
     stroke: var(--info);
@@ -125,9 +130,11 @@
     border-top: 2px solid var(--text-muted);
     vertical-align: middle;
   }
-  .key.p10,
-  .key.p90 {
+  .key.p10 {
     border-top-style: dashed;
+  }
+  .key.p90 {
+    border-top-style: dotted;
   }
   .key.p50 {
     border-top-color: var(--info);

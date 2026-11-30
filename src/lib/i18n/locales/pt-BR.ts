@@ -237,6 +237,8 @@ export const ptBR: Catalog = {
   "craft.flow.miss.foresee": "Nenhuma prévia é boa o bastante: nada é gasto no item e os passos do \"senão\" rodam.",
   "craft.flow.miss.restart": "Não há mais o que tentar neste item: ele estragou. Recomece com uma base nova.",
   "craft.flow.miss.stop": "Nada mais a fazer.",
+  "craft.flow.approx": "Estes números vêm de poucas tentativas simuladas (ou de uma simulação que parou cedo): trate como aproximados.",
+  "craft.flow.d.taken": "Prévias após as quais uma opção é aplicada",
   "craft.fracturedBase": "Base rompida",
   "craft.fracturedBase.title": "Quanto custa uma base com o modificador rompido; vazio = contada como uma base comum",
   "craft.hideSkipped": { one: "Ocultar {count} estratégia não usada", many: "Ocultar {count} estratégias não usadas", other: "Ocultar {count} estratégias não usadas" },

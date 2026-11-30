@@ -143,6 +143,8 @@ export interface CraftPlanSummary {
   flow?: FlowStep[];
   /** Simulated total cost at the 5th, 10th ... 95th percentile (19 values); may be empty. */
   cost_quantiles?: number[];
+  /** The flow shares come from few attempts or a simulation that stopped early. */
+  flow_approximate?: boolean;
 }
 
 export type FlowKind = "use" | "use_until" | "decision" | "repeat" | "foresee" | "restart" | "stop";
@@ -172,6 +174,8 @@ export interface FlowStep {
   pool: FlowMod[];
   reach: number | null;
   uses: number | null;
+  /** Foresight only: share of previews after which an option was applied. */
+  taken?: number | null;
   progress: number | null;
   cost: number | null;
   ends_hit: number | null;

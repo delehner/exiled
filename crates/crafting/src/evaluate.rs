@@ -170,6 +170,10 @@ pub struct Evaluation {
     /// The strategy as flow steps with the simulation's per-step figures (budgeted
     /// evaluation only).
     pub flow: Vec<domain::FlowStep>,
+    /// What the simulation saw at each step, for the optimizer to build the flow of the plans it
+    /// keeps (budgeted evaluation only).
+    #[serde(skip)]
+    pub(crate) trace: Option<Trace>,
 }
 
 /// Crafts after which a simulation with no hit at all gives up.
@@ -557,17 +561,25 @@ enum Attempt {
 }
 
 /// What simulated attempts did at each strategy step, for the flow chart.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Trace {
     /// Attempts that reached the step.
     pub(crate) reach: Vec<u64>,
-    /// Methods applied at the step.
+    /// Methods applied at the step (for a foresight, the options applied).
     pub(crate) uses: Vec<u64>,
+    /// Foresight locks used at the step.
+    pub(crate) locks: Vec<u64>,
+    /// What the step spent, locks and options included.
+    pub(crate) spent: Vec<f64>,
     /// Applications that raised the number of target mods on the item.
     pub(crate) progress: Vec<u64>,
     /// Attempts that ended at the step, with and without the target.
     pub(crate) ends_hit: Vec<u64>,
     pub(crate) ends_miss: Vec<u64>,
+    /// Attempts that finished (hit or miss), as [`Simulation::attempts`] counts them.
     pub(crate) attempts: u64,
+    /// Too few attempts, or the simulation stopped early: the figures are rough.
+    pub(crate) approximate: bool,
     seen: Vec<u64>,
 }
 
@@ -577,10 +589,13 @@ impl Trace {
         Self {
             reach: vec![0; n],
             uses: vec![0; n],
+            locks: vec![0; n],
+            spent: vec![0.0; n],
             progress: vec![0; n],
             ends_hit: vec![0; n],
             ends_miss: vec![0; n],
             attempts: 0,
+            approximate: false,
             seen: vec![0; n],
         }
     }
@@ -618,6 +633,7 @@ fn attempt(
     if let Some(t) = trace.as_deref_mut() {
         t.attempts += 1;
     }
+    let mut met_now: Option<usize> = None;
     let met = |st: &State| {
         plan.goal()
             .iter()
@@ -644,25 +660,31 @@ fn attempt(
         };
         *steps += 1;
         if *steps > max_steps {
+            if let Some(t) = trace.as_deref_mut() {
+                t.attempts -= 1;
+            }
             return Attempt::OutOfSteps(cost);
         }
         let node = plan.node_of[pc] as usize;
         if let Some(t) = trace.as_deref_mut() {
             t.arrive(node);
         }
-        last = Some(node);
-        let before = trace.is_some().then(|| met(&st));
         match instr {
             Instr::Use(m) => {
                 if let Ok(next) = plan
                     .engine
                     .apply_sample(&plan.ctx, &st, *m, plan.goal(), rng)
                 {
+                    let before = trace.is_some().then(|| met_now.unwrap_or_else(|| met(&st)));
                     st = next;
                     cost += plan.use_price[*m];
+                    last = Some(node);
                     if let (Some(t), Some(b)) = (trace.as_deref_mut(), before) {
+                        let after = met(&st);
+                        met_now = Some(after);
                         t.uses[node] += 1;
-                        t.progress[node] += u64::from(met(&st) > b);
+                        t.spent[node] += plan.use_price[*m];
+                        t.progress[node] += u64::from(after > b);
                     }
                 }
                 pc += 1;
@@ -679,12 +701,17 @@ fn attempt(
                     plan.engine
                         .apply_sample(&plan.ctx, &st, *method, plan.goal(), rng)
                 {
+                    let before = trace.is_some().then(|| met_now.unwrap_or_else(|| met(&st)));
                     st = next;
                     cost += plan.use_price[*method];
                     k += 1;
+                    last = Some(node);
                     if let (Some(t), Some(b)) = (trace.as_deref_mut(), before) {
+                        let after = met(&st);
+                        met_now = Some(after);
                         t.uses[node] += 1;
-                        t.progress[node] += u64::from(met(&st) > b);
+                        t.spent[node] += plan.use_price[*method];
+                        t.progress[node] += u64::from(after > b);
                     }
                 } else {
                     pc += 1;
@@ -706,6 +733,11 @@ fn attempt(
                 otherwise,
             } => {
                 cost += plan.use_price[*lock];
+                let before = trace.is_some().then(|| met_now.unwrap_or_else(|| met(&st)));
+                if let Some(t) = trace.as_deref_mut() {
+                    t.locks[node] += 1;
+                    t.spent[node] += plan.use_price[*lock];
+                }
                 let mut taken = false;
                 for &o in options {
                     if let Ok(next) = plan
@@ -716,9 +748,13 @@ fn attempt(
                         st = next;
                         cost += plan.use_price[o];
                         taken = true;
+                        last = Some(node);
                         if let (Some(t), Some(b)) = (trace.as_deref_mut(), before) {
+                            let after = met(&st);
+                            met_now = Some(after);
                             t.uses[node] += 1;
-                            t.progress[node] += u64::from(met(&st) > b);
+                            t.spent[node] += plan.use_price[o];
+                            t.progress[node] += u64::from(after > b);
                         }
                         break;
                     }
@@ -727,14 +763,14 @@ fn attempt(
             }
             Instr::Restart => {
                 if let Some(t) = trace.as_deref_mut() {
-                    t.end(last, false);
+                    t.end(Some(node), false);
                 }
                 return Attempt::Miss(cost);
             }
             Instr::Stop => {
                 let hit = plan.hit(&st);
                 if let Some(t) = trace.as_deref_mut() {
-                    t.end(last, hit);
+                    t.end(Some(node), hit);
                 }
                 return if hit {
                     Attempt::Hit(cost)
@@ -838,14 +874,7 @@ impl Engine {
             .collect::<Result<_, _>>()?;
         let mut trace = Trace::new(crate::strategy::node_count(&strategy.steps));
         let (simulated, within) = simulate_budget(&plan, options, budget, Some(&mut trace));
-        let flow = crate::flow::build(
-            self,
-            start,
-            strategy,
-            target,
-            (&plan.ctx, &plan.reqs[..plan.n_target], &plan.use_price),
-            &trace,
-        );
+        trace.approximate = approximate(&simulated, &trace);
         Ok((
             Evaluation {
                 strategy: strategy.name.clone(),
@@ -856,7 +885,8 @@ impl Engine {
                 missing_prices: plan.missing_prices.clone(),
                 unreachable,
                 weights: self.weights_origin(),
-                flow,
+                flow: Vec::new(),
+                trace: Some(trace),
             },
             within,
         ))
@@ -885,6 +915,7 @@ impl Engine {
             .collect::<Result<_, _>>()?;
         let mut trace = Trace::new(crate::strategy::node_count(&strategy.steps));
         let simulated = simulate_budget(&plan, options, None, Some(&mut trace)).0;
+        trace.approximate = approximate(&simulated, &trace);
         let flow = crate::flow::build(
             self,
             start,
@@ -903,7 +934,37 @@ impl Engine {
             unreachable,
             weights: self.weights_origin(),
             flow,
+            trace: None,
         })
+    }
+}
+
+/// Fewer attempts than this make the per-step shares rough.
+const MIN_FLOW_ATTEMPTS: u64 = 200;
+
+fn approximate(sim: &Simulation, trace: &Trace) -> bool {
+    sim.stopped.is_some() || trace.attempts < MIN_FLOW_ATTEMPTS
+}
+
+impl Engine {
+    /// The flow steps of `strategy` from what a simulation traced.
+    pub(crate) fn flow_of(
+        &self,
+        start: &Item,
+        strategy: &Strategy,
+        target: &Target,
+        prices: &dyn Prices,
+        trace: &Trace,
+    ) -> Result<Vec<domain::FlowStep>, Error> {
+        let plan = Plan::new(self, start, strategy, target, prices, Some(0.0))?;
+        Ok(crate::flow::build(
+            self,
+            start,
+            strategy,
+            target,
+            (&plan.ctx, &plan.reqs[..plan.n_target], &plan.use_price),
+            trace,
+        ))
     }
 }
 

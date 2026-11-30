@@ -121,8 +121,10 @@ impl Walk<'_> {
         let i = id as usize;
         let t = self.trace;
         let attempts = t.attempts as f64;
-        let share = |n: u64| (t.attempts > 0).then(|| n as f64 / attempts);
+        let share = |n: u64| (t.attempts > 0).then(|| (n as f64 / attempts).min(1.0));
         let reach = t.reach.get(i).copied().unwrap_or(0);
+        let applied = t.uses[i];
+        let locks = t.locks[i];
         FlowStep {
             id,
             depth,
@@ -137,9 +139,11 @@ impl Walk<'_> {
             guaranteed: Vec::new(),
             pool: Vec::new(),
             reach: share(reach),
-            uses: (reach > 0).then(|| t.uses[i] as f64 / reach as f64),
-            progress: (t.uses[i] > 0).then(|| t.progress[i] as f64 / t.uses[i] as f64),
-            cost: None,
+            uses: (reach > 0)
+                .then(|| (if locks > 0 { locks } else { applied }) as f64 / reach as f64),
+            taken: (locks > 0).then(|| applied as f64 / locks as f64),
+            progress: (applied > 0).then(|| t.progress[i] as f64 / applied as f64),
+            cost: (t.attempts > 0 && t.spent[i] > 0.0).then(|| t.spent[i] / attempts),
             ends_hit: share(t.ends_hit.get(i).copied().unwrap_or(0)),
             ends_miss: share(t.ends_miss.get(i).copied().unwrap_or(0)),
         }
@@ -156,12 +160,6 @@ impl Walk<'_> {
         node.effects = effects(def);
         let price = self.use_price.get(mi).copied().filter(|p| *p > 0.0);
         node.unit_cost = price;
-        if let Some(p) = price {
-            let uses = self.trace.uses[node.id as usize];
-            if self.trace.attempts > 0 {
-                node.cost = Some(uses as f64 * p / self.trace.attempts as f64);
-            }
-        }
         node.guaranteed = self.guaranteed(def);
         let random = def
             .effects

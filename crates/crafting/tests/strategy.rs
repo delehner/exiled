@@ -412,3 +412,56 @@ fn flow_follows_the_guide_and_the_simulation() {
     close(ends, 1.0, 1e-9);
     assert!(ev.simulated.quantiles.windows(2).all(|w| w[0] <= w[1]));
 }
+
+#[test]
+fn attempts_end_on_the_last_real_step_not_on_a_decision() {
+    let e = engine();
+    let strategy = Strategy {
+        name: "Transmute, then maybe augment".into(),
+        stop_on_hit: false,
+        steps: vec![
+            Step::Use {
+                method: "transmute".into(),
+            },
+            Step::If {
+                condition: Condition::TargetMods { at_least: 1 },
+                then: vec![Step::Use {
+                    method: "augment".into(),
+                }],
+                otherwise: vec![],
+            },
+        ],
+    };
+    let options = SimOptions {
+        runs: 400,
+        ..SimOptions::default()
+    };
+    let ev = e
+        .evaluate(
+            &start(),
+            &strategy,
+            &life_and_fire(),
+            &prices(),
+            Some(3.0),
+            &options,
+        )
+        .unwrap();
+    let ends = |i: usize| ev.flow[i].ends_hit.unwrap() + ev.flow[i].ends_miss.unwrap();
+    assert_eq!(ends(1), 0.0, "the decision never ends an attempt");
+    close(ends(0) + ends(2), 1.0, 1e-9);
+    assert!(
+        ends(0) > 0.0,
+        "a miss before the decision ends on the transmute"
+    );
+    assert!(
+        ends(2) > 0.0,
+        "the augment ends the attempts that take the branch"
+    );
+    let steps: f64 = ev.flow.iter().filter_map(|s| s.cost).sum();
+    let sim = &ev.simulated;
+    close(
+        steps + 3.0,
+        sim.mean_cost.unwrap() * sim.hits as f64 / sim.attempts as f64,
+        1e-6,
+    );
+}
