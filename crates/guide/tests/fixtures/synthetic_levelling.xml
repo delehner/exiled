@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SYNTHETIC fixture for the guide: hand-written with the element names PoB-PoE2 writes (see
+  crates/build/tests/fixtures/synthetic_witch.xml). Node ids match the made-up tree in
+  synthetic_tree.json; items and values are made up. Not a real export.
+-->
+<PathOfBuilding2>
+	<Build level="40" targetVersion="0_1" className="Tester" ascendClassName="Testmaster" mainSocketGroup="1"/>
+	<Tree activeSpec="2">
+		<Spec title="Level 1-12" treeVersion="0_5" classId="0" ascendClassId="0" nodes="101,102,103"/>
+		<Spec title="Act 2 level 12-40" treeVersion="0_5" classId="0" ascendClassId="1" nodes="101,102,103,104,110,111,201,202,300"/>
+	</Tree>
+	<Skills activeSkillSet="2">
+		<SkillSet id="1" title="Level 1">
+			<Skill enabled="true" label="" mainActiveSkill="1">
+				<Gem nameSpec="Fireball" skillId="FireballPlayer" gemId="Metadata/Items/Gem/SkillGemFireball" level="1" enabled="true"/>
+				<Gem nameSpec="Arcane Tempo" skillId="SupportArcaneTempoPlayer" gemId="Metadata/Items/Gem/SupportGemArcaneTempo" level="1" enabled="true"/>
+			</Skill>
+		</SkillSet>
+		<SkillSet id="2" title="Level 12">
+			<Skill enabled="true" label="" mainActiveSkill="1">
+				<Gem nameSpec="Fireball" skillId="FireballPlayer" gemId="Metadata/Items/Gem/SkillGemFireball" level="5" enabled="true"/>
+				<Gem nameSpec="Fire Infusion" skillId="SupportFireInfusionPlayer" gemId="Metadata/Items/Gem/SupportGemFireInfusion" level="1" enabled="true"/>
+			</Skill>
+			<Skill enabled="true" label="" mainActiveSkill="1">
+				<Gem nameSpec="Frost Wall" skillId="FrostWallPlayer" gemId="Metadata/Items/Gem/SkillGemFrostWall" level="1" enabled="true"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="2">
+		<Item id="1">
+			Rarity: RARE
+			Doom Coil
+			Gold Ring
+			Item Level: 30
+			LevelReq: 8
+			Implicits: 1
+			+10% to Rarity of Items found
+			+25% to Cold Resistance
+		</Item>
+		<Item id="2">
+			Rarity: NORMAL
+			Simple Robe
+			Energy Shield: 30
+			Item Level: 1
+			Implicits: 0
+		</Item>
+		<ItemSet id="1" title="Default">
+			<Slot name="Ring 1" itemId="1"/>
+		</ItemSet>
+		<ItemSet id="2" title="Level 30">
+			<Slot name="Ring 1" itemId="1"/>
+			<Slot name="Body Armour" itemId="2"/>
+		</ItemSet>
+	</Items>
+</PathOfBuilding2>

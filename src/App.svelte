@@ -15,6 +15,7 @@
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
+  import GuidePanel from "./lib/GuidePanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
   import Placeholder from "./lib/Placeholder.svelte";
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
@@ -236,7 +237,7 @@
   {:else if nav.route.view === "build"}
     <BuildPanel {clickThrough} onopensettings={() => navigate({ view: "settings" })} />
   {:else if nav.route.view === "guide"}
-    <Placeholder title="Build guide" />
+    <GuidePanel />
   {:else if nav.route.view === "upgrades"}
     {#key nav.route}
       <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />

@@ -24,6 +24,7 @@
 mod builds;
 mod capture;
 mod game_log;
+mod guide;
 mod hotkeys;
 mod league;
 mod logging;
@@ -101,6 +102,8 @@ struct State {
     last_check: Mutex<Option<item_parser::Item>>,
     /// Last checked item and craft options for upgrade suggestions (`upgrades.rs`).
     upgrades: upgrades::Upgrades,
+    /// Build guide: steps, tree data, typed level (`guide.rs`).
+    guide: guide::Guide,
 }
 
 impl State {
@@ -162,8 +165,10 @@ pub fn run() {
                 game_log: Arc::default(),
                 last_check: Mutex::new(None),
                 upgrades: upgrades::Upgrades::default(),
+                guide: guide::Guide::new(app.path().app_cache_dir()?),
             });
             app.manage(state.clone());
+            guide::follow_log(app.handle());
             // Looking for the default Client.txt locations touches the disk: off the main
             // thread.
             let log_state = state.clone();
@@ -220,6 +225,8 @@ pub fn run() {
             upgrades::get_upgrade_context,
             upgrades::compare_with_slot,
             upgrades::suggest_upgrades,
+            guide::get_guide,
+            guide::set_guide_level,
             updater::check_update,
             updater::pending_update,
             updater::install_update

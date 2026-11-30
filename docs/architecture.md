@@ -199,6 +199,6 @@ Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
 
 ## 10. Open questions
 
-- **Passive tree data source** (#64): research first; PoB's data is not copied.
+- ~~**Passive tree data source** (#64)~~: decided: GGG's official `poe2-skilltree-export`, reduced by a generator, published on our CDN and verified by hash ([`research/passive-tree-data.md`](research/passive-tree-data.md)). PoB's data is not copied.
 - **Stat weights** for upgrades: v1 in `crates/upgrades/src/stats.rs` (1.0; life 1.5; 125% cap; resistances and attributes up to the build's total); a data file if they grow.
 - **Equipped gear**: the "current" item of a slot is the PoB item until the player can register their own gear (Ctrl+C per piece, plan Phase 3); the OAuth API is still closed.
