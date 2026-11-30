@@ -210,6 +210,7 @@ name = "build"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "domain",
  "flate2",
  "item_parser",
  "roxmltree",
@@ -739,6 +740,16 @@ dependencies = [
  "precomputed-hash",
  "selectors",
  "tendril",
+]
+
+[[package]]
+name = "domain"
+version = "0.1.0"
+dependencies = [
+ "item_parser",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2767,6 +2778,7 @@ name = "pricing"
 version = "0.1.0"
 dependencies = [
  "build",
+ "domain",
  "item_parser",
  "reqwest 0.12.28",
  "serde",

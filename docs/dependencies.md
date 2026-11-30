@@ -6,7 +6,7 @@ Direct dependencies of the workspace and why each one stays ([ADR 0004](adr/0004
 
 ## Rust
 
-Tree size (normal dependencies including proc-macros, unique packages, the crate itself excluded; `cargo tree -e normal --prefix none`, recounted 2026-11-30): `file_log` 1 (`log`), `item_parser` 14, `build` 23, `log_watcher` 7 (`serde` and its derive; file polling with `std`, no file-watching crate), `hotkey` 7 (`serde` and its derive), `pricing` 95, the app on `x86_64-pc-windows-msvc` 280 (`hotkey`, our own crate, adds 1; 277 before `build` was wired into the app: it adds itself and `roxmltree`, the rest of its tree is already there).
+Tree size (normal dependencies including proc-macros, unique packages, the crate itself excluded; `cargo tree -e normal --prefix none`, recounted 2026-11-30): `file_log` 1 (`log`), `item_parser` 14, `domain` 15 (`item_parser` and what it already pulls; no new crate), `build` 24 (23 before `domain`), `log_watcher` 7 (`serde` and its derive; file polling with `std`, no file-watching crate), `hotkey` 7 (`serde` and its derive), `pricing` 96 (95 before `domain`), the app on `x86_64-pc-windows-msvc` 281 (`domain`, our own crate, adds 1 through `pricing` and `build`; `hotkey` added 1 before it; 277 before `build` was wired into the app: it adds itself and `roxmltree`, the rest of its tree is already there).
 
 | Crate | Where | Used for | Verdict |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Tree size (normal dependencies including proc-macros, unique packages, the crate
 | `reqwest` 0.12 (`json`, `rustls-tls`, no defaults) | `pricing` | HTTPS to poe2scout and the trade API | **Keep, upgrade candidate.** TLS and HTTP are not ours to write. `tauri-plugin-updater` brings reqwest **0.13**, so the app ships two reqwest versions; moving `pricing` to 0.13 (`rustls-no-provider` + the ring provider the updater already installs, or `rustls` with aws-lc) removes the duplicate. Separate PR: changes the TLS setup and root store (webpki-roots → platform verifier) |
 | `serde_json` | `pricing`, app | JSON parsing (poe2scout, trade), `settings.json` | **Keep.** In the tree anyway |
 | `tokio` (`sync`, `time`; dev: `macros`, `rt-multi-thread`) | `pricing` | `tokio::sync::Mutex` held across `.await` (single refresh of the price cache and the trade stat list); `tokio::time::sleep` while the build cost waits for the rate limiter; `#[tokio::test]` | **Keep.** `std::sync::Mutex` can't be held across `.await`; in the tree anyway (reqwest, Tauri) |
-| `item_parser`, `pricing`, `build`, `file_log`, `log_watcher`, `hotkey` (path) | `build`, `pricing` (`build` as a dev-dependency, for the build cost tests), app | Our own crates | Ours |
+| `item_parser`, `domain`, `pricing`, `build`, `file_log`, `log_watcher`, `hotkey` (path) | `domain`, `build`, `pricing` (`build` as a dev-dependency, for the build cost tests; `domain` for the adapters of ADR 0009), app | Our own crates | Ours |
 | `tauri` (`tray-icon`) | app | Window, tray, commands | **Keep.** The app shell (ADR 0001) |
 | `tauri-build` (build) | app | `generate_context!`, capabilities | **Keep.** Required by Tauri |
 | `tauri-plugin-clipboard-manager` | app | One clipboard read per key press | **Keep.** Native clipboard per OS; ADR 0001 |
