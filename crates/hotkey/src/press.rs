@@ -7,7 +7,77 @@
 //!   the clipboard, write exiled's own text, `Ctrl+F`, `Ctrl+A`, `Ctrl+V`, restore the
 //!   clipboard. Never repeats, never clicks, never presses Enter or any other key.
 
-use std::time::Duration;
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::time::{Duration, Instant};
+
+/// Pause after a vendor press before another can start: holding the key repeats it, and a
+/// repeat must not become a second run.
+pub const COOLDOWN: Duration = Duration::from_millis(600);
+
+/// Why [`Busy::try_acquire`] refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Another press that sends input or touches the clipboard is running.
+    Running,
+    /// The last one ended less than the cooldown ago.
+    Cooldown,
+}
+
+/// One flag shared by every press that sends input to the game or touches the clipboard
+/// (the price check's Ctrl+C and the vendor search): whichever comes second is dropped.
+#[derive(Debug)]
+pub struct Busy {
+    state: Mutex<(bool, Option<Instant>)>,
+}
+
+impl Default for Busy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Busy {
+    pub const fn new() -> Self {
+        Self {
+            state: Mutex::new((false, None)),
+        }
+    }
+
+    /// Takes the flag unless a press runs or the last one ended less than `cooldown` before
+    /// `now`. It is released (and the end time kept) when the permit drops.
+    pub fn try_acquire(&self, now: Instant, cooldown: Duration) -> Result<Permit<'_>, Refused> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.0 {
+            return Err(Refused::Running);
+        }
+        if state
+            .1
+            .is_some_and(|ended| now.saturating_duration_since(ended) < cooldown)
+        {
+            return Err(Refused::Cooldown);
+        }
+        state.0 = true;
+        Ok(Permit { busy: self })
+    }
+}
+
+/// Holds [`Busy`] until dropped.
+#[derive(Debug)]
+pub struct Permit<'a> {
+    busy: &'a Busy,
+}
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        let mut state = self
+            .busy
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *state = (false, Some(Instant::now()));
+    }
+}
 
 /// A key the app may press for the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +177,8 @@ pub enum Outcome {
     /// The three chords were sent and the old clipboard put back.
     Filled,
     Failed(String),
+    /// The game lost the focus between two keys: the rest was not sent.
+    Aborted,
 }
 
 /// The effects of a press, implemented by the app (and by a recorder in tests).
@@ -116,6 +188,8 @@ pub trait Io {
     /// The clipboard text, or `None` when empty or not text.
     fn read_clipboard(&mut self) -> Option<String>;
     fn write_clipboard(&mut self, text: &str) -> Result<(), String>;
+    /// Changes whenever anything writes the clipboard (not its content).
+    fn clipboard_sequence(&mut self) -> u32;
     /// `Ctrl+<letter>`, one batch ([`chord`]).
     fn send_chord(&mut self, letter: u8) -> Result<(), String>;
     fn pause(&mut self, how_long: Duration);
@@ -125,8 +199,10 @@ pub trait Io {
 /// game in front), so a press outside the game never looks at the build.
 ///
 /// The clipboard is read once (to put it back) and written with our text, then with the old
-/// text, always after the keys were sent, also when sending failed. An empty or non-text
-/// clipboard is not restored (there is nothing to put back).
+/// text, after the keys were sent, also when writing or sending failed. The old text is not
+/// put back when something else wrote the clipboard meanwhile (the player copied), nor when
+/// it was empty or not text. The game must still be in front before each key; if not, the
+/// rest is not sent.
 pub fn run(io: &mut impl Io, enabled: bool, text: impl FnOnce() -> Text) -> Outcome {
     if !enabled || !io.game_focused() {
         return Outcome::Ignored;
@@ -137,26 +213,37 @@ pub fn run(io: &mut impl Io, enabled: bool, text: impl FnOnce() -> Text) -> Outc
         Text::Empty => return Outcome::Empty,
     };
     let saved = io.read_clipboard();
-    if let Err(e) = io.write_clipboard(&text) {
-        return Outcome::Failed(e);
-    }
-    let sent = send_sequence(io);
-    if sent.is_ok() {
+    let written = io.write_clipboard(&text);
+    let ours = io.clipboard_sequence();
+    let sent = match written {
+        Ok(()) => send_sequence(io),
+        Err(e) => Err(Stop::Failed(e)),
+    };
+    if matches!(sent, Ok(())) {
         io.pause(PASTE_WAIT);
     }
     let restored = match saved {
-        Some(previous) => io.write_clipboard(&previous),
-        None => Ok(()),
+        Some(previous) if io.clipboard_sequence() == ours => io.write_clipboard(&previous),
+        _ => Ok(()),
     };
-    match sent.and(restored) {
-        Ok(()) => Outcome::Filled,
-        Err(e) => Outcome::Failed(e),
+    match (sent, restored) {
+        (Ok(()), Ok(())) => Outcome::Filled,
+        (Err(Stop::Aborted), _) => Outcome::Aborted,
+        (Err(Stop::Failed(e)), _) | (Ok(()), Err(e)) => Outcome::Failed(e),
     }
 }
 
-fn send_sequence(io: &mut impl Io) -> Result<(), String> {
+enum Stop {
+    Failed(String),
+    Aborted,
+}
+
+fn send_sequence(io: &mut impl Io) -> Result<(), Stop> {
     for (i, letter) in SEQUENCE.into_iter().enumerate() {
-        io.send_chord(letter)?;
+        if !io.game_focused() {
+            return Err(Stop::Aborted);
+        }
+        io.send_chord(letter).map_err(Stop::Failed)?;
         if i + 1 < SEQUENCE.len() {
             io.pause(if i == 0 { OPEN_WAIT } else { KEY_GAP });
         }
@@ -243,18 +330,26 @@ mod tests {
 
     struct Rec {
         steps: Vec<Step>,
-        focused: bool,
+        /// Focus answers in order; the last one repeats.
+        focus: Vec<bool>,
         clipboard: Option<String>,
+        seq: u32,
         fail_on_chord: Option<u8>,
+        fail_first_write: bool,
+        /// The player copies something right after this chord.
+        copy_after: Option<u8>,
     }
 
     impl Rec {
         fn new(focused: bool) -> Self {
             Self {
                 steps: Vec::new(),
-                focused,
+                focus: vec![focused],
                 clipboard: Some("old".into()),
+                seq: 1,
                 fail_on_chord: None,
+                fail_first_write: false,
+                copy_after: None,
             }
         }
     }
@@ -262,7 +357,11 @@ mod tests {
     impl Io for Rec {
         fn game_focused(&mut self) -> bool {
             self.steps.push(Step::Focus);
-            self.focused
+            if self.focus.len() > 1 {
+                self.focus.remove(0)
+            } else {
+                self.focus[0]
+            }
         }
         fn read_clipboard(&mut self) -> Option<String> {
             self.steps.push(Step::Read);
@@ -270,11 +369,22 @@ mod tests {
         }
         fn write_clipboard(&mut self, text: &str) -> Result<(), String> {
             self.steps.push(Step::Write(text.into()));
+            if std::mem::take(&mut self.fail_first_write) {
+                return Err("no clipboard".into());
+            }
             self.clipboard = Some(text.into());
+            self.seq += 1;
             Ok(())
+        }
+        fn clipboard_sequence(&mut self) -> u32 {
+            self.seq
         }
         fn send_chord(&mut self, letter: u8) -> Result<(), String> {
             self.steps.push(Step::Chord(letter));
+            if self.copy_after == Some(letter) {
+                self.clipboard = Some("player copy".into());
+                self.seq += 1;
+            }
             if self.fail_on_chord == Some(letter) {
                 Err("blocked".into())
             } else {
@@ -300,10 +410,13 @@ mod tests {
                 Step::Focus,
                 Step::Read,
                 Step::Write("filter".into()),
+                Step::Focus,
                 Step::Chord(b'F'),
                 Step::Pause(OPEN_WAIT),
+                Step::Focus,
                 Step::Chord(b'A'),
                 Step::Pause(KEY_GAP),
+                Step::Focus,
                 Step::Chord(b'V'),
                 Step::Pause(PASTE_WAIT),
                 Step::Write("old".into()),
@@ -328,6 +441,22 @@ mod tests {
         let mut io = Rec::new(false);
         assert_eq!(run(&mut io, true, || panic!("no text")), Outcome::Ignored);
         assert_eq!(io.steps, vec![Step::Focus]);
+        assert_eq!(io.clipboard.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn losing_the_focus_between_keys_stops_and_restores_the_clipboard() {
+        // In front at the gate and for Ctrl+F, then gone before Ctrl+A.
+        let mut io = Rec::new(true);
+        io.focus = vec![true, true, false];
+        assert_eq!(run(&mut io, true, ready), Outcome::Aborted);
+        let chords: Vec<_> = io
+            .steps
+            .iter()
+            .filter(|s| matches!(s, Step::Chord(_)))
+            .collect();
+        assert_eq!(chords, vec![&Step::Chord(b'F')]);
+        assert_eq!(io.steps.last(), Some(&Step::Write("old".into())));
         assert_eq!(io.clipboard.as_deref(), Some("old"));
     }
 
@@ -358,10 +487,66 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_write_sends_nothing_and_still_tries_to_restore() {
+        let mut io = Rec::new(true);
+        io.fail_first_write = true;
+        assert_eq!(
+            run(&mut io, true, ready),
+            Outcome::Failed("no clipboard".into())
+        );
+        assert!(!io.steps.iter().any(|s| matches!(s, Step::Chord(_))));
+        assert_eq!(io.steps.last(), Some(&Step::Write("old".into())));
+    }
+
+    #[test]
+    fn a_copy_by_the_player_meanwhile_is_not_overwritten() {
+        let mut io = Rec::new(true);
+        io.copy_after = Some(b'V');
+        assert_eq!(run(&mut io, true, ready), Outcome::Filled);
+        assert_eq!(io.clipboard.as_deref(), Some("player copy"));
+        assert!(!io.steps.contains(&Step::Write("old".into())));
+    }
+
+    #[test]
     fn an_empty_clipboard_is_not_written_back() {
         let mut io = Rec::new(true);
         io.clipboard = None;
         assert_eq!(run(&mut io, true, ready), Outcome::Filled);
         assert_eq!(io.steps.last(), Some(&Step::Pause(PASTE_WAIT)));
+    }
+
+    #[test]
+    fn a_second_press_while_one_runs_is_refused() {
+        let busy = Busy::new();
+        let now = Instant::now();
+        let first = busy.try_acquire(now, COOLDOWN).unwrap();
+        assert_eq!(
+            busy.try_acquire(now, Duration::ZERO).unwrap_err(),
+            Refused::Running
+        );
+        drop(first);
+        assert!(busy.try_acquire(now + COOLDOWN * 2, COOLDOWN).is_ok());
+    }
+
+    #[test]
+    fn a_repeat_inside_the_cooldown_is_refused() {
+        let busy = Busy::new();
+        drop(busy.try_acquire(Instant::now(), COOLDOWN).unwrap());
+        // Auto-repeat of a held key arrives right after the run ended.
+        let soon = Instant::now() + Duration::from_millis(50);
+        assert_eq!(
+            busy.try_acquire(soon, COOLDOWN).unwrap_err(),
+            Refused::Cooldown
+        );
+        // The price check has no cooldown.
+        assert!(busy.try_acquire(soon, Duration::ZERO).is_ok());
+    }
+
+    #[test]
+    fn a_press_after_the_cooldown_runs() {
+        let busy = Busy::new();
+        drop(busy.try_acquire(Instant::now(), COOLDOWN).unwrap());
+        let later = Instant::now() + COOLDOWN + Duration::from_millis(10);
+        assert!(busy.try_acquire(later, COOLDOWN).is_ok());
     }
 }
