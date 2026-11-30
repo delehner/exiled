@@ -229,3 +229,15 @@ fn rejects_malformed_numbers() {
         DecodeError::InvalidAttribute { attribute: "nodes", ref element, .. } if element == "Spec"
     ));
 }
+
+#[test]
+fn malformed_secondary_gem_fields_are_absent() {
+    let xml = r#"<PathOfBuilding2><Build/><Skills><SkillSet id="1">
+        <Skill enabled="true" mainActiveSkill="x"><Gem nameSpec="Spark" level="20a" quality="q"/></Skill>
+        </SkillSet></Skills></PathOfBuilding2>"#;
+    let build = parse_xml(xml).expect("lenient gem fields");
+    let group = &build.skills.sets[0].groups[0];
+    assert_eq!(group.main_active_skill, None);
+    assert_eq!(group.gems[0].level, None);
+    assert_eq!(group.gems[0].quality, None);
+}

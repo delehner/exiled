@@ -84,7 +84,9 @@ Written by `ItemClass:BuildRaw` ([`src/Classes/Item.lua#L1857-L2131`](https://gi
 - Unique mods keep their roll range in the text (`+(60-80) to maximum Life`) with the roll as `{range:r}`.
 - Trailing flags: `Mirrored`, `Sanctified`, `Corrupted`, `Twice Corrupted`.
 
-`crates/build` converts this to the game layout (sections, `(implicit)`/`(rune)`/`(enchant)`/`(crafted)`/`(fractured)`/`(desecrated)` markers, `Requires: Level N`, `Quality: +N%`, variant filtering by `Selected Variant`) and runs `item_parser`. Items from PoB's unique database have no item level; the converter adds a placeholder so the explicit section parses, and the crate clears `item_level` afterwards. When conversion or parsing fails, `parsed` is `None` and `raw` is kept.
+`crates/build` converts this to the game layout (sections, `(implicit)`/`(rune)`/`(enchant)`/`(crafted)`/`(fractured)`/`(desecrated)` markers, `Requires: Level N`, `Quality: +N%`, variant filtering) and runs `item_parser`.
+
+Variant filtering follows `ItemClass:CheckModLineVariant` ([`Item.lua#L2323-L2358`](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/601768bd105869618c3d6581b883e5d7aeec91b2/src/Classes/Item.lua#L2323-L2358)): a `{variant:…}` line is kept when it lists `Selected Variant` or any `Selected Alt Variant` … `Selected Alt Variant Five` (falling back to the `variant`/`variantAlt…` XML attributes); `{version:…}` lines need `Selected Version`, `{base:…}` lines need `Selected Base Variant`, and `{group:…}` lines need a matching `Selected Variant Group: g=v`. With no selection recorded, every line is kept. Items from PoB's unique database have no item level; the converter adds a placeholder so the explicit section parses, and the crate clears `item_level` afterwards. When conversion or parsing fails, `parsed` is `None` and `raw` is kept.
 
 ### `<Config activeConfigSet>` / `<ConfigSet>` / `<Input>`
 
@@ -112,4 +114,5 @@ No real exported build codes were found in the PoB-PoE2 repository: its specs (`
 4. **Unique roll ranges.** `+(60-80) to maximum Life` is kept as text. Resolving `{range:r}` to a value needs PoB's per-stat rounding; for build costing the range itself is probably more useful. Decide when Phase 2 costing starts.
 5. **Class requirement mod lines** are written between enchants and implicits without being counted in `Implicits: N`; rare, not handled.
 6. **In-game BuildPlanner.** PoB-PoE2 can also export a `.build` JSON file for the game's own BuildPlanner ([`src/Modules/BuildExportPoE2.lua`](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/601768bd105869618c3d6581b883e5d7aeec91b2/src/Modules/BuildExportPoE2.lua), the module points to GGG's docs at <https://www.pathofexile.com/developer/docs/game>). An official format could be a second import source worth evaluating.
-7. **`classId` vs `classInternalId`.** PoB marks `classId`/`ascendClassId` for removal; when it happens we should read `classInternalId`/`ascendancyInternalId`. The `<Build className ascendClassName>` names are stable today.
+7. **Independent variants in versioned items.** In PoB, when an item has versions or variant groups, a plain `{variant:…}` line (no group) is dropped unless the item "has independent variants" (`HasIndependentVariants`); we keep it when the variant matches. Revisit with a real versioned unique.
+8. **`classId` vs `classInternalId`.** PoB marks `classId`/`ascendClassId` for removal; when it happens we should read `classInternalId`/`ascendancyInternalId`. The `<Build className ascendClassName>` names are stable today.

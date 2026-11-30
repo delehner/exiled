@@ -157,7 +157,8 @@ impl Items {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BuildItem {
     pub id: u32,
-    /// Item text exactly as PoB stored it (PoB format, not the game's clipboard format).
+    /// Item text as PoB stored it (PoB format, not the game's clipboard format), with each
+    /// line trimmed and blank lines removed.
     pub raw: String,
     /// The item parsed with `item_parser` after converting PoB's text to the game layout.
     /// `None` when the conversion or the parser failed; `raw` is always kept.

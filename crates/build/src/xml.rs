@@ -10,8 +10,9 @@ use crate::item_text;
 use crate::model::*;
 use crate::{DecodeError, MAX_XML_LEN};
 
-/// Upper bound on XML nodes; with the byte limit this keeps the DOM small.
-const MAX_NODES: u32 = 1_000_000;
+/// Upper bound on XML nodes; with the byte limit this keeps the DOM small. A large real
+/// build has a few thousand nodes.
+const MAX_NODES: u32 = 200_000;
 
 pub(crate) fn parse(xml: &str) -> Result<Build, DecodeError> {
     debug_assert!(xml.len() <= MAX_XML_LEN);
@@ -149,8 +150,8 @@ fn parse_group(group: Node) -> Result<SkillGroup, DecodeError> {
                 name: str_attr(gem, "nameSpec").unwrap_or_default(),
                 skill_id,
                 gem_id,
-                level: num_attr(gem, "level")?,
-                quality: num_attr(gem, "quality")?,
+                level: lenient_num_attr(gem, "level"),
+                quality: lenient_num_attr(gem, "quality"),
                 // PoB: a missing `enabled` means enabled.
                 enabled: attr(gem, "enabled").is_none_or(|v| v == "true"),
                 support,
@@ -162,7 +163,7 @@ fn parse_group(group: Node) -> Result<SkillGroup, DecodeError> {
         slot: str_attr(group, "slot"),
         // PoB: older files used `active` instead of `enabled`.
         enabled: attr(group, "enabled") == Some("true") || attr(group, "active") == Some("true"),
-        main_active_skill: num_attr(group, "mainActiveSkill")?,
+        main_active_skill: lenient_num_attr(group, "mainActiveSkill"),
         gems,
     })
 }
@@ -184,8 +185,20 @@ fn parse_items(items_node: Node) -> Result<Items, DecodeError> {
             .filter(|l| !l.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
-        let variant: Option<u32> = num_attr(item, "variant")?;
-        let parsed = item_text::to_game_text(&raw, variant).and_then(|converted| {
+        let variants = item_text::VariantAttrs {
+            variant: lenient_num_attr(item, "variant"),
+            alt: [
+                "variantAlt",
+                "variantAlt2",
+                "variantAlt3",
+                "variantAlt4",
+                "variantAlt5",
+            ]
+            .into_iter()
+            .filter_map(|name| lenient_num_attr(item, name))
+            .collect(),
+        };
+        let parsed = item_text::to_game_text(&raw, &variants).and_then(|converted| {
             let mut parsed = item_parser::parse(&converted.text).ok()?;
             if !converted.has_item_level {
                 parsed.item_level = None;
@@ -299,6 +312,12 @@ fn num_attr<T: FromStr>(node: Node, name: &'static str) -> Result<Option<T>, Dec
         None => Ok(None),
         Some(v) => v.parse().map(Some).map_err(|_| invalid(node, name, v)),
     }
+}
+
+/// Like [`num_attr`] for secondary fields (gem level, quality...): a malformed value is
+/// read as absent instead of failing the whole build.
+fn lenient_num_attr<T: FromStr>(node: Node, name: &str) -> Option<T> {
+    attr(node, name).and_then(|v| v.trim().parse().ok())
 }
 
 /// Comma-separated node ids, e.g. `nodes="123,456"`.
