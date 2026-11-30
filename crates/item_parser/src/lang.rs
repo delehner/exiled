@@ -824,7 +824,7 @@ mod tests {
     #[test]
     fn colon_variants() {
         assert_eq!(key_value("稀有度: 稀有"), Some(("稀有度", "稀有")));
-        assert_eq!(key_value("レアリティ：レア"), Some(("レアリティ", "レア")));
+        assert_eq!(key_value("ノコキレヒ：ムリ"), Some(("ノコキレヒ", "ムリ")));
         assert_eq!(key_value("Sem dois pontos"), None);
     }
 }
