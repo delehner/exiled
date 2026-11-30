@@ -1,0 +1,46 @@
+# Formats, lints and tests the Rust libraries in crates/ on Linux. The Tauri
+# app (src-tauri) needs webkit2gtk on Linux, so it is linted and built on
+# Windows by app.yml; `cargo fmt --all` here still covers it.
+# Runs only when Rust files change (docs-only changes trigger nothing).
+name: "Rust: Libraries"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "src-tauri/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain*"
+      - ".cargo/**"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/**"
+      - "src-tauri/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain*"
+      - ".cargo/**"
+      - ".github/workflows/rust.yml"
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  libs:
+    name: Rust libraries (Linux)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude exiled
