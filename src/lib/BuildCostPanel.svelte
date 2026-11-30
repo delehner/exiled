@@ -4,10 +4,19 @@
   // Policy (ADR 0006): searches happen only when the player clicks "Price this build",
   // one at a time through the backend's rate limiter. Progress and rate-limit waits come
   // as `build-price` events; Cancel stops before the next search. Nothing is priced
-  // automatically, on input or on a timer.
+  // automatically, on input or on a timer. The run lives in the backend: a view opened
+  // during it reads its state (`get_build_price_state`) and gets the result from
+  // `build-price-done`, so switching views never loses Cancel or the progress.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { TIERS, type BuildCost, type BuildProgress, type Tier, type TierOutcome } from "./types";
+  import {
+    TIERS,
+    type BuildCost,
+    type BuildPriceState,
+    type BuildProgress,
+    type Tier,
+    type TierOutcome,
+  } from "./types";
 
   let {
     clickThrough,
@@ -27,10 +36,27 @@
     invoke<BuildCost | null>("get_build_cost")
       .then((c) => (cost = c))
       .catch((e) => console.warn("could not read the build cost", e));
-    const unlisten = listen<BuildProgress>("build-price", (e) => (progress = e.payload));
-    return () => {
-      unlisten.then((f) => f());
-    };
+    invoke<BuildPriceState>("get_build_price_state")
+      .then((s) => {
+        if (!s.running) return;
+        busy = true;
+        cancelling = s.cancelling;
+        progress = s.progress;
+      })
+      .catch((e) => console.warn("could not read the build price state", e));
+    const unlisten = [
+      listen<BuildProgress>("build-price", (e) => {
+        busy = true;
+        progress = e.payload;
+      }),
+      listen<BuildCost>("build-price-done", (e) => {
+        cost = e.payload;
+        busy = false;
+        cancelling = false;
+        progress = null;
+      }),
+    ];
+    return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
   async function price() {

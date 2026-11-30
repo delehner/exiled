@@ -144,6 +144,16 @@ export interface HotkeyIssue {
   action: string;
 }
 
+/** Window event (CustomEvent<Settings>) the settings panel sends after a successful save. */
+export const SETTINGS_EVENT = "exiled:settings";
+
+/** Mirrors `builds::PriceState` (src-tauri/src/builds.rs). */
+export interface BuildPriceState {
+  running: boolean;
+  cancelling: boolean;
+  progress: BuildProgress | null;
+}
+
 // Mirrors build::BuildSummary (crates/build/src/summary.rs).
 export interface SkillGroupSummary {
   label: string | null;

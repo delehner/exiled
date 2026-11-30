@@ -57,9 +57,10 @@ pub struct BuildSlot {
 /// resistances, life, mana and attributes, then the other matched lines), every bound is
 /// a minimum only (a better roll still fits the build) and:
 ///
-/// - **Budget:** only the main mods: pseudo totals and explicit stats (implicits, runes
-///   and enchants are dropped), at most [`BUDGET_MAX_STATS`] of them, pseudo totals
-///   first; minimum 70% of the item's value.
+/// - **Budget:** only the main mods: pseudo totals and explicit stats, at most
+///   [`BUDGET_MAX_STATS`] of them, pseudo totals first; minimum 70% of the item's value.
+///   Implicit, rune and enchant stats searched on their own are dropped, but the pseudo
+///   totals still sum every line behind them, implicit and rune lines included.
 /// - **Recommended:** every matched stat, minimum 90% of the item's value (the item as
 ///   PoB has it, with some room for rolls).
 /// - **Ideal:** every matched stat, minimum 110% of the item's value.
@@ -430,8 +431,14 @@ impl Pricer {
         if item.item_class.is_none() {
             item.item_class = item_class(canonical, &item.base_type).map(str::to_string);
         }
-        let search = self.rare.filters(&item, RareOptions::default()).await?;
         let weapon = canonical.starts_with("Weapon");
+        // A magic item's base line still carries its affixes ("Heavy Maul of the Bear"),
+        // so it can't be searched by base type: without a category it would match any
+        // item class.
+        if weapon && item.rarity == Rarity::Magic && item.item_class.is_none() {
+            return Err(Error::NotTradeable);
+        }
+        let search = self.rare.filters(&item, RareOptions::default()).await?;
 
         let mut jobs: Vec<Job> = Vec::new();
         for tier in Tier::ALL {
@@ -543,10 +550,18 @@ pub(crate) fn item_class(slot: &str, base_type: &str) -> Option<&'static str> {
     if by_slot.is_some() || !slot.starts_with("Weapon") {
         return by_slot;
     }
-    // Longest names first: "crossbow" before "bow", "quarterstaff" before "staff".
+    // Longer names first where one ends with another: "crossbow" before "bow",
+    // "quarterstaff" before "staff", "greathammer" before "hammer", "greatclub" before
+    // "club".
     const WEAPONS: &[(&str, &str)] = &[
         ("crossbow", "Crossbows"),
         ("quarterstaff", "Quarterstaves"),
+        ("greathammer", "Two Hand Maces"),
+        ("greatclub", "Two Hand Maces"),
+        ("maul", "Two Hand Maces"),
+        ("hammer", "One Hand Maces"),
+        ("club", "One Hand Maces"),
+        ("mace", "One Hand Maces"),
         ("bow", "Bows"),
         ("staff", "Staves"),
         ("wand", "Wands"),
@@ -560,6 +575,7 @@ pub(crate) fn item_class(slot: &str, base_type: &str) -> Option<&'static str> {
         ("focus", "Foci"),
         ("buckler", "Bucklers"),
         ("shield", "Shields"),
+        ("targe", "Shields"),
     ];
     WEAPONS
         .iter()

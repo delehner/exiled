@@ -68,10 +68,10 @@ Click **Build** in the overlay header. In Path of Building (PoE 2), open **Impor
 
 - Uniques: poe2scout, the same price in every tier.
 - Normal, magic and rare items: the trade site, only if it is on in the settings (otherwise they show "off" and only uniques are priced). Each tier is one trade search by the item's mods; its price is the median of the 10 cheapest listings. Every bound is a minimum, so better rolls also count:
-  - **Budget**: only the main mods (pseudo totals for resistances, life, mana and attributes, then explicit mods; implicits, runes and enchants left out), at most 3, each at 70% of the build item's value.
+  - **Budget**: only the main mods (pseudo totals for resistances, life, mana and attributes, then explicit mods), at most 3, each at 70% of the build item's value. Implicit, rune and enchant mods are not searched on their own, but the pseudo totals still count implicit and rune lines.
   - **Recommended**: every matched mod at 90% of the item's value.
   - **Ideal**: every matched mod at 110% of the item's value.
-  - Weapons are searched by their exact base type.
+  - Weapons are searched by their exact base type. A magic weapon or off-hand whose type exiled can't tell from its name is not priced (its name carries the affixes).
 
 The table shows each slot's three prices and the totals (in divines above one divine); a "+N?" next to a total counts slots without a price (hover a cell for the reason). Searches run one at a time within the trade site's rate limit, so a build can take a few minutes: the overlay shows which slot it is searching and how long it waits. **Cancel** stops before the next search. Results are reused for 30 minutes, so **Price again** after a cancel only searches what is missing. If the trade site refuses a search (rate limit, error), the run stops and the rest stays "…"; try again later ([ADR 0006](adr/0006-build-cost-searches-on-click.md)). Jewels socketed in the passive tree are not priced yet.
 

@@ -191,6 +191,7 @@ pub fn run() {
             builds::import_build,
             builds::clear_build,
             builds::get_build_cost,
+            builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
             updater::check_update,

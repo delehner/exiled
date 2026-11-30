@@ -3,7 +3,7 @@
   // skills and items per slot, and price it (BuildCostPanel). The code is pasted by the
   // player (Ctrl+V in the text box); build site links are not opened.
   import { invoke } from "@tauri-apps/api/core";
-  import type { BuildSummary, Settings } from "./types";
+  import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
@@ -24,6 +24,10 @@
     invoke<Settings>("get_settings")
       .then((s) => (tradeEnabled = s.trade_enabled))
       .catch((e) => console.warn("could not read settings", e));
+    // The settings panel can be open next to this view.
+    const onSettings = (e: Event) => (tradeEnabled = (e as CustomEvent<Settings>).detail.trade_enabled);
+    window.addEventListener(SETTINGS_EVENT, onSettings);
+    return () => window.removeEventListener(SETTINGS_EVENT, onSettings);
   });
 
   async function importCode() {

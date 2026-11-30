@@ -330,7 +330,30 @@ fn item_class_from_slot_and_base() {
         Some("Quarterstaves")
     );
     assert_eq!(item_class("Weapon 2 Swap", "Tower Shield"), Some("Shields"));
-    assert_eq!(item_class("Weapon 1", "Heavy Maul"), None);
+    assert_eq!(item_class("Weapon 1", "Heavy Maul"), Some("Two Hand Maces"));
+    assert_eq!(
+        item_class("Weapon 1", "Forge Greathammer"),
+        Some("Two Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Studded Greatclub"),
+        Some("Two Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Warpick Hammer"),
+        Some("One Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Wooden Club"),
+        Some("One Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Flanged Mace"),
+        Some("One Hand Maces")
+    );
+    assert_eq!(item_class("Weapon 2", "Painted Targe"), Some("Shields"));
+    assert_eq!(item_class("Weapon 1", "Heavy Maul of the Bear"), None);
+    assert_eq!(item_class("Weapon 1", "Unknown Thing"), None);
     assert_eq!(item_class("Arm 1", "Something"), None);
 }
 
@@ -645,4 +668,28 @@ fn build_cost_json_shape() {
         serde_json::to_value(Tier::Recommended).unwrap(),
         "recommended"
     );
+}
+
+#[tokio::test]
+async fn a_magic_weapon_of_unknown_class_is_not_searched() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let item = item_parser::parse(
+        "Rarity: Magic\nHeavy Maul of the Bear\n--------\nItem Level: 80\n--------\n+12 to Strength",
+    )
+    .unwrap();
+    assert_eq!(item.item_class, None);
+    let slots = [BuildSlot {
+        slots: vec!["Weapon 1".into()],
+        item,
+    }];
+    let cost = pricer
+        .price_build(&slots, TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(fake.calls(), 0);
+    assert_eq!(cost.stopped, None);
+    assert!(matches!(
+        &cost.slots[0].tiers.recommended,
+        TierOutcome::Failed { reason } if reason.contains("not priced")
+    ));
 }

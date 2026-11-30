@@ -7,7 +7,9 @@
 //! Policy (ADR 0006): `price_build` runs only on the player's click on "Price this build".
 //! Its trade searches go one at a time through the pricer's rate limiter, with progress
 //! (`build-price` events), waits and a cancel button; with trade pricing off in the
-//! settings only uniques are priced (poe2scout). One run at a time.
+//! settings only uniques are priced (poe2scout). One run at a time. The run's state lives
+//! here, not in the webview, so progress and Cancel survive switching views
+//! (`get_build_price_state`, and `build-price-done` with the result when it ends).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +23,8 @@ use crate::{BusyGuard, State};
 const FILE: &str = "build.json";
 /// Event with a `pricing::BuildProgress` payload while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
+/// Event with the `pricing::BuildCost` when a run ends.
+const DONE_EVENT: &str = "build-price-done";
 
 /// What `build.json` holds: the export code only.
 #[derive(Serialize, Deserialize)]
@@ -37,8 +41,20 @@ pub struct Builds {
     current: Mutex<Option<Arc<build::Build>>>,
     /// Last build price result (also partial ones), until the build changes.
     cost: Mutex<Option<pricing::BuildCost>>,
+    /// Import, removal or a price run in progress: they exclude each other.
     busy: AtomicBool,
+    /// A price run in progress (subset of `busy`), and its last progress event.
+    running: AtomicBool,
+    progress: Mutex<Option<pricing::BuildProgress>>,
     cancel: AtomicBool,
+}
+
+/// Whether a build price runs, for a view that opens in the middle of it.
+#[derive(Serialize)]
+pub struct PriceState {
+    running: bool,
+    cancelling: bool,
+    progress: Option<pricing::BuildProgress>,
 }
 
 impl Builds {
@@ -49,7 +65,12 @@ impl Builds {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
                 Ok(s) => Some(s.code),
                 Err(e) => {
-                    log::warn!("build file is invalid, ignoring it: {e}");
+                    // Only the position: serde's message can quote the file (the code).
+                    log::warn!(
+                        "build file is invalid (line {}, column {}), ignoring it",
+                        e.line(),
+                        e.column()
+                    );
                     None
                 }
             },
@@ -65,6 +86,8 @@ impl Builds {
             current: Mutex::new(None),
             cost: Mutex::new(None),
             busy: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            progress: Mutex::new(None),
             cancel: AtomicBool::new(false),
         }
     }
@@ -143,9 +166,10 @@ pub async fn import_build(
 ) -> Result<build::BuildSummary, String> {
     let state = state.inner().clone();
     let builds = &state.builds;
-    if builds.busy.load(Ordering::SeqCst) {
-        return Err("The build is being priced; cancel it first".into());
+    if builds.busy.swap(true, Ordering::SeqCst) {
+        return Err(busy_message(builds));
     }
+    let _busy = BusyGuard(&builds.busy);
     let code = code.trim().to_string();
     let decoded = decode(code.clone()).await?;
     let file = builds.file.clone();
@@ -166,9 +190,10 @@ pub async fn import_build(
 pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
     let state = state.inner().clone();
     let builds = &state.builds;
-    if builds.busy.load(Ordering::SeqCst) {
-        return Err("The build is being priced; cancel it first".into());
+    if builds.busy.swap(true, Ordering::SeqCst) {
+        return Err(busy_message(builds));
     }
+    let _busy = BusyGuard(&builds.busy);
     let file = builds.file.clone();
     tauri::async_runtime::spawn_blocking(move || remove(&file))
         .await
@@ -178,6 +203,30 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     *lock(&builds.current) = None;
     *lock(&builds.cost) = None;
     Ok(())
+}
+
+fn busy_message(builds: &Builds) -> String {
+    if builds.running.load(Ordering::SeqCst) {
+        "The build is being priced; cancel it first".into()
+    } else {
+        "The build is being changed; try again in a moment".into()
+    }
+}
+
+/// The running build price, if any (busy flag and last progress).
+#[tauri::command]
+pub fn get_build_price_state(state: tauri::State<'_, Arc<State>>) -> PriceState {
+    let builds = &state.builds;
+    let running = builds.running.load(Ordering::SeqCst);
+    PriceState {
+        running,
+        cancelling: running && builds.cancel.load(Ordering::SeqCst),
+        progress: if running {
+            lock(&builds.progress).clone()
+        } else {
+            None
+        },
+    }
 }
 
 /// The last build price result for the active build, if any.
@@ -202,10 +251,17 @@ pub async fn price_build(
         .await?
         .ok_or_else(|| "Import a build first".to_string())?;
     if builds.busy.swap(true, Ordering::SeqCst) {
-        return Err("The build is already being priced".into());
+        return Err(if builds.running.load(Ordering::SeqCst) {
+            "The build is already being priced".into()
+        } else {
+            busy_message(builds)
+        });
     }
     let _busy = BusyGuard(&builds.busy);
     builds.cancel.store(false, Ordering::SeqCst);
+    *lock(&builds.progress) = None;
+    builds.running.store(true, Ordering::SeqCst);
+    let running = BusyGuard(&builds.running);
 
     let slots: Vec<pricing::BuildSlot> = build
         .equipped_items()
@@ -220,8 +276,11 @@ pub async fn price_build(
     let options = pricing::BuildCostOptions {
         trade_enabled: state.settings().trade_enabled,
     };
+    let emitter = window.clone();
+    let progress_state = state.clone();
     let progress = move |p: pricing::BuildProgress| {
-        let _ = window.emit(PROGRESS_EVENT, p);
+        *lock(&progress_state.builds.progress) = Some(p.clone());
+        let _ = emitter.emit(PROGRESS_EVENT, p);
     };
     let cost = state
         .pricer
@@ -244,6 +303,9 @@ pub async fn price_build(
     if same {
         *lock(&builds.cost) = Some(cost.clone());
     }
+    drop(running);
+    // For views that opened during the run and have no pending call.
+    let _ = window.emit(DONE_EVENT, &cost);
     Ok(cost)
 }
 
