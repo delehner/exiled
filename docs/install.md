@@ -87,18 +87,19 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
 Earlier versions used Alt+D and Alt+Shift+T. Those clash with the game: Alt (highlight items) and Shift (attack in place) are held while playing, and D and T are game keys, so the game would miss the key. When you update, your settings move to the new defaults.
 
-To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels); × turns it off and **Reset to defaults** puts back the three defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. The settings refuse:
+To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the three defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. The settings refuse:
 
 - keys without Ctrl or Alt (they would fire while you type in chat); F1–F12 alone are fine;
 - the Windows key, Tab, Enter, Esc and the arrow keys;
 - any Ctrl+C combination (exiled presses Ctrl+C itself; Ctrl+Alt+C is the game's advanced copy), Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z, Ctrl+F (stash search), Alt+F4, Alt+Space and Ctrl+Alt+Delete;
-- a key already used by another exiled hotkey.
+- C with any modifier for the price check (exiled presses C itself);
+- a key already used by another exiled hotkey (the hotkey you are changing is the one refused).
 
 They allow, with a warning, keys that Path of Exile 2 uses by default (Ctrl+Q/W/E/R/T for the second skill bar, Ctrl+U, F1, F8, or a game key with Alt or Shift such as Alt+D) and Ctrl+Alt combinations (AltGr on many keyboard layouts). The game defaults come from the `[ACTION_KEYS]` section the game writes to `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`; if you rebound the game's keys, check yours.
 
 Global hotkeys work in every app while exiled runs (Ctrl+D is "bookmark" in browsers, for example). Change or turn off any you need elsewhere.
 
-**Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0006](adr/0006-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
+**Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (Ctrl+D), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
 
 ### Game log
 

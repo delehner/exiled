@@ -20,9 +20,12 @@ pub struct Settings {
     /// locations.
     pub log_path: Option<String>,
     /// "Copy the item for me": the price-check hotkey sends one Ctrl+C to the game before
-    /// reading the clipboard, only while Path of Exile 2 is the foreground window (ADR 0006).
+    /// reading the clipboard, only while Path of Exile 2 is the foreground window (ADR 0007).
     /// On by default; off = the player copies with Ctrl+C first.
     pub copy_item: bool,
+    /// The overlay told the player once that "Copy the item for me" is on (shown after an
+    /// update or a first install, until dismissed), so they know exiled presses Ctrl+C.
+    pub copy_item_notice_seen: bool,
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
@@ -36,6 +39,7 @@ impl Default for Settings {
             log_enabled: false,
             log_path: None,
             copy_item: true,
+            copy_item_notice_seen: false,
             hotkeys: hotkey::Hotkeys::default(),
         }
     }
@@ -141,6 +145,7 @@ mod tests {
                 "log_enabled": false,
                 "log_path": null,
                 "copy_item": true,
+                "copy_item_notice_seen": false,
                 "hotkeys": {
                     "price_check": "Ctrl+D",
                     "toggle_overlay": "Ctrl+Shift+D",
@@ -166,6 +171,7 @@ mod tests {
         assert!(s.trade_enabled);
         assert_eq!(s.trade_range_pct, 15);
         assert!(s.copy_item);
+        assert!(!s.copy_item_notice_seen, "the update shows the notice once");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -264,6 +270,7 @@ mod tests {
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
             copy_item: false,
+            copy_item_notice_seen: true,
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),
                 toggle_overlay: None,

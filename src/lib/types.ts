@@ -126,8 +126,10 @@ export interface Settings {
   log_enabled: boolean;
   /** Client.txt set by the player; null = default Steam/standalone locations. */
   log_path: string | null;
-  /** The price-check hotkey sends one Ctrl+C to the game first (ADR 0006). On by default. */
+  /** The price-check hotkey sends one Ctrl+C to the game first (ADR 0007). On by default. */
   copy_item: boolean;
+  /** The one-time "Copy the item for me is on" notice was dismissed. */
+  copy_item_notice_seen: boolean;
   hotkeys: Hotkeys;
 }
 
@@ -137,6 +139,7 @@ export const DEFAULT_SETTINGS: Settings = {
   log_enabled: false,
   log_path: null,
   copy_item: true,
+  copy_item_notice_seen: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
 };
 

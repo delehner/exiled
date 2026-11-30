@@ -29,7 +29,7 @@ See [`docs/plan.md`](docs/plan.md) for the full plan and phases.
 exiled is strictly read-only and follows the [GGG third-party policy](https://www.pathofexile.com/developer/docs#policy):
 
 - It reads the clipboard **only when you press its price-check hotkey**, once per key press.
-- The only key it ever sends to the game is **one Ctrl+C** when you press the price-check hotkey, so the game copies the item under your mouse, and only while Path of Exile 2 is the window in front. No other key, no repeats, no timers ([ADR 0006](docs/adr/0006-one-key-price-check.md)). Turn off **Copy the item for me** in the settings to press Ctrl+C yourself instead.
+- The only key it ever sends to the game is **one Ctrl+C** when you press the price-check hotkey, so the game copies the item under your mouse, and only while Path of Exile 2 is the window in front. No other key, no repeats, no timers ([ADR 0007](docs/adr/0007-one-key-price-check.md)). Turn off **Copy the item for me** in the settings to press Ctrl+C yourself instead.
 - It never reads game memory, moves the cursor, clicks for you, or modifies game files.
 - It searches the trade site (when turned on) only when you press the price-check hotkey or click **Search again**, never while you type.
 - It reads the game log (`Client.txt`) only if you turn on **Read game log** in the settings (off by default), read-only and without locking the file, for your level and the current zone. Nothing from it leaves your machine.

@@ -134,10 +134,20 @@ impl Hotkeys {
     /// action loses) are errors; clashes with game defaults or AltGr are warnings. Blank
     /// text counts as off.
     pub fn check(&self) -> Checked {
+        self.check_edited(None)
+    }
+
+    /// [`Hotkeys::check`] for a change the player just made to `edited`: a duplicate is
+    /// reported on the edited hotkey, never on the one that already had those keys.
+    pub fn check_edited(&self, edited: Option<Action>) -> Checked {
         let mut hotkeys = self.clone();
         let mut problems = Vec::new();
         let mut used: Vec<(Shortcut, Action)> = Vec::new();
-        for action in Action::ALL {
+        let order = Action::ALL
+            .into_iter()
+            .filter(|a| Some(*a) != edited)
+            .chain(edited);
+        for action in order {
             let Some(text) = self.get(action).map(str::trim) else {
                 continue;
             };
@@ -162,9 +172,16 @@ impl Hotkeys {
                 problems.push(error(reason));
                 continue;
             }
+            // Holding C for the hotkey would mix with the C exiled sends.
+            if action == Action::PriceCheck && shortcut.key == Key::Letter(b'C') {
+                problems.push(error(format!(
+                    "{shortcut}: the price check presses C itself; pick another key"
+                )));
+                continue;
+            }
             if let Some((_, other)) = used.iter().find(|(s, _)| *s == shortcut) {
                 problems.push(error(format!(
-                    "{shortcut} is already the {} hotkey",
+                    "{shortcut} is already the {} hotkey; change that one first or pick another",
                     other.label()
                 )));
                 continue;
@@ -178,6 +195,7 @@ impl Hotkeys {
                 });
             }
         }
+        problems.sort_by_key(|p| Action::ALL.iter().position(|a| *a == p.action));
         Checked { hotkeys, problems }
     }
 
@@ -325,8 +343,42 @@ mod tests {
             vec![Problem {
                 action: Action::ClickThrough,
                 level: Level::Error,
-                message: "Ctrl+Shift+Y is already the show/hide overlay hotkey".into(),
+                message: "Ctrl+Shift+Y is already the show/hide overlay hotkey; change that one \
+                          first or pick another"
+                    .into(),
             }]
+        );
+    }
+
+    #[test]
+    fn the_edited_hotkey_loses_a_duplicate() {
+        // The player records Ctrl+Shift+Y (the click-through key) for the price check.
+        let candidate = keys("Ctrl+Shift+Y", "Ctrl+Shift+D", "Ctrl+Shift+Y");
+        let checked = candidate.check_edited(Some(Action::PriceCheck));
+        assert_eq!(checked.problems.len(), 1);
+        assert_eq!(checked.problems[0].action, Action::PriceCheck);
+        assert!(
+            checked.problems[0]
+                .message
+                .starts_with("Ctrl+Shift+Y is already the click-through hotkey")
+        );
+        // Without an edited hotkey the later one in the list loses.
+        assert_eq!(candidate.check().problems[0].action, Action::ClickThrough);
+    }
+
+    #[test]
+    fn c_is_refused_for_the_price_check_only() {
+        let checked = keys("Alt+C", "-", "Alt+Shift+C").check();
+        let errors: Vec<_> = checked
+            .problems
+            .iter()
+            .filter(|p| p.level == Level::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{:?}", checked.problems);
+        assert_eq!(errors[0].action, Action::PriceCheck);
+        assert_eq!(
+            errors[0].message,
+            "Alt+C: the price check presses C itself; pick another key"
         );
     }
 

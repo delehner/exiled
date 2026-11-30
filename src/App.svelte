@@ -49,11 +49,27 @@
       .then((issues) => (hotkeyIssues = issues))
       .catch((e) => console.warn("could not read hotkey issues", e));
     invoke<Settings>("get_settings")
-      .then((s) => (settings = s))
+      .then((s) => {
+        settings = s;
+        settingsLoaded = true;
+      })
       .catch((e) => console.warn("could not read the settings", e));
   });
 
   const priceKey = $derived(settings.hotkeys.price_check);
+  // Settings loaded from the backend (not the defaults placeholder) before showing the notice.
+  let settingsLoaded = $state(false);
+
+  /** Hides the one-time "Copy the item for me is on" notice for good. */
+  async function dismissCopyNotice() {
+    const next = { ...settings, copy_item_notice_seen: true };
+    settings = next;
+    try {
+      settings = await invoke<Settings>("set_settings", { settings: next });
+    } catch (e) {
+      console.warn("could not save the notice as seen", e);
+    }
+  }
 
   const hide = () => invoke("hide_overlay");
 
@@ -93,6 +109,17 @@
   {/if}
 
   <UpdateBanner />
+
+  {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
+    <div class="notice" role="status">
+      <p>
+        New: with the mouse over an item in the game, {#if priceKey}<kbd>{priceKey}</kbd>{:else}the price-check hotkey{/if}
+        now copies it for you. exiled presses Ctrl+C once in the game, only when you press the hotkey and the game is in
+        front. Turn off "Copy the item for me" in the settings to copy items yourself.
+      </p>
+      <button onclick={dismissCopyNotice} aria-label="Dismiss the copy notice">×</button>
+    </div>
+  {/if}
 
   {#if logStatus.kind === "not_found"}
     <p class="log missing">Game log not found. Set the path to Client.txt in the settings.</p>
@@ -223,6 +250,21 @@
     outline: 2px solid #c8a46a;
     outline-offset: 1px;
   }
+  .notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 6px 8px;
+    color: #d8cfbf;
+    background: #2a2418;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
+  }
+  .notice p {
+    flex: 1;
+    margin: 0;
+  }
   .warning {
     display: flex;
     align-items: flex-start;
@@ -240,7 +282,8 @@
     margin: 0;
     padding: 0;
   }
-  .warning button {
+  .warning button,
+  .notice button {
     background: none;
     border: none;
     color: inherit;

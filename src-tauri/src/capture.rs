@@ -1,5 +1,5 @@
 //! The item text for a price check: one clipboard read per key press, after one Ctrl+C sent
-//! to the game when the player allows it (ADR 0006).
+//! to the game when the player allows it (ADR 0007).
 //!
 //! With **Copy the item for me** on and Path of Exile 2 as the foreground window, the
 //! price-check hotkey sends exactly one Ctrl+C (key down/up, in one `SendInput` call) so the
@@ -77,20 +77,49 @@ fn copy_from_game() {
 #[cfg(not(windows))]
 fn copy_from_game() {}
 
+/// The game window's title (Exiled Exchange 2 matches the same one). Path of Exile 1 is
+/// "Path of Exile" and browsers append their own name.
+#[cfg_attr(not(windows), allow(dead_code))]
+const GAME_TITLE: &str = "Path of Exile 2";
+/// Window class of the Path of Exile clients (the one PoE 1 tools match). Confirm in game
+/// for Path of Exile 2; the executable name below also identifies it.
+#[cfg_attr(not(windows), allow(dead_code))]
+const GAME_CLASS: &str = "POEWindowClass";
+/// The client executables start with this (`PathOfExile.exe`, `PathOfExile_x64.exe`,
+/// `PathOfExileSteam.exe`), compared without case.
+#[cfg_attr(not(windows), allow(dead_code))]
+const GAME_EXE_PREFIX: &str = "pathofexile";
+
+/// The window is the Path of Exile 2 client: exact title, and its class or its executable
+/// name is the game's. A title alone is not enough: an Explorer folder named "Path of Exile
+/// 2" has that title, but neither the class nor the executable.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_game_window(title: &str, class: &str, exe: &str) -> bool {
+    let exe = exe.to_ascii_lowercase();
+    title == GAME_TITLE
+        && (class == GAME_CLASS || (exe.starts_with(GAME_EXE_PREFIX) && exe.ends_with(".exe")))
+}
+
 #[cfg(windows)]
 mod win {
+    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
         KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_C, VK_CONTROL,
         VK_LMENU, VK_LSHIFT, VK_RMENU, VK_RSHIFT,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    };
 
-    /// The game window's title (Exiled Exchange 2 matches the same one). Path of Exile 1 is
-    /// "Path of Exile" and browsers append their own name, so an exact match is enough.
-    const GAME_TITLE: &str = "Path of Exile 2";
+    use super::is_game_window;
 
+    /// The foreground window is the Path of Exile 2 client: see [`is_game_window`].
     pub fn game_is_foreground() -> bool {
         // SAFETY: no arguments; returns a window handle or null.
         let hwnd = unsafe { GetForegroundWindow() };
@@ -101,8 +130,51 @@ mod win {
         // SAFETY: `title` is valid for `title.len()` UTF-16 units and the call writes at most
         // that many, the terminating NUL included.
         let len = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) };
-        let len = usize::try_from(len).unwrap_or(0).min(title.len());
-        String::from_utf16_lossy(&title[..len]) == GAME_TITLE
+        let title = utf16(&title, len);
+        let mut class = [0u16; 64];
+        // SAFETY: as above, for the class name.
+        let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+        let class = utf16(&class, len);
+        let exe = exe_name(hwnd).unwrap_or_default();
+        let game = is_game_window(&title, &class, &exe);
+        if !game && title == super::GAME_TITLE {
+            log::debug!("window titled like the game but class {class:?}, exe {exe:?}: not it");
+        }
+        game
+    }
+
+    fn utf16(buf: &[u16], len: i32) -> String {
+        let len = usize::try_from(len).unwrap_or(0).min(buf.len());
+        String::from_utf16_lossy(&buf[..len])
+    }
+
+    /// File name of the executable that owns `hwnd` (`PathOfExileSteam.exe`), if readable.
+    fn exe_name(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<String> {
+        let mut pid = 0u32;
+        // SAFETY: `hwnd` is a window handle (possibly stale: the call then returns 0) and
+        // `pid` is a valid out pointer.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: limited query access only; a null handle means no access.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let mut path = [0u16; 1024];
+        let mut size = path.len() as u32;
+        // SAFETY: `path` holds `size` UTF-16 units; on success `size` is the length written.
+        let ok = unsafe {
+            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut size)
+        };
+        // SAFETY: `process` is a handle we opened and close once.
+        unsafe { CloseHandle(process) };
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&path[..(size as usize).min(path.len())]);
+        path.rsplit(['\\', '/']).next().map(str::to_owned)
     }
 
     /// Changes whenever any app writes the clipboard; reading it does not read the content.
@@ -137,20 +209,33 @@ mod win {
         }
     }
 
-    /// One Ctrl+C, as a single `SendInput` batch so no other input lands in the middle:
-    /// Ctrl down, then a release of every Shift or Alt the player is still holding from the
-    /// hotkey (so the game sees Ctrl+C, not Ctrl+Shift+C or Ctrl+Alt+C), then C down, C up,
-    /// Ctrl up. Ctrl goes down before Alt is released so the release does not open the
-    /// window menu. A Ctrl the player holds is part of Ctrl+C, and the final Ctrl up
-    /// releases it for the game too.
+    /// One Ctrl+C, as a single `SendInput` batch so no other input lands in the middle.
+    ///
+    /// - If the player is already holding Ctrl (a Ctrl+... hotkey, as EE2 skips the
+    ///   modifiers already pressed): no Ctrl is injected, only the Shift/Alt releases below
+    ///   and C down, C up. The player's own Ctrl stays down, untouched.
+    /// - Otherwise: Ctrl down first (so releasing a held Alt does not open the window menu),
+    ///   then the releases, C down, C up, Ctrl up.
+    ///
+    /// Every Shift or Alt the player still holds from the hotkey gets a key-up, so the game
+    /// sees Ctrl+C, not Ctrl+Shift+C or Ctrl+Alt+C. Those releases are not undone on
+    /// purpose (that would be more input): until the player lets go of the key physically,
+    /// Windows and the game think it is up.
     pub fn send_ctrl_c() -> std::io::Result<()> {
-        let mut inputs = vec![key(VK_CONTROL, false)];
+        let held_ctrl = is_down(VK_CONTROL);
+        let mut inputs = Vec::with_capacity(8);
+        if !held_ctrl {
+            inputs.push(key(VK_CONTROL, false));
+        }
         for vk in [VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU] {
             if is_down(vk) {
                 inputs.push(key(vk, true));
             }
         }
-        inputs.extend([key(VK_C, false), key(VK_C, true), key(VK_CONTROL, true)]);
+        inputs.extend([key(VK_C, false), key(VK_C, true)]);
+        if !held_ctrl {
+            inputs.push(key(VK_CONTROL, true));
+        }
         // SAFETY: `inputs` is a valid slice of initialized `INPUT`s and `cbsize` is the size
         // of one `INPUT`, as the API requires.
         let sent = unsafe {
@@ -166,5 +251,40 @@ mod win {
             // Partly sent: blocked by UIPI (the game runs as administrator) or another app.
             Err(std::io::Error::last_os_error())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_game_client_counts_as_the_game_window() {
+        let title = "Path of Exile 2";
+        assert!(is_game_window(
+            title,
+            "POEWindowClass",
+            "PathOfExileSteam.exe"
+        ));
+        assert!(is_game_window(
+            title,
+            "SomethingElse",
+            "PathOfExile_x64.exe"
+        ));
+        assert!(is_game_window(title, "POEWindowClass", ""));
+        // An Explorer folder or a shortcut named like the game.
+        assert!(!is_game_window(title, "CabinetWClass", "explorer.exe"));
+        assert!(!is_game_window(title, "Chrome_WidgetWin_1", "chrome.exe"));
+        // Path of Exile 1, or a browser tab.
+        assert!(!is_game_window(
+            "Path of Exile",
+            "POEWindowClass",
+            "PathOfExile.exe"
+        ));
+        assert!(!is_game_window(
+            "Path of Exile 2 - Google Chrome",
+            "Chrome_WidgetWin_1",
+            "chrome.exe"
+        ));
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! Policy (see CLAUDE.md): the price-check hotkey reads the clipboard exactly once per
 //! key press. With "Copy the item for me" on (the default) and Path of Exile 2 in front, it
-//! first sends the game one Ctrl+C, and nothing else ever ([`capture`], ADR 0006); otherwise
+//! first sends the game one Ctrl+C, and nothing else ever ([`capture`], ADR 0007); otherwise
 //! the player copies the item with Ctrl+C first. Normal/magic/rare items are priced by the
 //! trade API only when the player turned it on in the settings (off by default, ADR 0002).
 //! The only other trade call is `search_again`, run by an explicit click on "Search again"
@@ -196,10 +196,11 @@ fn get_hotkey_issues(registry: tauri::State<'_, hotkeys::Registry>) -> Vec<Hotke
 }
 
 /// Checks hotkeys the player is about to save: canonical form, errors (saving would be
-/// refused) and warnings (clashes with Path of Exile 2 defaults or AltGr).
+/// refused) and warnings (clashes with Path of Exile 2 defaults or AltGr). `edited` is the
+/// hotkey just recorded: it is the one that loses a duplicate.
 #[tauri::command]
-fn check_hotkeys(hotkeys: hotkey::Hotkeys) -> hotkey::Checked {
-    hotkeys.check()
+fn check_hotkeys(hotkeys: hotkey::Hotkeys, edited: Option<hotkey::Action>) -> hotkey::Checked {
+    hotkeys.check_edited(edited)
 }
 
 /// Unregisters the hotkeys while the settings record a new key combination, so pressing
@@ -261,9 +262,12 @@ async fn set_settings(
     settings: Settings,
 ) -> Result<Settings, String> {
     let state = state.inner().clone();
-    let settings = settings.validated_from_ui()?;
+    let mut settings = settings.validated_from_ui()?;
     // Held across the save and the in-memory update.
     let guard = state.save_lock.lock().await;
+    // Once dismissed, the copy notice stays dismissed, even if a stale copy of the settings
+    // (the open settings panel) is saved later.
+    settings.copy_item_notice_seen |= state.settings().copy_item_notice_seen;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))

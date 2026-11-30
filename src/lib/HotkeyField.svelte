@@ -14,6 +14,9 @@
   let { action, label, hotkeys, disabled, onsave }: Props = $props();
 
   let recording = $state(false);
+  /** `pause_hotkeys` is in flight; a blur meanwhile cancels the recording before it starts. */
+  let starting = false;
+  let cancelled = false;
   let busy = $state(false);
   /** Modifiers held while recording, shown until a key completes the combination. */
   let partial = $state("");
@@ -45,16 +48,30 @@
   }
 
   async function start() {
+    if (starting) return;
     problem = null;
     partial = "";
+    starting = true;
+    cancelled = false;
     try {
       // While recording, the current hotkeys must not fire (pressing one records it).
       await invoke("pause_hotkeys");
+      if (cancelled || document.activeElement !== button) {
+        // Focus left the field while pausing: don't stay recording unseen.
+        await resume();
+        return;
+      }
       recording = true;
-      button?.focus();
     } catch (e: unknown) {
       problem = { action, level: "error", message: `Could not record: ${errorText(e)}` };
+    } finally {
+      starting = false;
     }
+  }
+
+  function onBlur() {
+    if (starting) cancelled = true;
+    stop();
   }
 
   async function resume() {
@@ -80,7 +97,10 @@
     partial = "";
     busy = true;
     try {
-      const check = await invoke<HotkeyCheck>("check_hotkeys", { hotkeys: { ...hotkeys, [action]: keys } });
+      const check = await invoke<HotkeyCheck>("check_hotkeys", {
+        hotkeys: { ...hotkeys, [action]: keys },
+        edited: action,
+      });
       const mine = check.problems.filter((p) => p.action === action);
       const error = mine.find((p) => p.level === "error");
       if (error) {
@@ -109,9 +129,17 @@
       partial = modifiers(e).join("+");
       return;
     }
-    // The backend parses the browser's key code (KeyD, Digit1, F5...) and answers with the
-    // canonical form, or why the combination can't be used.
-    finish([...modifiers(e), e.code].join("+"));
+    finish([...modifiers(e), keyName(e)].join("+"));
+  }
+
+  /**
+   * Letters and digits by what the key types (`e.key`), so QWERTZ/AZERTY players get the
+   * letter printed on the key, which is also what Windows registers; other keys (and
+   * shifted or AltGr characters) by the physical key code (`F5`, `Space`, `Digit1`). The
+   * backend parses both and answers with the canonical form, or why it can't be used.
+   */
+  function keyName(e: KeyboardEvent): string {
+    return /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : e.code;
   }
 
   function onKeyup(e: KeyboardEvent) {
@@ -139,7 +167,7 @@
     onclick={() => (recording ? stop() : start())}
     onkeydown={onKeydown}
     onkeyup={onKeyup}
-    onblur={stop}
+    onblur={onBlur}
     aria-labelledby="hotkey-{action}-label"
     aria-describedby={describedBy}
     aria-pressed={recording}

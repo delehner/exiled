@@ -119,12 +119,17 @@ impl Registry {
         self.unregister_all(app);
     }
 
+    /// Unregisters the hotkeys exiled registered. `unregister_multiple`, not the plugin's
+    /// `unregister_all`: in 2.4.1 that one holds the plugin's shortcut mutex while it waits
+    /// for the main thread, which deadlocks if the main thread is dispatching a hotkey.
     fn unregister_all<R: Runtime>(&self, app: &AppHandle<R>) {
-        self.bound
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        if let Err(e) = app.global_shortcut().unregister_all() {
+        let bound =
+            std::mem::take(&mut *self.bound.write().unwrap_or_else(PoisonError::into_inner));
+        if bound.is_empty() {
+            return;
+        }
+        let shortcuts: Vec<Shortcut> = bound.into_iter().map(|(shortcut, _)| shortcut).collect();
+        if let Err(e) = app.global_shortcut().unregister_multiple(shortcuts) {
             log::warn!("could not unregister the hotkeys: {e}");
         }
     }
