@@ -1,7 +1,7 @@
 <script lang="ts" module>
   /** Original 24×24 stroke icons (no game art). */
   const PATHS = {
-    price: "M12 4a8 8 0 100 16 8 8 0 000-16z M8 12a4 4 0 014-4",
+    price: "M5 7a7 3 0 0014 0 7 3 0 00-14 0z M5 7v5a7 3 0 0014 0V7 M5 12v5a7 3 0 0014 0v-5",
     build: "M12 4l7 3v5c0 4-3 6-7 8-4-2-7-4-7-8V7z M12 9v6 M9 12h6",
     guide: "M4 6l6-2 4 2 6-2v14l-6 2-4-2-6 2z M10 4v14 M14 6v14",
     upgrades: "M12 18V4 M6 10l6-6 6 6 M6 20h12",
