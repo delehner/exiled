@@ -10,6 +10,7 @@
   // `build-price-done`, so switching views never loses Cancel or the progress.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { navigate } from "./nav.svelte";
   import {
     TIERS,
     type BuildCost,
@@ -192,6 +193,13 @@
             <th scope="row" class={slot.rarity} title={slot.skipped_mods.length ? `Not searched: ${slot.skipped_mods.join("; ")}` : ""}>
               <span class="slot">{slot.slots[0]}</span>
               {slot.name}
+              {#if slot.rarity !== "unique"}
+                <button
+                  class="link craft"
+                  onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: slot.slots[0] } })}
+                  aria-label="Craft vs buy: {slot.slots[0]}">Craft vs buy</button
+                >
+              {/if}
             </th>
             {#each TIERS as tier}
               <td class="num {slot.tiers[tier].status}" title={title(slot.tiers[tier])}>{cell(slot.tiers[tier], cost)}</td>
@@ -258,6 +266,11 @@
   .link {
     padding: 0 6px;
     font-size: 11px;
+  }
+  .link.craft {
+    display: block;
+    margin-top: 2px;
+    font-size: 9px;
   }
   button:disabled {
     opacity: 0.5;
