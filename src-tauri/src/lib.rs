@@ -56,7 +56,7 @@ enum CheckEvent {
     },
     Priced {
         item: item_parser::Item,
-        quote: pricing::Quote,
+        quote: Box<pricing::Quote>,
     },
     /// No price found or lookup failed; `reason` never contains clipboard text. It is
     /// `"trade_disabled"` for normal/magic/rare items while trade pricing is off.
@@ -331,7 +331,10 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
         _ => state.pricer.price(&item).await,
     };
     match result {
-        Ok(Some(quote)) => CheckEvent::Priced { item, quote },
+        Ok(Some(quote)) => CheckEvent::Priced {
+            item,
+            quote: Box::new(quote),
+        },
         Ok(None) => CheckEvent::NoPrice {
             item,
             reason: "No price data for this item yet".into(),
