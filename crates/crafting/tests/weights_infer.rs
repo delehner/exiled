@@ -232,3 +232,51 @@ fn infer_nothing_or_unexplained() {
     other.item_level = 60;
     assert!(matches!(e.infer(&it, &other), Err(Error::InvalidItem(_))));
 }
+
+/// Telemetry's weights are keyed by stat template, not mod id: a key scales every tier of
+/// its stat by its weight over the mean listed weight; unlisted mods keep the data weight.
+#[test]
+fn template_weights_scale_by_stat_template() {
+    use crafting::{TemplateWeights, WeightsOrigin};
+    // Life seen 3x as often as mana: factors 1.5 and 0.5 around the mean.
+    let w = TemplateWeights::new(
+        [
+            ("+# to maximum Life", 3.0, 30),
+            ("+68 to maximum Mana", 1.0, 10),
+        ],
+        WeightsOrigin::Local,
+    )
+    .unwrap();
+    assert_eq!(w.len(), 2);
+    let e = engine().with_weights(Arc::new(w));
+    assert_eq!(e.weights_origin(), WeightsOrigin::Local);
+    let pool = e.pool(&ring(Rarity::Magic, &[]), 0).unwrap();
+    let p: HashMap<&str, f64> = pool
+        .iter()
+        .map(|c| (c.id.as_str(), c.probability))
+        .collect();
+    // Data weights: life_t2 100, life_t1 50, mana 100, fire 100, cold 100, hybrid 50.
+    // Scaled: life_t2 150, life_t1 75, mana 50, the rest unchanged; total 525.
+    close(p["life_t2"], 150.0 / 525.0);
+    close(p["life_t1"], 75.0 / 525.0);
+    close(p["mana_t1"], 50.0 / 525.0);
+    close(p["fire_t1"], 100.0 / 525.0);
+    // Every weight in the pool is labelled an estimate (file weights carry no interval).
+    assert!(pool.iter().all(|c| c.confidence.unwrap().estimate));
+}
+
+#[test]
+fn template_weights_refuse_bad_numbers() {
+    use crafting::{TemplateWeights, WeightsOrigin};
+    assert!(
+        TemplateWeights::new([("+# to maximum Life", -1.0, 1)], WeightsOrigin::Server).is_err()
+    );
+    assert!(
+        TemplateWeights::new([("+# to maximum Life", f64::NAN, 1)], WeightsOrigin::Server).is_err()
+    );
+    assert!(
+        TemplateWeights::new([], WeightsOrigin::Server)
+            .unwrap()
+            .is_empty()
+    );
+}

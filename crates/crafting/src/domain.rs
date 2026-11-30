@@ -37,7 +37,7 @@ const DEFAULT_TIME_BUDGET: Duration = Duration::from_secs(8);
 const MAX_ITEM_LEVEL: u32 = 82;
 
 /// The crafting engine behind `domain::CraftPlanner`, with the label of its data.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct EnginePlanner {
     engine: Engine,
     data_version: String,
@@ -87,6 +87,13 @@ impl EnginePlanner {
                 m.league, m.game_version, m.extracted
             ),
         ))
+    }
+
+    /// The same planner with other mod weights (`Engine::with_weights`); the plans'
+    /// `WeightsOrigin` follows them.
+    pub fn with_weights(mut self, weights: std::sync::Arc<dyn crate::WeightSource>) -> Self {
+        self.engine = self.engine.with_weights(weights);
+        self
     }
 
     pub fn engine(&self) -> &Engine {

@@ -55,4 +55,4 @@ pub use rng::Rng;
 pub use strategies::{Candidate, OptimizeRequest, Optimized, PartialBase, Ranked, Risk, Skipped};
 pub use strategy::{Condition, Step, Strategy};
 pub use target::{Item, ItemMod, Requirement, Target};
-pub use weights::{Confidence, Weight, WeightKind, WeightSource, WeightsOrigin};
+pub use weights::{Confidence, TemplateWeights, Weight, WeightKind, WeightSource, WeightsOrigin};

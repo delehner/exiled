@@ -170,6 +170,13 @@ impl Telemetry {
         }
     }
 
+    /// Explains crafts with `inference` from now on (`crafting.rs` plugs the crafting
+    /// engine's once real league data is loaded, and the rules back for the bundled
+    /// synthetic league).
+    pub fn set_inference(&self, inference: Box<dyn ::telemetry::Inference>) {
+        self.lock().collector.set_inference(inference);
+    }
+
     /// Weights for the crafting engine: server aggregates only with telemetry on,
     /// otherwise this machine's own counts, otherwise uniform.
     pub fn crafting_weights(&self, state: TelemetryState, league: Option<&str>) -> CraftingWeights {

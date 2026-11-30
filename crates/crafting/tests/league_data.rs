@@ -508,3 +508,32 @@ fn folders_skip_non_league_data() {
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, ["broken", "league"]);
 }
+
+/// What the shell's telemetry inference does with two price checks of the same item: map
+/// both onto the league data and ask the engine which method explains the change (an
+/// exalt adds one mod to a rare).
+#[test]
+fn two_checks_of_one_item_infer_the_method() {
+    let (_, e) = load("synthetic");
+    let text = |mods: &str| {
+        format!(
+            "Item Class: Rings\nRarity: Rare\nDoom Loop\nIron Ring\n--------\nItem Level: 75\n--------\n{mods}\n"
+        )
+    };
+    let before = item_parser::parse(&text("+52 to maximum Life\n+12% to Fire Resistance")).unwrap();
+    let after = item_parser::parse(&text(
+        "+52 to maximum Life\n+12% to Fire Resistance\n+10% to Cold Resistance",
+    ))
+    .unwrap();
+    let b = e.from_parsed(&before).unwrap();
+    let a = e.from_parsed(&after).unwrap();
+    assert!(b.unmatched.is_empty() && a.unmatched.is_empty());
+    let found = e.infer(&b.item, &a.item).unwrap();
+    let top = found.first().expect("a method explains one added mod");
+    assert!(
+        top.method.split('+').next().unwrap().ends_with("exalt"),
+        "{found:?}"
+    );
+    let total: f64 = found.iter().map(|f| f.posterior).sum();
+    assert!((total - 1.0).abs() < 1e-9);
+}

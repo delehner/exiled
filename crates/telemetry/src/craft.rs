@@ -10,9 +10,10 @@
 //! The rare name and the mod values are used here, in memory, to tell whether two checks
 //! are the same item; they never reach a record. Only the last check is kept.
 //!
-//! The rules are a fallback until the crafting engine has real league data: then an
-//! [`Inference`] backed by `crafting::Engine::infer` (#70), which knows every method in
-//! the data and its exact likelihood, replaces [`RuleInference`].
+//! The rules are a fallback until the crafting engine has real league data: then the shell
+//! plugs an [`Inference`] backed by `crafting::Engine::infer` ([`Detector::set_inference`],
+//! `src-tauri/src/telemetry.rs`), which knows every method in the data and its likelihood,
+//! and falls back to [`RuleInference`] for items the data can't map.
 
 use item_parser::Item;
 
@@ -21,13 +22,22 @@ use crate::record::{
 };
 
 /// A checked item with what is needed to match it against the next check. Memory only.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Checked {
     pub obs: ItemObservation,
     /// Rare name, or the full magic name; never sent.
     name: String,
     /// Values of each mod in `obs.mods`, same order; never sent.
     values: Vec<Vec<f64>>,
+    /// The parsed item, for an [`Inference`] that maps it onto league data; never sent.
+    item: Item,
+}
+
+/// Same observation, name and values (the parsed item adds nothing to compare).
+impl PartialEq for Checked {
+    fn eq(&self, other: &Self) -> bool {
+        self.obs == other.obs && self.name == other.name && self.values == other.values
+    }
 }
 
 impl Checked {
@@ -58,20 +68,30 @@ impl Checked {
                     .collect()
             })
             .collect();
-        Some(Self { obs, name, values })
+        Some(Self {
+            obs,
+            name,
+            values,
+            item: item.clone(),
+        })
     }
+}
+
+/// The two checks of a detected craft, as an [`Inference`] sees them. Memory only.
+pub struct Change<'a> {
+    pub before: &'a ItemObservation,
+    pub after: &'a ItemObservation,
+    pub added: &'a [ObsMod],
+    pub removed: &'a [ObsMod],
+    /// The parsed items (never sent), for inferences that map them onto league data.
+    pub before_item: &'a Item,
+    pub after_item: &'a Item,
 }
 
 /// Explains a before/after change with currencies.
 pub trait Inference: Send + Sync {
     /// Candidates with weights adding up to 1; empty when nothing explains the change.
-    fn candidates(
-        &self,
-        before: &ItemObservation,
-        after: &ItemObservation,
-        added: &[ObsMod],
-        removed: &[ObsMod],
-    ) -> Vec<Candidate>;
+    fn candidates(&self, change: &Change<'_>) -> Vec<Candidate>;
 }
 
 /// The basic currencies, by rarity change and number of mods added and removed. Omens,
@@ -81,13 +101,9 @@ pub trait Inference: Send + Sync {
 pub struct RuleInference;
 
 impl Inference for RuleInference {
-    fn candidates(
-        &self,
-        before: &ItemObservation,
-        after: &ItemObservation,
-        added: &[ObsMod],
-        removed: &[ObsMod],
-    ) -> Vec<Candidate> {
+    fn candidates(&self, change: &Change<'_>) -> Vec<Candidate> {
+        let (before, after, added, removed) =
+            (change.before, change.after, change.added, change.removed);
         use Currency::*;
         use ObsRarity::*;
         let c = |currency, weight| Candidate { currency, weight };
@@ -155,6 +171,12 @@ impl Detector {
         outcome
     }
 
+    /// Explains crafts with `inference` from now on (the crafting engine's, once real league
+    /// data is loaded).
+    pub fn set_inference(&mut self, inference: Box<dyn Inference>) {
+        self.inference = inference;
+    }
+
     /// Forgets the previous check (telemetry turned off, league changed).
     pub fn reset(&mut self) {
         self.last = None;
@@ -170,7 +192,14 @@ impl Detector {
         if !kept_values_equal || removed.iter().any(|m| m.fractured) {
             return None;
         }
-        let candidates = self.inference.candidates(&b.obs, &a.obs, &added, &removed);
+        let candidates = self.inference.candidates(&Change {
+            before: &b.obs,
+            after: &a.obs,
+            added: &added,
+            removed: &removed,
+            before_item: &b.item,
+            after_item: &a.item,
+        });
         let top = candidates.iter().map(|c| c.weight).fold(0.0, f64::max);
         if top < 0.5 {
             return None;
@@ -281,6 +310,30 @@ mod tests {
         };
         assert_eq!(craft.added[0].key, "+#% to Cold Resistance");
         assert!(craft.removed.is_empty());
+    }
+
+    /// An inference plugged in later (the crafting engine's) explains the next crafts and
+    /// sees the parsed items.
+    #[test]
+    fn a_plugged_inference_replaces_the_rules() {
+        struct Fixed;
+        impl Inference for Fixed {
+            fn candidates(&self, change: &Change<'_>) -> Vec<Candidate> {
+                assert_eq!(change.after_item.name.as_deref(), Some("Doom Loop"));
+                vec![Candidate {
+                    currency: Currency::Essence,
+                    weight: 1.0,
+                }]
+            }
+        }
+        let mut d = Detector::default();
+        d.set_inference(Box::new(Fixed));
+        d.on_check(rare("Doom Loop", &["+52 to maximum Life"]));
+        let o = d.on_check(rare(
+            "Doom Loop",
+            &["+52 to maximum Life", "+31% to Cold Resistance"],
+        ));
+        assert_eq!(currencies(&o), [Currency::Essence]);
     }
 
     #[test]

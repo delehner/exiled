@@ -174,6 +174,81 @@ impl<F: WeightSource> WeightSource for FileWeights<F> {
     }
 }
 
+/// Weights keyed by stat template instead of mod id: what the opt-in telemetry learns
+/// (from this machine's checks and crafts, or the server aggregates) and the shell hands
+/// to the engine. A key is the mod's lines as templates (numbers as `#`) joined by
+/// `" / "` (`"+# to maximum Life"`); every tier of a stat shares it.
+///
+/// Scale-free: the counts behind a key say how often it shows up, not a spawn weight, so
+/// a listed key scales the data weight of its mods by its weight over the mean weight of
+/// the listed keys (an average key keeps the data weight). Mods no key lists keep the
+/// data weight; a listed key with weight 0 rules its mods out.
+#[derive(Debug, Clone)]
+pub struct TemplateWeights {
+    /// Normalized template → (factor, samples).
+    factors: HashMap<String, (f64, u32)>,
+    origin: WeightsOrigin,
+}
+
+impl TemplateWeights {
+    /// `entries`: (template key, weight >= 0, samples). Keys are compared after
+    /// [`crate::normalize`] (signs and numbers do not matter).
+    pub fn new<'a>(
+        entries: impl IntoIterator<Item = (&'a str, f64, u32)>,
+        origin: WeightsOrigin,
+    ) -> Result<Self, String> {
+        let mut raw: HashMap<String, (f64, u32)> = HashMap::new();
+        for (key, weight, samples) in entries {
+            if !weight.is_finite() || weight < 0.0 {
+                return Err(format!("weight of `{key}` must be a number >= 0"));
+            }
+            let e = raw.entry(template_key(key.split(" / "))).or_default();
+            e.0 += weight;
+            e.1 = e.1.saturating_add(samples);
+        }
+        let mean = if raw.is_empty() {
+            0.0
+        } else {
+            raw.values().map(|(w, _)| w).sum::<f64>() / raw.len() as f64
+        };
+        let factors = raw
+            .into_iter()
+            .map(|(k, (w, n))| (k, (if mean > 0.0 { w / mean } else { 1.0 }, n)))
+            .collect();
+        Ok(Self { factors, origin })
+    }
+
+    /// Keys listed (after normalization).
+    pub fn len(&self) -> usize {
+        self.factors.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.factors.is_empty()
+    }
+}
+
+/// A mod's lines (or a key's parts) as one comparable key.
+fn template_key<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    lines.map(crate::normalize).collect::<Vec<_>>().join(" / ")
+}
+
+impl WeightSource for TemplateWeights {
+    fn weight(&self, m: &ModDef, data_weight: u32) -> Weight {
+        match self.factors.get(&template_key(m.text.split('\n'))) {
+            Some(&(factor, samples)) => Weight {
+                value: f64::from(data_weight) * factor,
+                kind: WeightKind::File { samples },
+            },
+            None => DataWeights.weight(m, data_weight),
+        }
+    }
+
+    fn origin(&self) -> WeightsOrigin {
+        self.origin
+    }
+}
+
 /// Dirichlet posterior mean as weights: `prior + times seen` for every mod that can roll.
 ///
 /// Approximation: observations come from different pools (each craft's eligible mods

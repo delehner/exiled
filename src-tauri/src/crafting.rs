@@ -187,9 +187,146 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// The loaded league data.
 #[derive(Clone)]
 struct Loaded {
+    /// The planner with the weights of `weights` (what plans use).
     planner: Arc<::crafting::EnginePlanner>,
+    /// The same data with its own weights, to re-weight from when the telemetry weights
+    /// change.
+    base: Arc<::crafting::EnginePlanner>,
     origin: DataOrigin,
     at: Instant,
+    /// League the data was loaded for (the telemetry weights are per league).
+    league: String,
+    /// Which telemetry weights `planner` uses.
+    weights: WeightsStamp,
+}
+
+/// Which weights a planner was built with: origin, source and size of the file, so a change
+/// (new local counts, a new download, telemetry turned off) re-weights the planner.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct WeightsStamp {
+    origin: Option<domain::WeightsOrigin>,
+    source: String,
+    entries: usize,
+    samples: u64,
+}
+
+impl WeightsStamp {
+    fn of(w: &crate::telemetry::CraftingWeights) -> Self {
+        match &w.weights {
+            Some(file) => Self {
+                origin: Some(w.origin),
+                source: file.source.clone(),
+                entries: file.weights.len(),
+                samples: file.weights.iter().map(|e| u64::from(e.samples)).sum(),
+            },
+            None => Self::default(),
+        }
+    }
+}
+
+/// The planner with the telemetry weights of `league` (`get_crafting_weights`: server
+/// aggregates only with telemetry on, else this machine's own counts), keyed by stat
+/// template (`crafting::TemplateWeights`). Without weights, the data's own.
+fn weighted(
+    base: &Arc<::crafting::EnginePlanner>,
+    weights: &crate::telemetry::CraftingWeights,
+) -> Arc<::crafting::EnginePlanner> {
+    let Some(file) = &weights.weights else {
+        return base.clone();
+    };
+    let origin = match weights.origin {
+        domain::WeightsOrigin::Server => ::crafting::WeightsOrigin::Server,
+        domain::WeightsOrigin::Local => ::crafting::WeightsOrigin::Local,
+        domain::WeightsOrigin::Uniform => ::crafting::WeightsOrigin::Uniform,
+        domain::WeightsOrigin::Data => ::crafting::WeightsOrigin::Data,
+    };
+    match ::crafting::TemplateWeights::new(
+        file.weights
+            .iter()
+            .map(|e| (e.mod_id.as_str(), e.weight, e.samples)),
+        origin,
+    ) {
+        Ok(w) => Arc::new(base.as_ref().clone().with_weights(Arc::new(w))),
+        Err(e) => {
+            log::warn!("crafting weights not used: {e}");
+            base.clone()
+        }
+    }
+}
+
+/// The telemetry craft detector's [`::telemetry::Inference`] over the crafting engine
+/// (`Engine::from_parsed` + `Engine::infer`): every method in the league data with its
+/// likelihood, grouped into the currencies a telemetry record names. Items the data can't
+/// map fully, and engine errors, fall back to the rules (`telemetry::RuleInference`).
+struct EngineInference(Arc<::crafting::EnginePlanner>);
+
+impl ::telemetry::Inference for EngineInference {
+    fn candidates(&self, change: &::telemetry::Change<'_>) -> Vec<::telemetry::record::Candidate> {
+        let engine = self.0.engine();
+        let mapped = engine
+            .from_parsed(change.before_item)
+            .ok()
+            .zip(engine.from_parsed(change.after_item).ok())
+            .filter(|(b, a)| b.unmatched.is_empty() && a.unmatched.is_empty());
+        let Some((before, after)) = mapped else {
+            return ::telemetry::RuleInference.candidates(change);
+        };
+        let Ok(found) = engine.infer(&before.item, &after.item) else {
+            return ::telemetry::RuleInference.candidates(change);
+        };
+        let mut by_currency: Vec<(::telemetry::record::Currency, f64)> = Vec::new();
+        for f in &found {
+            let Some(currency) = currency_of(engine, &f.method) else {
+                continue;
+            };
+            match by_currency.iter_mut().find(|(c, _)| *c == currency) {
+                Some((_, w)) => *w += f.posterior,
+                None => by_currency.push((currency, f.posterior)),
+            }
+        }
+        let total: f64 = by_currency.iter().map(|(_, w)| w).sum();
+        if total <= 0.0 {
+            return Vec::new();
+        }
+        by_currency.sort_by(|a, b| b.1.total_cmp(&a.1));
+        by_currency
+            .into_iter()
+            .map(|(currency, w)| ::telemetry::record::Candidate {
+                currency,
+                weight: w / total,
+            })
+            .collect()
+    }
+}
+
+/// The telemetry currency a method of the data counts as: essences by effect (a guaranteed
+/// mod), the basic orbs by id (any tier, any omen: `greater_exalt+omen_x` is an exalt).
+/// Other methods (desecration, fracturing, Divine Orbs...) are not telemetry currencies.
+fn currency_of(engine: &::crafting::Engine, method: &str) -> Option<::telemetry::record::Currency> {
+    use ::telemetry::record::Currency::*;
+    let def = engine.methods().iter().find(|m| m.id == method)?;
+    if def
+        .effects
+        .iter()
+        .any(|e| matches!(e, ::crafting::data::Effect::AddGuaranteed { .. }))
+    {
+        return Some(Essence);
+    }
+    let id = method.split('+').next().unwrap_or(method);
+    let id = id
+        .strip_prefix("greater_")
+        .or_else(|| id.strip_prefix("perfect_"))
+        .unwrap_or(id);
+    Some(match id {
+        "transmute" => Transmutation,
+        "augment" => Augmentation,
+        "regal" => Regal,
+        "alchemy" => Alchemy,
+        "exalt" => Exalted,
+        "chaos" => Chaos,
+        "annul" => Annulment,
+        _ => return None,
+    })
 }
 
 /// HTTPS GET for the league data (`crafting::remote::Fetch`): our own site only
@@ -325,6 +462,33 @@ fn load_league(
     Ok((loaded.league, loaded.origin))
 }
 
+/// `loaded` with the current telemetry weights of its league (re-weighted only when they
+/// changed), kept as the shared planner and handed to the upgrades as their craft source.
+fn reweigh(state: &State, mut loaded: Loaded) -> Loaded {
+    let current = state
+        .telemetry
+        .crafting_weights(state.settings().telemetry.state(), Some(&loaded.league));
+    let stamp = WeightsStamp::of(&current);
+    let mut cached = lock(&state.crafting.planner);
+    let changed = cached
+        .as_ref()
+        .is_none_or(|c| c.weights != stamp || !Arc::ptr_eq(&c.base, &loaded.base));
+    if !changed {
+        return loaded;
+    }
+    loaded.planner = weighted(&loaded.base, &current);
+    loaded.weights = stamp;
+    *cached = Some(loaded.clone());
+    drop(cached);
+    // The upgrades' build-wide plan weighs crafting each slot with the same planner.
+    state
+        .upgrades
+        .set_craft_source(Arc::new(upgrades::PlannerOptions(SlotPlanner(
+            loaded.planner.clone(),
+        ))));
+    loaded
+}
+
 /// Loads the league data the first time (which also gives the upgrades their craft
 /// options), for features that only need it loaded.
 pub(crate) async fn ensure_planner(
@@ -383,11 +547,11 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
             || l.at.elapsed() < RETRY_FALLBACK
     };
     if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
-        return Ok(l);
+        return Ok(reweigh(state, l));
     }
     let _guard = state.crafting.loading.lock().await;
     if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
-        return Ok(l);
+        return Ok(reweigh(state, l));
     }
     let cache = app
         .path()
@@ -399,12 +563,17 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
     let loaded = tauri::async_runtime::spawn_blocking(move || {
         let fetch = HttpFetch(reqwest::Client::new());
         let (data, origin) = load_league(&fetch, &cache, &league, &bundled)?;
-        let planner = ::crafting::EnginePlanner::from_league(&data)
-            .map_err(|e| format!("the crafting data could not be used: {e}"))?;
+        let planner = Arc::new(
+            ::crafting::EnginePlanner::from_league(&data)
+                .map_err(|e| format!("the crafting data could not be used: {e}"))?,
+        );
         Ok::<_, String>(Loaded {
-            planner: Arc::new(planner),
+            planner: planner.clone(),
+            base: planner,
             origin,
             at: Instant::now(),
+            league,
+            weights: WeightsStamp::default(),
         })
     })
     .await
@@ -414,14 +583,18 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
         loaded.planner.data_version(),
         loaded.origin
     );
-    *lock(&state.crafting.planner) = Some(loaded.clone());
-    // The upgrades' build-wide plan weighs crafting each slot with the same planner.
-    state
-        .upgrades
-        .set_craft_source(Arc::new(upgrades::PlannerOptions(SlotPlanner(
-            loaded.planner.clone(),
-        ))));
-    Ok(loaded)
+    // Real league data explains the crafts telemetry detects; the bundled synthetic league
+    // (made-up numbers) never does.
+    if matches!(loaded.origin, DataOrigin::Bundled { .. }) {
+        state
+            .telemetry
+            .set_inference(Box::new(::telemetry::RuleInference));
+    } else {
+        state
+            .telemetry
+            .set_inference(Box::new(EngineInference(loaded.base.clone())));
+    }
+    Ok(reweigh(state, loaded))
 }
 
 /// The build's item and target for `slot`.

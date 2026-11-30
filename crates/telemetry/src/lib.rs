@@ -30,7 +30,7 @@ use domain::{TelemetryConsent, TelemetryDataType};
 use item_parser::Item;
 
 pub use client::{Client, Fetched, SendError};
-pub use craft::{Detector, Outcome};
+pub use craft::{Change, Detector, Inference, Outcome, RuleInference};
 pub use local::LocalStore;
 pub use queue::{Backoff, Queue};
 pub use record::{Batch, Record};
@@ -105,6 +105,11 @@ impl Collector {
             league,
             records,
         })
+    }
+
+    /// Explains crafts with `inference` from now on ([`Detector::set_inference`]).
+    pub fn set_inference(&mut self, inference: Box<dyn craft::Inference>) {
+        self.detector.set_inference(inference);
     }
 
     /// Telemetry turned off: unsent records are dropped at once and the last check is
