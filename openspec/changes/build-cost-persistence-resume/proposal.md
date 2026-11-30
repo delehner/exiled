@@ -5,6 +5,8 @@ No teste no jogo, o Denilson (2026-11-30) viu que o preço da build se perde ao 
 ## What Changes
 
 - O último resultado de cada build (hash do código, nunca o código) e liga é salvo em `build-price.json` no diretório de configuração do app, com as cotações por slot e tier, o momento de cada preço (`at`), o fim da execução (`priced_at`) e o estado de cada tier (preço, falha, pendente, trade desligado) e o motivo da parada. Restaurado no início e ao importar de novo a mesma build; mostrado com a idade; depois de 30 minutos (a regra do cache) fica marcado como desatualizado, mas continua visível. Até 16 resultados; formato versionado, arquivo inválido ou de versão mais nova é ignorado, entrada inválida é descartada sozinha.
+- O resultado mostrado é sempre o da liga atual (`SavedBuildPrices::current`); com a liga ainda desconhecida, nenhum resultado salvo é mostrado como atual.
+- Falhas ganham `transient` (indisponibilidade do poe2scout ou do trade, taxas que não convertem): "Price missing only" tenta de novo; falhas definitivas (sem anúncios, sem stats) ficam como prontas.
 - Retomar: com um resultado parcial, a view oferece "Price missing only" (padrão) e "Re-price all". "Price missing only" (`PriceMode::Missing`) reaproveita os tiers com preço ou com falha definitiva e busca só os `pending` (e os `trade_disabled`, se o trade foi ligado); únicos são reprecificados pelo poe2scout. Resultado de outra liga não é reaproveitado. As buscas continuam só no clique, uma por vez pelo limitador (ADR 0006).
 - `BuildCost` ganha `priced_at` e `reused`; `TierOutcome::Priced` ganha `at`; tipos com `Deserialize` (e `Rarity`).
 

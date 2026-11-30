@@ -189,8 +189,15 @@ pub enum TierOutcome {
         #[serde(default)]
         at: Option<u64>,
     },
-    /// No price (no listings, no poe2scout entry, no matching mods...).
-    Failed { reason: String },
+    /// No price (no listings, no poe2scout entry, no matching mods...). `transient`: the
+    /// failure may go away by itself (rates or a source missing for a moment), so
+    /// "Price missing only" tries it again; definitive ones (no listings, no matching
+    /// mods) are kept as done.
+    Failed {
+        reason: String,
+        #[serde(default)]
+        transient: bool,
+    },
     /// A trade item while trade pricing is off.
     TradeDisabled,
     /// Not reached: the run was cancelled or stopped first.
@@ -282,7 +289,8 @@ fn is_missing(outcome: &TierOutcome, trade_enabled: bool) -> bool {
     match outcome {
         TierOutcome::Pending => true,
         TierOutcome::TradeDisabled => trade_enabled,
-        TierOutcome::Priced { .. } | TierOutcome::Failed { .. } => false,
+        TierOutcome::Failed { transient, .. } => *transient,
+        TierOutcome::Priced { .. } => false,
     }
 }
 
@@ -360,7 +368,7 @@ impl Pricer {
         let snapshot = self.rates().await;
         let rates = snapshot.as_deref();
         let league = self.league(rates);
-        let previous = previous.filter(|p| p.league == league);
+        let previous = previous.filter(|p| same_league(p.league.as_deref(), league.as_deref()));
         let mut reused = 0;
 
         let mut out: Vec<SlotCost> = Vec::with_capacity(slots.len());
@@ -435,10 +443,8 @@ impl Pricer {
                             }
                             Err(e) if stops_the_run(&e) => stopped = Some(e.to_string()),
                             Err(e) => {
-                                let reason = e.to_string();
-                                cost.tiers = PerTier::from_fn(|_| TierOutcome::Failed {
-                                    reason: reason.clone(),
-                                });
+                                let failed = failed(&e);
+                                cost.tiers = PerTier::from_fn(|_| failed.clone());
                             }
                         }
                     }
@@ -446,6 +452,7 @@ impl Pricer {
                 _ => {
                     cost.tiers = PerTier::from_fn(|_| TierOutcome::Failed {
                         reason: "not priced".into(),
+                        transient: false,
                     });
                 }
             }
@@ -523,9 +530,7 @@ impl Pricer {
                     stopped = Some(e.to_string());
                     break;
                 }
-                Err(e) => TierOutcome::Failed {
-                    reason: e.to_string(),
-                },
+                Err(e) => failed(&e),
             };
             for tier in &job.tiers {
                 *out[job.slot].tiers.get_mut(*tier) = outcome.clone();
@@ -740,16 +745,31 @@ fn stops_the_run(e: &Error) -> bool {
     )
 }
 
+/// A failed tier: transient when the cause can go away without the item changing
+/// (outages and rates that could not convert the listings); the run-stopping refusals
+/// never get here (their tiers stay pending).
+fn failed(e: &Error) -> TierOutcome {
+    TierOutcome::Failed {
+        reason: e.to_string(),
+        transient: matches!(
+            e,
+            Error::ScoutUnavailable(_) | Error::TradeUnavailable(_) | Error::NoConvertibleListings
+        ),
+    }
+}
+
 fn unique_outcome(rates: Option<&Snapshot>, item: &Item) -> TierOutcome {
     let Some(snap) = rates else {
         return TierOutcome::Failed {
             reason: "poe2scout is unavailable".into(),
+            transient: true,
         };
     };
     match snap.quote(item) {
         Some(quote) => priced(rates, &quote, now_secs()),
         None => TierOutcome::Failed {
             reason: "No price data for this item yet".into(),
+            transient: false,
         },
     }
 }
@@ -762,6 +782,15 @@ fn priced(rates: Option<&Snapshot>, quote: &Quote, at: u64) -> TierOutcome {
         listings: quote.volume,
         url: quote.source_url.clone(),
         at: Some(at),
+    }
+}
+
+/// Leagues compared as poe2scout and the trade site do: ignoring letter case.
+pub(crate) fn same_league(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        (None, None) => true,
+        _ => false,
     }
 }
 

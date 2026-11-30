@@ -31,6 +31,14 @@
 
   const unit = $derived(unitOf("wealth"));
 
+  // One chart per league (prices and stashes don't carry over): the current league by
+  // default (poe2scout's, else the latest snapshot's), others from the selector.
+  let leagueChoice = $state<string | null>(null);
+  const leagues = $derived([...new Set((data?.snapshots ?? []).map((s) => s.league ?? ""))]);
+  const league = $derived(leagueChoice ?? money.rates?.league ?? data?.snapshots.at(-1)?.league ?? "");
+  const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
+  const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
+
   /** Parsed counts; null when one is not a whole number ≥ 0. */
   const parsed = $derived.by(() => {
     const out: Record<string, number> = {};
@@ -75,7 +83,7 @@
   }
 
   const shownUnit = $derived(
-    data?.snapshots.length && data.snapshots.every((s) => inUnit(1, s) !== null) ? unit : (data?.snapshots[0]?.unit ?? unit),
+    snapshots.length && snapshots.every((s) => inUnit(1, s) !== null) ? unit : (snapshots[0]?.unit ?? unit),
   );
 
   function val(v: number | null, s: WealthSnapshot): number | null {
@@ -91,7 +99,7 @@
   const PAD = { l: 34, r: 6, t: 6, b: 16 };
 
   const series = $derived.by(() => {
-    const snaps = data?.snapshots ?? [];
+    const snaps = snapshots;
     if (!snaps.length) return null;
     const pts = snaps.map((s) => ({
       at: s.at,
@@ -136,6 +144,14 @@
 
   <div class="bar">
     <UnitSelect view="wealth" />
+    {#if leagues.length > 1 || (leagues.length === 1 && !sameLeague(leagues[0], league))}
+      <label class="league">
+        League
+        <select value={league} onchange={(e) => (leagueChoice = e.currentTarget.value)}>
+          {#each leagues.some((l) => sameLeague(l, league)) ? leagues : [league, ...leagues] as l (l)}<option value={l}>{l || "unknown"}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if shownUnit !== unit}<span class="note">No {short(unit)} price for every snapshot: shown in {short(shownUnit)}.</span>{/if}
   </div>
 
@@ -157,7 +173,9 @@
       · {short(shownUnit)}
     </p>
   {:else if data}
-    <p class="note">No snapshots yet. Type your currency and add one; add more over time to see the chart.</p>
+    <p class="note">
+      No snapshots in {league || "this league"} yet. Type your currency and add one; add more over time to see the chart.
+    </p>
   {/if}
 
   <form
@@ -181,13 +199,13 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </form>
 
-  {#if data?.snapshots.length}
+  {#if snapshots.length}
     <table>
       <thead>
         <tr><th scope="col">When</th><th scope="col" class="num">Currency</th><th scope="col" class="num">Gear</th><th scope="col" class="num">Total</th><th></th></tr>
       </thead>
       <tbody>
-        {#each [...data.snapshots].reverse().slice(0, 20) as s (s.at)}
+        {#each [...snapshots].reverse().slice(0, 20) as s (s.at)}
           <tr>
             <td title={s.league ?? ""}>{dateTime(s.at)}</td>
             <td class="num" title={s.unpriced.length ? `No price: ${s.unpriced.join(", ")}` : ""}>
@@ -216,6 +234,17 @@
     margin: 4px 0;
     font-size: 11px;
     color: #9a9080;
+  }
+  .league {
+    font-size: 11px;
+    color: #9a9080;
+  }
+  .league select {
+    font: inherit;
+    color: #e8e2d6;
+    background: #2a231a;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
   }
   .bar {
     display: flex;

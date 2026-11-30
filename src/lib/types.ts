@@ -327,7 +327,8 @@ export type TierOutcome =
       /** When the price was fetched (Unix seconds); null in results saved before timestamps. */
       at: number | null;
     }
-  | { status: "failed"; reason: string }
+  /** `transient`: may go away by itself; "Price missing only" tries it again. */
+  | { status: "failed"; reason: string; transient?: boolean }
   | { status: "trade_disabled" }
   | { status: "pending" };
 

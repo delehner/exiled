@@ -24,7 +24,7 @@ Código: `crates/pricing/src/units.rs` (`UnitPrefs`), `src-tauri/src/settings.rs
 
 ### Requirement: Orçamento convertido no backend
 
-Um orçamento SHALL ser enviado com a unidade em que foi digitado e convertido uma única vez no backend, pelas taxas atuais do poe2scout, para a unidade do planner (moeda base no Craft, divines no Upgrades).
+Um orçamento SHALL ser enviado com a unidade em que foi digitado e convertido uma única vez no backend, para a unidade do planner (moeda base no Craft, divines no Upgrades); no Craft, dentro da execução (Cancel e limite de tempo valem) e com as mesmas taxas do planner.
 
 Código: `crates/pricing/src/units.rs` (`Snapshot::convert`, `Pricer::convert`, `Pricer::to_base`), `src-tauri/src/crafting.rs` (`craft_plan`), `src-tauri/src/upgrades.rs` (`suggest_upgrades`)
 
@@ -54,3 +54,14 @@ Código: `src/lib/money.svelte.ts` (`fmtIn`, `unitValue`), `src/lib/BuildCostPan
 
 - **WHEN** o jogador escolhe Chaos Orb no Build cost
 - **THEN** os preços e totais da tabela aparecem em chaos
+
+### Requirement: Taxas atualizadas na UI
+
+A UI SHALL ler as taxas de novo depois de 10 minutos, quando a liga muda e depois de uma falha (uma falha MUST NOT ficar guardada). Uma unidade que não pôde ser salva SHALL voltar à anterior, com um aviso.
+
+Código: `src/lib/money.svelte.ts` (`loadMoney`, `RATES_TTL_MS`, `setUnit`), `src/lib/UnitSelect.svelte`
+
+#### Scenario: Liga trocada
+
+- **WHEN** o jogador muda a liga em Settings
+- **THEN** as views passam a converter com as taxas da nova liga

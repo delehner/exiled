@@ -52,14 +52,21 @@
     return () => clearInterval(t);
   });
 
-  /** Tiers "Price missing only" would price: not reached, or skipped while trade was off. */
+  /** Tiers "Price missing only" would price: not reached, skipped while trade was off, or
+   * failed for a reason that can go away (outage, rates). Same rule as the backend. */
   const missing = $derived(
     cost
       ? cost.slots.reduce(
           (n, s) =>
             n +
-            TIERS.filter((t) => s.tiers[t].status === "pending" || (tradeEnabled && s.tiers[t].status === "trade_disabled"))
-              .length,
+            TIERS.filter((t) => {
+              const o = s.tiers[t];
+              return (
+                o.status === "pending" ||
+                (tradeEnabled && o.status === "trade_disabled") ||
+                (o.status === "failed" && o.transient === true)
+              );
+            }).length,
           0,
         )
       : 0,

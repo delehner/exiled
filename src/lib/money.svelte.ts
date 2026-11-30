@@ -13,38 +13,65 @@ import { DEFAULT_SETTINGS, SETTINGS_EVENT, type CurrencyRates, type Settings, ty
 /** Units offered when poe2scout's rates are not loaded (amounts then stay in the base unit). */
 export const FALLBACK_UNITS = ["Chaos Orb", "Exalted Orb", "Divine Orb"];
 
-export const money = $state<{ rates: CurrencyRates | null; prefs: UnitPrefs; error: string | null }>({
+export const money = $state<{
+  rates: CurrencyRates | null;
+  prefs: UnitPrefs;
+  error: string | null;
+  /** Shown by the unit pickers when a choice could not be saved. */
+  unitError: string | null;
+}>({
   rates: null,
   prefs: DEFAULT_SETTINGS.currency_units,
   error: null,
+  unitError: null,
 });
 
-let loading: Promise<void> | null = null;
+/** Rates older than this are read again (the backend refreshes poe2scout on its own clock). */
+const RATES_TTL_MS = 10 * 60 * 1000;
 
-/** Loads the units, their prices and the player's choices (once; `force` reloads the rates). */
+let loading: Promise<void> | null = null;
+let loadedAt = 0;
+/** The league setting last seen (`null` = poe2scout's current; `undefined` = none yet). */
+let loadedLeague: string | null | undefined;
+
+/**
+ * Loads the units, their prices and the player's choices. Reuses the last answer for
+ * RATES_TTL_MS; a failure is never cached (the next call tries again); `force` reloads.
+ */
 export function loadMoney(force = false): Promise<void> {
-  if (loading && !force) return loading;
-  loading = Promise.all([
-    invoke<CurrencyRates>("get_currency_rates")
-      .then((r) => {
-        money.rates = r;
-        money.error = null;
-      })
-      .catch((e: unknown) => {
-        money.error = String(e);
-      }),
-    invoke<UnitPrefs>("get_unit_prefs")
-      .then((p) => (money.prefs = p))
-      .catch((e: unknown) => console.warn("could not read the currency units", e)),
-  ]).then(() => undefined);
-  return loading;
+  const fresh = money.rates !== null && Date.now() - loadedAt < RATES_TTL_MS;
+  if (loading && !force && (fresh || loadedAt === 0)) return loading;
+  const run: Promise<void> = Promise.all([
+    invoke<CurrencyRates>("get_currency_rates").then((r) => {
+      money.rates = r;
+      money.error = null;
+      loadedAt = Date.now();
+    }),
+    invoke<UnitPrefs>("get_unit_prefs").then((p) => (money.prefs = p)),
+  ])
+    .then(() => undefined)
+    .catch((e: unknown) => {
+      money.error = String(e);
+      // Not cached: the next view that asks tries again.
+      if (loading === run) loading = null;
+    });
+  loading = run;
+  return run;
 }
 
 if (typeof window !== "undefined") {
-  // A new default unit saved in Settings applies to the views at once.
+  // A new default unit saved in Settings applies to the views at once; another league
+  // means other prices, so the rates are read again.
   window.addEventListener(SETTINGS_EVENT, (e) => {
     const settings = (e as CustomEvent<Settings>).detail;
-    if (settings?.currency_units) money.prefs = settings.currency_units;
+    if (!settings) return;
+    if (settings.currency_units) money.prefs = settings.currency_units;
+    const league = settings.league ?? null;
+    const changed = loadedLeague !== undefined && league !== loadedLeague;
+    loadedLeague = league;
+    // Also when the rates are of another league than the one just set (first save seen).
+    const otherLeague = league !== null && money.rates !== null && money.rates.league.toLowerCase() !== league.toLowerCase();
+    if (changed || otherLeague) loadMoney(true);
   });
 }
 
@@ -55,11 +82,15 @@ export function unitOf(view: UnitView): string {
 
 /** Remembers the unit picked in `view` (saved in settings.json). */
 export async function setUnit(view: UnitView, unit: string) {
+  const previous = money.prefs;
   money.prefs = { ...money.prefs, views: { ...money.prefs.views, [view]: unit } };
+  money.unitError = null;
   try {
     money.prefs = await invoke<UnitPrefs>("set_view_unit", { view, unit });
   } catch (e) {
-    console.warn("could not save the currency unit", e);
+    // Back to what is saved, so the view never shows a unit it would not keep.
+    money.prefs = previous;
+    money.unitError = `Could not save the unit: ${String(e)}`;
   }
 }
 

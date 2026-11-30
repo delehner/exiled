@@ -100,7 +100,8 @@ pub async fn add_wealth_snapshot(
     counts: BTreeMap<String, u64>,
 ) -> Result<WealthView, String> {
     let state = state.inner().clone();
-    let gear = state.builds.last_cost();
+    let league = crate::builds::current_league(&state).await;
+    let gear = state.builds.current_cost(league.as_deref());
     let snapshot = state
         .pricer
         .wealth_snapshot(counts, gear.as_ref())

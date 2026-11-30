@@ -174,11 +174,49 @@ impl Pricer {
         let snap = self.rates().await.ok_or_else(scout_down)?;
         convert_or_refuse(&snap, amount, from, to)
     }
+}
 
-    /// A budget typed in `from`, in poe2scout's base currency.
-    pub async fn to_base(&self, amount: f64, from: &str) -> Result<f64, Error> {
-        let snap = self.rates().await.ok_or_else(scout_down)?;
-        convert_or_refuse(&snap, amount, from, &snap.unit)
+impl Snapshot {
+    /// A snapshot with only currency prices (in `unit`), for tests of code that converts
+    /// with one (no uniques).
+    pub fn with_currency_prices(
+        league: &str,
+        unit: &str,
+        divine_price: Option<f64>,
+        prices: impl IntoIterator<Item = (String, f64)>,
+    ) -> Self {
+        Snapshot {
+            league: league.into(),
+            unit: unit.into(),
+            divine_price,
+            currency: prices
+                .into_iter()
+                .map(|(name, price)| {
+                    (
+                        name,
+                        crate::Entry {
+                            price,
+                            low: None,
+                            high: None,
+                            volume: None,
+                        },
+                    )
+                })
+                .collect(),
+            uniques: std::collections::HashMap::new(),
+        }
+    }
+
+    /// A budget typed in `from`, in `to`, at this snapshot's prices: refused (never
+    /// guessed) when a unit has no price or the amount is negative or not finite. Callers
+    /// convert with the same snapshot their planner prices with.
+    pub fn budget_in(&self, amount: f64, from: &str, to: &str) -> Result<f64, Error> {
+        convert_or_refuse(self, amount, from, to)
+    }
+
+    /// [`Snapshot::budget_in`] to this snapshot's base currency.
+    pub fn budget_to_base(&self, amount: f64, from: &str) -> Result<f64, Error> {
+        convert_or_refuse(self, amount, from, &self.unit)
     }
 }
 
