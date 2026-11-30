@@ -6,7 +6,7 @@ Desktop overlay for Path of Exile 2: price check, build guide with build cost, b
 
 ## Install
 
-Windows 10 or 11. No releases yet; CI builds an unsigned test installer. See [`docs/install.md`](docs/install.md) for download, setup and usage.
+Windows 10 or 11. Download the installer of the latest release, 0.1.0: [`exiled_0.1.0_x64-setup.exe`](https://exiled.denilsonlehner.com/updates/exiled_0.1.0_x64-setup.exe). After that, exiled updates itself (it asks before installing). See [`docs/install.md`](docs/install.md) for setup and usage.
 
 ## Status
 

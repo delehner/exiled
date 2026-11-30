@@ -1,12 +1,18 @@
 # Install exiled
 
-exiled runs on Windows 10 and 11, next to Path of Exile 2. There are no releases yet: the installer is a test build made by CI, and downloading it needs access to this private repository.
+exiled runs on Windows 10 and 11, next to Path of Exile 2.
 
 > **exiled is not affiliated with or endorsed by Grinding Gear Games.**
 
 ## 1. Download the installer
 
-CI builds an unsigned NSIS installer on every push to `main` (and on pull requests that are ready for review) and attaches it to the run as the artifact `exiled-windows-<commit sha>`.
+Download the latest release, 0.1.0: [`exiled_0.1.0_x64-setup.exe`](https://exiled.denilsonlehner.com/updates/exiled_0.1.0_x64-setup.exe).
+
+You only download it once: after installing, exiled updates itself (see [Updates](#updates)). The current version is always listed in [`latest.json`](https://exiled.denilsonlehner.com/updates/latest.json) (`platforms.windows-x86_64.url`).
+
+### Test builds from CI
+
+To try unreleased changes, CI builds an unsigned NSIS installer on every push to `main` (and on pull requests that are ready for review) and attaches it to the run as the artifact `exiled-windows-<commit sha>`. Downloading it needs access to this private repository.
 
 1. On GitHub, open **Actions** → **CI**, filter by branch `main`, and open the latest run with a green check.
 2. Under **Artifacts**, download `exiled-windows-<sha>`.
@@ -61,7 +67,7 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
 ### Updates
 
-Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings or in the tray menu. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, but find nothing until the first release.
+Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings or in the tray menu. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, and offer the latest release when it is newer than the build.
 
 ### Quit
 

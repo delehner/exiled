@@ -11,24 +11,25 @@ A release is a signed NSIS installer published to the auto-update endpoint `http
 
 ## Cutting a release
 
-1. Bump the version to `X.Y.Z` in the three places, in one PR, and merge it:
+Releases are cut by the `release-manager` agent (delehner-core plugin), authorized by Denilson on 2026-11-30. Denilson's only step is merging the release PR.
+
+1. **Release PR (agent, draft):** bump the version to `X.Y.Z` in the three places and add a `## [X.Y.Z]` section to `CHANGELOG.md`, in one PR opened as draft:
    - `src-tauri/tauri.conf.json` (`version`: what the updater compares),
    - `src-tauri/Cargo.toml` (`version`), then `cargo update -p exiled` so `Cargo.lock` follows,
    - `package.json` (`version`), then `npm install --package-lock-only`.
-2. Optionally add a `## [X.Y.Z]` section to `CHANGELOG.md`.
-3. Tag the merged commit on `main` with an annotated tag and push it:
+2. **Merge (Denilson):** he marks the PR ready for review and merges it.
+3. **Tag (agent):** on the merge commit on `main`, create an annotated tag with the release notes and push only that tag:
 
    Only plain `vX.Y.Z` tags are accepted (no pre-releases for now), and the tagged commit must be on `main`.
 
    ```sh
-   git switch main && git pull
-   git tag -a vX.Y.Z -m "exiled X.Y.Z" -m "- What changed for players"
-   git push origin vX.Y.Z
+   git fetch origin && git switch --detach <merge commit>
+   git tag -a vX.Y.Z --cleanup=whitespace -F notes.md
+   git push origin refs/tags/vX.Y.Z
    ```
 
-   The tag message becomes the release notes in `latest.json`; with a lightweight tag or an empty message, the `CHANGELOG.md` section is used, then `exiled X.Y.Z`.
-
-The tag is a pending step for Denilson (ADR 0008 of the handbook): agents prepare the bump PR, he pushes the tag.
+   The tag message becomes the release notes in `latest.json`; with a lightweight tag or an empty message, the `CHANGELOG.md` section is used, then `exiled X.Y.Z`. `--cleanup=whitespace` keeps Markdown headings (`#` lines) in the notes. A pushed tag is never deleted, moved or force-pushed; a mistake is fixed forward with the next version.
+4. **Verify (agent):** watch the **App: Release** run to the end, then check that `https://exiled.denilsonlehner.com/updates/latest.json` shows `X.Y.Z` and that its `platforms.windows-x86_64.url` (the installer) answers `200`.
 
 ## What CI does
 
