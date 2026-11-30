@@ -5,6 +5,12 @@
 //! `check_update` command, or [`check_in_background`] from elsewhere in the shell). Nothing
 //! is downloaded or installed until the player clicks "Install and restart"
 //! (`install_update`). The only requests go to our own site; nothing is reported back.
+//!
+//! The unit tests below don't run in CI: the app crate's test binary dies on windows-latest
+//! with 0xc0000139. Tauri's default `common-controls-v6` feature makes muda import
+//! `TaskDialogIndirect` (comctl32 v6), but tauri-build embeds the manifest that selects v6
+//! only through `rustc-link-arg-bins`, so the lib test binary loads comctl32 v5. CI still
+//! compiles them (`cargo clippy -p exiled --all-targets`); run them on Linux with webkit2gtk.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
