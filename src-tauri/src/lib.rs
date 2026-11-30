@@ -11,7 +11,11 @@
 //! The tray icon is the way to reach the overlay without a hotkey and to quit. A hotkey
 //! another app already owns does not stop the app: it is logged, shown in the tray and
 //! reported to the UI (`get_hotkey_issues`).
+//!
+//! The game log (`Client.txt`) is read only when the player turned it on in the settings
+//! (off by default), read-only, for the level and zone line in the overlay (`game_log`).
 
+mod game_log;
 mod hotkeys;
 mod settings;
 mod updater;
@@ -73,11 +77,15 @@ struct State {
     hotkey_issues: RwLock<Vec<HotkeyIssue>>,
     /// A `search_again` is in flight; a second one is refused instead of queued.
     search_busy: AtomicBool,
+    game_log: Arc<game_log::GameLog>,
 }
 
 impl State {
     fn settings(&self) -> Settings {
-        *self.settings.read().unwrap_or_else(PoisonError::into_inner)
+        self.settings
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -114,8 +122,10 @@ pub fn run() {
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 hotkey_issues: RwLock::new(Vec::new()),
                 search_busy: AtomicBool::new(false),
+                game_log: Arc::default(),
             });
             app.manage(state.clone());
+            state.game_log.apply(app.handle(), &state.settings());
             let warm = state.clone();
             tauri::async_runtime::spawn(async move {
                 let state = warm;
@@ -157,6 +167,7 @@ pub fn run() {
             get_settings,
             set_settings,
             get_hotkey_issues,
+            get_log_status,
             search_again,
             updater::check_update,
             updater::pending_update,
@@ -181,15 +192,22 @@ fn get_hotkey_issues(state: tauri::State<'_, Arc<State>>) -> Vec<HotkeyIssue> {
         .clone()
 }
 
+/// Game log watcher state, for the overlay's level and zone line.
+#[tauri::command]
+fn get_log_status(state: tauri::State<'_, Arc<State>>) -> game_log::LogStatus {
+    state.game_log.status()
+}
+
 #[tauri::command]
 fn get_settings(state: tauri::State<'_, Arc<State>>) -> Settings {
     state.settings()
 }
 
-/// Validates (range clamped to 1..=50), saves and applies the settings; returns what was
-/// saved.
+/// Validates (range clamped to 1..=50, blank log path = auto), saves and applies the
+/// settings; returns what was saved.
 #[tauri::command]
 async fn set_settings(
+    app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
     settings: Settings,
 ) -> Result<Settings, String> {
@@ -198,22 +216,29 @@ async fn set_settings(
     // Held across the save and the in-memory update.
     let guard = state.save_lock.lock().await;
     let file = state.settings_file.clone();
-    tauri::async_runtime::spawn_blocking(move || settings::save(&file, &settings))
+    let to_save = settings.clone();
+    tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
         .await
         .map_err(|e| format!("could not save settings: {e}"))?
         .map_err(|e| format!("could not save settings: {e}"))?;
 
-    let was_enabled = {
-        let mut current = state
+    let previous = std::mem::replace(
+        &mut *state
             .settings
             .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        let was = current.trade_enabled;
-        *current = settings;
-        was
-    };
+            .unwrap_or_else(PoisonError::into_inner),
+        settings.clone(),
+    );
     drop(guard);
-    if settings.trade_enabled && !was_enabled {
+    if (previous.log_enabled, &previous.log_path) != (settings.log_enabled, &settings.log_path) {
+        let state = state.clone();
+        // Looking for the default Client.txt locations touches the disk. Reads the
+        // settings when it runs, so the last of two quick saves wins.
+        tauri::async_runtime::spawn_blocking(move || {
+            state.game_log.apply(&app, &state.settings());
+        });
+    }
+    if settings.trade_enabled && !previous.trade_enabled {
         tauri::async_runtime::spawn(async move { warm_up_trade(&state).await });
     }
     Ok(settings)

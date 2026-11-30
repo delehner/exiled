@@ -88,9 +88,38 @@ export interface SearchError {
 export interface Settings {
   trade_enabled: boolean;
   trade_range_pct: number;
+  /** Read the game log (Client.txt) for level and zone. Off by default. */
+  log_enabled: boolean;
+  /** Client.txt set by the player; null = default Steam/standalone locations. */
+  log_path: string | null;
 }
 
-export const DEFAULT_SETTINGS: Settings = { trade_enabled: false, trade_range_pct: 10 };
+export const DEFAULT_SETTINGS: Settings = {
+  trade_enabled: false,
+  trade_range_pct: 10,
+  log_enabled: false,
+  log_path: null,
+};
+
+/** What the game log says (`log_watcher::Progress`). */
+export interface LogProgress {
+  character: string | null;
+  class: string | null;
+  level: number | null;
+  area: string | null;
+  area_level: number | null;
+}
+
+export type WatchStatus =
+  | { state: "reading" }
+  | { state: "file_missing" }
+  | { state: "error"; message: string };
+
+/** `log-status` event / `get_log_status`. */
+export type LogStatus =
+  | { kind: "off" }
+  | { kind: "not_found" }
+  | { kind: "watching"; path: string; status: WatchStatus; progress: LogProgress };
 
 export const TRADE_RANGE_MIN = 1;
 export const TRADE_RANGE_MAX = 50;

@@ -6,21 +6,21 @@ Direct dependencies of the workspace and why each one stays ([ADR 0004](adr/0004
 
 ## Rust
 
-Tree size (normal dependencies, unique crates): `item_parser` 19, `build` 24, `pricing` 96, the app on `x86_64-pc-windows-msvc` 276 (`build` is not wired into the app yet).
+Tree size (normal dependencies, unique crates): `item_parser` 19, `build` 24, `log_watcher` only `serde` (file polling with `std`, no file-watching crate), `pricing` 96, the app on `x86_64-pc-windows-msvc` 276 (`build` is not wired into the app yet).
 
 | Crate | Where | Used for | Verdict |
 |---|---|---|---|
 | `regex` | `item_parser` | 6 patterns: advanced mod header, value + roll range, waystone tier, quality, stack size, annotations | **Keep.** In the tree anyway (`tauri-utils`, `urlpattern`). Hand-written parsers are possible but riskier for zero gain in the app; revisit only if `item_parser` must be standalone-light |
-| `serde` (derive) | `item_parser`, `build`, `pricing`, app | `Item`/`Quote` sent to the UI, settings, API responses | **Keep.** Required by Tauri commands; in the tree anyway |
+| `serde` (derive) | `item_parser`, `build`, `pricing`, `log_watcher`, app | `Item`/`Quote` sent to the UI, settings, API responses | **Keep.** Required by Tauri commands; in the tree anyway |
 | `thiserror` | `item_parser`, `build`, `pricing` | `ParseError` (3 variants), `build::Error`, `pricing::Error` (11 variants, `#[from] reqwest::Error`) | **Keep.** In the tree anyway (`tauri-utils`, `global-hotkey`, `json-patch`). Replaceable by manual `Display`/`Error` impls (~60 lines) if we ever want the libraries lighter |
-| `serde_json` (dev) | `item_parser`, `build` | Tests that pin the JSON shape of `Item` and `Build` | **Keep.** Dev-only, in the tree anyway |
+| `serde_json` (dev) | `item_parser`, `build`, `log_watcher` | Tests that pin the JSON shape of `Item` and `Build` | **Keep.** Dev-only, in the tree anyway |
 | `base64` 0.22 | `build` | URL-safe base64 of Path of Building codes (lenient padding) | **Keep.** In the tree anyway (reqwest); a decoder of our own is ~30 lines but buys nothing in the app |
 | `flate2` | `build` | zlib/gzip inflate of PoB codes, capped at 8 MiB | **Keep.** Decompression is not ours to write; in the tree anyway (`png`, via Tauri) |
 | `roxmltree` 0.21 | `build` | Read-only XML of the PoB build, DTDs off | **Keep.** The only crate here not already in the app tree, but small, dependency-free and read-only; a hand-written XML parser would be the bigger risk |
 | `reqwest` 0.12 (`json`, `rustls-tls`, no defaults) | `pricing` | HTTPS to poe2scout and the trade API | **Keep, upgrade candidate.** TLS and HTTP are not ours to write. `tauri-plugin-updater` brings reqwest **0.13**, so the app ships two reqwest versions; moving `pricing` to 0.13 (`rustls-no-provider` + the ring provider the updater already installs, or `rustls` with aws-lc) removes the duplicate. Separate PR: changes the TLS setup and root store (webpki-roots → platform verifier) |
 | `serde_json` | `pricing`, app | JSON parsing (poe2scout, trade), `settings.json` | **Keep.** In the tree anyway |
 | `tokio` (`sync`; dev: `macros`, `rt-multi-thread`) | `pricing` | `tokio::sync::Mutex` held across `.await` (single refresh of the price cache and the trade stat list); `#[tokio::test]` | **Keep.** `std::sync::Mutex` can't be held across `.await`; in the tree anyway (reqwest, Tauri) |
-| `item_parser`, `pricing` (path) | `build`, `pricing`, app | Our own crates | Ours |
+| `item_parser`, `pricing`, `log_watcher` (path) | `build`, `pricing`, app | Our own crates | Ours |
 | `tauri` (`tray-icon`) | app | Window, tray, commands | **Keep.** The app shell (ADR 0001) |
 | `tauri-build` (build) | app | `generate_context!`, capabilities | **Keep.** Required by Tauri |
 | `tauri-plugin-clipboard-manager` | app | One clipboard read per key press | **Keep.** Native clipboard per OS; ADR 0001 |

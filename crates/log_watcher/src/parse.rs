@@ -1,0 +1,184 @@
+//! `Client.txt` line → [`Event`].
+//!
+//! A line looks like
+//! `2026/11/29 18:23:45 123456789 cff94598 [INFO Client 12345] : Name (Class) is now level 2`:
+//! a header ending in `]`, a space, then the message. Only the English client's wording is
+//! recognised. System messages start with `": "`; chat messages start with the sender's
+//! name or a channel prefix, so a player typing "X (Y) is now level 99" in chat is not
+//! taken for a level up.
+//!
+//! Formats come from community trackers, not from GGG; the fixtures are synthetic. See
+//! `docs/install.md` (Game log) for what is read.
+
+use serde::Serialize;
+
+/// Something the game log reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    /// `: <name> (<class>) is now level <n>`.
+    LevelUp {
+        character: String,
+        class: String,
+        level: u32,
+    },
+    /// `: You have entered <area>.` or `[SCENE] Set Source [<area>]`.
+    ZoneEntered { area: String },
+    /// `Generating level <n> area "<id>" with seed <seed>`: the area level of the instance
+    /// being entered.
+    AreaGenerated { area_level: u32, area_id: String },
+}
+
+/// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
+/// event.
+pub fn parse_line(line: &str) -> Option<Event> {
+    let message = message(line.trim_end_matches(['\r', '\n']));
+    if let Some(system) = message.strip_prefix(": ") {
+        return level_up(system).or_else(|| entered(system));
+    }
+    scene(message).or_else(|| generating(message))
+}
+
+/// The text after the `[LEVEL Client pid] ` header; the whole line when there is none.
+fn message(line: &str) -> &str {
+    let Some(open) = line.find('[') else {
+        return line;
+    };
+    // The header is `[INFO Client 123]`, `[DEBUG Client 123]`, ...: two or three words.
+    let Some(close) = line[open..].find("] ").map(|i| open + i) else {
+        return line;
+    };
+    let tag = &line[open + 1..close];
+    if tag.contains(" Client ") || tag.ends_with(" Client") {
+        &line[close + 2..]
+    } else {
+        line
+    }
+}
+
+fn level_up(text: &str) -> Option<Event> {
+    let (head, level) = text.rsplit_once(" is now level ")?;
+    let level: u32 = level.trim().parse().ok()?;
+    let (character, class) = head.strip_suffix(')')?.split_once(" (")?;
+    let valid_name = !character.is_empty()
+        && character
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    let valid_class = !class.is_empty() && class.chars().all(char::is_alphabetic);
+    if !valid_name || !valid_class || !(1..=100).contains(&level) {
+        return None;
+    }
+    Some(Event::LevelUp {
+        character: character.to_owned(),
+        class: class.to_owned(),
+        level,
+    })
+}
+
+fn entered(text: &str) -> Option<Event> {
+    let area = text.strip_prefix("You have entered ")?.strip_suffix('.')?;
+    area_event(area)
+}
+
+fn scene(message: &str) -> Option<Event> {
+    let area = message
+        .strip_prefix("[SCENE] Set Source [")?
+        .strip_suffix(']')?;
+    area_event(area)
+}
+
+fn area_event(area: &str) -> Option<Event> {
+    let area = area.trim();
+    // The game logs placeholders while loading.
+    if area.is_empty() || area.starts_with('(') {
+        return None;
+    }
+    Some(Event::ZoneEntered {
+        area: area.to_owned(),
+    })
+}
+
+fn generating(message: &str) -> Option<Event> {
+    let rest = message.strip_prefix("Generating level ")?;
+    let (level, rest) = rest.split_once(" area \"")?;
+    let (area_id, rest) = rest.split_once('"')?;
+    if !rest.starts_with(" with seed ") || area_id.is_empty() {
+        return None;
+    }
+    Some(Event::AreaGenerated {
+        area_level: level.parse().ok()?,
+        area_id: area_id.to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const H: &str = "2026/11/29 18:23:45 123456789 cff94598 [INFO Client 4242]";
+
+    #[test]
+    fn level_up() {
+        assert_eq!(
+            parse_line(&format!("{H} : Test_Char (Monk) is now level 12\r\n")),
+            Some(Event::LevelUp {
+                character: "Test_Char".into(),
+                class: "Monk".into(),
+                level: 12
+            })
+        );
+    }
+
+    #[test]
+    fn zone_lines() {
+        let zone = |a: &str| Some(Event::ZoneEntered { area: a.into() });
+        assert_eq!(
+            parse_line(&format!("{H} : You have entered Clearfell.")),
+            zone("Clearfell")
+        );
+        assert_eq!(
+            parse_line(&format!("{H} [SCENE] Set Source [The Grelwood]")),
+            zone("The Grelwood")
+        );
+        assert_eq!(
+            parse_line(&format!("{H} [SCENE] Set Source [(null)]")),
+            None
+        );
+        assert_eq!(
+            parse_line(
+                "2026/11/29 18:23:44 123456700 1186a0e0 [DEBUG Client 4242] Generating level 15 area \"G1_4\" with seed 2785071526"
+            ),
+            Some(Event::AreaGenerated {
+                area_level: 15,
+                area_id: "G1_4".into()
+            })
+        );
+    }
+
+    #[test]
+    fn chat_cannot_fake_events() {
+        for line in [
+            format!("{H} #Global: Fake (Monk) is now level 99"),
+            format!("{H} @From Someone: You have entered Clearfell."),
+            format!("{H} Someone: Fake (Monk) is now level 99"),
+            format!("{H} : Two Words (Monk) is now level 5"),
+            format!("{H} : Name (Monk) is now level 0"),
+            format!("{H} : Name (Monk) is now level 101"),
+            format!("{H} : Name (Monk) is now level x"),
+            format!("{H} : You have entered Clearfell"),
+            format!("{H} Generating level 15 area \"G1_4\""),
+            String::new(),
+            "garbage".into(),
+        ] {
+            assert_eq!(parse_line(&line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn lines_without_header() {
+        assert!(matches!(
+            parse_line(": Name (Ranger) is now level 3"),
+            Some(Event::LevelUp { level: 3, .. })
+        ));
+    }
+}

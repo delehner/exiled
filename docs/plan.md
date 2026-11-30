@@ -75,7 +75,7 @@ src/              UI do overlay
 data/             bases, mods, pesos estimados, regras de crafting por liga
 ```
 
-*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).* *O `build` (importação do PoB) segue o mesmo padrão em `crates/build`.*
+*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).* *O `build` (importação do PoB) segue o mesmo padrão em `crates/build`, e o `log_watcher` em `crates/log_watcher`.*
 
 O **`item_parser` é a fundação**: preço, build e crafting dependem todos do mesmo modelo de item. Modelar bem e cobrir com testes usando textos reais de itens.
 
@@ -93,6 +93,7 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 ### Fase 2 — Guia de build e custo da build
 - Importar build do Path of Building (PoE 2).
 - `log_watcher` detecta nível e zona; o overlay mostra só o próximo passo (nós da árvore, troca de gemas, itens-alvo).
+  - *Feito: `crates/log_watcher` (tail do `Client.txt` só leitura, eventos de level up, zona e nível da área) e a configuração "Read game log (Client.txt)", desligada por padrão; ligada, o overlay mostra nível e zona numa linha de status. Formatos das linhas vindos de ferramentas da comunidade, com fixture sintética; falta conferir com uma captura real. Morte e whispers ficam para depois.*
 - No endgame: checklist (resistências, ascendências, upgrades pendentes).
 - **Custo da build:** para cada slot, busca no trade pelos mods exigidos.
   - Usar a mediana das 10–20 listagens mais baratas (resiste a price fixing).
@@ -196,7 +197,8 @@ O motor de craft é nosso. O **pyoe2-craftpath** (Rust) pode servir de referênc
 - [x] Status do registro de apps OAuth na GGG: continua fechado em 29/11/2026 ("We are currently unable to process new applications."); reavaliar depois do 1.0 ([pesquisa](research/policies-and-data-sources.md#3-ggg-oauth-app-registration)).
 - [x] Formato de exportação do Path of Building para PoE 2: XML `<PathOfBuilding2>` comprimido com zlib e codificado em base64 URL-safe; árvore em `<Tree><Spec nodes>`, gemas em `<Skills><SkillSet><Skill><Gem>`, itens em `<Items><Item>` (texto no formato próprio do PoB, não o do Ctrl+C) e `<ItemSet><Slot>`. Lido pelo `crates/build`; detalhes, fontes e perguntas em aberto em [`research/pob-poe2-format.md`](research/pob-poe2-format.md). Falta um código real exportado como fixture.
 - [x] APIs públicas do poe2scout e poe.ninja para PoE 2: endpoints do poe2scout em `api.poe2scout.com/openapi/v1.json` (realm `poe2`, liga atual Forbidden Rites); poe.ninja em `/poe2/api/economy/...` ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
-- [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures; falta o do `Client.txt`.
+- [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures.
+- [ ] Formato do `Client.txt` do PoE 2: o `log_watcher` reconhece `: <nome> (<classe>) is now level N`, `: You have entered <área>.`, `[SCENE] Set Source [<área>]` e `Generating level N area "<id>" with seed S` (cliente em inglês), a partir de ferramentas da comunidade e com fixture sintética. Falta uma captura real (nomes trocados) para confirmar.
 - [x] Licença e estado do pyoe2-craftpath: MIT, última versão 0.5.1 (dez/2025), testado no patch 0.4.0, parado na linha publicada; serve de referência de algoritmo, não como dependência. O Craft of Exile não é usado ([ADR 0004](adr/0004-minimal-external-dependencies.md)) ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
 - [x] Mecânicas de crafting do patch/liga atual: 0.5.5 (Forbidden Rites) sem mudanças de crafting; o 1.0 sai em 11/12/2026 com Reforging. Fase 4 só depois das notas do 1.0 ([pesquisa](research/policies-and-data-sources.md#5-crafting-mechanics-current-patch-for-phase-4)).
 

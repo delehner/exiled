@@ -1,0 +1,10 @@
+2026/11/29 18:20:01 100000001 2caa1679 [INFO Client 4242] Synthetic Client.txt for log_watcher tests: character names and ids are made up.
+2026/11/29 18:20:02 100000100 1186a0e0 [DEBUG Client 4242] Generating level 1 area "G1_1" with seed 1234567890
+2026/11/29 18:20:03 100000200 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/11/29 18:20:03 100000210 cff94598 [INFO Client 4242] [SCENE] Set Source [Clearfell]
+2026/11/29 18:21:10 100067000 cff94598 [INFO Client 4242] : Test_Char (Monk) is now level 2
+2026/11/29 18:21:40 100097000 2caa1679 [INFO Client 4242] #Global: Fake (Monk) is now level 99
+2026/11/29 18:22:00 100117000 2caa1679 [INFO Client 4242] @From Other_Char: You have entered The Grelwood.
+2026/11/29 18:23:44 100221000 1186a0e0 [DEBUG Client 4242] Generating level 2 area "G1_2" with seed 987654321
+2026/11/29 18:23:45 100222000 cff94598 [INFO Client 4242] : You have entered The Grelwood.
+2026/11/29 18:24:30 100267000 cff94598 [INFO Client 4242] : Test_Char (Monk) is now level 3
