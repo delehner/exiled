@@ -1,4 +1,4 @@
-use item_parser::{ModKind, ParseError, Rarity, parse};
+use item_parser::{GrantedSkill, ModKind, ParseError, Rarity, parse};
 
 fn fixture(name: &str) -> String {
     let path = format!("{}/tests/fixtures/{name}.txt", env!("CARGO_MANIFEST_DIR"));
@@ -891,4 +891,87 @@ fn gem_with_legacy_requirements_block() {
     assert_eq!(item.requirements.level, Some(78));
     assert_eq!(item.requirements.dex, Some(75));
     assert_eq!(item.requirements.int, Some(75));
+}
+
+#[test]
+fn real_granted_skill_is_kept() {
+    let item = parse(&fixture("rare_amulet_granted_skill")).unwrap();
+    assert_eq!(
+        item.granted_skills,
+        [GrantedSkill {
+            name: "Eternal Rage".into(),
+            level: Some(18),
+        }]
+    );
+    assert!(
+        item.modifiers
+            .iter()
+            .flat_map(|m| &m.lines)
+            .all(|l| !l.text.starts_with("Grants Skill"))
+    );
+}
+
+/// Simple Ctrl+C text of the real `rare_amulet_granted_skill` capture (hand-converted):
+/// the `Grants Skill:` section comes first after the item level and must not be taken as
+/// the explicit block, which would drop the real explicits after it.
+#[test]
+fn simple_granted_skill_does_not_swallow_explicits() {
+    let item = parse(&fixture("rare_amulet_granted_skill_simple")).unwrap();
+    assert!(!item.advanced);
+    assert_eq!(item.granted_skills.len(), 1);
+    assert_eq!(item.granted_skills[0].name, "Eternal Rage");
+    assert_eq!(item.granted_skills[0].level, Some(18));
+
+    let explicit: Vec<_> = item
+        .modifiers
+        .iter()
+        .filter(|m| m.kind == ModKind::Explicit)
+        .collect();
+    let texts: Vec<_> = explicit.iter().map(|m| m.lines[0].text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "33% increased Armour",
+            "+50 to Spirit",
+            "+3 to Level of all Projectile Skills",
+            "+25% to Fire Resistance",
+        ]
+    );
+    assert!(explicit[0].fractured);
+    assert!(explicit[1].desecrated);
+    assert_eq!(
+        item.modifiers
+            .iter()
+            .filter(|m| m.kind == ModKind::Implicit)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn granted_skill_in_property_section_and_without_level() {
+    let item = parse(
+        "Item Class: Sceptres\nRarity: Rare\nX\nRattling Sceptre\n--------\n\
+         Spirit: 100\nGrants Skill: Level 11 Purity of Fire\n--------\n\
+         Item Level: 80\n--------\nGrants Skill: Made Up Skill\n--------\n\
+         +30 to maximum Life",
+    )
+    .unwrap();
+    assert_eq!(
+        item.granted_skills,
+        [
+            GrantedSkill {
+                name: "Purity of Fire".into(),
+                level: Some(11),
+            },
+            GrantedSkill {
+                name: "Made Up Skill".into(),
+                level: None,
+            },
+        ]
+    );
+    let names: Vec<_> = item.properties.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Spirit"]);
+    assert_eq!(item.modifiers.len(), 1);
+    assert_eq!(item.modifiers[0].lines[0].text, "+30 to maximum Life");
 }

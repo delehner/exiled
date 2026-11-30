@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 const SEPARATOR: &str = "--------";
+const GRANTS_SKILL: &str = "Grants Skill: ";
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ParseError {
@@ -103,6 +104,14 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
             continue;
         }
 
+        // `Grants Skill: ...` sits in its own section after the item level; recognised
+        // before the simple-text fallback below, which would take it as the explicit block.
+        if section.iter().all(|l| l.starts_with(GRANTS_SKILL)) {
+            item.granted_skills
+                .extend(section.iter().filter_map(|l| parse_granted_skill(l)));
+            continue;
+        }
+
         if mods::is_advanced_section(section) {
             item.advanced = true;
             item.modifiers.extend(mods::parse_advanced(section));
@@ -189,6 +198,7 @@ fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
         gem_level: None,
         note: None,
         modifiers: Vec::new(),
+        granted_skills: Vec::new(),
         advanced: false,
     })
 }
@@ -243,6 +253,10 @@ fn parse_properties(item: &mut Item, section: &[&str]) {
         LazyLock::new(|| Regex::new(r"^([\d,]+)\s*/\s*([\d,]+)").expect("valid regex"));
 
     for line in section {
+        if let Some(skill) = parse_granted_skill(line) {
+            item.granted_skills.push(skill);
+            continue;
+        }
         let Some((name, raw)) = line.split_once(": ") else {
             continue;
         };
@@ -276,6 +290,18 @@ fn parse_properties(item: &mut Item, section: &[&str]) {
             augmented,
         });
     }
+}
+
+/// `Grants Skill: Level 18 Eternal Rage` → Eternal Rage, level 18. The level is optional.
+fn parse_granted_skill(line: &str) -> Option<GrantedSkill> {
+    static LEVEL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^Level (\d+) (.+)$").expect("valid regex"));
+    let rest = strip_annotations(line.strip_prefix(GRANTS_SKILL)?);
+    let (name, level) = match LEVEL.captures(&rest) {
+        Some(c) => (c[2].trim().to_string(), c[1].parse().ok()),
+        None => (rest, None),
+    };
+    (!name.is_empty()).then_some(GrantedSkill { name, level })
 }
 
 /// Removes "(augmented)", "(unmet)" and similar markers, keeping damage-type markers
