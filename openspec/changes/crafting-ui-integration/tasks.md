@@ -1,8 +1,10 @@
 ## 1. Adaptador
 
-- [ ] 1.1 `crates/crafting/src/domain.rs` com `impl domain::CraftPlanner`
-- [ ] 1.2 `expected_cost` sem o que está em `unpriced`; `figures` exato ou simulado; `weights` com `WeightsOrigin`; `max_tier` como requisito
-- [ ] 1.3 Testes com dados sintéticos; plano impossível com `CraftError`
+- [x] 1.1 `crates/crafting/src/domain.rs` com `impl domain::CraftPlanner`
+- [x] 1.2 `expected_cost` sem o que está em `unpriced`; `figures` exato ou simulado; `weights` com `WeightsOrigin`; `max_tier` como requisito
+- [x] 1.3 Testes com dados sintéticos; plano impossível com `CraftError`
+
+- [x] 1.4 `CraftPlanner::plans` com as estratégias ranqueadas do otimizador, orçamento, currencies, tempo e cancelamento; `CraftOptionSource` para #65
 
 ## 2. Shell
 

@@ -1,0 +1,342 @@
+//! `domain::CraftPlanner` over the engine (`src/domain.rs`), on the SYNTHETIC fixture
+//! (made-up numbers) and, ignored by default, on the real league data in `data/`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use crafting::{Engine, EnginePlanner, SlotCrafts};
+use domain::{
+    CraftError, CraftOptionSource, CraftPlanner, CraftRequest, CraftTarget, Figures, Rates,
+    SlotTarget, StatKind, StatTarget, WeightsOrigin,
+};
+
+const SYNTHETIC: &str = include_str!("fixtures/synthetic.json");
+
+struct TestRates(BTreeMap<&'static str, f64>);
+
+impl Rates for TestRates {
+    fn league(&self) -> &str {
+        "synthetic"
+    }
+    fn base_unit(&self) -> &str {
+        "Exalted Orb"
+    }
+    fn divine_price(&self) -> Option<f64> {
+        Some(100.0)
+    }
+    fn value_of(&self, currency: &str) -> Option<f64> {
+        self.0.get(currency).copied()
+    }
+}
+
+fn rates() -> TestRates {
+    TestRates(BTreeMap::from([
+        ("Orb of Transmutation", 0.1),
+        ("Orb of Augmentation", 0.2),
+        ("Regal Orb", 0.5),
+        ("Greater Exalted Orb", 3.0),
+        ("Orb of Alchemy", 0.3),
+        ("Chaos Orb", 0.5),
+        ("Orb of Annulment", 2.0),
+        ("Essence of the Body", 1.0),
+        ("Perfect Essence of the Body", 8.0),
+        ("Divine Orb", 100.0),
+        ("Omen of Sinistral Exaltation", 4.0),
+    ]))
+}
+
+fn planner() -> EnginePlanner {
+    EnginePlanner::new(Engine::from_json(SYNTHETIC).unwrap(), "synthetic test data")
+}
+
+fn stat(template: &str, kind: StatKind, min: Option<f64>, max_tier: Option<u32>) -> StatTarget {
+    StatTarget {
+        template: template.into(),
+        min,
+        max_tier,
+        kind,
+        weight: 1.0,
+    }
+}
+
+fn ring(stats: Vec<StatTarget>) -> CraftTarget {
+    CraftTarget {
+        slot: Some("Ring 1".into()),
+        item_class: Some("Rings".into()),
+        base_type: Some("Iron Ring".into()),
+        min_item_level: None,
+        stats,
+    }
+}
+
+fn quick() -> CraftRequest {
+    CraftRequest {
+        time_budget_ms: Some(20_000),
+        ..CraftRequest::default()
+    }
+}
+
+#[test]
+fn maps_templates_tiers_and_minimums() {
+    let p = planner();
+    let mapped = p
+        .map_target(&ring(vec![
+            stat("+# to maximum Life", StatKind::Prefix, Some(85.0), Some(1)),
+            stat("+#% to Fire Resistance", StatKind::Explicit, Some(12.0), None),
+            stat("+# to Strength", StatKind::Suffix, Some(10.0), None),
+        ]))
+        .unwrap();
+    assert_eq!(mapped.target.base, "iron_ring");
+    assert_eq!(mapped.base_name, "Iron Ring");
+    let life = &mapped.target.requirements[0];
+    assert_eq!(life.group, "Life");
+    assert_eq!(life.max_tier, Some(1));
+    // The tier is the requirement: the exact PoB roll is not asked for.
+    assert_eq!(life.min_value, None);
+    let fire = &mapped.target.requirements[1];
+    assert_eq!(fire.group, "FireRes");
+    assert_eq!(fire.min_value, Some(12));
+    // A plain mod is preferred over the hybrid that shares its group.
+    assert_eq!(mapped.unmatched, vec!["+# to Strength".to_string()]);
+    // Life tier 1 needs item level 40: the lowest level that rolls every wanted tier.
+    assert_eq!(mapped.item_level, 40);
+}
+
+#[test]
+fn plans_are_ranked_in_the_base_unit_with_steps_and_origin() {
+    let p = planner();
+    let target = ring(vec![
+        stat("+# to maximum Life", StatKind::Prefix, None, None),
+        stat("+#% to Fire Resistance", StatKind::Suffix, None, None),
+    ]);
+    let plans = p.plans(&target, &rates(), Some(1.0), &quick()).unwrap();
+    assert!(!plans.options.is_empty(), "skipped: {:?}", plans.skipped);
+    assert_eq!(plans.base_unit, "Exalted Orb");
+    assert_eq!(plans.data_version, "synthetic test data");
+    assert_eq!(plans.weights, WeightsOrigin::Data);
+    let costs: Vec<f64> = plans
+        .options
+        .iter()
+        .map(|o| o.plan.expected_cost.unwrap_or(f64::INFINITY))
+        .collect();
+    assert!(costs.windows(2).all(|w| w[0] <= w[1]), "{costs:?}");
+    let best = &plans.options[0].plan;
+    assert!(best.expected_cost.unwrap() > 0.0);
+    assert!(!best.steps.is_empty());
+    assert!(best.unpriced.is_empty());
+    assert_eq!(best.target.min_item_level, Some(1));
+    if let Some(p) = best.success_chance {
+        assert!(p > 0.0 && p <= 1.0);
+        assert!((best.expected_attempts.unwrap() - 1.0 / p).abs() < 1e-9);
+    }
+    // The single plan is the best of the ranking (same numbers for the agent and the view).
+    let single = p.plan(&target, &rates(), Some(1.0)).unwrap();
+    assert_eq!(single.method, plans.options[0].plan.method);
+}
+
+#[test]
+fn same_input_same_numbers() {
+    let p = planner();
+    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let a = p.plans(&target, &rates(), Some(1.0), &quick()).unwrap();
+    let b = p.plans(&target, &rates(), Some(1.0), &quick()).unwrap();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn base_without_price_is_unpriced_and_free() {
+    let p = planner();
+    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let plans = p.plans(&target, &rates(), None, &quick()).unwrap();
+    let best = plans.best().unwrap();
+    assert_eq!(best.unpriced, vec!["Iron Ring".to_string()]);
+}
+
+#[test]
+fn currencies_without_price_are_never_used() {
+    let p = planner();
+    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let mut r = rates();
+    r.0.remove("Chaos Orb");
+    let plans = p.plans(&target, &r, Some(1.0), &quick()).unwrap();
+    for o in &plans.options {
+        assert!(
+            !o.plan.steps.iter().any(|s| s.contains("Chaos Orb")),
+            "{} uses an unpriced currency",
+            o.id
+        );
+    }
+}
+
+#[test]
+fn owned_currencies_limit_the_plans() {
+    let p = planner();
+    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let request = CraftRequest {
+        currencies: vec!["Orb of Alchemy".into(), "Chaos Orb".into()],
+        ..quick()
+    };
+    let plans = p.plans(&target, &rates(), Some(1.0), &request).unwrap();
+    assert!(!plans.options.is_empty(), "skipped: {:?}", plans.skipped);
+    for o in &plans.options {
+        assert!(
+            !o.plan
+                .steps
+                .iter()
+                .any(|s| s.contains("Regal") || s.contains("Transmutation")),
+            "{} uses a currency the player did not pick",
+            o.id
+        );
+    }
+}
+
+#[test]
+fn budget_gives_a_chance_within_it() {
+    let p = planner();
+    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let request = CraftRequest {
+        budget: Some(1_000.0),
+        ..quick()
+    };
+    let plans = p.plans(&target, &rates(), Some(1.0), &request).unwrap();
+    let chance = plans.options[0].chance_within_budget.unwrap();
+    assert!((0.0..=1.0).contains(&chance));
+}
+
+#[test]
+fn mod_the_base_cannot_roll_is_unreachable() {
+    let p = planner();
+    // Physical damage only rolls on weapons.
+    let target = ring(vec![stat(
+        "#% increased Physical Damage",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
+    assert_eq!(
+        p.plans(&target, &rates(), Some(1.0), &quick()),
+        Err(CraftError::Unreachable)
+    );
+    // A minimum above every roll of the group.
+    let target = ring(vec![stat(
+        "+#% to Fire Resistance",
+        StatKind::Suffix,
+        Some(45.0),
+        None,
+    )]);
+    assert_eq!(
+        p.plan(&target, &rates(), Some(1.0)),
+        Err(CraftError::Unreachable)
+    );
+}
+
+#[test]
+fn unknown_base_and_empty_targets_are_errors() {
+    let p = planner();
+    let mut target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    target.base_type = Some("Not A Base".into());
+    assert_eq!(
+        p.plan(&target, &rates(), None),
+        Err(CraftError::UnknownBase)
+    );
+    target.base_type = None;
+    assert_eq!(
+        p.plan(&target, &rates(), None),
+        Err(CraftError::UnknownBase)
+    );
+    let empty = ring(Vec::new());
+    assert!(matches!(
+        p.plan(&empty, &rates(), None),
+        Err(CraftError::Unsupported(_))
+    ));
+    let unknown = ring(vec![stat("+# to Strength", StatKind::Suffix, None, None)]);
+    assert!(matches!(
+        p.plan(&unknown, &rates(), None),
+        Err(CraftError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn cancel_returns_early_and_says_so() {
+    let p = planner();
+    let target = ring(vec![
+        stat("+# to maximum Life", StatKind::Prefix, None, None),
+        stat("+#% to Fire Resistance", StatKind::Suffix, None, None),
+    ]);
+    let request = CraftRequest {
+        cancel: Some(Arc::new(AtomicBool::new(true))),
+        ..quick()
+    };
+    let plans = p.plans(&target, &rates(), Some(1.0), &request).unwrap();
+    assert!(plans.timed_out);
+}
+
+#[test]
+fn slots_become_craft_options_except_uniques() {
+    let p = planner();
+    let r = rates();
+    let source = SlotCrafts {
+        planner: &p,
+        rates: &r,
+    };
+    let mut slot = SlotTarget {
+        slots: vec!["Ring 1".into()],
+        name: "Grim Loop".into(),
+        item_class: Some("Rings".into()),
+        base_type: Some("Iron Ring".into()),
+        rarity: Some("rare".into()),
+        unique_name: None,
+        stats: vec![stat("+# to maximum Life", StatKind::Prefix, Some(15.0), None)],
+    };
+    let option = source.craft_option(&slot).unwrap();
+    assert_eq!(option.target.slot.as_deref(), Some("Ring 1"));
+    assert!(matches!(option.figures, Figures::Exact | Figures::Simulated));
+    slot.unique_name = Some("Some Unique".into());
+    slot.rarity = Some("unique".into());
+    assert!(source.craft_option(&slot).is_none());
+}
+
+/// The real league data: a plan for a common ring target comes back within the time budget.
+/// `cargo test -p crafting --release --test domain_adapter -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_data_ring_plan() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let folder = crafting::League::folders(&root).unwrap().pop().unwrap();
+    let league = crafting::League::load(&folder).unwrap();
+    let p = EnginePlanner::from_league(&league).unwrap();
+    let base = league
+        .dataset
+        .bases
+        .iter()
+        .find(|b| b.class == "Ring")
+        .map(|b| b.name.clone())
+        .unwrap();
+    let mut r = rates();
+    r.0.insert("Exalted Orb", 1.0);
+    let target = CraftTarget {
+        slot: None,
+        item_class: Some("Rings".into()),
+        base_type: Some(base),
+        min_item_level: Some(82),
+        stats: vec![
+            stat("+# to maximum Life", StatKind::Prefix, None, None),
+            stat("+#% to Fire Resistance", StatKind::Suffix, None, None),
+        ],
+    };
+    let started = std::time::Instant::now();
+    let plans = p.plans(&target, &r, Some(1.0), &CraftRequest::default());
+    println!("{:?} in {:?}", plans.as_ref().map(|p| p.options.len()), started.elapsed());
+    let plans = plans.unwrap();
+    for o in &plans.options {
+        println!(
+            "{} {:?} p50 {:?} p90 {:?}",
+            o.plan.method, o.plan.expected_cost, o.plan.p50, o.plan.p90
+        );
+    }
+    for s in &plans.skipped {
+        println!("skipped {}: {}", s.id, s.reason);
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+}

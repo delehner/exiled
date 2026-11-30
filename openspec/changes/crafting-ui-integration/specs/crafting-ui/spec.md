@@ -4,7 +4,7 @@
 
 O crate `crafting` SHALL implementar `domain::CraftPlanner` em `src/domain.rs`, convertendo `CraftTarget` no alvo do motor e a avaliação em `CraftPlanSummary` na unidade base de `domain::Rates`. `expected_cost` MUST excluir o que está em `unpriced` (inclusive a base sem preço), e `weights` SHALL informar a `WeightsOrigin`. Alvos com `max_tier` SHALL usar o tier como requisito.
 
-Código: `crates/crafting/src/domain.rs` (planejado), `crates/domain/src/craft.rs`
+Código: `crates/crafting/src/domain.rs` (`EnginePlanner`), `crates/domain/src/craft.rs`
 
 #### Scenario: Currency sem preço
 
@@ -15,6 +15,38 @@ Código: `crates/crafting/src/domain.rs` (planejado), `crates/domain/src/craft.r
 
 - **WHEN** o alvo pede um mod que a base não pode rolar
 - **THEN** o planner devolve um `CraftError` e a UI mostra o motivo
+
+#### Scenario: Stat que os dados não conhecem
+
+- **WHEN** uma linha do alvo não corresponde a nenhum mod dos dados
+- **THEN** ela fica fora do plano e aparece em `unmatched`, e a UI diz que não foi considerada
+
+### Requirement: Estratégias ranqueadas com orçamento e currencies
+
+`CraftPlanner::plans(target, rates, base_price, request)` SHALL devolver as melhores estratégias do otimizador do motor (inclusive a política ótima do MDP), da menor para a maior média de custo, cada uma com custo esperado, p50/p90, chance por tentativa, chance de terminar dentro do orçamento (`CraftRequest::budget`), risco, guia passo a passo com pontos de decisão e notas de modelagem. Com `CraftRequest::currencies` preenchido, o plano MUST usar só essas currencies; currencies sem preço no snapshot MUST NOT ser usadas. A busca SHALL respeitar um orçamento de tempo e um cancelamento, devolvendo o que deu tempo com `timed_out`. A mesma entrada SHALL dar os mesmos números.
+
+Código: `crates/crafting/src/domain.rs`, `crates/domain/src/craft.rs` (`CraftRequest`, `CraftPlans`, `CraftPlanOption`)
+
+#### Scenario: Só as currencies do jogador
+
+- **WHEN** o jogador marca que tem só Orb of Alchemy e Chaos Orb
+- **THEN** nenhum plano usa outra currency
+
+#### Scenario: Cancelar
+
+- **WHEN** o jogador clica em Cancel durante o cálculo
+- **THEN** o cálculo para logo e o resultado parcial vem marcado como incompleto
+
+### Requirement: Opção de craft para upgrades
+
+O adaptador SHALL implementar `domain::CraftOptionSource` (`SlotCrafts`) para o otimizador de upgrades (#65): o melhor plano para um slot do build, ou nada para únicos, bases sem dados e alvos inalcançáveis.
+
+Código: `crates/crafting/src/domain.rs` (`SlotCrafts`), `crates/domain/src/craft.rs`
+
+#### Scenario: Slot único
+
+- **WHEN** o otimizador de upgrades pede a opção de craft de um slot com único
+- **THEN** recebe `None`
 
 ### Requirement: Plano de craft sem trade
 

@@ -507,6 +507,7 @@ dependencies = [
 name = "crafting"
 version = "0.1.0"
 dependencies = [
+ "domain",
  "item_parser",
  "serde",
  "serde_json",
