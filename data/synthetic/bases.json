@@ -1,0 +1,57 @@
+{
+  "classes": [
+    {
+      "id": "Ring",
+      "name": "Rings"
+    },
+    {
+      "id": "Body Armour",
+      "name": "Body Armours"
+    },
+    {
+      "id": "Jewel",
+      "name": "Jewels"
+    }
+  ],
+  "bases": [
+    {
+      "id": "Synthetic/Rings/Sapphire",
+      "name": "Sapphire Ring",
+      "class": "Ring",
+      "tags": [
+        "ring",
+        "default"
+      ]
+    },
+    {
+      "id": "Synthetic/Rings/Iron",
+      "name": "Iron Ring",
+      "class": "Ring",
+      "tags": [
+        "ring",
+        "default"
+      ]
+    },
+    {
+      "id": "Synthetic/BodyArmours/PlateVest",
+      "name": "Plate Vest",
+      "class": "Body Armour",
+      "tags": [
+        "body_armour",
+        "str_armour",
+        "armour",
+        "default"
+      ]
+    },
+    {
+      "id": "Synthetic/Jewels/Ruby",
+      "name": "Ruby",
+      "class": "Jewel",
+      "tags": [
+        "jewel",
+        "strjewel",
+        "default"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "source": "Hand-written. Effects from the in-game texts (operations in rules.json); minimum modifier levels of Greater/Perfect orbs from docs/research/crafting-data.md section 2.4 (0.5.0 patch notes: Greater Transmutation/Augmentation 55 -> 44). Names are the ones poe2scout prices use.",
+  "currencies": [
+    { "id": "transmute", "name": "Orb of Transmutation", "op": "normal_to_magic" },
+    { "id": "greater_transmute", "name": "Greater Orb of Transmutation", "op": "normal_to_magic", "min_mod_level": 44 },
+    { "id": "perfect_transmute", "name": "Perfect Orb of Transmutation", "op": "normal_to_magic", "min_mod_level": 70 },
+    { "id": "augment", "name": "Orb of Augmentation", "op": "magic_add" },
+    { "id": "greater_augment", "name": "Greater Orb of Augmentation", "op": "magic_add", "min_mod_level": 44 },
+    { "id": "perfect_augment", "name": "Perfect Orb of Augmentation", "op": "magic_add", "min_mod_level": 70 },
+    { "id": "regal", "name": "Regal Orb", "op": "magic_to_rare" },
+    { "id": "greater_regal", "name": "Greater Regal Orb", "op": "magic_to_rare", "min_mod_level": 35 },
+    { "id": "perfect_regal", "name": "Perfect Regal Orb", "op": "magic_to_rare", "min_mod_level": 50 },
+    { "id": "exalt", "name": "Exalted Orb", "op": "rare_add" },
+    { "id": "greater_exalt", "name": "Greater Exalted Orb", "op": "rare_add", "min_mod_level": 35 },
+    { "id": "perfect_exalt", "name": "Perfect Exalted Orb", "op": "rare_add", "min_mod_level": 50 },
+    { "id": "chaos", "name": "Chaos Orb", "op": "rare_swap" },
+    { "id": "greater_chaos", "name": "Greater Chaos Orb", "op": "rare_swap", "min_mod_level": 35 },
+    { "id": "perfect_chaos", "name": "Perfect Chaos Orb", "op": "rare_swap", "min_mod_level": 50 },
+    { "id": "alchemy", "name": "Orb of Alchemy", "op": "normal_to_rare_four" },
+    { "id": "annul", "name": "Orb of Annulment", "op": "remove_one" },
+    { "id": "divine", "name": "Divine Orb", "op": "reroll_values" }
+  ]
+}

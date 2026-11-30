@@ -1,7 +1,52 @@
 # data
 
-League-versioned game data: bases, mods, tiers, estimated mod weights and crafting rules (JSON/TOML). Nothing here yet.
+League-versioned crafting data, one folder per league (`data/<league>/`), read by `crates/crafting` (`League::load` in `crates/crafting/src/loader.rs`). Crafting rules live in data, not in code.
 
-Rules: crafting logic lives here, not in code; every file states its source and league; mod weights are community estimates and the UI must show them as ranges.
+**Only `data/synthetic/` is in git.** It is a made-up test league (numbers invented, mod texts in the game's wording so real Ctrl+C captures map onto it) used by the tests and bundled with the app as the offline fallback. Real leagues are derived from the game files, which belong to Grinding Gear Games (`NOTICE`): they are generated locally, gitignored (`/data/*/` except `synthetic`), and distributed to the app as published bundles (below).
 
-Format: the `Dataset` JSON read by `crates/crafting` (`crates/crafting/src/data.rs`, `schema_version` 1); a synthetic example is `crates/crafting/tests/fixtures/synthetic.json`. Optional `weights.json` (our own observed weights) follows `WeightsFile` in `crates/crafting/src/weights.rs`.
+| File | Written by | Holds |
+|---|---|---|
+| `manifest.json` | `cargo xtask crafting-data` | league, game version, extraction date, sources with their pinned commit, attribution |
+| `bases.json` | xtask | item classes and released bases with their tags |
+| `mods.json` | xtask | prefixes and suffixes (regular, crafted, desecrated): id, affix name, display text (`#` for values), groups, mod type, source tier, required level, stat ranges, spawn weights, mod tags (desecrated mods also carry `ulaman`/`amanamu`/`kurgal`) |
+| `pools.json` | xtask | per class: mod types and their tiers, lowest level first (an index, checked by the tests) |
+| `rules.json` | copied from `xtask/rules/<league>/`, by hand | affix caps (per class too: jewels 2+2), one crafted / one desecrated mod, the operations each currency runs; every entry cites its source |
+| `currencies.json` | same | each currency: name (as poe2scout prices it), operation, minimum modifier level of Greater/Perfect orbs |
+| `essences.json` | same | each essence: operation and guaranteed mod per item kind |
+| `weights.json` | optional | our own observed weights (`WeightsFile` in `crates/crafting/src/weights.rs`); absent = estimate |
+
+The loader turns a folder into the engine's `Dataset`: every mod with its kind (regular, crafted, desecrated), `limits` from `rules.json` (one crafted, one desecrated) and per-class caps into `classes[].rarities`.
+
+## Generating a league
+
+The hand-written inputs live in `xtask/rules/<league>/`: `league.json` (league name, RePoE commit, extraction date), `rules.json`, `currencies.json`, `essences.json`.
+
+```sh
+cargo xtask crafting-data --id forbidden-rites [--out data/forbidden-rites] [--repoe-dir <dir>] [--date YYYY-MM-DD]
+cargo test -p crafting --test league_data
+```
+
+The xtask downloads the pinned [RePoE PoE 2 export](https://github.com/repoe-fork/poe2) (commit in `league.json`; Forbidden Rites: `4eb0262760c83dde068921479bfa689bb9d576cd`, game 0.5.5.10) into `~/.cache/exiled-xtask/`, or reads `--repoe-dir`, writes the four generated files (pretty-printed, stable order) and copies the hand-written ones. With the folder present, the `league_data` tests check it too; without it, the real-data tests say they were skipped. Release timings on the real pool: `cargo test -p crafting --release --test league_data -- --ignored --nocapture`.
+
+A new league or patch: add or edit `xtask/rules/<league>/` (new pin, new `extracted` date, rules from the patch notes) in a PR; the data itself is never committed. Source evaluation, license and the planned extraction of essences and omens: [`docs/research/crafting-data.md`](../docs/research/crafting-data.md).
+
+## Publishing
+
+`cargo xtask crafting-publish --out <dir>` generates every league of `xtask/rules/`, packs each into one JSON bundle (`{"format":1,"id":…,"files":{"manifest.json":…,…}}`), checks it the way the app will (hash, loader, engine) and writes:
+
+- `<dir>/<league>/<sha256>.json`: the bundle, named by its SHA-256 (same inputs, same bytes, same name);
+- `<dir>/index.json`: `{"format":1,"leagues":[{"id","league","game_version","path","sha256","size"}]}`.
+
+The **Publish crafting league data** job of the release workflow (`.github/workflows/release.yml`, [`docs/release.md`](../docs/release.md)) runs it on every release tag and uploads to `s3://<site bucket>/updates/crafting-data/`: bundles first (immutable, cached a year), `index.json` last (`no-cache`), then invalidates `/updates/crafting-data/index.json`. Same bucket, distribution and release role as `updates/latest.json`; static files only, no new infrastructure.
+
+## In the app
+
+`crafting::remote::LeagueStore` (no network in the crate: the app passes an HTTPS `Fetch`, off the UI thread) reads `https://exiled.denilsonlehner.com/updates/crafting-data/index.json`, reuses the cached bundle whose hash the index names, else downloads it (size limited to what the index says), checks size, SHA-256, format, league id, loader and engine, then caches it (`<cache>/<league>/<sha256>.json`, last two kept). On any failure it falls back to the newest cached bundle that still verifies, then to `data/synthetic/` bundled with the app, and reports which one it used and why (`DataOrigin`), so the UI can say the figures are stale or synthetic.
+
+## Rules
+
+- Every file states its source and league; hand-written rules cite the in-game text or patch note.
+- The game files carry no real spawn weights (only 1 or 0): every probability is an estimate and the UI shows it as one.
+- Only the fields the engine needs, nothing else from the game, no Craft of Exile, PoE2DB or wiki content, and taken down if GGG asks.
+
+Format of the engine's input after loading: `Dataset` in `crates/crafting/src/data.rs`; synthetic examples are `data/synthetic/` and `crates/crafting/tests/fixtures/*.json`.

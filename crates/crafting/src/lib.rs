@@ -22,11 +22,14 @@
 pub mod data;
 mod engine;
 mod evaluate;
+mod from_parsed;
 mod guide;
 mod infer;
+pub mod loader;
 pub mod lumped;
 pub mod mdp;
 mod model;
+pub mod remote;
 mod rng;
 pub mod strategies;
 pub mod strategy;
@@ -38,7 +41,9 @@ pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
 pub use evaluate::{
     Estimate, Evaluation, ExactModel, FnPrices, Prices, SimOptions, SimStop, Simulation, Usage,
 };
+pub use from_parsed::{Mapped, normalize};
 pub use infer::Inference;
+pub use loader::{League, LoadError};
 pub use lumped::{Mdp, MdpAction, MdpState};
 pub use mdp::{Decision, Process, Solution, SolveOptions};
 pub use rng::Rng;
