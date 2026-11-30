@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate, t } from "./i18n/index.svelte";
   // Wealth over time: the build's gear value (the last "Price this build" result,
   // recommended tier) and the currency the player holds, per snapshot.
   //
@@ -128,35 +129,31 @@
     };
   });
 
-  const date = (at: number) => new Date(at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = (at: number) => formatDate(at * 1000, { month: "short", day: "numeric" });
   const dateTime = (at: number) =>
-    new Date(at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    formatDate(at * 1000, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const fmt = (v: number | null) => (v === null ? "—" : `${fmtNum(v)} ${short(shownUnit)}`);
 </script>
 
 <section class="wealth" aria-labelledby="wealth-title">
-  <h2 id="wealth-title">Wealth</h2>
-  <p class="note">
-    Gear is the last build price (recommended tier, from the Build view). Currency is what you type below, valued at
-    poe2scout's prices when you add the snapshot. exiled can't read your stash: no automatic way is allowed (stash
-    access needs an app approved by GGG).
-  </p>
+  <h2 id="wealth-title">{t("wealth.title")}</h2>
+  <p class="note">{t("wealth.intro")}</p>
 
   <div class="bar">
     <UnitSelect view="wealth" />
     {#if leagues.length > 1 || (leagues.length === 1 && !sameLeague(leagues[0], league))}
       <label class="league">
-        League
+        {t("settings.league")}
         <select value={league} onchange={(e) => (leagueChoice = e.currentTarget.value)}>
-          {#each leagues.some((l) => sameLeague(l, league)) ? leagues : [league, ...leagues] as l (l)}<option value={l}>{l || "unknown"}</option>{/each}
+          {#each leagues.some((l) => sameLeague(l, league)) ? leagues : [league, ...leagues] as l (l)}<option value={l}>{l || t("wealth.unknownLeague")}</option>{/each}
         </select>
       </label>
     {/if}
-    {#if shownUnit !== unit}<span class="note">No {short(unit)} price for every snapshot: shown in {short(shownUnit)}.</span>{/if}
+    {#if shownUnit !== unit}<span class="note">{t("wealth.otherUnit", { unit: short(unit), shown: short(shownUnit) })}</span>{/if}
   </div>
 
   {#if series}
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label="Wealth over time in {shownUnit}">
+    <svg viewBox="0 0 {W} {H}" role="img" aria-label={t("wealth.chart", { unit: shownUnit })}>
       <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} class="axis" />
       <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} class="axis" />
       <text x={PAD.l - 3} y={PAD.t + 8} class="label" text-anchor="end">{fmtNum(series.max)}</text>
@@ -169,12 +166,12 @@
       {#each series.dots as d, i (i)}<circle cx={d.x} cy={d.y} r="2" class="dot" />{/each}
     </svg>
     <p class="legend">
-      <span class="k total">Total</span> <span class="k currency">Currency</span> <span class="k gear">Gear</span>
+      <span class="k total">{t("cost.total")}</span> <span class="k currency">{t("wealth.currency")}</span> <span class="k gear">{t("wealth.gear")}</span>
       · {short(shownUnit)}
     </p>
   {:else if data}
     <p class="note">
-      No snapshots in {league || "this league"} yet. Type your currency and add one; add more over time to see the chart.
+      {t("wealth.empty", { league: league || t("wealth.thisLeague") })}
     </p>
   {/if}
 
@@ -192,30 +189,30 @@
       </label>
     {/each}
     <div class="actions">
-      <button class="primary" type="submit" disabled={busy || clickThrough || !parsed}>{busy ? "…" : "Add snapshot"}</button>
-      <button type="button" class="link" onclick={onopenbuild}>Build price</button>
+      <button class="primary" type="submit" disabled={busy || clickThrough || !parsed}>{busy ? "…" : t("wealth.add")}</button>
+      <button type="button" class="link" onclick={onopenbuild}>{t("wealth.buildPrice")}</button>
     </div>
-    {#if !parsed}<p class="error">Counts are whole numbers (0 or more).</p>{/if}
+    {#if !parsed}<p class="error">{t("wealth.countsError")}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </form>
 
   {#if snapshots.length}
     <table>
       <thead>
-        <tr><th scope="col">When</th><th scope="col" class="num">Currency</th><th scope="col" class="num">Gear</th><th scope="col" class="num">Total</th><th></th></tr>
+        <tr><th scope="col">{t("wealth.when")}</th><th scope="col" class="num">{t("wealth.currency")}</th><th scope="col" class="num">{t("wealth.gear")}</th><th scope="col" class="num">{t("cost.total")}</th><th></th></tr>
       </thead>
       <tbody>
         {#each [...snapshots].reverse().slice(0, 20) as s (s.at)}
           <tr>
             <td title={s.league ?? ""}>{dateTime(s.at)}</td>
-            <td class="num" title={s.unpriced.length ? `No price: ${s.unpriced.join(", ")}` : ""}>
+            <td class="num" title={s.unpriced.length ? t("wealth.noPrice", { names: s.unpriced.join(", ") }) : ""}>
               {fmt(val(s.currency, s))}{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
             </td>
-            <td class="num" title={s.gear === null ? "No build price when this was taken" : ""}>
+            <td class="num" title={s.gear === null ? t("wealth.noGearPrice") : ""}>
               {fmt(val(s.gear, s))}{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
             </td>
             <td class="num">{fmt(val(total(s), s))}</td>
-            <td><button class="link" onclick={() => remove(s.at)} aria-label="Delete the snapshot of {dateTime(s.at)}">×</button></td>
+            <td><button class="link" onclick={() => remove(s.at)} aria-label={t("wealth.delete", { date: dateTime(s.at) })}>×</button></td>
           </tr>
         {/each}
       </tbody>
