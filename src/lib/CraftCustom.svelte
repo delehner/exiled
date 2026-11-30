@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { textOf, type RustText } from "./i18n/text";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import { custom, customTarget, statOf, type CustomStat } from "./craftCustomStore.svelte";
   import type { CraftCatalog, CustomIssue, PoolMod } from "./domain";
@@ -17,13 +18,24 @@
   let poolError = $state<string | null>(null);
   let modQuery = $state("");
   let issues = $state<CustomIssue[]>([]);
+  /** The checks of the backend are on their way, or failed: Plan waits. */
+  let pending = $state(false);
+  let checkFailed = $state(false);
+  let modSearch = $state<HTMLInputElement | null>(null);
+  let statList = $state<HTMLElement | null>(null);
+
+  /** An error of the backend commands, in the overlay's language when it has a code. */
+  const errorText = (e: unknown) => {
+    const x = e as { message?: string; message_text?: RustText } | null;
+    return x && typeof x === "object" && x.message ? textOf(x.message_text, x.message) : String(e);
+  };
 
   const SHOWN = 8;
 
   onMount(() => {
     invoke<CraftCatalog>("craft_catalog")
       .then((c) => (catalog = c))
-      .catch((e) => (loadError = String(e)));
+      .catch((e) => (loadError = errorText(e)));
   });
 
   const bases = $derived(
@@ -48,11 +60,19 @@
         if (stale) return;
         pool = p;
         poolError = null;
+        // The item level moved the tiers: refresh them on the mods already chosen.
+        for (const s of custom.stats) {
+          const m = p.find((x) => x.group === s.group);
+          if (m) {
+            s.tiers = m.tiers;
+            s.bestTier = m.best_tier;
+          }
+        }
       })
       .catch((e) => {
         if (!stale) {
           pool = [];
-          poolError = String(e);
+          poolError = errorText(e);
         }
       });
     return () => (stale = true);
@@ -68,14 +88,26 @@
     const target = customTarget();
     if (!target.base_type || !target.stats.length) {
       issues = [];
+      pending = false;
+      checkFailed = false;
       return;
     }
     let stale = false;
+    pending = true;
     invoke<CustomIssue[]>("craft_validate_custom", { target })
       .then((i) => {
-        if (!stale) issues = i;
+        if (stale) return;
+        issues = i;
+        checkFailed = false;
+        pending = false;
       })
-      .catch((e) => console.warn("could not check the custom item", e));
+      .catch((e) => {
+        if (stale) return;
+        console.warn("could not check the custom item", e);
+        issues = [];
+        checkFailed = true;
+        pending = false;
+      });
     return () => (stale = true);
   });
 
@@ -86,11 +118,18 @@
     modQuery = "";
   }
 
-  function add(m: PoolMod) {
+  /** Adding or removing moves focus on, so the keyboard keeps its place. */
+  async function add(m: PoolMod) {
     custom.stats = [...custom.stats, statOf(m)];
+    await tick();
+    modSearch?.focus();
   }
-  function remove(s: CustomStat) {
+  async function remove(s: CustomStat) {
+    const i = custom.stats.indexOf(s);
     custom.stats = custom.stats.filter((x) => x !== s);
+    await tick();
+    const rows = statList?.querySelectorAll<HTMLButtonElement>("button[data-remove]");
+    (rows?.[Math.min(i, (rows?.length ?? 1) - 1)] ?? modSearch)?.focus();
   }
 
   /** Marks one mod as fractured or desecrated; a second mark moves it. */
@@ -126,13 +165,17 @@
         return t("craft.custom.issue.notInPool", { template: i.template });
       case "tier_unreachable":
         return t("craft.custom.issue.tierUnreachable", { template: i.template, best: i.best });
+      case "too_many_stats":
+        return t("craft.custom.issue.tooManyStats", { max: i.max });
+      case "too_long":
+        return t("craft.custom.issue.tooLong", { max: i.max });
       case "too_many_origin":
         return t("craft.custom.issue.tooManyOrigin", { origin: t(ORIGIN[i.origin]), max: i.max });
     }
   }
 
-  const levelValid = $derived(custom.level >= 1 && custom.level <= 100);
-  const ready = $derived(!!custom.base && custom.stats.length > 0 && issues.length === 0 && levelValid);
+  const levelValid = $derived(Number.isInteger(custom.level) && custom.level >= 1 && custom.level <= 100);
+  const ready = $derived(!!custom.base && custom.stats.length > 0 && issues.length === 0 && levelValid && !pending && !checkFailed);
 </script>
 
 <section class="custom" aria-label={t("craft.custom.title")}>
@@ -151,7 +194,7 @@
       </label>
       <label class="field ilvl">
         {t("craft.custom.ilvl")}
-        <input type="number" min="1" max="100" bind:value={custom.level} aria-invalid={!levelValid} />
+        <input type="number" min="1" max="100" step="1" bind:value={custom.level} aria-invalid={!levelValid} />
       </label>
     </div>
 
@@ -181,7 +224,7 @@
     {:else}
       <label class="field">
         {t("craft.custom.modSearch")}
-        <input type="search" bind:value={modQuery} placeholder={t("craft.custom.modSearchHint")} />
+        <input type="search" bind:this={modSearch} bind:value={modQuery} placeholder={t("craft.custom.modSearchHint")} />
       </label>
       {#if poolError}
         <p class="error">{t("craft.custom.poolError", { reason: poolError })}</p>
@@ -204,7 +247,7 @@
 
     <h4>{t("craft.custom.added")}</h4>
     {#if custom.stats.length}
-      <ul class="stats">
+      <ul class="stats" bind:this={statList}>
         {#each custom.stats as s (s.group)}
           <li>
             <span class="mod">{s.template}<span class="tag">{t(AFFIX[s.affix])}</span></span>
@@ -228,7 +271,7 @@
                 {/if}
               </select>
             </label>
-            <button class="text" onclick={() => remove(s)} aria-label={t("craft.custom.removeMod", { mod: s.template })}>×</button>
+            <button class="text" data-remove onclick={() => remove(s)} aria-label={t("craft.custom.removeMod", { mod: s.template })}>×</button>
           </li>
         {/each}
       </ul>
@@ -237,6 +280,7 @@
       <p class="note">{t("craft.custom.noneAdded")}</p>
     {/if}
 
+    {#if checkFailed}<p class="error" role="alert">{t("craft.custom.checkFailed")}</p>{/if}
     {#if issues.length}
       <ul class="issues" role="alert">
         {#each issues as i}<li>{message(i)}</li>{/each}

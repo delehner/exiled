@@ -350,6 +350,8 @@ impl PolicyWalk<'_> {
     /// Emits what follows node `at`: its side branches, then the main line.
     fn children(&mut self, at: usize, depth: u32, otherwise: bool) {
         let mut kids = self.kids[at].clone();
+        // Nodes of an attempt cut by the clock keep no counts.
+        kids.retain(|&i| self.trie.nodes[i].reach > 0);
         if kids.is_empty() {
             return;
         }

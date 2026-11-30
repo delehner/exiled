@@ -102,14 +102,35 @@ pub struct CraftFailure {
     pub id: u64,
     pub error: Option<CraftError>,
     pub message: String,
+    /// `message` as a code for the overlay's language (plain text when it has none).
+    pub message_text: Option<Box<::domain::Text>>,
+}
+
+/// An error of the custom item commands, with its text for the overlay's language.
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomError {
+    pub message: String,
+    pub message_text: ::domain::Text,
+}
+
+impl CustomError {
+    fn new(message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self {
+            message_text: ::crafting::texts::coded("custom", &message),
+            message,
+        }
+    }
 }
 
 impl CraftFailure {
     fn new(id: u64, message: impl Into<String>) -> Self {
+        let message = message.into();
         Self {
             id,
             error: None,
-            message: message.into(),
+            message_text: Some(Box::new(::crafting::texts::coded("custom", &message))),
+            message,
         }
     }
 
@@ -117,6 +138,7 @@ impl CraftFailure {
         Self {
             id,
             message: error.to_string(),
+            message_text: None,
             error: Some(error),
         }
     }
@@ -1011,6 +1033,7 @@ fn no_data_failure(id: u64, error: CraftError, origin: &DataOrigin) -> CraftFail
             CraftError::UnknownBase | CraftError::Unreachable | CraftError::Unsupported(_),
         ) => CraftFailure {
             id,
+            message_text: None,
             message: format!(
                 "no crafting data for this league yet ({reason}); the test data bundled with exiled only covers a few made-up bases ({error})"
             ),
@@ -1100,6 +1123,13 @@ async fn run_plan(
     budget_in_base(&mut request, budget_unit.as_deref(), &rates).map_err(fail)?;
     let loaded = planner(app, state, rates.league()).await.map_err(fail)?;
     let planner = loaded.planner.clone();
+    if matches!(source, CraftSource::Custom) && !planner.validate_custom(&target).is_empty() {
+        // The Craft tab checks this too; a target sent any other way still has to hold.
+        return Err(CraftFailure::new(
+            id,
+            "the custom item can't be crafted as it is: change it and plan again",
+        ));
+    }
     if watch.cancelled() {
         return Err(CraftFailure::new(id, "cancelled"));
     }
@@ -1189,7 +1219,7 @@ pub async fn craft_currencies(
 pub async fn craft_catalog(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
-) -> Result<::crafting::custom::Catalog, String> {
+) -> Result<::crafting::custom::Catalog, CustomError> {
     let state = state.inner().clone();
     let loaded = loaded_for_catalog(&app, &state).await?;
     Ok(loaded.planner.catalog())
@@ -1202,7 +1232,10 @@ pub async fn craft_mod_pool(
     state: tauri::State<'_, Arc<State>>,
     base: String,
     item_level: u32,
-) -> Result<Vec<::crafting::custom::PoolMod>, String> {
+) -> Result<Vec<::crafting::custom::PoolMod>, CustomError> {
+    if base.len() > ::crafting::custom::MAX_TEXT {
+        return Err(CustomError::new("the custom item is too large to check"));
+    }
     let state = state.inner().clone();
     let loaded = loaded_for_catalog(&app, &state).await?;
     loaded
@@ -1211,7 +1244,7 @@ pub async fn craft_mod_pool(
             &base,
             item_level.clamp(1, ::crafting::custom::MAX_ITEM_LEVEL),
         )
-        .ok_or_else(|| format!("no crafting data for the base {base}"))
+        .ok_or_else(|| CustomError::new(format!("no crafting data for the base {base}")))
 }
 
 /// What is wrong with a custom target (empty = it can be planned).
@@ -1220,7 +1253,7 @@ pub async fn craft_validate_custom(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
     target: CraftTarget,
-) -> Result<Vec<::crafting::custom::CustomIssue>, String> {
+) -> Result<Vec<::crafting::custom::CustomIssue>, CustomError> {
     let state = state.inner().clone();
     let loaded = loaded_for_catalog(&app, &state).await?;
     Ok(loaded.planner.validate_custom(&target))
@@ -1228,13 +1261,13 @@ pub async fn craft_validate_custom(
 
 /// The league data for the catalog commands: the poe2scout league when known, else the
 /// cached planner's.
-async fn loaded_for_catalog(app: &AppHandle, state: &Arc<State>) -> Result<Loaded, String> {
+async fn loaded_for_catalog(app: &AppHandle, state: &Arc<State>) -> Result<Loaded, CustomError> {
     let rates = state.pricer.rates_snapshot().await;
     let league = rates
         .as_ref()
         .map(|r| r.league().to_string())
         .unwrap_or_default();
-    planner(app, state, &league).await
+    planner(app, state, &league).await.map_err(CustomError::new)
 }
 
 /// "Search buy price": one trade search + one fetch for the source's item, on the player's

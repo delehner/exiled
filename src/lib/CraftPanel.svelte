@@ -75,6 +75,7 @@
   }
   interface CraftFailure {
     id: number;
+    message_text?: RustText | null;
     error: CraftError | null;
     message: string;
   }
@@ -213,7 +214,7 @@
     } catch (e) {
       if (seq !== requestSeq) return;
       const f = e as CraftFailure;
-      failure = f?.message ?? String(e);
+      failure = f?.message_text ? textOf(f.message_text, f.message) : (f?.message ?? String(e));
       view = null;
     } finally {
       if (seq === requestSeq) {

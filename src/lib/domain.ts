@@ -467,4 +467,6 @@ export type CustomIssue =
   | { code: "same_group"; a: string; b: string }
   | { code: "not_in_pool"; template: string }
   | { code: "tier_unreachable"; template: string; best: number }
-  | { code: "too_many_origin"; origin: "fractured" | "desecrated"; max: number };
+  | { code: "too_many_origin"; origin: "fractured" | "desecrated"; max: number }
+  | { code: "too_many_stats"; max: number }
+  | { code: "too_long"; max: number };

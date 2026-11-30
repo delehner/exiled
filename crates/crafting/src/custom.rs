@@ -16,6 +16,11 @@ use crate::strategies::{Tiers, rollable};
 
 /// Highest item level of a base.
 pub const MAX_ITEM_LEVEL: u32 = 100;
+/// Most mods a custom target may list (a rare holds at most a handful: this only bounds
+/// what a caller can send).
+pub const MAX_STATS: usize = 16;
+/// Longest text (base type, mod line) a custom target may carry.
+pub const MAX_TEXT: usize = 200;
 
 /// A base type the data has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,6 +42,8 @@ pub struct PoolMod {
     /// The mod's text with `#` for numbers, what a target stat is matched by.
     pub template: String,
     pub group: String,
+    /// Every group of the mod: two mods sharing any of them exclude each other.
+    pub groups: Vec<String>,
     pub affix: Affix,
     /// Tiers of the group on this base (T1 is the best): the selector goes up to this.
     pub tiers: u32,
@@ -58,6 +65,8 @@ pub enum CustomIssue {
     NotInPool { template: String },
     TierUnreachable { template: String, best: u32 },
     TooManyOrigin { origin: String, max: u32 },
+    TooManyStats { max: u32 },
+    TooLong { max: u32 },
 }
 
 impl EnginePlanner {
@@ -101,6 +110,21 @@ impl EnginePlanner {
     /// What is wrong with a custom target, empty when it can be planned.
     pub fn validate_custom(&self, target: &CraftTarget) -> Vec<CustomIssue> {
         let engine = self.engine();
+        if target.stats.len() > MAX_STATS {
+            return vec![CustomIssue::TooManyStats {
+                max: MAX_STATS as u32,
+            }];
+        }
+        if target
+            .base_type
+            .as_deref()
+            .is_some_and(|b| b.len() > MAX_TEXT)
+            || target.stats.iter().any(|s| s.template.len() > MAX_TEXT)
+        {
+            return vec![CustomIssue::TooLong {
+                max: MAX_TEXT as u32,
+            }];
+        }
         let mut issues = Vec::new();
         let base = target
             .base_type
@@ -129,31 +153,31 @@ impl EnginePlanner {
         };
         let pool = pool(engine, tags, &tiers, level.clamp(1, MAX_ITEM_LEVEL));
         let mut counts: BTreeMap<Affix, u32> = BTreeMap::new();
-        let mut seen: Vec<(&str, &str)> = Vec::new();
+        let mut seen: Vec<(&str, &[String])> = Vec::new();
         for stat in &target.stats {
             let want = normalize(&stat.template);
             let desecrated = stat.origin == StatOrigin::Desecrated;
+            // A desecrated mod must be one only desecration gives; a regular line must roll.
             let found = pool
                 .iter()
-                .find(|m| normalize(&m.template) == want && m.desecrated == desecrated)
-                .or_else(|| {
-                    pool.iter()
-                        .find(|m| normalize(&m.template) == want && !m.desecrated)
-                });
+                .find(|m| normalize(&m.template) == want && m.desecrated == desecrated);
             let Some(m) = found else {
                 issues.push(CustomIssue::NotInPool {
                     template: stat.template.clone(),
                 });
                 continue;
             };
-            if let Some((other, _)) = seen.iter().find(|(_, g)| *g == m.group) {
+            if let Some((other, _)) = seen
+                .iter()
+                .find(|(_, g)| g.iter().any(|x| m.groups.contains(x)))
+            {
                 issues.push(CustomIssue::SameGroup {
                     a: (*other).to_string(),
                     b: stat.template.clone(),
                 });
                 continue;
             }
-            seen.push((&stat.template, &m.group));
+            seen.push((&stat.template, &m.groups));
             *counts.entry(m.affix).or_default() += 1;
             if let Some(t) = stat.max_tier
                 && t < m.best_tier
@@ -207,10 +231,13 @@ impl EnginePlanner {
     }
 }
 
+/// (text, affix, worst tier, best tier at the item level, every group) of one mod group.
+type Acc = (String, Affix, u32, u32, BTreeSet<String>);
+
 fn pool(engine: &Engine, tags: &[String], tiers: &Tiers, item_level: u32) -> Vec<PoolMod> {
     let tier = |d: &ModDef| tiers.get(&d.id).copied().unwrap_or(d.tier);
     // (group, desecrated) -> (text, affix, worst tier, best tier at the item level)
-    let mut groups: BTreeMap<(String, bool), (String, Affix, u32, u32)> = BTreeMap::new();
+    let mut groups: BTreeMap<(String, bool), Acc> = BTreeMap::new();
     for d in &engine.data().mods {
         let desecrated = match d.kind {
             ModKind::Regular => false,
@@ -228,7 +255,9 @@ fn pool(engine: &Engine, tags: &[String], tiers: &Tiers, item_level: u32) -> Vec
             d.affix,
             0,
             u32::MAX,
+            BTreeSet::new(),
         ));
+        e.4.extend(d.groups.iter().cloned());
         e.2 = e.2.max(tier(d));
         if rollable(d, tags, item_level, d.kind) {
             e.3 = e.3.min(tier(d));
@@ -236,11 +265,12 @@ fn pool(engine: &Engine, tags: &[String], tiers: &Tiers, item_level: u32) -> Vec
     }
     let mut out: Vec<PoolMod> = groups
         .into_iter()
-        .filter(|(_, (_, _, _, best))| *best != u32::MAX)
+        .filter(|(_, (_, _, _, best, _))| *best != u32::MAX)
         .map(
-            |((group, desecrated), (template, affix, tiers, best_tier))| PoolMod {
+            |((group, desecrated), (template, affix, tiers, best_tier, all))| PoolMod {
                 template,
                 group,
+                groups: all.into_iter().collect(),
                 affix,
                 tiers,
                 best_tier,
