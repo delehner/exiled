@@ -702,3 +702,30 @@ fn nested_repeats_are_refused_before_they_grow() {
         .unwrap_err();
     assert!(matches!(err, Error::InvalidStrategy(_)), "{err}");
 }
+
+#[test]
+fn foresight_flow_charges_the_lock_and_the_applied_option() {
+    let e = engine();
+    let it = ring(&["mana", "fire"]);
+    let t = target(&[("Life", Some(1))]);
+    let strategy = locked(&["exalt+sinistral_exaltation", "exalt"]);
+    let base = 7.0;
+    let options = SimOptions {
+        runs: 600,
+        seed: 11,
+        max_attempts: 1_000,
+        ..SimOptions::default()
+    };
+    let ev = e
+        .evaluate(&it, &strategy, &t, &prices(), Some(base), &options)
+        .unwrap();
+    let step = &ev.flow[0];
+    assert_eq!(step.uses, Some(1.0), "one preview per attempt");
+    let taken = step.taken.unwrap();
+    assert!(taken > 0.0 && taken < 1.0, "{taken}");
+    let sim = &ev.simulated;
+    let per_attempt = sim.mean_cost.unwrap() * sim.hits as f64 / sim.attempts as f64;
+    let steps: f64 = ev.flow.iter().filter_map(|s| s.cost).sum();
+    close(steps + base, per_attempt);
+    assert!(steps > 50.0, "the lock alone costs 50: {steps}");
+}

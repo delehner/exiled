@@ -42,3 +42,29 @@ test("spread: equal percentiles are one jump, the mass is not lost", () => {
 test("spread: nothing to draw without two values", () => {
   assert.equal(spread([], [3]), null);
 });
+
+test("spread: no percentiles means no bars, only the markers' axis", () => {
+  const s = spread([], [10, 20]);
+  assert.deepEqual(s.bars, []);
+  assert.equal(s.at(10), 0);
+  assert.equal(s.at(20), 1);
+});
+
+test("spread: a single percentile draws nothing and does not crash", () => {
+  const s = spread([5], [5, 9]);
+  assert.deepEqual(s.bars, []);
+});
+
+test("spread: a certain cost (every percentile equal) is one full bar", () => {
+  const s = spread(Array(19).fill(40), []);
+  assert.equal(s.bars.filter((b) => b.h > 0).length, 1);
+  assert.equal(Math.max(...s.bars.map((b) => b.h)), 1);
+});
+
+test("spread: a mean far above the 95th percentile squeezes the bars to the left", () => {
+  const q = Array.from({ length: 19 }, (_, i) => (i + 1) * 10);
+  const s = spread(q, [5000]);
+  assert.equal(s.at(5000), 1);
+  assert.ok(s.bars.slice(4).every((b) => b.h === 0), "no mass beyond the 95th percentile");
+  assert.ok(s.bars.every((b) => b.h >= 0 && b.h <= 1));
+});

@@ -99,6 +99,9 @@
     }
   }
 
+  const ADDS = ["add_random", "add_prefix", "add_suffix", "add_desecrated", "add_guaranteed"];
+  const canAdd = (s: FlowStep) => s.effects.some((e) => ADDS.includes(e));
+
   const detail = $derived(list.find((r) => r.step.id === selected) ?? null);
 
   function toggle(id: number) {
@@ -117,6 +120,7 @@
 </script>
 
 <div class="flow" bind:this={root} role="group" aria-label={t("craft.flow.label")}>
+  {#if plan.flow_approximate}<p class="approx" role="note">{t("craft.flow.approx")}</p>{/if}
   <div class="end base">
     <strong>{t("craft.flow.start")}</strong>
     <span>{baseName}</span>
@@ -134,7 +138,7 @@
         class="node {s.kind}"
         class:open={selected === s.id}
         aria-expanded={selected === s.id}
-        aria-controls="flow-detail-{s.id}"
+        aria-controls={selected === s.id ? `flow-detail-${s.id}` : undefined}
         onclick={() => toggle(s.id)}
         onkeydown={arrows}
       >
@@ -148,7 +152,7 @@
         </span>
         {#if s.method || s.kind === "restart" || s.kind === "stop"}
           <span class="chips">
-            {#if s.progress !== null && s.method}<span class="chip">{t("craft.flow.chip.progress", { chance: pct(s.progress) })}</span>{/if}
+            {#if s.progress !== null && s.method && canAdd(s)}<span class="chip">{t("craft.flow.chip.progress", { chance: pct(s.progress) })}</span>{/if}
             {#if s.uses !== null && s.method}<span class="chip">{t("craft.flow.chip.uses", { count: num(s.uses) })}</span>{/if}
             {#if s.cost !== null}<span class="chip">{t("craft.flow.chip.cost", { cost: money(s.cost) })}</span>{/if}
             {#if s.kind === "restart" && s.ends_miss}<span class="chip bad">{t("craft.flow.chip.ends", { chance: pct(s.ends_miss) })}</span>{/if}
@@ -171,7 +175,8 @@
             <dl>
               {#if s.reach !== null}<dt>{t("craft.flow.d.reach")}</dt><dd>{pct(s.reach)}</dd>{/if}
               {#if s.uses !== null}<dt>{t("craft.flow.d.uses")}</dt><dd>{num(s.uses)}</dd>{/if}
-              {#if s.progress !== null}<dt>{t("craft.flow.d.progress")}</dt><dd>{pct(s.progress)}</dd>{/if}
+              {#if s.progress !== null && canAdd(s)}<dt>{t("craft.flow.d.progress")}</dt><dd>{pct(s.progress)}</dd>{/if}
+              {#if s.taken !== null && s.taken !== undefined}<dt>{t("craft.flow.d.taken")}</dt><dd>{pct(s.taken)}</dd>{/if}
               {#if s.unit_cost !== null}<dt>{t("craft.flow.d.unit")}</dt><dd>{money(s.unit_cost)}</dd>{/if}
               {#if s.cost !== null}
                 <dt>{t("craft.flow.d.cost")}</dt>
@@ -225,6 +230,14 @@
     flex-direction: column;
     margin: 6px 0;
     font-size: var(--fs-xs);
+  }
+  .approx {
+    margin: 0 0 6px;
+    padding: 4px 8px;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--radius);
   }
   .end {
     padding: 6px 8px;
@@ -414,6 +427,7 @@
     overflow-wrap: anywhere;
   }
   .star {
+    position: relative;
     margin-left: 2px;
     color: var(--r-rare);
   }

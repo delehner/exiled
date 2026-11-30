@@ -635,6 +635,7 @@ impl EnginePlanner {
             data_version: self.data_version.clone(),
             weights,
             flow: r.flow.clone(),
+            flow_approximate: r.flow_approximate,
             cost_quantiles: if r.quantiles.iter().all(|q| q.is_finite()) {
                 r.quantiles.clone()
             } else {

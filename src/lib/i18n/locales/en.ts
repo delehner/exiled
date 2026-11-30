@@ -237,6 +237,8 @@ export const en = {
   "craft.flow.miss.foresee": "No preview is good enough: nothing is spent on the item and the otherwise steps run.",
   "craft.flow.miss.restart": "There is nothing left to try on this item: it is a brick. Start over with a new base.",
   "craft.flow.miss.stop": "Nothing more to do.",
+  "craft.flow.approx": "These figures come from few simulated attempts (or a simulation that stopped early): treat them as rough.",
+  "craft.flow.d.taken": "Previews after which an option is applied",
   "craft.fracturedBase": "Fractured base",
   "craft.fracturedBase.title": "What a base with the fractured mod costs; empty = counted as a plain base",
   "craft.hideSkipped": { one: "Hide {count} strategy not used", other: "Hide {count} strategies not used" },

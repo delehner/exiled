@@ -261,6 +261,10 @@ pub struct CraftPlanSummary {
     /// exclusions as `expected_cost`), to draw the spread; empty when not simulated.
     #[serde(default)]
     pub cost_quantiles: Vec<f64>,
+    /// The flow's shares come from few simulated attempts or a simulation that stopped early:
+    /// they are rough.
+    #[serde(default)]
+    pub flow_approximate: bool,
 }
 
 /// What a flow step is.
@@ -338,8 +342,11 @@ pub struct FlowStep {
     pub pool: Vec<FlowMod>,
     /// Share of attempts that get to this step.
     pub reach: Option<f64>,
-    /// Uses of the method per attempt that reaches it.
+    /// Uses of the method per attempt that reaches it (for a foresight, previews).
     pub uses: Option<f64>,
+    /// Foresight only: share of previews after which an option was applied.
+    #[serde(default)]
+    pub taken: Option<f64>,
     /// Share of uses that raise the number of target mods on the item.
     pub progress: Option<f64>,
     /// Expected cost of this step per attempt (uses times unit price).

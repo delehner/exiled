@@ -237,6 +237,8 @@ export const zhCN: Catalog = {
   "craft.flow.miss.foresee": "没有足够好的预览：不会在物品上花任何东西，并执行“否则”的步骤。",
   "craft.flow.miss.restart": "这件物品已没有可尝试的了：它废了。换新的基底重来。",
   "craft.flow.miss.stop": "没有更多要做的了。",
+  "craft.flow.approx": "这些数字来自很少的模拟尝试（或提前停止的模拟）：请当作粗略值。",
+  "craft.flow.d.taken": "应用某个选项的预览比例",
   "craft.fracturedBase": "破裂基底",
   "craft.fracturedBase.title": "带有破裂词缀的基底价格；留空 = 按普通基底计算",
   "craft.hideSkipped": { other: "隐藏 {count} 个未使用的策略" },
