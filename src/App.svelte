@@ -43,6 +43,23 @@
   // Plain variable: only read in callbacks, not rendered.
   let logEventSeen = false;
 
+  // The result of a vendor search hotkey press, shown briefly.
+  type VendorToast = "filled" | "no_build" | "empty" | "failed";
+  const TOAST_KEYS: Record<VendorToast, MessageKey> = {
+    filled: "vendor.hotkey.filled",
+    no_build: "vendor.hotkey.noBuild",
+    empty: "vendor.hotkey.empty",
+    failed: "vendor.hotkey.failed",
+  };
+  let toast = $state<VendorToast | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function showToast(kind: VendorToast) {
+    toast = kind;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 4000);
+  }
+
   $effect(() => {
     const unlisten = [
       listen<CheckEvent>("check", (e) => {
@@ -50,6 +67,7 @@
         // A new check (its first event) shows the price view, whatever view was open.
         if (e.payload.status === "parsed" || !("item" in e.payload)) showPriceCheck();
       }),
+      listen<VendorToast>("vendor-hotkey", (e) => showToast(e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => navigate({ view: "settings" })),
@@ -253,6 +271,10 @@
   {/if}
 
   <UpdateBanner />
+
+  {#if toast}
+    <div class="toast" class:bad={toast !== "filled"} role="status">{t(TOAST_KEYS[toast])}</div>
+  {/if}
 
   {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
     <div class="notice" role="status">
@@ -588,6 +610,20 @@
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--line-strong);
+  }
+  .toast {
+    margin: 0 0 var(--space-2);
+    padding: 6px 8px;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+  }
+  .toast.bad {
+    color: var(--warn);
+    background: var(--warn-bg);
+    border-color: var(--warn-line);
   }
   .notice p {
     flex: 1;

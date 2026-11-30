@@ -1,6 +1,6 @@
 # Path of Exile 2 vendor and stash search syntax
 
-What `crates/upgrades/src/vendor.rs` relies on to build the vendor search string, with sources and confidence. Researched 2026-11-30. The string is only text the player pastes; exiled never types it into the game.
+What `crates/upgrades/src/vendor.rs` relies on to build the vendor search string, with sources and confidence. Researched 2026-11-30. The string is text the player pastes; only with the opt-in vendor search hotkey (ADR 0010) does exiled paste it for them, once per press.
 
 ## Findings
 
@@ -29,3 +29,4 @@ GGG does not publish the syntax; the community tools above are the reference, an
 
 - Paste each preset in a vendor window and check the highlights (`docs/launch-day.md`).
 - If the 1.0 client changes the limit, change `SEARCH_LIMIT` only.
+- The vendor search hotkey (ADR 0010): in a vendor window, F6 must open the search box (Ctrl+F), replace its text (Ctrl+A, Ctrl+V) and highlight without Enter; check that the waits in `hotkey::press` (`OPEN_WAIT`, `KEY_GAP`, `PASTE_WAIT`) are enough, and whether the stash's Ctrl+F box takes the same text (not claimed anywhere until checked).

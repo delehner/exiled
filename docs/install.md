@@ -109,7 +109,9 @@ At the bottom of **Upgrades**, **Vendor** makes a search for a vendor window fro
 - **Upgrades for my build**: movement speed, the resistances, life and other stats your build's items have, and their base types, most valuable first.
 - **Good crafting bases**: your build's base types (not uniques), normal or magic only, at the item level the crafting planner needs for the build's tiers (the first time, exiled loads the crafting data).
 
-Turn terms on or off with the checkboxes; terms that don't fit the game's 250-character search limit are marked **no room**. Click **Copy**, open the vendor in the game, click its search box and paste (Ctrl+V): the game highlights the matching items. exiled only puts the text on your clipboard when you click **Copy**; it never types into the game.
+Turn terms on or off with the checkboxes; terms that don't fit the game's 250-character search limit are marked **no room**. Click **Copy**, open the vendor in the game, click its search box and paste (Ctrl+V): the game highlights the matching items. exiled only puts the text on your clipboard when you click **Copy**; it does not type into the game unless you turn on the **Vendor search hotkey** (see [Hotkeys](#hotkeys)).
+
+With **Vendor search hotkey** on in the settings (off by default), you skip the copy and paste: open the vendor window in the game, press the hotkey (default **F6**) and exiled fills the game's search box with the search of the last preset and terms you picked here (or **Upgrades for my build**, every term on, if you picked nothing since exiled started). Without an imported build it only shows a message and sends nothing.
 
 When you price-check an item (a vendor item too, with the same single key press), the price view adds a **For your build** line: **Upgrade** (better than the build's item in a slot, by the same stat score as Upgrades), **Crafting base** (the build's base, normal or magic, at a high enough item level), **Useful** (most of the stats the build wants in a slot) or **Not useful**, with the reason. It uses the item you just checked and the build in memory: no new search.
 
@@ -137,8 +139,9 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 - **League**: the league prices come from. Leave it empty (default) to follow poe2scout's current league: when a new league starts, exiled switches by itself within about 10 minutes of poe2scout listing it, without a restart. In the first hours of a league, before poe2scout lists it, type the league's name as the trade site shows it (suggestions come from poe2scout): rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them. Clear the field afterwards.
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
-- **Hotkeys**: the price-check, show/hide overlay and click-through keys. See [Hotkeys](#hotkeys).
+- **Hotkeys**: the price-check, show/hide overlay, click-through and vendor search keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
+- **Vendor search hotkey**: off by default. See [Hotkeys](#hotkeys).
 - **UI scale**: makes the overlay's text and controls bigger (90% to 150%, default 100%). Try 125% on 1440p and 150% on 4K.
 - **Show the launcher button**: on by default. Turn it off to hide the launcher; F3 and the tray still show the overlay.
 - **Assistant (AI)**: your Anthropic API key, the model and two options, both off by default. See [Assistant](#assistant).
@@ -152,12 +155,13 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 | Price check | F2 | One key, away from the keys you move and cast with; Path of Exile 2 does not bind it. Easy to reach with the left hand while the right hand keeps the mouse on the item. |
 | Show/hide overlay | F3 | Next to the price check; not bound in the game. |
 | Click-through | F4 | Next to it; not bound in the game. |
+| Vendor search (opt-in) | F6 | Off until you turn on **Vendor search hotkey**. A free F-row key: Path of Exile 2 binds only F1 and F8, and Awakened PoE Trade and Exiled Exchange 2 use F5 and F9. |
 
 The defaults never use keys players move or cast with ([ADR 0008](adr/0008-default-hotkeys-off-gameplay-keys.md)): not the left-hand cluster (Q W E R T, A S D F G, Z X C V B), WASD, the number row 1–5, Space, Tab or \`, nor any key Path of Exile 2 binds by default (it binds F1 and F8 in the F row). F5 and F9 are left free because Awakened PoE Trade and Exiled Exchange 2 use them for chat commands.
 
 Earlier versions used Alt+D and Alt+Shift+T, then Ctrl+D, Ctrl+Shift+D and Ctrl+Shift+Y. D is a movement key (WASD) and those clashed with the game. When you update, each hotkey still on one of those old defaults moves to the new default; a hotkey you changed yourself is kept.
 
-To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the three defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. You can pick any key; the settings only refuse what would break something:
+To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. You can pick any key; the settings only refuse what would break something:
 
 - keys without Ctrl or Alt (they would fire while you type in chat); F1–F12 alone are fine;
 - the Windows key, Enter, Esc and Backspace;
@@ -170,6 +174,8 @@ They warn, and still let you save, when the key is one you move with (WASD, the 
 Global hotkeys work in every app while exiled runs (F2 renames files in Explorer, F3 searches in browsers, for example). Change or turn off any you need elsewhere.
 
 **Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (a Ctrl+… hotkey you set), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
+
+**Vendor search hotkey** (off by default, [ADR 0010](adr/0010-vendor-search-hotkey.md)): when you press its key (F6 unless you changed it) with the setting on and Path of Exile 2 as the window in front, exiled saves your clipboard text, writes the vendor search of the **Vendor** section (see [Vendor search](#vendor-search-and-for-your-build)), sends **Ctrl+F, Ctrl+A and Ctrl+V once each** to the game (open the search box, select what is in it, paste over it) and puts your clipboard back after a moment. The game highlights the matching items on your screen only: nothing goes to the game's servers. It does nothing else: no Enter, no click, no repeat, no timer, and a press with the game not in front or the setting off does nothing. Without an imported build, or with every term turned off, the overlay shows a short message and nothing is sent. If your clipboard held something other than text (an image), it is not put back. The key itself cannot be Ctrl+F, Ctrl+A or Ctrl+V. As with the price check, the game running as administrator blocks the keys (Windows). Windows only.
 
 ### Game log
 

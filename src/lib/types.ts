@@ -114,6 +114,8 @@ export interface Hotkeys {
   price_check: string | null;
   toggle_overlay: string | null;
   click_through: string | null;
+  /** Only registered while `Settings.vendor_hotkey` is on. */
+  vendor_search: string | null;
 }
 
 export type HotkeyAction = keyof Hotkeys;
@@ -128,6 +130,7 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   price_check: "F2",
   toggle_overlay: "F3",
   click_through: "F4",
+  vendor_search: "F6",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -154,6 +157,8 @@ export interface Settings {
   copy_item: boolean;
   /** The one-time "Copy the item for me is on" notice was dismissed. */
   copy_item_notice_seen: boolean;
+  /** "Vendor search hotkey": one press fills the game's search box (Ctrl+F, Ctrl+A, Ctrl+V once). Off by default. */
+  vendor_hotkey: boolean;
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
@@ -202,6 +207,7 @@ export const DEFAULT_SETTINGS: Settings = {
   league: null,
   copy_item: true,
   copy_item_notice_seen: false,
+  vendor_hotkey: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
   assistant_provider: "anthropic",

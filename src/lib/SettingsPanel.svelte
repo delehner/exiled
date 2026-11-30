@@ -112,6 +112,10 @@
     save({ ...settings, copy_item: e.currentTarget.checked });
   }
 
+  function onVendorHotkeyToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, vendor_hotkey: e.currentTarget.checked });
+  }
+
   function onToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, trade_enabled: e.currentTarget.checked });
   }
@@ -296,6 +300,25 @@
     {t("settings.copyItem")}
   </label>
   <p id="copy-note" class="note">{t("settings.copyItem.note")}</p>
+
+  <label class="row">
+    <input
+      type="checkbox"
+      checked={settings.vendor_hotkey}
+      disabled={!loaded}
+      onchange={onVendorHotkeyToggle}
+      aria-describedby="vendor-hotkey-note"
+    />
+    {t("settings.vendorHotkey")}
+  </label>
+  <HotkeyField
+    action="vendor_search"
+    label={t("hotkey.label.vendorSearch")}
+    hotkeys={settings.hotkeys}
+    disabled={!loaded || !settings.vendor_hotkey}
+    onsave={saveHotkeys}
+  />
+  <p id="vendor-hotkey-note" class="note">{t("settings.vendorHotkey.note")}</p>
 
   <h3>{t("settings.currency")}</h3>
   <label class="row">

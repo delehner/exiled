@@ -170,6 +170,7 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Action | Game input | Clipboard | Trade | poe2scout | Leaves the machine |
 |---|---|---|---|---|---|
 | Price-check hotkey | one Ctrl+C (ADR 0007) | one read | 1 search + 1 fetch if trade on | snapshot | item to GGG trade (as search filters) |
+| Vendor search hotkey (opt-in, off by default, ADR 0010) | Ctrl+F, Ctrl+A, Ctrl+V once each | one read (to restore it) + our text written, then the old text | — | — | nothing |
 | Search again / Search buy price (click) | — | — | 1 + 1 | — | filters |
 | Price this build (click) | — | — | N, sequential, rate-limited (ADR 0006) | snapshot | filters |
 | Navigate, compare, upgrades, guide | — | — | — | — | nothing |

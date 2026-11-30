@@ -9,7 +9,8 @@
 //! with filters the player edited: one search and one fetch per click, through the same
 //! rate limiter, and no clipboard read.
 //!
-//! The hotkeys (price check, show/hide overlay, click-through) are set in the settings and
+//! The hotkeys (price check, show/hide overlay, click-through and the opt-in vendor search)
+//! are set in the settings and
 //! registered one by one ([`hotkeys`]). The tray icon is the way to reach the overlay
 //! without a hotkey and to quit. A hotkey another app already owns does not stop the app:
 //! it is logged, shown in the tray and reported to the UI (`get_hotkey_issues`, and the
@@ -42,6 +43,7 @@ mod telemetry;
 mod updater;
 mod upgrades;
 mod vendor;
+mod vendor_hotkey;
 mod wealth;
 
 use std::path::PathBuf;
@@ -127,6 +129,8 @@ struct State {
     /// (`upgrades.rs`), the Craft view's buy price (`crafting.rs`) and the agent's
     /// `ItemRef::LastChecked` (`agent.rs`).
     last_check: Mutex<Option<LastCheck>>,
+    /// What the Vendor section has selected, for the vendor search hotkey (`vendor.rs`).
+    vendor_selection: Mutex<vendor::Selection>,
     /// Id of the latest price check, so a quote that arrives late never lands on a newer
     /// item.
     check_seq: AtomicU64,
@@ -240,6 +244,7 @@ pub fn run() {
                         Some(hotkey::Action::PriceCheck) => on_price_check(app),
                         Some(hotkey::Action::ToggleOverlay) => on_toggle_overlay(app),
                         Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
+                        Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
                         None => {}
                     }
                 })
@@ -268,6 +273,7 @@ pub fn run() {
                 game_log: Arc::default(),
                 telemetry: telemetry::Telemetry::load(&data_dir),
                 last_check: Mutex::new(None),
+                vendor_selection: Mutex::new(vendor::Selection::default()),
                 check_seq: AtomicU64::new(0),
                 upgrades: upgrades::Upgrades::default(),
                 guide: guide::Guide::new(app.path().app_cache_dir()?),
@@ -315,7 +321,7 @@ pub fn run() {
             app.manage(TrayText::default());
             let issues = app
                 .state::<hotkeys::Registry>()
-                .apply(app.handle(), &state.settings().hotkeys);
+                .apply(app.handle(), &state.settings().registered_hotkeys());
 
             // Without a tray the overlay still works by hotkey; don't abort over it.
             if let Err(e) = build_tray(app, &issues) {
@@ -374,6 +380,7 @@ pub fn run() {
             vendor::vendor_search,
             vendor::copy_vendor_search,
             vendor::get_build_verdict,
+            vendor::set_vendor_selection,
             guide::get_guide,
             guide::set_guide_level,
             guide::save_build_file,
@@ -494,7 +501,7 @@ async fn resume_hotkeys(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Vec<HotkeyIssue>, String> {
-    let hotkeys = state.settings().hotkeys;
+    let hotkeys = state.settings().registered_hotkeys();
     tauri::async_runtime::spawn_blocking(move || apply_hotkeys(&app, &hotkeys))
         .await
         .map_err(|e| format!("could not register the hotkeys: {e}"))
@@ -604,11 +611,11 @@ async fn set_settings(
         let language = settings.game_language;
         tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
     }
-    if previous.hotkeys != settings.hotkeys {
+    if previous.hotkeys != settings.hotkeys || previous.vendor_hotkey != settings.vendor_hotkey {
         let state = state.clone();
         // Reads the settings when it runs, so the last of two quick saves wins.
         tauri::async_runtime::spawn_blocking(move || {
-            apply_hotkeys(&app, &state.settings().hotkeys);
+            apply_hotkeys(&app, &state.settings().registered_hotkeys());
         });
     }
     if settings.trade_enabled && !previous.trade_enabled {

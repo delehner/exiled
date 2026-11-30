@@ -49,6 +49,8 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   "show/hide overlay": "hotkey.action.toggleOverlay",
   click_through: "hotkey.action.clickThrough",
   "click-through": "hotkey.action.clickThrough",
+  vendor_search: "hotkey.action.vendorSearch",
+  "vendor search": "hotkey.action.vendorSearch",
 };
 
 /** A hotkey action, by id (`price_check`) or by the label Rust sends (`"price check"`). */
