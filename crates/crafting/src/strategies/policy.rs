@@ -101,8 +101,9 @@ impl Process for EngineMdp<'_> {
         out
     }
 
-    fn restart_cost(&self, _s: &State) -> Option<f64> {
-        Some(-self.salvage)
+    fn restart_cost(&self, s: &State) -> Option<f64> {
+        // Starting over from an untouched base would only buy the same base again.
+        (*s != self.start).then_some(-self.salvage)
     }
 
     fn describe(&self, s: &State) -> String {
@@ -177,8 +178,8 @@ impl Process for LumpedProcess<'_> {
             .collect()
     }
 
-    fn restart_cost(&self, _s: &usize) -> Option<f64> {
-        Some(-self.salvage)
+    fn restart_cost(&self, s: &usize) -> Option<f64> {
+        (*s != self.mdp.start).then_some(-self.salvage)
     }
 
     fn describe(&self, s: &usize) -> String {

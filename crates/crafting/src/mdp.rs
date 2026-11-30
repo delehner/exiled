@@ -145,6 +145,54 @@ struct Graph<S> {
     actions: Vec<Vec<Edge>>,
 }
 
+/// Every value to +∞ but the goals' (0): value iteration then works down from above.
+fn reset<S>(g: &Graph<S>, v: &mut [f64]) {
+    for (x, goal) in v.iter_mut().zip(&g.goal) {
+        *x = if *goal { 0.0 } else { f64::INFINITY };
+    }
+}
+
+/// Cost given to actions priced at 0 (or less) in the solver.
+const FREE_ACTION_COST: f64 = 1e-9;
+
+/// States from which the goal can be reached (through actions, or by starting over when the
+/// start can reach it).
+fn can_reach_goal<S>(g: &Graph<S>) -> Vec<bool> {
+    let n = g.states.len();
+    let mut back: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (s, acts) in g.actions.iter().enumerate() {
+        for (_, _, _, outs) in acts {
+            for &(t, _) in outs {
+                back[t].push(s);
+            }
+        }
+    }
+    let mut reach = g.goal.clone();
+    let mut queue: Vec<usize> = (0..n).filter(|&s| reach[s]).collect();
+    let mut restarts_added = false;
+    loop {
+        while let Some(t) = queue.pop() {
+            for &s in &back[t] {
+                if !reach[s] {
+                    reach[s] = true;
+                    queue.push(s);
+                }
+            }
+        }
+        if restarts_added || !reach[0] {
+            break;
+        }
+        restarts_added = true;
+        for s in 0..n {
+            if !reach[s] && g.restart[s].is_some() {
+                reach[s] = true;
+                queue.push(s);
+            }
+        }
+    }
+    reach
+}
+
 fn timed_out(deadline: Option<Instant>) -> bool {
     deadline.is_some_and(|d| Instant::now() >= d)
 }
@@ -188,7 +236,19 @@ fn enumerate<M: Process>(mdp: &M, opts: &SolveOptions) -> Result<Graph<M::State>
                     };
                     *outs.entry(next).or_default() += p;
                 }
-                acts.push((a.id, a.name, a.cost, outs.into_iter().collect()));
+                // A free action gets a tiny cost: a loop of free actions must not look like
+                // a craft that finishes for nothing.
+                let cost = if a.cost > 0.0 {
+                    a.cost
+                } else {
+                    FREE_ACTION_COST
+                };
+                acts.push((
+                    a.id,
+                    a.name,
+                    cost,
+                    outs.into_iter().filter(|(_, p)| *p > 0.0).collect(),
+                ));
             }
         }
         g.actions.push(acts);
@@ -202,6 +262,7 @@ fn enumerate<M: Process>(mdp: &M, opts: &SolveOptions) -> Result<Graph<M::State>
 /// converged.
 fn value_iteration<S>(
     g: &Graph<S>,
+    reach: &[bool],
     entry: f64,
     lambda: f64,
     v: &mut [f64],
@@ -217,6 +278,11 @@ fn value_iteration<S>(
         for s in (0..n).rev() {
             if g.goal[s] {
                 v[s] = 0.0;
+                continue;
+            }
+            if !reach[s] {
+                v[s] = f64::INFINITY;
+                choice[s] = None;
                 continue;
             }
             let mut best = g.restart[s].map_or(f64::INFINITY, |r| r + entry + lambda);
@@ -293,14 +359,34 @@ pub fn solve<M: Process>(
     let g = enumerate(mdp, opts)?;
     let n = g.states.len();
     let entry = mdp.entry_cost();
+    let reach = can_reach_goal(&g);
+    let unsolved = |converged| Solution {
+        expected_cost: None,
+        states: n,
+        converged,
+        p50_cost: None,
+        p90_cost: None,
+        p_within_budget: None,
+        finished: 0,
+        runs: 0,
+        guide: Vec::new(),
+    };
+    if !reach[0] {
+        // No sequence of actions reaches the target: say so instead of a huge number.
+        return Ok(unsolved(true));
+    }
     let mut v = vec![0.0; n];
     let mut choice = vec![None; n];
     let can_restart = g.restart.iter().any(Option::is_some);
 
     let mut lambda = warm_start.map_or(0.0, |w| (w - entry).max(0.0));
-    let mut converged = true;
+    let mut converged = false;
+    let mut settled = !can_restart;
     for _round in 0..100 {
-        converged = value_iteration(&g, entry, lambda, &mut v, &mut choice, opts)?;
+        // From above: a loop of (nearly) free actions then costs its way out instead of
+        // creeping up from 0 one tiny cost per sweep.
+        reset(&g, &mut v);
+        converged = value_iteration(&g, &reach, entry, lambda, &mut v, &mut choice, opts)?;
         if !can_restart {
             break;
         }
@@ -324,18 +410,22 @@ pub fn solve<M: Process>(
                 lambda * 2.0
             };
             if lambda > 1e300 {
-                break;
+                return Ok(unsolved(false));
             }
             continue;
         }
         if (next - lambda).abs() <= opts.tolerance * next.abs().max(1.0) {
             lambda = next;
-            converged &= value_iteration(&g, entry, lambda, &mut v, &mut choice, opts)?;
+            reset(&g, &mut v);
+            converged &= value_iteration(&g, &reach, entry, lambda, &mut v, &mut choice, opts)?;
+            settled = true;
             break;
         }
         lambda = next;
     }
 
+    // Rounds ran out before the restart value settled: the figures are not trustworthy.
+    converged &= settled;
     let expected = (v[0].is_finite()).then_some(entry + v[0]);
     let mut sol = Solution {
         expected_cost: expected,

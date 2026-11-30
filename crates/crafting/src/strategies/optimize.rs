@@ -455,14 +455,20 @@ impl Engine {
         };
         match solved {
             Ok(sol) => {
-                if let Some(cost) = sol.expected_cost {
+                if !sol.converged {
+                    out.skipped.push(Skipped {
+                        id: "policy".into(),
+                        reason: "the policy's values did not settle; the templates still rank"
+                            .into(),
+                    });
+                } else if let Some(cost) = sol.expected_cost {
                     let complete = sol.runs > 0 && sol.finished == sol.runs;
                     out.ranked.push(Ranked {
                         id: "policy".into(),
                         name: "Best policy (decides at every step)".into(),
                         policy: true,
                         expected_cost: Some(cost),
-                        exact: sol.converged,
+                        exact: true,
                         p_hit: None,
                         cost_std_dev: None,
                         p50_cost: if complete { sol.p50_cost } else { None },
