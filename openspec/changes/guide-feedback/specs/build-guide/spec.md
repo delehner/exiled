@@ -66,18 +66,18 @@ Código: `crates/guide/src/tree.rs` (`tags_of`, `SCHEMA_VERSION`), `data/passive
 
 ### Requirement: Árvore no Build Planner do jogo
 
-O painel do guia SHALL dizer em destaque que o Path of Exile 2 tem um Build Planner no jogo que carrega arquivos `.build` da pasta `Documents\My Games\Path of Exile 2\BuildPlanner`, e que os passos no jogo podem mudar com patches. Salvar o arquivo é a change `build-planner-save`.
+O painel do guia SHALL dizer em destaque que o Path of Exile 2 tem um Build Planner no jogo que carrega arquivos `.build` da pasta `Documents\My Games\Path of Exile 2\BuildPlanner`, e que os passos no jogo podem mudar com patches. O aviso MUST NOT escrever no clipboard; salvar o arquivo é a change `build-planner-save`.
 
 Código: `src/lib/GuidePanel.svelte`
 
 #### Scenario: Painel aberto
 
 - **WHEN** o jogador abre o guia com um build importado
-- **THEN** o aviso do Build Planner aparece acima dos próximos passos
+- **THEN** o aviso do Build Planner aparece acima dos próximos passos, sem botão de copiar nem escrita no clipboard
 
 ### Requirement: Ids dos passos de passivas estáveis
 
-O id de um passo de passivas SHALL nomear o estágio e o nó a que o passo leva (`p<estágio>-n<nó>`; só travessia: `p<estágio>-t<primeiro nó>`; resto sem ordem: `p<estágio>-u`), e as marcas de feito SHALL ser guardadas por um hash dos ids ordenados, para que uma ordem nova não perca as marcas. Marcas salvas com os ids antigos (por posição) não são migradas.
+O id de um passo de passivas SHALL nomear o estágio e o nó a que o passo leva (`p<estágio>-n<nó>`; só travessia: `p<estágio>-t<primeiro nó>`; resto sem ordem: `p<estágio>-u`), e as marcas de feito SHALL ser guardadas por um hash dos ids ordenados, para que uma ordem nova não perca as marcas. Marcas salvas com os ids antigos (por posição) não são migradas e SHALL ser apagadas uma vez.
 
 Código: `crates/guide/src/passives.rs` (`chunk_id`), `src/lib/GuidePanel.svelte` (`buildKey`)
 
@@ -117,3 +117,8 @@ Código: `upgrades/src/progression.rs`, `src-tauri/src/guide.rs`, `price_guide_g
 
 - **WHEN** o jogador clica em "Price it" num slot
 - **THEN** a busca usa exatamente os stats do texto "Now:" (mesma ordem, no máximo 3, mesmos mínimos)
+
+#### Scenario: Nível muda durante a busca
+
+- **WHEN** o nível muda enquanto um "Price it" está em andamento
+- **THEN** a resposta dessa busca é descartada

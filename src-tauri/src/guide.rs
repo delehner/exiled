@@ -555,14 +555,12 @@ async fn save_with_dialog(
     let Some(mut path) = chosen else {
         return Ok(None);
     };
-    if path.extension().and_then(|e| e.to_str()) != Some(guide::build_file::EXTENSION) {
+    // The dialog asked about the name it returned; a name we change (adding `.build`) it
+    // did not ask about, so that file is only created, never replaced.
+    let create_new =
+        path.extension().and_then(|e| e.to_str()) != Some(guide::build_file::EXTENSION);
+    if create_new {
         path.set_extension(guide::build_file::EXTENSION);
-        // The dialog did not ask about this name: never replace it.
-        if path.exists() {
-            return Err(
-                "A file with that name already exists; save again with another name".into(),
-            );
-        }
     }
     let text = file.to_json();
     let saved = path
@@ -570,10 +568,26 @@ async fn save_with_dialog(
         .and_then(|n| n.to_str())
         .unwrap_or_default()
         .to_string();
-    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, text))
-        .await
-        .map_err(|e| format!("Saving failed: {e}"))?
-        .map_err(|e| format!("Saving failed: {}", e.kind()))?;
+    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true);
+        if create_new {
+            options.create_new(true);
+        } else {
+            // Confirmed in the dialog, which asks before replacing an existing file.
+            options.create(true).truncate(true);
+        }
+        options.open(&path)?.write_all(text.as_bytes())
+    })
+    .await
+    .map_err(|e| format!("Saving failed: {e}"))?
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => {
+            "A file with that name already exists; save again with another name".to_string()
+        }
+        kind => format!("Saving failed: {kind}"),
+    })?;
     log::info!("saved a .build file for the in-game Build Planner");
     Ok(Some(saved))
 }

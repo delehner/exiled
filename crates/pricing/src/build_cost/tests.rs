@@ -1048,6 +1048,12 @@ fn progression_searches_exactly_the_wanted_stats_in_order() {
     );
     // The rest stay in the filters, off.
     assert_eq!(f.stats.len(), default.stats.len());
+    // Nothing matches: the budget tier's stats, never a search without stats.
+    let none: Vec<ProgressionStat> = vec![("#% increased Nothing".into(), Some(1.0))];
+    let f = progression_filters(&default, 30, 0.4, &none);
+    let budget = progression_filters(&default, 30, 0.4, &[]);
+    assert_eq!(f, budget);
+    assert!(f.stats.iter().any(|s| s.enabled));
     assert_eq!(
         stat_key("+20% increased Rarity of Items found"),
         stat_key("#% increased Rarity of Items found")

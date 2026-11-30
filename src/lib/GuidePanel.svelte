@@ -78,6 +78,23 @@
     return `exiled.guide.done.v2.${h.toString(36)}`;
   }
 
+  /**
+   * Marks saved before step ids named their node (keys without "v2") can't be mapped to
+   * the new ids: they are removed once, so they don't linger in localStorage.
+   */
+  function dropOldMarks() {
+    try {
+      const old: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith("exiled.guide.done.") && !key.startsWith("exiled.guide.done.v2.")) old.push(key);
+      }
+      for (const key of old) localStorage.removeItem(key);
+    } catch (e) {
+      console.warn("could not clear old guide marks", e);
+    }
+  }
+
   function loadDone(steps: GuideStep[]) {
     try {
       const raw = localStorage.getItem(buildKey(steps));
@@ -117,15 +134,26 @@
     saveDone(new Set());
   }
 
+  /** Bumped whenever the level changes: a "Price it" answer for an older level is dropped. */
+  let priceGeneration = 0;
+
+  function clearPrices() {
+    priceGeneration += 1;
+    prices = {};
+  }
+
   async function priceGear(slot: string) {
     if (!guide || prices[slot]?.state === "busy") return;
     const level = guide.gear.find((g) => g.slots[0] === slot)?.level;
     if (!level) return;
+    const generation = priceGeneration;
     prices = { ...prices, [slot]: { state: "busy" } };
     try {
       const quote = await invoke<Quote>("price_guide_gear", { slot, level });
+      if (generation !== priceGeneration) return;
       prices = { ...prices, [slot]: { state: "priced", quote } };
     } catch (e: unknown) {
+      if (generation !== priceGeneration) return;
       const err = e as Partial<SearchError>;
       const message =
         err?.message === "trade_disabled"
@@ -163,6 +191,7 @@
   }
 
   $effect(() => {
+    dropOldMarks();
     refresh();
     const unlisten = listen<GuidePosition>("guide-position", (e) => {
       if (!guide) return;
@@ -170,7 +199,7 @@
       guide = { ...guide, position: e.payload };
       // The gear for your level follows the level; prices for the old level go.
       if (levelChanged) {
-        prices = {};
+        clearPrices();
         refresh();
       }
     });
@@ -181,7 +210,7 @@
 
   async function setLevel(level: number | null) {
     error = null;
-    prices = {};
+    clearPrices();
     try {
       await invoke("set_guide_level", { level });
       await refresh();
