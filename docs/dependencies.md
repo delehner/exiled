@@ -45,6 +45,7 @@ Tree size: 49 packages installed (dev included); 1 in production (`@tauri-apps/a
 | `svelte-check` | dev | `npm run check` (types and Svelte diagnostics in CI) | **Keep** |
 | `typescript` | dev | Used by `svelte-check` and `vitePreprocess` | **Keep** |
 | ~~`@tsconfig/svelte`~~ | dev | Base `tsconfig.json` | **Removed** (2026-11-30): its options (`verbatimModuleSyntax`, `sourceMap`, `esModuleInterop`) are now inline in `tsconfig.json` |
+| `@fission-ai/openspec` 2.2.0 | tool (`npx`, not in `package.json`) | `openspec validate --all --strict` locally and in CI (`openspec.yml`); specs in `openspec/` | **Keep.** Required by the rule that every application repo uses OpenSpec (Denilson, 2026-11-30). Run through `npx` with a pinned version, so it is not installed with the app's packages and never ships |
 | ~~`@types/node`~~ | dev | Types for `process.env.TAURI_DEV_HOST` in `vite.config.ts` | **Removed** (2026-11-30): `TAURI_DEV_HOST` only matters for mobile dev on a device; the app is desktop only |
 
 ## External services
