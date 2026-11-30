@@ -29,6 +29,7 @@ mod league;
 mod logging;
 mod settings;
 mod updater;
+mod upgrades;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,6 +99,8 @@ struct State {
     /// that found no item. The links from the price view ("Compare to my slot", "Craft
     /// this") and the agent's `ItemRef::LastChecked` read it (`get_last_check`).
     last_check: Mutex<Option<item_parser::Item>>,
+    /// Last checked item and craft options for upgrade suggestions (`upgrades.rs`).
+    upgrades: upgrades::Upgrades,
 }
 
 impl State {
@@ -158,6 +161,7 @@ pub fn run() {
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
                 last_check: Mutex::new(None),
+                upgrades: upgrades::Upgrades::default(),
             });
             app.manage(state.clone());
             // Looking for the default Client.txt locations touches the disk: off the main
@@ -213,6 +217,9 @@ pub fn run() {
             builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
+            upgrades::get_upgrade_context,
+            upgrades::compare_with_slot,
+            upgrades::suggest_upgrades,
             updater::check_update,
             updater::pending_update,
             updater::install_update
@@ -558,6 +565,7 @@ fn price_check(app: &AppHandle) {
 
     tauri::async_runtime::spawn(async move {
         let event = price_event(&state, item).await;
+        state.upgrades.remember_check(&event);
         let _ = window.emit("check", event);
     });
 }

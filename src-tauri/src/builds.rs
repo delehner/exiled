@@ -116,6 +116,20 @@ impl Builds {
     }
 }
 
+impl Builds {
+    /// The active build's profile and the summary of its last price, for the upgrades
+    /// (`upgrades.rs`): data in memory only, never a request. `None` without a build.
+    pub(crate) async fn profile_and_cost(
+        &self,
+    ) -> Result<Option<(domain::BuildProfile, Option<domain::BuildCostSummary>)>, String> {
+        let Some(build) = self.active().await? else {
+            return Ok(None);
+        };
+        let cost = lock(&self.cost).as_ref().map(pricing::BuildCost::summary);
+        Ok(Some((build.profile(), cost)))
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }

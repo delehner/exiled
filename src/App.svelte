@@ -17,6 +17,7 @@
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
   import Placeholder from "./lib/Placeholder.svelte";
+  import UpgradesPanel from "./lib/UpgradesPanel.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -237,11 +238,9 @@
   {:else if nav.route.view === "guide"}
     <Placeholder title="Build guide" />
   {:else if nav.route.view === "upgrades"}
-    {@const r = nav.route}
-    <Placeholder
-      title="Upgrades"
-      detail={r.compare ? `${describe(r.compare)} Compared with your ${r.slot ?? "slot"}.` : r.slot ? `For your ${r.slot}.` : null}
-    />
+    {#key nav.route}
+      <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />
+    {/key}
   {:else if nav.route.view === "craft"}
     <Placeholder title="Craft plan" detail={describe(nav.route.target)} />
   {:else if nav.route.view === "agent"}

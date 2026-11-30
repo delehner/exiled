@@ -57,3 +57,83 @@ pub struct UpgradeSuggestion {
     /// divine gasto").
     pub gain_per_divine: Option<f64>,
 }
+
+/// Which cost a craft counts with when the whole build is planned. Buying has one price
+/// (the trade median of the build cost); a craft is random, so the planner can count its
+/// expected cost (mean) or a conservative one (90th percentile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RiskView {
+    /// Crafts at their expected cost (mean).
+    Expected,
+    /// Crafts at their 90th percentile cost (`p90`; the mean when there is no p90).
+    Conservative,
+}
+
+/// How the budget allocation was solved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Solver {
+    /// No budget: the best option of every slot.
+    Unbounded,
+    /// Exact multiple-choice knapsack (dynamic programming); the stats that don't add up
+    /// (resistance and attribute needs) did not bind, so the result is optimal.
+    ExactDp,
+    /// The DP answer improved by a deterministic tabu search, because the stats that don't
+    /// add up bound it; good, not proven optimal.
+    DpTabu,
+}
+
+/// One step of "invest here first".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InvestmentStep {
+    /// The option chosen for the slot. `cost` is in the plan's view and
+    /// `gain_per_divine` is the marginal one (given the steps before it).
+    pub suggestion: UpgradeSuggestion,
+    /// Gain this step adds after the steps before it (resistances and attributes count
+    /// only up to what the build needs).
+    pub marginal_gain: f64,
+    /// Cost of this step and the ones before it, in the base unit.
+    pub cumulative_cost: f64,
+    /// What to do: buy (which tier, where the price came from) or the craft plan's steps.
+    pub guide: Vec<String>,
+}
+
+/// The build-wide plan: one option per slot that maximizes the total gain within the
+/// budget, in the order to invest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InvestmentPlan {
+    pub view: RiskView,
+    /// Budget in the base unit; `None` without a budget.
+    pub budget: Option<f64>,
+    pub base_unit: String,
+    pub divine_price: Option<f64>,
+    /// Ordered by marginal gain per divine, best first.
+    pub steps: Vec<InvestmentStep>,
+    /// Sum of the steps' costs in this view, in the base unit.
+    pub total_cost: f64,
+    /// Gain over the slots as they are now (unitless, same scale as
+    /// [`SlotComparison::score`]).
+    pub total_gain: f64,
+    /// Chance the whole plan costs at most the budget (crafts are random; buys are
+    /// fixed). `None` without a budget.
+    pub fit_chance: Option<f64>,
+    pub solver: Solver,
+    /// Options left out because they have no price (e.g. a slot the build cost could not
+    /// price, a checked item without a price).
+    pub unpriced: Vec<String>,
+}
+
+/// Everything the upgrades view and the agent's `suggest_upgrades` tool show: the ranked
+/// per-slot suggestions and the build-wide plan in both risk views.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpgradeReport {
+    /// Ranked by `gain_per_divine`, best first.
+    pub suggestions: Vec<UpgradeSuggestion>,
+    /// `None` without rates or build cost to plan with.
+    pub expected: Option<InvestmentPlan>,
+    pub conservative: Option<InvestmentPlan>,
+    /// Why something is missing (no build cost yet, no divine price, budget given in
+    /// divines without a divine price...).
+    pub notes: Vec<String>,
+}

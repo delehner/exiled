@@ -35,7 +35,7 @@ use crate::craft::CraftPlanSummary;
 use crate::guide::GuideStep;
 use crate::price::{BuildCostSummary, Price};
 use crate::progress::CharacterProgress;
-use crate::upgrade::UpgradeSuggestion;
+use crate::upgrade::UpgradeReport;
 
 /// What a tool may reach beyond the app's memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,8 +124,10 @@ impl ToolName {
             ToolName::SuggestUpgrades => ToolSpec {
                 name: "suggest_upgrades",
                 description: "Upgrades for the build ranked by gain per divine, from the \
-                    last checked item, the last build price and craft plans. Optional \
-                    budget in divines and slot filter.",
+                    last checked item, the last build price and craft plans, plus the \
+                    build-wide plan for a budget (which slot to invest in first, with the \
+                    chance it fits the budget, expected and conservative). Optional \
+                    budget in divines and slot filter. Never starts a trade search.",
                 input_schema: r#"{"type":"object","properties":{"slot":{"type":"string"},"budget_divines":{"type":"number","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10}}}"#,
                 network: NetworkUse::Aggregated,
                 uses_progress: false,
@@ -241,7 +243,8 @@ pub enum ToolOutput {
     BuildCost(Option<BuildCostSummary>),
     SlotTargets(Vec<SlotTarget>),
     CraftPlan(Box<CraftPlanSummary>),
-    SuggestUpgrades(Vec<UpgradeSuggestion>),
+    /// Same report the upgrades view shows for the same budget and slot.
+    SuggestUpgrades(Box<UpgradeReport>),
     GuideNextSteps {
         /// Without a [`ProgressPermit`], from the player-stated level or the build's level
         /// only.

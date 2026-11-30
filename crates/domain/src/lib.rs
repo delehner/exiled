@@ -25,7 +25,8 @@
 //! - [`build`]: [`BuildProfile`] and the per-slot targets ([`SlotTarget`], [`StatTarget`]).
 //! - [`price`]: [`Price`], [`Rates`], [`BuildCostSummary`].
 //! - [`craft`]: [`CraftTarget`], [`CraftPlanSummary`], [`CraftPlanner`].
-//! - [`upgrade`]: [`SlotComparison`], [`UpgradeSuggestion`].
+//! - [`upgrade`]: [`SlotComparison`], [`UpgradeSuggestion`], [`UpgradeReport`] (with the
+//!   build-wide [`InvestmentPlan`]).
 //! - [`guide`]: [`GuideStep`], [`GuidePosition`].
 //! - [`tools`]: the agent's typed tools, their network use and the per-message budget.
 //! - [`telemetry`]: opt-in consent (off by default, terms version) and where crafting
@@ -51,7 +52,10 @@ pub use tools::{
     Admission, ItemRef, NetworkUse, PricedItem, ToolBackend, ToolCall, ToolError, ToolName,
     ToolOutput, ToolSpec, TradePermit, TurnBudget, TurnLimits,
 };
-pub use upgrade::{SlotComparison, StatDelta, UpgradeSource, UpgradeSuggestion};
+pub use upgrade::{
+    InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver, StatDelta, UpgradeReport,
+    UpgradeSource, UpgradeSuggestion,
+};
 
 use std::future::Future;
 use std::pin::Pin;
@@ -174,6 +178,27 @@ mod json_shape {
         assert_eq!(
             serde_json::to_value(Figures::Simulated).unwrap(),
             "simulated"
+        );
+    }
+
+    #[test]
+    fn upgrade_plan_enums_are_snake_case() {
+        assert_eq!(
+            serde_json::to_value(RiskView::Conservative).unwrap(),
+            "conservative"
+        );
+        assert_eq!(serde_json::to_value(Solver::DpTabu).unwrap(), "dp_tabu");
+        let report = UpgradeReport {
+            suggestions: Vec::new(),
+            expected: None,
+            conservative: None,
+            notes: vec!["n".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(ToolOutput::SuggestUpgrades(Box::new(report))).unwrap(),
+            serde_json::json!({"tool": "suggest_upgrades", "result": {
+                "suggestions": [], "expected": null, "conservative": null, "notes": ["n"]
+            }})
         );
     }
 

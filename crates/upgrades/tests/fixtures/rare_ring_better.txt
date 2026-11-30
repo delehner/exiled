@@ -1,0 +1,15 @@
+Item Class: Rings
+Rarity: Rare
+Doom Loop
+Sapphire Ring
+--------
+Requires: Level 60
+--------
+Item Level: 82
+--------
++25% to Cold Resistance (implicit)
+--------
++80 to maximum Life
++38% to Fire Resistance
++20% to Lightning Resistance
++12 to Dexterity

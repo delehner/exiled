@@ -79,6 +79,16 @@ The table shows each slot's three prices and the totals (in divines above one di
 
 exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit**.
 
+### Upgrades
+
+Click **Upgrades** in the overlay header (with a build imported). Everything here comes from what the app already has: the build, your last **Price this build**, the last item you price-checked and the poe2scout currency prices. Nothing on this page searches the trade site or reads the clipboard.
+
+- **Compare to my slot**: the last item you price-checked side by side with the build's item in its slot (rings: pick Ring 1 or Ring 2), stat by stat: now, the item, what the build wants. Resistances, life, mana, energy shield and attributes are compared as totals (implicit and rune lines included).
+- **Invest here first**: type a budget in divines and click **Update**. exiled picks one option per slot (keep, buy at a build price tier, craft, or the item you checked) that gives the build the most within the budget, and lists the steps in the order to buy, each with its cost, where the price came from, and how (which tier to search, or the craft steps). **Expected** counts crafts at their average cost; **Conservative** at the cost 9 crafts in 10 stay under. The chance the whole plan fits your budget is shown too.
+- **By slot**: every option ranked by gain per divine, with the stats that change most.
+
+Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options appear once crafting plans are available.
+
 ### Settings
 
 The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens the settings:
