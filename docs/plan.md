@@ -129,6 +129,8 @@ Ordem de implementação dos métodos:
 
 **Pronto quando:** para um item-alvo, o overlay mostra "comprar por ~X" vs. "craftar por ~Y (faixa A–B)" e um roteiro de craft.
 
+*Em andamento (issue #57):* motor em `crates/crafting`, começado antes das notas do 1.0 por decisão do Denilson (30/11/2026); as regras ficam em dados, então o 1.0 muda `data/`, não o motor. Feito: modelo de dados agnóstico à fonte (tiers, grupos, ilvl, pesos por tag, currencies como efeitos genéricos, essências), pool elegível e chances exatas de um passo por método, estratégias com regras de parada (transmute/augment → regal → exalt, spam de essência, chaos), P(acerto) por tentativa, tentativas e custo esperados com desvio padrão, Monte Carlo com semente (p10/p50/p90), guia gerado da mesma árvore, pesos plugáveis com confiança por chance e inferência do método a partir do item antes/depois (base para o modo de craft, #68). Testado só com dados sintéticos. Faltam: importar os dados reais para `data/<liga>/` ([pesquisa](research/crafting-data.md)), ligar `item_parser`/`pricing` ao motor, a UI (comprar vs. craftar) e os métodos complexos (omens como modificadores de operação, desecration, Reforging do 1.0, limite de 1 mod crafted e 1 desecrated, caps de joia).
+
 ### Fase 5 — Agente LLM (provedor agnóstico)
 
 O agente conversa e decide o que consultar; o código determinístico faz as contas. Só entra depois que as ferramentas das fases 1–4 existirem.

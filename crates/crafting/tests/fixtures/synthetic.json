@@ -1,0 +1,496 @@
+{
+  "schema_version": 1,
+  "source": "SYNTHETIC: hand-written test data for crates/crafting tests. Not from the game; ids, numbers and weights are made up.",
+  "league": "synthetic",
+  "rarities": {
+    "normal": {
+      "prefixes": 0,
+      "suffixes": 0
+    },
+    "magic": {
+      "prefixes": 1,
+      "suffixes": 1
+    },
+    "rare": {
+      "prefixes": 3,
+      "suffixes": 3
+    }
+  },
+  "classes": [
+    {
+      "id": "ring",
+      "name": "Ring",
+      "tags": [
+        "ring",
+        "jewellery"
+      ]
+    },
+    {
+      "id": "sword",
+      "name": "One Hand Sword",
+      "tags": [
+        "weapon",
+        "sword"
+      ]
+    }
+  ],
+  "bases": [
+    {
+      "id": "iron_ring",
+      "name": "Iron Ring",
+      "class": "ring",
+      "tags": []
+    },
+    {
+      "id": "short_sword",
+      "name": "Short Sword",
+      "class": "sword",
+      "tags": []
+    }
+  ],
+  "mods": [
+    {
+      "id": "life_t2",
+      "name": "Healthy",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "groups": [
+        "Life"
+      ],
+      "tier": 2,
+      "level": 1,
+      "stats": [
+        {
+          "id": "maximum_life",
+          "min": 10,
+          "max": 19
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "life_t1",
+      "name": "Vigorous",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "groups": [
+        "Life"
+      ],
+      "tier": 1,
+      "level": 40,
+      "stats": [
+        {
+          "id": "maximum_life",
+          "min": 20,
+          "max": 29
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 50
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "mana_t1",
+      "text": "+# to maximum Mana",
+      "affix": "prefix",
+      "groups": [
+        "Mana"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "maximum_mana",
+          "min": 30,
+          "max": 39
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "phys_t1",
+      "text": "#% increased Physical Damage",
+      "affix": "prefix",
+      "groups": [
+        "Phys"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "physical_damage_pct",
+          "min": 40,
+          "max": 49
+        }
+      ],
+      "weights": [
+        {
+          "tag": "weapon",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "ess_life",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "groups": [
+        "Life"
+      ],
+      "tier": 3,
+      "level": 1,
+      "stats": [
+        {
+          "id": "maximum_life",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": []
+    },
+    {
+      "id": "fire_t1",
+      "text": "+#% to Fire Resistance",
+      "affix": "suffix",
+      "groups": [
+        "FireRes"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "fire_res",
+          "min": 10,
+          "max": 20
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "cold_t1",
+      "text": "+#% to Cold Resistance",
+      "affix": "suffix",
+      "groups": [
+        "ColdRes"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "cold_res",
+          "min": 10,
+          "max": 20
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "hybrid_res",
+      "text": "+#% to Fire and Cold Resistances",
+      "affix": "suffix",
+      "groups": [
+        "FireRes",
+        "ColdRes"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "fire_res",
+          "min": 5,
+          "max": 9
+        },
+        {
+          "id": "cold_res",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 50
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    }
+  ],
+  "methods": [
+    {
+      "id": "transmute",
+      "name": "Orb of Transmutation",
+      "requires": {
+        "rarity": [
+          "normal"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "magic"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "augment",
+      "name": "Orb of Augmentation",
+      "requires": {
+        "rarity": [
+          "magic"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "regal",
+      "name": "Regal Orb",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "exalt",
+      "name": "Exalted Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "greater_exalt",
+      "name": "Greater Exalted Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "min_mod_level": 35
+        }
+      ]
+    },
+    {
+      "id": "sinistral_exalt",
+      "name": "Exalted Orb + Omen of Sinistral Exaltation",
+      "cost": [
+        {
+          "item": "Exalted Orb",
+          "count": 1
+        },
+        {
+          "item": "Omen of Sinistral Exaltation",
+          "count": 1
+        }
+      ],
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "alchemy",
+      "name": "Orb of Alchemy",
+      "requires": {
+        "rarity": [
+          "normal",
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_random",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "chaos",
+      "name": "Chaos Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "annul",
+      "name": "Orb of Annulment",
+      "requires": {
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        }
+      ]
+    },
+    {
+      "id": "essence_body",
+      "name": "Essence of the Body",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "ring"
+              ],
+              "mod": "ess_life"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "perfect_essence_body",
+      "name": "Perfect Essence of the Body",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "ring"
+              ],
+              "mod": "ess_life"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "divine",
+      "name": "Divine Orb",
+      "requires": {
+        "rarity": [
+          "magic",
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "reroll_values"
+        }
+      ]
+    }
+  ]
+}
