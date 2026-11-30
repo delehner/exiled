@@ -551,6 +551,7 @@ mod tests {
             }],
             item_level: off,
             quality: off,
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,

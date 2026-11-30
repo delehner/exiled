@@ -29,7 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use item_parser::{Item, Rarity};
 use serde::{Deserialize, Serialize};
 
-use crate::filters::TradeFilters;
+use crate::filters::{RangeFilter, TradeFilters, TradeRarity};
 use crate::trade::query;
 use crate::{Error, Pricer, Quote, RareOptions, RareRequest, RareSearch, Snapshot};
 
@@ -623,32 +623,117 @@ pub(crate) fn tier_filters(default: &TradeFilters, tier: Tier) -> TradeFilters {
     }
 
     if tier == Tier::Budget {
-        let main = |id: &str| id.starts_with("pseudo.") || id.starts_with("explicit.");
-        // Pseudo totals come first in the default search, so "first N main" keeps them.
-        let keep: Vec<usize> = filters
-            .stats
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.enabled && main(&s.id))
-            .map(|(i, _)| i)
-            .take(BUDGET_MAX_STATS)
-            .collect();
-        // An item with only implicits or runes keeps its first stat.
-        let keep = if keep.is_empty() {
-            filters
-                .stats
-                .iter()
-                .position(|s| s.enabled)
-                .into_iter()
-                .collect()
-        } else {
-            keep
-        };
-        for (i, stat) in filters.stats.iter_mut().enumerate() {
-            stat.enabled = keep.contains(&i);
-        }
+        keep_main_stats(&mut filters);
     }
     filters
+}
+
+/// Budget's stat choice: the first [`BUDGET_MAX_STATS`] enabled pseudo totals and
+/// explicit stats (pseudo totals come first in the default search); an item with only
+/// implicits or runes keeps its first stat.
+fn keep_main_stats(filters: &mut TradeFilters) {
+    let main = |id: &str| id.starts_with("pseudo.") || id.starts_with("explicit.");
+    // Pseudo totals come first in the default search, so "first N main" keeps them.
+    let keep: Vec<usize> = filters
+        .stats
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.enabled && main(&s.id))
+        .map(|(i, _)| i)
+        .take(BUDGET_MAX_STATS)
+        .collect();
+    // An item with only implicits or runes keeps its first stat.
+    let keep = if keep.is_empty() {
+        filters
+            .stats
+            .iter()
+            .position(|s| s.enabled)
+            .into_iter()
+            .collect()
+    } else {
+        keep
+    };
+    for (i, stat) in filters.stats.iter_mut().enumerate() {
+        stat.enabled = keep.contains(&i);
+    }
+}
+
+/// Lowest share of the finished build's values a levelling item is searched with.
+pub const PROGRESSION_MIN_FRACTION: f64 = 0.2;
+
+/// Share of the finished item's values to look for at `level` on the way to a build of
+/// `build_level`: the share of the levels done, between [`PROGRESSION_MIN_FRACTION`] and
+/// the budget tier's [`BUDGET_MIN`] (at the build's level the progression item is the
+/// budget tier).
+pub fn progression_fraction(level: u32, build_level: u32) -> f64 {
+    let share = f64::from(level) / f64::from(build_level.max(1));
+    share.clamp(PROGRESSION_MIN_FRACTION, BUDGET_MIN)
+}
+
+/// The gear progression's trade search for a slot (`docs/architecture.md`, "Build
+/// guide"): the budget tier's stats (at most [`BUDGET_MAX_STATS`], pseudo totals such as
+/// life and resistances first) at `fraction` of the finished item's values, any base of
+/// the item class (no base type, so cheap bases match), rare or magic, and at most
+/// `level` as the character level requirement.
+pub(crate) fn progression_filters(
+    default: &TradeFilters,
+    level: u32,
+    fraction: f64,
+) -> TradeFilters {
+    let mut filters = default.clone();
+    filters.item_level.enabled = false;
+    filters.quality.enabled = false;
+    filters.corrupted.enabled = false;
+    for stat in &mut filters.stats {
+        stat.max = None;
+        stat.min = stat
+            .value
+            .filter(|v| *v > 0.0)
+            .map(|v| scaled(v, fraction, false));
+    }
+    keep_main_stats(&mut filters);
+    filters.rarity = TradeRarity::Nonunique;
+    // Any base the character can wear; the base type stays only when there is no
+    // category (it would match every item class) or no stat to search by.
+    if filters.category.is_some() && filters.stats.iter().any(|s| s.enabled) {
+        filters.base_type = None;
+    }
+    filters.required_level = RangeFilter {
+        enabled: true,
+        min: None,
+        max: Some(f64::from(level)),
+    };
+    filters
+}
+
+impl Pricer {
+    /// Prices what to wear in a slot at `level` on the way to the build's item
+    /// ([`progression_filters`]). Only on the player's click ("Price it" in the guide):
+    /// one search and one fetch through the trade rate limiter and cache, like
+    /// [`Pricer::search_rare`]. A unique goal is searched as a rare with the unique's main
+    /// stats.
+    pub async fn price_progression(
+        &self,
+        slot: &str,
+        item: &Item,
+        level: u32,
+        fraction: f64,
+        options: RareOptions,
+    ) -> Result<Quote, Error> {
+        let mut item = item.clone();
+        if item.item_class.is_none() {
+            item.item_class = item_class(slot, &item.base_type).map(str::to_string);
+        }
+        if item.rarity == Rarity::Unique {
+            item.rarity = Rarity::Rare;
+        }
+        if slot.starts_with("Weapon") && item.rarity == Rarity::Magic && item.item_class.is_none() {
+            return Err(Error::NotTradeable);
+        }
+        let search = self.rare.filters(&item, RareOptions::default()).await?;
+        let filters = progression_filters(&search.filters, level, fraction);
+        self.search_rare(&filters, options).await
+    }
 }
 
 /// `value × factor`, rounded outwards from the item (down, or up when `up`): whole numbers

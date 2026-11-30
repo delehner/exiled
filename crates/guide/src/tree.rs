@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Version of [`TreeData`]'s JSON layout. A layout change bumps it, and the generated file
-/// gets a new name (its hash changes too).
-pub const SCHEMA_VERSION: u32 = 1;
+/// gets a new name (its hash changes too). 2: node [`Node::tags`].
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Base URL the release workflow publishes the generated tree data under.
 pub const PUBLISH_BASE_URL: &str = "https://exiled.denilsonlehner.com/updates/data/passive-tree/";
@@ -74,6 +74,17 @@ pub struct Node {
     pub class_start: Vec<u32>,
     /// Connected nodes (both directions), sorted.
     pub links: Vec<u32>,
+    /// What the node's stats are about, derived from GGG's stat text by the generator
+    /// ([`tags_of`]): `life`, `defence`, `damage` and the damage kinds (`fire`, `attack`,
+    /// `bow`, …). Sorted; the stat text itself is not kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+impl Node {
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
 }
 
 /// The passive tree, reduced to what the guide needs: names, kinds and connections.
@@ -229,6 +240,16 @@ pub fn from_ggg_export(
             })
             .unwrap_or_default();
         let ascendancy = str_field(node, "ascendancyId").map(str::to_string);
+        let stats: Vec<String> = node
+            .get("stats")
+            .and_then(|s| s.as_array())
+            .map(|s| {
+                s.iter()
+                    .filter_map(|l| l.as_str())
+                    .map(strip_markup)
+                    .collect()
+            })
+            .unwrap_or_default();
         let kind = if !class_start.is_empty() {
             NodeKind::ClassStart
         } else if flag(node, "isAscendancyStart") {
@@ -254,6 +275,7 @@ pub fn from_ggg_export(
                 ascendancy,
                 class_start,
                 links: Vec::new(),
+                tags: tags_of(&stats),
             },
         );
     }
@@ -274,6 +296,105 @@ pub fn from_ggg_export(
         classes,
         nodes,
     })
+}
+
+/// Damage kinds a stat line can be about (only counted on lines about damage).
+pub const DAMAGE_KINDS: &[&str] = &[
+    "physical",
+    "fire",
+    "cold",
+    "lightning",
+    "chaos",
+    "elemental",
+    "attack",
+    "spell",
+    "minion",
+    "projectile",
+    "melee",
+    "area",
+    "bow",
+    "crossbow",
+    "spear",
+    "mace",
+    "quarterstaff",
+    "sword",
+    "axe",
+    "dagger",
+    "claw",
+    "flail",
+    "wand",
+    "staff",
+    "sceptre",
+    "totem",
+    "trap",
+    "companion",
+    "ignite",
+    "shock",
+    "freeze",
+    "bleed",
+    "poison",
+];
+
+/// Tags of a node from its stat lines (markup already stripped): `life` (maximum life,
+/// regeneration, recovery, leech), `defence` (armour, evasion, energy shield,
+/// resistances, block, deflection, damage taken, stun and ailment thresholds), and on lines
+/// about dealing damage (damage, critical, attack or cast speed, penetration, ailment
+/// chance) `damage` plus the [`DAMAGE_KINDS`] they name. A keyword reading, not a stat
+/// model: good enough to rank notables, never shown as the node's effect.
+pub fn tags_of(stats: &[String]) -> Vec<String> {
+    let mut tags = BTreeSet::new();
+    for line in stats {
+        let line = line.to_lowercase();
+        let words: Vec<&str> = line
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let has_word = |stem: &str| words.iter().any(|w| w.starts_with(stem));
+        if has_word("life") && !line.contains("life flask charges") {
+            tags.insert("life");
+        }
+        let defensive = [
+            "armour",
+            "evasion",
+            "energy shield",
+            "resistance",
+            "block",
+            "deflect",
+            "damage taken",
+            "damage from",
+            "stun threshold",
+            "ailment threshold",
+        ]
+        .iter()
+        .any(|k| line.contains(k));
+        if defensive {
+            tags.insert("defence");
+        }
+        let offensive = [
+            "damage",
+            "critical",
+            "attack speed",
+            "cast speed",
+            "penetrat",
+        ]
+        .iter()
+        .any(|k| line.contains(k))
+            && !line.contains("damage taken")
+            && !line.contains("damage from")
+            || ["ignite", "shock", "freeze", "bleed", "poison"]
+                .iter()
+                .any(|k| has_word(k) && line.contains("chance"));
+        if offensive {
+            tags.insert("damage");
+            for kind in DAMAGE_KINDS {
+                // Plurals and verb forms: "spells", "attacks", "bows", "minions".
+                if has_word(kind) && !(*kind == "bow" && has_word("crossbow")) {
+                    tags.insert(kind);
+                }
+            }
+        }
+    }
+    tags.into_iter().map(str::to_string).collect()
 }
 
 /// GGG's text markup: `[Tag|Shown]` → `Shown`, `[Tag]` → `Tag`.
@@ -314,7 +435,7 @@ mod tests {
                 "root": {"out": ["10"], "in": []},
                 "10": {"name": "WARRIOR", "classStartIndex": [0], "out": ["11"], "in": ["root"]},
                 "11": {"name": "Strength", "isGenericAttribute": true, "out": ["12"], "in": ["10"]},
-                "12": {"name": "Heart", "isNotable": true, "stats": ["+10 to Strength"], "out": [], "in": ["11"]},
+                "12": {"name": "Heart", "isNotable": true, "stats": ["+10 to Strength", "[Bow|Bows] deal 10% increased [Fire] Damage"], "out": [], "in": ["11"]},
                 "20": {"name": "Titan", "isAscendancyStart": true, "ascendancyId": "Warrior1", "out": ["21"], "in": []},
                 "21": {"name": "Giant", "isNotable": true, "ascendancyId": "Warrior1", "out": [], "in": ["20"]}
             }
@@ -333,11 +454,39 @@ mod tests {
         assert_eq!(tree.node(11).unwrap().kind, NodeKind::Attribute);
         assert_eq!(tree.node(11).unwrap().links, [10, 12]);
         assert_eq!(tree.node(12).unwrap().kind, NodeKind::Notable);
+        assert_eq!(tree.node(12).unwrap().tags, ["bow", "damage", "fire"]);
+        assert!(tree.node(11).unwrap().tags.is_empty());
         assert_eq!(tree.node(20).unwrap().kind, NodeKind::AscendancyStart);
         assert_eq!(
             tree.node(21).unwrap().ascendancy.as_deref(),
             Some("Warrior1")
         );
+    }
+
+    #[test]
+    fn tags_from_stat_lines() {
+        let tags =
+            |lines: &[&str]| tags_of(&lines.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        assert_eq!(tags(&["+30 to maximum Life"]), ["life"]);
+        assert_eq!(tags(&["+10% to Fire Resistance"]), ["defence"]);
+        assert_eq!(
+            tags(&["20% increased Armour", "5% reduced Damage taken from Hits"]),
+            ["defence"]
+        );
+        assert_eq!(
+            tags(&["Spells deal 15% increased Cold Damage"]),
+            ["cold", "damage", "spell"]
+        );
+        assert_eq!(
+            tags(&["Crossbow Attacks have 10% increased Attack Speed"]),
+            ["attack", "crossbow", "damage"]
+        );
+        assert_eq!(
+            tags(&["15% increased chance to Shock"]),
+            ["damage", "shock"]
+        );
+        assert_eq!(tags(&["Life Flask Charges gained 10% faster"]).len(), 0);
+        assert_eq!(tags(&["10% increased Movement Speed"]).len(), 0);
     }
 
     #[test]

@@ -74,6 +74,8 @@ export interface TradeFilters {
   stats: StatFilter[];
   item_level: RangeFilter;
   quality: RangeFilter;
+  /** Character level requirement; set (max) only by the guide's gear progression search. */
+  required_level?: RangeFilter;
   corrupted: ToggleFilter;
   /** Fixed by the item; not editable. */
   category: string | null;

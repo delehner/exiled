@@ -242,6 +242,7 @@ impl StatIndex {
                     min: item.quality.map(f64::from),
                     max: None,
                 },
+                required_level: crate::filters::RangeFilter::default(),
                 corrupted: ToggleFilter {
                     enabled: false,
                     value: item.corrupted,
@@ -415,6 +416,11 @@ pub(crate) fn default_body(filters: &TradeFilters) -> Value {
         "type_filters".into(),
         json!({ "filters": Value::Object(type_filters) }),
     );
+    if filters.required_level.enabled
+        && let Some(value) = bounds_json(filters.required_level.min, filters.required_level.max)
+    {
+        search_filters.insert("req_filters".into(), json!({ "filters": { "lvl": value } }));
+    }
     if filters.corrupted.enabled {
         let option = if filters.corrupted.value {
             "true"

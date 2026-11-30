@@ -27,6 +27,11 @@ pub struct TradeFilters {
     pub item_level: RangeFilter,
     /// Off by default.
     pub quality: RangeFilter,
+    /// Character level requirement (the trade site's "Level" requirement filter). Off by
+    /// default; the guide's gear progression searches with a maximum (items the character
+    /// can wear now). Missing in filters from older UIs = off.
+    #[serde(default)]
+    pub required_level: RangeFilter,
     /// Off by default.
     pub corrupted: ToggleFilter,
     /// Trade category (e.g. "accessory.ring"), from the item class. Not editable.
@@ -51,8 +56,8 @@ pub struct StatFilter {
     pub max: Option<f64>,
 }
 
-/// An optional min/max filter (item level, quality).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// An optional min/max filter (item level, quality, required level).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct RangeFilter {
     pub enabled: bool,
     pub min: Option<f64>,
@@ -106,6 +111,9 @@ impl TradeFilters {
         }
         if self.quality.enabled {
             check_bounds(self.quality.min, self.quality.max)?;
+        }
+        if self.required_level.enabled {
+            check_bounds(self.required_level.min, self.required_level.max)?;
         }
         if let Some(c) = &self.category
             && !known_category(c)
@@ -183,6 +191,7 @@ mod tests {
                 min: None,
                 max: None,
             },
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,

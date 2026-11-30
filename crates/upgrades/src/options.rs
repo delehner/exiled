@@ -223,15 +223,7 @@ fn buy_options(
         });
         return;
     }
-    let main: Vec<String> = {
-        let mut keys: Vec<&crate::stats::Want> =
-            wants.0.iter().filter(|w| is_pseudo(&w.key)).collect();
-        keys.extend(wants.0.iter().filter(|w| !is_pseudo(&w.key) && w.explicit));
-        keys.into_iter()
-            .take(BUDGET_MAX_STATS)
-            .map(|w| w.key.clone())
-            .collect()
-    };
+    let main = budget_keys(wants);
     let tiers: [(&str, Option<f64>, StatVec, &str); 3] = [
         (
             "budget",
@@ -394,4 +386,16 @@ pub(crate) fn origin_text(origin: PriceOrigin) -> &'static str {
         PriceOrigin::Trade => "trade",
         PriceOrigin::CraftEstimate => "craft estimate",
     }
+}
+
+/// The budget tier's stats of a slot, as the build cost searches them: pseudo totals
+/// (life, resistances, attributes…) first, then explicit lines, at most
+/// [`BUDGET_MAX_STATS`].
+pub(crate) fn budget_keys(wants: &Wants) -> Vec<String> {
+    let mut keys: Vec<&crate::stats::Want> = wants.0.iter().filter(|w| is_pseudo(&w.key)).collect();
+    keys.extend(wants.0.iter().filter(|w| !is_pseudo(&w.key) && w.explicit));
+    keys.into_iter()
+        .take(BUDGET_MAX_STATS)
+        .map(|w| w.key.clone())
+        .collect()
 }

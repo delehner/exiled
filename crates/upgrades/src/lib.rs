@@ -19,6 +19,7 @@
 
 pub mod craft;
 pub mod optimize;
+pub mod progression;
 pub mod stats;
 pub mod vendor;
 
