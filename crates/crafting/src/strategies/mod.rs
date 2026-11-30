@@ -59,6 +59,27 @@ const NOTE_REVEAL: &str = "Desecration: the revealed options are modelled as ind
 const NOTE_FORESEE: &str = "Hinekora's Lock: previews of different currencies are taken as independent; if no preview is good enough, start over.";
 const NOTE_WEIGHTS: &str = "Chances use the data's weights (uniform within the eligible pool unless observed weights are loaded): estimates.";
 
+const NOTE_FRACTURED_BASE: &str = "Starts from a bought base that already has the fractured target mod (and nothing else worth keeping); starting over means buying another.";
+const NOTE_DESECRATE: &str = "Desecration: the revealed options come from the item's regular pool and the Abyssal mods; an unwanted desecrated mod is removed with an Omen of Light before trying again.";
+
+/// What the library builds plans for.
+pub(crate) struct Context<'c> {
+    pub(crate) target: &'c Target,
+    pub(crate) item_level: u32,
+    /// What a normal base costs.
+    pub(crate) base_price: f64,
+    pub(crate) partial: &'c [PartialBase],
+    /// Methods (omen pairs included) the player can use: a template falls back to the plain
+    /// currency when an omen isn't available.
+    pub(crate) allowed: &'c dyn Fn(&str) -> bool,
+    /// Requirement the player's item has fractured: also plan from a base with it fractured.
+    pub(crate) fractured: Option<usize>,
+    /// What that fractured base costs (`None` = `base_price`).
+    pub(crate) fractured_base_price: Option<f64>,
+    /// Requirement the player's item got from desecration: also plan desecrating for it.
+    pub(crate) desecrated: Option<usize>,
+}
+
 /// Every template that fits `target` with this data, built for `item_level` and `base_price`
 /// (a normal base), plus one "finish it" plan per partial base.
 pub fn candidates(
@@ -68,7 +89,28 @@ pub fn candidates(
     base_price: f64,
     partial: &[PartialBase],
 ) -> Result<(Vec<Candidate>, Vec<Skipped>), Error> {
-    let mut lib = Lib::new(engine, target, item_level, base_price)?;
+    candidates_in(
+        engine,
+        &Context {
+            target,
+            item_level,
+            base_price,
+            partial,
+            allowed: &|_| true,
+            fractured: None,
+            fractured_base_price: None,
+            desecrated: None,
+        },
+    )
+}
+
+/// [`candidates`] with the player's item origins and available methods.
+pub(crate) fn candidates_in(
+    engine: &Engine,
+    cx: &Context<'_>,
+) -> Result<(Vec<Candidate>, Vec<Skipped>), Error> {
+    let (target, partial) = (cx.target, cx.partial);
+    let mut lib = Lib::new(engine, target, cx.item_level, cx.base_price, cx.allowed)?;
     lib.transmute_regal_exalt();
     lib.transmute_regal_exalt_omens();
     lib.essences();
@@ -80,6 +122,15 @@ pub fn candidates(
     lib.desecration_finish();
     lib.fracture_then_build();
     lib.hinekora_slams();
+    if let Some(d) = cx.desecrated {
+        lib.desecrate_for(d, None);
+    }
+    if let Some(f) = cx.fractured {
+        let price = cx.fractured_base_price.unwrap_or(cx.base_price);
+        if let Some(start) = lib.fractured_base(f) {
+            lib.finish_fractured(&start, price, cx.desecrated);
+        }
+    }
     for (i, offer) in partial.iter().enumerate() {
         lib.buy_partial(i, offer);
     }
@@ -188,10 +239,17 @@ struct Lib<'a> {
     per_side: [u32; 2],
     out: Vec<Candidate>,
     skipped: Vec<Skipped>,
+    allowed: &'a dyn Fn(&str) -> bool,
 }
 
 impl<'a> Lib<'a> {
-    fn new(e: &'a Engine, t: &'a Target, ilvl: u32, base_price: f64) -> Result<Self, Error> {
+    fn new(
+        e: &'a Engine,
+        t: &'a Target,
+        ilvl: u32,
+        base_price: f64,
+        allowed: &'a dyn Fn(&str) -> bool,
+    ) -> Result<Self, Error> {
         let tags = e.base_tags(&t.base)?.to_vec();
         let rare = e.caps(&t.base)?.get(Rarity::Rare);
         let mut per_side = [0, 0];
@@ -213,6 +271,7 @@ impl<'a> Lib<'a> {
             per_side,
             out: Vec::new(),
             skipped: Vec::new(),
+            allowed,
         })
     }
 
@@ -232,12 +291,13 @@ impl<'a> Lib<'a> {
         &self.e.data().methods
     }
 
-    /// The pair of `method` with an omen whose modifiers are exactly `want`.
+    /// The pair of `method` with an omen whose modifiers are exactly `want`, when the
+    /// player can use it.
     fn variant(&self, method: &str, want: &[OmenModifier]) -> Option<String> {
         self.e
             .omen_variants(method)
             .into_iter()
-            .find(|(o, _)| o.modifiers == want)
+            .find(|(o, id)| o.modifiers == want && (self.allowed)(id))
             .map(|(_, id)| id.to_string())
     }
 
@@ -556,7 +616,21 @@ impl<'a> Lib<'a> {
             s.steps,
             vec![],
         );
-        if let Some(w) = self.variant(ids::CHAOS, &[OmenModifier::RemoveLowestLevel]) {
+        let whittling = [OmenModifier::RemoveLowestLevel];
+        let in_data = self
+            .e
+            .omen_variants(ids::CHAOS)
+            .into_iter()
+            .find(|(o, _)| o.modifiers == whittling);
+        if let Some((_, id)) = in_data
+            && self.variant(ids::CHAOS, &whittling).is_none()
+        {
+            self.skipped.push(Skipped {
+                id: "chaos_whittling".into(),
+                reason: format!("`{id}` is not available or has no price"),
+            });
+        }
+        if let Some(w) = self.variant(ids::CHAOS, &whittling) {
             self.push(
                 "chaos_whittling".into(),
                 "Alchemy, then chaos with Whittling".into(),
@@ -751,6 +825,8 @@ impl<'a> Lib<'a> {
                 })
             })
             .collect();
+        // Bones revealing regular mods too reach every target mod: `desecrate_for` plans
+        // those around the mod the player's item got from desecration.
         if wanted.is_empty() {
             return;
         }
@@ -875,6 +951,201 @@ impl<'a> Lib<'a> {
             steps,
             vec![NOTE_FORESEE, NOTE_OMEN],
         );
+    }
+
+    /// Bones that can desecrate this base at this item level, regular mods included.
+    fn bones(&self) -> Vec<&'a MethodDef> {
+        self.data_methods()
+            .iter()
+            .filter(|m| {
+                m.requires.rarity.contains(&Rarity::Rare)
+                    && (m.requires.any_tag.is_empty()
+                        || m.requires.any_tag.iter().any(|t| self.tags.contains(t)))
+                    && m.requires.max_item_level.is_none_or(|l| self.ilvl <= l)
+                    && m.effects.iter().any(|e| {
+                        matches!(
+                            e,
+                            Effect::AddRandom {
+                                pool: ModKind::Desecrated,
+                                with_regular: true,
+                                ..
+                            }
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// One loop step that builds every other target mod with `exalt` (side omens, clean with
+    /// annulments) and, once only requirement `d` is missing, desecrates for it on its side
+    /// (necromancy omen), clearing a failed desecration with an Omen of Light first.
+    fn build_then_desecrate(&self, exalt: &str, bone: &str, d: usize) -> Option<Step> {
+        let req = self.t.requirements[d].clone();
+        let side = self.e.group_affix(&req.group)?;
+        let toward = self
+            .side(bone, OmenOn::Add, side)
+            .unwrap_or(bone.to_string());
+        let (ap, as_) = self.toward(ids::ANNUL, OmenOn::Remove);
+        let annul_side = if side == Affix::Prefix { ap } else { as_ };
+        let light = self.variant(
+            ids::ANNUL,
+            &[OmenModifier::RemoveOnlyKind {
+                kind: ModKind::Desecrated,
+            }],
+        )?;
+        let desecrate = if_else(
+            Condition::HasDesecrated,
+            vec![use_(&light)],
+            vec![if_else(
+                Condition::FreeAffix { affix: side },
+                vec![use_(&toward)],
+                vec![if_else(
+                    Condition::UnwantedMods {
+                        affix: Some(side),
+                        at_least: 1,
+                    },
+                    vec![use_(&annul_side)],
+                    vec![Step::Restart],
+                )],
+            )],
+        );
+        Some(if_else(
+            Condition::All {
+                of: vec![
+                    Condition::TargetMods {
+                        at_least: self.n().saturating_sub(1),
+                    },
+                    !Condition::HasMod { requirement: req },
+                ],
+            },
+            vec![desecrate],
+            vec![self.clean_or_fill(exalt)],
+        ))
+    }
+
+    /// Exalt-like methods worth building with: the Exalted Orb and its Greater/Perfect
+    /// versions.
+    fn exalts(&self) -> Vec<&'a MethodDef> {
+        self.data_methods()
+            .iter()
+            .filter(|m| {
+                m.id == ids::EXALT
+                    || (m.requires.rarity == [Rarity::Rare]
+                        && matches!(
+                            m.effects.as_slice(),
+                            [Effect::AddRandom {
+                                count: 1,
+                                affix: None,
+                                pool: ModKind::Regular,
+                                ..
+                            }]
+                        ))
+            })
+            .collect()
+    }
+
+    /// From a normal base: regal, then build the other target mods and desecrate for
+    /// requirement `d` (the player's item got it from desecration).
+    fn desecrate_for(&mut self, d: usize, start: Option<(&Item, f64)>) {
+        let bones = self.bones();
+        let exalts = self.exalts();
+        for bone in &bones {
+            for exalt in &exalts {
+                let Some(body) = self.build_then_desecrate(&exalt.id, &bone.id, d) else {
+                    continue;
+                };
+                let mut steps = match start {
+                    Some(_) => Vec::new(),
+                    None => self.magic_to_rare(),
+                };
+                steps.push(Step::Repeat {
+                    steps: vec![body],
+                    until: Condition::TargetHit,
+                    max_times: crate::strategy::MAX_REPEAT,
+                });
+                let (prefix, from) = match start {
+                    Some(_) => ("fractured_desecrate", "Fractured base"),
+                    None => ("desecrate_for", "Regal"),
+                };
+                let id = format!("{prefix}:{}:{}", exalt.id, bone.id);
+                let name = format!(
+                    "{from}, build with {} (side omens), then {} for the desecrated mod",
+                    exalt.name, bone.name
+                );
+                let mut notes = vec![NOTE_DESECRATE, NOTE_REVEAL, NOTE_OMEN];
+                if start.is_some() {
+                    notes.insert(0, NOTE_FRACTURED_BASE);
+                }
+                let needs: &[&str] = match start {
+                    Some(_) => &[ids::ANNUL],
+                    None => &[ids::TRANSMUTE, ids::AUGMENT, ids::REGAL, ids::ANNUL],
+                };
+                self.push(id.clone(), name, needs, steps, notes);
+                if let (Some((item, price)), Some(c)) = (start, self.out.last_mut())
+                    && c.id == id
+                {
+                    c.start = item.clone();
+                    c.base_price = price;
+                }
+            }
+        }
+    }
+
+    /// A rare base with only requirement `f`'s mod, fractured (the cheapest tier that meets
+    /// it at this item level).
+    fn fractured_base(&self, f: usize) -> Option<Item> {
+        let r = &self.t.requirements[f];
+        let def = self
+            .e
+            .data()
+            .mods
+            .iter()
+            .filter(|d| {
+                meets(&self.tiers, d, r) && rollable(d, &self.tags, self.ilvl, ModKind::Regular)
+            })
+            .max_by_key(|d| (self.tiers.get(&d.id).copied().unwrap_or(d.tier), &d.id))?;
+        Some(Item {
+            base: self.t.base.clone(),
+            item_level: self.ilvl,
+            rarity: Rarity::Rare,
+            mods: vec![crate::target::ItemMod {
+                id: def.id.clone(),
+                values: Vec::new(),
+                fractured: true,
+                desecrated: false,
+            }],
+        })
+    }
+
+    /// Plans from a bought base with the fractured target mod: fill and clean with each
+    /// exalt, and desecrate for requirement `d` when there is one.
+    fn finish_fractured(&mut self, start: &Item, price: f64, d: Option<usize>) {
+        for exalt in self.exalts() {
+            let id = format!("fractured_finish:{}", exalt.id);
+            self.push(
+                id.clone(),
+                format!(
+                    "Fractured base, then {} (side omens) and annulments",
+                    exalt.name
+                ),
+                &[ids::ANNUL],
+                vec![Step::Repeat {
+                    steps: vec![self.clean_or_fill(&exalt.id)],
+                    until: Condition::TargetHit,
+                    max_times: crate::strategy::MAX_REPEAT,
+                }],
+                vec![NOTE_FRACTURED_BASE, NOTE_OMEN],
+            );
+            if let Some(c) = self.out.last_mut()
+                && c.id == id
+            {
+                c.start = start.clone();
+                c.base_price = price;
+            }
+        }
+        if let Some(d) = d {
+            self.desecrate_for(d, Some((start, price)));
+        }
     }
 
     fn buy_partial(&mut self, i: usize, offer: &PartialBase) {

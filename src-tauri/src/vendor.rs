@@ -133,7 +133,14 @@ async fn search(
 fn bases(profile: &BuildProfile, planner: Option<&::crafting::EnginePlanner>) -> Vec<CraftBase> {
     vendor::crafting_bases(profile, |target| {
         planner
-            .and_then(|p| p.map_target(target).ok())
+            // The lowest item level that rolls the wanted tiers, not the PoB item's own.
+            .and_then(|p| {
+                let lowest = domain::CraftTarget {
+                    min_item_level: None,
+                    ..target.clone()
+                };
+                p.map_target(&lowest, 0).ok()
+            })
             .map(|m| m.item_level)
     })
 }

@@ -376,6 +376,11 @@ pub enum Effect {
         /// is removed first to make room (desecration on a full item).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         make_room: bool,
+        /// The options also come from the regular pool (desecration reveals regular mods
+        /// as well as the Abyssal ones). Whatever is added still counts as a `pool` mod for
+        /// the [`Limits`] and for removals of that kind (Omen of Light).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        with_regular: bool,
     },
     /// Removes `count` modifiers, one at a time, uniformly among those not fractured
     /// (and of `affix`, when set).

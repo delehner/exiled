@@ -1,0 +1,16 @@
+Item Class: Rings
+Rarity: Rare
+Test Loop
+Iron Ring
+--------
+Item Level: 75
+--------
++5 to Armour (implicit)
+--------
++25 to maximum Life (fractured)
++35 to maximum Mana
++15% to Cold Resistance (desecrated)
++15% to Fire Resistance
++18% to Lightning Resistance (crafted)
+--------
+Corrupted

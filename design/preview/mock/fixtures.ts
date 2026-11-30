@@ -125,7 +125,7 @@ export const BUILD_COST: BuildCost = {
 };
 
 const craftPlan = (method: string, mean: number, p50: number, p90: number, chance: number, steps: string[]): CraftPlanSummary => ({
-  target: { slot: "Body Armour", item_class: "Body Armours", base_type: "Hunter Hood Coat", min_item_level: 80, stats: [] },
+  target: { slot: "Body Armour", item_class: "Body Armours", base_type: "Hunter Hood Coat", min_item_level: 80, stats: [], notes: [] },
   method,
   base_unit: "Exalted Orb",
   expected_cost: mean,
@@ -148,11 +148,12 @@ const CRAFT_TARGET = {
   base_type: "Hunter Hood Coat",
   min_item_level: 80,
   stats: [
-    { template: "+# to maximum Life", min: 80, max_tier: 3, kind: "prefix" as const, weight: 1 },
-    { template: "#% increased Evasion Rating", min: null, max_tier: 2, kind: "prefix" as const, weight: 0.8 },
-    { template: "+#% to Lightning Resistance", min: 30, max_tier: null, kind: "suffix" as const, weight: 0.6 },
-    { template: "+#% to Cold Resistance", min: 30, max_tier: null, kind: "suffix" as const, weight: 0.6 },
+    { template: "+# to maximum Life", min: 80, max_tier: 3, kind: "prefix" as const, values: [80], origin: "rolled" as const, weight: 1 },
+    { template: "#% increased Evasion Rating", min: null, max_tier: 2, kind: "prefix" as const, values: [], origin: "fractured" as const, weight: 0.8 },
+    { template: "+#% to Lightning Resistance", min: 30, max_tier: null, kind: "suffix" as const, values: [30], origin: "rolled" as const, weight: 0.6 },
+    { template: "+#% to Cold Resistance", min: 30, max_tier: null, kind: "suffix" as const, values: [30], origin: "desecrated" as const, weight: 0.6 },
   ],
+  notes: ["Runes, enchants and implicits are not crafted: socket the runes separately."],
 };
 
 const CRAFT_VIEW = {
@@ -209,7 +210,7 @@ const GUIDE_STEPS: GuideStep[] = [
   step("s2", 87, 4, "Swap Lightning Penetration for Elemental Focus on Lightning Arrow.", { kind: "gem", name: "Elemental Focus", action: "swap" }),
   step("s3", 88, 4, "Body Armour: +80 Life, Evasion, both elemental resistances capped.", {
     kind: "gear",
-    target: { slots: ["Body Armour"], name: "Dusk Shell", item_class: "Body Armours", base_type: "Hunter Hood Coat", rarity: "rare", unique_name: null, stats: [] },
+    target: { slots: ["Body Armour"], name: "Dusk Shell", item_class: "Body Armours", base_type: "Hunter Hood Coat", rarity: "rare", unique_name: null, stats: [], item_level: 82, corrupted: false },
   }),
   step("s4", 89, 4, "Allocate the Deadeye notable Far Shot.", { kind: "ascendancy", nodes: [3] }),
   step("s5", 90, 4, "Note: past level 90 the build caps Lightning resistance with the ring.", { kind: "note" }),

@@ -54,8 +54,10 @@ fn stat(template: &str, kind: StatKind, min: Option<f64>, max_tier: Option<u32>)
     StatTarget {
         template: template.into(),
         min,
+        values: min.into_iter().collect(),
         max_tier,
         kind,
+        origin: Default::default(),
         weight: 1.0,
     }
 }
@@ -67,6 +69,7 @@ fn ring(stats: Vec<StatTarget>) -> CraftTarget {
         base_type: Some("Iron Ring".into()),
         min_item_level: None,
         stats,
+        notes: Vec::new(),
     }
 }
 
@@ -81,16 +84,19 @@ fn quick() -> CraftRequest {
 fn maps_templates_tiers_and_minimums() {
     let p = planner();
     let mapped = p
-        .map_target(&ring(vec![
-            stat("+# to maximum Life", StatKind::Prefix, Some(85.0), Some(1)),
-            stat(
-                "+#% to Fire Resistance",
-                StatKind::Explicit,
-                Some(12.0),
-                None,
-            ),
-            stat("+# to Strength", StatKind::Suffix, Some(10.0), None),
-        ]))
+        .map_target(
+            &ring(vec![
+                stat("+# to maximum Life", StatKind::Prefix, Some(85.0), Some(1)),
+                stat(
+                    "+#% to Fire Resistance",
+                    StatKind::Explicit,
+                    Some(12.0),
+                    None,
+                ),
+                stat("+# to Strength", StatKind::Suffix, Some(10.0), None),
+            ]),
+            0,
+        )
         .unwrap();
     assert_eq!(mapped.target.base, "iron_ring");
     assert_eq!(mapped.base_name, "Iron Ring");
@@ -101,7 +107,11 @@ fn maps_templates_tiers_and_minimums() {
     assert_eq!(life.min_value, None);
     let fire = &mapped.target.requirements[1];
     assert_eq!(fire.group, "FireRes");
-    assert_eq!(fire.min_value, Some(12));
+    // A rolled value without a tier is mapped to the tier it falls in, never asked exactly.
+    assert_eq!(fire.min_value, None);
+    assert!(fire.max_tier.is_some());
+    assert_eq!(mapped.stats[1].max_tier, fire.max_tier);
+    assert_eq!(mapped.stats[1].min, None);
     // A plain mod is preferred over the hybrid that shares its group.
     assert_eq!(mapped.unmatched, vec!["+# to Strength".to_string()]);
     // Life tier 1 needs item level 40: the lowest level that rolls every wanted tier.
@@ -338,6 +348,8 @@ fn a_shared_planner_plans_build_slots_except_uniques() {
             Some(15.0),
             None,
         )],
+        item_level: None,
+        corrupted: false,
     };
     let unique = SlotTarget {
         slots: vec!["Ring 2".into()],
@@ -377,6 +389,8 @@ fn agent_tool_answers_from_the_planner() {
         rarity: Some("rare".into()),
         unique_name: None,
         stats: vec![stat("+# to maximum Life", StatKind::Prefix, None, None)],
+        item_level: None,
+        corrupted: false,
     };
     let profile = BuildProfile {
         slots: vec![slot.clone()],
@@ -442,6 +456,7 @@ fn real_data_ring_plan() {
             stat("+# to maximum Life", StatKind::Prefix, None, None),
             stat("+#% to Fire Resistance", StatKind::Suffix, None, None),
         ],
+        notes: Vec::new(),
     };
     let started = std::time::Instant::now();
     let plans = p.plans(&target, &r, Some(1.0), &CraftRequest::default());

@@ -40,6 +40,9 @@ pub struct ItemMod {
     /// Fractured mods are never removed.
     #[serde(default)]
     pub fractured: bool,
+    /// Added by desecration (counts toward the desecrated limit whatever the mod is).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub desecrated: bool,
 }
 
 /// The item the player wants: a base and the modifiers it must have.

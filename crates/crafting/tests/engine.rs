@@ -12,6 +12,7 @@ fn m(id: &str) -> ItemMod {
         id: id.into(),
         values: Vec::new(),
         fractured: false,
+        desecrated: false,
     }
 }
 

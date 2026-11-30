@@ -24,6 +24,7 @@ fn ring(rarity: Rarity, mods: &[(&str, Vec<i32>)]) -> Item {
                 id: (*id).into(),
                 values: values.clone(),
                 fractured: false,
+                desecrated: false,
             })
             .collect(),
     }

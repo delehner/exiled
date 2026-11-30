@@ -319,6 +319,7 @@ impl<'a> Plan<'a> {
                     .count() as u32
                     >= *k
             }
+            CondC::HasDesecrated => self.engine.has_desecrated(st),
             CondC::TargetModFractured => st.mods.iter().any(|i| {
                 i.fractured
                     && self.reqs[..self.n_target]
@@ -424,6 +425,7 @@ impl<M: Model> Exact<'_, '_, M> {
             }
             CondC::UnwantedMods(a, k) => self.model.unwanted(s, *a, self.target) >= *k,
             CondC::TargetModFractured => self.model.fractured_sat(s) & self.target != 0,
+            CondC::HasDesecrated => self.model.has_desecrated(s),
             CondC::Not(c) => !self.holds(c, s),
             CondC::All(cs) => cs.iter().all(|c| self.holds(c, s)),
             CondC::Any(cs) => cs.iter().any(|c| self.holds(c, s)),

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::policy::{EngineMdp, LumpedProcess};
-use super::{Candidate, PartialBase, Skipped, candidates, guaranteed, meets, rollable};
+use super::{Candidate, PartialBase, Skipped, candidates_in, guaranteed, meets, rollable};
 use crate::data::{Affix, Effect, ModKind, Rarity};
 use crate::engine::{Engine, Error};
 use crate::evaluate::{Prices, SimOptions};
@@ -42,6 +42,13 @@ pub struct OptimizeRequest {
     pub policy_max_states: usize,
     /// What a failed item sells for when the policy starts over: 0 to `base_price`.
     pub salvage: f64,
+    /// Requirements (indices into `target.requirements`) the player's item has fractured:
+    /// plans may also start from a base with the first of them fractured.
+    pub fractured: Vec<usize>,
+    /// What such a fractured base costs; `None` = unknown, `base_price` is used.
+    pub fractured_base_price: Option<f64>,
+    /// Requirements the player's item got from desecration: plans desecrate for them.
+    pub desecrated: Vec<usize>,
 }
 
 impl OptimizeRequest {
@@ -65,6 +72,9 @@ impl OptimizeRequest {
             policy: true,
             policy_max_states: 20_000,
             salvage: 0.0,
+            fractured: Vec::new(),
+            fractured_base_price: None,
+            desecrated: Vec::new(),
         }
     }
 }
@@ -119,6 +129,8 @@ pub struct Ranked {
     pub p_within_budget: Option<f64>,
     pub risk: Risk,
     pub start: Item,
+    /// The plan starts from a bought base with a fractured target mod.
+    pub fractured_base: bool,
     pub guide: String,
     pub notes: Vec<String>,
 }
@@ -136,6 +148,9 @@ pub struct Optimized {
     /// The time budget ran out before everything was priced.
     pub timed_out: bool,
 }
+
+/// Share of the time budget the policy may use (it goes first; the templates get the rest).
+const POLICY_SHARE: f64 = 0.5;
 
 /// Quantile `q` of the total cost under a geometric number of attempts with a mean cost per
 /// attempt (used when the simulation could not finish its crafts).
@@ -178,7 +193,13 @@ impl Engine {
                 "the budget must be a finite amount, at least 0".into(),
             ));
         }
-        let deadline = request.time_budget.map(|d| Instant::now() + d);
+        let started = Instant::now();
+        let deadline = request.time_budget.map(|d| started + d);
+        // The policy goes first with part of the budget, so the templates' simulations of a
+        // hard target can't leave it no time; the templates get the rest.
+        let policy_deadline = request
+            .time_budget
+            .map(|d| started + d.mul_f64(POLICY_SHARE));
         let late = || deadline.is_some_and(|d| Instant::now() >= d);
         let t = &request.target;
         let mut out = Optimized {
@@ -224,15 +245,31 @@ impl Engine {
             })
         };
 
-        let (cands, skipped) = candidates(
+        let (cands, skipped) = candidates_in(
             self,
-            t,
-            request.item_level,
-            request.base_price,
-            &request.partial_bases,
+            &super::Context {
+                target: t,
+                item_level: request.item_level,
+                base_price: request.base_price,
+                partial: &request.partial_bases,
+                allowed: &allowed,
+                fractured: request.fractured.first().copied(),
+                fractured_base_price: request.fractured_base_price,
+                desecrated: request.desecrated.first().copied(),
+            },
         )?;
         out.skipped.extend(skipped);
 
+        if request.policy {
+            self.solve_policy(request, prices, policy_deadline, &allowed, &mut out)?;
+        }
+
+        // Plans built around the player's item (fractured base, desecration) first: they are
+        // the likeliest to be cheap, and the budget may not reach every template.
+        let mut cands = cands;
+        cands.sort_by_key(|c| {
+            !(c.start.mods.iter().any(|m| m.fractured) || c.id.starts_with("desecrate_for"))
+        });
         for c in cands {
             if late() {
                 out.timed_out = true;
@@ -259,18 +296,6 @@ impl Engine {
             }
         }
 
-        if request.policy {
-            if late() {
-                out.timed_out = true;
-                out.skipped.push(Skipped {
-                    id: "policy".into(),
-                    reason: "time budget ran out".into(),
-                });
-            } else {
-                self.solve_policy(request, prices, deadline, &allowed, &mut out)?;
-            }
-        }
-
         out.ranked.sort_by(|a, b| {
             let key = |r: &Ranked| r.expected_cost.unwrap_or(f64::INFINITY);
             key(a).total_cmp(&key(b)).then_with(|| a.id.cmp(&b.id))
@@ -293,9 +318,17 @@ impl Engine {
         let pools: Vec<ModKind> = defs
             .iter()
             .flat_map(|m| m.effects.iter())
-            .filter_map(|e| match e {
-                Effect::AddRandom { pool, .. } => Some(*pool),
-                _ => None,
+            .flat_map(|e| match e {
+                Effect::AddRandom {
+                    pool, with_regular, ..
+                } => {
+                    let mut kinds = vec![*pool];
+                    if *with_regular {
+                        kinds.push(ModKind::Regular);
+                    }
+                    kinds
+                }
+                _ => Vec::new(),
             })
             .collect();
         let on_item: Vec<&str> = c.start.mods.iter().map(|m| m.id.as_str()).collect();
@@ -396,6 +429,7 @@ impl Engine {
             p_within_budget: within,
             risk: Risk::of(expected, std_dev),
             start: c.start.clone(),
+            fractured_base: c.start.mods.iter().any(|m| m.fractured),
             guide,
             notes: c.notes.clone(),
         }))
@@ -495,6 +529,7 @@ impl Engine {
                         p_within_budget: sol.p_within_budget,
                         risk: Risk::Unknown,
                         start,
+                        fractured_base: false,
                         guide: mdp::render(&sol),
                         notes: vec![
                             lumped_note
