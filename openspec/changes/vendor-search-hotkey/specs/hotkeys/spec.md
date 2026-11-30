@@ -39,6 +39,11 @@ Código: `crates/hotkey/src/lib.rs` (`Action::VendorSearch`, `Hotkeys::registere
 - **WHEN** o arquivo tem `hotkeys` sem o campo `vendor_search`
 - **THEN** o atalho da busca no vendedor é F6
 
+#### Scenario: F6 já usado por outro atalho
+
+- **WHEN** um arquivo antigo tem o click-through em F6 e nenhum `vendor_search`
+- **THEN** a busca no vendedor fica com F7 (a primeira livre de F7, F10, F11), o click-through mantém F6 e o log registra a troca
+
 #### Scenario: Opção ligada
 
 - **WHEN** o jogador liga "Vendor search hotkey"

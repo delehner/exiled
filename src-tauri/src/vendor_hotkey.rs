@@ -10,27 +10,14 @@
 //! in the Vendor section), never read from the game or the screen.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use hotkey::press::{self, Io, Outcome};
+use hotkey::press::{self, Io, Outcome, Refused};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::{OVERLAY, State, capture, overlay};
-
-/// A press is running; another one meanwhile is dropped, so a press never overlaps or
-/// repeats.
-static BUSY: AtomicBool = AtomicBool::new(false);
-
-struct BusyGuard;
-
-impl Drop for BusyGuard {
-    fn drop(&mut self) {
-        BUSY.store(false, Ordering::SeqCst);
-    }
-}
 
 /// The overlay's toast for a press that did something or had nothing to send.
 #[derive(Serialize, Clone, Copy)]
@@ -40,6 +27,7 @@ enum Toast {
     NoBuild,
     Empty,
     Failed,
+    Busy,
 }
 
 /// The vendor hotkey was pressed (`hotkey::Action::VendorSearch`): runs on its own thread.
@@ -49,14 +37,21 @@ pub fn on_press(app: &AppHandle) {
 }
 
 fn press(app: &AppHandle) {
-    if BUSY.swap(true, Ordering::SeqCst) {
-        log::debug!("vendor search pressed while the previous one is running; ignored");
-        return;
-    }
-    let _busy = BusyGuard;
     let state = app.state::<Arc<State>>().inner().clone();
     // Also checked here: the hotkey is only registered while on, but a save may be pending.
     let enabled = state.settings().vendor_hotkey;
+    // Shared with the price check; a repeat of a held key (the cooldown) is dropped silently.
+    let _busy = match capture::INPUT.try_acquire(Instant::now(), press::COOLDOWN) {
+        Ok(permit) => permit,
+        Err(Refused::Cooldown) => return,
+        Err(Refused::Running) => {
+            log::debug!("vendor search pressed while another key press is running; ignored");
+            if enabled && capture::game_is_foreground() {
+                show_toast(app, &state, Toast::Busy);
+            }
+            return;
+        }
+    };
     let mut io = GameIo { app };
     let outcome = press::run(&mut io, enabled, || {
         tauri::async_runtime::block_on(crate::vendor::hotkey_text(&state))
@@ -70,11 +65,19 @@ fn press(app: &AppHandle) {
             log::warn!("vendor search hotkey: {e}");
             Toast::Failed
         }
+        Outcome::Aborted => {
+            log::debug!("vendor search hotkey: the game lost the focus; stopped");
+            Toast::Failed
+        }
     };
+    show_toast(app, &state, toast);
+}
+
+fn show_toast(app: &AppHandle, state: &Arc<State>, kind: Toast) {
     if let Some(window) = app.get_webview_window(OVERLAY) {
         // Never takes focus: the game keeps it.
-        overlay::show(&window, &state);
-        let _ = window.emit("vendor-hotkey", toast);
+        overlay::show(&window, state);
+        let _ = window.emit("vendor-hotkey", kind);
     }
 }
 
@@ -96,6 +99,10 @@ impl Io for GameIo<'_> {
             .clipboard()
             .write_text(text.to_owned())
             .map_err(|e| format!("could not write the clipboard: {e}"))
+    }
+
+    fn clipboard_sequence(&mut self) -> u32 {
+        capture::clipboard_sequence()
     }
 
     fn send_chord(&mut self, letter: u8) -> Result<(), String> {

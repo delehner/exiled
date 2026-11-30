@@ -44,12 +44,13 @@
   let logEventSeen = false;
 
   // The result of a vendor search hotkey press, shown briefly.
-  type VendorToast = "filled" | "no_build" | "empty" | "failed";
+  type VendorToast = "filled" | "no_build" | "empty" | "failed" | "busy";
   const TOAST_KEYS: Record<VendorToast, MessageKey> = {
     filled: "vendor.hotkey.filled",
     no_build: "vendor.hotkey.noBuild",
     empty: "vendor.hotkey.empty",
     failed: "vendor.hotkey.failed",
+    busy: "vendor.hotkey.busy",
   };
   let toast = $state<VendorToast | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;

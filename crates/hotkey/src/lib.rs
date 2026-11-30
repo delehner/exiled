@@ -67,6 +67,15 @@ impl Action {
         }
     }
 
+    /// Keys tried, in order, when the default is taken by another hotkey the player set
+    /// (an old file with the click-through on F6, say). Free F-row keys without warnings.
+    pub fn fallback_keys(self) -> &'static [&'static str] {
+        match self {
+            Action::VendorSearch => &["F7", "F10", "F11"],
+            _ => &[],
+        }
+    }
+
     /// The defaults of ADR 0007, replaced by ADR 0008 (D is a movement key). The vendor
     /// search came after, so it has none.
     pub fn old_default_keys(self) -> Option<&'static str> {
@@ -284,12 +293,17 @@ impl Hotkeys {
             }
             let action = problem.action;
             let default = action.default_keys();
-            let default_free = Action::ALL
-                .iter()
-                .filter(|other| **other != action)
-                .filter_map(|other| out.get(*other))
-                .all(|keys| keys != default);
-            let replacement = default_free.then(|| default.to_owned());
+            let free = |keys: &str| {
+                Action::ALL
+                    .iter()
+                    .filter(|other| **other != action)
+                    .filter_map(|other| out.get(*other))
+                    .all(|taken| taken != keys)
+            };
+            let replacement = std::iter::once(default)
+                .chain(action.fallback_keys().iter().copied())
+                .find(|keys| free(keys))
+                .map(str::to_owned);
             notes.push(format!(
                 "{} hotkey {:?} not usable ({}); {}",
                 action.label(),
@@ -546,6 +560,32 @@ mod tests {
         assert_eq!(fixed, keys("F3", "-", "-"));
         assert!(notes[0].ends_with("turned off"), "{notes:?}");
         assert_eq!(fixed.check().problems, vec![]);
+    }
+
+    #[test]
+    fn the_vendor_search_takes_a_fallback_when_f6_is_taken() {
+        // An old file that put the click-through on F6: the vendor search is not lost.
+        let (fixed, notes) = keys("F2", "F3", "F6").sanitized();
+        assert_eq!(fixed.vendor_search.as_deref(), Some("F7"));
+        assert_eq!(fixed.click_through.as_deref(), Some("F6"));
+        assert!(notes[0].ends_with("using F7"), "{notes:?}");
+        assert_eq!(fixed.check().problems, vec![]);
+        // And the next one when that is taken too.
+        let (fixed, _) = Hotkeys {
+            toggle_overlay: Some("F7".into()),
+            ..keys("F2", "F3", "F6")
+        }
+        .sanitized();
+        assert_eq!(fixed.vendor_search.as_deref(), Some("F10"));
+    }
+
+    #[test]
+    fn the_fallback_keys_are_free_of_errors_and_warnings() {
+        for text in Action::VendorSearch.fallback_keys() {
+            let shortcut: Shortcut = text.parse().unwrap();
+            assert_eq!(shortcut.rejection(), None, "{text}");
+            assert_eq!(shortcut.warning(), None, "{text}");
+        }
     }
 
     #[test]
