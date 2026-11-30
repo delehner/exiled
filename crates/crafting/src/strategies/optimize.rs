@@ -159,7 +159,9 @@ pub struct Optimized {
     pub timed_out: bool,
 }
 
-/// Share of the time budget the policies may use (they go first; the templates get the rest).
+/// Share of the time budget the policies' solving may use (they go first; the templates get
+/// the rest). Each policy's simulation then takes up to `POLICY_SIM_TIME` more, inside the
+/// whole budget.
 const POLICY_SHARE: f64 = 0.6;
 
 /// Time each policy's simulation may take after it is solved (for the flow and the spread of
@@ -535,7 +537,7 @@ impl Engine {
         }))
     }
 
-    fn policy_flow(&self, trie: &crate::mdp::PolicyTrie) -> Vec<domain::FlowStep> {
+    fn policy_flow(&self, trie: &crate::mdp::PolicyTrie) -> (Vec<domain::FlowStep>, bool) {
         crate::flow::policy(self, trie)
     }
 
@@ -631,12 +633,14 @@ impl Engine {
                     });
                 } else if let Some(cost) = sol.expected_cost {
                     let (flow, rough, p_hit) = match &sol.trie {
-                        Some(t) if t.hits > 0 => (
-                            self.policy_flow(t),
-                            crate::flow::policy_is_rough(t),
-                            Some(t.hits as f64 / t.attempts as f64),
-                        ),
-                        Some(t) => (self.policy_flow(t), true, None),
+                        Some(t) => {
+                            let (flow, cut) = self.policy_flow(t);
+                            (
+                                flow,
+                                cut || crate::flow::policy_is_rough(t),
+                                (t.hits > 0).then(|| t.hits as f64 / t.attempts as f64),
+                            )
+                        }
                         None => (Vec::new(), false, None),
                     };
                     out.ranked.push(Ranked {

@@ -8,7 +8,7 @@ Depois de testar o build 1.0, o Denilson avaliou que a tela de craft "tem pouco 
 - Clicar (ou Enter, ou Tab/setas) num nó abre um cartão com o **porquê** do passo em palavras simples, as chances do passo, os mods que ele pode adicionar (com a chance de cada um, os mods do alvo marcados) e o que um erro significa.
 - **Distribuição de custo**: histograma do custo total simulado, com a cauda barata (p10), a mediana, a média (valor esperado) e a cauda cara (p90), na unidade escolhida no `UnitSelect`.
 - **Item vs alvo**: cada mod do alvo marcado como já presente na base (fraturado) ou adicionado pelo plano, com o passo que o adiciona.
-- O `domain::CraftPlanSummary` ganha `flow` (passos do diagrama) e `cost_quantiles` (19 percentis), e `p10` passa a vir preenchido; o crate `crafting` gera o fluxo da mesma árvore de estratégia que foi precificada, com as figuras por passo da simulação já existente (sem simulação extra). A política ótima (tabela de estados) não tem fluxo: a tela diz isso e mostra só o gráfico de custo e os mods.
+- O `domain::CraftPlanSummary` ganha `flow` (passos do diagrama) e `cost_quantiles` (19 percentis), e `p10` passa a vir preenchido; o crate `crafting` gera o fluxo da mesma árvore de estratégia que foi precificada, com as figuras por passo da simulação já existente (sem simulação extra). A política ótima (tabela de estados) ganha o fluxo na change `crafting-policy-flow`.
 - Textos novos nos 7 catálogos de idioma; só tokens de `src/theme.css`; sem dependência nova (SVG e Svelte).
 
 ## Capabilities

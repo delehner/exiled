@@ -53,7 +53,7 @@ fn policy() -> crafting::Ranked {
 #[test]
 fn policy_plans_get_a_flow_and_a_spread() {
     let p = policy();
-    assert!(!p.flow.is_empty());
+    assert!(!p.flow.is_empty() && p.flow.len() <= 40);
     assert!(p.p50_cost.is_some() && p.p90_cost.is_some() && p.p10_cost.is_some());
     assert_eq!(p.quantiles.len(), 19);
     assert!(p.quantiles.windows(2).all(|w| w[0] <= w[1]));
@@ -78,7 +78,7 @@ fn policy_plans_get_a_flow_and_a_spread() {
 }
 
 #[test]
-fn step_costs_add_up_to_the_simulated_mean() {
+fn step_costs_add_up_to_the_policys_mean() {
     let p = policy();
     // Per attempt: the base plus the steps; a craft takes 1 / p_hit attempts on average.
     // No salvage in this request, so failed attempts have no refund.
@@ -88,6 +88,14 @@ fn step_costs_add_up_to_the_simulated_mean() {
     assert!(
         (from_flow - mean).abs() <= 0.05 * mean,
         "flow {from_flow} vs mean {mean}"
+    );
+    // The right-skewed spread: the median sits under the mean, and the percentiles (5th to
+    // 95th) average close to it.
+    assert!(p.p50_cost.unwrap() < mean);
+    let avg = p.quantiles.iter().sum::<f64>() / p.quantiles.len() as f64;
+    assert!(
+        (avg - mean).abs() <= 0.25 * mean,
+        "quantile mean {avg} vs {mean}"
     );
 }
 

@@ -140,6 +140,8 @@ pub struct Solution {
     pub states: usize,
     /// Value iteration met the tolerance.
     pub converged: bool,
+    /// Mean of the sampled total costs (finished crafts), a check on `expected_cost`.
+    pub sim_mean: Option<f64>,
     pub p10_cost: Option<f64>,
     pub p50_cost: Option<f64>,
     pub p90_cost: Option<f64>,
@@ -180,6 +182,8 @@ pub enum NodeKind {
     Hit,
     /// The attempt ended by starting over.
     Restart,
+    /// The attempt ended with nothing to do (or too many actions).
+    Stuck,
 }
 
 /// One node of the simulated attempts: the same action sequence and outcomes.
@@ -208,6 +212,10 @@ pub struct PolicyTrie {
     pub attempts: u64,
     /// Attempts that ended with the target.
     pub hits: u64,
+    /// Attempts that ended stuck (no action, no restart, or too many actions).
+    pub stuck: u64,
+    /// Some attempts were not traced (the tree reached its node limit).
+    pub truncated: bool,
     /// `(id, name)` of the actions used.
     pub actions: Vec<(String, String)>,
     /// Node 0 is the start; the others are in creation order (parents first).
@@ -449,6 +457,7 @@ pub fn solve<M: Process>(
         expected_cost: None,
         states: n,
         converged,
+        sim_mean: None,
         p10_cost: None,
         p50_cost: None,
         p90_cost: None,
@@ -519,6 +528,7 @@ pub fn solve<M: Process>(
         expected_cost: expected,
         states: n,
         converged,
+        sim_mean: None,
         p10_cost: None,
         p50_cost: None,
         p90_cost: None,
@@ -627,12 +637,19 @@ fn simulate_policy<M: Process>(
     // (parent, outcome, action | HIT | RESTART) → node.
     const HIT: u32 = u32::MAX;
     const RESTART: u32 = u32::MAX - 1;
+    const STUCK: u32 = u32::MAX - 2;
     let mut index: HashMap<(usize, Outcome, u32), usize> = HashMap::new();
-    let mut child = |nodes: &mut Vec<TrieNode>, parent: usize, outcome: Outcome, key: u32| {
+    let mut truncated = false;
+    let mut child = |nodes: &mut Vec<TrieNode>,
+                     truncated: &mut bool,
+                     parent: usize,
+                     outcome: Outcome,
+                     key: u32| {
         if let Some(&i) = index.get(&(parent, outcome, key)) {
             return Some(i);
         }
         if nodes.len() >= MAX_TRIE_NODES {
+            *truncated = true;
             return None;
         }
         nodes.push(TrieNode {
@@ -641,6 +658,7 @@ fn simulate_policy<M: Process>(
             kind: match key {
                 HIT => NodeKind::Hit,
                 RESTART => NodeKind::Restart,
+                STUCK => NodeKind::Stuck,
                 a => NodeKind::Action(a),
             },
             reach: 0,
@@ -675,8 +693,13 @@ fn simulate_policy<M: Process>(
         let mut tracking = true;
         let mut last = Outcome::Start;
         let mut end = End::Stuck;
+        let mut cut = false;
         let mut restart_cost = 0.0;
-        for _ in 0..opts.max_actions {
+        for step in 0..opts.max_actions {
+            if step % 4096 == 4095 && sim_late(opts, until) {
+                cut = true;
+                break;
+            }
             visits[s] += 1;
             if g.goal[s] {
                 end = End::Hit;
@@ -697,7 +720,7 @@ fn simulate_policy<M: Process>(
                     last == Outcome::Same && nodes[o].kind == NodeKind::Action(key)
                 });
                 if !same {
-                    open = child(&mut nodes, open.unwrap_or(0), last, key);
+                    open = child(&mut nodes, &mut truncated, open.unwrap_or(0), last, key);
                     if let Some(o) = open {
                         nodes[o].reach += 1;
                         path.push(o);
@@ -736,13 +759,24 @@ fn simulate_policy<M: Process>(
             last = class;
             s = next;
         }
+        if cut {
+            // Stopped by the clock mid-attempt: not an outcome of the policy.
+            attempts -= 1;
+            nodes[0].reach -= 1;
+            break;
+        }
         if end == End::Stuck {
             stuck += 1;
+            if tracking
+                && let Some(t) = child(&mut nodes, &mut truncated, open.unwrap_or(0), last, STUCK)
+            {
+                nodes[t].reach += 1;
+            }
             continue;
         }
         if tracking {
             let key = if end == End::Hit { HIT } else { RESTART };
-            if let Some(t) = child(&mut nodes, open.unwrap_or(0), last, key) {
+            if let Some(t) = child(&mut nodes, &mut truncated, open.unwrap_or(0), last, key) {
                 nodes[t].reach += 1;
                 path.push(t);
             }
@@ -775,6 +809,8 @@ fn simulate_policy<M: Process>(
     sol.trie = Some(PolicyTrie {
         attempts,
         hits,
+        stuck,
+        truncated,
         actions,
         nodes,
     });
@@ -803,7 +839,7 @@ fn simulate_policy<M: Process>(
             let failures = if q >= 1.0 {
                 0.0
             } else {
-                ((1.0 - rng.unit()).ln() / (1.0 - q).ln()).floor().max(0.0)
+                ((-rng.unit()).ln_1p() / (-q).ln_1p()).floor().max(0.0)
             };
             if rng.unit() >= p_hit_given_end {
                 continue;
@@ -825,18 +861,19 @@ fn simulate_policy<M: Process>(
     }
     sol.runs = runs;
     sol.finished = costs.len() as u32;
+    sol.sim_mean = (!costs.is_empty()).then(|| costs.iter().sum::<f64>() / costs.len() as f64);
     costs.sort_by(f64::total_cmp);
-    let pct = |q: f64| -> Option<f64> {
-        // Unfinished crafts sit above every finished one.
-        let rank = ((q * f64::from(runs)).ceil() as usize).max(1);
+    // `i` twentieths: unfinished crafts sit above every finished one.
+    let pct = |i: usize| -> Option<f64> {
+        let rank = (i * runs as usize).div_ceil(20).max(1);
         (hits >= MIN_HITS_FOR_QUANTILES && rank <= costs.len()).then(|| costs[rank - 1])
     };
-    sol.p10_cost = pct(0.1);
-    sol.p50_cost = pct(0.5);
-    sol.p90_cost = pct(0.9);
-    let all: Option<Vec<f64>> = (1..20).map(|i| pct(f64::from(i) * 0.05)).collect();
+    sol.p10_cost = pct(2);
+    sol.p50_cost = pct(10);
+    sol.p90_cost = pct(18);
+    let all: Option<Vec<f64>> = (1..20).map(pct).collect();
     sol.quantiles = all.unwrap_or_default();
-    if opts.budget.is_some() {
+    if opts.budget.is_some() && hits >= MIN_HITS_FOR_QUANTILES {
         sol.p_within_budget = Some(f64::from(within) / f64::from(runs));
     }
     let total: u64 = visits.iter().sum();
