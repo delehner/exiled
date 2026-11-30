@@ -38,10 +38,58 @@ pub struct Settings {
     /// defaults when loaded, unless the player changed them.
     #[serde(default = "legacy_defaults_version")]
     pub hotkey_defaults_version: u32,
+    /// The assistant's AI provider. The player's own key (BYOK) is kept in the OS keyring,
+    /// never here.
+    #[serde(deserialize_with = "provider_or_default")]
+    pub assistant_provider: AssistantProvider,
+    /// Model id sent to the provider. The default lives here, in the settings, not in the
+    /// agent code; the player can pick another one.
+    pub assistant_model: String,
+    /// "Let the assistant search trade": one trade search per message, only while trade
+    /// pricing is on too. Off by default (ADR 0009).
+    pub assistant_trade: bool,
+    /// "Share level and zone with the AI provider": level, class/ascendancy and zone from
+    /// the game log, only while the log is on too. Off by default (CLAUDE.md, ADR 0009).
+    pub assistant_share_progress: bool,
 }
 
 fn legacy_defaults_version() -> u32 {
     1
+}
+
+/// AI providers the assistant can use. Anthropic first; others come later behind the
+/// same `agent::LlmProvider` trait.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantProvider {
+    #[default]
+    Anthropic,
+}
+
+/// An unknown provider in the file (e.g. written by a newer version) falls back to the
+/// default instead of making the whole file invalid.
+fn provider_or_default<'de, D>(deserializer: D) -> Result<AssistantProvider, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// Model used until the player picks another: Claude Sonnet 5.5, the best mix of speed
+/// and reasoning in Anthropic's model list (the settings also suggest Haiku 5.5 and
+/// Opus 5.5).
+pub const DEFAULT_ASSISTANT_MODEL: &str = "claude-sonnet-5-5";
+const MAX_MODEL_LEN: usize = 100;
+
+/// A model id as the provider names it: ASCII letters, digits and `-._:@/`, at most
+/// [`MAX_MODEL_LEN`] characters.
+fn valid_model(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= MAX_MODEL_LEN
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:@/".contains(c))
 }
 
 impl Default for Settings {
@@ -56,6 +104,10 @@ impl Default for Settings {
             copy_item_notice_seen: false,
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            assistant_provider: AssistantProvider::Anthropic,
+            assistant_model: DEFAULT_ASSISTANT_MODEL.to_string(),
+            assistant_trade: false,
+            assistant_share_progress: false,
         }
     }
 }
@@ -74,6 +126,10 @@ impl Settings {
                 .league
                 .map(|l| l.trim().to_owned())
                 .filter(|l| !l.is_empty()),
+            assistant_model: Some(self.assistant_model.trim())
+                .filter(|m| valid_model(m))
+                .unwrap_or(DEFAULT_ASSISTANT_MODEL)
+                .to_owned(),
             ..self
         }
     }
@@ -82,6 +138,13 @@ impl Settings {
     /// form. A hotkey that fails [`hotkey::Hotkeys::check`] refuses the whole save, with the
     /// message the settings show.
     pub fn validated_from_ui(self) -> Result<Self, String> {
+        let model = self.assistant_model.trim();
+        if !model.is_empty() && !valid_model(model) {
+            return Err(format!(
+                "assistant model: use the id the provider gives (letters, digits and -._:@/, \
+                 at most {MAX_MODEL_LEN} characters)"
+            ));
+        }
         let checked = self.hotkeys.check();
         if let Some(problem) = checked.first_error() {
             return Err(format!(
@@ -183,7 +246,11 @@ mod tests {
                     "toggle_overlay": "F3",
                     "click_through": "F4"
                 },
-                "hotkey_defaults_version": 2
+                "hotkey_defaults_version": 2,
+                "assistant_provider": "anthropic",
+                "assistant_model": "claude-sonnet-5-5",
+                "assistant_trade": false,
+                "assistant_share_progress": false
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -350,6 +417,48 @@ mod tests {
     }
 
     #[test]
+    fn assistant_opt_ins_are_off_and_old_files_get_them_off() {
+        let s: Settings =
+            serde_json::from_str(r#"{"trade_enabled":true,"log_enabled":true}"#).unwrap();
+        assert!(!s.assistant_trade);
+        assert!(!s.assistant_share_progress);
+        assert_eq!(s.assistant_model, DEFAULT_ASSISTANT_MODEL);
+        assert_eq!(s.assistant_provider, AssistantProvider::Anthropic);
+        // An unknown provider (a newer version) keeps the rest of the file.
+        let s: Settings =
+            serde_json::from_str(r#"{"trade_enabled":true,"assistant_provider":"other"}"#).unwrap();
+        assert!(s.trade_enabled);
+        assert_eq!(s.assistant_provider, AssistantProvider::Anthropic);
+    }
+
+    #[test]
+    fn assistant_model_is_checked() {
+        let with = |m: &str| Settings {
+            assistant_model: m.into(),
+            ..Settings::default()
+        };
+        assert_eq!(
+            with("  claude-opus-5-5 ")
+                .validated_from_ui()
+                .unwrap()
+                .assistant_model,
+            "claude-opus-5-5"
+        );
+        assert_eq!(
+            with("   ").validated_from_ui().unwrap().assistant_model,
+            DEFAULT_ASSISTANT_MODEL,
+            "blank = the default"
+        );
+        assert!(with("claude sonnet").validated_from_ui().is_err());
+        assert!(with(&"x".repeat(101)).validated_from_ui().is_err());
+        // From the file: a bad id falls back to the default instead of failing.
+        assert_eq!(
+            with("<script>").validated().assistant_model,
+            DEFAULT_ASSISTANT_MODEL
+        );
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -368,6 +477,10 @@ mod tests {
                 click_through: Some("F6".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            assistant_provider: AssistantProvider::Anthropic,
+            assistant_model: "claude-haiku-5-5".into(),
+            assistant_trade: true,
+            assistant_share_progress: true,
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

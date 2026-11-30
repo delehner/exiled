@@ -22,6 +22,7 @@ Early development. What exists today:
 - `crates/hotkey`: parses and checks hotkeys (refuses clipboard and Windows shortcuts, warns about Path of Exile 2 default keys) and the hotkey settings.
 - `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
 - Build view: paste a Path of Building (PoE 2) export code to see the class, ascendancy, level, skill groups (main skill) and the items per slot. **Price this build** prices every equipped item in three tiers (budget, recommended, ideal) with a total: uniques with poe2scout, the rest with the trade site when it is on, one search at a time within its rate limit, only when you click ([ADR 0006](docs/adr/0006-build-cost-searches-on-click.md)).
+- `crates/agent`: the assistant: Anthropic's Messages API with your own key (BYOK), streaming, and the tool loop over the shared agent tools (at most one trade search per question), tested offline with a fake provider.
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config) and the summary the Build view shows.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases. What the app does, requirement by requirement, is specified with OpenSpec in [`openspec/specs/`](openspec/specs/); work in progress is in [`openspec/changes/`](openspec/changes/).
@@ -34,7 +35,8 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - The only key it ever sends to the game is **one Ctrl+C** when you press the price-check hotkey, so the game copies the item under your mouse, and only while Path of Exile 2 is the window in front. No other key, no repeats, no timers ([ADR 0007](docs/adr/0007-one-key-price-check.md)). Turn off **Copy the item for me** in the settings to press Ctrl+C yourself instead.
 - It never reads game memory, moves the cursor, clicks for you, or modifies game files.
 - It searches the trade site (when turned on) only when you press the price-check hotkey or click **Search again** or **Price this build**, never while you type. A build price sends its searches one at a time, within the trade site's rate limit, and can be cancelled.
-- It reads the game log (`Client.txt`) only if you turn on **Read game log** in the settings (off by default), read-only and without locking the file, for your level and the current zone. Nothing from it leaves your machine.
+- It reads the game log (`Client.txt`) only if you turn on **Read game log** in the settings (off by default), read-only and without locking the file, for your level and the current zone. Nothing from it leaves your machine, except your level, class and zone to the assistant's AI provider if you also turn on **Share level and zone with the AI provider** (off by default).
+- The assistant (**Ask**) runs only when you send it a question, with your own Anthropic API key, kept in the Windows Credential Manager. Each question sends your message, your build and the items and prices it looks up to Anthropic. It searches the trade site at most once per question, and only if you turn on **Let the assistant search trade** (off by default).
 - A pasted build code is decoded locally and saved in the app's config folder; build site links (pobb.in, poe.ninja) are never opened.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
 - It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". No telemetry.

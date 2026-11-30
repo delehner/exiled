@@ -21,6 +21,7 @@
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod agent;
 mod builds;
 mod capture;
 mod game_log;
@@ -93,6 +94,8 @@ struct State {
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
     game_log: Arc<game_log::GameLog>,
+    /// The assistant's conversation and run state (`agent.rs`).
+    agent: agent::Agent,
 }
 
 impl State {
@@ -145,6 +148,7 @@ pub fn run() {
                 search_busy: AtomicBool::new(false),
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
+                agent: agent::Agent::default(),
             });
             app.manage(state.clone());
             // Looking for the default Client.txt locations touches the disk: off the main
@@ -198,6 +202,14 @@ pub fn run() {
             builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
+            agent::agent_send,
+            agent::agent_cancel,
+            agent::agent_reset,
+            agent::get_agent_history,
+            agent::set_api_key,
+            agent::clear_api_key,
+            agent::has_api_key,
+            agent::open_api_key_page,
             updater::check_update,
             updater::pending_update,
             updater::install_update

@@ -92,8 +92,14 @@ impl Builds {
         }
     }
 
+    /// The last build price of the active build, as other features read it (the agent's
+    /// `build_cost` tool). Never starts a run (ADR 0006).
+    pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
+        lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
+    }
+
     /// The active build, decoding the saved code the first time.
-    async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+    pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();
         if current.is_some() {
             return Ok(current);

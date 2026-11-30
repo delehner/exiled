@@ -7,6 +7,8 @@
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
+  import AgentPanel from "./lib/AgentPanel.svelte";
+  import { nav, navigate, showPriceCheck } from "./lib/nav.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -27,6 +29,7 @@
       listen<CheckEvent>("check", (e) => {
         check = e.payload;
         buildOpen = false;
+        showPriceCheck();
       }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
@@ -94,7 +97,20 @@
     {#if clickThrough}<span class="badge">click-through</span>{/if}
     <button
       class="text"
-      onclick={() => (buildOpen = !buildOpen)}
+      onclick={() => {
+        buildOpen = false;
+        if (nav.route.view === "agent") showPriceCheck();
+        else navigate({ view: "agent" });
+      }}
+      aria-pressed={nav.route.view === "agent"}
+      class:active={nav.route.view === "agent"}>Ask</button
+    >
+    <button
+      class="text"
+      onclick={() => {
+        showPriceCheck();
+        buildOpen = !buildOpen;
+      }}
       aria-pressed={buildOpen}
       class:active={buildOpen}>Build</button
     >
@@ -158,7 +174,9 @@
       }}
     />{/if}
 
-  {#if buildOpen}
+  {#if nav.route.view === "agent"}
+    <AgentPanel prompt={nav.route.prompt} onopensettings={() => (settingsOpen = true)} />
+  {:else if buildOpen}
     <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
   {:else if !check}
     {#if !priceKey}
