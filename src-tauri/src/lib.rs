@@ -35,6 +35,7 @@ const TRADE_DISABLED: &str = "trade_disabled";
 const TRAY: &str = "exiled";
 const MENU_SHOW: &str = "tray:show";
 const MENU_SETTINGS: &str = "tray:settings";
+const MENU_CHECK_UPDATES: &str = "tray:check-updates";
 const MENU_QUIT: &str = "tray:quit";
 
 /// What the UI receives for each price check.
@@ -293,7 +294,8 @@ fn on_toggle_click_through(app: &AppHandle) {
     let _ = window.emit("click-through", enabled);
 }
 
-/// Tray icon with Show overlay, Settings, the unavailable hotkeys (disabled) and Quit.
+/// Tray icon with Show overlay, Settings, Check for updates, the unavailable hotkeys
+/// (disabled) and Quit.
 /// Left click shows the overlay; right click opens the menu.
 fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
@@ -308,6 +310,13 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
         app,
         MENU_SETTINGS,
         "Settings",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_CHECK_UPDATES,
+        "Check for updates",
         true,
         None::<&str>,
     )?)?;
@@ -363,6 +372,11 @@ fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
             if let Some(window) = show_from_tray(app) {
                 let _ = window.emit("open-settings", ());
             }
+        }
+        MENU_CHECK_UPDATES => {
+            // Show the overlay so the banner can report the result, whatever it is.
+            show_from_tray(app);
+            updater::check_in_background(app, true);
         }
         MENU_QUIT => app.exit(0),
         _ => {}
