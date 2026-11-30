@@ -21,6 +21,7 @@
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod agent;
 mod builds;
 mod capture;
 mod crafting;
@@ -107,6 +108,8 @@ struct State {
     guide: guide::Guide,
     /// Craft plans, buy prices and the crafting data (`crafting.rs`).
     crafting: crate::crafting::Crafting,
+    /// The assistant's conversation and run state (`agent.rs`).
+    agent: agent::Agent,
 }
 
 impl State {
@@ -177,6 +180,7 @@ pub fn run() {
                 upgrades: upgrades::Upgrades::default(),
                 guide: guide::Guide::new(app.path().app_cache_dir()?),
                 crafting: crate::crafting::Crafting::default(),
+                agent: agent::Agent::default(),
             });
             app.manage(state.clone());
             guide::follow_log(app.handle());
@@ -244,6 +248,14 @@ pub fn run() {
             crafting::get_craft_state,
             crafting::craft_currencies,
             crafting::craft_buy_price,
+            agent::agent_send,
+            agent::agent_cancel,
+            agent::agent_reset,
+            agent::get_agent_history,
+            agent::set_api_key,
+            agent::clear_api_key,
+            agent::has_api_key,
+            agent::open_api_key_page,
             updater::check_update,
             updater::pending_update,
             updater::install_update

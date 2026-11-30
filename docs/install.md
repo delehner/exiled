@@ -121,6 +121,7 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 - **Hotkeys**: the price-check, show/hide overlay and click-through keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
+- **Assistant (AI)**: your Anthropic API key, the model and two options, both off by default. See [Assistant](#assistant).
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
@@ -171,6 +172,25 @@ Where it looks when **Client.txt path** is empty:
 For any other folder, paste the full path in **Client.txt path**.
 
 Limits: only the English game client's messages are recognised. The log has no character id, so a party member's level up would show too. The line formats come from community tools and have not been checked against every patch yet.
+
+### Assistant
+
+**Ask** in the overlay header opens the assistant: ask about your build, item prices, upgrades or levelling in your own words. It answers with numbers from exiled's own tools (poe2scout prices, the trade site, your build and its last price) and lists the tools it used under each answer, with where the numbers came from. It never guesses a price.
+
+Set it up once:
+
+1. Open the settings (⚙), section **Assistant (AI)**, and click **Get a key**: Anthropic's key page opens in your browser. Create a key there (you need an Anthropic account with credit; you pay Anthropic for what you use, exiled charges nothing and hosts no AI).
+2. Paste the key in **API key** and click **Save**. It is kept in the Windows Credential Manager (as `anthropic-api-key.exiled`), never in `settings.json` or the log, and sent only to Anthropic. **Remove key** deletes it.
+3. **Model**: `claude-sonnet-5-5` by default; `claude-haiku-5-5` is faster and cheaper, `claude-opus-5-5` stronger and slower. Any model id Anthropic accepts can be typed.
+
+What it does and doesn't do:
+
+- It runs only when you send a question. Nothing else (a hotkey, the game log, a timer) starts it. **Stop** cancels an answer; **New chat** forgets the conversation (it is kept in memory only, never saved).
+- Each question sends Anthropic your message, your imported build, and the items and prices the assistant looks up. It never reads the clipboard or the screen and never sends anything to the game.
+- **Let the assistant search trade** (off by default): with it on, and **Price rares with the trade site** on too, the assistant may run one trade search per question, for the first item it prices, within the trade site's rate limit and without retries. Off, it prices rares only when you price-check them.
+- **Share level and zone with the AI provider** (off by default): with it on, and **Read game log** on too, your level, class or ascendancy and current zone with its area level are sent to Anthropic when the assistant looks at your build or guide. Nothing else from the log, and never your character's name. Off, it asks you for your level.
+- It never starts **Price this build**: it uses the last build price, or asks you to click the button.
+- Guide, upgrade and crafting answers arrive with those features; until then the assistant says they are not available yet.
 
 ### Updates
 

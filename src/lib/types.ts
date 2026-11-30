@@ -143,7 +143,18 @@ export interface Settings {
   hotkey_defaults_version: number;
   /** League to price in; null = poe2scout's current league. */
   league: string | null;
+  /** The assistant's AI provider (BYOK; the key is in the OS keyring, never here). */
+  assistant_provider: AssistantProvider;
+  /** Model id sent to the provider. */
+  assistant_model: string;
+  /** "Let the assistant search trade": one search per message, only with trade on. Off by default. */
+  assistant_trade: boolean;
+  /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
+  assistant_share_progress: boolean;
 }
+
+/** Mirrors `settings::AssistantProvider`. */
+export type AssistantProvider = "anthropic";
 
 /** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
 export interface LeagueInfo {
@@ -161,6 +172,10 @@ export const DEFAULT_SETTINGS: Settings = {
   copy_item_notice_seen: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
+  assistant_provider: "anthropic",
+  assistant_model: "claude-sonnet-5-5",
+  assistant_trade: false,
+  assistant_share_progress: false,
 };
 
 /** What the game log says (`log_watcher::Progress`). */

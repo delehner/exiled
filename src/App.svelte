@@ -17,9 +17,9 @@
   import BuildPanel from "./lib/BuildPanel.svelte";
   import GuidePanel from "./lib/GuidePanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
-  import Placeholder from "./lib/Placeholder.svelte";
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
   import CraftPanel from "./lib/CraftPanel.svelte";
+  import AgentPanel from "./lib/AgentPanel.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -253,7 +253,9 @@
       />
     {/key}
   {:else if nav.route.view === "agent"}
-    <Placeholder title="Assistant" />
+    {#key nav.route}
+      <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
+    {/key}
   {:else if !check}
     {#if !priceKey}
       <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
