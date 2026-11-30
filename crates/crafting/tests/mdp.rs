@@ -168,6 +168,17 @@ fn unreachable_and_too_large() {
         solve(&toy, &tiny, None),
         Err(crafting::Error::TooLarge)
     ));
+    // A cancel from another thread stops it like the deadline.
+    let cancelled = SolveOptions {
+        cancel: Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+            true,
+        ))),
+        ..SolveOptions::default()
+    };
+    assert!(matches!(
+        solve(&toy, &cancelled, None),
+        Err(crafting::Error::TooLarge)
+    ));
 }
 
 /// From the start only a dead end is reachable; restarting is allowed everywhere.

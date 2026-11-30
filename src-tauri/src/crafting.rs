@@ -1234,35 +1234,96 @@ pub async fn craft_fractured_base_price(
     Ok(quote.to_price(rates.as_ref().map(|r| r.as_ref() as &dyn Rates)))
 }
 
+/// Time budget of the agent's `craft_plan`: shorter than the Craft view's, so a chat turn
+/// doesn't wait long (the plan says when it stopped early).
+const AGENT_PLAN_BUDGET: Duration = Duration::from_secs(8);
+
 /// The agent's `craft_plan` tool for a build slot (`domain::ToolCall::CraftPlan`): the same
-/// planner as the Craft view, with its default request. poe2scout only.
+/// planner as the Craft view, with [`AGENT_PLAN_BUDGET`], inside the same hard bounds as a
+/// Craft view plan (`crafting::bounded`): the data and rates load within
+/// [`PLAN_PREPARE_LIMIT`], the plan within its budget plus [`PLAN_MARGIN`], and past that the
+/// cancel flag stops it. poe2scout only.
 pub async fn craft_plan_for_agent(
     app: &AppHandle,
     state: &Arc<State>,
     slot: String,
 ) -> Result<domain::ToolOutput, domain::ToolError> {
     let failed = |message: String| domain::ToolError::Failed { message };
-    let build = state
-        .builds
-        .active()
-        .await
-        .map_err(failed)?
-        .ok_or(domain::ToolError::NoBuild)?;
-    let rates = state
-        .pricer
-        .rates_snapshot()
-        .await
-        .ok_or_else(|| failed("currency prices are unavailable (poe2scout)".into()))?;
-    let planner = planner(app, state, rates.league())
-        .await
-        .map_err(failed)?
-        .planner;
-    let profile = build.profile();
-    tauri::async_runtime::spawn_blocking(move || {
-        ::crafting::craft_plan_tool(planner.as_ref(), Some(&profile), &slot, rates.as_ref())
-    })
-    .await
-    .map_err(|e| failed(format!("the craft plan stopped: {e}")))?
+    let watch = ::crafting::bounded::Watch::new(Arc::new(AtomicBool::new(false)));
+    let limits = ::crafting::bounded::Limits {
+        prepare: PLAN_PREPARE_LIMIT,
+        work: AGENT_PLAN_BUDGET + PLAN_MARGIN,
+        grace: PLAN_GRACE,
+        poll: Duration::from_millis(50),
+    };
+    let task = tauri::async_runtime::spawn({
+        let (app, state, watch) = (app.clone(), state.clone(), watch.clone());
+        async move {
+            let _end = ::crafting::bounded::Finished(watch.clone());
+            let failed = |message: String| domain::ToolError::Failed { message };
+            let build = state
+                .builds
+                .active()
+                .await
+                .map_err(failed)?
+                .ok_or(domain::ToolError::NoBuild)?;
+            let rates = state
+                .pricer
+                .rates_snapshot()
+                .await
+                .ok_or_else(|| failed("currency prices are unavailable (poe2scout)".into()))?;
+            let planner = planner(&app, &state, rates.league())
+                .await
+                .map_err(failed)?
+                .planner;
+            let profile = build.profile();
+            let request = CraftRequest {
+                top: 1,
+                time_budget_ms: Some(AGENT_PLAN_BUDGET.as_millis() as u64),
+                cancel: Some(watch.cancel_flag()),
+                ..CraftRequest::default()
+            };
+            watch.start_work();
+            tauri::async_runtime::spawn_blocking(move || {
+                ::crafting::craft_plan_tool(
+                    planner.as_ref(),
+                    Some(&profile),
+                    &slot,
+                    rates.as_ref(),
+                    &request,
+                )
+            })
+            .await
+            .map_err(|e| failed(format!("the craft plan stopped: {e}")))?
+        }
+    });
+    let ended = {
+        let watch = watch.clone();
+        tauri::async_runtime::spawn_blocking(move || watch.wait(&limits)).await
+    };
+    match ended {
+        Ok(::crafting::bounded::Ended::Finished) => task
+            .await
+            .map_err(|e| failed(format!("the craft plan stopped: {e}")))?,
+        Ok(::crafting::bounded::Ended::TimedOut { preparing: true }) => {
+            task.abort();
+            Err(failed(format!(
+                "the crafting data or the currency prices did not load within {} s",
+                limits.prepare.as_secs()
+            )))
+        }
+        Ok(_) => {
+            task.abort();
+            Err(failed(format!(
+                "the craft plan did not finish within {} s",
+                limits.work.as_secs()
+            )))
+        }
+        Err(e) => {
+            task.abort();
+            Err(failed(format!("the craft plan stopped: {e}")))
+        }
+    }
 }
 
 #[cfg(test)]

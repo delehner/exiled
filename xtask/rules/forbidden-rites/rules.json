@@ -75,7 +75,7 @@
       "effects": [{ "op": "foresee" }]
     },
     "desecrate_weapon": {
-      "source": "Jawbone: \"Desecrates a Rare Weapon or Quiver\"; the revealed options come from the item's pool and the Abyssal (Ulaman, Amanamu, Kurgal) mods, the best one kept (option count unconfirmed, 3 assumed); \"Items with Desecrated Modifiers cannot be Desecrated again\"; a full item loses a random mod (docs/research/crafting-data.md 2.7)",
+      "source": "Jawbone: \"Desecrates a Rare Weapon or Quiver\"; the revealed options come from the item's pool and the Abyssal (Ulaman, Amanamu, Kurgal) mods, the best one kept; the reveal shows 3 options (checked in game; Omen of Abyssal Echoes rerolls them once); regular mods among them: seen in game (a Desecrated Prefix \"Vapourising\" Tier 1, the regular lightning mod, item_parser fixture rare_crossbow_fractured_corrupted) and in PoE2DB's community note, not in the official notes, so modelled as an assumption; \"Items with Desecrated Modifiers cannot be Desecrated again\"; a full item loses a random mod (docs/research/crafting-data.md 2.7)",
       "requires": { "rarity": ["rare"], "any_tag": ["weapon", "quiver", "wand", "staff", "sceptre"] },
       "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
     },
