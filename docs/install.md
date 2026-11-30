@@ -1,0 +1,76 @@
+# Install exiled
+
+exiled runs on Windows 10 and 11, next to Path of Exile 2. There are no releases yet: the installer is a test build made by CI, and downloading it needs access to this private repository.
+
+> **exiled is not affiliated with or endorsed by Grinding Gear Games.**
+
+## 1. Download the installer
+
+CI builds an unsigned NSIS installer on every push to `main` (and on pull requests that are ready for review) and attaches it to the run as the artifact `exiled-windows-<commit sha>`.
+
+1. On GitHub, open **Actions** → **CI**, filter by branch `main`, and open the latest run with a green check.
+2. Under **Artifacts**, download `exiled-windows-<sha>`.
+3. Unzip it. Inside is `exiled_<version>_x64-setup.exe`.
+
+With the GitHub CLI instead:
+
+```sh
+gh run list -R delehner/exiled --workflow CI --branch main --status success --limit 1
+gh run download <run-id> -R delehner/exiled --pattern 'exiled-windows-*'
+```
+
+Artifacts expire after the repository's retention period (90 days unless changed in the repository settings; the workflow does not override it). If the latest run's artifact is gone, push to `main` or re-run the workflow.
+
+## 2. Run the installer
+
+1. Run `exiled_<version>_x64-setup.exe`.
+2. The installer is not signed, so Windows SmartScreen warns about it. Click **More info** → **Run anyway**.
+3. Follow the installer. By default it installs for the current user only, under `%LOCALAPPDATA%\exiled`, and adds a Start menu shortcut.
+
+exiled needs Microsoft Edge WebView2, which Windows 10 and 11 already include. If it is missing, the installer downloads and runs the WebView2 bootstrapper (Tauri's default `downloadBootstrapper` mode), so that case needs an internet connection.
+
+## 3. Set up the game
+
+Set Path of Exile 2 to **Windowed Fullscreen** (or **Windowed**) in Options → Graphics. Overlays cannot draw over exclusive fullscreen.
+
+## 4. Use it
+
+Start exiled from the Start menu. Nothing appears: the overlay starts hidden and has no taskbar button.
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+C (in game, over an item) | The game copies the item text to the clipboard. You press this yourself. |
+| Alt+D | exiled reads the clipboard once and shows the item and its price. |
+| Alt+Shift+T | Toggles click-through, so mouse clicks pass through the overlay to the game. |
+| Esc or × | Hides the overlay. |
+
+Currency and uniques are priced with [poe2scout](https://poe2scout.com). Normal, magic and rare items are priced only if you turn on the trade site in the settings.
+
+**Why two keys?** exiled never sends keys to the game, per the GGG third-party policy ([ADR 0001](adr/0001-first-architecture-decisions.md)). You copy the item, exiled reads the copy.
+
+### Settings
+
+The gear button (⚙) in the overlay opens the settings:
+
+- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
+- **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
+
+Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
+
+### Quit
+
+There is no quit button yet. To close exiled, end `exiled.exe` in Task Manager.
+
+## Uninstall
+
+Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall**, or run the uninstaller in the install folder. To remove your settings too, delete `%APPDATA%\com.delehner.exiled`.
+
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| exiled does not start, or Alt+D does nothing | Another app may already use Alt+D or Alt+Shift+T. exiled exits if it cannot register its hotkeys. Close or rebind the other app and start exiled again. |
+| The overlay does not show over the game | Switch the game to Windowed Fullscreen or Windowed. |
+| "The clipboard does not hold a Path of Exile item" | Hover the item in game and press Ctrl+C before Alt+D. |
+| "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
+| "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
