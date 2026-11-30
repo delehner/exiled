@@ -20,7 +20,7 @@ export type ItemSource =
   | { kind: "last_checked" }
   /** The build's item in a PoB slot ("Body Armour", "Ring 1"...). */
   | { kind: "slot"; slot: string }
-  /** An item built by hand in the Craft tab (the target is `craftCustom`'s, kept in memory). */
+  /** An item built by hand in the Craft tab (the target is `craftCustomStore`'s, kept in memory). */
   | { kind: "custom" };
 
 export type Route =

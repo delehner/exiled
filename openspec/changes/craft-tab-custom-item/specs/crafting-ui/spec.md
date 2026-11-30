@@ -20,7 +20,7 @@ Código: `src/lib/CraftSources.svelte`, `src/lib/CraftPanel.svelte`, `src/App.sv
 
 O jogador SHALL poder montar um item: classe e tipo de base com busca, nível do item, mods do conjunto que a base e o nível permitem, tier de cada um e, opcionalmente, um mod fraturado ou profanado. O último item MUST ficar em memória enquanto o app roda.
 
-Código: `src/lib/CraftCustom.svelte`, `src/lib/craftCustom.svelte.ts`, `crates/crafting/src/custom.rs`
+Código: `src/lib/CraftCustom.svelte`, `src/lib/craftCustomStore.svelte.ts`, `crates/crafting/src/custom.rs`
 
 #### Scenario: Montar e planejar
 
