@@ -1,0 +1,10 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Preserved Jawbone
+--------
+Stack Size: 21/20
+--------
+Desecrates a Rare Weapon or Quiver
+--------
+Right click this item then left click a Rare item to apply it.
+Shift click to unstack.

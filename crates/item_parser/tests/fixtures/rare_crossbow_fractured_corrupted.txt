@@ -1,0 +1,40 @@
+Item Class: Crossbows
+Rarity: Rare
+Onslaught Core
+Gemini Crossbow
+--------
+Quality: +20% (augmented)
+Physical Damage: 139-296 (augmented)
+Lightning Damage: 9-313 (lightning)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.60
+Reload Time: 1.10
+--------
+Requires: Level 78, 89 Str, 89 Dex
+--------
+Sockets: S S S 
+--------
+Item Level: 86
+--------
+40% increased Physical Damage (rune)
+Gain 5% of Damage as Extra Damage of all Elements (rune)
+--------
+{ Implicit Modifier - Attack }
+Loads an additional bolt
+--------
+{ Fractured Prefix Modifier "Devastating" (Tier: 1) - Damage, Elemental, Fire, Cold, Lightning }
+135(120-139)% increased Elemental Damage with Attacks
+{ Prefix Modifier "Flaring" (Tier: 1) - Damage, Physical, Attack }
+Adds 55(37-55) to 64(63-94) Physical Damage
+{ Desecrated Prefix Modifier "Vapourising" (Tier: 1) - Damage, Elemental, Lightning, Attack }
+Adds 9(1-19) to 313(310-358) Lightning Damage
+{ Suffix Modifier "of the Sniper" (Tier: 1) }
++5 to Level of all Projectile Skills
+{ Suffix Modifier "of Assimilation" (Tier: 1) - Mana }
+Gain 40(36-45) Mana per enemy killed
+{ Crafted Suffix Modifier "of the Essence" - Speed }
+24(20-25)% chance to gain Onslaught on Killing Hits with this Weapon
+--------
+Corrupted
+--------
+Fractured Item

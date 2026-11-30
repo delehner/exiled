@@ -1,0 +1,11 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Greater Essence of Insulation
+--------
+Stack Size: 15/10
+--------
+Upgrades a Magic item to a Rare item, adding a guaranteed modifier
+Armour, Belt or Jewellery: +(31-35)% to Fire Resistance
+--------
+Right click this item then left click a Magic item to apply it.
+Shift click to unstack.
