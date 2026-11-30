@@ -177,6 +177,30 @@ fn main_monitor<R: Runtime>(window: &WebviewWindow<R>) -> Option<tauri::Monitor>
         .or_else(|| window.current_monitor().ok().flatten())
 }
 
+/// A window that can be moved and resized (the real window, or a fake in tests).
+trait Placeable {
+    fn move_to(&self, x: i32, y: i32);
+    fn resize_to(&self, width: u32, height: u32);
+}
+
+impl<R: Runtime> Placeable for WebviewWindow<R> {
+    fn move_to(&self, x: i32, y: i32) {
+        let _ = self.set_position(PhysicalPosition::new(x, y));
+    }
+
+    fn resize_to(&self, width: u32, height: u32) {
+        let _ = self.set_size(PhysicalSize::new(width, height));
+    }
+}
+
+/// Moves first, then sizes: moving onto a monitor with another scale factor makes Windows
+/// rescale the window, so a size set before the move would grow (or shrink) with it, and
+/// a saved place would drift a little more on every start.
+fn place(window: &impl Placeable, rect: Rect) {
+    window.move_to(rect.x, rect.y);
+    window.resize_to(rect.width, rect.height);
+}
+
 /// Puts the overlay at its saved place when it still fits on a monitor. Returns whether
 /// it did; otherwise the first [`show`] uses the default place.
 pub fn restore<R: Runtime>(window: &WebviewWindow<R>, saved: Option<WindowGeometry>) -> bool {
@@ -187,8 +211,15 @@ pub fn restore<R: Runtime>(window: &WebviewWindow<R>, saved: Option<WindowGeomet
         log::info!("saved overlay place is off screen; using the default place");
         return false;
     }
-    let _ = window.set_size(PhysicalSize::new(geometry.width, geometry.height));
-    let _ = window.set_position(PhysicalPosition::new(geometry.x, geometry.y));
+    place(
+        window,
+        Rect {
+            x: geometry.x,
+            y: geometry.y,
+            width: geometry.width,
+            height: geometry.height,
+        },
+    );
     true
 }
 
@@ -219,16 +250,13 @@ pub fn show(window: &WebviewWindow, state: &State) {
             .and_then(|l| l.current_monitor().ok().flatten());
         let monitor = launcher_monitor.or_else(|| main_monitor(window));
         if let (Some(monitor), Ok(size)) = (monitor, window.outer_size()) {
-            let place = default_overlay_place(
+            let rect = default_overlay_place(
                 monitor_rect(&monitor),
                 monitor.scale_factor(),
                 (size.width, size.height),
                 launcher_anchor(app, &monitor),
             );
-            if (place.width, place.height) != (size.width, size.height) {
-                let _ = window.set_size(PhysicalSize::new(place.width, place.height));
-            }
-            let _ = window.set_position(PhysicalPosition::new(place.x, place.y));
+            place(window, rect);
         }
     }
     let _ = window.show();
@@ -415,6 +443,54 @@ mod tests {
             y,
             width: 480,
             height: 720,
+        }
+    }
+
+    /// A window on two monitors with Windows' behaviour on a move across them: the size is
+    /// scaled by the ratio of the scale factors (left of x = 0 is 150%, the rest 100%).
+    struct FakeWindow {
+        pos: std::cell::Cell<(i32, i32)>,
+        size: std::cell::Cell<(u32, u32)>,
+    }
+
+    fn scale_at(x: i32) -> f64 {
+        if x < 0 { 1.5 } else { 1.0 }
+    }
+
+    impl Placeable for FakeWindow {
+        fn move_to(&self, x: i32, y: i32) {
+            let ratio = scale_at(x) / scale_at(self.pos.get().0);
+            let (w, h) = self.size.get();
+            self.size.set((
+                (f64::from(w) * ratio).round() as u32,
+                (f64::from(h) * ratio).round() as u32,
+            ));
+            self.pos.set((x, y));
+        }
+
+        fn resize_to(&self, width: u32, height: u32) {
+            self.size.set((width, height));
+        }
+    }
+
+    #[test]
+    fn a_place_on_another_monitor_keeps_its_size() {
+        let window = FakeWindow {
+            pos: std::cell::Cell::new((100, 100)),
+            size: std::cell::Cell::new((480, 720)),
+        };
+        let saved = Rect {
+            x: -1200,
+            y: 80,
+            width: 720,
+            height: 1080,
+        };
+        // Placed three times, like three restarts: the size never grows.
+        for _ in 0..3 {
+            place(&window, saved);
+            assert_eq!(window.pos.get(), (-1200, 80));
+            assert_eq!(window.size.get(), (720, 1080));
+            window.move_to(100, 100);
         }
     }
 

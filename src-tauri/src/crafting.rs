@@ -832,7 +832,10 @@ fn source_label(source: &CraftSource) -> String {
 /// Plans `target` (the view's edited copy, else the source's own) with the poe2scout rates,
 /// off the UI thread; stops the previous plan. Never a trade request. Always answers within
 /// [`plan_limits`]: a plan, an error, or why it stopped (cancelled, out of time); Cancel
-/// works while the data loads too.
+/// works while the data loads too. `budget_unit` is the currency `request.budget` was typed
+/// in; it is converted once to poe2scout's base currency (the planner's unit) at the
+/// current rates, and refused when that currency has no price. `None` = already in the
+/// base currency.
 #[tauri::command]
 pub async fn craft_plan(
     app: AppHandle,
@@ -840,12 +843,21 @@ pub async fn craft_plan(
     source: CraftSource,
     target: Option<CraftTarget>,
     request: Option<CraftRequest>,
+    budget_unit: Option<String>,
 ) -> Result<CraftView, CraftFailure> {
     let state = state.inner().clone();
     let crafting = &state.crafting;
     let id = crafting.generation.fetch_add(1, Ordering::SeqCst) + 1;
     crafting.stop_running();
-    let request = request.unwrap_or_default();
+    let mut request = request.unwrap_or_default();
+    if let (Some(budget), Some(unit)) = (request.budget, budget_unit.as_deref()) {
+        let base = state
+            .pricer
+            .to_base(budget, unit)
+            .await
+            .map_err(|e| CraftFailure::new(id, e.to_string()))?;
+        request.budget = Some(base);
+    }
     let limits = plan_limits(&request);
     let watch = ::crafting::bounded::Watch::new(Arc::new(AtomicBool::new(false)));
     {

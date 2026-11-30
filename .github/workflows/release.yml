@@ -31,7 +31,7 @@
 # Environment `release`, which only accepts tags v*. The site and its
 # infrastructure live in delehner/exiled-site; its release role (only
 # updates/* and the invalidation) trusts the OIDC subject
-# repo:delehner@39555258/exiled@1477145544:environment:release. Bucket and
+# repo:delehner@39555258/exiled@1478021704:environment:release. Bucket and
 # distribution are resolved by name and alias (no account IDs here).
 # Runs on push of a v* tag, and by hand (workflow_dispatch) for an existing
 # tag: pick that same tag in "Use workflow from", or the environment

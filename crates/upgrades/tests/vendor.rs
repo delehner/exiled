@@ -192,7 +192,7 @@ fn a_large_build_stays_within_the_game_limit_by_priority() {
         search.text
     );
     assert!(
-        search.text.starts_with("\"movement speed|chaos resi|"),
+        search.text.starts_with("\"movement speed|to chaos resi|"),
         "{}",
         search.text
     );
@@ -414,4 +414,110 @@ fn verdict_none_for_currency_and_no_slot_for_other_classes() {
     let v = verdict(&profile(), &wand, &[]).unwrap();
     assert_eq!(v.kind, VerdictKind::NotUseful);
     assert!(v.reason.contains("no slot for Belts"), "{}", v.reason);
+}
+
+#[test]
+fn crafting_preset_with_every_base_off_is_empty_not_filters_only() {
+    let off = vec![
+        "base:sandsworn sandals".to_string(),
+        "base:sapphire ring".to_string(),
+    ];
+    let search = vendor_search(
+        Some(&profile()),
+        VendorPreset::CraftingBases,
+        &bases(Some(75), Some(82)),
+        &off,
+        SEARCH_LIMIT,
+    );
+    assert_eq!(search.text, "");
+    assert_eq!(search.length, 0);
+    assert!(
+        search.notes.iter().any(|n| n.contains("Every base")),
+        "{:?}",
+        search.notes
+    );
+}
+
+#[test]
+fn verdict_useful_needs_at_least_two_stats() {
+    // Ring 1 wants one stat only (life): a ring with 30 of the 68 life is 44% of the
+    // item, but a single stat is never "useful".
+    let mut target = SlotTarget::from_item(vec!["Ring 1".into()], &item("rare_ring_simple"));
+    target
+        .stats
+        .retain(|s| s.template.to_lowercase().contains("maximum life"));
+    assert_eq!(target.stats.len(), 1);
+    let profile = BuildProfile {
+        slots: vec![target],
+        ..BuildProfile::default()
+    };
+    let v = verdict(&profile, &item("rare_ring_worse"), &[]).unwrap();
+    assert_eq!(v.kind, VerdictKind::NotUseful, "{}", v.reason);
+    assert!(v.reason.contains("Only 1 of the 1 stats"), "{}", v.reason);
+}
+
+/// The game's search for the few regex tokens the resistance patterns use: literal text,
+/// `.*` and one leading `(a|b)` group. Case-insensitive, within one line.
+fn game_matches(pattern: &str, line: &str) -> bool {
+    let line = line.to_lowercase();
+    if let Some(rest) = pattern.strip_prefix('(') {
+        let (group, tail) = rest.split_once(')').unwrap();
+        return group
+            .split('|')
+            .any(|alt| game_matches(&format!("{alt}{tail}"), &line));
+    }
+    let mut from = 0;
+    for part in pattern.split(".*") {
+        match line[from..].find(part) {
+            Some(at) => from += at + part.len(),
+            None => return false,
+        }
+    }
+    true
+}
+
+#[test]
+fn resistance_patterns_skip_penetration_lines() {
+    let search = vendor_search(
+        Some(&profile()),
+        VendorPreset::Upgrades,
+        &[],
+        &[],
+        SEARCH_LIMIT,
+    );
+    let pattern = |id: &str| {
+        search
+            .terms
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.pattern.clone())
+            .unwrap_or_else(|| panic!("{id} missing"))
+    };
+    let fire = pattern("res:fire");
+    let lightning = pattern("res:lightning");
+    let elemental = pattern("res:elemental");
+    for line in [
+        "+31% to Fire Resistance",
+        "+12% to Fire and Cold Resistances",
+        "+10% to Fire and Lightning Resistances",
+    ] {
+        assert!(game_matches(&fire, line), "{fire} vs {line}");
+    }
+    for line in [
+        "+12% to Lightning Resistance",
+        "+10% to Fire and Lightning Resistances",
+        "+10% to Cold and Lightning Resistances",
+    ] {
+        assert!(game_matches(&lightning, line), "{lightning} vs {line}");
+    }
+    assert!(game_matches(&elemental, "+8% to all Elemental Resistances"));
+    for line in [
+        "Damage Penetrates 15% Fire Resistance",
+        "Damage Penetrates 10% Lightning Resistance",
+        "Damage Penetrates 10% Elemental Resistances",
+    ] {
+        for p in [&fire, &lightning, &elemental] {
+            assert!(!game_matches(p, line), "{p} vs {line}");
+        }
+    }
 }

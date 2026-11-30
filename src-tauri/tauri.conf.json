@@ -30,6 +30,7 @@
       {
         "label": "launcher",
         "title": "exiled launcher",
+        "focusable": false,
         "width": 44,
         "height": 44,
         "resizable": false,
@@ -52,6 +53,7 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
+    "licenseFile": "../LICENSE",
     "resources": {
       "../data/synthetic/": "data/synthetic/"
     },

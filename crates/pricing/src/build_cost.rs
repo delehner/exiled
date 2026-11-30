@@ -13,11 +13,18 @@
 //! cancelled between searches. Results are cached per (league, search) for
 //! [`CACHE_TTL`], so pricing the same build again, or resuming a cancelled run, only
 //! searches what is missing. With trade pricing off, only uniques are priced.
+//!
+//! Resume ([`PriceMode::Missing`]): given the last result of the same build and league,
+//! a run reuses every tier that was priced or failed for good and only searches the tiers
+//! left `pending` (stopped run) or `trade_disabled` (trade was off). The last result is
+//! saved on disk by the app ([`saved`]), so this works after a restart too.
+
+pub mod saved;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use item_parser::{Item, Rarity};
 use serde::{Deserialize, Serialize};
@@ -122,6 +129,18 @@ pub struct BuildCostOptions {
     pub trade_enabled: bool,
 }
 
+/// What a "Price this build" click prices.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceMode {
+    /// Every slot again (finished searches still come from the 30-minute cache).
+    #[default]
+    All,
+    /// Only the tiers the last result of the same build and league left `pending` or
+    /// `trade_disabled`; the rest is kept as it was.
+    Missing,
+}
+
 /// Progress of a build price run, for the UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -142,7 +161,7 @@ pub enum BuildProgress {
 }
 
 /// Where a slot's price comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PriceSource {
     Poe2scout,
@@ -152,7 +171,7 @@ pub enum PriceSource {
 }
 
 /// The price of one tier of one slot.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum TierOutcome {
     Priced {
@@ -165,6 +184,10 @@ pub enum TierOutcome {
         listings: Option<u32>,
         /// Trade search or poe2scout page.
         url: Option<String>,
+        /// When the price was fetched (Unix seconds); `None` in results saved before
+        /// timestamps were kept.
+        #[serde(default)]
+        at: Option<u64>,
     },
     /// No price (no listings, no poe2scout entry, no matching mods...).
     Failed { reason: String },
@@ -175,7 +198,7 @@ pub enum TierOutcome {
 }
 
 /// One equipped item and its three prices.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlotCost {
     pub slots: Vec<String>,
     /// Item name, else base type.
@@ -184,11 +207,12 @@ pub struct SlotCost {
     pub source: PriceSource,
     pub tiers: PerTier<TierOutcome>,
     /// Mod lines no trade stat matched; left out of every tier.
+    #[serde(default)]
     pub skipped_mods: Vec<String>,
 }
 
 /// Sum of one tier over the slots.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct TierTotal {
     /// In [`BuildCost::unit`].
     pub value: f64,
@@ -197,7 +221,7 @@ pub struct TierTotal {
 }
 
 /// A build's price: per slot and in total.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BuildCost {
     pub league: Option<String>,
     /// poe2scout base currency (e.g. "Exalted Orb") of the totals and of every `base`;
@@ -213,27 +237,86 @@ pub struct BuildCost {
     /// Why the run ended early: `"cancelled"`, or the error that stopped it. Slots not
     /// reached are [`TierOutcome::Pending`].
     pub stopped: Option<String>,
+    /// When the run ended (Unix seconds); 0 in results saved before it was kept.
+    #[serde(default)]
+    pub priced_at: u64,
+    /// Tiers kept from the last result by a [`PriceMode::Missing`] run.
+    #[serde(default)]
+    pub reused: usize,
+}
+
+impl BuildCost {
+    /// Whether some tier is still to be priced: not reached (`pending`) or skipped because
+    /// trade was off while it is on now. What "Price missing only" would search.
+    pub fn has_missing(&self, trade_enabled: bool) -> bool {
+        self.slots.iter().any(|s| {
+            Tier::ALL
+                .iter()
+                .any(|t| is_missing(s.tiers.get(*t), trade_enabled))
+        })
+    }
+
+    /// The oldest price in the result (Unix seconds), else when the run ended. Prices
+    /// older than [`CACHE_TTL`] are stale: still shown, marked as such.
+    pub fn oldest_price_at(&self) -> Option<u64> {
+        self.slots
+            .iter()
+            .flat_map(|s| Tier::ALL.map(|t| s.tiers.get(t).clone()))
+            .filter_map(|o| match o {
+                TierOutcome::Priced { at, .. } => at,
+                _ => None,
+            })
+            .min()
+            .or(Some(self.priced_at).filter(|at| *at > 0))
+    }
+
+    /// Whether the result is older than the 30-minute cache rule at `now` (Unix seconds).
+    pub fn is_stale(&self, now: u64) -> bool {
+        self.oldest_price_at()
+            .is_none_or(|at| now.saturating_sub(at) >= CACHE_TTL.as_secs())
+    }
+}
+
+/// A tier "Price missing only" searches again.
+fn is_missing(outcome: &TierOutcome, trade_enabled: bool) -> bool {
+    match outcome {
+        TierOutcome::Pending => true,
+        TierOutcome::TradeDisabled => trade_enabled,
+        TierOutcome::Priced { .. } | TierOutcome::Failed { .. } => false,
+    }
+}
+
+/// Now, in Unix seconds.
+pub fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
 }
 
 /// Build cost results per (league, listing count + search body).
+/// The quote keeps the Unix time it was fetched at.
 #[derive(Default)]
-pub(crate) struct Cache(Mutex<HashMap<(String, String), (Instant, Quote)>>);
+pub(crate) struct Cache(Mutex<HashMap<(String, String), Cached>>);
+
+/// When a quote was stored (for the TTL), its Unix time (for the UI) and the quote.
+type Cached = (Instant, u64, Quote);
 
 impl Cache {
-    fn get(&self, key: &(String, String)) -> Option<Quote> {
+    fn get(&self, key: &(String, String)) -> Option<(u64, Quote)> {
         let map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         map.get(key)
-            .filter(|(at, _)| at.elapsed() < CACHE_TTL)
-            .map(|(_, q)| q.clone())
+            .filter(|(at, _, _)| at.elapsed() < CACHE_TTL)
+            .map(|(_, unix, q)| (*unix, q.clone()))
     }
 
-    fn put(&self, key: (String, String), quote: Quote) {
+    fn put(&self, key: (String, String), unix: u64, quote: Quote) {
         let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        map.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+        map.retain(|_, (at, _, _)| at.elapsed() < CACHE_TTL);
         if map.len() >= CACHE_CAP {
             map.clear();
         }
-        map.insert(key, (Instant::now(), quote));
+        map.insert(key, (Instant::now(), unix, quote));
     }
 }
 
@@ -257,9 +340,28 @@ impl Pricer {
         cancel: &AtomicBool,
         progress: &(dyn Fn(BuildProgress) + Send + Sync),
     ) -> BuildCost {
+        self.price_build_resuming(slots, options, None, cancel, progress)
+            .await
+    }
+
+    /// [`Pricer::price_build`] that keeps what `previous` (the last result of the same
+    /// build) already has: with a `previous` of the same league, every tier priced or
+    /// failed for good is reused and only the missing ones are searched (see
+    /// [`PriceMode::Missing`]). Uniques are always priced again (poe2scout, no trade
+    /// request). A `previous` of another league is ignored.
+    pub async fn price_build_resuming(
+        &self,
+        slots: &[BuildSlot],
+        options: BuildCostOptions,
+        previous: Option<&BuildCost>,
+        cancel: &AtomicBool,
+        progress: &(dyn Fn(BuildProgress) + Send + Sync),
+    ) -> BuildCost {
         let snapshot = self.rates().await;
         let rates = snapshot.as_deref();
         let league = self.league(rates);
+        let previous = previous.filter(|p| p.league == league);
+        let mut reused = 0;
 
         let mut out: Vec<SlotCost> = Vec::with_capacity(slots.len());
         let mut jobs: Vec<Job> = Vec::new();
@@ -286,15 +388,50 @@ impl Pricer {
                 }
                 Rarity::Normal | Rarity::Magic | Rarity::Rare => {
                     cost.source = PriceSource::Trade;
+                    let kept = previous.and_then(|p| same_slot(p, &cost));
                     if !options.trade_enabled {
-                        cost.tiers = PerTier::from_fn(|_| TierOutcome::TradeDisabled);
+                        // Tiers priced before (trade was on then) stay; the rest is off.
+                        cost.tiers = PerTier::from_fn(|t| match kept.map(|k| k.tiers.get(t)) {
+                            Some(o) if !is_missing(o, true) => {
+                                reused += 1;
+                                rebased(rates, o)
+                            }
+                            _ => TierOutcome::TradeDisabled,
+                        });
+                        if let Some(k) = kept {
+                            cost.skipped_mods = k.skipped_mods.clone();
+                        }
+                    } else if let Some(kept) = kept.filter(|kept| {
+                        Tier::ALL
+                            .iter()
+                            .all(|t| !is_missing(kept.tiers.get(*t), true))
+                    }) {
+                        // Every tier is done: nothing to plan (planning may need the
+                        // trade stat list).
+                        cost.tiers = PerTier::from_fn(|t| rebased(rates, kept.tiers.get(t)));
+                        cost.skipped_mods = kept.skipped_mods.clone();
+                        reused += 3;
                     } else if stopped.is_none() && cancel.load(Ordering::SeqCst) {
                         stopped = Some("cancelled".into());
                     } else if stopped.is_none() {
                         match self.plan_slot(index, slot, league.as_deref()).await {
                             Ok((slot_jobs, skipped)) => {
                                 cost.skipped_mods = skipped;
-                                jobs.extend(slot_jobs);
+                                for job in slot_jobs {
+                                    let done = kept.filter(|k| {
+                                        job.tiers.iter().all(|t| !is_missing(k.tiers.get(*t), true))
+                                    });
+                                    match done {
+                                        Some(k) => {
+                                            for tier in &job.tiers {
+                                                *cost.tiers.get_mut(*tier) =
+                                                    rebased(rates, k.tiers.get(*tier));
+                                                reused += 1;
+                                            }
+                                        }
+                                        None => jobs.push(job),
+                                    }
+                                }
                             }
                             Err(e) if stops_the_run(&e) => stopped = Some(e.to_string()),
                             Err(e) => {
@@ -326,7 +463,7 @@ impl Pricer {
                 break;
             };
             let quote = match self.build_cache.get(&job.key) {
-                Some(quote) => Ok(quote),
+                Some(cached) => Ok(cached),
                 None => {
                     loop {
                         if cancel.load(Ordering::SeqCst) {
@@ -373,14 +510,15 @@ impl Pricer {
                             .clamped(),
                         })
                         .await;
+                    let now = now_secs();
                     if let Ok(quote) = &result {
-                        self.build_cache.put(job.key.clone(), quote.clone());
+                        self.build_cache.put(job.key.clone(), now, quote.clone());
                     }
-                    result
+                    result.map(|q| (now, q))
                 }
             };
             let outcome = match quote {
-                Ok(quote) => priced(rates, &quote),
+                Ok((at, quote)) => priced(rates, &quote, at),
                 Err(e) if stops_the_run(&e) => {
                     stopped = Some(e.to_string());
                     break;
@@ -415,6 +553,8 @@ impl Pricer {
             trade_enabled: options.trade_enabled,
             searches,
             stopped,
+            priced_at: now_secs(),
+            reused,
         }
     }
 
@@ -607,20 +747,54 @@ fn unique_outcome(rates: Option<&Snapshot>, item: &Item) -> TierOutcome {
         };
     };
     match snap.quote(item) {
-        Some(quote) => priced(rates, &quote),
+        Some(quote) => priced(rates, &quote, now_secs()),
         None => TierOutcome::Failed {
             reason: "No price data for this item yet".into(),
         },
     }
 }
 
-fn priced(rates: Option<&Snapshot>, quote: &Quote) -> TierOutcome {
+fn priced(rates: Option<&Snapshot>, quote: &Quote, at: u64) -> TierOutcome {
     TierOutcome::Priced {
         value: quote.value,
         unit: quote.unit.clone(),
         base: rates.and_then(|s| s.currency_value(&quote.unit).map(|r| quote.value * r)),
         listings: quote.volume,
         url: quote.source_url.clone(),
+        at: Some(at),
+    }
+}
+
+/// The same slot in an earlier result: same PoB slots, name and rarity.
+fn same_slot<'a>(previous: &'a BuildCost, slot: &SlotCost) -> Option<&'a SlotCost> {
+    previous
+        .slots
+        .iter()
+        .find(|p| p.slots == slot.slots && p.name == slot.name && p.rarity == slot.rarity)
+}
+
+/// A kept outcome with its base value converted at today's rates (the listing price in
+/// its own currency stays as it was); the old base value when the rates are missing.
+fn rebased(rates: Option<&Snapshot>, outcome: &TierOutcome) -> TierOutcome {
+    match outcome {
+        TierOutcome::Priced {
+            value,
+            unit,
+            base,
+            listings,
+            url,
+            at,
+        } => TierOutcome::Priced {
+            value: *value,
+            unit: unit.clone(),
+            base: rates
+                .and_then(|s| s.currency_value(unit).map(|r| value * r))
+                .or(*base),
+            listings: *listings,
+            url: url.clone(),
+            at: *at,
+        },
+        other => other.clone(),
     }
 }
 

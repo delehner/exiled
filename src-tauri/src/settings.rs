@@ -66,6 +66,11 @@ pub struct Settings {
     /// Where the player left the launcher (`None` = the default place); only its position
     /// is used. Saved by the app, like `window`.
     pub launcher_position: Option<WindowGeometry>,
+    /// Currency units for money and budgets: the global default (Settings) and the last
+    /// unit picked in each view (saved by `set_view_unit`, never by a settings save).
+    /// Files from before units get the defaults (divines; the Craft budget in exalted, as
+    /// it was).
+    pub currency_units: pricing::UnitPrefs,
 }
 
 /// A window's outer position and size, in physical pixels.
@@ -149,6 +154,7 @@ impl Default for Settings {
             window: None,
             launcher_enabled: true,
             launcher_position: None,
+            currency_units: pricing::UnitPrefs::default(),
         }
     }
 }
@@ -171,6 +177,7 @@ impl Settings {
                 .league
                 .map(|l| l.trim().to_owned())
                 .filter(|l| !l.is_empty()),
+            currency_units: self.currency_units.sanitized(),
             assistant_model: Some(self.assistant_model.trim())
                 .filter(|m| valid_model(m))
                 .unwrap_or(DEFAULT_ASSISTANT_MODEL)
@@ -306,7 +313,11 @@ mod tests {
                 "ui_scale_pct": 100,
                 "window": null,
                 "launcher_enabled": true,
-                "launcher_position": null
+                "launcher_position": null,
+                "currency_units": {
+                    "default_unit": "Divine Orb",
+                    "views": { "craft": "Exalted Orb" }
+                }
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -582,11 +593,32 @@ mod tests {
                 width: 66,
                 height: 66,
             }),
+            currency_units: pricing::UnitPrefs {
+                default_unit: "Chaos Orb".into(),
+                views: [(pricing::UnitView::Wealth, "Exalted Orb".to_string())].into(),
+            },
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
         std::fs::write(&file, "not json").unwrap();
         assert_eq!(load(&file), Settings::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn currency_units_migrate_and_are_cleaned() {
+        // A file from before currency units.
+        let old: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
+        assert_eq!(old.currency_units, pricing::UnitPrefs::default());
+        let edited: Settings = serde_json::from_str(
+            r#"{"currency_units":{"default_unit":" ","views":{"wealth":" Chaos Orb ","nope":"x"}}}"#,
+        )
+        .unwrap();
+        let edited = edited.validated();
+        assert_eq!(edited.currency_units.default_unit, "Divine Orb");
+        assert_eq!(
+            edited.currency_units.unit(pricing::UnitView::Wealth),
+            "Chaos Orb"
+        );
     }
 }

@@ -12,6 +12,8 @@
   import { navigate, type ItemSource } from "./nav.svelte";
   import SlotCompare from "./SlotCompare.svelte";
   import VendorSearch from "./VendorSearch.svelte";
+  import { fmtIn, money as units, short as shortUnit, unitOf } from "./money.svelte";
+  import UnitSelect from "./UnitSelect.svelte";
 
   interface UpgradeContext {
     has_build: boolean;
@@ -57,8 +59,12 @@
     loading = true;
     error = null;
     try {
+      // The budget goes with its unit; the backend converts it once to divines (the
+      // planner's unit) at the current poe2scout rates.
       report = await invoke<UpgradeReport>("suggest_upgrades", {
-        budgetDivines: budget,
+        budgetDivines: null,
+        budget,
+        budgetUnit: budget === null ? null : unitOf("upgrades"),
         slot: slotFilter || null,
       });
     } catch (e) {
@@ -70,6 +76,7 @@
 
   function money(base: number | null | undefined, divine: number | null, unit: string): string {
     if (base === null || base === undefined) return "no price";
+    if (units.rates) return fmtIn(base, unitOf("upgrades"), unit);
     if (divine && divine > 0) {
       const d = base / divine;
       return `${d >= 10 ? d.toFixed(0) : d.toFixed(2)} div`;
@@ -168,8 +175,8 @@
       <label>
         Budget
         <input type="text" inputmode="decimal" placeholder="no limit" bind:value={budgetText} size="6" aria-invalid={Number.isNaN(budget)} />
-        div
       </label>
+      <UnitSelect view="upgrades" label="" />
       <label>
         Slot
         <select bind:value={slotFilter}>
@@ -179,7 +186,7 @@
       </label>
       <button class="primary" type="submit" disabled={loading || Number.isNaN(budget)}>{loading ? "…" : "Update"}</button>
     </form>
-    {#if Number.isNaN(budget)}<p class="error">The budget is a number of divines (0 or more).</p>{/if}
+    {#if Number.isNaN(budget)}<p class="error">The budget is a number of {shortUnit(unitOf("upgrades"))} (0 or more).</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
     {#if report}

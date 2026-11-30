@@ -11,6 +11,8 @@
   import { untrack } from "svelte";
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
+  import { fmtIn, money as units, unitOf } from "./money.svelte";
+  import UnitSelect from "./UnitSelect.svelte";
   import type {
     CraftError,
     CraftPlanOption,
@@ -178,7 +180,9 @@
       time_budget_ms: null,
     };
     try {
-      const v = await invoke<CraftView>("craft_plan", { source, target, request });
+      // The budget is typed in the view's unit; the backend converts it once to the
+      // planner's base currency at the current rates (refused when it has no price).
+      const v = await invoke<CraftView>("craft_plan", { source, target, request, budgetUnit: unitOf("craft") });
       if (seq !== requestSeq) return;
       view = v;
       open = v.plans.options[0]?.id ?? null;
@@ -242,6 +246,7 @@
   function money(v: number | null | undefined): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     const unit = view?.plans.base_unit ?? "Exalted Orb";
+    if (units.rates) return fmtIn(v, unitOf("craft"), unit);
     const div = view?.divine_price;
     if (div && v >= div) return `${fmtNum(v / div)} div`;
     return `${fmtNum(v)} ${short(unit)}`;
@@ -335,9 +340,8 @@
       {/each}
     </ul>
     <div class="controls">
-      <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} />
-        {short(view?.plans.base_unit ?? "Exalted Orb")}</label
-      >
+      <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} /></label>
+      <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
         >Currencies{#if owned.length} ({owned.length}){/if}</button
       >

@@ -5,6 +5,7 @@
     build: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z M12 8v8 M8.5 11.5h7",
     guide: "M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z M9 4v14 M15 6v14",
     upgrades: "M12 20V5 M6 11l6-6 6 6 M5 20h14",
+    wealth: "M4 19h16 M6 16V11 M10 16V7 M14 16v-6 M18 16V5",
     agent: "M5 5h14v10H10l-4 4v-4H5z M9 10h.01 M12 10h.01 M15 10h.01",
     craft: "M14 4l6 6-3 3-6-6z M11 7l-7 7 3 3 7-7 M4 20h7",
     settings:

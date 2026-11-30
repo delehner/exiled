@@ -85,9 +85,14 @@ Código: `src-tauri/src/overlay.rs` (`track`, `save_place`), `src-tauri/src/lib.
 
 ### Requirement: Lugar salvo só se couber
 
-Ao iniciar, o lugar salvo de cada janela SHALL ser usado só se o meio da faixa de 32 px do topo dela estiver num monitor; senão vale o lugar padrão.
+Ao iniciar, o lugar salvo de cada janela SHALL ser usado só se o meio da faixa de 32 px do topo dela estiver num monitor; senão vale o lugar padrão. O app SHALL mover a janela antes de dar o tamanho, para um monitor com outra escala não mudar o tamanho salvo.
 
 Código: `src-tauri/src/overlay.rs` (`restore`, `fits_on`, `apply_launcher`)
+
+#### Scenario: Monitor com outra escala
+
+- **WHEN** o overlay foi salvo com 720×1080 num monitor a 150% e o app reinicia três vezes com a janela começando num monitor a 100%
+- **THEN** o overlay abre com 720×1080 todas as vezes
 
 #### Scenario: Monitor desligado
 
@@ -107,7 +112,7 @@ Código: `src-tauri/src/overlay.rs` (`apply_scale`), `src-tauri/src/lib.rs` (`on
 
 ### Requirement: Lançador
 
-Com `launcher_enabled`, o app SHALL mostrar a janela `launcher` (44×44, sem decoração, transparente, sempre no topo, fora da barra de tarefas, sem foco ao aparecer) com o ícone do app, no lugar salvo ou, sem ele, na borda esquerda do monitor principal, a um quarto da altura. Desligar `launcher_enabled` SHALL escondê-la na hora.
+Com `launcher_enabled`, o app SHALL mostrar a janela `launcher` (44×44, sem decoração, transparente, sempre no topo, fora da barra de tarefas, que nunca recebe foco: `focusable: false`, `WS_EX_NOACTIVATE` no Windows) com o ícone do app, no lugar salvo ou, sem ele, na borda esquerda do monitor principal, a um quarto da altura. Desligar `launcher_enabled` SHALL escondê-la na hora.
 
 Código: `src-tauri/src/overlay.rs` (`apply_launcher`, `default_launcher_place`), `src/Launcher.svelte`, `src/main.ts`
 
@@ -131,6 +136,17 @@ Código: `src/Launcher.svelte`, `src-tauri/src/lib.rs` (`toggle_overlay`), `src-
 
 - **WHEN** o overlay está oculto e o jogador clica no lançador
 - **THEN** o overlay aparece e o lançador fica realçado
+
+### Requirement: Lançador sem foco e com permissões mínimas
+
+Clicar ou arrastar o lançador MUST NOT tirar o foco do jogo, para o próximo price check ainda ver o jogo em primeiro plano. A janela `launcher` SHALL ter uma capability própria, só com eventos e arrastar.
+
+Código: `src-tauri/tauri.conf.json` (`focusable: false`), `src-tauri/capabilities/launcher.json`
+
+#### Scenario: Price check depois do clique
+
+- **WHEN** o jogador clica no lançador com o jogo em primeiro plano e depois aperta o atalho de price check sobre um item
+- **THEN** o jogo continua em primeiro plano e o app copia o item com Ctrl+C
 
 ### Requirement: Lançador avisa do resultado
 

@@ -14,14 +14,19 @@ mod scout;
 #[cfg(test)]
 mod test_server;
 mod trade;
+mod units;
+mod wealth;
 // Conversions to the shared domain types (ADR 0009).
 mod to_domain;
 
+pub use build_cost::saved::{SavedBuildPrice, SavedBuildPrices, code_hash};
 pub use build_cost::{
-    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PerTier, PriceSource, SlotCost, Tier,
-    TierOutcome, TierTotal,
+    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PerTier, PriceMode, PriceSource,
+    SlotCost, Tier, TierOutcome, TierTotal, now_secs,
 };
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
+pub use units::{CurrencyRates, UnitPrefs, UnitView};
+pub use wealth::{WealthLog, WealthSnapshot, wealth_currencies};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -71,6 +76,9 @@ pub enum Error {
     Rejected(String),
     #[error("invalid search filters: {0}")]
     InvalidFilters(String),
+    /// A budget or amount that can't be converted between currencies.
+    #[error("{0}")]
+    Unit(String),
 }
 
 #[derive(Debug, Clone)]

@@ -16,6 +16,7 @@
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
   import TelemetryToggle from "./TelemetryToggle.svelte";
+  import { loadMoney, short, unitNames } from "./money.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -54,6 +55,22 @@
       .then((l) => (leagues = l))
       .catch(() => (leagues = []));
   });
+
+  $effect(() => {
+    loadMoney();
+  });
+
+  const unitChoices = $derived.by(() => {
+    const list = unitNames();
+    const current = settings.currency_units.default_unit;
+    return list.includes(current) ? list : [current, ...list];
+  });
+
+  function onDefaultUnit(e: Event) {
+    const unit = (e.currentTarget as HTMLSelectElement).value;
+    if (unit !== settings.currency_units.default_unit)
+      save({ ...settings, currency_units: { ...settings.currency_units, default_unit: unit } });
+  }
 
   const currentLeague = $derived(leagues.find((l) => l.current)?.name ?? null);
 
@@ -245,6 +262,18 @@
     On: with the mouse over an item in Path of Exile 2, the price-check hotkey makes exiled press Ctrl+C once
     in the game, then read the clipboard once. Only when the game window is in front, only on your key press,
     and nothing else is sent. Off: copy the item with Ctrl+C yourself, then press the hotkey. Windows only.
+  </p>
+
+  <h3>Currency</h3>
+  <label class="row">
+    Default unit
+    <select value={settings.currency_units.default_unit} disabled={!loaded} onchange={onDefaultUnit} aria-describedby="unit-note">
+      {#each unitChoices as name (name)}<option value={name}>{short(name) === name ? name : `${name} (${short(name)})`}</option>{/each}
+    </select>
+  </label>
+  <p id="unit-note" class="note">
+    Money and budgets in the Build, Craft, Upgrades and Wealth views use this unit until you pick another one there
+    (each view remembers its own). Amounts are converted with poe2scout's current prices.
   </p>
 
   <h3>Window</h3>

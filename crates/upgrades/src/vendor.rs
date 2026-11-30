@@ -12,7 +12,7 @@
 //! - Groups separated by a space must all match ("and").
 //! - The whole box takes at most [`SEARCH_LIMIT`] characters.
 //!
-//! So a preset is one quoted group with the alternatives (`"movement speed|fire.*resi"`)
+//! So a preset is one quoted group with the alternatives (`"movement speed|to fire.*resi"`)
 //! followed by quoted filters every item must match (`"m level: (8[2-9]|9\d)"`). Terms
 //! enter by priority while the string stays within the limit; the rest are reported as
 //! left out, never cut in the middle.
@@ -223,25 +223,25 @@ fn stat_drafts(template: &str, weight: f64, slot: &str) -> Vec<(String, Draft)> 
             FIRE => (
                 "res:fire",
                 "Fire resistance",
-                "fire.*resi",
+                "to fire.*resi",
                 RESISTANCE_PRIORITY,
             ),
             COLD => (
                 "res:cold",
                 "Cold resistance",
-                "cold.*resi",
+                "(to|and) cold.*resi",
                 RESISTANCE_PRIORITY,
             ),
             LIGHTNING => (
                 "res:lightning",
                 "Lightning resistance",
-                "lightning.*resi",
+                "(to|and) lightning resi",
                 RESISTANCE_PRIORITY,
             ),
             CHAOS => (
                 "res:chaos",
                 "Chaos resistance",
-                "chaos resi",
+                "to chaos resi",
                 RESISTANCE_PRIORITY,
             ),
             LIFE => ("stat:life", "Maximum life", "maximum life", LIFE_PRIORITY),
@@ -284,7 +284,7 @@ fn stat_drafts(template: &str, weight: f64, slot: &str) -> Vec<(String, Draft)> 
             "res:elemental".into(),
             any(
                 "All elemental resistances",
-                "elemental resi",
+                "all elemental resi",
                 ELEMENTAL_PRIORITY,
                 slot,
             ),
@@ -426,8 +426,14 @@ fn assemble(
             term.status = TermStatus::OverLimit;
         }
     }
-    let text = render(&any_parts, &all_parts);
     let mut notes = notes;
+    // Filters alone would highlight every normal or magic item: no search at all instead.
+    let text = if any_parts.is_empty() && !all_parts.is_empty() {
+        notes.push("Every base is turned off or left out: turn one on to get a search.".into());
+        String::new()
+    } else {
+        render(&any_parts, &all_parts)
+    };
     if terms.iter().any(|t| t.status == TermStatus::OverLimit) {
         notes.push(format!(
             "Some terms are left out to stay within the game's {limit}-character limit; turn \
@@ -574,7 +580,7 @@ pub fn verdict(profile: &BuildProfile, item: &Item, bases: &[CraftBase]) -> Opti
     }
 
     if let Some((slot, _, _, have, total, fraction)) = best {
-        let enough = have >= total.min(2) && have > 0;
+        let enough = have >= 2;
         if enough && fraction >= 0.4 {
             return Some(BuildVerdict {
                 kind: VerdictKind::Useful,

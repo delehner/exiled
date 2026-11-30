@@ -655,6 +655,7 @@ fn build_cost_json_shape() {
         base: Some(760.0),
         listings: Some(10),
         url: None,
+        at: Some(1),
     };
     let json = serde_json::to_value(&outcome).unwrap();
     assert_eq!(json["status"], "priced");
@@ -701,4 +702,144 @@ async fn a_magic_weapon_of_unknown_class_is_not_searched() {
         &cost.slots[0].tiers.recommended,
         TierOutcome::Failed { reason } if reason.contains("not priced")
     ));
+}
+
+#[tokio::test]
+async fn price_missing_only_resumes_a_stopped_run_after_a_restart() {
+    // First run stops on a rate limit at the third search.
+    let mut first_fake = FakeTrade::new();
+    first_fake.fail = Some((2, || Error::RateLimited { wait_secs: 60 }));
+    let first_fake = Arc::new(first_fake);
+    let first = pricer(first_fake.clone())
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert!(first.stopped.is_some());
+    assert!(first.has_missing(true));
+    let done_before: usize = first
+        .slots
+        .iter()
+        .filter(|s| s.source == PriceSource::Trade)
+        .flat_map(|s| Tier::ALL.map(|t| s.tiers.get(t).clone()))
+        .filter(|o| matches!(o, TierOutcome::Priced { at: Some(_), .. }))
+        .count();
+    assert!(done_before >= 2);
+    // Priced or failed for good: kept as they are.
+    let kept: usize = first
+        .slots
+        .iter()
+        .filter(|s| s.source == PriceSource::Trade)
+        .flat_map(|s| Tier::ALL.map(|t| s.tiers.get(t).clone()))
+        .filter(|o| matches!(o, TierOutcome::Priced { .. } | TierOutcome::Failed { .. }))
+        .count();
+
+    // As saved on disk and read back by a new app (empty in-memory cache).
+    let saved = serde_json::to_string(&first).unwrap();
+    let previous: BuildCost = serde_json::from_str(&saved).unwrap();
+    assert_eq!(previous, first);
+
+    let fake = Arc::new(FakeTrade::new());
+    let fresh = pricer(fake.clone()).await;
+    let resumed = fresh
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert_eq!(resumed.stopped, None);
+    assert!(!resumed.has_missing(true));
+    assert_eq!(resumed.reused, kept);
+    // The two finished searches are not sent again; the full run needs them all.
+    let all = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(resumed.searches, fake.calls());
+    assert_eq!(resumed.searches + 2, all.searches);
+    assert_eq!(resumed.totals, all.totals, "same prices, fewer searches");
+}
+
+#[tokio::test]
+async fn re_price_all_ignores_the_last_result() {
+    let previous = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    let fake = Arc::new(FakeTrade::new());
+    let all = pricer(fake.clone())
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(all.reused, 0);
+    assert_eq!(all.searches, previous.searches);
+
+    // A complete last result: "missing only" searches nothing.
+    let fake = Arc::new(FakeTrade::new());
+    let none = pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert_eq!(fake.calls(), 0);
+    assert_eq!(none.totals, previous.totals);
+}
+
+#[tokio::test]
+async fn a_last_result_of_another_league_is_not_reused() {
+    let mut previous = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    previous.league = Some("Another League".into());
+    let fake = Arc::new(FakeTrade::new());
+    let cost = pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert_eq!(cost.reused, 0);
+    assert_eq!(cost.searches, previous.searches);
+}
+
+#[tokio::test]
+async fn tiers_skipped_with_trade_off_are_missing_once_trade_is_on() {
+    let off = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(
+            &slots(),
+            BuildCostOptions {
+                trade_enabled: false,
+            },
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert!(!off.has_missing(false));
+    assert!(off.has_missing(true));
+    let fake = Arc::new(FakeTrade::new());
+    let on = pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&off),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert!(fake.calls() > 0);
+    assert!(!on.has_missing(true));
 }

@@ -22,6 +22,17 @@ Código: `crates/upgrades/src/vendor.rs` (`upgrade_terms`, `stat_drafts`, `stat_
 - **WHEN** o build tem botas raras com velocidade de movimento, resistência ao fogo e vida, dois anéis raros e um elmo único
 - **THEN** a string começa com `"movement speed|` e inclui resistências, vida, destreza e as bases das botas e dos anéis, sem as linhas do elmo único nem a resistência implícita dos anéis
 
+### Requirement: Padrões de resistência
+
+Os padrões de resistência SHALL exigir a palavra antes do elemento (`to fire.*resi`, `(to|and) cold.*resi`, `(to|and) lightning resi`, `to chaos resi`, `all elemental resi`), para não casar com linhas de penetração.
+
+Código: `crates/upgrades/src/vendor.rs` (`stat_drafts`)
+
+#### Scenario: Penetração não é resistência
+
+- **WHEN** um item do vendedor tem "Damage Penetrates 15% Fire Resistance"
+- **THEN** nenhum padrão de resistência da string casa com essa linha
+
 ### Requirement: Preset de bases de craft
 
 O preset `crafting_bases` SHALL usar as bases não únicas do build com os filtros "só normal ou mágico" e item level mínimo: o menor que o planner de crafting pede entre as bases. Sem planner carregado, a string SHALL sair sem o filtro de item level e com uma nota.
@@ -59,6 +70,11 @@ Código: `crates/upgrades/src/vendor.rs` (`assemble`, `escape`), `src/lib/Vendor
 
 - **WHEN** o jogador desliga "Movement speed"
 - **THEN** `movement speed` sai da string e o termo fica `off`
+
+#### Scenario: Só filtros sobrando
+
+- **WHEN** no preset `crafting_bases` o jogador desliga todas as bases
+- **THEN** a string é vazia (nunca só os filtros, que realçariam todo item normal ou mágico) e uma nota pede para ligar uma base
 
 #### Scenario: Base com caracteres especiais
 
@@ -107,3 +123,8 @@ Código: `crates/upgrades/src/vendor.rs` (`verdict`, `crafting_verdict`)
 
 - **WHEN** o item checado são botas raras com velocidade de movimento, resistência ao fogo e vida menores que as do build
 - **THEN** o veredito é `useful` para "Boots"
+
+#### Scenario: Um stat só não basta
+
+- **WHEN** o slot do build pede só vida e o item checado tem 44% dessa vida
+- **THEN** o veredito é `not_useful`, porque `useful` pede pelo menos 2 stats

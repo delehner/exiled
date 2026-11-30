@@ -18,6 +18,7 @@
   import GuidePanel from "./lib/GuidePanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
+  import WealthPanel from "./lib/WealthPanel.svelte";
   import CraftPanel from "./lib/CraftPanel.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
@@ -108,11 +109,12 @@
   const hide = () => invoke("hide_overlay");
 
   /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "agent"; label: string; icon: IconName }[] = [
+  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "wealth" | "agent"; label: string; icon: IconName }[] = [
     { view: "price", label: "Price", icon: "price" },
     { view: "build", label: "Build", icon: "build" },
     { view: "guide", label: "Guide", icon: "guide" },
     { view: "upgrades", label: "Upgrades", icon: "upgrades" },
+    { view: "wealth", label: "Wealth", icon: "wealth" },
     { view: "agent", label: "Assistant", icon: "agent" },
   ];
 
@@ -273,6 +275,8 @@
         onopensettings={() => navigate({ view: "settings" })}
       />
     {/key}
+  {:else if nav.route.view === "wealth"}
+    <WealthPanel {clickThrough} onopenbuild={() => navigate({ view: "build" })} />
   {:else if nav.route.view === "agent"}
     {#key nav.route}
       <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
@@ -462,7 +466,7 @@
   }
   .tabs {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: var(--tab-gap);
     margin: 0 0 var(--space-3);
     padding: var(--tabs-pad);
