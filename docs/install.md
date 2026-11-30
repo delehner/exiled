@@ -62,7 +62,7 @@ Editing needs the overlay to take clicks: if click-through is on, press Alt+Shif
 
 **Why two keys?** exiled never sends keys to the game, per the GGG third-party policy ([ADR 0001](adr/0001-first-architecture-decisions.md)). You copy the item, exiled reads the copy.
 
-exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates** and **Quit**.
+exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit**.
 
 ### Settings
 
@@ -83,9 +83,18 @@ Right-click the exiled tray icon → **Quit**.
 
 ## Uninstall
 
-Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall**, or run the uninstaller in the install folder. To remove your settings too, delete `%APPDATA%\com.delehner.exiled`.
+Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall**, or run the uninstaller in the install folder. To remove your settings and logs too, delete `%APPDATA%\com.delehner.exiled` and `%LOCALAPPDATA%\com.delehner.exiled`.
 
 ## Troubleshooting
+
+### Log file
+
+exiled writes what goes wrong (a hotkey taken by another app, an invalid settings file, a failed price lookup or update check, a crash) to `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log`. Right-click the tray icon → **Open log folder** to open it. The file is capped at 1 MB; when it fills up it becomes `exiled.log.1` (replacing the older one) and a new `exiled.log` starts, so the logs never take more than about 2 MB. Times are in UTC.
+
+The log never holds clipboard text that is not an item, nor keys or tokens. Attach `exiled.log` (and `exiled.log.1`, if there is one) when you report a problem.
+
+For more detail, set the environment variable `EXILED_LOG` to `debug` (for example `setx EXILED_LOG debug` in a terminal), then quit exiled from the tray and start it again. Remove the variable (or set it to `info`) to go back to the default. Other values: `warn`, `error`, `trace`, `off`.
+
 
 | Problem | Fix |
 | --- | --- |
