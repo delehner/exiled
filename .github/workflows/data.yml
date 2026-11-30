@@ -20,7 +20,7 @@
 # The GitHub Environment `data` accepts the main branch only and holds only
 # AWS_DATA_ROLE_ARN (no signing key). Its role, in delehner/exiled-site
 # (iac/production/us-east-1/site/data-role.tf), trusts the OIDC subject
-# repo:delehner@39555258/exiled@1477145544:environment:data and can only
+# repo:delehner@39555258/exiled@1478021704:environment:data and can only
 # write under updates/crafting-data/ and updates/data/: never latest.json nor
 # an installer, so this workflow cannot change what installed apps update to.
 # Same inputs give the same bytes and the same names: a run without data
