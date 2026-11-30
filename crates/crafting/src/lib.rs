@@ -22,6 +22,7 @@
 //! Every probability is an estimate from the data's weights (game files carry no real
 //! weights; see `docs/research/crafting-data.md`): show them as such, with the data source.
 
+pub mod bounded;
 pub mod data;
 pub mod domain;
 mod engine;

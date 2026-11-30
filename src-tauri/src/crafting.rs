@@ -171,6 +171,18 @@ impl Crafting {
         }
     }
 
+    /// The loaded planner when it still serves `league`: the same league (an empty league,
+    /// no rates yet, takes whatever is loaded) and published data, or fallback data younger
+    /// than [`RETRY_FALLBACK`]. Returns a copy: the lock is released on return, so callers
+    /// may lock `planner` again.
+    fn cached(&self, league: &str) -> Option<Loaded> {
+        let loaded = lock(&self.planner).clone()?;
+        let fresh = (league.is_empty() || loaded.league == league)
+            && (matches!(loaded.origin, DataOrigin::Downloaded | DataOrigin::Current)
+                || loaded.at.elapsed() < RETRY_FALLBACK);
+        fresh.then_some(loaded)
+    }
+
     fn stop_running(&self) {
         if let Some(flag) = lock(&self.cancel).take() {
             flag.store(true, Ordering::SeqCst);
@@ -182,7 +194,10 @@ impl Crafting {
 /// kept before the next plan tries the download again.
 const RETRY_FALLBACK: Duration = Duration::from_secs(10 * 60);
 /// Timeout of one data download request.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// Every download of one data load together (index and bundle): past it, the load falls
+/// back to the cache or the bundled synthetic league, and the view says so.
+const LOAD_DEADLINE: Duration = Duration::from_secs(20);
 
 /// The loaded league data.
 #[derive(Clone)]
@@ -331,15 +346,36 @@ fn currency_of(engine: &::crafting::Engine, method: &str) -> Option<::telemetry:
 
 /// HTTPS GET for the league data (`crafting::remote::Fetch`): our own site only
 /// (`updates/crafting-data/`), nothing about the player is sent. Runs on a blocking thread.
-struct HttpFetch(reqwest::Client);
+/// Every request ends by `deadline` (one load's downloads share it).
+struct HttpFetch {
+    client: reqwest::Client,
+    deadline: Instant,
+}
+
+impl HttpFetch {
+    fn new() -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|e| format!("no HTTP client for the crafting data: {e}"))?;
+        Ok(Self {
+            client,
+            deadline: Instant::now() + LOAD_DEADLINE,
+        })
+    }
+}
 
 impl Fetch for HttpFetch {
     fn get(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("timed out".into());
+        }
         tauri::async_runtime::block_on(async {
             let mut response = self
-                .0
+                .client
                 .get(url)
-                .timeout(FETCH_TIMEOUT)
+                .timeout(left.min(FETCH_TIMEOUT))
                 .send()
                 .await
                 .map_err(|e| e.without_url().to_string())?;
@@ -362,6 +398,15 @@ impl Fetch for HttpFetch {
             }
             Ok(body)
         })
+    }
+}
+
+/// No network: the cache, else the bundled league.
+struct Offline;
+
+impl Fetch for Offline {
+    fn get(&self, _url: &str, _max_bytes: u64) -> Result<Vec<u8>, String> {
+        Err("offline".into())
     }
 }
 
@@ -545,16 +590,14 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
     // The cached planner is for one league: another league (a league start, the League
     // setting) loads its own data, inference and weights. An empty league (no rates yet)
     // takes whatever is loaded.
-    let fresh = |l: &Loaded| {
-        (league.is_empty() || l.league == league)
-            && (matches!(l.origin, DataOrigin::Downloaded | DataOrigin::Current)
-                || l.at.elapsed() < RETRY_FALLBACK)
-    };
-    if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
+    // `reweigh` locks `planner` again: the cached copy is taken by `cached`, which releases
+    // the lock before returning (a guard kept alive by an `if let` scrutinee deadlocked the
+    // second plan forever).
+    if let Some(l) = state.crafting.cached(league) {
         return Ok(reweigh(state, l));
     }
     let _guard = state.crafting.loading.lock().await;
-    if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
+    if let Some(l) = state.crafting.cached(league) {
         return Ok(reweigh(state, l));
     }
     let cache = app
@@ -565,8 +608,15 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
     let bundled = bundled_dirs(app);
     let league = league.to_string();
     let loaded = tauri::async_runtime::spawn_blocking(move || {
-        let fetch = HttpFetch(reqwest::Client::new());
-        let (data, origin) = load_league(&fetch, &cache, &league, &bundled)?;
+        let started = Instant::now();
+        let (data, origin) = match HttpFetch::new() {
+            Ok(fetch) => load_league(&fetch, &cache, &league, &bundled)?,
+            Err(e) => {
+                log::warn!("{e}");
+                load_league(&Offline, &cache, &league, &bundled)?
+            }
+        };
+        log::info!("crafting data read in {} ms", started.elapsed().as_millis());
         let planner = Arc::new(
             ::crafting::EnginePlanner::from_league(&data)
                 .map_err(|e| format!("the crafting data could not be used: {e}"))?,
@@ -736,8 +786,45 @@ pub async fn craft_start(
     start(&state, &source, checked.as_ref()).await
 }
 
+/// Time budget of a Craft view plan when the request has none (as `EnginePlanner`'s).
+const DEFAULT_PLAN_BUDGET: Duration = Duration::from_secs(8);
+/// The longest time budget a request may ask for (as `EnginePlanner`'s cap).
+const MAX_PLAN_BUDGET: Duration = Duration::from_secs(60);
+/// Before planning (prices, loading the league data): rates and the data load have their
+/// own timeouts, this is the hard stop if anything still hangs.
+const PLAN_PREPARE_LIMIT: Duration = Duration::from_secs(45);
+/// What a plan may take beyond its time budget (building the summaries, a solver step
+/// that overruns) before it counts as stuck.
+const PLAN_MARGIN: Duration = Duration::from_secs(3);
+/// After Cancel or a timeout, how long the plan may still return what it priced so far.
+const PLAN_GRACE: Duration = Duration::from_secs(2);
+
+/// The hard wall-clock limits of one `craft_plan`.
+fn plan_limits(request: &CraftRequest) -> ::crafting::bounded::Limits {
+    let budget = request
+        .time_budget_ms
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_PLAN_BUDGET)
+        .min(MAX_PLAN_BUDGET);
+    ::crafting::bounded::Limits {
+        prepare: PLAN_PREPARE_LIMIT,
+        work: budget + PLAN_MARGIN,
+        grace: PLAN_GRACE,
+        poll: Duration::from_millis(50),
+    }
+}
+
+fn source_label(source: &CraftSource) -> String {
+    match source {
+        CraftSource::LastChecked => "the last checked item".into(),
+        CraftSource::Slot { slot } => format!("slot {slot}"),
+    }
+}
+
 /// Plans `target` (the view's edited copy, else the source's own) with the poe2scout rates,
-/// off the UI thread; stops the previous plan. Never a trade request.
+/// off the UI thread; stops the previous plan. Never a trade request. Always answers within
+/// [`plan_limits`]: a plan, an error, or why it stopped (cancelled, out of time); Cancel
+/// works while the data loads too.
 #[tauri::command]
 pub async fn craft_plan(
     app: AppHandle,
@@ -750,15 +837,92 @@ pub async fn craft_plan(
     let crafting = &state.crafting;
     let id = crafting.generation.fetch_add(1, Ordering::SeqCst) + 1;
     crafting.stop_running();
-    let result = run_plan(
-        &app,
-        &state,
-        id,
-        source,
-        target,
-        request.unwrap_or_default(),
-    )
-    .await;
+    let request = request.unwrap_or_default();
+    let limits = plan_limits(&request);
+    let watch = ::crafting::bounded::Watch::new(Arc::new(AtomicBool::new(false)));
+    {
+        // Registered under the lock `stop_running` takes, after checking this run is still
+        // the latest: a newer request that already stopped "the running plan" can't miss
+        // this one, and this one never overwrites the newer one's flag.
+        let mut slot = lock(&crafting.cancel);
+        if crafting.generation.load(Ordering::SeqCst) != id {
+            return Err(CraftFailure::new(id, "replaced by a newer plan"));
+        }
+        *slot = Some(watch.cancel_flag());
+        crafting.running.store(true, Ordering::SeqCst);
+    }
+    let label = source_label(&source);
+    log::info!("craft plan {id} started for {label}");
+    let started = Instant::now();
+
+    let task = tauri::async_runtime::spawn({
+        let (app, state, watch) = (app.clone(), state.clone(), watch.clone());
+        async move {
+            let _end = ::crafting::bounded::Finished(watch.clone());
+            run_plan(&app, &state, id, source, target, request, &watch).await
+        }
+    });
+    let ended = {
+        let watch = watch.clone();
+        tauri::async_runtime::spawn_blocking(move || watch.wait(&limits)).await
+    };
+    let result = match ended {
+        Ok(::crafting::bounded::Ended::Finished) => match task.await {
+            Ok(result) => result,
+            Err(e) => Err(CraftFailure::new(
+                id,
+                format!("the craft plan stopped unexpectedly: {e}"),
+            )),
+        },
+        Ok(::crafting::bounded::Ended::Cancelled) => {
+            task.abort();
+            Err(CraftFailure::new(id, "cancelled"))
+        }
+        Ok(::crafting::bounded::Ended::TimedOut { preparing }) => {
+            task.abort();
+            Err(CraftFailure::new(
+                id,
+                if preparing {
+                    format!(
+                        "the crafting data or the currency prices did not load within {} s: try again",
+                        limits.prepare.as_secs()
+                    )
+                } else {
+                    format!(
+                        "the planner did not finish within {} s: try a simpler target or a shorter list of currencies",
+                        limits.work.as_secs()
+                    )
+                },
+            ))
+        }
+        Err(e) => {
+            // The waiting thread itself failed: stop the run rather than leave it unwatched.
+            watch.cancel_flag().store(true, Ordering::SeqCst);
+            task.abort();
+            Err(CraftFailure::new(
+                id,
+                format!("the craft plan stopped: {e}"),
+            ))
+        }
+    };
+    let ms = started.elapsed().as_millis();
+    match &result {
+        Ok(view) => log::info!(
+            "craft plan {id} for {label} finished in {ms} ms: {} plans{}, data {:?}",
+            view.plans.options.len(),
+            if view.plans.timed_out {
+                " (stopped early)"
+            } else {
+                ""
+            },
+            view.data_origin
+        ),
+        Err(f) => log::info!(
+            "craft plan {id} for {label} ended in {ms} ms: {}",
+            f.message
+        ),
+    }
+
     // Only the latest request reports; an older one was cancelled or overtaken.
     if crafting.generation.load(Ordering::SeqCst) == id {
         crafting.running.store(false, Ordering::SeqCst);
@@ -780,6 +944,28 @@ pub async fn craft_plan(
     result
 }
 
+/// Why a target can't be planned on fallback data: with the bundled synthetic league (no
+/// published data for the league yet) most bases and stats are simply not in it.
+fn no_data_failure(id: u64, error: CraftError, origin: &DataOrigin) -> CraftFailure {
+    match (origin, &error) {
+        (
+            DataOrigin::Bundled { reason },
+            CraftError::UnknownBase | CraftError::Unreachable | CraftError::Unsupported(_),
+        ) => CraftFailure {
+            id,
+            message: format!(
+                "no crafting data for this league yet ({reason}); the test data bundled with exiled only covers a few made-up bases ({error})"
+            ),
+            error: Some(CraftError::NoData),
+        },
+        _ => CraftFailure::craft(id, error),
+    }
+}
+
+/// No poe2scout snapshot to price the plan with.
+const RATES_UNAVAILABLE: &str =
+    "currency prices are unavailable (poe2scout): try again in a minute";
+
 async fn run_plan(
     app: &AppHandle,
     state: &Arc<State>,
@@ -787,6 +973,7 @@ async fn run_plan(
     source: CraftSource,
     target: Option<CraftTarget>,
     mut request: CraftRequest,
+    watch: &::crafting::bounded::Watch,
 ) -> Result<CraftView, CraftFailure> {
     let fail = |m: String| CraftFailure::new(id, m);
     // One read of the last check for the whole run: target, base price and buy price all
@@ -814,28 +1001,17 @@ async fn run_plan(
         },
         None => own,
     };
-    let rates = state.pricer.rates_snapshot().await.ok_or_else(|| {
-        CraftFailure::new(
-            id,
-            "currency prices are unavailable (poe2scout): try again in a minute",
-        )
-    })?;
+    let rates = state
+        .pricer
+        .rates_snapshot()
+        .await
+        .ok_or_else(|| CraftFailure::new(id, RATES_UNAVAILABLE))?;
     let loaded = planner(app, state, rates.league()).await.map_err(fail)?;
     let planner = loaded.planner.clone();
-
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        // Registered under the lock `stop_running` takes, after checking this run is still
-        // the latest: a newer request that already stopped "the running plan" can't miss
-        // this one, and this one never overwrites the newer one's flag.
-        let mut slot = lock(&state.crafting.cancel);
-        if state.crafting.generation.load(Ordering::SeqCst) != id {
-            return Err(CraftFailure::new(id, "replaced by a newer plan"));
-        }
-        *slot = Some(cancel.clone());
-        state.crafting.running.store(true, Ordering::SeqCst);
+    if watch.cancelled() {
+        return Err(CraftFailure::new(id, "cancelled"));
     }
-    request.cancel = Some(cancel);
+    request.cancel = Some(watch.cancel_flag());
     let base_price = match &source {
         // A normal checked item is the base itself: its price is the base's.
         CraftSource::LastChecked => checked
@@ -846,12 +1022,13 @@ async fn run_plan(
         CraftSource::Slot { .. } => None,
     };
     let plan_rates = rates.clone();
+    watch.start_work();
     let plans = tauri::async_runtime::spawn_blocking(move || {
         planner.plans(&target, plan_rates.as_ref(), base_price, &request)
     })
     .await
-    .map_err(|e| CraftFailure::new(id, format!("the craft plan stopped: {e}")))?
-    .map_err(|e| CraftFailure::craft(id, e))?;
+    .map_err(|e| CraftFailure::new(id, format!("the craft plan stopped unexpectedly: {e}")))?
+    .map_err(|e| no_data_failure(id, e, &loaded.origin))?;
     if checked.as_ref().is_some_and(|c| c.id != state.check_id()) {
         return Err(CraftFailure::new(id, CHECK_CHANGED));
     }
@@ -995,4 +1172,88 @@ pub async fn craft_plan_for_agent(
     })
     .await
     .map_err(|e| failed(format!("the craft plan stopped: {e}")))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loaded(league: &str, origin: DataOrigin) -> Loaded {
+        let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../data")).join(BUNDLED_ID);
+        let data = ::crafting::League::load(&dir).expect("bundled league");
+        let planner = Arc::new(::crafting::EnginePlanner::from_league(&data).expect("engine"));
+        Loaded {
+            planner: planner.clone(),
+            base: planner,
+            origin,
+            at: Instant::now(),
+            league: league.into(),
+            weights: WeightsStamp::default(),
+        }
+    }
+
+    /// The Craft view hung forever: the second plan found the planner cached and re-locked
+    /// `planner` in `reweigh` while the `if let` scrutinee still held it.
+    #[test]
+    fn a_cached_planner_is_handed_out_with_the_lock_released() {
+        let crafting = Crafting::default();
+        *lock(&crafting.planner) = Some(loaded("Standard", DataOrigin::Current));
+        if let Some(l) = crafting.cached("Standard") {
+            assert!(
+                crafting.planner.try_lock().is_ok(),
+                "the planner lock is free inside the caller's block"
+            );
+            assert_eq!(l.league, "Standard");
+        } else {
+            panic!("a fresh planner is reused");
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_planner_of_the_league_is_reused() {
+        let crafting = Crafting::default();
+        assert!(crafting.cached("Standard").is_none());
+        *lock(&crafting.planner) = Some(loaded("Standard", DataOrigin::Current));
+        assert!(
+            crafting.cached("").is_some(),
+            "no league yet takes what is loaded"
+        );
+        assert!(crafting.cached("Hardcore").is_none());
+        let mut old = loaded(
+            "Standard",
+            DataOrigin::Bundled {
+                reason: "offline".into(),
+            },
+        );
+        old.at = Instant::now() - RETRY_FALLBACK - Duration::from_secs(1);
+        *lock(&crafting.planner) = Some(old);
+        assert!(
+            crafting.cached("Standard").is_none(),
+            "fallback data is retried"
+        );
+    }
+
+    #[test]
+    fn plans_on_the_bundled_league_say_there_is_no_data() {
+        let bundled = DataOrigin::Bundled {
+            reason: "no published crafting data could be reached".into(),
+        };
+        let f = no_data_failure(7, CraftError::UnknownBase, &bundled);
+        assert_eq!(f.error, Some(CraftError::NoData));
+        assert!(f.message.contains("no crafting data for this league yet"));
+        let real = no_data_failure(7, CraftError::UnknownBase, &DataOrigin::Current);
+        assert_eq!(real.error, Some(CraftError::UnknownBase));
+    }
+
+    #[test]
+    fn every_plan_has_a_hard_limit() {
+        let default = plan_limits(&CraftRequest::default());
+        assert_eq!(default.work, DEFAULT_PLAN_BUDGET + PLAN_MARGIN);
+        let huge = plan_limits(&CraftRequest {
+            time_budget_ms: Some(u64::MAX / 2),
+            ..CraftRequest::default()
+        });
+        assert_eq!(huge.work, MAX_PLAN_BUDGET + PLAN_MARGIN);
+        assert!(huge.max_wait() < Duration::from_secs(120));
+    }
 }

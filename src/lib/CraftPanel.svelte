@@ -102,6 +102,26 @@
 
   /** Latest request; older answers are ignored. */
   let requestSeq = 0;
+  /** The backend answers every plan within its own hard limit (at most ~2 min with a 60 s
+   * budget); past this the view stops waiting anyway, so the spinner never stays. */
+  const PLAN_WATCHDOG_MS = 150_000;
+  /** After Cancel the backend answers within ~2 s (with what it priced so far). */
+  const CANCEL_WATCHDOG_MS = 5_000;
+  let watchdog: ReturnType<typeof setTimeout> | null = null;
+
+  function clearWatchdog() {
+    if (watchdog !== null) clearTimeout(watchdog);
+    watchdog = null;
+  }
+
+  /** Stops waiting for request `seq` and shows `message`. */
+  function giveUp(seq: number, message: string) {
+    if (seq !== requestSeq || !running) return;
+    requestSeq++;
+    running = false;
+    failure = message;
+    clearWatchdog();
+  }
 
   $effect(() => {
     // Re-run when the source changes (another slot, a new check).
@@ -146,6 +166,11 @@
     const seq = ++requestSeq;
     running = true;
     failure = null;
+    clearWatchdog();
+    watchdog = setTimeout(() => {
+      cancel();
+      giveUp(seq, "the planner did not answer in time: try again");
+    }, PLAN_WATCHDOG_MS);
     const request: CraftRequest = {
       budget: budget && budget > 0 ? budget : null,
       currencies: owned,
@@ -163,13 +188,22 @@
       failure = f?.message ?? String(e);
       view = null;
     } finally {
-      if (seq === requestSeq) running = false;
+      if (seq === requestSeq) {
+        running = false;
+        clearWatchdog();
+      }
     }
   }
 
   function cancel() {
     invoke("cancel_craft_plan").catch((e) => console.warn("could not cancel the craft plan", e));
+    if (!running) return;
+    const seq = requestSeq;
+    clearWatchdog();
+    watchdog = setTimeout(() => giveUp(seq, "cancelled"), CANCEL_WATCHDOG_MS);
   }
+
+  $effect(() => () => clearWatchdog());
 
   async function searchBuyPrice() {
     if (searching || clickThrough) return;
