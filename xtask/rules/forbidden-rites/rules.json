@@ -64,6 +64,45 @@
       "source": "Perfect Essences: \"Removes a random modifier and augments a Rare item with a new guaranteed modifier\"",
       "requires": { "rarity": ["rare"], "min_mods": 1 },
       "effects": [{ "op": "remove_random" }, { "op": "add_guaranteed", "mods": [] }]
+    },
+    "fracture": {
+      "source": "Fracturing Orb: \"Fracture a random modifier on a rare item with at least 4 modifiers, locking it in place.\" (gated behind Atlas passives since 0.5.0; docs/research/crafting-data.md 2.4)",
+      "requires": { "rarity": ["rare"], "min_total_mods": 4, "max_fractured": 0 },
+      "effects": [{ "op": "fracture" }]
+    },
+    "foresee": {
+      "source": "Hinekora's Lock: \"Allows an item to foresee the result of the next Currency item used on it.\" \"Modifying the item in any way removes the ability to foresee.\"",
+      "effects": [{ "op": "foresee" }]
+    },
+    "desecrate_weapon": {
+      "source": "Jawbone: \"Desecrates a Rare Weapon or Quiver\"; the revealed options come from the item's pool and the Abyssal (Ulaman, Amanamu, Kurgal) mods, the best one kept (option count unconfirmed, 3 assumed); \"Items with Desecrated Modifiers cannot be Desecrated again\"; a full item loses a random mod (docs/research/crafting-data.md 2.7)",
+      "requires": { "rarity": ["rare"], "any_tag": ["weapon", "quiver", "wand", "staff", "sceptre"] },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_weapon_low": {
+      "source": "Gnawed Jawbone: as desecrate_weapon, \"Maximum Item Level 64\"",
+      "requires": { "rarity": ["rare"], "any_tag": ["weapon", "quiver", "wand", "staff", "sceptre"], "max_item_level": 64 },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_armour": {
+      "source": "Rib: \"Desecrates a Rare Armour\"; as desecrate_weapon (docs/research/crafting-data.md 2.7)",
+      "requires": { "rarity": ["rare"], "any_tag": ["armour"] },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_armour_low": {
+      "source": "Gnawed Rib: as desecrate_armour, \"Maximum Item Level 64\"",
+      "requires": { "rarity": ["rare"], "any_tag": ["armour"], "max_item_level": 64 },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_jewellery": {
+      "source": "Collarbone: \"Desecrates a Rare Amulet, Ring or Belt\"; as desecrate_weapon (docs/research/crafting-data.md 2.7)",
+      "requires": { "rarity": ["rare"], "any_tag": ["ring", "amulet", "belt"] },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_jewellery_low": {
+      "source": "Gnawed Collarbone: as desecrate_jewellery, \"Maximum Item Level 64\"",
+      "requires": { "rarity": ["rare"], "any_tag": ["ring", "amulet", "belt"], "max_item_level": 64 },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
     }
   }
 }

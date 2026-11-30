@@ -45,7 +45,7 @@ pub mod tools;
 pub mod upgrade;
 pub mod vendor;
 
-pub use build::{BuildProfile, SlotTarget, StatKind, StatTarget};
+pub use build::{BuildProfile, SlotTarget, StatKind, StatOrigin, StatTarget};
 pub use craft::{
     CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans, CraftRequest,
     CraftRisk, CraftSkipped, CraftTarget, Figures,
@@ -156,10 +156,14 @@ mod json_shape {
                 stats: vec![StatTarget {
                     template: "+#% to Fire Resistance".into(),
                     min: Some(30.0),
+                    values: vec![30.0],
                     max_tier: None,
                     kind: StatKind::Suffix,
+                    origin: Default::default(),
                     weight: 1.0,
                 }],
+                item_level: None,
+                corrupted: false,
             }],
         };
         let json = serde_json::to_value(&profile).unwrap();

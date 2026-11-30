@@ -3,7 +3,7 @@
 //! - `cargo xtask crafting-data --id <league>` turns the pinned RePoE PoE 2 export into
 //!   `data/<league>/` (`manifest.json`, `bases.json`, `mods.json`, `pools.json`, following
 //!   `docs/research/crafting-data.md`) and copies the hand-written `rules.json`,
-//!   `currencies.json` and `essences.json` from `xtask/rules/<league>/`. Pretty-printed with
+//!   `currencies.json`, `essences.json` and `omens.json` from `xtask/rules/<league>/`. Pretty-printed with
 //!   a stable order, so a new export shows as a reviewable diff. `data/<league>/` is not
 //!   committed (the data belongs to Grinding Gear Games; see `NOTICE`).
 //! - `cargo xtask crafting-publish --out <dir>` does that for every league in
@@ -29,7 +29,12 @@ const REPOE_RAW: &str = "https://raw.githubusercontent.com/repoe-fork/poe2";
 const FILES: [&str; 3] = ["mods.json", "base_items.json", "item_classes.json"];
 const SCHEMA_VERSION: u32 = 1;
 /// Hand-written files copied from `xtask/rules/<league>/`.
-const HAND_WRITTEN: [&str; 3] = ["rules.json", "currencies.json", "essences.json"];
+const HAND_WRITTEN: [&str; 4] = [
+    "rules.json",
+    "currencies.json",
+    "essences.json",
+    "omens.json",
+];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -575,7 +580,7 @@ fn generate(opts: &Options) -> Result<(), String> {
             "Spawn weights in the game files are only 1 (can roll) or 0: every probability is \
              an estimate (uniform among the mods that can roll)."
                 .into(),
-            "rules.json, currencies.json and essences.json are hand-written from the patch \
+            "rules.json, currencies.json, essences.json and omens.json are hand-written from the patch \
              notes and in-game texts (each entry cites its source); this tool never writes them."
                 .into(),
         ],

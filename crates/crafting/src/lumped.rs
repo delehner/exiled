@@ -179,6 +179,7 @@ impl<'a> Lumped<'a> {
                 m,
                 vals: vals.to_vec(),
                 fractured: false,
+                desecrated: false,
             };
             let sat = reqs
                 .iter()
@@ -671,6 +672,11 @@ impl Model for Lumped<'_> {
             .iter()
             .filter(|(_, fr)| *fr)
             .fold(0, |acc, (c, _)| acc | self.classes[*c as usize].sat)
+    }
+
+    /// Desecration is left to the concrete model ([`supports`] refuses its methods).
+    fn has_desecrated(&self, _: &LState) -> bool {
+        false
     }
 
     fn approximate(&self) -> bool {

@@ -22,11 +22,19 @@ export interface StatTarget {
   template: string;
   /** The exact PoB roll. */
   min: number | null;
-  /** Worst acceptable tier (1 = best), when the item text shows tiers. */
+  /** Worst acceptable tier (1 = best), when the item text shows tiers or the planner
+   * mapped the rolled values to one. */
   max_tier: number | null;
   kind: StatKind;
+  /** Every number on the line (`min` is the first). */
+  values: number[];
+  /** How the line got on the item. */
+  origin: StatOrigin;
   weight: number;
 }
+
+/** `domain::StatOrigin`. */
+export type StatOrigin = "rolled" | "fractured" | "desecrated" | "crafted";
 
 /** `domain::SlotTarget`. */
 export interface SlotTarget {
@@ -38,6 +46,8 @@ export interface SlotTarget {
   rarity: string | null;
   unique_name: string | null;
   stats: StatTarget[];
+  item_level: number | null;
+  corrupted: boolean;
 }
 
 /** `domain::BuildProfile`. */
@@ -100,6 +110,8 @@ export interface CraftTarget {
   base_type: string | null;
   min_item_level: number | null;
   stats: StatTarget[];
+  /** What the target leaves out and why (crafted mod, runes, corruption). */
+  notes: string[];
 }
 
 /** `domain::Figures`. */
@@ -134,6 +146,10 @@ export interface CraftRequest {
   /** Plans to return; 0 = the planner's default. */
   top: number;
   time_budget_ms: number | null;
+  /** Tiers below a rolled value's own tier also accepted (0 = that tier or better). */
+  tier_tolerance: number;
+  /** Price of a base with the fractured target mod, when known (base unit). */
+  fractured_base_price: number | null;
 }
 
 /** `domain::CraftRisk`. */

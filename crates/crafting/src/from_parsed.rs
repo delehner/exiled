@@ -119,6 +119,7 @@ impl Engine {
                     id: self.data().mods[m].id.clone(),
                     values,
                     fractured: modifier.fractured,
+                    desecrated: false,
                 }),
                 Matched::Many(ms, values) => {
                     out.ambiguous
@@ -127,6 +128,7 @@ impl Engine {
                         id: self.data().mods[ms[0]].id.clone(),
                         values,
                         fractured: modifier.fractured,
+                        desecrated: false,
                     });
                 }
                 Matched::None => out.unmatched.push(text),

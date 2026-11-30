@@ -795,7 +795,7 @@ pub async fn craft_start(
 }
 
 /// Time budget of a Craft view plan when the request has none (as `EnginePlanner`'s).
-const DEFAULT_PLAN_BUDGET: Duration = Duration::from_secs(8);
+const DEFAULT_PLAN_BUDGET: Duration = Duration::from_secs(20);
 /// The longest time budget a request may ask for (as `EnginePlanner`'s cap).
 const MAX_PLAN_BUDGET: Duration = Duration::from_secs(60);
 /// Before planning (prices, loading the league data): rates and the data load have their
@@ -1005,6 +1005,7 @@ async fn run_plan(
             slot: own.slot.clone(),
             item_class: own.item_class.clone(),
             base_type: own.base_type.clone(),
+            notes: own.notes.clone(),
             ..t
         },
         None => own,

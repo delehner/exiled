@@ -30,8 +30,8 @@ pub const BUNDLE_FORMAT: u32 = 1;
 pub const MAX_INDEX_BYTES: u64 = 1 << 20;
 /// Largest bundle accepted (a league is ~2 MB).
 pub const MAX_BUNDLE_BYTES: u64 = 64 << 20;
-/// The files a bundle carries, by name; `essences.json` may be missing.
-pub const BUNDLE_FILES: [&str; 7] = [
+/// The files a bundle carries, by name; `essences.json` and `omens.json` may be missing.
+pub const BUNDLE_FILES: [&str; 8] = [
     "manifest.json",
     "bases.json",
     "mods.json",
@@ -39,7 +39,11 @@ pub const BUNDLE_FILES: [&str; 7] = [
     "rules.json",
     "currencies.json",
     "essences.json",
+    "omens.json",
 ];
+
+/// Files a league folder or bundle may leave out.
+const OPTIONAL_FILES: [&str; 2] = ["essences.json", "omens.json"];
 
 /// Every league published.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +111,10 @@ impl Bundle {
             let path = dir.join(name);
             let text = match std::fs::read_to_string(&path) {
                 Ok(t) => t,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound && name == "essences.json" => {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        && OPTIONAL_FILES.contains(&name) =>
+                {
                     continue;
                 }
                 Err(e) => {
@@ -172,6 +179,7 @@ impl Bundle {
             required("currencies.json")?,
         );
         let essences = text("essences.json")?;
+        let omens = text("omens.json")?;
         League::from_files(&LeagueFiles {
             manifest: &manifest,
             bases: &bases,
@@ -180,6 +188,7 @@ impl Bundle {
             rules: &rules,
             currencies: &currencies,
             essences: essences.as_deref(),
+            omens: omens.as_deref(),
         })
     }
 }

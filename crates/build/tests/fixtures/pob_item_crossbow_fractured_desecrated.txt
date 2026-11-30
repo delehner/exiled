@@ -1,0 +1,23 @@
+Rarity: RARE
+Onslaught Core
+Gemini Crossbow
+Item Level: 86
+Quality: 20
+Sockets: S S S
+Rune: Perfect Iron Rune
+Rune: Perfect Iron Rune
+Rune: Saqawal's Rune of the Sky
+LevelReq: 78
+Implicits: 5
+{enchant}{rune}40% increased Physical Damage
+{enchant}{rune}Bonded: 40% increased effect of Fully Broken Armour
+{enchant}{rune}Bonded: 8% chance to gain an additional random Charge when you gain a Charge
+{enchant}{rune}Gain 5% of Damage as Extra Damage of all Elements
+Loads an additional bolt
+{fractured}135% increased Elemental Damage with Attacks
+Adds 55 to 64 Physical Damage
++5 to Level of all Projectile Skills
+Gain 40 Mana per enemy killed
+{desecrated}Adds 9 to 313 Lightning Damage
+{crafted}24% chance to gain Onslaught on Killing Hits with this Weapon
+Corrupted

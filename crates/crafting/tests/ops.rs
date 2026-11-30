@@ -28,6 +28,7 @@ fn item(base: &str, ilvl: u32, rarity: Rarity, mods: &[&str]) -> Item {
                 id: m.trim_end_matches('!').into(),
                 values: Vec::new(),
                 fractured: m.ends_with('!'),
+                desecrated: false,
             })
             .collect(),
     }

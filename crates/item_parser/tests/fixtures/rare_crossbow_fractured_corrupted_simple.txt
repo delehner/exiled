@@ -1,0 +1,33 @@
+Item Class: Crossbows
+Rarity: Rare
+Onslaught Core
+Gemini Crossbow
+--------
+Quality: +20% (augmented)
+Physical Damage: 139-296 (augmented)
+Lightning Damage: 9-313 (lightning)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.60
+Reload Time: 1.10
+--------
+Requires: Level 78, 89 Str, 89 Dex
+--------
+Sockets: S S S 
+--------
+Item Level: 86
+--------
+40% increased Physical Damage (rune)
+Gain 5% of Damage as Extra Damage of all Elements (rune)
+--------
+Loads an additional bolt (implicit)
+--------
+135% increased Elemental Damage with Attacks (fractured)
+Adds 55 to 64 Physical Damage
+Adds 9 to 313 Lightning Damage (desecrated)
++5 to Level of all Projectile Skills
+Gain 40 Mana per enemy killed
+24% chance to gain Onslaught on Killing Hits with this Weapon (crafted)
+--------
+Corrupted
+--------
+Fractured Item
