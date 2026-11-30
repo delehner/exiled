@@ -667,20 +667,26 @@ fn price_check(app: &AppHandle) {
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check(Some(item.clone()));
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
-    // Same parsed item, no new read: local learning, and records only with telemetry on.
-    state.telemetry.on_check(
-        &item,
-        state.pricer.current_league().as_deref(),
-        &state.settings().telemetry,
-    );
 
+    // The price lookup starts first: telemetry (which may ask the crafting engine to
+    // explain a craft) never delays the price.
+    let telemetry_item = item.clone();
+    let price_state = state.clone();
     tauri::async_runtime::spawn(async move {
-        let event = price_event(&state, item).await;
+        let event = price_event(&price_state, item).await;
         if let CheckEvent::Priced { quote, .. } = &event {
-            state.set_last_quote(check_id, (**quote).clone());
+            price_state.set_last_quote(check_id, (**quote).clone());
         }
         let _ = window.emit("check", event);
     });
+
+    // Same parsed item, no new read: local learning, and records only with telemetry on.
+    // This runs on the hotkey's blocking thread, off the async runtime.
+    state.telemetry.on_check(
+        &telemetry_item,
+        state.pricer.current_league().as_deref(),
+        &state.settings().telemetry,
+    );
 }
 
 /// Show/hide hotkey: shows the overlay without taking focus from the game, or hides it.
