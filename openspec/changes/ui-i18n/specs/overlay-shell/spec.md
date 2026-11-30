@@ -24,7 +24,7 @@ Código: `src/lib/i18n/locales/`, `src/lib/i18n/i18n.test.mjs`
 
 ### Requirement: Mensagens do backend traduzidas
 
-Vereditos de build, notas do vendedor e erros do pricing SHALL chegar à UI como código e parâmetros, além do texto em inglês, e a UI SHALL mostrá-los no idioma escolhido. Sem tradução para o código, a UI MUST mostrar o texto em inglês.
+Vereditos de build, notas do vendedor e erros do pricing e da importação de build SHALL chegar à UI como código e parâmetros, além do texto em inglês, e a UI SHALL mostrá-los no idioma escolhido. Sem tradução para algum código, a UI MUST mostrar o texto em inglês; numa lista, toda em inglês. O agente MUST receber só o inglês.
 
 Código: `crates/domain/src/text.rs`, `crates/pricing/src/lib.rs` (`ErrorCode`), `src/lib/i18n/text.ts`, `src/lib/i18n/errors.ts`
 
@@ -32,6 +32,17 @@ Código: `crates/domain/src/text.rs`, `crates/pricing/src/lib.rs` (`ErrorCode`),
 
 - **WHEN** a UI está em russo e o trade responde com limite de requisições de 30 s
 - **THEN** a mensagem aparece em russo com "30"
+
+### Requirement: Guias e planos traduzidos
+
+O guia da build, a parada do custo da build, os planos de crafting (nome, passos, notas, motivos de estratégia ignorada, notas do alvo) e os guias das melhorias SHALL seguir a mesma regra. Todo código MUST dizer, no catálogo em inglês, exatamente o texto em inglês que o acompanha.
+
+Código: `crates/domain/src/catalog.rs`, `crates/crafting/src/texts.rs`
+
+#### Scenario: Guia de crafting em japonês
+
+- **WHEN** a UI está em japonês e o plano de crafting mostra os passos de uma estratégia
+- **THEN** o nome da estratégia, os passos e as notas aparecem em japonês, com a numeração dos passos igual à do inglês
 
 ### Requirement: Bandeja no idioma da interface
 
