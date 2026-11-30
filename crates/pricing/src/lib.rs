@@ -234,9 +234,12 @@ pub struct RareRequest<'a> {
 }
 
 /// The default search for an item, as editable filters, and the lines it leaves out.
-#[derive(Debug, Clone, PartialEq)]
+/// Sent to the UI with a check that got no price, for the "Edit search" panel.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ItemSearch {
     pub filters: TradeFilters,
+    /// Mod lines left out of the search because no trade stat matched them.
+    #[serde(rename = "skipped_mods")]
     pub skipped: Vec<String>,
 }
 
@@ -257,6 +260,14 @@ pub trait RarePriceSource: Send + Sync {
         _options: RareOptions,
     ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
         Box::pin(async { Err(Error::NotTradeable) })
+    }
+
+    /// Same as [`RarePriceSource::filters`], but only from data already loaded: never a
+    /// request and never a wait. `None` when it can't be built (no stat list loaded, no
+    /// matching mods) or the source has no editable search. For the "Edit search" panel
+    /// when a check found no price (e.g. no listings).
+    fn editable_search(&self, _item: &Item, _options: RareOptions) -> Option<ItemSearch> {
+        None
     }
 
     /// How long until one more search and fetch would pass the source's rate limiter;
@@ -334,6 +345,18 @@ impl Pricer {
             return Err(Error::NotTradeable);
         }
         self.rare_quote(RareSearch::Item(item), options).await
+    }
+
+    /// The item's default trade search as editable filters, without searching and
+    /// without any request (only data already loaded). For a check that built a search
+    /// but got no price (no listings, rate limit, a rejected search), so the player can
+    /// loosen it and search again. `None` for items the trade search doesn't price or
+    /// when the search can't be built.
+    pub fn editable_search(&self, item: &Item, options: RareOptions) -> Option<ItemSearch> {
+        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+            return None;
+        }
+        self.rare.editable_search(item, options.clamped())
     }
 
     /// Searches again with filters the player edited, from a previous trade quote. One
