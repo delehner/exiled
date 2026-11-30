@@ -48,21 +48,21 @@
     align-items: center;
     gap: 6px;
     margin: 6px 0 0;
-    font-size: 12px;
-    color: #9a9080;
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
   }
   .note {
     margin: 2px 0 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .link {
     padding: 1px 6px;
     font: inherit;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--accent);
+    background: var(--chip-bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   .link:disabled {
@@ -70,7 +70,7 @@
     cursor: default;
   }
   .link:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
 </style>

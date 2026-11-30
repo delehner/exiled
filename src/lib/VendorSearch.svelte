@@ -114,22 +114,22 @@
   .vendor {
     margin-top: 12px;
     padding-top: 6px;
-    border-top: 1px solid #3b2f1f;
+    border-top: 1px solid var(--line);
   }
   h3 {
     margin: 4px 0;
-    font-size: 12px;
-    color: #c8a46a;
+    font-size: var(--fs-sm);
+    color: var(--accent);
   }
   .muted {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .error {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
   .presets {
     display: flex;
@@ -141,18 +141,18 @@
   .result button {
     padding: 1px 6px;
     font: inherit;
-    font-size: 12px;
-    color: #9a9080;
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
     background: none;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   .presets button.active,
   .result button.primary {
-    color: #c8a46a;
-    border-color: #5c4a32;
-    background: #2a231a;
+    color: var(--accent);
+    border-color: var(--line-strong);
+    background: var(--surface-active);
   }
   .result {
     display: flex;
@@ -162,34 +162,34 @@
   code {
     flex: 1;
     padding: 4px 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     word-break: break-all;
-    background: #1f1a14;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     user-select: text;
   }
   .terms {
     list-style: none;
     margin: 4px 0;
     padding: 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .terms li {
     margin: 2px 0;
   }
   .terms li.dim {
-    color: #7a7266;
+    color: var(--text-faint);
   }
   .slots,
   .tag {
     margin-left: 4px;
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
   .tag {
     padding: 0 4px;
-    border: 1px solid #3b2f1f;
-    border-radius: 3px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
 </style>

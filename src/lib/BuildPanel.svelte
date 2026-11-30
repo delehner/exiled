@@ -147,18 +147,18 @@
   }
   h2 {
     margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
+    font-size: var(--fs-md);
+    color: var(--accent);
   }
   .muted {
     display: block;
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .head {
     margin: 2px 0;
-    font-size: 14px;
+    font-size: var(--fs-lg);
     font-weight: 600;
   }
   textarea {
@@ -166,16 +166,16 @@
     width: 100%;
     margin: 4px 0;
     padding: 4px;
-    font: 11px/1.3 ui-monospace, monospace;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font: var(--fs-xs)/1.3 ui-monospace, monospace;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     resize: vertical;
     user-select: text;
   }
   textarea:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 0;
   }
   .actions {
@@ -186,40 +186,40 @@
   button {
     padding: 2px 8px;
     font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button.primary {
-    color: #c8a46a;
-    background: #3b2f1f;
+    color: var(--accent);
+    background: var(--chip-bg);
   }
   button:disabled {
     opacity: 0.5;
     cursor: default;
   }
   button:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .error {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
   details {
     margin: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   summary {
     cursor: pointer;
-    color: #c8a46a;
+    color: var(--accent);
   }
   summary:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   ul {
@@ -234,29 +234,55 @@
     opacity: 0.5;
   }
   .groups li.main .skill {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .skill {
     font-weight: 600;
   }
-  .supports,
-  .base {
+  .supports {
     display: block;
-    font-size: 10px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+  }
+  .items li {
+    display: grid;
+    grid-template-columns: 76px 1fr auto;
+    grid-template-areas: "slot name links" "slot base links";
+    align-items: center;
+    column-gap: var(--space-2);
+    margin: 0;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .items .slot {
+    grid-area: slot;
+    align-self: start;
+    padding-top: 2px;
+    font-size: var(--fs-2xs);
+    letter-spacing: var(--label-tracking);
+    text-transform: var(--label-transform);
+    color: var(--text-muted);
+  }
+  .items .name {
+    grid-area: name;
+    font-weight: 500;
+  }
+  .items .base {
+    grid-area: base;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .items .links {
+    grid-area: links;
+    margin: 0;
   }
   .tag {
-    font-size: 9px;
+    font-size: var(--fs-2xs);
     margin-left: 4px;
     padding: 0 4px;
-    border-radius: 3px;
-    background: #3b2f1f;
-    color: #9a9080;
-  }
-  .slot {
-    display: block;
-    font-size: 9px;
-    color: #7d7466;
+    border-radius: var(--radius-sm);
+    background: var(--chip-bg);
+    color: var(--text-muted);
   }
   .links {
     display: flex;
@@ -264,16 +290,18 @@
     margin-top: 2px;
   }
   button.link {
-    padding: 0 6px;
-    font-size: 10px;
-    color: #c8a46a;
+    padding: 1px 7px;
+    font-size: var(--fs-xs);
+    color: var(--link-fg);
+    background: var(--chip-bg);
+    border-color: var(--chip-line);
   }
-  .name.rare { color: #e6d46a; }
-  .name.unique { color: #c9783a; }
-  .name.magic { color: #8888ff; }
+  .name.rare { color: var(--r-rare); }
+  .name.unique { color: var(--r-unique); }
+  .name.magic { color: var(--r-magic); }
   kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     padding: 0 3px;
   }
 </style>

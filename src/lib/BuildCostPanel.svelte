@@ -230,18 +230,18 @@
   .cost {
     margin-top: 10px;
     padding-top: 8px;
-    border-top: 1px solid #3b2f1f;
+    border-top: 1px solid var(--line);
   }
   h3 {
     margin: 0 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
+    font-size: var(--fs-sm);
+    color: var(--accent);
   }
   .note,
   .source {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .actions {
     display: flex;
@@ -251,60 +251,60 @@
   button {
     padding: 2px 8px;
     font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button.primary,
   .link {
-    color: #c8a46a;
-    background: #3b2f1f;
+    color: var(--accent);
+    background: var(--chip-bg);
   }
   .link {
     padding: 0 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .link.craft {
     display: block;
     margin-top: 2px;
-    font-size: 9px;
+    font-size: var(--fs-2xs);
   }
   button:disabled {
     opacity: 0.5;
     cursor: default;
   }
   button:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .progress {
     margin: 4px 0;
-    font-size: 11px;
-    color: #c8a46a;
+    font-size: var(--fs-xs);
+    color: var(--accent);
   }
   .error {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   th,
   td {
     padding: 2px 3px;
     text-align: left;
     font-weight: 400;
-    border-bottom: 1px solid #2a231a;
+    border-bottom: 1px solid var(--line);
   }
   thead th {
-    color: #7d7466;
-    font-size: 10px;
+    color: var(--text-faint);
+    font-size: var(--fs-2xs);
   }
   tfoot th,
   tfoot td {
@@ -317,25 +317,25 @@
   }
   .slot {
     display: block;
-    font-size: 9px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
   }
-  th.rare { color: #e6d46a; }
-  th.unique { color: #c9783a; }
-  th.magic { color: #8888ff; }
+  th.rare { color: var(--r-rare); }
+  th.unique { color: var(--r-unique); }
+  th.magic { color: var(--r-magic); }
   td.failed,
   td.trade_disabled,
   td.pending {
-    color: #7d7466;
+    color: var(--text-faint);
   }
   .missing {
-    font-size: 9px;
+    font-size: var(--fs-2xs);
     font-weight: 400;
-    color: #7d7466;
+    color: var(--text-faint);
   }
   kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     padding: 0 3px;
   }
 </style>

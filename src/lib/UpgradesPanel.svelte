@@ -269,28 +269,28 @@
   }
   h2 {
     margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
+    font-size: var(--fs-md);
+    color: var(--accent);
   }
   h3 {
     margin: 10px 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
+    font-size: var(--fs-sm);
+    color: var(--accent);
   }
   .muted {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .notice {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e0c27a;
+    font-size: var(--fs-xs);
+    color: var(--accent-2);
   }
   .error {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
   .actions,
   .views,
@@ -300,35 +300,35 @@
     align-items: center;
     gap: 6px;
     margin: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   input,
   select {
     font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     padding: 1px 4px;
   }
   input[aria-invalid="true"] {
-    border-color: #e07a6a;
+    border-color: var(--danger);
   }
   button {
     padding: 2px 8px;
     font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button.primary,
   button.active {
-    color: #c8a46a;
-    background: #3b2f1f;
+    color: var(--accent);
+    background: var(--chip-bg);
   }
   button:disabled {
     opacity: 0.5;
@@ -338,18 +338,18 @@
   input:focus-visible,
   select:focus-visible,
   summary:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .summary {
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   ol,
   ul {
     margin: 4px 0;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .list {
     list-style: none;
@@ -367,12 +367,12 @@
     align-items: baseline;
   }
   .row.sub {
-    font-size: 11px;
-    color: #b8b0a0;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
     justify-content: space-between;
   }
   .slot {
-    color: #c8a46a;
+    color: var(--accent);
     min-width: 64px;
   }
   .what {
@@ -382,23 +382,23 @@
     white-space: nowrap;
   }
   .origin {
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
   .reason {
     margin: 1px 0 0;
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
   details {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   summary {
     cursor: pointer;
-    color: #9a9080;
+    color: var(--text-muted);
   }
   .guide {
     padding-left: 14px;
-    color: #b8b0a0;
+    color: var(--text-2);
   }
 </style>

@@ -24,6 +24,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
   import BuildVerdictLine from "./lib/BuildVerdictLine.svelte";
+  import Icon, { type IconName } from "./lib/Icon.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -107,12 +108,12 @@
   const hide = () => invoke("hide_overlay");
 
   /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "agent"; label: string }[] = [
-    { view: "price", label: "Price" },
-    { view: "build", label: "Build" },
-    { view: "guide", label: "Guide" },
-    { view: "upgrades", label: "Upgrades" },
-    { view: "agent", label: "Assistant" },
+  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "agent"; label: string; icon: IconName }[] = [
+    { view: "price", label: "Price", icon: "price" },
+    { view: "build", label: "Build", icon: "build" },
+    { view: "guide", label: "Guide", icon: "guide" },
+    { view: "upgrades", label: "Upgrades", icon: "upgrades" },
+    { view: "agent", label: "Assistant", icon: "agent" },
   ];
 
   function toggleSettings() {
@@ -182,15 +183,17 @@
     <img class="logo" src={APP_ICON} alt="" width="22" height="22" draggable="false" data-tauri-drag-region />
     <h1 class="brand" data-tauri-drag-region>exiled</h1>
     {#if toggleKey}<span class="hint" data-tauri-drag-region><kbd>{toggleKey}</kbd> show/hide</span>{/if}
-    {#if clickThrough}<span class="badge">click-through</span>{/if}
-    {#if canGoBack()}<button class="text" onclick={back}>← Back</button>{/if}
+    {#if clickThrough}<span class="badge"><Icon name="pointer" size={12} />click-through</span>{/if}
+    {#if canGoBack()}<button class="icon-btn" onclick={back} aria-label="Back" title="Back"><Icon name="back" /></button>{/if}
     <button
+      class="icon-btn"
       onclick={toggleSettings}
       aria-label="Settings"
+      title="Settings"
       aria-pressed={nav.route.view === "settings"}
-      class:active={nav.route.view === "settings"}>⚙︎</button
+      class:active={nav.route.view === "settings"}><Icon name="settings" /></button
     >
-    <button onclick={hide} aria-label="Hide">×</button>
+    <button class="icon-btn" onclick={hide} aria-label="Hide" title="Hide"><Icon name="close" /></button>
   </header>
 
   <nav class="tabs" aria-label="Views">
@@ -198,7 +201,7 @@
       <button
         onclick={() => navigate({ view: tab.view })}
         aria-current={nav.route.view === tab.view ? "page" : undefined}
-        class:active={nav.route.view === tab.view}>{tab.label}</button
+        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={15} /><span>{tab.label}</span></button
       >
     {/each}
   </nav>
@@ -240,8 +243,8 @@
       <p class="log missing" title={logStatus.path}>Cannot read the game log: {logStatus.status.message}</p>
     {:else}
       <p class="log" title={logStatus.path}>
-        {#if p.level}Level {p.level}{#if p.class} {p.class}{/if}{:else}Level ?{/if}
-        · {p.area ?? "zone ?"}{#if p.area_level} (area level {p.area_level}){/if}
+        <span class="lvl">{p.level ? `Level ${p.level}` : "Level ?"}</span>{#if p.class}<span>{p.class}</span>{/if}
+        <span>{p.area ?? "zone ?"}{#if p.area_level}&nbsp;(area level {p.area_level}){/if}</span>
       </p>
     {/if}
   {/if}
@@ -292,21 +295,16 @@
     {/if}
   {:else}
     {@const item = check.item}
-    <section class="item {item.rarity}">
-      {#if item.name}<h1>{item.name}</h1>{/if}
-      <h2>{item.base_type}</h2>
-      <p class="meta">
-        {item.item_class ?? ""}
-        {#if item.item_level} · ilvl {item.item_level}{/if}
-        {#if item.stack_size} · stack {item.stack_size.current}/{item.stack_size.max}{/if}
-        {#if item.corrupted} · <span class="corrupted">corrupted</span>{/if}
-      </p>
-    </section>
-
-    <!-- Memory only: the build and this check; no request, no clipboard read. -->
-    <BuildVerdictLine {check} />
-
-    <section class="price">
+    <section class="result {item.rarity}" aria-label="Price check">
+      <header class="item">
+        <h2 class="name">{item.name ?? item.base_type}</h2>
+        <p class="meta">
+          {#if item.name}<span>{item.base_type}</span>{/if}
+          {#if item.item_level}<span>ilvl {item.item_level}</span>{/if}
+          {#if item.stack_size}<span>stack {item.stack_size.current}/{item.stack_size.max}</span>{/if}
+          {#if item.corrupted}<span class="corrupted">corrupted</span>{/if}
+        </p>
+      </header>
       {#if check.status === "parsed"}
         <p class="muted">Looking up price…</p>
       {:else if check.status === "priced"}
@@ -336,12 +334,15 @@
       {/if}
     </section>
 
+    <!-- Memory only: the build and this check; no request, no clipboard read. -->
+    <BuildVerdictLine {check} />
+
     <nav class="links" aria-label="Item actions">
       {#if compareSlots.length === 1}
         <button
           class="link"
           onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-          >Compare to my {compareSlots[0]}</button
+          ><Icon name="compare" size={14} />Compare to my {compareSlots[0]}</button
         >
       {:else if compareSlots.length}
         <span class="muted">Compare to my</span>
@@ -353,17 +354,17 @@
       {/if}
       {#if CRAFTABLE.includes(item.rarity)}
         <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-          >Craft this</button
+          ><Icon name="craft" size={14} />Craft this</button
         >
       {/if}
       <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
       <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt(item.name ?? item.base_type) })}
-        >Ask the assistant</button
+        ><Icon name="agent" size={14} />Ask the assistant</button
       >
     </nav>
 
     {#if item.modifiers.length}
-      <ul class="mods">
+      <ul class="mods" aria-label="Modifiers">
         {#each item.modifiers as mod}
           {#each mod.lines as line}
             <li class={mod.kind}>
@@ -383,144 +384,159 @@
 <div class="grip" aria-hidden="true" title="Drag to resize" onpointerdown={startResize}></div>
 
 <style>
-  :global(html, body) {
-    margin: 0;
-    background: transparent;
-    font: 13px/1.4 system-ui, sans-serif;
-    color: #e8e2d6;
-    user-select: none;
-  }
   main {
     position: relative;
     box-sizing: border-box;
     height: calc(100vh - 16px);
     margin: 8px;
-    padding: 10px 12px;
-    background: rgba(18, 16, 14, 0.94);
-    border: 1px solid #5c4a32;
-    border-radius: 8px;
+    padding: var(--pad-y) var(--pad-x);
+    background: var(--bg);
+    border: var(--panel-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--panel-shadow);
+    backdrop-filter: var(--panel-blur);
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
   }
-  header {
+  main > header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: -2px 0 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid #3b2f1f;
+    gap: var(--space-2);
+    margin: 0 calc(-1 * var(--pad-x)) var(--space-2);
+    padding: 0 var(--pad-x) var(--space-2);
+    border-bottom: 1px solid var(--line);
+    background: var(--header-bg);
     cursor: move;
   }
   .logo {
     flex: none;
-    border-radius: 5px;
-  }
-  .hint {
-    font-size: 11px;
-    color: #9a9080;
-    white-space: nowrap;
-  }
-  .grip {
-    position: fixed;
-    right: 9px;
-    bottom: 9px;
-    width: 14px;
-    height: 14px;
-    cursor: se-resize;
-    background: linear-gradient(135deg, transparent 50%, #5c4a32 50%, #5c4a32 60%, transparent 60%, transparent 70%, #5c4a32 70%, #5c4a32 80%, transparent 80%);
+    border-radius: var(--radius-sm);
   }
   .brand {
     margin: 0;
-    font-size: 15px;
-    letter-spacing: 0.04em;
-    font-weight: 600;
-    color: #c8a46a;
     flex: 1;
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--brand-tracking);
+    text-transform: var(--brand-transform);
+    color: var(--brand);
+  }
+  .hint {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
   .badge {
-    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--fs-xs);
     padding: 1px 6px;
-    border-radius: 4px;
-    background: #3b2f1f;
+    color: var(--warn);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--radius-sm);
+    background: var(--warn-bg);
   }
-  header button {
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--text-muted);
     background: none;
-    border: none;
-    color: inherit;
-    font-size: 18px;
-    line-height: 1;
-    padding: 0 2px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
     cursor: pointer;
+    transition: color var(--dur) ease, background var(--dur) ease;
   }
-  header button.text {
-    font-size: 12px;
-    padding: 1px 6px;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+  .icon-btn:hover {
+    color: var(--text);
+    background: var(--hover-bg);
   }
-  header button.active {
-    color: #c8a46a;
+  .icon-btn.active {
+    color: var(--accent);
+    border-color: var(--line-strong);
   }
   .tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 0 0 8px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: var(--tab-gap);
+    margin: 0 0 var(--space-3);
+    padding: var(--tabs-pad);
+    background: var(--tabs-bg);
+    border: var(--tabs-border);
+    border-radius: var(--radius);
   }
   .tabs button {
-    padding: 1px 6px;
+    display: flex;
+    flex-direction: var(--tab-direction);
+    align-items: center;
+    justify-content: center;
+    gap: var(--tab-icon-gap);
+    min-height: 30px;
+    padding: var(--tab-pad);
     font: inherit;
-    font-size: 12px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    letter-spacing: var(--label-tracking);
+    text-transform: var(--label-transform);
+    color: var(--text-muted);
     background: none;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
+    border: none;
+    border-bottom: var(--tab-indicator-size) solid transparent;
+    border-radius: var(--tab-radius);
     cursor: pointer;
+    transition: color var(--dur) ease, background var(--dur) ease;
+  }
+  .tabs button:hover {
+    color: var(--text);
+    background: var(--hover-bg);
   }
   .tabs button.active {
-    color: #c8a46a;
-    border-color: #5c4a32;
-    background: #2a231a;
+    color: var(--tab-active-fg);
+    background: var(--tab-active-bg);
+    border-bottom-color: var(--tab-indicator);
+    box-shadow: var(--tab-active-shadow);
   }
   .links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    margin: 0 0 10px;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
   }
   .links .muted {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
-  .notice {
+  .notice,
+  .warning {
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    margin: 0 0 8px;
+    margin: 0 0 var(--space-2);
     padding: 6px 8px;
-    color: #d8cfbf;
-    background: #2a2418;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    border-radius: var(--radius);
+  }
+  .notice {
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
   }
   .notice p {
     flex: 1;
     margin: 0;
   }
   .warning {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    color: #e8b36a;
-    background: #3b2a12;
-    border: 1px solid #7a5520;
-    border-radius: 4px;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
   }
   .warning ul {
     flex: 1;
@@ -533,74 +549,143 @@
     background: none;
     border: none;
     color: inherit;
-    font-size: 16px;
+    font-size: var(--fs-lg);
     line-height: 1;
     padding: 0 2px;
     cursor: pointer;
   }
   .log {
-    margin: 0 0 8px;
-    font-size: 11px;
-    color: #9a9080;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .log span + span::before {
+    content: "·";
+    margin-right: var(--space-2);
+    color: var(--text-faint);
+  }
+  .log .lvl {
+    color: var(--text-2);
   }
   .log.missing {
-    color: #c8a46a;
+    color: var(--warn);
   }
   .link {
-    padding: 2px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
     font: inherit;
-    font-size: 12px;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--link-fg);
+    background: var(--chip-bg);
+    border: 1px solid var(--chip-line);
+    border-radius: var(--radius);
     cursor: pointer;
+    transition: background var(--dur) ease, border-color var(--dur) ease;
   }
-  h1,
-  h2 {
+  .link:hover {
+    background: var(--hover-bg);
+    border-color: var(--accent);
+  }
+  .result {
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3);
+    background: var(--result-bg);
+    border: var(--result-border);
+    border-left: var(--result-accent-size) solid var(--rarity, var(--accent));
+    border-radius: var(--radius-lg);
+    box-shadow: var(--result-shadow);
+  }
+  .result.rare { --rarity: var(--r-rare); }
+  .result.unique { --rarity: var(--r-unique); }
+  .result.magic { --rarity: var(--r-magic); }
+  .result.currency { --rarity: var(--r-currency); }
+  .result.normal { --rarity: var(--text-2); }
+  .item {
+    margin: 0 0 var(--space-2);
+  }
+  .item .name {
     margin: 0;
-    font-size: 15px;
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    color: var(--rarity, var(--text));
   }
-  h2 {
-    font-weight: 400;
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    margin: 2px 0 0;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
-  .item.rare h1 { color: #e6d46a; }
-  .item.unique h1, .item.unique h2 { color: #c9783a; }
-  .item.magic h2 { color: #8888ff; }
-  .item.currency h2 { color: #bba77a; }
-  .meta,
+  .meta span + span::before {
+    content: "·";
+    margin-right: var(--space-2);
+    color: var(--text-faint);
+  }
   .muted {
-    color: #9a9080;
+    color: var(--text-muted);
     margin: 4px 0;
   }
-  .corrupted { color: #d24545; }
-  .price {
-    margin: 10px 0;
-    padding: 8px 0;
-    border-top: 1px solid #3b2f1f;
-    border-bottom: 1px solid #3b2f1f;
+  .corrupted {
+    color: var(--danger);
   }
   .mods {
     list-style: none;
-    padding: 0;
+    padding: var(--space-2) 0 0;
     margin: 0;
-    color: #8f8fff;
+    font-size: var(--fs-sm);
+    color: var(--r-magic);
+    border-top: 1px solid var(--line);
   }
-  .mods li { margin: 2px 0; }
-  .mods .implicit, .mods .rune, .mods .enchant { color: #b0b0b0; }
+  .mods li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: 3px 0;
+  }
+  .mods .implicit,
+  .mods .rune,
+  .mods .enchant {
+    color: var(--text-2);
+  }
   .tier {
-    font-size: 10px;
-    color: #9a9080;
-    margin-left: 4px;
+    flex: none;
+    min-width: 22px;
+    text-align: center;
+    font-family: var(--font-num);
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
   kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    font-family: var(--font-num);
+    font-size: 0.92em;
+    border: 1px solid var(--line-strong);
+    border-bottom-width: 2px;
+    border-radius: var(--radius-sm);
     padding: 0 4px;
+    color: var(--text);
   }
   footer {
-    margin-top: 10px;
-    font-size: 10px;
-    color: #6f675b;
+    margin-top: var(--space-3);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+  }
+  .grip {
+    position: fixed;
+    right: 9px;
+    bottom: 9px;
+    width: 14px;
+    height: 14px;
+    cursor: se-resize;
+    background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 70%, var(--line-strong) 70%, var(--line-strong) 80%, transparent 80%);
   }
 </style>

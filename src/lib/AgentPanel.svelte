@@ -211,8 +211,8 @@
   .sent,
   .muted {
     margin: 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .lines {
     max-height: 340px;
@@ -222,17 +222,17 @@
   .line {
     margin: 4px 0;
     padding: 4px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius);
   }
   .line p {
     margin: 0;
     white-space: pre-wrap;
   }
   .line.user {
-    background: #2a2418;
+    background: var(--surface);
   }
   .line.error p {
-    color: #e07a6a;
+    color: var(--danger);
   }
   .tools {
     display: flex;
@@ -243,14 +243,14 @@
     padding: 0;
   }
   .tools li {
-    font-size: 10px;
+    font-size: var(--fs-2xs);
     padding: 0 4px;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    color: #c8a46a;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
   }
   .tools li.failed {
-    color: #9a9080;
+    color: var(--text-muted);
     text-decoration: line-through;
   }
   .compose {
@@ -264,18 +264,18 @@
     padding: 2px 4px;
     font: inherit;
     color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
   }
   button {
     padding: 2px 8px;
     font: inherit;
-    font-size: 12px;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--accent);
+    background: var(--chip-bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button.link {
@@ -292,7 +292,7 @@
   }
   button:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
 </style>

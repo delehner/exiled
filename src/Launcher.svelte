@@ -92,22 +92,21 @@
     height: 40px;
     margin: 2px;
     padding: 0;
-    background: rgba(18, 16, 14, 0.85);
-    border: 1px solid #5c4a32;
-    border-radius: 10px;
+    background: var(--bg-soft);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
     cursor: pointer;
     opacity: 0.8;
-    transition:
-      opacity 0.15s,
+    transition: opacity 0.15s,
       border-color 0.15s;
   }
   .launcher:hover,
   .launcher.open {
     opacity: 1;
-    border-color: #c8a46a;
+    border-color: var(--accent);
   }
   .launcher:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
   img {
@@ -116,18 +115,18 @@
   }
   .pulse {
     opacity: 1;
-    border-color: #f07a2c;
+    border-color: var(--ember);
     animation: pulse 0.8s ease-in-out 3;
   }
   @keyframes pulse {
     50% {
-      box-shadow: 0 0 0 3px rgba(240, 122, 44, 0.6) inset;
+      box-shadow: 0 0 0 3px var(--ember-glow) inset;
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .pulse {
       animation: none;
-      box-shadow: 0 0 0 2px rgba(240, 122, 44, 0.8) inset;
+      box-shadow: 0 0 0 2px var(--ember-glow) inset;
     }
   }
 </style>

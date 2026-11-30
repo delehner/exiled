@@ -1,4 +1,5 @@
 import { mount } from "svelte";
+import "./theme.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App.svelte";
 import Launcher from "./Launcher.svelte";

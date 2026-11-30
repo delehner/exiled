@@ -222,14 +222,14 @@
 <style>
   .edit {
     margin: 6px 0 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .edit summary {
     cursor: pointer;
-    color: #c8a46a;
+    color: var(--accent);
   }
   .edit summary:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   fieldset {
@@ -253,11 +253,11 @@
     margin: 2px 0;
   }
   .row.off .name {
-    color: #7d7466;
+    color: var(--text-faint);
   }
   .row.head {
-    font-size: 10px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
   }
   .name {
     flex: 1;
@@ -279,10 +279,10 @@
     box-sizing: border-box;
     padding: 1px 4px;
     font: inherit;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     user-select: text;
   }
   input.num:disabled,
@@ -290,19 +290,19 @@
     opacity: 0.45;
   }
   input[aria-invalid="true"] {
-    border-color: #d24545;
+    border-color: var(--danger);
   }
   input:focus-visible,
   select:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 0;
   }
   .tag {
-    font-size: 9px;
+    font-size: var(--fs-2xs);
     padding: 0 3px;
-    border-radius: 3px;
-    color: #9a9080;
-    background: #2a241c;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    background: var(--surface);
   }
   .actions {
     display: flex;
@@ -312,35 +312,35 @@
   .actions button {
     padding: 2px 10px;
     font: inherit;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--accent);
+    background: var(--chip-bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   .actions button.primary {
-    color: #12100e;
-    background: #c8a46a;
+    color: var(--on-accent);
+    background: var(--accent);
   }
   .actions button:disabled {
     opacity: 0.5;
     cursor: default;
   }
   .actions button:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .note {
     margin: 4px 0 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .note.warn {
-    color: #e8b36a;
+    color: var(--warn);
   }
   kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     padding: 0 3px;
   }
 </style>

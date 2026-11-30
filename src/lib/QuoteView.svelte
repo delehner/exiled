@@ -108,36 +108,46 @@
 
 <style>
   .value {
-    font-size: 22px;
-    font-weight: 600;
-    margin: 0;
+    margin: 0 0 2px;
+    font-family: var(--font-num);
+    font-size: var(--fs-price);
+    font-weight: var(--price-weight);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    letter-spacing: var(--price-tracking);
+    color: var(--price-fg);
+    text-shadow: var(--price-glow);
   }
   .unit {
-    font-size: 13px;
-    font-weight: 400;
-    color: #c8a46a;
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--accent);
+    text-shadow: none;
   }
   .muted,
   .source {
-    color: #9a9080;
-    margin: 4px 0;
+    color: var(--text-muted);
+    margin: 2px 0;
+    font-size: var(--fs-sm);
   }
   .source {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .edited {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .skipped {
     margin: 4px 0;
-    font-size: 11px;
-    color: #7d7466;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
   }
   .skipped summary {
     cursor: pointer;
   }
   .skipped summary:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .skipped ul {

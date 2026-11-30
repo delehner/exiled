@@ -93,8 +93,8 @@
   }
   h3 {
     margin: 0 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
+    font-size: var(--fs-sm);
+    color: var(--accent);
   }
   .slots {
     display: flex;
@@ -104,62 +104,62 @@
   button {
     padding: 1px 6px;
     font: inherit;
-    font-size: 11px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-xs);
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button.active {
-    color: #c8a46a;
-    background: #3b2f1f;
+    color: var(--accent);
+    background: var(--chip-bg);
   }
   button:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .verdict {
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .better {
-    color: #8fc77a;
+    color: var(--success);
   }
   .worse {
-    color: #e07a6a;
+    color: var(--danger);
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   th {
     text-align: left;
     font-weight: normal;
-    color: #9a9080;
+    color: var(--text-muted);
   }
   td,
   th {
     padding: 1px 3px;
   }
   td.stat {
-    color: #b8b0a0;
+    color: var(--text-2);
   }
   td.up {
-    color: #8fc77a;
+    color: var(--success);
   }
   td.down {
-    color: #e07a6a;
+    color: var(--danger);
   }
   .muted {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .error {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
 </style>

@@ -117,8 +117,8 @@
 <style>
   .telemetry {
     margin: 8px 0 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .toggle {
     display: flex;
@@ -127,22 +127,22 @@
     cursor: pointer;
   }
   .detailed .toggle {
-    font-size: 13px;
-    color: #e8e2d6;
+    font-size: var(--fs-md);
+    color: var(--text);
   }
   .hint {
     margin: 4px 0;
   }
   .warn {
-    color: #e8b36a;
+    color: var(--warn);
   }
   .link {
     padding: 1px 6px;
     font: inherit;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--accent);
+    background: var(--chip-bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
 </style>

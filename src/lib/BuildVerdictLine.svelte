@@ -43,20 +43,20 @@
   .verdict {
     margin: 6px 0;
     padding: 4px 6px;
-    font-size: 12px;
-    border-left: 3px solid #5c4a32;
-    background: #1f1a14;
+    font-size: var(--fs-sm);
+    border-left: 3px solid var(--line-strong);
+    background: var(--surface);
   }
   .label {
     display: block;
     font-weight: 600;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
-  .upgrade { border-color: #6ac86a; }
-  .upgrade .label { color: #6ac86a; }
-  .useful { border-color: #c8c86a; }
-  .useful .label { color: #c8c86a; }
-  .crafting_base { border-color: #6aa8c8; }
-  .crafting_base .label { color: #6aa8c8; }
-  .not_useful .label { color: #9a9080; }
+  .upgrade { border-color: var(--success); }
+  .upgrade .label { color: var(--success); }
+  .useful { border-color: var(--caution); }
+  .useful .label { color: var(--caution); }
+  .crafting_base { border-color: var(--info); }
+  .crafting_base .label { color: var(--info); }
+  .not_useful .label { color: var(--text-muted); }
 </style>

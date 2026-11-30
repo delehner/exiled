@@ -288,15 +288,15 @@
   .settings {
     margin-bottom: 8px;
     padding: 8px;
-    border: 1px solid #3b2f1f;
-    border-radius: 6px;
-    background: rgba(40, 33, 24, 0.6);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
   }
   h3 {
     margin: 8px 0 2px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 600;
-    color: #c8a46a;
+    color: var(--accent);
   }
   .note.flush {
     margin-left: 0;
@@ -304,7 +304,7 @@
   .link {
     padding: 0;
     font: inherit;
-    color: #c8a46a;
+    color: var(--accent);
     background: none;
     border: none;
     text-decoration: underline;
@@ -316,9 +316,9 @@
   }
   h2 {
     margin: 0 0 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 600;
-    color: #c8a46a;
+    color: var(--accent);
   }
   .row {
     display: flex;
@@ -328,30 +328,30 @@
   }
   .note {
     margin: 0 0 6px 22px;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .path input {
     flex: 1;
     min-width: 0;
     padding: 1px 4px;
     font: inherit;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
   }
   select {
     padding: 1px 4px;
     font: inherit;
     color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
   }
   select:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   input[type="number"] {
@@ -359,25 +359,25 @@
     padding: 1px 4px;
     font: inherit;
     color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
   }
   input:disabled {
     opacity: 0.5;
   }
   input:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .error {
     margin: 4px 0 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
   kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     padding: 0 3px;
   }
 </style>

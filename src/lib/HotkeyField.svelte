@@ -206,22 +206,22 @@
     min-width: 9em;
     padding: 1px 6px;
     font: inherit;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: inherit;
     text-align: center;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     cursor: pointer;
   }
   .keys.recording {
-    border-color: #c8a46a;
-    color: #c8a46a;
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .clear {
     padding: 0 4px;
     font: inherit;
-    color: #9a9080;
+    color: var(--text-muted);
     background: none;
     border: none;
     cursor: pointer;
@@ -231,7 +231,7 @@
     cursor: default;
   }
   button:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   kbd {
@@ -239,12 +239,12 @@
   }
   .problem {
     margin: 0 0 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .problem.error {
-    color: #e07a6a;
+    color: var(--danger);
   }
   .problem.warning {
-    color: #d9b45a;
+    color: var(--accent);
   }
 </style>

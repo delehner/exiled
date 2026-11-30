@@ -75,21 +75,21 @@
     padding: 8px 10px;
     max-height: 60vh;
     overflow-y: auto;
-    color: #d8cfbf;
-    background: #2a2418;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    font-size: 12px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    font-size: var(--fs-sm);
     user-select: text;
   }
   h3 {
     margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
+    font-size: var(--fs-md);
+    color: var(--accent);
   }
   h4 {
     margin: 8px 0 2px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   p,
   ul {
@@ -106,13 +106,13 @@
   button {
     padding: 2px 8px;
     font: inherit;
-    color: #e8e2d6;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--chip-bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   .accept {
-    color: #c8a46a;
+    color: var(--accent);
   }
 </style>

@@ -195,38 +195,38 @@
   }
   h2 {
     margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
+    font-size: var(--fs-md);
+    color: var(--accent);
   }
   .position {
     margin: 2px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .muted {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .error {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e07a5f;
+    font-size: var(--fs-xs);
+    color: var(--danger);
   }
   .level {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .level input {
     width: 3.5em;
     padding: 1px 4px;
     font: inherit;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
   .steps {
     margin: 6px 0;
@@ -235,7 +235,7 @@
   }
   .steps li {
     margin: 3px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .steps label {
     display: flex;
@@ -245,17 +245,17 @@
   }
   .lvl {
     min-width: 2em;
-    color: #9a9080;
+    color: var(--text-muted);
     text-align: right;
   }
   li.gem .text {
-    color: #7fb3d5;
+    color: var(--info);
   }
   li.gear .text {
-    color: #e8e2d6;
+    color: var(--text);
   }
   li.ascendancy .text {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .links {
     display: flex;
@@ -265,24 +265,24 @@
   button {
     padding: 2px 8px;
     font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
   }
   button.link {
     padding: 0;
-    font-size: 11px;
-    color: #c8a46a;
+    font-size: var(--fs-xs);
+    color: var(--accent);
     background: none;
     border: none;
     text-decoration: underline;
   }
   button:focus-visible,
   input:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 0;
   }
 </style>
