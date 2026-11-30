@@ -45,9 +45,9 @@ Código: `xtask/rules/forbidden-rites/`
 
 ### Requirement: Publicação versionada
 
-`cargo xtask crafting-publish` SHALL gerar um pacote por liga, nomeado pelo seu SHA-256, e um `index.json` com caminho, hash e tamanho de cada um, conferidos como o app confere. O job `crafting-data` do release SHALL subir os pacotes (imutáveis) e depois o índice (sem cache) em `updates/crafting-data/` do site, sem infraestrutura nova.
+`cargo xtask crafting-publish` SHALL gerar um pacote por liga, nomeado pelo seu SHA-256, e um `index.json` com caminho, hash e tamanho de cada um, conferidos como o app confere. No release, `crafting-data-build` (sem credenciais) SHALL gerá-los e `crafting-data` SHALL só subir os pacotes (imutáveis) e depois o índice (sem cache) em `updates/crafting-data/`.
 
-Código: `xtask/src/main.rs` (`publish`), `.github/workflows/release.yml` (job `crafting-data`), `docs/release.md`
+Código: `xtask/src/main.rs` (`publish`), `.github/workflows/release.yml` (`crafting-data-build`, `crafting-data`)
 
 #### Scenario: Release
 

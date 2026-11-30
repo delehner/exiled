@@ -37,7 +37,7 @@ A new league or patch: add or edit `xtask/rules/<league>/` (new pin, new `extrac
 - `<dir>/<league>/<sha256>.json`: the bundle, named by its SHA-256 (same inputs, same bytes, same name);
 - `<dir>/index.json`: `{"format":1,"leagues":[{"id","league","game_version","path","sha256","size"}]}`.
 
-The **Publish crafting league data** job of the release workflow (`.github/workflows/release.yml`, [`docs/release.md`](../docs/release.md)) runs it on every release tag and uploads to `s3://<site bucket>/updates/crafting-data/`: bundles first (immutable, cached a year), `index.json` last (`no-cache`), then invalidates `/updates/crafting-data/index.json`. Same bucket, distribution and release role as `updates/latest.json`; static files only, no new infrastructure.
+On every release tag, the **Build crafting league data** job of the release workflow (`.github/workflows/release.yml`, [`docs/release.md`](../docs/release.md); no environment, no credentials) runs it with `--locked`, and the **Publish crafting league data** job (release role, nothing compiled) only downloads the result and uploads it to `s3://<site bucket>/updates/crafting-data/`: bundles first (immutable, cached a year), `index.json` last (`no-cache`), then invalidates `/updates/crafting-data/index.json`. Same bucket, distribution and release role as `updates/latest.json`; static files only, no new infrastructure.
 
 ## In the app
 

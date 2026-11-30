@@ -4,21 +4,28 @@
 #   1. verify: the tag (vX.Y.Z) is on main and matches the version in
 #      tauri.conf.json, src-tauri/Cargo.toml, package.json and Cargo.lock,
 #      and the updater public key is a real key,
-#   2. build (Windows, environment `release`): builds the NSIS installer
-#      without any secret, then signs it (.sig) in a step that only runs the
-#      Tauri signer with TAURI_SIGNING_PRIVATE_KEY(_PASSWORD). No AWS access,
-#   3. tree-data (Linux, no secrets): regenerates the build guide's passive
+#   2. build (Windows, no environment, no secrets): builds the unsigned NSIS
+#      installer and keeps it as an artifact,
+#   3. sign (Linux, environment `release`, no AWS): downloads the installer
+#      and only runs the Tauri signer with TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)
+#      (npm ci --ignore-scripts, nothing compiled),
+#   4. tree-data (Linux, no secrets): regenerates the build guide's passive
 #      tree data from GGG's pinned export and checks it against the hashes
 #      in data/passive-tree/manifest.json (compiled into the app),
-#   4. publish (Linux, environment `release`): uploads installer, signature
+#   5. publish (Linux, environment `release`): uploads installer, signature
 #      and the tree data (content-addressed, under updates/data/) to the site
 #      bucket, then latest.json last, and invalidates latest.json. No signing
-#      key here.
-#   5. crafting-data (Linux, environment `release`, after verify): builds the
-#      league crafting data bundles with `cargo xtask crafting-publish` (the
-#      game-derived data is never in git), uploads them under
-#      updates/crafting-data/ (content-addressed, immutable), then index.json
-#      last, and invalidates index.json. Same release role, no signing key.
+#      key here,
+#   6. crafting-data-build (Linux, no secrets): builds the league crafting
+#      data bundles with `cargo run --locked -p xtask -- crafting-publish`
+#      (the game-derived data is never in git) and keeps them as an artifact,
+#   7. crafting-data (Linux, environment `release`): downloads those bundles
+#      and uploads them under updates/crafting-data/ (content-addressed,
+#      immutable), then index.json last, and invalidates index.json.
+# Invariant: no job that holds a secret or an OIDC token (`id-token: write`)
+# compiles or runs project code (Cargo build scripts, proc-macros, npm install
+# scripts): building happens in jobs without an environment, and the jobs with
+# credentials only download artifacts and run the signer or the AWS CLI.
 # Secrets (including AWS_RELEASE_ROLE_ARN, a secret so the account ID stays
 # masked in logs) belong to the GitHub
 # Environment `release`, which only accepts tags v*. The site and its
@@ -132,26 +139,17 @@ jobs:
                   }
 
     build:
-        name: Build signed installer (Windows)
+        name: Build installer (Windows, unsigned)
         needs: verify
         runs-on: windows-latest
-        environment: release
+        permissions:
+            contents: read
         env:
             VERSION: ${{ needs.verify.outputs.version }}
         defaults:
             run:
                 shell: bash
         steps:
-            - name: Check signing secrets
-              env:
-                  HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-                  HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
-              run: |
-                  if [ "${HAS_KEY}" != "true" ] || [ "${HAS_PASSWORD}" != "true" ]; then
-                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set in the release environment (docs/release.md)."
-                    exit 1
-                  fi
-
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -169,14 +167,79 @@ jobs:
               with:
                   toolchain: stable
 
-            # The signing key never reaches npm install scripts, Cargo build
-            # scripts or the frontend build: everything is built unsigned
-            # first, and only the Tauri signer sees the key.
+            # No secret in this job: npm install scripts, Cargo build scripts
+            # and the frontend build never see the signing key or an OIDC
+            # token. The sign job signs the artifact.
             - name: Install dependencies
               run: npm ci
 
             - name: Build installer (unsigned)
               run: npm run tauri build -- --no-sign
+
+            - name: Collect installer
+              run: |
+                  INSTALLER="target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
+                  if [ ! -s "${INSTALLER}" ]; then
+                    echo "::error::${INSTALLER} was not produced. Files in the bundle folder:"
+                    ls -la target/release/bundle/nsis || true
+                    exit 1
+                  fi
+                  mkdir -p unsigned
+                  cp "${INSTALLER}" unsigned/
+                  ls -la unsigned
+
+            - name: Upload unsigned installer
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: unsigned-${{ env.TAG }}
+                  path: unsigned/
+                  if-no-files-found: error
+                  retention-days: 30
+
+    sign:
+        name: Sign installer
+        needs: [verify, build]
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            contents: read
+        env:
+            VERSION: ${{ needs.verify.outputs.version }}
+        steps:
+            - name: Check signing secrets
+              env:
+                  HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+                  HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+              run: |
+                  if [ "${HAS_KEY}" != "true" ] || [ "${HAS_PASSWORD}" != "true" ]; then
+                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set in the release environment (docs/release.md)."
+                    exit 1
+                  fi
+
+            # Only the lockfiles: the Tauri CLI (a prebuilt binary from the
+            # lockfile) is installed without running any install script.
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+                  sparse-checkout: |
+                      package.json
+                      package-lock.json
+                  sparse-checkout-cone-mode: false
+
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 22
+
+            - name: Install the Tauri CLI (no scripts)
+              run: npm ci --ignore-scripts
+
+            - name: Download unsigned installer
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: unsigned-${{ env.TAG }}
+                  path: release
 
             - name: Sign installer
               env:
@@ -186,20 +249,11 @@ jobs:
                   # --app-version puts the version in the signature's trusted
                   # comment (requireSignedVersion in the app).
                   npx --no-install tauri signer sign --app-version "${VERSION}" \
-                    "target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
-
-            - name: Collect installer and signature
-              run: |
-                  INSTALLER="target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
+                    "release/exiled_${VERSION}_x64-setup.exe"
+                  INSTALLER="release/exiled_${VERSION}_x64-setup.exe"
                   for f in "${INSTALLER}" "${INSTALLER}.sig"; do
-                    if [ ! -s "${f}" ]; then
-                      echo "::error::${f} was not produced. Files in the bundle folder:"
-                      ls -la target/release/bundle/nsis || true
-                      exit 1
-                    fi
+                    [ -s "${f}" ] || { echo "::error::${f} is missing."; exit 1; }
                   done
-                  mkdir -p release
-                  cp "${INSTALLER}" "${INSTALLER}.sig" release/
                   ls -la release
 
             - name: Upload release artifact
@@ -214,6 +268,9 @@ jobs:
         name: Generate passive tree data
         needs: verify
         runs-on: ubuntu-latest
+        # No environment, no secrets, no OIDC token: it compiles and runs code.
+        permissions:
+            contents: read
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,7 +309,7 @@ jobs:
 
     publish:
         name: Publish to the update endpoint
-        needs: [verify, build, tree-data]
+        needs: [verify, sign, tree-data]
         runs-on: ubuntu-latest
         environment: release
         permissions:
@@ -450,13 +507,13 @@ jobs:
                     echo "| Endpoint | https://${SITE_HOSTNAME}/updates/latest.json |"
                   } >> "$GITHUB_STEP_SUMMARY"
 
-    crafting-data:
-        name: Publish crafting league data
+    crafting-data-build:
+        name: Build crafting league data
         needs: [verify]
         runs-on: ubuntu-latest
-        environment: release
+        # No environment, no secrets, no OIDC token: it compiles and runs
+        # xtask (Cargo build scripts) and downloads the pinned RePoE export.
         permissions:
-            id-token: write
             contents: read
         steps:
             - name: Checkout
@@ -469,12 +526,41 @@ jobs:
               with:
                   toolchain: stable
 
-            # Before any credential: the build runs Cargo build scripts and
-            # downloads the pinned RePoE export.
             - name: Build bundles
               run: |
-                  cargo xtask crafting-publish --out release/crafting-data
-                  cat release/crafting-data/index.json
+                  cargo run --locked --package xtask -- crafting-publish --out crafting-data
+                  cat crafting-data/index.json
+
+            - name: Upload crafting data artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: crafting-data-${{ env.TAG }}
+                  path: crafting-data/
+                  if-no-files-found: error
+                  retention-days: 30
+
+    crafting-data:
+        name: Publish crafting league data
+        needs: [verify, crafting-data-build]
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            id-token: write
+            contents: read
+        # Downloads the bundles and runs the AWS CLI only; nothing is built here.
+        steps:
+            - name: Download crafting data artifact
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: crafting-data-${{ env.TAG }}
+                  path: release/crafting-data
+
+            - name: Check the bundle index
+              run: |
+                  jq -e '.leagues | type == "array"' release/crafting-data/index.json > /dev/null || {
+                    echo "::error::release/crafting-data/index.json is missing or has no leagues list."
+                    exit 1
+                  }
 
             - name: Check release role
               env:
