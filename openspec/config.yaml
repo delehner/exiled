@@ -1,0 +1,68 @@
+schema: spec-driven
+
+# CLI fixada: npx --yes @fission-ai/openspec@2.2.0 (a mesma versão no CI, .github/workflows/openspec.yml).
+
+context: |
+  Language: pt-BR
+  All artifacts must be written in pt-BR.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  Identifiers, code paths, commands and setting names stay in English, as in the code.
+
+  ## Projeto
+
+  exiled: overlay de desktop para Path of Exile 2 (price check, guia de build com custo,
+  sugestões de upgrade, comprar vs. craftar e um assistente LLM com chave do próprio jogador).
+  Repositório delehner/exiled, de uma pessoa só (Denilson) com agentes de IA.
+  Meta: lançar junto com a 1.0 do PoE 2 (2026-12-11).
+
+  ## Stack
+
+  - Tauri 2 (`src-tauri/`, Rust) + Svelte 5 sem SvelteKit (`src/`); alvo Windows 10/11.
+  - Crates Rust puros, sem Tauri: `domain` (vocabulário compartilhado, ADR 0009), `item_parser`,
+    `pricing` (poe2scout, trade API opcional, custo do build), `build` (código do Path of Building),
+    `hotkey`, `file_log`, `log_watcher` (Client.txt).
+  - `data/`: dados do jogo versionados por liga; regras de crafting ficam em dados, nunca em código.
+  - Verificação: `cargo fmt --all --check`, `cargo clippy --workspace --exclude exiled --all-targets -- -D warnings`,
+    `cargo test --workspace --exclude exiled`, `npm run check && npm run build`; o app só builda no CI (Windows).
+
+  ## Inegociáveis (política de terceiros da GGG): nenhuma spec ou change pode contrariá-los
+
+  - Só leitura. A única entrada enviada ao jogo é um Ctrl+C por aperto manual da hotkey de price check,
+    com "Copy the item for me" ligado e o PoE 2 em primeiro plano (ADR 0007). Nunca outra tecla,
+    repetição, timer, clique ou movimento de cursor.
+  - Clipboard lido uma vez por aperto manual; texto que não é item nunca é logado.
+  - Sem leitura de memória do jogo, sem alterar arquivos do cliente, sem informação que o jogo não mostra.
+  - `Client.txt` só com a configuração ligada (desligada por padrão), aberto só leitura com acesso
+    compartilhado; nada dele sai da máquina, exceto nível, classe/ascendência e zona/nível de área para o
+    provedor de IA escolhido, com uma segunda configuração própria (desligada por padrão), via
+    `domain::tools::ProgressPermit` (ADR 0009).
+  - Endpoints não oficiais só atrás de interface isolada, opcional e com rate limit (trade API, ADR 0002).
+  - Sem credenciais no código ou binário; chaves do jogador vão para o keyring do sistema.
+  - Aviso "not affiliated with Grinding Gear Games" no README e na UI.
+
+  ## Telemetria
+
+  Opt-in e sempre desligada por padrão. Ligar exige aceitar um termo (o que é coletado, por quê, onde fica,
+  como desligar e pedir exclusão) a cada vez que é ligada; tipo de dado novo exige versão nova do termo e
+  novo consentimento (`domain::telemetry`). Toda telemetria é server-side: o backend agrega e o app baixa
+  agregados. Sem telemetria, só dados locais. Nunca enviados: nomes de itens, conta, personagem, texto do
+  clipboard, dados do `Client.txt`.
+
+  ## Convenções
+
+  - Decisões em `docs/adr/` (ADRs 0001–0009); arquitetura em `docs/architecture.md`; plano em `docs/plan.md`.
+  - Crates de feature dependem de `domain`, não umas das outras; só `src-tauri` compõe features.
+    Tipo do `domain` mudou: espelho TypeScript (`src/lib/domain.ts`) no mesmo PR.
+  - Hotkeys padrão fora das teclas de jogo (ADR 0008). Dependências externas mínimas (ADR 0004).
+  - Toda mudança no `item_parser` acrescenta ou atualiza uma fixture.
+  - Commits em inglês (Conventional Commits); specs e changes em pt-BR.
+  - Cada requirement cita os caminhos do código que o implementam (linha "Código:"); o que não está
+    confirmado no código é marcado "(incerto: ...)".
+
+rules:
+  proposal:
+    - Diga qual issue e qual branch ou PR a change acompanha.
+    - Confirme que a change respeita os inegociáveis da GGG e a regra de telemetria.
+  specs:
+    - Cada requirement tem uma linha "Código:" com os caminhos que o implementam (ou "planejado").
+    - Cenários testáveis (WHEN/THEN), sem inventar comportamento.
