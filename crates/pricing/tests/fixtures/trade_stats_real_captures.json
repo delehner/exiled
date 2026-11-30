@@ -1,0 +1,428 @@
+{
+ "result": [
+  {
+   "id": "pseudo",
+   "label": "Pseudo",
+   "entries": [
+    {
+     "id": "pseudo.pseudo_total_cold_resistance",
+     "text": "+#% total to Cold Resistance",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_total_fire_resistance",
+     "text": "+#% total to Fire Resistance",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_total_lightning_resistance",
+     "text": "+#% total to Lightning Resistance",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_total_strength",
+     "text": "+# total to Strength",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_total_dexterity",
+     "text": "+# total to Dexterity",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_total_intelligence",
+     "text": "+# total to Intelligence",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_total_life",
+     "text": "+# total maximum Life",
+     "type": "pseudo"
+    },
+    {
+     "id": "pseudo.pseudo_number_of_uses_remaining",
+     "text": "# uses remaining (Tablets)",
+     "type": "pseudo"
+    }
+   ]
+  },
+  {
+   "id": "explicit",
+   "label": "Explicit",
+   "entries": [
+    {
+     "id": "explicit.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3325883026",
+     "text": "# Life Regeneration per second",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2974417149",
+     "text": "#% increased Spell Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_4015621042",
+     "text": "#% increased Energy Shield",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1368271171",
+     "text": "Gain # Mana per enemy killed",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3981240776",
+     "text": "# to Spirit",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1754445556",
+     "text": "Adds # to # Lightning damage to Attacks",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_691932474",
+     "text": "# to Accuracy Rating (Local)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_124859000",
+     "text": "#% increased Evasion Rating (Local)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2231156303",
+     "text": "#% increased Lightning Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1940865751",
+     "text": "Adds # to # Physical Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2866361420",
+     "text": "#% increased Armour",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3336890334",
+     "text": "Adds # to # Lightning Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3962278098",
+     "text": "#% increased Fire Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_709508406",
+     "text": "Adds # to # Fire Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1202301673",
+     "text": "# to Level of all Projectile Skills",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_387439868",
+     "text": "#% increased Elemental Damage with Attacks",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2694482655",
+     "text": "#% to Critical Damage Bonus",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1839076647",
+     "text": "#% increased Projectile Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_57326096",
+     "text": "Monsters have #% Critical Damage Bonus",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2753083623",
+     "text": "Monsters have #% increased Critical Hit Chance",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3909654181",
+     "text": "Monsters have #% increased Attack, Cast and Movement Speed",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3033371881",
+     "text": "Gain Deflection Rating equal to #% of Evasion Rating",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1994551050",
+     "text": "Monsters have #% increased Ailment Threshold",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_4101943684",
+     "text": "Monsters have #% increased Stun Threshold",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_4181072906",
+     "text": "Players have #% less Recovery Rate of Life and Energy Shield",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2549889921",
+     "text": "Players gain #% reduced Flask Charges",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3877264671",
+     "text": "Monster have #% increased Elemental Ailment Application",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2887760183",
+     "text": "Monsters gain #% of maximum Life as Extra maximum Energy Shield",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_512071314",
+     "text": "Monsters deal #% of Damage as Extra Lightning",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2709367754",
+     "text": "Gain # Rage on Melee Hit",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_133340941",
+     "text": "Area has patches of Ignited Ground",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_554690751",
+     "text": "Players are periodically Cursed with Elemental Weakness",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1879340377",
+     "text": "Monsters Break Armour equal to #% of Physical Damage dealt",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2200661314",
+     "text": "Monsters deal #% of Damage as Extra Chaos",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3196823591",
+     "text": "#% increased Charges gained",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1181419800",
+     "text": "#% increased Damage with Maces",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3166958180",
+     "text": "#% increased Magnitude of Bleeding you inflict",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1588049749",
+     "text": "Monsters have #% increased Accuracy Rating",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_872504239",
+     "text": "#% increased Stun Buildup with Maces",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_700317374",
+     "text": "#% increased Amount Recovered",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2582079000",
+     "text": "# Charm Slot",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2503377690",
+     "text": "#% of Recovery applied Instantly",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2588474575",
+     "text": "Map Bosses are Hunted by Azmeri Spirits",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1359775981",
+     "text": "#% chance for an extra packs of Monsters around Vaal Beacons in Map",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_554899692",
+     "text": "# Charm Slot (Global)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1881230714",
+     "text": "#% chance to gain Onslaught on Killing Hits with this Weapon",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2267564181",
+     "text": "Require # additional enemies to be Surrounded",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2980117882",
+     "text": "This Flask cannot be Used but applies its Effect constantly",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2913235441",
+     "text": "When you kill a Rare monster, you gain its Modifiers for 60 seconds",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_746505085",
+     "text": "Reflects opposite Ring",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3685424517",
+     "text": "Possessed by Spirit Of The Stag for # seconds on use",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1416292992",
+     "text": "Has # Charm Slot",
+     "type": "explicit"
+    }
+   ]
+  },
+  {
+   "id": "implicit",
+   "label": "Implicit",
+   "entries": [
+    {
+     "id": "implicit.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_4041853756",
+     "text": "Adds Irradiated to a Map \n# use remaining",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_1416292992",
+     "text": "Has # Charm Slot",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3376302538",
+     "text": "Empowers the Map Boss of a Map \n# use remaining",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_680068163",
+     "text": "#% increased Stun Threshold",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3035440454",
+     "text": "Adds Vaal Beacons to a Map \n# use remaining",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_1980802737",
+     "text": "Grenade Skills Fire an additional Projectile",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3182714256",
+     "text": "# Prefix Modifier allowed",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_718638445",
+     "text": "# Suffix Modifier allowed",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_1967051901",
+     "text": "Loads an additional bolt",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_4010341289",
+     "text": "Used when you kill a Rare or Unique enemy",
+     "type": "implicit"
+    }
+   ]
+  },
+  {
+   "id": "rune",
+   "label": "Augment",
+   "entries": [
+    {
+     "id": "rune.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_731403740",
+     "text": "Gain #% of Damage as Extra Damage of all Elements",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_201332984",
+     "text": "Can roll Marksman modifiers",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_718638445",
+     "text": "# Suffix Modifier allowed",
+     "type": "augment"
+    }
+   ]
+  }
+ ]
+}
