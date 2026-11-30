@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { t, type MessageKey } from "./i18n/index.svelte";
-  import { custom, customTarget, statOf, type CustomStat } from "./craftCustom.svelte";
+  import { custom, customTarget, statOf, type CustomStat } from "./craftCustomStore.svelte";
   import type { CraftCatalog, CustomIssue, PoolMod } from "./domain";
   // The custom item builder: pick a base type and item level, add mods from the pool that base
   // and level allow (a tier for each, optionally one fractured or desecrated), and plan. The

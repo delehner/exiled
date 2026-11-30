@@ -16,7 +16,7 @@
   import { untrack } from "svelte";
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
-  import { customTarget } from "./craftCustom.svelte";
+  import { customTarget } from "./craftCustomStore.svelte";
   import { fmtIn, money as units, unitOf } from "./money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";

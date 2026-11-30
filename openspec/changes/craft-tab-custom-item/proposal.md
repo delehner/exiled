@@ -20,5 +20,5 @@ Depois de testar o build 1.0 o Denilson perguntou: "Onde fica a aba de craft? É
 
 ## Impact
 
-- `crates/crafting/src/custom.rs`, `src-tauri/src/{crafting,lib}.rs`, `src/App.svelte`, `src/lib/{CraftSources,CraftCustom,CraftPanel,craftCustom.svelte,nav.svelte,Icon,domain}`, 7 catálogos de i18n, mock do `design/preview`.
+- `crates/crafting/src/custom.rs`, `src-tauri/src/{crafting,lib}.rs`, `src/App.svelte`, `src/lib/{CraftSources,CraftCustom,CraftPanel,craftCustomStore.svelte,nav.svelte,Icon,domain}`, 7 catálogos de i18n, mock do `design/preview`.
 - Inegociáveis: nada é lido do jogo nem enviado a ele; nenhuma requisição nova (catálogo, conjunto de mods e validação vêm dos dados de craft locais). Um item personalizado não tem preço de compra no trade, só o plano de craft. Sem dependência nova.
