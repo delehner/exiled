@@ -1,0 +1,35 @@
+//! Crafting engine for exiled (Phase 4 of `docs/plan.md`): pure Rust, no Tauri, no network.
+//!
+//! - [`data`]: the JSON shape of a league's crafting data. Game rules are data: affix caps,
+//!   what each currency does ([`data::Effect`], a few generic operations), minimum modifier
+//!   levels, essence mods. Nothing league-specific is in the code.
+//! - [`Engine`]: validated data; the eligible mod pool ([`Engine::pool`]) and the exact outcome
+//!   of one use of a method ([`Engine::step`]).
+//! - [`strategy`]: what to use and when to stop or start over, as a serialisable tree.
+//! - [`Engine::evaluate`]: chance per attempt, expected attempts and cost (exact when the
+//!   strategy is small enough), and a seeded Monte Carlo for the spread (p10/p50/p90).
+//! - [`Engine::guide`]: the same tree as readable steps with decision points.
+//! - [`weights`]: pluggable mod weights ([`Engine::with_weights`]) with a [`Confidence`] on
+//!   each chance; [`Engine::infer`]: which method explains an observed before/after change.
+//!
+//! Every probability is an estimate from the data's weights (game files carry no real
+//! weights; see `docs/research/crafting-data.md`): show them as such, with the data source.
+
+pub mod data;
+mod engine;
+mod evaluate;
+mod guide;
+mod infer;
+mod rng;
+pub mod strategy;
+mod target;
+pub mod weights;
+
+pub use data::{Affix, Dataset, Rarity};
+pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
+pub use evaluate::{Estimate, Evaluation, FnPrices, Prices, SimOptions, Simulation, Usage};
+pub use infer::Inference;
+pub use rng::Rng;
+pub use strategy::{Condition, Step, Strategy};
+pub use target::{Item, ItemMod, Requirement, Target};
+pub use weights::{Confidence, Weight, WeightKind, WeightSource};

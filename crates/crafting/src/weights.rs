@@ -1,0 +1,205 @@
+//! Where mod weights come from, and how sure we are of them.
+//!
+//! The game files carry no real spawn weights (only "can roll" or not; see
+//! `docs/research/crafting-data.md`), so every weight is an estimate. A [`WeightSource`] turns
+//! a mod that can roll into a weight plus a [`WeightKind`] that says what the weight rests on;
+//! the engine passes that on with every chance ([`Confidence`]) so the UI can show an
+//! interval or an "estimate" label.
+//!
+//! - [`DataWeights`] (default): the dataset's weights as they are.
+//! - [`UniformWeights`]: every mod that can roll weighs 1 (the research's default model).
+//! - [`FileWeights`]: a `weights.json` of our own observations over a fallback source.
+//! - [`ObservedWeights`]: a Dirichlet posterior from local counts (prior pseudo-count plus
+//!   times seen), for crafts recorded by the player.
+
+use std::collections::HashMap;
+use std::fmt::Debug;
+
+use serde::{Deserialize, Serialize};
+
+use crate::data::ModDef;
+
+/// What a weight rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WeightKind {
+    /// Taken from the dataset (game files: eligibility only).
+    Data,
+    /// Assumed equal for every mod that can roll.
+    Uniform,
+    /// Dirichlet pseudo-count from `samples` observations (prior included in the weight).
+    Observed { samples: u32 },
+}
+
+/// A weight and what it rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Weight {
+    pub value: f64,
+    pub kind: WeightKind,
+}
+
+/// Supplies mod weights. Only asked about mods the dataset lets roll on the item (data weight
+/// above zero); return a weight of 0 to rule one out.
+pub trait WeightSource: Debug + Send + Sync {
+    /// `data_weight` is what the dataset says for this item's tags.
+    fn weight(&self, m: &ModDef, data_weight: u32) -> Weight;
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DataWeights;
+
+impl WeightSource for DataWeights {
+    fn weight(&self, _m: &ModDef, data_weight: u32) -> Weight {
+        Weight {
+            value: f64::from(data_weight),
+            kind: WeightKind::Data,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UniformWeights;
+
+impl WeightSource for UniformWeights {
+    fn weight(&self, _m: &ModDef, _data_weight: u32) -> Weight {
+        Weight {
+            value: 1.0,
+            kind: WeightKind::Uniform,
+        }
+    }
+}
+
+/// The `weights.json` format: our own weights for some mods.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeightsFile {
+    /// How the weights were obtained (e.g. "observed crafts, 2026-12").
+    pub source: String,
+    pub weights: Vec<WeightEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeightEntry {
+    /// [`ModDef::id`].
+    #[serde(rename = "mod")]
+    pub mod_id: String,
+    pub weight: f64,
+    /// Observations behind the weight.
+    pub samples: u32,
+}
+
+/// Weights from a [`WeightsFile`]; mods it doesn't list use `fallback`.
+#[derive(Debug)]
+pub struct FileWeights<F: WeightSource> {
+    entries: HashMap<String, (f64, u32)>,
+    fallback: F,
+}
+
+impl<F: WeightSource> FileWeights<F> {
+    pub fn new(file: &WeightsFile, fallback: F) -> Result<Self, String> {
+        let mut entries = HashMap::new();
+        for e in &file.weights {
+            if !e.weight.is_finite() || e.weight < 0.0 {
+                return Err(format!("weight of `{}` must be a number >= 0", e.mod_id));
+            }
+            if entries
+                .insert(e.mod_id.clone(), (e.weight, e.samples))
+                .is_some()
+            {
+                return Err(format!("`{}` listed twice", e.mod_id));
+            }
+        }
+        Ok(Self { entries, fallback })
+    }
+
+    pub fn from_json(json: &str, fallback: F) -> Result<Self, String> {
+        let file: WeightsFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        Self::new(&file, fallback)
+    }
+}
+
+impl<F: WeightSource> WeightSource for FileWeights<F> {
+    fn weight(&self, m: &ModDef, data_weight: u32) -> Weight {
+        match self.entries.get(&m.id) {
+            Some(&(value, samples)) => Weight {
+                value,
+                kind: WeightKind::Observed { samples },
+            },
+            None => self.fallback.weight(m, data_weight),
+        }
+    }
+}
+
+/// Dirichlet posterior mean as weights: `prior + times seen` for every mod that can roll.
+///
+/// Approximation: observations come from different pools (each craft's eligible mods
+/// differ), so this is the usual pseudo-count shortcut, not the exact posterior. Good enough
+/// to move estimates toward what players see; the samples are reported with each chance.
+#[derive(Debug, Clone)]
+pub struct ObservedWeights {
+    /// Pseudo-count every mod starts with (1.0 = uniform prior).
+    pub prior: f64,
+    /// Times each mod (by id) was seen being added.
+    pub counts: HashMap<String, u32>,
+}
+
+impl ObservedWeights {
+    pub fn new(prior: f64) -> Self {
+        Self {
+            prior,
+            counts: HashMap::new(),
+        }
+    }
+
+    pub fn observe(&mut self, mod_id: &str) {
+        *self.counts.entry(mod_id.to_string()).or_default() += 1;
+    }
+}
+
+impl WeightSource for ObservedWeights {
+    fn weight(&self, m: &ModDef, _data_weight: u32) -> Weight {
+        let n = self.counts.get(&m.id).copied().unwrap_or(0);
+        Weight {
+            value: self.prior + f64::from(n),
+            kind: WeightKind::Observed { samples: n },
+        }
+    }
+}
+
+/// How far to trust a chance from one random pick.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Confidence {
+    /// True unless every weight in the pool comes from observations.
+    pub estimate: bool,
+    /// Observations behind the pool's weights (0 when none).
+    pub samples: u32,
+    /// ~95% interval for the chance, when every weight is a Dirichlet pseudo-count: the
+    /// marginal is Beta(w, W − w), approximated by mean ± 1.96 sd and clamped to [0, 1].
+    pub interval: Option<[f64; 2]>,
+}
+
+impl Confidence {
+    /// For a pick of weight `w` out of a pool whose weights are `pool`.
+    pub(crate) fn of(w: f64, pool: &[Weight]) -> Self {
+        let total: f64 = pool.iter().map(|x| x.value).sum();
+        let mut samples = 0u32;
+        let mut observed = !pool.is_empty();
+        for x in pool {
+            match x.kind {
+                WeightKind::Observed { samples: s } => samples = samples.saturating_add(s),
+                _ => observed = false,
+            }
+        }
+        let interval = (observed && total > 0.0).then(|| {
+            let p = w / total;
+            let sd = (p * (1.0 - p) / (total + 1.0)).sqrt();
+            [(p - 1.96 * sd).max(0.0), (p + 1.96 * sd).min(1.0)]
+        });
+        Self {
+            estimate: !observed,
+            samples,
+            interval,
+        }
+    }
+}
