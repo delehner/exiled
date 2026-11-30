@@ -262,6 +262,70 @@ impl StatIndex {
         })
     }
 
+    /// The search for a base with the item's fractured mod (crafting's "fractured base"):
+    /// the item's base type, at least its item level, not corrupted, and each fractured
+    /// line in the trade list's `fractured` group with a minimum of the rolled value less
+    /// `range_pct`, no maximum. Errors when the item has no fractured mod or none matches.
+    pub(crate) fn fractured_base(
+        &self,
+        item: &Item,
+        options: RareOptions,
+    ) -> Result<Search, Error> {
+        let category = category(item.item_class.as_deref());
+        let local = category.is_some_and(|c| {
+            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
+        });
+        let mut stats = Vec::new();
+        let mut skipped = Vec::new();
+        for line in item
+            .modifiers
+            .iter()
+            .filter(|m| m.fractured)
+            .flat_map(|m| &m.lines)
+        {
+            match self.match_lines("explicit", &[line], local) {
+                Some((id, value)) => {
+                    let id = match id.strip_prefix("explicit.") {
+                        Some(rest) => format!("fractured.{rest}"),
+                        None => id,
+                    };
+                    stats.push(StatFilter {
+                        id,
+                        label: line.text.clone(),
+                        enabled: true,
+                        value,
+                        min: value.map(|v| bounds(v, options.range_pct).0),
+                        max: None,
+                    });
+                }
+                None => skipped.push(line.text.clone()),
+            }
+        }
+        if stats.is_empty() {
+            return Err(Error::NoMatchingMods { skipped });
+        }
+        Ok(Search {
+            filters: TradeFilters {
+                stats,
+                item_level: RangeFilter {
+                    enabled: item.item_level.is_some(),
+                    min: item.item_level.map(f64::from),
+                    max: None,
+                },
+                quality: RangeFilter::default(),
+                required_level: RangeFilter::default(),
+                corrupted: ToggleFilter {
+                    enabled: true,
+                    value: false,
+                },
+                category: category.map(str::to_string),
+                rarity: TradeRarity::Nonunique,
+                base_type: Some(item.base_type.clone()),
+            },
+            skipped,
+        })
+    }
+
     /// Adds a resistance/life/mana/attribute line to the pseudo totals. `false` when the
     /// line is not one of those (or the stat list lacks the pseudo stat).
     fn add_pseudo(&self, line: &ModLine, pseudo: &mut Vec<(String, f64)>) -> bool {
@@ -1308,6 +1372,35 @@ mod tests {
                 .iter()
                 .any(|g| s.id.starts_with(g))
         }));
+    }
+
+    #[test]
+    fn fractured_base_searches_the_fractured_mod_on_the_base() {
+        let item = fixture_item("rare_crossbow_fractured_corrupted.txt");
+        let search = real_index()
+            .fractured_base(&item, RareOptions::default())
+            .unwrap();
+        let f = &search.filters;
+        assert_eq!(f.stats.len(), 1, "{:?}", f.stats);
+        let s = &f.stats[0];
+        assert!(s.id.starts_with("fractured."), "{}", s.id);
+        assert!(s.label.contains("Elemental Damage with Attacks"));
+        assert_eq!(s.value, Some(135.0));
+        assert!(s.min.is_some_and(|m| m < 135.0) && s.max.is_none());
+        assert_eq!(f.base_type.as_deref(), Some("Gemini Crossbow"));
+        assert!(f.item_level.enabled && f.item_level.min == Some(86.0));
+        assert!(f.corrupted.enabled && !f.corrupted.value);
+        let body = default_body(f).to_string();
+        assert!(body.contains("\"type\":\"Gemini Crossbow\""), "{body}");
+        assert!(body.contains("fractured."), "{body}");
+
+        // An item without a fractured mod has nothing to search.
+        let plain = fixture_item("rare_bow_advanced.txt");
+        assert!(
+            real_index()
+                .fractured_base(&plain, RareOptions::default())
+                .is_err()
+        );
     }
 
     #[test]

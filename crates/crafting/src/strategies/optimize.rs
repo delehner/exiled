@@ -149,8 +149,17 @@ pub struct Optimized {
     pub timed_out: bool,
 }
 
-/// Share of the time budget the policy may use (it goes first; the templates get the rest).
-const POLICY_SHARE: f64 = 0.5;
+/// Share of the time budget the policies may use (they go first; the templates get the rest).
+const POLICY_SHARE: f64 = 0.6;
+
+/// Where a policy starts: a fresh base, or a bought base with the fractured target mod.
+struct PolicyStart {
+    start: Item,
+    /// What starting over costs (one more such base).
+    base_price: f64,
+    id: &'static str,
+    name: &'static str,
+}
 
 /// Quantile `q` of the total cost under a geometric number of attempts with a mean cost per
 /// attempt (used when the simulation could not finish its crafts).
@@ -195,11 +204,8 @@ impl Engine {
         }
         let started = Instant::now();
         let deadline = request.time_budget.map(|d| started + d);
-        // The policy goes first with part of the budget, so the templates' simulations of a
-        // hard target can't leave it no time; the templates get the rest.
-        let policy_deadline = request
-            .time_budget
-            .map(|d| started + d.mul_f64(POLICY_SHARE));
+        // The policies go first with part of the budget (`POLICY_SHARE`), so the templates'
+        // simulations of a hard target can't leave them no time; the templates get the rest.
         let late = || deadline.is_some_and(|d| Instant::now() >= d);
         let t = &request.target;
         let mut out = Optimized {
@@ -261,7 +267,38 @@ impl Engine {
         out.skipped.extend(skipped);
 
         if request.policy {
-            self.solve_policy(request, prices, policy_deadline, &allowed, &mut out)?;
+            // With a fractured target mod, a second policy starts from a base that has it;
+            // each gets its share of the policies' time.
+            let fractured = request.fractured.first().and_then(|&f| {
+                super::fractured_start(self, t, request.item_level, f).map(|start| PolicyStart {
+                    start,
+                    base_price: request
+                        .fractured_base_price
+                        .unwrap_or(request.base_price)
+                        .max(request.salvage),
+                    id: "policy_fractured",
+                    name: "Best policy from the fractured base (decides at every step)",
+                })
+            });
+            let fresh = PolicyStart {
+                start: Item::normal(t.base.clone(), request.item_level),
+                base_price: request.base_price,
+                id: "policy",
+                name: "Best policy (decides at every step)",
+            };
+            // The fractured start first: one mod fixed, fewer states, so it usually finishes early
+            // and leaves the fresh one more time.
+            let starts: Vec<PolicyStart> = fractured
+                .into_iter()
+                .chain(std::iter::once(fresh))
+                .collect();
+            let n = starts.len() as f64;
+            for (i, from) in starts.into_iter().enumerate() {
+                let until = request
+                    .time_budget
+                    .map(|d| started + d.mul_f64(POLICY_SHARE * (i as f64 + 1.0) / n));
+                self.solve_policy(request, prices, until, &allowed, from, &mut out)?;
+            }
         }
 
         // Plans built around the player's item (fractured base, desecration) first: they are
@@ -441,9 +478,16 @@ impl Engine {
         prices: &dyn Prices,
         deadline: Option<Instant>,
         allowed: &dyn Fn(&str) -> bool,
+        from: PolicyStart,
         out: &mut Optimized,
     ) -> Result<(), Error> {
-        let start = Item::normal(request.target.base.clone(), request.item_level);
+        let PolicyStart {
+            start,
+            base_price,
+            id,
+            name,
+        } = from;
+        let fractured_base = start.mods.iter().any(|m| m.fractured);
         let warm = out
             .ranked
             .iter()
@@ -465,7 +509,7 @@ impl Engine {
             &start,
             &request.target,
             prices,
-            request.base_price,
+            base_price,
             request.salvage,
             allowed,
         )?;
@@ -496,7 +540,7 @@ impl Engine {
                         });
                         let p = LumpedProcess {
                             mdp: &model,
-                            base_price: request.base_price,
+                            base_price,
                             salvage: request.salvage,
                         };
                         mdp::solve(&p, &opts, warm)
@@ -510,15 +554,15 @@ impl Engine {
             Ok(sol) => {
                 if !sol.converged {
                     out.skipped.push(Skipped {
-                        id: "policy".into(),
+                        id: id.into(),
                         reason: "the policy's values did not settle; the templates still rank"
                             .into(),
                     });
                 } else if let Some(cost) = sol.expected_cost {
                     let complete = sol.runs > 0 && sol.finished == sol.runs;
                     out.ranked.push(Ranked {
-                        id: "policy".into(),
-                        name: "Best policy (decides at every step)".into(),
+                        id: id.into(),
+                        name: name.into(),
                         policy: true,
                         expected_cost: Some(cost),
                         exact: true,
@@ -529,7 +573,7 @@ impl Engine {
                         p_within_budget: sol.p_within_budget,
                         risk: Risk::Unknown,
                         start,
-                        fractured_base: false,
+                        fractured_base,
                         guide: mdp::render(&sol),
                         notes: vec![
                             lumped_note
@@ -541,16 +585,18 @@ impl Engine {
                     });
                 } else {
                     out.skipped.push(Skipped {
-                        id: "policy".into(),
+                        id: id.into(),
                         reason: "the target can't be reached with these currencies".into(),
                     });
                 }
-                out.policy = Some(sol);
+                if out.policy.is_none() || !fractured_base {
+                    out.policy = Some(sol);
+                }
             }
             Err(Error::TooLarge) => {
                 out.timed_out |= deadline.is_some_and(|d| Instant::now() >= d);
                 out.skipped.push(Skipped {
-                    id: "policy".into(),
+                    id: id.into(),
                     reason: "too many item states or out of time; the templates still rank".into(),
                 });
             }

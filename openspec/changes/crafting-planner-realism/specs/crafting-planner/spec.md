@@ -109,3 +109,36 @@ Código: `src/lib/CraftPanel.svelte` (`money`, `unrealistic`)
 
 - **WHEN** o melhor plano custa mais de 10.000 div
 - **THEN** a UI mostra "> 10,000 div" e "Not realistic to craft: buy instead, or loosen the targets"
+
+### Requirement: Preço da base fraturada no trade
+
+Com um mod fraturado no alvo e o trade ligado, a UI SHALL oferecer a busca do preço de uma base com esse mod (tipo de base, mod no grupo `fractured`, item level mínimo, não corrompida), só no clique, uma busca e um fetch pelo rate limiter (ADR 0005). O preço SHALL virar o preço da base fraturada do plano.
+
+Código: `Pricer::price_fractured_base` (`crates/pricing`), `craft_fractured_base_price` (`src-tauri/src/crafting.rs`), `CraftPanel.svelte`
+
+#### Scenario: Buscar a base fraturada
+
+- **WHEN** o jogador clica em "Search price" ao lado do preço da base fraturada
+- **THEN** o app faz uma busca no trade por uma Gemini Crossbow com o mod de dano elemental fraturado, item level 86 ou mais, não corrompida, e planeja de novo com o preço encontrado
+
+### Requirement: Política a partir da base fraturada
+
+Com um mod fraturado no alvo, o planner SHALL resolver também a política ótima do MDP a partir de uma base com esse mod fraturado, recomeçando com outra base dessas pelo preço informado, além da política a partir de uma base nova.
+
+Código: `crates/crafting/src/strategies/optimize.rs` (`PolicyStart`, `solve_policy`), `crates/crafting/src/strategies/mod.rs` (`fractured_start`)
+
+#### Scenario: Duas políticas
+
+- **WHEN** o alvo tem um mod fraturado e há tempo para as duas políticas
+- **THEN** os planos trazem "Best policy" e "Best policy from the fractured base"
+
+### Requirement: Essências das tabelas do jogo
+
+O xtask SHALL poder gerar o `essences.json` a partir das tabelas de essências da versão fixada (`dat_patch`), exportadas para o cache e nunca versionadas: um método por essência com o mod garantido por classe de item. Essências de resultado aleatório MUST ficar de fora; os mods garantidos SHALL entrar no `mods.json`.
+
+Código: `xtask/src/essences.rs`, `xtask/src/main.rs`, `xtask/dat/config.json`
+
+#### Scenario: Exportação das essências
+
+- **WHEN** o desenvolvedor roda `cargo xtask crafting-data --id forbidden-rites --essences fetch`
+- **THEN** `data/forbidden-rites/essences.json` traz as essências da 0.5.5.10 e as estratégias de essência entram no ranking

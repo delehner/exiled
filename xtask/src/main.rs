@@ -14,6 +14,8 @@
 //! Only the fields the engine needs are kept (ids, levels, groups, tags, stat ranges, mod
 //! text).
 
+mod essences;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,8 +55,12 @@ fn main() -> ExitCode {
 }
 
 const USAGE: &str = "usage:
-  cargo xtask crafting-data --id <league> [--out data/<league>] [--repoe-dir <dir>] [--cache <dir>] [--date YYYY-MM-DD]
-  cargo xtask crafting-publish --out <dir> [--cache <dir>] [--date YYYY-MM-DD]";
+  cargo xtask crafting-data --id <league> [--out data/<league>] [--repoe-dir <dir>] [--cache <dir>] [--date YYYY-MM-DD] [--essences fetch|<tables dir>]
+  cargo xtask crafting-publish --out <dir> [--cache <dir>] [--date YYYY-MM-DD] [--essences fetch|<tables dir>]
+
+--essences fetch exports the essence tables of the league's dat_patch from GGG's patch CDN
+with npx pathofexile-dat (Node needed) into the cache; <tables dir> reads an existing export.
+Without it, the hand-written essences.json is copied.";
 
 /// `xtask/rules/<league>/league.json`.
 #[derive(Deserialize)]
@@ -67,6 +73,9 @@ struct LeagueConfig {
     /// Date the pin was taken (`YYYY-MM-DD`), written as `manifest.extracted` unless
     /// `--date` says otherwise: the same inputs always give the same bundle hash.
     extracted: String,
+    /// Game version whose tables give the essences (`--essences fetch`), e.g. "0.5.5.10".
+    #[serde(default)]
+    dat_patch: Option<String>,
 }
 
 struct Options {
@@ -78,6 +87,8 @@ struct Options {
     repoe_dir: Option<PathBuf>,
     cache: PathBuf,
     date: Option<String>,
+    /// Where the essence tables come from (`--essences`); `None` = hand-written file.
+    essences: Option<PathBuf>,
 }
 
 fn workspace() -> PathBuf {
@@ -143,18 +154,47 @@ fn options(id: &str, out: Option<PathBuf>, f: &HashMap<String, String>) -> Resul
             None => default_cache()?,
         },
         date: Some(f.get("--date").cloned().unwrap_or(config.extracted)),
+        essences: match f.get("--essences").map(String::as_str) {
+            None => None,
+            Some("fetch") => {
+                let patch = config.dat_patch.ok_or_else(|| {
+                    format!(
+                        "{}: --essences fetch needs dat_patch",
+                        config_path.display()
+                    )
+                })?;
+                let cache = match f.get("--cache") {
+                    Some(c) => PathBuf::from(c),
+                    None => default_cache()?,
+                };
+                // Beside the RePoE cache: `<cache>/../dat/<patch>/`.
+                let root = cache.parent().map_or(cache.clone(), Path::to_path_buf);
+                Some(essences::export(&root, &patch)?)
+            }
+            Some(dir) => Some(PathBuf::from(dir)),
+        },
     })
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
-    let f = flags(args, &["--id", "--out", "--repoe-dir", "--cache", "--date"])?;
+    let f = flags(
+        args,
+        &[
+            "--id",
+            "--out",
+            "--repoe-dir",
+            "--cache",
+            "--date",
+            "--essences",
+        ],
+    )?;
     let id = f.get("--id").ok_or(format!("--id is required\n{USAGE}"))?;
     options(id, f.get("--out").map(PathBuf::from), &f)
 }
 
 /// Every league of `xtask/rules/`, generated, bundled, checked and indexed into `--out`.
 fn publish(args: &[String]) -> Result<(), String> {
-    let f = flags(args, &["--out", "--cache", "--date"])?;
+    let f = flags(args, &["--out", "--cache", "--date", "--essences"])?;
     let out = PathBuf::from(
         f.get("--out")
             .ok_or(format!("--out is required\n{USAGE}"))?,
@@ -428,6 +468,33 @@ fn generate(opts: &Options) -> Result<(), String> {
     }
     base_out.sort_by(|a, b| a.id.cmp(&b.id));
 
+    // Essences from the game tables, when asked: their guaranteed mods never roll at random
+    // (weight 0 everywhere), so they are kept on top of the rollable ones.
+    let essences = match &opts.essences {
+        Some(dir) => {
+            let kept: Vec<(String, Vec<String>)> = base_out
+                .iter()
+                .map(|b| (b.class.clone(), b.tags.clone()))
+                .collect();
+            let item_mods: BTreeSet<&str> = picked
+                .iter()
+                .filter(|(_, _, domain, _)| *domain == "item")
+                .map(|(id, ..)| id.as_str())
+                .collect();
+            Some(essences::convert(
+                dir,
+                &kept,
+                &|id| item_mods.contains(id),
+                &version,
+            )?)
+        }
+        None => None,
+    };
+    let guaranteed: BTreeSet<&str> = essences
+        .as_ref()
+        .map(|(_, needed)| needed.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+
     let used_classes: BTreeSet<&str> = base_out.iter().map(|b| b.class.as_str()).collect();
     let class_out: Vec<ClassOut> = used_classes
         .iter()
@@ -446,7 +513,7 @@ fn generate(opts: &Options) -> Result<(), String> {
     let on_some_base: BTreeSet<&String> = eligible.values().flatten().copied().collect();
     let mut mod_out = Vec::new();
     for (id, m, domain, affix) in &picked {
-        if !on_some_base.contains(id) {
+        if !on_some_base.contains(id) && !guaranteed.contains(id.as_str()) {
             continue;
         }
         let groups: Vec<String> = m["groups"]
@@ -500,6 +567,10 @@ fn generate(opts: &Options) -> Result<(), String> {
     // Source tier: per mod type, domain and affix, the highest level is tier 1.
     let mut by_type: BTreeMap<(String, String, String), Vec<usize>> = BTreeMap::new();
     for (i, m) in mod_out.iter().enumerate() {
+        // Essence-only mods take the tier of the regular one they match (below).
+        if guaranteed.contains(m.id.as_str()) && !on_some_base.contains(&m.id) {
+            continue;
+        }
         by_type
             .entry((m.mod_type.clone(), m.domain.clone(), m.affix.clone()))
             .or_default()
@@ -517,6 +588,7 @@ fn generate(opts: &Options) -> Result<(), String> {
             mod_out[i].tier = rank as u32 + 1;
         }
     }
+    essence_tiers(&mut mod_out, &guaranteed, &on_some_base);
     mod_out.sort_by(|a, b| a.id.cmp(&b.id));
 
     // Pools per class (regular mods only): union over the class's bases.
@@ -580,8 +652,10 @@ fn generate(opts: &Options) -> Result<(), String> {
             "Spawn weights in the game files are only 1 (can roll) or 0: every probability is \
              an estimate (uniform among the mods that can roll)."
                 .into(),
-            "rules.json, currencies.json, essences.json and omens.json are hand-written from the patch \
-             notes and in-game texts (each entry cites its source); this tool never writes them."
+            "rules.json, currencies.json and omens.json are hand-written from the patch notes \
+             and in-game texts (each entry cites its source); this tool never writes them. \
+             essences.json is hand-written too, unless generated from the game tables \
+             (--essences)."
                 .into(),
         ],
     };
@@ -604,6 +678,13 @@ fn generate(opts: &Options) -> Result<(), String> {
             fs::copy(&from, opts.out.join(name))
                 .map_err(|e| format!("copying {}: {e}", from.display()))?;
         }
+    }
+    if let Some((file, _)) = &essences {
+        write(&opts.out.join("essences.json"), file)?;
+        eprintln!(
+            "essences.json: {} essences from the game tables",
+            file.essences.len()
+        );
     }
     eprintln!(
         "wrote {} ({}, game {version}): {n_mods} mods, {} classes",
@@ -709,6 +790,49 @@ fn today() -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Tier of each essence-only mod: the tier of the rollable mod of its first group and side
+/// whose first stat range holds the essence mod's lowest roll (else the best tier of that
+/// group: essences give high rolls), so tier targets compare them with rolled ones.
+fn essence_tiers(mods: &mut [ModOut], guaranteed: &BTreeSet<&str>, rollable: &BTreeSet<&String>) {
+    let tiers: Vec<(String, String, Option<StatOut>, u32)> = mods
+        .iter()
+        .filter(|m| rollable.contains(&m.id))
+        .map(|m| {
+            (
+                m.groups[0].clone(),
+                m.affix.clone(),
+                m.stats.first().map(|s| StatOut {
+                    id: s.id.clone(),
+                    min: s.min,
+                    max: s.max,
+                }),
+                m.tier,
+            )
+        })
+        .collect();
+    for m in mods.iter_mut() {
+        if !guaranteed.contains(m.id.as_str()) || rollable.contains(&m.id) {
+            continue;
+        }
+        let same: Vec<&(String, String, Option<StatOut>, u32)> = tiers
+            .iter()
+            .filter(|(g, a, ..)| *g == m.groups[0] && *a == m.affix)
+            .collect();
+        let low = m.stats.first().map(|s| s.min);
+        m.tier = same
+            .iter()
+            .filter(|(_, _, s, _)| {
+                s.as_ref()
+                    .zip(low)
+                    .is_some_and(|(s, v)| s.min <= v && v <= s.max)
+            })
+            .map(|t| t.3)
+            .min()
+            .or_else(|| same.iter().map(|t| t.3).min())
+            .unwrap_or(1);
+    }
 }
 
 #[cfg(test)]
