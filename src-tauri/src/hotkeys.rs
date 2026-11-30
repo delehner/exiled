@@ -21,7 +21,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 /// A hotkey exiled wanted but could not register.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HotkeyIssue {
-    /// Keys as the player types them, e.g. `"Ctrl+D"`.
+    /// Keys as the player types them, e.g. `"F2"`.
     pub keys: String,
     /// What the hotkey does, e.g. `"price check"`.
     pub action: String,
@@ -153,23 +153,20 @@ mod tests {
 
     #[test]
     fn tooltip_lists_unavailable_keys() {
-        let price = issue("Ctrl+D", "price check");
-        let click = issue("Ctrl+Shift+Y", "click-through");
+        let price = issue("F2", "price check");
+        let click = issue("F4", "click-through");
         assert_eq!(
             tooltip(std::slice::from_ref(&price)),
-            "exiled - Ctrl+D unavailable"
+            "exiled - F2 unavailable"
         );
-        assert_eq!(
-            tooltip(&[price, click]),
-            "exiled - Ctrl+D, Ctrl+Shift+Y unavailable"
-        );
+        assert_eq!(tooltip(&[price, click]), "exiled - F2, F4 unavailable");
     }
 
     #[test]
     fn menu_label_names_the_keys() {
         assert_eq!(
-            issue("Ctrl+D", "price check").menu_label(),
-            "Ctrl+D unavailable (used by another app)"
+            issue("F2", "price check").menu_label(),
+            "F2 unavailable (used by another app)"
         );
     }
 
@@ -183,8 +180,29 @@ mod tests {
         names.extend((0..=9).map(|n| format!("Numpad{n}")));
         names.extend(
             [
-                "Space", "Insert", "Delete", "Home", "End", "PageUp", "PageDown", "`", "-", "=",
-                "[", "]", "\\", ";", "'", ",", ".", "/",
+                "Space",
+                "Tab",
+                "ArrowUp",
+                "ArrowDown",
+                "ArrowLeft",
+                "ArrowRight",
+                "Insert",
+                "Delete",
+                "Home",
+                "End",
+                "PageUp",
+                "PageDown",
+                "`",
+                "-",
+                "=",
+                "[",
+                "]",
+                "\\",
+                ";",
+                "'",
+                ",",
+                ".",
+                "/",
             ]
             .map(String::from),
         );

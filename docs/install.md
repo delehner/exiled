@@ -45,9 +45,9 @@ Start exiled from the Start menu. Nothing appears: the overlay starts hidden and
 
 | Key (default) | What it does |
 | --- | --- |
-| Ctrl+D (mouse over an item in game) | Price check: exiled presses Ctrl+C once in the game to copy the item, reads the clipboard once and shows the item and its price. |
-| Ctrl+Shift+D | Shows the overlay, or hides it. |
-| Ctrl+Shift+Y | Toggles click-through, so mouse clicks pass through the overlay to the game. |
+| F2 (mouse over an item in game) | Price check: exiled presses Ctrl+C once in the game to copy the item, reads the clipboard once and shows the item and its price. |
+| F3 | Shows the overlay, or hides it. |
+| F4 | Toggles click-through, so mouse clicks pass through the overlay to the game. |
 | Esc or × | Hides the overlay. |
 
 You can change or turn off each hotkey in the settings; see [Hotkeys](#hotkeys).
@@ -60,11 +60,11 @@ For a normal, magic or rare item priced with the trade site, **Edit search** und
 
 Untick a mod to leave it out, change or clear a min or max (empty = no limit), then click **Search again**: the price, the listing count and the cheapest–most expensive range update, marked "edited search". **Reset** puts back the item's values. When the search finds no listings (or is refused, e.g. by the rate limit), **Edit search** opens right away so you can loosen it; a **Search again** that finds nothing says "No listings for this search" and keeps your edits. Nothing is searched while you type; each click is one search, under the same rate limit as the price-check hotkey (the button shows the wait when the limit is reached; [ADR 0005](adr/0005-trade-search-again-on-click.md)).
 
-Editing needs the overlay to take clicks: if click-through is on, press the click-through hotkey (Ctrl+Shift+Y) first. Clicking an input gives the overlay keyboard focus; click the game to go back to it. The price-check and show/hide hotkeys never take focus from the game.
+Editing needs the overlay to take clicks: if click-through is on, press the click-through hotkey (F4) first. Clicking an input gives the overlay keyboard focus; click the game to go back to it. The price-check and show/hide hotkeys never take focus from the game.
 
 ### Build and build cost
 
-Click **Build** in the overlay header. In Path of Building (PoE 2), open **Import/Export Build** and copy the build code, then paste it in the box (Ctrl+V) and click **Import**. Paste the code itself: links such as pobb.in or poe.ninja are not opened. exiled shows the class, ascendancy and level, the main skill, the skill groups and the items per slot. The code is saved to `%APPDATA%\com.delehner.exiled\build.json` and loaded again next time; **Change build** replaces it, **Remove** deletes it. A new price check (Ctrl+D by default) switches back to the price view; click **Build** to return.
+Click **Build** in the overlay header. In Path of Building (PoE 2), open **Import/Export Build** and copy the build code, then paste it in the box (Ctrl+V) and click **Import**. Paste the code itself: links such as pobb.in or poe.ninja are not opened. exiled shows the class, ascendancy and level, the main skill, the skill groups and the items per slot. The code is saved to `%APPDATA%\com.delehner.exiled\build.json` and loaded again next time; **Change build** replaces it, **Remove** deletes it. A new price check (F2 by default) switches back to the price view; click **Build** to return.
 
 **Price this build** prices every equipped item (a weapon also used as the swap weapon counts once):
 
@@ -85,6 +85,7 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 
 - **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press the price-check hotkey or click **Search again** or **Price this build**; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
+- **League**: the league prices come from. Leave it empty (default) to follow poe2scout's current league: when a new league starts, exiled switches by itself within about 10 minutes of poe2scout listing it, without a restart. In the first hours of a league, before poe2scout lists it, type the league's name as the trade site shows it (suggestions come from poe2scout): rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them. Clear the field afterwards.
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 - **Hotkeys**: the price-check, show/hide overlay and click-through keys. See [Hotkeys](#hotkeys).
@@ -96,25 +97,27 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
 | Hotkey | Default | Why this key |
 | --- | --- | --- |
-| Price check | Ctrl+D | The usual price-check key of Awakened PoE Trade and Exiled Exchange 2. Path of Exile 2 binds D alone (detonate), not Ctrl+D. |
-| Show/hide overlay | Ctrl+Shift+D | Next to the price check; not bound in the game. |
-| Click-through | Ctrl+Shift+Y | Y is not bound in the game at all. |
+| Price check | F2 | One key, away from the keys you move and cast with; Path of Exile 2 does not bind it. Easy to reach with the left hand while the right hand keeps the mouse on the item. |
+| Show/hide overlay | F3 | Next to the price check; not bound in the game. |
+| Click-through | F4 | Next to it; not bound in the game. |
 
-Earlier versions used Alt+D and Alt+Shift+T. Those clash with the game: Alt (highlight items) and Shift (attack in place) are held while playing, and D and T are game keys, so the game would miss the key. When you update, your settings move to the new defaults.
+The defaults never use keys players move or cast with ([ADR 0008](adr/0008-default-hotkeys-off-gameplay-keys.md)): not the left-hand cluster (Q W E R T, A S D F G, Z X C V B), WASD, the number row 1–5, Space, Tab or \`, nor any key Path of Exile 2 binds by default (it binds F1 and F8 in the F row). F5 and F9 are left free because Awakened PoE Trade and Exiled Exchange 2 use them for chat commands.
 
-To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the three defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. The settings refuse:
+Earlier versions used Alt+D and Alt+Shift+T, then Ctrl+D, Ctrl+Shift+D and Ctrl+Shift+Y. D is a movement key (WASD) and those clashed with the game. When you update, each hotkey still on one of those old defaults moves to the new default; a hotkey you changed yourself is kept.
+
+To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the three defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. You can pick any key; the settings only refuse what would break something:
 
 - keys without Ctrl or Alt (they would fire while you type in chat); F1–F12 alone are fine;
-- the Windows key, Tab, Enter, Esc and the arrow keys;
-- any Ctrl+C combination (exiled presses Ctrl+C itself; Ctrl+Alt+C is the game's advanced copy), Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z, Ctrl+F (stash search), Alt+F4, Alt+Space and Ctrl+Alt+Delete;
+- the Windows key, Enter, Esc and Backspace;
+- any Ctrl+C combination (exiled presses Ctrl+C itself; Ctrl+Alt+C is the game's advanced copy), Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z, Ctrl+F (stash search), Alt+F4, Alt+Space, Alt+Tab and Ctrl+Alt+Delete;
 - C with any modifier for the price check (exiled presses C itself);
 - a key already used by another exiled hotkey (the hotkey you are changing is the one refused).
 
-They allow, with a warning, keys that Path of Exile 2 uses by default (Ctrl+Q/W/E/R/T for the second skill bar, Ctrl+U, F1, F8, or a game key with Alt or Shift such as Alt+D) and Ctrl+Alt combinations (AltGr on many keyboard layouts). The game defaults come from the `[ACTION_KEYS]` section the game writes to `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`; if you rebound the game's keys, check yours.
+They warn, and still let you save, when the key is one you move with (WASD, the arrow keys, Space), one of the left-hand keys (Q E R T, F G, Z X C V B, 1–5, Tab, \`) or a key Path of Exile 2 binds by default (for example U, I, P, F1, F8), with any modifier, and for Ctrl+Alt combinations (AltGr on many keyboard layouts). The game defaults come from the `[ACTION_KEYS]` section the game writes to `Documents\My Games\Path of Exile 2\poe2_production_Config.ini`; if you rebound the game's keys, check yours.
 
-Global hotkeys work in every app while exiled runs (Ctrl+D is "bookmark" in browsers, for example). Change or turn off any you need elsewhere.
+Global hotkeys work in every app while exiled runs (F2 renames files in Explorer, F3 searches in browsers, for example). Change or turn off any you need elsewhere.
 
-**Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (Ctrl+D), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
+**Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (a Ctrl+… hotkey you set), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
 
 ### Game log
 
@@ -154,12 +157,17 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 
 | Problem | Fix |
 | --- | --- |
-| A hotkey does nothing | Another app already uses that key. exiled keeps running without it: the tray menu shows e.g. "Ctrl+D unavailable (used by another app)", the tray tooltip lists it, and the overlay shows a warning (open it from the tray; you can dismiss it with ×). Pick another key in the settings, or close or rebind the other app and then quit exiled from the tray and start it again. |
+| A hotkey does nothing | Another app already uses that key. exiled keeps running without it: the tray menu shows e.g. "F2 unavailable (used by another app)", the tray tooltip lists it, and the overlay shows a warning (open it from the tray; you can dismiss it with ×). Pick another key in the settings, or close or rebind the other app and then quit exiled from the tray and start it again. |
 | The price check shows an old item, or "not an item", with the mouse over an item | The game did not get exiled's Ctrl+C. Check that **Copy the item for me** is on and the game window is in front (click it once). If the game runs as administrator, Windows blocks exiled's key press: run the game normally, or turn the setting off and press Ctrl+C yourself before the hotkey. |
 | The overlay does not show over the game | Switch the game to Windowed Fullscreen or Windowed. |
 | "The clipboard does not hold a Path of Exile item" | With **Copy the item for me** off, hover the item in game and press Ctrl+C before the price-check hotkey. |
 | "No Path of Exile item found" | Hover the item in the game window (not the chat box) and press the price-check hotkey again. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
+| "poe2scout has no prices for the league … yet" | Normal in the first hours of a league. Try again later; once poe2scout lists the league, clear **League** in the settings. |
+| "the current league is unknown …" | poe2scout is down or marks no league as current yet. Type the league in **League** in the settings. |
+| "poe2scout is unavailable right now (…)" | poe2scout is down or slow. Currency and unique prices come back by themselves; rare prices from the trade site still work. |
+| "the trade site is unavailable right now (…)" | The trade site is down, in maintenance or overloaded (common at a league start). Try again in a few minutes. |
+| "the trade site does not know the league …" | The league name differs on the trade site, or the league has not opened yet. Type the league as the trade site shows it in **League** in the settings. |
 | "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
 | "Game log not found" | The game is not in a default folder. Set **Client.txt path** in the settings to the full path of `logs\Client.txt` in the game folder. |
 | "Waiting for the game log" | The file does not exist yet at that path: start the game once, or fix the path. |
@@ -169,6 +177,8 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 ### Log file
 
 exiled writes what goes wrong (a hotkey taken by another app, an invalid settings file or hotkey in it, a Ctrl+C the game did not get, a failed price lookup or update check, a crash) to `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log`. Right-click the tray icon → **Open log folder** to open it. The file is capped at 1 MB; when it fills up it becomes `exiled.log.1` (replacing the older one) and a new `exiled.log` starts, so the logs never take more than about 2 MB. Times are in UTC.
+
+If exiled crashes, the log keeps one `ERROR panic:` line with the exiled version, the Windows version, where in the code it happened and the error message, with any quoted text removed. The first line of each session has the exiled and Windows versions too.
 
 The log never holds clipboard text that is not an item, nor keys or tokens. Attach `exiled.log` (and `exiled.log.1`, if there is one) when you report a problem.
 

@@ -1,7 +1,7 @@
 //! The overlay's global hotkeys: parsing and checking key combinations, and the hotkey
 //! settings saved in `settings.json`.
 //!
-//! - [`Shortcut`]: one key combination (`Ctrl+Shift+D`), parsed from what the player or the
+//! - [`Shortcut`]: one key combination (`Ctrl+Shift+Y`), parsed from what the player or the
 //!   settings UI typed, with [`Shortcut::rejection`] (unusable: fires while typing, or a
 //!   Windows, clipboard or game-critical key) and [`Shortcut::warning`] (clashes with a Path
 //!   of Exile 2 default binding or AltGr, but allowed).
@@ -45,19 +45,31 @@ impl Action {
         }
     }
 
-    /// The default key combination.
+    /// The default key combination (ADR 0008): F-row keys Path of Exile 2 does not bind
+    /// (it binds F1 and F8), away from the left-hand movement and skill keys, one press each
+    /// while the right hand stays on the mouse. F5 and F9 are left free: Awakened PoE Trade
+    /// and Exiled Exchange 2 use them for chat commands.
     pub fn default_keys(self) -> &'static str {
         match self {
-            // The community price-check key (Awakened PoE Trade, Exiled Exchange 2); free
-            // in Path of Exile 2 (D alone is detonate, Ctrl+D is unbound).
+            Action::PriceCheck => "F2",
+            Action::ToggleOverlay => "F3",
+            Action::ClickThrough => "F4",
+        }
+    }
+
+    /// The defaults of ADR 0007, replaced by ADR 0008 (D is a movement key).
+    pub fn old_default_keys(self) -> &'static str {
+        match self {
             Action::PriceCheck => "Ctrl+D",
-            // Next to the price check; unbound in the game.
             Action::ToggleOverlay => "Ctrl+Shift+D",
-            // Y is not bound in the game at all.
             Action::ClickThrough => "Ctrl+Shift+Y",
         }
     }
 }
+
+/// Version of the default hotkeys. Settings saved with an older one (or none) get
+/// [`Hotkeys::migrate_defaults`] when loaded.
+pub const DEFAULTS_VERSION: u32 = 2;
 
 /// The configurable hotkeys as saved in `settings.json`. A missing field takes its default
 /// (files from before configurable hotkeys); `null` turns that hotkey off.
@@ -199,6 +211,37 @@ impl Hotkeys {
         Checked { hotkeys, problems }
     }
 
+    /// Hotkeys saved under defaults `version` brought to the current defaults: each hotkey
+    /// still on its old default moves to the new one; the player's own choices are kept. A
+    /// new default another hotkey already uses is not taken (the old one stays, and
+    /// [`Hotkeys::sanitized`] deals with it).
+    pub fn migrate_defaults(&self, version: u32) -> Hotkeys {
+        let mut out = self.clone();
+        if version >= DEFAULTS_VERSION {
+            return out;
+        }
+        let canonical = |keys: &str| keys.parse::<Shortcut>().ok();
+        for action in Action::ALL {
+            let on_old_default = self
+                .get(action)
+                .and_then(canonical)
+                .is_some_and(|s| Some(s) == canonical(action.old_default_keys()));
+            if !on_old_default {
+                continue;
+            }
+            let new = action.default_keys();
+            let taken = Action::ALL
+                .iter()
+                .filter(|other| **other != action)
+                .filter_map(|other| out.get(*other).and_then(canonical))
+                .any(|s| Some(s) == canonical(new));
+            if !taken {
+                out.set(action, Some(new.to_owned()));
+            }
+        }
+        out
+    }
+
     /// Hotkeys safe to register, for settings loaded from disk (older versions, hand edits):
     /// canonical form, and each unusable hotkey replaced by its default, or turned off when
     /// the default is taken by another hotkey. Returns what was changed, for the log.
@@ -275,9 +318,9 @@ mod tests {
         assert_eq!(
             Hotkeys::default().bindings(),
             vec![
-                (Action::PriceCheck, "Ctrl+D".parse().unwrap()),
-                (Action::ToggleOverlay, "Ctrl+Shift+D".parse().unwrap()),
-                (Action::ClickThrough, "Ctrl+Shift+Y".parse().unwrap()),
+                (Action::PriceCheck, "F2".parse().unwrap()),
+                (Action::ToggleOverlay, "F3".parse().unwrap()),
+                (Action::ClickThrough, "F4".parse().unwrap()),
             ]
         );
     }
@@ -287,15 +330,15 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Hotkeys::default()).unwrap(),
             serde_json::json!({
-                "price_check": "Ctrl+D",
-                "toggle_overlay": "Ctrl+Shift+D",
-                "click_through": "Ctrl+Shift+Y"
+                "price_check": "F2",
+                "toggle_overlay": "F3",
+                "click_through": "F4"
             })
         );
         // Missing = default; null = off.
         let partial: Hotkeys =
             serde_json::from_str(r#"{"price_check":"Alt+S","click_through":null}"#).unwrap();
-        assert_eq!(partial, keys("Alt+S", "Ctrl+Shift+D", "-"));
+        assert_eq!(partial, keys("Alt+S", "F3", "-"));
         assert_eq!(
             serde_json::to_value(Action::ToggleOverlay).unwrap(),
             "toggle_overlay"
@@ -304,10 +347,10 @@ mod tests {
 
     #[test]
     fn check_canonicalizes_and_reports_errors_and_warnings() {
-        let checked = keys("ctrl+keyd", "Alt+Shift+T", "Ctrl+Hyper").check();
+        let checked = keys("ctrl+keyy", "Alt+Shift+T", "Ctrl+Hyper").check();
         assert_eq!(
             checked.hotkeys,
-            keys("Ctrl+D", "Alt+Shift+T", "Ctrl+Hyper"),
+            keys("Ctrl+Y", "Alt+Shift+T", "Ctrl+Hyper"),
             "unparsable text is kept as given"
         );
         assert_eq!(
@@ -337,7 +380,7 @@ mod tests {
 
     #[test]
     fn duplicates_are_an_error_on_the_later_action() {
-        let checked = keys("Ctrl+D", "shift+ctrl+y", "Ctrl+Shift+Y").check();
+        let checked = keys("F2", "shift+ctrl+y", "Ctrl+Shift+Y").check();
         assert_eq!(
             checked.problems,
             vec![Problem {
@@ -353,7 +396,7 @@ mod tests {
     #[test]
     fn the_edited_hotkey_loses_a_duplicate() {
         // The player records Ctrl+Shift+Y (the click-through key) for the price check.
-        let candidate = keys("Ctrl+Shift+Y", "Ctrl+Shift+D", "Ctrl+Shift+Y");
+        let candidate = keys("Ctrl+Shift+Y", "F3", "Ctrl+Shift+Y");
         let checked = candidate.check_edited(Some(Action::PriceCheck));
         assert_eq!(checked.problems.len(), 1);
         assert_eq!(checked.problems[0].action, Action::PriceCheck);
@@ -411,28 +454,57 @@ mod tests {
 
     #[test]
     fn sanitized_replaces_unusable_hotkeys_with_defaults() {
-        let (fixed, notes) = keys("Win+D", "Alt+F4", "ctrl+shift+keyy").sanitized();
+        let (fixed, notes) = keys("Win+D", "Alt+F4", "f4").sanitized();
         assert_eq!(fixed, Hotkeys::default());
         assert_eq!(notes.len(), 2);
         assert!(notes[0].starts_with("price check hotkey \"Win+D\" not usable"));
-        assert!(notes[0].ends_with("using Ctrl+D"));
+        assert!(notes[0].ends_with("using F2"));
     }
 
     #[test]
     fn sanitized_turns_off_when_the_default_is_taken() {
         // The player moved the price check to the overlay's default, then the overlay key
         // became unusable: it can't fall back to its default.
-        let (fixed, notes) = keys("Ctrl+Shift+D", "Ctrl+Shift+D", "-").sanitized();
-        assert_eq!(fixed, keys("Ctrl+Shift+D", "-", "-"));
+        let (fixed, notes) = keys("F3", "F3", "-").sanitized();
+        assert_eq!(fixed, keys("F3", "-", "-"));
         assert!(notes[0].ends_with("turned off"), "{notes:?}");
         assert_eq!(fixed.check().problems, vec![]);
     }
 
     #[test]
     fn sanitized_keeps_valid_choices_and_warnings() {
-        let mine = keys("Alt+D", "F6", "-");
+        let mine = keys("Alt+Q", "F6", "-");
         let (fixed, notes) = mine.sanitized();
         assert_eq!(fixed, mine, "a warning is the player's call");
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn movement_keys_are_the_players_call() {
+        let mine = keys("Alt+D", "Ctrl+Space", "Ctrl+W");
+        let checked = mine.check();
+        assert!(checked.problems.iter().all(|p| p.level == Level::Warning));
+        assert_eq!(checked.problems.len(), 3);
+        let (fixed, notes) = mine.sanitized();
+        assert_eq!(fixed, mine);
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn old_defaults_move_to_the_new_ones() {
+        let old = keys("Ctrl+D", "Ctrl+Shift+D", "ctrl+shift+keyy");
+        assert_eq!(old.migrate_defaults(1), Hotkeys::default());
+        assert_eq!(old.migrate_defaults(0), Hotkeys::default());
+        // Already on the current defaults version: the player chose these keys.
+        assert_eq!(old.migrate_defaults(DEFAULTS_VERSION), old);
+    }
+
+    #[test]
+    fn migration_keeps_custom_choices() {
+        let mine = keys("Ctrl+D", "Alt+Y", "-");
+        assert_eq!(mine.migrate_defaults(1), keys("F2", "Alt+Y", "-"));
+        // A new default the player already uses elsewhere is not taken.
+        let mine = keys("Ctrl+D", "F2", "Ctrl+Shift+Y");
+        assert_eq!(mine.migrate_defaults(1), keys("Ctrl+D", "F2", "F4"));
     }
 }

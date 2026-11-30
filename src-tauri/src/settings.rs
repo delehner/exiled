@@ -19,6 +19,10 @@ pub struct Settings {
     /// `Client.txt` set by the player; `None` = look in the default Steam and standalone
     /// locations.
     pub log_path: Option<String>,
+    /// League to price in, as poe2scout and the trade site name it; `None` = poe2scout's
+    /// current league. For the first hours of a new league, before poe2scout marks it
+    /// current.
+    pub league: Option<String>,
     /// "Copy the item for me": the price-check hotkey sends one Ctrl+C to the game before
     /// reading the clipboard, only while Path of Exile 2 is the foreground window (ADR 0007).
     /// On by default; off = the player copies with Ctrl+C first.
@@ -29,6 +33,15 @@ pub struct Settings {
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
+    /// Defaults version the hotkeys were saved under ([`hotkey::DEFAULTS_VERSION`]). Missing
+    /// = 1 (ADR 0007's Ctrl+D, Ctrl+Shift+D, Ctrl+Shift+Y): those move to the ADR 0008
+    /// defaults when loaded, unless the player changed them.
+    #[serde(default = "legacy_defaults_version")]
+    pub hotkey_defaults_version: u32,
+}
+
+fn legacy_defaults_version() -> u32 {
+    1
 }
 
 impl Default for Settings {
@@ -38,15 +51,17 @@ impl Default for Settings {
             trade_range_pct: 10,
             log_enabled: false,
             log_path: None,
+            league: None,
             copy_item: true,
             copy_item_notice_seen: false,
             hotkeys: hotkey::Hotkeys::default(),
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
         }
     }
 }
 
 impl Settings {
-    /// Range clamped, blank log path = auto. Hotkeys are left as they are: the UI path checks
+    /// Range clamped, blank log path = auto, blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
     /// them with [`hotkey::Hotkeys::check`] and the file path with [`Settings::loaded`].
     pub fn validated(self) -> Self {
         Self {
@@ -55,6 +70,10 @@ impl Settings {
                 .log_path
                 .map(|p| p.trim().trim_matches('"').trim().to_owned())
                 .filter(|p| !p.is_empty()),
+            league: self
+                .league
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty()),
             ..self
         }
     }
@@ -73,19 +92,31 @@ impl Settings {
         }
         Ok(Self {
             hotkeys: checked.hotkeys,
+            // Hotkeys saved from the UI are the player's choice under the current defaults.
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             ..self.validated()
         })
     }
 
-    /// [`Settings::validated`] plus hotkeys safe to register (unusable ones back to their
-    /// defaults, or off), for settings read from disk. Each change is logged.
+    /// [`Settings::validated`] for settings read from disk: hotkeys still on the defaults of
+    /// an older version move to the current ones, then unusable ones go back to their
+    /// defaults (or off). Each change is logged.
     fn loaded(self) -> Self {
-        let (hotkeys, notes) = self.hotkeys.sanitized();
+        let migrated = self.hotkeys.migrate_defaults(self.hotkey_defaults_version);
+        if migrated != self.hotkeys {
+            log::info!(
+                "settings: hotkeys moved to the new defaults: {:?} -> {:?}",
+                self.hotkeys,
+                migrated
+            );
+        }
+        let (hotkeys, notes) = migrated.sanitized();
         for note in notes {
             log::warn!("settings: {note}");
         }
         Self {
             hotkeys,
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             ..self.validated()
         }
     }
@@ -144,13 +175,15 @@ mod tests {
                 "trade_range_pct": 10,
                 "log_enabled": false,
                 "log_path": null,
+                "league": null,
                 "copy_item": true,
                 "copy_item_notice_seen": false,
                 "hotkeys": {
-                    "price_check": "Ctrl+D",
-                    "toggle_overlay": "Ctrl+Shift+D",
-                    "click_through": "Ctrl+Shift+Y"
-                }
+                    "price_check": "F2",
+                    "toggle_overlay": "F3",
+                    "click_through": "F4"
+                },
+                "hotkey_defaults_version": 2
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -173,6 +206,10 @@ mod tests {
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
+        assert_eq!(
+            s.league, None,
+            "no league field = poe2scout's current league"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -207,6 +244,31 @@ mod tests {
     }
 
     #[test]
+    fn old_default_hotkeys_move_to_the_new_defaults_custom_ones_stay() {
+        let dir = temp_dir("old-defaults");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"hotkeys":{"price_check":"Ctrl+D","toggle_overlay":"Alt+Y","click_through":"Ctrl+Shift+Y"}}"#,
+        )
+        .unwrap();
+        let s = load(&file);
+        assert_eq!(s.hotkeys.price_check.as_deref(), Some("F2"));
+        assert_eq!(s.hotkeys.toggle_overlay.as_deref(), Some("Alt+Y"));
+        assert_eq!(s.hotkeys.click_through.as_deref(), Some("F4"));
+        assert_eq!(s.hotkey_defaults_version, hotkey::DEFAULTS_VERSION);
+        // Chosen again after the update (saved with the current version): kept.
+        std::fs::write(
+            &file,
+            r#"{"hotkeys":{"price_check":"Ctrl+D"},"hotkey_defaults_version":2}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&file).hotkeys.price_check.as_deref(), Some("Ctrl+D"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn unusable_hotkeys_in_the_file_fall_back() {
         let dir = temp_dir("hotkeys");
         let file = path(&dir);
@@ -218,7 +280,7 @@ mod tests {
         .unwrap();
         let s = load(&file);
         assert!(!s.copy_item);
-        assert_eq!(s.hotkeys.price_check.as_deref(), Some("Ctrl+D"));
+        assert_eq!(s.hotkeys.price_check.as_deref(), Some("F2"));
         assert_eq!(s.hotkeys.toggle_overlay, None);
         assert_eq!(s.hotkeys.click_through.as_deref(), Some("Alt+Y"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -260,6 +322,34 @@ mod tests {
     }
 
     #[test]
+    fn league_from_the_ui_is_trimmed() {
+        let s = Settings {
+            league: Some("  Dawn of the Hunt ".into()),
+            ..Settings::default()
+        }
+        .validated_from_ui()
+        .unwrap();
+        assert_eq!(s.league.as_deref(), Some("Dawn of the Hunt"));
+    }
+
+    #[test]
+    fn league_is_trimmed_and_blank_means_current() {
+        let with = |l: &str| {
+            Settings {
+                league: Some(l.into()),
+                ..Settings::default()
+            }
+            .validated()
+            .league
+        };
+        assert_eq!(with(" \t "), None);
+        assert_eq!(
+            with("  Dawn of the Hunt ").as_deref(),
+            Some("Dawn of the Hunt")
+        );
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -269,6 +359,7 @@ mod tests {
             trade_range_pct: 15,
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
+            league: Some("Dawn of the Hunt".into()),
             copy_item: false,
             copy_item_notice_seen: true,
             hotkeys: hotkey::Hotkeys {
@@ -276,6 +367,7 @@ mod tests {
                 toggle_overlay: None,
                 click_through: Some("F6".into()),
             },
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

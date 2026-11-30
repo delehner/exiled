@@ -594,7 +594,8 @@ fn stops_the_run(e: &Error) -> bool {
             | Error::Cooldown { .. }
             | Error::LoginRequired
             | Error::Refused(_)
-            | Error::Http(_)
+            | Error::TradeUnavailable(_)
+            | Error::TradeUnknownLeague(_)
             | Error::NoLeague
     )
 }
