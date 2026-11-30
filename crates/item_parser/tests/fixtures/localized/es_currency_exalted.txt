@@ -1,5 +1,5 @@
-Clase de objeto: Objetos monetarios apilables
-Rareza: Objetos monetarios
-Orbe exaltado
+Tarum laz tinigi: Risorez manudugefo tapumekil
+Funize: Risorez manudugefo
+Bela zofakezi
 --------
-Tamaño de la pila: 3/5000
+Babodu laz mof zagu: 3/5000

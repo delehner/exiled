@@ -1,14 +1,14 @@
-Classe do Item: Arcos
-Raridade: Raro
+Mogovo ben Tobi: Lufop
+Logarabu: Buta
 Gale Song
-Arco de Corda Dupla
+Pabo laz Pozob Kovob
 --------
-Nível do Item: 78
+Famob ben Tobi: 78
 --------
-{ Modificador de Prefixo "Heated"(Nível: 6) }
-Adiciona de 18(15-22) a 31(26-37) de dano de fogo
-{ Modificador de Prefixo "Robust"(Nível: 3) }
-Dano físico aumentado em 42(40-49)%
-+88(77-95) de precisão
-{ Modificador de Sufixo "of the Falcon"(Nível: 2) }
-Velocidade de ataque aumentada em 14(11-14)%
+{ Pifusuvogid laz Gefolaz "Heated"(Famob: 6) }
+Tasanoza laz 18(15-22) lus 31(26-37) laz nefi laz nido
+{ Pifusuvogid laz Gefolaz "Robust"(Famob: 3) }
+Nefi fatufa paropamud tab 42(40-49)%
++88(77-95) laz mevufula
+{ Pifusuvogid laz Zibero "of the Falcon"(Famob: 2) }
+Ziruvoguni laz tevemo sizokanet tab 14(11-14)%

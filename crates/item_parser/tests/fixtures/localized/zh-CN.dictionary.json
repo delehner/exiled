@@ -3,26 +3,26 @@
  "realm": "tencent",
  "supported": false,
  "rarities": {
-  "一般": "normal",
-  "传奇": "unique",
-  "稀有": "rare",
-  "魔法": "magic"
+  "乙巳": "normal",
+  "癸壬": "unique",
+  "午卯": "rare",
+  "丁己": "magic"
  },
  "labels": {
   "item_level": [
-   "物品等级"
+   "午戊午申"
   ],
   "quality": [
-   "物品品质"
+   "乙午庚酉"
   ],
   "stack_size": [
-   "堆叠数量"
+   "酉戌未亥"
   ],
   "corrupted": [
-   "已腐化"
+   "巳壬己"
   ],
   "mirrored": [
-   "已复制"
+   "巳未亥"
   ],
   "implicit": [
    "(implicit)"
@@ -50,24 +50,24 @@
   ]
  },
  "classes": {
-  "弓": "Bows",
-  "戒指": "Rings"
+  "丁": "Bows",
+  "午酉": "Rings"
  },
  "names": {
-  "蓝玉戒指": {
+  "巳酉戌丑": {
    "en": "Sapphire Ring",
    "kind": "base"
   }
  },
  "stats": {
-  "# 生命上限": "# to maximum Life",
-  "火焰抗性 #%": "#% to Fire Resistance",
-  "冰霜抗性 #%": "#% to Cold Resistance",
-  "闪电抗性 #%": "#% to Lightning Resistance",
-  "# 敏捷": "# to Dexterity",
-  "物理伤害提高 #%": "#% increased Physical Damage",
-  "# 命中值": "# to Accuracy Rating",
-  "附加 # - # 火焰伤害": "Adds # to # Fire Damage",
-  "攻击速度提高 #%": "#% increased Attack Speed"
+  "# 卯丑申丁": "# to maximum Life",
+  "乙辰寅丙 #%": "#% to Fire Resistance",
+  "辰丑辰癸 #%": "#% to Cold Resistance",
+  "丁巳巳午 #%": "#% to Lightning Resistance",
+  "# 巳子": "# to Dexterity",
+  "丁戊亥未甲丁 #%": "#% increased Physical Damage",
+  "# 丙癸庚": "# to Accuracy Rating",
+  "巳癸 # - # 丑丙丑壬": "Adds # to # Fire Damage",
+  "丑戌癸乙酉癸 #%": "#% increased Attack Speed"
  }
 }
