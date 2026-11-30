@@ -14,7 +14,7 @@ pub struct Inference {
     /// must match; for methods that reroll values, the chance of the exact values kept mods
     /// show (others must leave those values alone). Under the current weights, so an estimate.
     pub likelihood: f64,
-    /// With every method in the data equally likely beforehand.
+    /// With the prior given to [`Engine::infer_with_prior`] (uniform for [`Engine::infer`]).
     pub posterior: f64,
 }
 
@@ -26,10 +26,27 @@ fn shape(st: &State) -> (crate::Rarity, Vec<(usize, bool)>) {
 }
 
 impl Engine {
-    /// The methods that could have turned `before` into `after`, most likely first; methods
-    /// that can't explain the change are left out. Empty when nothing changed or no method
-    /// fits (e.g. a currency the data doesn't model).
+    /// The methods that could have turned `before` into `after`, most likely first, with
+    /// every method in the data equally likely beforehand; methods that can't explain the
+    /// change are left out. Empty when nothing changed or no method fits.
+    ///
+    /// A uniform prior favours deterministic methods: an essence whose mod appeared explains
+    /// the change with likelihood 1 and dominates a random orb that could also have added it.
+    /// Pass how often the player uses each method to [`Engine::infer_with_prior`] when known.
     pub fn infer(&self, before: &Item, after: &Item) -> Result<Vec<Inference>, Error> {
+        self.infer_with_prior(before, after, &|_| 1.0)
+    }
+
+    /// [`Engine::infer`] with a prior weight per method id (need not sum to 1; 0 rules out).
+    ///
+    /// The likelihood is computed for the observed result directly: only branches that add
+    /// mods present on `after` are followed, so even alchemy stays small.
+    pub fn infer_with_prior(
+        &self,
+        before: &Item,
+        after: &Item,
+        prior: &dyn Fn(&str) -> f64,
+    ) -> Result<Vec<Inference>, Error> {
         if before.base != after.base || before.item_level != after.item_level {
             return Err(Error::InvalidItem(
                 "before and after must be the same base and item level".into(),
@@ -41,7 +58,8 @@ impl Engine {
             return Ok(Vec::new());
         }
         let want = shape(&a);
-        let split = self.roll_split(&[]);
+        let keep: Vec<usize> = a.mods.iter().map(|i| i.m).collect();
+        let split = self.roll_split(&ctx, &[]);
         // Mods on both items, by mod, with their values before and after.
         let kept: Vec<(usize, bool, &Vec<i32>, &Vec<i32>)> = b
             .mods
@@ -57,7 +75,11 @@ impl Engine {
 
         let mut out = Vec::new();
         for (mi, def) in self.methods().iter().enumerate() {
-            let Ok(dist) = self.apply_exact(&ctx, &b, mi, &split, &[]) else {
+            let weight = prior(&def.id);
+            if weight.is_nan() || weight <= 0.0 || self.final_rarity(mi, b.rarity) != a.rarity {
+                continue;
+            }
+            let Ok(dist) = self.apply_exact(&ctx, &b, mi, &split, Some(&keep), &[]) else {
                 continue;
             };
             let mut likelihood: f64 = dist
@@ -84,17 +106,17 @@ impl Engine {
                     method: def.id.clone(),
                     name: def.name.clone(),
                     likelihood,
-                    posterior: 0.0,
+                    posterior: likelihood * weight,
                 });
             }
         }
-        let total: f64 = out.iter().map(|i| i.likelihood).sum();
+        let total: f64 = out.iter().map(|i| i.posterior).sum();
         for i in &mut out {
-            i.posterior = i.likelihood / total;
+            i.posterior /= total;
         }
         out.sort_by(|x, y| {
-            y.likelihood
-                .total_cmp(&x.likelihood)
+            y.posterior
+                .total_cmp(&x.posterior)
                 .then_with(|| x.method.cmp(&y.method))
         });
         Ok(out)

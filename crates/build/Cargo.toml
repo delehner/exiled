@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 flate2 = "1"
+domain = { path = "../domain" }
 item_parser = { path = "../item_parser" }
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::policy::EngineMdp;
+use super::policy::{EngineMdp, LumpedProcess};
 use super::{Candidate, PartialBase, Skipped, candidates, guaranteed, meets, rollable};
 use crate::data::{Affix, Effect, ModKind, Rarity};
 use crate::engine::{Engine, Error};
@@ -14,7 +14,7 @@ use crate::mdp::{self, Solution, SolveOptions};
 use crate::target::{Item, Target};
 
 /// What to optimize.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct OptimizeRequest {
     pub target: Target,
     /// Item level of the bases the crafts start from.
@@ -30,7 +30,8 @@ pub struct OptimizeRequest {
     pub partial_bases: Vec<PartialBase>,
     /// How many plans to return.
     pub top: usize,
-    /// Simulation for every plan (fixed seed: same input, same output).
+    /// Simulation for every plan (fixed seed: same input, same output). Its `time_budget`
+    /// is cut to what is left of the optimizer's.
     pub sim: SimOptions,
     /// Wall-clock budget for the whole optimization; plans not reached in time are skipped
     /// (listed in `skipped`), never blocking the caller for longer.
@@ -55,8 +56,10 @@ impl OptimizeRequest {
             top: 5,
             sim: SimOptions {
                 runs: 500,
-                seed: 0x5EED,
                 max_attempts: 5_000,
+                max_steps: 2_000_000,
+                time_budget: Some(Duration::from_secs(1)),
+                ..SimOptions::default()
             },
             time_budget: Some(Duration::from_secs(5)),
             policy: true,
@@ -308,18 +311,25 @@ impl Engine {
         prices: &dyn Prices,
         deadline: Option<Instant>,
     ) -> Result<Result<Ranked, String>, Error> {
-        let (ev, within) = self.evaluate_bounded(
+        let mut sim_opts = request.sim.clone();
+        if let Some(d) = deadline {
+            let left = d.saturating_duration_since(Instant::now());
+            sim_opts.time_budget = Some(sim_opts.time_budget.map_or(left, |t| t.min(left)));
+        }
+        let (ev, within) = self.evaluate_budget(
             &c.start,
             &c.strategy,
             &request.target,
             prices,
             Some(c.base_price),
-            request.sim,
-            deadline,
+            &sim_opts,
             request.budget,
         )?;
+        if !ev.unreachable.is_empty() {
+            return Ok(Err(format!("can't roll {}", ev.unreachable.join(", "))));
+        }
         let sim = &ev.simulated;
-        let sim_complete = sim.runs > 0 && sim.finished == sim.runs;
+        let sim_complete = sim.runs > 0 && !sim.censored && sim.stopped.is_none();
         let (expected, std_dev, exact, p_hit) = match &ev.exact {
             Some(e) => {
                 if e.p_hit <= 0.0 {
@@ -327,16 +337,16 @@ impl Engine {
                 }
                 (e.expected_cost, e.cost_std_dev, true, Some(e.p_hit))
             }
-            None if sim_complete => (sim.mean_cost, sim.cost_std_dev, false, Some(sim.p_hit)),
-            None if sim.hits == 0 && sim.attempts > 0 => {
+            // Wald's mean is unbiased even when some crafts were cut off.
+            None if sim.hits > 0 => (sim.mean_cost, sim.cost_std_dev, false, Some(sim.p_hit)),
+            None if sim.attempts > 0 => {
                 return Ok(Err(
                     "no hit in the simulation (too unlikely to estimate)".into()
                 ));
             }
             None => {
                 return Ok(Err(
-                    "too many states to evaluate exactly and the simulation did not finish in time"
-                        .into(),
+                    "too many states to evaluate exactly and no time left to simulate".into(),
                 ));
             }
         };
@@ -381,15 +391,6 @@ impl Engine {
         out: &mut Optimized,
     ) -> Result<(), Error> {
         let start = Item::normal(request.target.base.clone(), request.item_level);
-        let m = EngineMdp::new(
-            self,
-            &start,
-            &request.target,
-            prices,
-            request.base_price,
-            request.salvage,
-            allowed,
-        )?;
         let warm = out
             .ranked
             .iter()
@@ -404,7 +405,55 @@ impl Engine {
             budget: request.budget,
             ..SolveOptions::default()
         };
-        match mdp::solve(&m, &opts, warm) {
+        // Concrete items first (every method, exact); past the state limit, the lumped model
+        // with the methods it follows.
+        let concrete = EngineMdp::new(
+            self,
+            &start,
+            &request.target,
+            prices,
+            request.base_price,
+            request.salvage,
+            allowed,
+        )?;
+        let mut lumped_note = None;
+        let solved = match mdp::solve(&concrete, &opts, warm) {
+            Err(Error::TooLarge) if deadline.is_none_or(|d| Instant::now() < d) => {
+                let ids: Vec<&str> = self
+                    .methods()
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, m)| {
+                        !self.foresees(*i) && allowed(&m.id) && crate::lumped::supports(self, *i)
+                    })
+                    .map(|(_, m)| m.id.as_str())
+                    .collect();
+                match self.mdp(
+                    &start,
+                    &request.target,
+                    &ids,
+                    prices,
+                    request.policy_max_states,
+                ) {
+                    Ok(model) => {
+                        lumped_note = Some(if model.approximate {
+                            "Solved on lumped item states (mods the target doesn't need counted, not named; junk exclusivity approximated); omen effects beyond side and count, desecration and fracturing are left to the templates."
+                        } else {
+                            "Solved on lumped item states (mods the target doesn't need counted, not named); omen effects beyond side and count, desecration and fracturing are left to the templates."
+                        });
+                        let p = LumpedProcess {
+                            mdp: &model,
+                            base_price: request.base_price,
+                            salvage: request.salvage,
+                        };
+                        mdp::solve(&p, &opts, warm)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            other => other,
+        };
+        match solved {
             Ok(sol) => {
                 if let Some(cost) = sol.expected_cost {
                     let complete = sol.runs > 0 && sol.finished == sol.runs;
@@ -423,7 +472,9 @@ impl Engine {
                         start,
                         guide: mdp::render(&sol),
                         notes: vec![
-                            "Solved over every item state reachable with the available currencies (Hinekora's Lock is left to the templates).".into(),
+                            lumped_note
+                                .unwrap_or("Solved over every item state reachable with the available currencies (Hinekora's Lock is left to the templates).")
+                                .into(),
                             super::NOTE_OMEN.into(),
                             super::NOTE_WEIGHTS.into(),
                         ],

@@ -97,6 +97,7 @@ fn simulation_converges_to_exact() {
         runs: 4_000,
         seed: 12345,
         max_attempts: 10_000,
+        ..SimOptions::default()
     };
     for strategy in [
         two_steps(),
@@ -116,7 +117,7 @@ fn simulation_converges_to_exact() {
             life_and_fire()
         };
         let ev = e
-            .evaluate(&start(), &strategy, &target, &prices(), Some(3.0), options)
+            .evaluate(&start(), &strategy, &target, &prices(), Some(3.0), &options)
             .unwrap();
         let exact = ev.exact.as_ref().expect("small enough to be exact");
         let sim = &ev.simulated;
@@ -150,6 +151,7 @@ fn simulation_is_reproducible() {
         runs: 200,
         seed: 7,
         max_attempts: 1_000,
+        ..SimOptions::default()
     };
     let s = Strategy::transmute_regal_exalt(1, 3);
     let a = e
@@ -159,7 +161,7 @@ fn simulation_is_reproducible() {
             &life_and_fire(),
             &prices(),
             Some(3.0),
-            options,
+            &options,
         )
         .unwrap();
     let b = e
@@ -169,7 +171,7 @@ fn simulation_is_reproducible() {
             &life_and_fire(),
             &prices(),
             Some(3.0),
-            options,
+            &options,
         )
         .unwrap();
     assert_eq!(a, b);
@@ -179,7 +181,7 @@ fn simulation_is_reproducible() {
 fn stop_rule_restarts_and_unreachable_targets() {
     let e = engine();
     // Life tier 1 can't roll below item level 40: p = 0, no cost, and the simulation stops
-    // after the first unfinished craft.
+    // after 10 crafts without a hit.
     let low = Item::normal("iron_ring", 30);
     let ev = e
         .evaluate(
@@ -188,10 +190,11 @@ fn stop_rule_restarts_and_unreachable_targets() {
             &life_and_fire(),
             &prices(),
             Some(3.0),
-            SimOptions {
+            &SimOptions {
                 runs: 50,
                 seed: 1,
                 max_attempts: 200,
+                ..SimOptions::default()
             },
         )
         .unwrap();
@@ -199,7 +202,7 @@ fn stop_rule_restarts_and_unreachable_targets() {
     assert_eq!(exact.p_hit, 0.0);
     assert_eq!(exact.expected_cost, None);
     assert_eq!(ev.simulated.finished, 0);
-    assert_eq!(ev.simulated.runs, 1);
+    assert_eq!(ev.simulated.runs, 10);
     assert_eq!(ev.simulated.p50_cost, None);
 }
 
@@ -215,7 +218,7 @@ fn missing_prices_are_reported() {
             &life_and_fire(),
             &p,
             None,
-            SimOptions {
+            &SimOptions {
                 runs: 10,
                 ..SimOptions::default()
             },

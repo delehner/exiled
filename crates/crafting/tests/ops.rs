@@ -484,10 +484,11 @@ fn foresight_pays_only_for_the_applied_currency() {
             &t,
             &prices(),
             Some(0.0),
-            SimOptions {
+            &SimOptions {
                 runs: 4_000,
                 seed: 7,
                 max_attempts: 1_000,
+                ..SimOptions::default()
             },
         )
         .unwrap();

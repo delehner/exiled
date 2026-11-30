@@ -10,6 +10,7 @@
 
 mod item_text;
 mod model;
+mod profile;
 mod summary;
 mod xml;
 

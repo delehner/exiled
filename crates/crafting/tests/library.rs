@@ -270,3 +270,21 @@ fn impossible_targets_and_time_budgets() {
             .any(|s| s.reason == "time budget ran out")
     );
 }
+
+#[test]
+fn the_policy_falls_back_to_lumped_states() {
+    let e = engine();
+    let mut req = request();
+    // Too few states for concrete items (several thousand here), enough for lumped ones.
+    req.policy_max_states = 1_500;
+    let out = e.optimize(&req, &prices()).unwrap();
+    let policy = out
+        .ranked
+        .iter()
+        .find(|r| r.policy)
+        .unwrap_or_else(|| panic!("no policy: {:?}", out.skipped));
+    assert!(policy.notes[0].contains("lumped"), "{:?}", policy.notes);
+    assert!(policy.guide.contains("target mods"));
+    let sol = out.policy.unwrap();
+    assert!(sol.states <= 1_500);
+}

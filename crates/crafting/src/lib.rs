@@ -12,7 +12,7 @@
 //! - [`strategies`]: the strategy library (templates built from what the data offers: omen
 //!   pairs, essences, alloys, bones, fracturing, foresight) and [`Engine::optimize`], which
 //!   prices them all and ranks them next to the best policy from [`mdp`] (stochastic
-//!   shortest path over item states).
+//!   shortest path over item states, solved on concrete items or on the lumped [`Mdp`]).
 //! - [`weights`]: pluggable mod weights ([`Engine::with_weights`]) with a [`Confidence`] on
 //!   each chance; [`Engine::infer`]: which method explains an observed before/after change.
 //!
@@ -24,7 +24,9 @@ mod engine;
 mod evaluate;
 mod guide;
 mod infer;
+pub mod lumped;
 pub mod mdp;
+mod model;
 mod rng;
 pub mod strategies;
 pub mod strategy;
@@ -33,11 +35,14 @@ pub mod weights;
 
 pub use data::{Affix, Dataset, Rarity};
 pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
-pub use evaluate::{Estimate, Evaluation, FnPrices, Prices, SimOptions, Simulation, Usage};
+pub use evaluate::{
+    Estimate, Evaluation, ExactModel, FnPrices, Prices, SimOptions, SimStop, Simulation, Usage,
+};
 pub use infer::Inference;
-pub use mdp::{Decision, Mdp, Solution, SolveOptions};
+pub use lumped::{Mdp, MdpAction, MdpState};
+pub use mdp::{Decision, Process, Solution, SolveOptions};
 pub use rng::Rng;
 pub use strategies::{Candidate, OptimizeRequest, Optimized, PartialBase, Ranked, Risk, Skipped};
 pub use strategy::{Condition, Step, Strategy};
 pub use target::{Item, ItemMod, Requirement, Target};
-pub use weights::{Confidence, Weight, WeightKind, WeightSource};
+pub use weights::{Confidence, Weight, WeightKind, WeightSource, WeightsOrigin};

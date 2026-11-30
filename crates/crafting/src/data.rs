@@ -238,7 +238,10 @@ pub struct ModDef {
     pub affix: Affix,
     /// Exclusivity groups: an item never has two mods sharing a group.
     pub groups: Vec<String>,
-    /// 1 is the best tier of its group.
+    /// Source tier, 1 = best, as the data gives it. The engine re-ranks it per base: among the
+    /// mods of the same first group and affix that can roll on the base, the best one is
+    /// tier 1 there (some tiers only roll on some classes). `max_tier` in a target compares
+    /// that per-base tier ([`crate::Engine::tier`]).
     pub tier: u32,
     /// Required item level (the modifier level).
     pub level: u32,
@@ -392,6 +395,10 @@ pub enum Effect {
     RerollValues,
     /// Adds a fixed modifier, chosen by the item's tags (first matching entry). The method
     /// can't be used when no entry matches, the group is taken or the affix is full.
+    ///
+    /// Unconfirmed in game, modelled this way until checked: after a removal (Perfect
+    /// Essence) the addition is skipped on the branches where the affix is still full, and an
+    /// item that already has the guaranteed mod's group blocks the method.
     AddGuaranteed { mods: Vec<GuaranteedMod> },
 }
 

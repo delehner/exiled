@@ -55,7 +55,7 @@ fn uniform_weights() {
 
 #[test]
 fn observed_weights_give_intervals() {
-    let mut w = ObservedWeights::new(1.0);
+    let mut w = ObservedWeights::new(1.0).unwrap();
     for _ in 0..9 {
         w.observe("life_t1");
     }

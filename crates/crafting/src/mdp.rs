@@ -5,7 +5,7 @@
 //! for every item state, the action with the lowest expected cost to the target (stochastic
 //! shortest path), including "start over with a new base" (optionally selling the item).
 //!
-//! It works on anything implementing [`Mdp`]: the crafting engine (states are items) or a
+//! It works on anything implementing [`Process`]: the crafting engine (states are items) or a
 //! small hand-built process in tests. States are enumerated from the start up to
 //! [`SolveOptions::max_states`]; values come from value iteration with the restart value found
 //! by a Dinkelbach-style fixed point (each round solves with a guessed restart value, then
@@ -35,7 +35,7 @@ pub struct Action<S> {
 }
 
 /// A stochastic shortest path problem.
-pub trait Mdp {
+pub trait Process {
     type State: Clone + Eq + Hash + Ord + Debug;
 
     /// What the first attempt starts from.
@@ -134,19 +134,22 @@ pub struct Solution {
     pub guide: Vec<PolicyLine>,
 }
 
+/// (id, name, cost, outcomes as (state index, p)).
+type Edge = (String, String, f64, Vec<(usize, f64)>);
+
 struct Graph<S> {
     states: Vec<S>,
     goal: Vec<bool>,
     restart: Vec<Option<f64>>,
     /// Per state: (id, name, cost, outcomes as (state index, p)).
-    actions: Vec<Vec<(String, String, f64, Vec<(usize, f64)>)>>,
+    actions: Vec<Vec<Edge>>,
 }
 
 fn timed_out(deadline: Option<Instant>) -> bool {
     deadline.is_some_and(|d| Instant::now() >= d)
 }
 
-fn enumerate<M: Mdp>(mdp: &M, opts: &SolveOptions) -> Result<Graph<M::State>, Error> {
+fn enumerate<M: Process>(mdp: &M, opts: &SolveOptions) -> Result<Graph<M::State>, Error> {
     let start = mdp.start();
     let mut index: HashMap<M::State, usize> = HashMap::new();
     let mut g = Graph {
@@ -282,7 +285,7 @@ fn restart_probability<S>(
 
 /// Solves `mdp`. `warm_start`: a known expected total cost (e.g. the best template's), used
 /// as the first restart value.
-pub fn solve<M: Mdp>(
+pub fn solve<M: Process>(
     mdp: &M,
     opts: &SolveOptions,
     warm_start: Option<f64>,
@@ -352,7 +355,7 @@ pub fn solve<M: Mdp>(
     Ok(sol)
 }
 
-fn simulate_policy<M: Mdp>(
+fn simulate_policy<M: Process>(
     mdp: &M,
     g: &Graph<M::State>,
     v: &[f64],

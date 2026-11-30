@@ -76,7 +76,7 @@ src/              UI do overlay
 data/             bases, mods, pesos estimados, regras de crafting por liga
 ```
 
-*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).* *O `build` (importação do PoB) segue o mesmo padrão em `crates/build`, e o `log_watcher` em `crates/log_watcher`.*
+*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).* *O `build` (importação do PoB) segue o mesmo padrão em `crates/build`, e o `log_watcher` em `crates/log_watcher`.* *Integração entre as features (escopo do 1.0): tipos compartilhados em `crates/domain`, ferramentas tipadas do agente e navegação entre views ([`architecture.md`](architecture.md), [ADR 0009](adr/0009-shared-domain-layer-and-agent-tools.md)).*
 
 O **`item_parser` é a fundação**: preço, build e crafting dependem todos do mesmo modelo de item. Modelar bem e cobrir com testes usando textos reais de itens.
 

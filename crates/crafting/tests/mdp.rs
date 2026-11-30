@@ -1,6 +1,6 @@
 //! The MDP solver on tiny hand-built processes with values worked out by hand.
 
-use crafting::mdp::{Action, Decision, Mdp, SolveOptions, solve};
+use crafting::mdp::{Action, Decision, Process, SolveOptions, solve};
 
 /// States: 0 start, 1 halfway, 2 goal, 3 trap.
 struct Toy {
@@ -10,7 +10,7 @@ struct Toy {
     restart: bool,
 }
 
-impl Mdp for Toy {
+impl Process for Toy {
     type State = u8;
 
     fn start(&self) -> u8 {
@@ -128,7 +128,7 @@ fn budget_and_percentiles_are_deterministic() {
 #[test]
 fn unreachable_and_too_large() {
     struct Stuck;
-    impl Mdp for Stuck {
+    impl Process for Stuck {
         type State = u8;
         fn start(&self) -> u8 {
             0
