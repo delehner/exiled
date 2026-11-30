@@ -48,9 +48,11 @@ Currency and uniques are priced with [poe2scout](https://poe2scout.com). Normal,
 
 **Why two keys?** exiled never sends keys to the game, per the GGG third-party policy ([ADR 0001](adr/0001-first-architecture-decisions.md)). You copy the item, exiled reads the copy.
 
+exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings** and **Quit**.
+
 ### Settings
 
-The gear button (⚙) in the overlay opens the settings:
+The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens the settings:
 
 - **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
@@ -63,7 +65,7 @@ Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto
 
 ### Quit
 
-There is no quit button yet. To close exiled, end `exiled.exe` in Task Manager.
+Right-click the exiled tray icon → **Quit**.
 
 ## Uninstall
 
@@ -73,7 +75,7 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 
 | Problem | Fix |
 | --- | --- |
-| exiled does not start, or Alt+D does nothing | Another app may already use Alt+D or Alt+Shift+T. exiled exits if it cannot register its hotkeys. Close or rebind the other app and start exiled again. |
+| Alt+D or Alt+Shift+T does nothing | Another app already uses that key. exiled keeps running without it: the tray menu shows e.g. "Alt+D unavailable (used by another app)", the tray tooltip lists it, and the overlay shows a warning (open it from the tray; you can dismiss it with ×). Close or rebind the other app, then quit exiled from the tray and start it again. |
 | The overlay does not show over the game | Switch the game to Windowed Fullscreen or Windowed. |
 | "The clipboard does not hold a Path of Exile item" | Hover the item in game and press Ctrl+C before Alt+D. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |

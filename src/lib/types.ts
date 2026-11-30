@@ -65,3 +65,9 @@ export type UpdateStatus =
   | { status: "available"; version: string }
   | { status: "up_to_date" }
   | { status: "error"; message: string };
+
+/** A global hotkey that could not be registered at startup (get_hotkey_issues). */
+export interface HotkeyIssue {
+  keys: string;
+  action: string;
+}
