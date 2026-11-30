@@ -79,8 +79,6 @@ use std::pin::Pin;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[cfg(test)]
-#[doc(hidden)]
-pub mod catalog;
 mod json_shape {
     //! Pins the JSON the UI mirrors in `src/lib/domain.ts`.
 
