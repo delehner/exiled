@@ -47,12 +47,11 @@ impl TestServer {
     }
 }
 
-/// A local URL where nothing listens: a port the OS just handed out, closed again.
+/// A local URL nothing can listen on: TCP port 0 is never a connectable port (bind
+/// treats it as "any port"), so connecting always fails at once. A port the OS handed out
+/// and closed again could be reused by a test server running in parallel.
 pub(crate) fn closed_url() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    format!("http://127.0.0.1:{port}")
+    "http://127.0.0.1:0".to_string()
 }
 
 fn serve(stream: TcpStream, log: &Mutex<Vec<String>>, answer: &dyn Fn(&str, &str) -> Answer) {

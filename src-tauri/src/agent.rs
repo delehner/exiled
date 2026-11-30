@@ -424,7 +424,13 @@ impl ToolBackend for Backend {
                     limit,
                 } => {
                     // Stopped by the chat's Stop, like the rest of the turn.
-                    let stopped = || self.state.agent.cancel.load(Ordering::SeqCst);
+                    let stopped = || {
+                        self.state
+                            .agent
+                            .cancel
+                            .load(Ordering::SeqCst)
+                            .then_some(crate::upgrades::REPORT_CANCELLED)
+                    };
                     let mut report = crate::upgrades::report(
                         &self.app,
                         &self.state,

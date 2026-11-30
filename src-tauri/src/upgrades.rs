@@ -49,19 +49,24 @@ impl Default for Upgrades {
     }
 }
 
-/// What cached craft plans were computed with.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// What cached craft plans were computed with: the rates snapshot (a refresh is another
+/// one) and the planner version.
+#[derive(Clone)]
 struct PlanKey {
-    /// The rates snapshot (its address, league and divine price: a refresh is another one).
-    rates: usize,
-    league: String,
-    divine_price: Option<u64>,
+    rates: Arc<pricing::Snapshot>,
     source: u64,
+}
+
+impl PartialEq for PlanKey {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.rates, &other.rates) && self.source == other.source
+    }
 }
 
 #[derive(Default)]
 struct PlanCache {
-    key: PlanKey,
+    /// `None` until the first plan.
+    key: Option<PlanKey>,
     /// Plans of each slot target planned so far (empty = nothing to craft there).
     by_target: Vec<(SlotTarget, Vec<CraftPlanSummary>)>,
 }
@@ -93,8 +98,10 @@ impl Upgrades {
     }
 }
 
-/// Why a report stopped before the end.
+/// Why a report stopped before the end: a newer view request replaced it.
 pub const REPORT_REPLACED: &str = "replaced by a newer request";
+/// Why a report stopped before the end: the player stopped it (the chat's Stop).
+pub const REPORT_CANCELLED: &str = "cancelled";
 
 /// What the upgrades view needs to know before asking for anything.
 #[derive(Serialize)]
@@ -212,7 +219,9 @@ pub async fn suggest_upgrades(
         + 1;
     let replaced = {
         let state = state.clone();
-        move || state.upgrades.view_generation.load(Ordering::SeqCst) != id
+        move || {
+            (state.upgrades.view_generation.load(Ordering::SeqCst) != id).then_some(REPORT_REPLACED)
+        }
     };
     report(&app, &state, budget_divines, slot, &replaced).await
 }
@@ -220,21 +229,22 @@ pub async fn suggest_upgrades(
 /// The report the view and the agent's `suggest_upgrades` tool share, so both give the
 /// same answer for the same budget and slot. Craft plans are computed only for the slots
 /// the report needs (the one asked for, else every slot), cached per slot target for the
-/// same rates and planner, and planned one slot at a time: `cancelled` (checked between
-/// slots) stops it with [`REPORT_REPLACED`]. Reports run one at a time.
+/// same rates and planner, and planned one slot at a time: `stopped` (checked between
+/// slots) stops it with the reason it returns ([`REPORT_REPLACED`], [`REPORT_CANCELLED`]).
+/// Reports run one at a time.
 pub async fn report(
     app: &AppHandle,
     state: &Arc<State>,
     budget_divines: Option<f64>,
     slot: Option<String>,
-    cancelled: &(dyn Fn() -> bool + Send + Sync),
+    stopped: &(dyn Fn() -> Option<&'static str> + Send + Sync),
 ) -> Result<UpgradeReport, String> {
     if budget_divines.is_some_and(|b| !b.is_finite() || b < 0.0) {
         return Err("The budget must be zero or more divines".into());
     }
     let _one_at_a_time = state.upgrades.running.lock().await;
-    if cancelled() {
-        return Err(REPORT_REPLACED.into());
+    if let Some(reason) = stopped() {
+        return Err(reason.into());
     }
     let (profile, cost) = state
         .builds
@@ -255,9 +265,7 @@ pub async fn report(
     let plans = match &rates {
         Some(r) => {
             let key = PlanKey {
-                rates: Arc::as_ptr(r) as *const () as usize,
-                league: domain::Rates::league(r.as_ref()).to_string(),
-                divine_price: domain::Rates::divine_price(r.as_ref()).map(f64::to_bits),
+                rates: r.clone(),
                 source: version,
             };
             // Only the targets this report needs: the asked slot, else every slot.
@@ -266,11 +274,11 @@ pub async fn report(
                 .iter()
                 .filter(|t| {
                     slot.as_deref()
-                        .is_none_or(|s| t.slots.iter().any(|x| x == s))
+                        .is_none_or(|s| t.slots.iter().any(|x| x.eq_ignore_ascii_case(s)))
                 })
                 .cloned()
                 .collect();
-            craft_plans(state, key, &profile, wanted, source, r.clone(), cancelled).await?
+            craft_plans(state, key, &profile, wanted, source, r.clone(), stopped).await?
         }
         None => Vec::new(),
     };
@@ -298,7 +306,7 @@ fn item_name(item: &item_parser::Item) -> String {
 
 /// Craft plans for `wanted`, from the cache when this rates snapshot and planner already
 /// planned a target, else planned now one target at a time off the UI thread, stopping
-/// when `cancelled` says so.
+/// with the reason `stopped` gives.
 async fn craft_plans(
     state: &Arc<State>,
     key: PlanKey,
@@ -306,7 +314,7 @@ async fn craft_plans(
     wanted: Vec<SlotTarget>,
     source: Arc<dyn CraftOptionSource>,
     rates: Arc<pricing::Snapshot>,
-    cancelled: &(dyn Fn() -> bool + Send + Sync),
+    stopped: &(dyn Fn() -> Option<&'static str> + Send + Sync),
 ) -> Result<Vec<CraftPlanSummary>, String> {
     {
         let mut cache = state
@@ -314,9 +322,9 @@ async fn craft_plans(
             .plans
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if cache.key != key {
+        if cache.key.as_ref() != Some(&key) {
             *cache = PlanCache {
-                key: key.clone(),
+                key: Some(key.clone()),
                 by_target: Vec::new(),
             };
         }
@@ -333,8 +341,8 @@ async fn craft_plans(
         let plans = match cached {
             Some(plans) => plans,
             None => {
-                if cancelled() {
-                    return Err(REPORT_REPLACED.into());
+                if let Some(reason) = stopped() {
+                    return Err(reason.into());
                 }
                 let one = domain::BuildProfile {
                     slots: vec![target.clone()],
@@ -351,7 +359,7 @@ async fn craft_plans(
                     .plans
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                if cache.key == key {
+                if cache.key.as_ref() == Some(&key) {
                     cache.by_target.push((target, plans.clone()));
                 }
                 plans
