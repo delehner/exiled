@@ -1,0 +1,485 @@
+//! Every league folder of `data/` loads, holds together and maps real item texts; plus
+//! timings on the real pool.
+//!
+//! Only `data/synthetic/` is committed. The real league (`data/forbidden-rites/`, from
+//! `cargo xtask crafting-data --id forbidden-rites`) is game-derived and never in git: the
+//! tests that need it say so and pass without it; with it, every folder is checked.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crafting::data::{ModKind, RarityLimits};
+use crafting::{
+    Affix, Engine, Item, League, OptimizeRequest, Requirement, SimOptions, Strategy, Target,
+};
+
+const REAL: &str = "forbidden-rites";
+
+fn data_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+fn leagues() -> Vec<(PathBuf, League)> {
+    let folders = League::folders(&data_root()).expect("data/ is readable");
+    assert!(!folders.is_empty(), "no league folder under data/");
+    folders
+        .into_iter()
+        .map(|f| {
+            let league = League::load(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+            (f, league)
+        })
+        .collect()
+}
+
+fn load(id: &str) -> (League, Engine) {
+    let league = League::load(&data_root().join(id)).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let engine = Engine::new(league.dataset.clone()).expect("valid dataset");
+    (league, engine)
+}
+
+/// The real league, when generated locally.
+fn real() -> Option<(League, Engine)> {
+    if data_root().join(REAL).join("mods.json").is_file() {
+        Some(load(REAL))
+    } else {
+        eprintln!(
+            "skipped: no data/{REAL}/ (generate it with `cargo xtask crafting-data --id {REAL}`)"
+        );
+        None
+    }
+}
+
+/// Rules flow into the engine's dataset: limits, per-class caps, mod kinds.
+fn assert_rules_reach_the_engine(name: &str, league: &League) {
+    let data = &league.dataset;
+    assert_eq!(data.limits, league.rules.limits, "{name}: limits");
+    for class in &data.classes {
+        assert_eq!(
+            class.rarities,
+            league.rules.class_limits.get(&class.id).copied(),
+            "{name}: caps of {}",
+            class.id
+        );
+    }
+}
+
+#[test]
+fn every_league_folder_holds_together() {
+    for (folder, league) in leagues() {
+        let name = folder.display().to_string();
+        let data = &league.dataset;
+        let engine =
+            Engine::new(data.clone()).unwrap_or_else(|e| panic!("{name}: engine refuses it: {e}"));
+        assert!(!league.manifest.attribution.is_empty());
+        assert!(league.manifest.sources.iter().all(|s| !s.pin.is_empty()));
+
+        // Every class has bases; the built-in strategies' methods exist.
+        for class in &data.classes {
+            assert!(
+                data.bases.iter().any(|b| b.class == class.id),
+                "{name}: class {} has no base",
+                class.id
+            );
+        }
+        for id in ["transmute", "augment", "regal", "exalt", "alchemy", "chaos"] {
+            assert!(data.methods.iter().any(|m| m.id == id), "{name}: no `{id}`");
+        }
+
+        // pools.json: known mods, right affix, rolling on some base of the class.
+        let by_id: HashMap<&str, &crafting::data::ModDef> =
+            data.mods.iter().map(|m| (m.id.as_str(), m)).collect();
+        for (class, affixes) in &league.pools {
+            let bases: Vec<&crafting::data::Base> =
+                data.bases.iter().filter(|b| &b.class == class).collect();
+            assert!(
+                !bases.is_empty(),
+                "{name}: pools.json class {class} has no base"
+            );
+            for (affix, types) in affixes {
+                for (ty, ids) in types {
+                    let mut last_level = 0;
+                    for id in ids {
+                        let m = by_id
+                            .get(id.as_str())
+                            .unwrap_or_else(|| panic!("{name}: pools.json: unknown mod {id}"));
+                        assert_eq!(m.affix, *affix, "{name}: {id} affix");
+                        assert_eq!(&league.mod_types[id], ty, "{name}: {id} type");
+                        assert!(m.level >= last_level, "{name}: {class}/{ty} not by level");
+                        last_level = m.level;
+                        let rolls = bases.iter().any(|b| {
+                            m.weights
+                                .iter()
+                                .find(|w| w.tag == "default" || b.tags.contains(&w.tag))
+                                .is_some_and(|w| w.weight > 0)
+                        });
+                        assert!(rolls, "{name}: {id} can't roll on any {class}");
+                    }
+                }
+            }
+        }
+
+        // Source tiers: within a mod type and affix, higher level never means a worse tier.
+        let mut by_type: HashMap<(&str, Affix, ModKind), Vec<&crafting::data::ModDef>> =
+            HashMap::new();
+        for m in &data.mods {
+            by_type
+                .entry((league.mod_types[&m.id].as_str(), m.affix, m.kind))
+                .or_default()
+                .push(m);
+        }
+        for ((ty, _, _), mods) in by_type {
+            for a in &mods {
+                for b in &mods {
+                    if a.level > b.level {
+                        assert!(a.tier < b.tier, "{name}: {ty}: {} vs {}", a.id, b.id);
+                    }
+                }
+            }
+        }
+
+        // Rules: every per-class cap names a class; every essence mod exists (engine checks).
+        for class in league.rules.class_limits.keys() {
+            assert!(data.classes.iter().any(|c| &c.id == class));
+        }
+        assert_rules_reach_the_engine(&name, &league);
+
+        // A step on every class's first base works.
+        let seen: BTreeSet<&str> = data.bases.iter().map(|b| b.class.as_str()).collect();
+        for class in seen {
+            let base = data.bases.iter().find(|b| b.class == class).unwrap();
+            let item = Item::normal(&base.id, 82);
+            engine
+                .step(&item, "transmute", None)
+                .unwrap_or_else(|e| panic!("{name}: transmute on {}: {e}", base.name));
+        }
+    }
+}
+
+fn parse_fixture(name: &str) -> item_parser::Item {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../item_parser/tests/fixtures")
+        .join(name);
+    let text = std::fs::read_to_string(&path).unwrap();
+    item_parser::parse(&text).unwrap()
+}
+
+const JEWEL_CAPS: RarityLimits = RarityLimits {
+    normal: crafting::data::AffixLimit {
+        prefixes: 0,
+        suffixes: 0,
+    },
+    magic: crafting::data::AffixLimit {
+        prefixes: 1,
+        suffixes: 1,
+    },
+    rare: crafting::data::AffixLimit {
+        prefixes: 2,
+        suffixes: 2,
+    },
+};
+
+#[test]
+fn synthetic_league_is_committed_and_fills_the_engine_rules() {
+    let (league, e) = load("synthetic");
+    assert!(league.manifest.attribution.contains("SYNTHETIC"));
+    let data = e.data();
+    assert_eq!(data.limits.crafted, Some(1));
+    assert_eq!(data.limits.desecrated, Some(1));
+    let jewel = data.classes.iter().find(|c| c.id == "Jewel").unwrap();
+    assert_eq!(jewel.rarities, Some(JEWEL_CAPS));
+    let desecrated = data
+        .mods
+        .iter()
+        .find(|m| m.kind == ModKind::Desecrated)
+        .expect("a desecrated mod");
+    assert!(desecrated.tags.iter().any(|t| t == "ulaman"));
+    assert!(data.mods.iter().any(|m| m.kind == ModKind::Regular));
+}
+
+#[test]
+fn real_league_fills_limits_caps_and_mod_kinds() {
+    let Some((league, e)) = real() else { return };
+    let data = e.data();
+    assert_eq!(data.limits.crafted, Some(1), "one crafted mod (0.5.0)");
+    assert_eq!(
+        data.limits.desecrated,
+        Some(1),
+        "one desecrated mod (0.5.0)"
+    );
+    let jewel = data
+        .classes
+        .iter()
+        .find(|c| c.id == "Jewel")
+        .expect("Jewel class");
+    assert_eq!(jewel.rarities, Some(JEWEL_CAPS), "basic jewels: 2+2");
+    let desecrated: Vec<_> = data
+        .mods
+        .iter()
+        .filter(|m| m.kind == ModKind::Desecrated)
+        .collect();
+    assert!(desecrated.len() > 200, "{} desecrated", desecrated.len());
+    for god in ["ulaman", "amanamu", "kurgal"] {
+        assert!(
+            desecrated.iter().any(|m| m.tags.iter().any(|t| t == god)),
+            "no desecrated mod tagged {god}"
+        );
+    }
+    assert!(
+        data.mods
+            .iter()
+            .filter(|m| m.kind == ModKind::Regular)
+            .count()
+            > 1_500
+    );
+    assert_rules_reach_the_engine(REAL, &league);
+}
+
+#[test]
+fn item_texts_map_onto_the_synthetic_league() {
+    let (_, e) = load("synthetic");
+    let ring = e
+        .from_parsed(&parse_fixture("rare_ring_simple.txt"))
+        .unwrap();
+    assert!(ring.unmatched.is_empty(), "{:?}", ring.unmatched);
+    assert_eq!(ring.item.mods.len(), 4);
+    assert!(ring.item.mods.iter().all(|m| !m.values.is_empty()));
+    e.pool(&ring.item, 0).unwrap();
+}
+
+#[test]
+fn real_item_texts_map_onto_the_data() {
+    let Some((_, e)) = real() else { return };
+
+    // Simple Ctrl+C, rare ring: four explicit lines, all regular mods.
+    let ring = e
+        .from_parsed(&parse_fixture("rare_ring_simple.txt"))
+        .unwrap();
+    assert!(ring.unmatched.is_empty(), "{:?}", ring.unmatched);
+    assert_eq!(ring.item.mods.len(), 4);
+    assert!(
+        ring.item.mods.iter().all(|m| !m.values.is_empty()),
+        "{:?}",
+        ring.item.mods
+    );
+    assert_eq!(
+        e.data()
+            .bases
+            .iter()
+            .find(|b| b.id == ring.item.base)
+            .unwrap()
+            .name,
+        "Sapphire Ring"
+    );
+
+    // Advanced text, magic two-hand mace: base found inside the magic name, tiers kept.
+    let mace = e
+        .from_parsed(&parse_fixture("magic_mace_advanced.txt"))
+        .unwrap();
+    assert!(mace.unmatched.is_empty(), "{:?}", mace.unmatched);
+    assert_eq!(mace.item.mods.len(), 2);
+    // Matched by affix name; a roll outside the data's ranges (older patch) keeps no values.
+    assert!(
+        mace.item
+            .mods
+            .iter()
+            .any(|m| m.id.starts_with("LocalAddedLightningDamageTwoHand"))
+    );
+
+    // Advanced rare gloves with a desecrated and a fractured mod.
+    let gloves = e
+        .from_parsed(&parse_fixture("rare_gloves_fractured.txt"))
+        .unwrap();
+    assert_eq!(
+        gloves.skipped.len(),
+        1 + 2,
+        "desecrated + 2 rune lines: {:?}",
+        gloves.skipped
+    );
+    assert!(gloves.item.mods.iter().any(|m| m.fractured));
+
+    // Whatever maps must be a valid engine item.
+    for name in [
+        "rare_ring_simple.txt",
+        "magic_mace_advanced.txt",
+        "rare_bow_advanced.txt",
+        "magic_jewel_ruby.txt",
+        "normal_helmet.txt",
+        "rare_crossbow_fractured.txt",
+    ] {
+        let mapped = e.from_parsed(&parse_fixture(name)).unwrap();
+        e.pool(&mapped.item, 0)
+            .unwrap_or_else(|err| panic!("{name}: {err} ({mapped:?})"));
+        eprintln!(
+            "{name}: {} mods mapped, unmatched {:?}, skipped {}, ambiguous {}",
+            mapped.item.mods.len(),
+            mapped.unmatched,
+            mapped.skipped.len(),
+            mapped.ambiguous.len()
+        );
+    }
+}
+
+fn body_target(e: &Engine) -> (Item, Target) {
+    let base = e
+        .data()
+        .bases
+        .iter()
+        .find(|b| b.class == "Body Armour" && b.tags.iter().any(|t| t == "str_armour"))
+        .expect("a strength body armour");
+    let item = Item::normal(&base.id, 82);
+    let target = Target {
+        base: base.id.clone(),
+        requirements: vec![
+            Requirement::group("IncreasedLife").max_tier(3),
+            Requirement::group("FireResistance").max_tier(3),
+        ],
+    };
+    (item, target)
+}
+
+fn prices() -> HashMap<String, f64> {
+    [
+        ("Orb of Transmutation", 0.1),
+        ("Orb of Augmentation", 0.2),
+        ("Regal Orb", 1.0),
+        ("Exalted Orb", 1.0),
+        ("Orb of Alchemy", 0.5),
+        ("Chaos Orb", 2.0),
+        ("Orb of Annulment", 3.0),
+        ("Greater Exalted Orb", 5.0),
+        ("Perfect Exalted Orb", 40.0),
+        ("Greater Chaos Orb", 6.0),
+        ("Perfect Chaos Orb", 30.0),
+        ("Divine Orb", 100.0),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect()
+}
+
+#[test]
+fn real_pool_evaluates_quickly() {
+    let Some((_, e)) = real() else { return };
+    let (item, target) = body_target(&e);
+    let t = Instant::now();
+    let ex = e
+        .evaluate_exact(
+            &item,
+            &Strategy::transmute_regal_exalt(1, 3),
+            &target,
+            &prices(),
+            Some(1.0),
+        )
+        .unwrap();
+    let exact = t.elapsed();
+    assert!(ex.p_hit > 0.0 && ex.p_hit < 1.0);
+    let t = Instant::now();
+    let step = e.step(&item, "alchemy", Some(&target)).unwrap();
+    let alchemy = t.elapsed();
+    assert!(!step.exact);
+    eprintln!(
+        "real pool ({} mods): lumped exact {exact:?} (p = {:.5}, {:?}), alchemy step {alchemy:?}",
+        e.data().mods.len(),
+        ex.p_hit,
+        ex.model
+    );
+}
+
+/// Release timings and lumped vs simulated on the real pool:
+/// `cargo test -p crafting --release --test league_data -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_pool_timings_and_validation() {
+    let (league, e) = real().expect("needs the real league data");
+    let (item, target) = body_target(&e);
+    let t = Instant::now();
+    let load = League::load(&data_root().join(REAL)).map(|_| ());
+    let load_time = t.elapsed();
+    load.unwrap();
+    let t = Instant::now();
+    let _ = Engine::new(league.dataset.clone()).unwrap();
+    let engine_time = t.elapsed();
+
+    let t = Instant::now();
+    let step = e.step(&item, "alchemy", Some(&target)).unwrap();
+    let alchemy = t.elapsed();
+    assert!(!step.exact);
+    assert!(alchemy.as_secs_f64() < 1.0, "alchemy step {alchemy:?}");
+
+    for s in [
+        Strategy::transmute_regal_exalt(1, 3),
+        Strategy::chaos_spam(20),
+    ] {
+        let t = Instant::now();
+        let ev = e
+            .evaluate(
+                &item,
+                &s,
+                &target,
+                &prices(),
+                Some(1.0),
+                &SimOptions {
+                    runs: 300,
+                    time_budget: None,
+                    max_attempts: 1_000_000,
+                    ..SimOptions::default()
+                },
+            )
+            .unwrap();
+        let total = t.elapsed();
+        let ex = ev.exact.unwrap();
+        let sim = &ev.simulated;
+        let se = (ex.p_hit * (1.0 - ex.p_hit) / sim.attempts as f64).sqrt();
+        eprintln!(
+            "{}: lumped p = {:.5}, simulated p = {:.5} ({} attempts), expected cost {:.1} vs {:.1}, \
+             p50 {:?} p90 {:?}, evaluate {total:?}",
+            s.name,
+            ex.p_hit,
+            sim.p_hit,
+            sim.attempts,
+            ex.expected_cost.unwrap(),
+            sim.mean_cost.unwrap(),
+            sim.p50_cost,
+            sim.p90_cost
+        );
+        assert!((sim.p_hit - ex.p_hit).abs() <= 4.0 * se + 0.05 * ex.p_hit);
+    }
+    // The optimizer: every plan of the library, simulated, then the MDP policy.
+    let mut req = OptimizeRequest::new(target.clone(), 82, 1.0);
+    req.top = 100;
+    req.time_budget = Some(Duration::from_secs(120));
+    req.policy = false;
+    let t = Instant::now();
+    let plans = e.optimize(&req, &prices()).unwrap();
+    let optimize = t.elapsed();
+    for r in plans.ranked.iter().take(5) {
+        eprintln!(
+            "  {}: expected {:?} (exact {}), p50 {:?}, p90 {:?}",
+            r.id, r.expected_cost, r.exact, r.p50_cost, r.p90_cost
+        );
+    }
+    for skipped in &plans.skipped {
+        eprintln!("  skipped {}: {}", skipped.id, skipped.reason);
+    }
+    req.policy = true;
+    let t = Instant::now();
+    let with_policy = e.optimize(&req, &prices()).unwrap();
+    let optimize_policy = t.elapsed();
+    let policy = with_policy.policy.as_ref();
+    eprintln!(
+        "optimize: {} plans ranked, {} skipped, timed out {}, {optimize:?}; with MDP policy \
+         {optimize_policy:?} (policy {:?} states {:?}, converged {:?})",
+        plans.ranked.len(),
+        plans.skipped.len(),
+        plans.timed_out,
+        policy.and_then(|p| p.expected_cost),
+        policy.map(|p| p.states),
+        policy.map(|p| p.converged),
+    );
+    assert!(!plans.ranked.is_empty(), "{:?}", plans.skipped);
+    eprintln!(
+        "load {load_time:?}, Engine::new {engine_time:?}, alchemy step {alchemy:?}, {} mods",
+        e.data().mods.len()
+    );
+}

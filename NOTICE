@@ -14,3 +14,13 @@ synthetic XML file and a build exported by the maintainer.
 
 Path of Exile and Path of Exile 2 are trademarks of Grinding Gear Games.
 This project is not affiliated with or endorsed by Grinding Gear Games.
+
+The crafting league data (bases, mods, tiers, stat ranges, mod text) is derived
+from Path of Exile 2 game files through the RePoE export
+(https://github.com/repoe-fork/poe2, MIT-licensed code, pinned commit in
+xtask/rules/<league>/league.json and in each manifest.json). It is not in this
+repository: `cargo xtask crafting-data` generates it, and the app downloads it
+from https://exiled.denilsonlehner.com/updates/crafting-data/. The data itself
+belongs to Grinding Gear Games and is used non-commercially, limited to the
+fields the crafting engine needs, as other community tools do; it will be
+removed if Grinding Gear Games asks. data/synthetic/ is made-up test data.

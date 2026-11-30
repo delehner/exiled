@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "league": "Synthetic",
+  "game_version": "synthetic",
+  "extracted": "2026-11-30",
+  "sources": [
+    {
+      "name": "SYNTHETIC: hand-written test league, made-up numbers, not from the game",
+      "url": "https://github.com/delehner/exiled",
+      "pin": "none"
+    }
+  ],
+  "attribution": "SYNTHETIC test data written for exiled's tests; mod texts follow the in-game wording so real item captures map onto it. Not game data.",
+  "notes": [
+    "Bundled with the app as the fallback when no league data can be downloaded; every figure from it is meaningless and the UI must say so."
+  ]
+}
