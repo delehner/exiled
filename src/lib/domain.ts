@@ -1,0 +1,162 @@
+/**
+ * TypeScript mirror of the shared domain types (`crates/domain`, ADR 0008), as the Rust
+ * side serializes them. Keep in sync with `crates/domain/src/*.rs`: a field renamed there
+ * is renamed here in the same PR. Feature-specific UI types stay in their own files;
+ * only what crosses features lives here.
+ */
+
+/** `domain::CharacterProgress`. Local only: never sent to an LLM provider. */
+export interface CharacterProgress {
+  class: string | null;
+  level: number | null;
+  area: string | null;
+  area_level: number | null;
+}
+
+/** `domain::StatTarget`. */
+export interface StatTarget {
+  /** Mod line with each number as `#`, e.g. "+#% to Fire Resistance". */
+  template: string;
+  min: number | null;
+  kind: "implicit" | "prefix" | "suffix" | "explicit" | "rune" | "enchant" | "unique";
+  weight: number;
+}
+
+/** `domain::SlotTarget`. */
+export interface SlotTarget {
+  /** PoB slot names, canonical first. */
+  slots: string[];
+  name: string;
+  item_class: string | null;
+  base_type: string | null;
+  rarity: string | null;
+  unique_name: string | null;
+  stats: StatTarget[];
+}
+
+/** `domain::BuildProfile`. */
+export interface BuildProfile {
+  class_name: string | null;
+  ascendancy: string | null;
+  level: number | null;
+  main_skill: string | null;
+  slots: SlotTarget[];
+}
+
+/** `domain::PriceOrigin`. */
+export type PriceOrigin = "poe2scout" | "trade" | "craft_estimate";
+
+/** `domain::Price`. */
+export interface Price {
+  origin: PriceOrigin;
+  league: string | null;
+  value: number;
+  unit: string;
+  low: number | null;
+  high: number | null;
+  /** In the league's base currency: the number features compare and sum. */
+  base_value: number | null;
+  listings: number | null;
+  url: string | null;
+}
+
+/** `domain::SlotCostSummary`. */
+export interface SlotCostSummary {
+  slots: string[];
+  name: string;
+  origin: PriceOrigin | null;
+  budget: number | null;
+  recommended: number | null;
+  ideal: number | null;
+}
+
+/** `domain::BuildCostSummary`. */
+export interface BuildCostSummary {
+  league: string | null;
+  unit: string | null;
+  divine_price: number | null;
+  slots: SlotCostSummary[];
+  budget: number | null;
+  recommended: number | null;
+  ideal: number | null;
+  partial: boolean;
+}
+
+/** `domain::CraftTarget`. */
+export interface CraftTarget {
+  slot: string | null;
+  item_class: string | null;
+  base_type: string | null;
+  min_item_level: number | null;
+  stats: StatTarget[];
+}
+
+/** `domain::CraftPlanSummary`. Every number is an estimate (plan, section 7). */
+export interface CraftPlanSummary {
+  target: CraftTarget;
+  method: string;
+  base_unit: string;
+  expected_cost: number | null;
+  p50: number | null;
+  p90: number | null;
+  success_chance: number | null;
+  expected_attempts: number | null;
+  steps: string[];
+  unpriced: string[];
+  data_version: string;
+}
+
+/** `domain::StatDelta`. */
+export interface StatDelta {
+  template: string;
+  current: number | null;
+  candidate: number | null;
+  target: number | null;
+}
+
+/** `domain::SlotComparison`. */
+export interface SlotComparison {
+  slot: string;
+  deltas: StatDelta[];
+  meets_target: boolean;
+  score: number;
+}
+
+/** `domain::UpgradeSource`. */
+export type UpgradeSource =
+  | { kind: "checked"; price: Price | null }
+  | { kind: "buy"; tier: string; price: Price }
+  | { kind: "craft"; plan: CraftPlanSummary };
+
+/** `domain::UpgradeSuggestion`. */
+export interface UpgradeSuggestion {
+  comparison: SlotComparison;
+  source: UpgradeSource;
+  cost: number | null;
+  gain_per_divine: number | null;
+}
+
+/** `domain::GuideStepKind` (nested under `GuideStep.kind`, tagged by its own `kind`). */
+export type GuideStepKind =
+  | { kind: "passives"; nodes: number[] }
+  | { kind: "ascendancy"; nodes: number[] }
+  | { kind: "gem"; name: string; action: "add" | "remove" | "swap" }
+  | { kind: "gear"; target: SlotTarget }
+  | { kind: "note" };
+
+/** `domain::GuideStep`. */
+export interface GuideStep {
+  id: string;
+  level: number | null;
+  act: number | null;
+  kind: GuideStepKind;
+  text: string;
+}
+
+/** `domain::GuidePosition`. */
+export interface GuidePosition {
+  level: number | null;
+  area: string | null;
+  done: number;
+  next: GuideStep[];
+}

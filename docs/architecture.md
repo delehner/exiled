@@ -1,0 +1,188 @@
+# Architecture: how the features talk to each other
+
+Scope of the PoE 2 1.0 launch (Denilson, 2026-11-30): price check, build guide, build pricing, equipment and build upgrade suggestions, the agent (Phase 5) and the crafting guide, and **every feature must talk to the others**. This document says how. The decision is [ADR 0008](adr/0008-shared-domain-layer-and-agent-tools.md); the plan and phases are in [`plan.md`](plan.md); the GGG policy rules in [`CLAUDE.md`](../CLAUDE.md) override anything here.
+
+## 1. Layers
+
+```
+                         src/ (Svelte UI)
+        views: price · build · guide · upgrades · craft · agent · settings
+        one router: src/lib/nav.svelte.ts   shared TS types: src/lib/domain.ts
+                               │ invoke / events
+                               ▼
+                 src-tauri/ (shell: the only place that composes)
+     one State · one module per feature (builds.rs, guide.rs, upgrades.rs,
+     crafting.rs, agent.rs) · ToolBackend impl · settings · hotkeys · capture
+                               │
+     ┌───────────┬───────────┬─┴─────────┬────────────┬────────────┐
+  pricing      build       guide      upgrades     crafting      agent      (feature crates)
+     └───────────┴───────────┴─────┬─────┴────────────┴────────────┘
+                                domain   (shared vocabulary, pure)
+                                   │
+                              item_parser (the item model, the foundation)
+
+  log_watcher, hotkey, file_log: standalone, used by the shell only.
+```
+
+Dependency rules:
+
+1. **`domain` is pure and small.** It depends only on `item_parser`, `serde` and `thiserror`: no I/O, no network, no async runtime, no Tauri. It holds types, small pure helpers and the traits a feature implements.
+2. **Feature crates depend on `domain` (and `item_parser`), not on each other.** Allowed exceptions, each one way: `guide` → `build` (it reads the PoB tree, gems and item sets directly). `upgrades`, `crafting` and `agent` never depend on `pricing` or `build`: they receive prices, rates, profiles and plans as `domain` values.
+3. **Each feature crate converts its own types into `domain` types** in one adapter file (`pricing/src/to_domain.rs`, `build/src/profile.rs`, later `crafting/src/domain.rs`). `domain` never knows a feature crate.
+4. **Only the shell composes.** "Price this item, then compare it to my slot, then plan the craft" is orchestration, and it lives in `src-tauri/src/<feature>.rs`. That keeps every crate testable offline and lets features be built in parallel.
+5. **The UI never links views directly.** Views call `navigate(route)`; the route carries the context (which slot, which item).
+
+## 2. Shared types
+
+All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to one changes the other in the same PR).
+
+| Concept | Type | Produced by | Read by |
+|---|---|---|---|
+| Item | `item_parser::Item` (reused, not wrapped) | price check (clipboard), PoB import | everything |
+| Character progress | `CharacterProgress` (class, level, area, area level; no character name) | shell, from `log_watcher::Progress` | guide (local only, never the agent) |
+| Build | `BuildProfile` | `build::Build::profile()` | build cost, upgrades, crafting, agent |
+| Per-slot target | `SlotTarget`, `StatTarget` (template + minimum + weight) | `SlotTarget::from_item` | upgrades, crafting, guide (gear steps) |
+| Slots | `slot::SLOT_ORDER`, `slot_rank`, `slots_for_item_class`, `item_class_for_slot` | — | price check links, upgrades, build cost |
+| Price | `Price` (display value + unit, **`base_value`** in the league's base currency, origin, range, listings, url) | `pricing::Quote::to_price` | upgrades, crafting, agent, UI |
+| Rates | trait `Rates` (base unit, divine price, currency values) | `pricing::Snapshot` via `Pricer::rates_snapshot()` | crafting, upgrades, agent |
+| Build cost | `BuildCostSummary`, `SlotCostSummary` (per tier, base unit) | `pricing::BuildCost::summary()` | upgrades, agent |
+| Craft target / plan | `CraftTarget` (from a `SlotTarget` or an item), `CraftPlanSummary` (mean, p50, p90, chance, steps, unpriced currencies, data version), trait `CraftPlanner` | crafting engine adapter | upgrades, UI, agent |
+| Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine) | `upgrades` | UI, agent |
+| Guide | `GuideStep` (passives, ascendancy, gem, gear, note), `GuidePosition` | `guide` | UI, agent |
+| Agent tools | `ToolName`, `ToolSpec`, `ToolCall`, `ToolOutput`, `ToolError`, `TurnBudget`, `TradePermit`, trait `ToolBackend` | `domain::tools` | `agent`, shell |
+
+Money rule: every number that is compared or summed across features is in the poe2scout base currency of the league (`Rates::base_unit`, e.g. Exalted Orb). Display units (divines above one divine) are for the UI only. Every price carries its origin (`poe2scout`, `trade`, `craft_estimate`), shown next to it in the UI and cited by the agent.
+
+## 3. Data flows
+
+Server actions are marked **[trade]** (one search + one fetch through the trade rate limiter) and **[scout]** (the poe2scout snapshot, refreshed at most once per `Config::refresh`). Everything else is local.
+
+### 3.1 Price check → "is this an upgrade?" → "craft vs buy"
+
+1. Hotkey → one Ctrl+C (ADR 0007) → one clipboard read → `item_parser::parse` → price: **[scout]** for currency/uniques/gems, **[trade]** for normal/magic/rare when trade is on (ADR 0002). The shell keeps the parsed item as `last_check` (never the clipboard text).
+2. With a build imported, the result offers **Compare to my slot** when `slots_for_item_class(item.item_class)` is not empty (rings: choose Ring 1 or Ring 2). → `navigate({view: "upgrades", compare: {kind: "last_checked"}, slot})` → `upgrades::compare(profile.slot(slot), item)` → `SlotComparison`, ranked with the price from step 1. No new request.
+3. For a non-unique, **Craft this** → `navigate({view: "craft", target: {kind: "last_checked"}})` → `CraftTarget` from the item → `CraftPlanner::plan(target, rates)` with **[scout]** rates → buy (the step 1 price) vs craft (mean, p50, p90). A new buy search only on the player's click ("Search buy price": **[trade]**, ADR 0005).
+
+### 3.2 Build import → guide + cost + targets → craft plan → upgrades
+
+1. Paste a PoB code → `build::decode` → `Build` (kept in the shell) → `Build::profile()` → `BuildProfile` with one `SlotTarget` per equipped item.
+2. **Guide:** `guide` turns the `Build` (tree specs as levelling stages, skill sets, item sets) into `GuideStep`s; gear steps carry their `SlotTarget`.
+3. **Cost:** "Price this build" (click only, ADR 0006) → N × **[trade]** in sequence + **[scout]** → `BuildCost` → `summary()` → `BuildCostSummary` kept in the shell.
+4. **Craft plan for a slot:** Build view → slot → **Craft** → `CraftTarget::from_slot` (none for uniques) → `CraftPlanner::plan` with **[scout]** rates.
+5. **Upgrades:** `upgrades::suggest(profile, build cost summary, last check, craft plans, rates, budget)` → `UpgradeSuggestion`s ranked by `gain_per_divine` (score per divine spent). Only cached data: without a build cost the view asks for the "Price this build" click.
+
+### 3.3 Log progress → guide position
+
+`log_watcher` (only with the setting on, read-only) → `Progress` → shell converts to `CharacterProgress` → `guide::position(steps, level, area)` → `GuidePosition` → `guide-position` event → the guide view shows only the next steps. With the log off, the player types the level (or the build's level is used). Nothing from the log leaves the machine, so `CharacterProgress` is never part of an agent tool output.
+
+### 3.4 Agent
+
+Player sends a message → shell creates `TurnBudget::for_user_message(TurnLimits::from_settings(trade_enabled, assistant_trade))` → `agent` loop: provider → tool calls parsed into `ToolCall` → `budget.admit(&call)` → `ToolBackend::call(&call, admission)` (shell) → `ToolOutput` JSON back to the model → streamed answer (`agent-message` events). See section 4.
+
+## 4. Agent tools
+
+Every feature is one typed, read-only tool (`domain::tools`; names, descriptions and JSON schemas in `ToolName::spec`):
+
+| Tool | Input | Output | Network | Served by |
+|---|---|---|---|---|
+| `price_item` | `item`: `last_checked` / `slot` / `text` (pasted by the player) | `PricedItem` (with `Price`) | **Trade** (permit) or scout | `pricing` |
+| `build_summary` | — | `BuildProfile` | Local | `build` |
+| `build_cost` | — | last `BuildCostSummary` or `null` | Local (never starts a run) | `pricing` (cached) |
+| `slot_targets` | `slot?` | `SlotTarget[]` | Local | `build` |
+| `craft_plan` | `slot` | `CraftPlanSummary` | Scout | `crafting` |
+| `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeSuggestion[]` | Scout | `upgrades` |
+| `guide_next_steps` | `level?` (from the player or the build, never the log), `count?` | `GuideStep[]` | Local | `guide` |
+
+Policy, enforced in code where possible:
+
+1. **Only inside a player message.** The agent runs when the player sends a message, never from a timer, event, hotkey or log line. A `TurnBudget` lives for that one message.
+2. **At most one trade search per message.** `TurnBudget::admit` hands a `TradePermit` (not `Clone`, not deserializable, only created there) to the first `price_item` call of the message, and only when both trade pricing (ADR 0002) and **Let the assistant search trade** (new setting, off by default) are on. The search still goes through the pricer's rate limiter, with no retry; a refusal comes back as `ToolError::RateLimited` and the model must tell the player. A `ToolBackend` must not search trade without the permit.
+3. **No build pricing run from a tool.** `build_cost` returns the last result; the UI offers the "Price this build" button (ADR 0006 stays click-only).
+4. **At most `TurnLimits::MAX_TOOL_CALLS` (8) tool calls per message**; then `ToolError::TooManyCalls`.
+5. **Read-only and no game input.** No tool sends input to the game, reads the clipboard or the screen, or writes files. `price_item` prices the last checked item, a build item or text the player pasted.
+6. **No log data to the provider.** Tool outputs never include `CharacterProgress` or anything from `Client.txt` (CLAUDE.md). The player says their level in the chat. Changing this needs Denilson's decision (it would change a CLAUDE.md non-negotiable).
+7. **Numbers from tools only.** The system prompt forbids the model to estimate prices or probabilities; the UI shows the tool and origin behind each number (plan, Phase 5).
+
+Providers and keys: `crates/agent` defines `LlmProvider` (normalized tool calling, streaming). Anthropic first; model ids in configuration, never in code (current Claude 5 family defaults: `claude-haiku-5-5` for fast, `claude-sonnet-5-5` for reasoning, `claude-opus-5-5` optional). Other providers (OpenAI, Google, Ollama) later behind the same trait. Keys are BYOK, stored in the OS keyring (Windows Credential Manager), never in `settings.json` or logs, and sent only to the provider's endpoint. No OAuth login to consumer subscriptions.
+
+## 5. Shell state and events
+
+One `State` in `src-tauri/src/lib.rs` (`app.manage(Arc<State>)`) holds everything the features share. Each feature owns one sub-state struct in its own module and adds one field:
+
+| Field | Owner module | Holds |
+|---|---|---|
+| `pricer` | `lib.rs` | `pricing::Pricer` (poe2scout cache, trade source, rate limiter, build cost cache) |
+| `settings` | `settings.rs` | `Settings` |
+| `last_check` | `lib.rs` (issue #63) | last parsed `Item` from the hotkey, in memory only |
+| `builds` | `builds.rs` | `Build`, `BuildCost`, run state |
+| `game_log` | `game_log.rs` | watcher and `LogStatus` |
+| `guide` | `guide.rs` (#64) | steps for the current build, manual level |
+| `upgrades` | `upgrades.rs` (#65) | last suggestions (cheap to recompute) |
+| `crafting` | `crafting.rs` (#67) | `Box<dyn CraftPlanner>` with the league data, last plans |
+| `agent` | `agent.rs` (#66) | conversation, provider, cancel flag |
+
+Events (Rust → UI):
+
+| Event | Payload | When |
+|---|---|---|
+| `check` | `CheckEvent` | price check (exists) |
+| `build-price`, `build-price-done` | `BuildProgress`, `BuildCost` | build pricing (exists) |
+| `log-status` | `LogStatus` | log watcher (exists) |
+| `build-changed` | `BuildProfile` or `null` | import/clear; guide, upgrades and crafting reset their caches |
+| `guide-position` | `GuidePosition` | level or zone changed, manual level set |
+| `craft-plan` | `CraftPlanSummary` or error | a plan finished (runs off the UI thread) |
+| `agent-message`, `agent-tool` | text delta / tool name + origin | agent streaming |
+
+Rules: commands return data; events only notify. A view opened in the middle of something asks for the current state with a `get_*` command (as `get_build_price_state` does). Invalidation flows from `build-changed` and `check`; no feature polls another.
+
+## 6. UI navigation
+
+`src/lib/nav.svelte.ts`: `nav.route` is one of `price`, `build`, `guide`, `upgrades` (`slot?`, `compare?`), `craft` (`target`), `agent` (`prompt?`, pre-filled, never auto-sent) and `settings`, with a short back stack. A new price check always shows `price` and clears the stack (as today).
+
+| From | Link | To |
+|---|---|---|
+| Price check result (item with a slot, build imported) | Compare to my slot | `upgrades` with `compare: last_checked` |
+| Price check result (normal/magic/rare) | Craft this | `craft` with `target: last_checked` |
+| Price check result | Ask the assistant | `agent` with a pre-filled prompt |
+| Build view, a slot | Upgrades / Craft (not uniques) | `upgrades` with `slot` / `craft` with `target: slot` |
+| Build cost, a slot | Craft vs buy | `craft` with `target: slot` |
+| Guide, gear step | Find an upgrade / Craft it | `upgrades` / `craft` with the step's slot |
+| Upgrades, a craft suggestion | Open plan | `craft` with `target: slot` |
+| Craft view | Upgrades for this slot | `upgrades` with `slot` |
+
+Navigating never sends a request to the trade API or reads the clipboard: a view opened by a link shows cached results and waits for a click.
+
+## 7. Policy matrix
+
+| Action | Game input | Clipboard | Trade | poe2scout | Leaves the machine |
+|---|---|---|---|---|---|
+| Price-check hotkey | one Ctrl+C (ADR 0007) | one read | 1 search + 1 fetch if trade on | snapshot | item to GGG trade (as search filters) |
+| Search again / Search buy price (click) | — | — | 1 + 1 | — | filters |
+| Price this build (click) | — | — | N, sequential, rate-limited (ADR 0006) | snapshot | filters |
+| Navigate, compare, upgrades, guide | — | — | — | — | nothing |
+| Craft plan | — | — | — | snapshot | nothing |
+| Log watcher (setting on) | — | — | — | — | nothing |
+| Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; never log data |
+
+## 8. Parallel work
+
+The feature issues are split so up to four agents can work at once with little file overlap. Each owns new files; the shared touch points are a few lines, resolved at rebase when it is that PR's turn to merge.
+
+| Issue | Owns (new files unless noted) | Touches (only these lines) |
+|---|---|---|
+| #63 Navigation + last check | `src/App.svelte`, `src/lib/nav.svelte.ts`, `src/lib/Placeholder.svelte`; link buttons in `QuoteView.svelte`, `BuildPanel.svelte`, `BuildCostPanel.svelte` | `lib.rs`: `last_check`, `get_last_check` |
+| #64 Build guide | `crates/guide/**`, `docs/research/passive-tree-data.md`, `data/passive-tree/**`, `src-tauri/src/guide.rs`, `src/lib/GuidePanel.svelte` | shared touch points |
+| #65 Upgrades | `crates/upgrades/**`, `src-tauri/src/upgrades.rs`, `src/lib/UpgradesPanel.svelte`, `src/lib/SlotCompare.svelte` | shared touch points |
+| #66 Agent | `crates/agent/**`, `src-tauri/src/agent.rs`, `src/lib/AgentPanel.svelte`; `settings.rs`, `SettingsPanel.svelte` and `types.ts` (`Settings`) this round | shared touch points, `docs/dependencies.md` (`keyring`) |
+| #67 Crafting UI + integration | `crates/crafting/src/domain.rs`, `src-tauri/src/crafting.rs`, `src/lib/CraftPanel.svelte` | shared touch points; the rest of `crates/crafting` is #57's |
+
+Shared touch points: `Cargo.toml` (`members`), `src-tauri/Cargo.toml` (one dependency line), `src-tauri/src/lib.rs` (`mod`, one `State` field, the `generate_handler!` entries), `src/App.svelte` (one view branch), `CLAUDE.md`/`README.md` (one Layout line). Changing a `domain` type is allowed in the PR that needs it, with `src/lib/domain.ts` updated in the same PR and called out in the description.
+
+Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. The agent's guide, upgrades and craft tools answer "not available yet" until those land, and are wired in small follow-ups.
+
+## 9. Open questions
+
+- **Log data and the agent** (Denilson): sending level/zone to the player's own LLM provider with an explicit opt-in would change the CLAUDE.md rule "nothing from it leaves the machine". Until decided, it is not sent.
+- **Passive tree data source** (#64): research first; PoB's data is not copied.
+- **Stat weights** for upgrades start at 1.0 (resistances to the cap, life weighted higher); a data file if they grow.
+- **Equipped gear**: the "current" item of a slot is the PoB item until the player can register their own gear (Ctrl+C per piece, plan Phase 3); the OAuth API is still closed.

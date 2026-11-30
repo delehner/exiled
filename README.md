@@ -14,6 +14,7 @@ Early development. What exists today:
 
 - Overlay app (Windows): hover an item in game and press Ctrl+D; exiled copies the item (one Ctrl+C to the game) and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com). Hotkeys (price check Ctrl+D, show/hide overlay Ctrl+Shift+D, click-through Ctrl+Shift+Y) can be changed in the settings ([`docs/install.md`](docs/install.md#hotkeys)).
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)). The search can be edited (include or exclude mods, change their values, filter on item level, quality and corrupted) and run again with a click, to compare with a slightly different item ([ADR 0005](docs/adr/0005-trade-search-again-on-click.md)).
+- `crates/domain`: the types every feature shares (build targets, prices, craft plans, upgrades, guide steps, agent tools), so the features talk to each other ([architecture](docs/architecture.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
 - `crates/pricing`: the price sources (poe2scout and the optional trade API) and the build cost, testable offline with fixtures.
 - Optional game log: with **Read game log (Client.txt)** turned on in the settings (off by default), the overlay shows your character's level and the current zone, read from the game's log file.
@@ -46,7 +47,7 @@ cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
 cargo test --workspace --exclude exiled
 ```
 
-The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`item_parser`, `pricing`, `build`, `log_watcher`, `hotkey`, `file_log`) build and test on any platform.
+The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`domain`, `item_parser`, `pricing`, `build`, `log_watcher`, `hotkey`, `file_log`) build and test on any platform.
 
 ## License
 
