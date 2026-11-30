@@ -26,8 +26,6 @@ use tokio::sync::Mutex;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("price source unavailable: {0}")]
-    Http(#[from] reqwest::Error),
     #[error(
         "the current league is unknown (poe2scout is unavailable or lists no current league yet); set the league in Settings"
     )]
@@ -278,8 +276,13 @@ pub struct Pricer {
     scout_failed_at: std::sync::Mutex<Option<Instant>>,
     /// The league set by the player; `None` = poe2scout's current league.
     league: std::sync::RwLock<Option<String>>,
-    /// Last time poe2scout's league list was checked for a new current league.
-    league_checked_at: std::sync::Mutex<Option<Instant>>,
+    /// When poe2scout's league list is next checked for a new current league; `None` =
+    /// at the next lookup.
+    league_next_check: std::sync::Mutex<Option<Instant>>,
+    /// With no league set: poe2scout's current league as last seen, even when its prices
+    /// could not be downloaded yet. Prices of another league are not served then, and
+    /// trade searches it.
+    detected: std::sync::Mutex<Option<String>>,
 }
 
 impl Pricer {
@@ -304,7 +307,8 @@ impl Pricer {
             cache: Mutex::new(None),
             scout_failed_at: std::sync::Mutex::new(None),
             league: std::sync::RwLock::new(league),
-            league_checked_at: std::sync::Mutex::new(None),
+            league_next_check: std::sync::Mutex::new(None),
+            detected: std::sync::Mutex::new(None),
         }
     }
 
@@ -324,7 +328,8 @@ impl Pricer {
         drop(current);
         // A new league deserves a fresh try, even right after a poe2scout failure.
         *lock(&self.scout_failed_at) = None;
-        *lock(&self.league_checked_at) = None;
+        *lock(&self.league_next_check) = None;
+        *lock(&self.detected) = None;
         true
     }
 
@@ -413,9 +418,13 @@ impl Pricer {
             }
             cache.as_ref().map(|(_, snap)| snap.clone())
         };
-        // The player's league first: the snapshot may be from before a change.
         let league = self
-            .league_setting()
+            .target_league()
+            .map(|target| match snapshot.as_deref() {
+                // poe2scout's spelling of a league typed with other letter case.
+                Some(snap) if snap.league.eq_ignore_ascii_case(&target) => snap.league.clone(),
+                _ => target,
+            })
             .or_else(|| snapshot.as_ref().map(|s| s.league.clone()))
             .ok_or(Error::NoLeague)?;
         self.rare
@@ -428,51 +437,83 @@ impl Pricer {
             .await
     }
 
-    /// Downloads a new snapshot when the cached one is old, is of another league than
-    /// the one set, or (no league set) poe2scout moved to a new current league.
-    async fn refresh(&self, cache: &mut Option<(Instant, Arc<Snapshot>)>) -> Result<(), Error> {
-        let league = self.league_setting();
-        let other_league = |snap: &Snapshot| league.as_ref().is_some_and(|l| *l != snap.league);
-        let mut stale = cache
-            .as_ref()
-            .is_none_or(|(at, snap)| at.elapsed() >= self.config.refresh || other_league(snap));
-        if !stale && league.is_none() && self.league_check_due() {
-            // A failed check changes nothing: the next one is `league_check` away.
-            if let Ok(Some(current)) = self.scout.current_league().await {
-                stale = cache
-                    .as_ref()
-                    .is_some_and(|(_, snap)| snap.league != current);
-            }
-        }
-        if stale {
-            let result = self.scout.snapshot(league.as_deref()).await;
-            *lock(&self.scout_failed_at) = result.is_err().then(Instant::now);
-            match result {
-                Ok(snap) => {
-                    *cache = Some((Instant::now(), Arc::new(snap)));
-                    *lock(&self.league_checked_at) = Some(Instant::now());
-                }
-                Err(e) => {
-                    // Never serve prices of a league other than the one set.
-                    if cache.as_ref().is_some_and(|(_, snap)| other_league(snap)) {
-                        *cache = None;
-                    }
-                    // Otherwise keep serving the old snapshot if a refresh fails.
-                    if cache.is_none() {
-                        return Err(e);
-                    }
-                }
-            }
-        }
-        Ok(())
+    /// The league prices should be of: the one set, else (no league set) poe2scout's
+    /// current league as last seen. `None` before poe2scout answered once.
+    fn target_league(&self) -> Option<String> {
+        self.league_setting()
+            .or_else(|| lock(&self.detected).clone())
     }
 
-    /// Whether the league list is due for a check; marks it checked when it is.
+    /// Downloads a new snapshot when the cached one is old, is of another league than
+    /// the target (the one set, or poe2scout's current one as last seen), or poe2scout
+    /// moved to a new current league. Prices of another league than the target are
+    /// never kept.
+    async fn refresh(&self, cache: &mut Option<(Instant, Arc<Snapshot>)>) -> Result<(), Error> {
+        let set = self.league_setting();
+        // With no league set, a league list checked here is handed to the download, so
+        // it is not fetched twice.
+        let mut current = None;
+        if set.is_none() && cache.is_some() && self.league_check_due() {
+            // A failed check changes nothing: the next one is `league_check` away.
+            if let Ok(Some(league)) = self.scout.current_league().await {
+                *lock(&self.detected) = Some(league.value.clone());
+                current = Some(league);
+            }
+        }
+        let target = self.target_league();
+        let other_league = |snap: &Snapshot| {
+            target
+                .as_ref()
+                .is_some_and(|l| !l.eq_ignore_ascii_case(&snap.league))
+        };
+        if cache.as_ref().is_some_and(|(_, snap)| other_league(snap)) {
+            *cache = None;
+        }
+        let stale = cache
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() >= self.config.refresh);
+        if !stale {
+            return Ok(());
+        }
+        let result = match (current, set.as_deref()) {
+            (Some(league), _) => self.scout.snapshot(league).await,
+            (None, name) => match self.scout.find_league(name).await {
+                Ok(league) => {
+                    if name.is_none() {
+                        *lock(&self.detected) = Some(league.value.clone());
+                    }
+                    self.scout.snapshot(league).await
+                }
+                Err(e) => Err(e),
+            },
+        };
+        *lock(&self.scout_failed_at) = result.is_err().then(Instant::now);
+        match result {
+            Ok(snap) => {
+                *cache = Some((Instant::now(), Arc::new(snap)));
+                *lock(&self.league_next_check) = Some(Instant::now() + self.config.league_check);
+                Ok(())
+            }
+            // Keep serving the old snapshot (same league) if a refresh fails.
+            Err(_) if cache.is_some() => Ok(()),
+            Err(e) => {
+                // Look at the league list again soon: poe2scout may still be filling in
+                // the new league.
+                if set.is_none() {
+                    *lock(&self.league_next_check) = Some(Instant::now() + SCOUT_RETRY);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Whether the league list is due for a check; schedules the next one when it is.
     fn league_check_due(&self) -> bool {
-        let mut checked = lock(&self.league_checked_at);
-        let due = checked.is_none_or(|at| at.elapsed() >= self.config.league_check);
+        let mut next = lock(&self.league_next_check);
+        let now = Instant::now();
+        let due = next.is_none_or(|at| now >= at);
         if due {
-            *checked = Some(Instant::now());
+            *next = Some(now + self.config.league_check);
         }
         due
     }
@@ -631,7 +672,7 @@ mod tests {
         let config = Config {
             league: Some("Standard".into()),
             // Nothing listens there: poe2scout is unavailable, trade still works.
-            scout_url: "http://127.0.0.1:9".into(),
+            scout_url: test_server::closed_url(),
             ..Config::default()
         };
         pricer_with(config, rare)
@@ -665,7 +706,21 @@ mod tests {
     /// Fake poe2scout: lists `leagues` (name, current) and prices a Chaos Orb at 2 ex in
     /// any of them.
     fn scout_server(leagues: Leagues) -> test_server::TestServer {
+        scout_server_with(leagues, &[])
+    }
+
+    /// Like [`scout_server`], but the price pages of the `down` leagues answer 503.
+    fn scout_server_with(
+        leagues: Leagues,
+        down: &'static [&'static str],
+    ) -> test_server::TestServer {
         test_server::TestServer::start(move |_, path| {
+            if down
+                .iter()
+                .any(|l| path.starts_with(&format!("/poe2/Leagues/{}/", encode(l))))
+            {
+                return (503, "{}".into());
+            }
             if path == "/poe2/Leagues" {
                 let list: Vec<_> = leagues
                     .lock()
@@ -722,6 +777,57 @@ mod tests {
         // its hourly refresh, but the league check sees the change.
         *list.lock().unwrap() = vec![("Old", false), ("New", true)];
         assert_eq!(chaos_league(&pricer).await.unwrap(), "New");
+    }
+
+    #[tokio::test]
+    async fn a_new_league_without_prices_yet_never_serves_the_old_one() {
+        let list = leagues(&[("Old", true)]);
+        let server = scout_server_with(list.clone(), &["New"]);
+        let fake = fake_rare();
+        let pricer = pricer_with(scout_config(&server.url, Duration::ZERO), fake.clone());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Old");
+
+        // poe2scout marks the new league current but can't serve its prices yet.
+        *list.lock().unwrap() = vec![("Old", false), ("New", true)];
+        for _ in 0..2 {
+            let err = chaos_league(&pricer).await.unwrap_err();
+            assert!(
+                matches!(&err, Error::ScoutUnavailable(r) if r == "HTTP 503"),
+                "{err:?}"
+            );
+        }
+        let rare = item(
+            "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81",
+        );
+        let q = pricer
+            .price_rare(&rare, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(q.league, "New");
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen[0].0, "New");
+        assert!(!seen[0].2, "no rates from the old league");
+    }
+
+    #[tokio::test]
+    async fn a_league_typed_in_other_case_uses_poe2scouts_name() {
+        let server = scout_server(leagues(&[("Old", false), ("Dawn of the Hunt", true)]));
+        let fake = fake_rare();
+        let config = Config {
+            league: Some("dawn OF the hunt".into()),
+            ..scout_config(&server.url, Duration::ZERO)
+        };
+        let pricer = pricer_with(config, fake.clone());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Dawn of the Hunt");
+        let rare = item("Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring");
+        pricer
+            .price_rare(&rare, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(fake.seen.lock().unwrap()[0].0, "Dawn of the Hunt");
+        // One snapshot only: the league is not seen as "another league" on every check.
+        chaos_league(&pricer).await.unwrap();
+        assert_eq!(server.count("/poe2/Leagues"), 1, "{:?}", server.requests());
     }
 
     #[tokio::test]
@@ -825,10 +931,11 @@ mod tests {
     async fn poe2scout_down_says_so() {
         let down = test_server::TestServer::start(|_, _| (503, "{}".into()));
         let garbled = test_server::TestServer::start(|_, _| (200, "<html>".into()));
+        let closed = test_server::closed_url();
         for (url, reason) in [
             (down.url.as_str(), "HTTP 503"),
             (garbled.url.as_str(), "unexpected answer"),
-            ("http://127.0.0.1:9", "can't be reached"),
+            (closed.as_str(), "can't be reached"),
         ] {
             let pricer = pricer_with(scout_config(url, Duration::ZERO), fake_rare());
             let err = chaos_league(&pricer).await.unwrap_err();

@@ -123,6 +123,14 @@ const MAX_MESSAGE_CHARS: usize = 300;
 /// could be clipboard text that is not an item), and the result is capped at
 /// [`MAX_MESSAGE_CHARS`] characters. An unclosed quote redacts the rest.
 pub fn redact(message: &str) -> String {
+    // std's string slicing panics put the string last, after a backtick, and that string
+    // may itself hold backticks: drop everything from the first one.
+    let slicing = ["byte index ", "begin <= end", "failed to slice string"]
+        .iter()
+        .any(|p| message.starts_with(p));
+    if slicing && let Some(at) = message.find('`') {
+        return cap(format!("{}`<redacted>`", &message[..at]));
+    }
     let mut out = String::new();
     let mut quote: Option<char> = None;
     let mut chars = message.chars();
@@ -145,11 +153,15 @@ pub fn redact(message: &str) -> String {
             Some(_) => {}
         }
     }
-    if out.chars().count() > MAX_MESSAGE_CHARS {
-        out = out.chars().take(MAX_MESSAGE_CHARS).collect();
-        out.push('…');
+    cap(out)
+}
+
+fn cap(mut text: String) -> String {
+    if text.chars().count() > MAX_MESSAGE_CHARS {
+        text = text.chars().take(MAX_MESSAGE_CHARS).collect();
+        text.push('…');
     }
-    out
+    text
 }
 
 /// The operating system for the log, e.g. `Windows 11 (10.0.26100) x86_64`. Elsewhere
@@ -419,6 +431,15 @@ mod tests {
             "called `<redacted>` on an `<redacted>` value: Parse(\"<redacted>\")"
         );
         assert_eq!(redact("unclosed `secret text"), "unclosed `<redacted>");
+        // A sliced string with backticks of its own still leaks nothing.
+        assert_eq!(
+            redact("byte index 9 is out of bounds of `a`b` secret` text`"),
+            "byte index 9 is out of bounds of `<redacted>`"
+        );
+        assert_eq!(
+            redact("begin <= end (4 <= 2) when slicing `x` y`z`"),
+            "begin <= end (4 <= 2) when slicing `<redacted>`"
+        );
         assert_eq!(
             redact("index out of bounds: the len is 3 but the index is 7"),
             "index out of bounds: the len is 3 but the index is 7"

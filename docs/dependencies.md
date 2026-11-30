@@ -12,7 +12,7 @@ Tree size (normal dependencies, unique crates): `file_log` 1 (`log`), `item_pars
 |---|---|---|---|
 | `regex` | `item_parser` | 6 patterns: advanced mod header, value + roll range, waystone tier, quality, stack size, annotations | **Keep.** In the tree anyway (`tauri-utils`, `urlpattern`). Hand-written parsers are possible but riskier for zero gain in the app; revisit only if `item_parser` must be standalone-light |
 | `serde` (derive) | `item_parser`, `build`, `pricing`, `log_watcher`, app | `Item`/`Quote` sent to the UI, settings, API responses | **Keep.** Required by Tauri commands; in the tree anyway |
-| `thiserror` | `item_parser`, `build`, `pricing` | `ParseError` (3 variants), `build::Error`, `pricing::Error` (16 variants, `#[from] reqwest::Error`) | **Keep.** In the tree anyway (`tauri-utils`, `global-hotkey`, `json-patch`). Replaceable by manual `Display`/`Error` impls (~60 lines) if we ever want the libraries lighter |
+| `thiserror` | `item_parser`, `build`, `pricing` | `ParseError` (3 variants), `build::Error`, `pricing::Error` (15 variants) | **Keep.** In the tree anyway (`tauri-utils`, `global-hotkey`, `json-patch`). Replaceable by manual `Display`/`Error` impls (~60 lines) if we ever want the libraries lighter |
 | `serde_json` (dev) | `item_parser`, `build`, `log_watcher` | Tests that pin the JSON shape of `Item` and `Build` | **Keep.** Dev-only, in the tree anyway |
 | `base64` 0.22 | `build` | URL-safe base64 of Path of Building codes (lenient padding) | **Keep.** In the tree anyway (reqwest); a decoder of our own is ~30 lines but buys nothing in the app |
 | `flate2` | `build` | zlib/gzip inflate of PoB codes, capped at 8 MiB | **Keep.** Decompression is not ours to write; in the tree anyway (`png`, via Tauri) |

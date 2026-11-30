@@ -47,6 +47,14 @@ impl TestServer {
     }
 }
 
+/// A local URL where nothing listens: a port the OS just handed out, closed again.
+pub(crate) fn closed_url() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    format!("http://127.0.0.1:{port}")
+}
+
 fn serve(stream: TcpStream, log: &Mutex<Vec<String>>, answer: &dyn Fn(&str, &str) -> Answer) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut first = String::new();

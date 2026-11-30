@@ -137,28 +137,29 @@ impl Client {
     }
 
     /// poe2scout's current challenge league, `None` when none is marked current.
-    pub(crate) async fn current_league(&self) -> Result<Option<String>, Error> {
-        Ok(self
-            .leagues()
-            .await?
-            .into_iter()
-            .find(|l| l.is_current)
-            .map(|l| l.value))
+    pub(crate) async fn current_league(&self) -> Result<Option<League>, Error> {
+        Ok(self.leagues().await?.into_iter().find(|l| l.is_current))
     }
 
-    pub(crate) async fn snapshot(&self, league: Option<&str>) -> Result<Snapshot, Error> {
+    /// The league named `name` (case-insensitive; poe2scout's spelling is kept), or the
+    /// current one for `None`.
+    pub(crate) async fn find_league(&self, name: Option<&str>) -> Result<League, Error> {
         let leagues = self.leagues().await?;
-        let league = match league {
+        match name {
             Some(name) => leagues
                 .into_iter()
-                .find(|l| l.value == name)
-                .ok_or_else(|| Error::LeagueNotFound(name.to_owned()))?,
+                .find(|l| l.value.eq_ignore_ascii_case(name))
+                .ok_or_else(|| Error::LeagueNotFound(name.to_owned())),
             None => leagues
                 .into_iter()
                 .find(|l| l.is_current)
-                .ok_or(Error::NoLeague)?,
-        };
+                .ok_or(Error::NoLeague),
+        }
+    }
 
+    /// All prices of `league` (from [`Client::find_league`] or
+    /// [`Client::current_league`], so the league list is not fetched twice).
+    pub(crate) async fn snapshot(&self, league: League) -> Result<Snapshot, Error> {
         let path_league = encode(&league.value);
         let mut currency = HashMap::new();
         for cat in CURRENCY_CATEGORIES {

@@ -249,12 +249,14 @@ fn unavailable(e: reqwest::Error) -> Error {
 }
 
 /// A search refused because of its league (e.g. a new league the trade site does not
-/// list yet) gets a message that points at the league setting.
+/// list yet: a 400 that names the league, or a 404 for the league's search path) gets a
+/// message that points at the league setting.
 fn unknown_league(e: Error, league: &str) -> Error {
     match e {
         Error::Rejected(message) if message.to_ascii_lowercase().contains("league") => {
             Error::TradeUnknownLeague(league.to_owned())
         }
+        Error::Refused(404) => Error::TradeUnknownLeague(league.to_owned()),
         e => e,
     }
 }
@@ -285,7 +287,7 @@ async fn check_status(
         s if s.is_success() => Ok(res),
         StatusCode::TOO_MANY_REQUESTS => Err(rate_limited(blocked_for.unwrap_or(DEFAULT_BACKOFF))),
         StatusCode::UNAUTHORIZED => Err(Error::LoginRequired),
-        StatusCode::FORBIDDEN => Err(Error::Refused(status.as_u16())),
+        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Err(Error::Refused(status.as_u16())),
         StatusCode::BAD_REQUEST => {
             let message = res
                 .json::<ApiError>()
@@ -432,6 +434,12 @@ mod tests {
             "{err:?}"
         );
         assert!(err.to_string().contains("Settings"));
+
+        let (err, _) = search_with_answer(404, "{}").await;
+        assert!(
+            matches!(&err, Error::TradeUnknownLeague(l) if l == "Dawn"),
+            "{err:?}"
+        );
 
         // Other rejections keep the API's message.
         let (err, _) =
