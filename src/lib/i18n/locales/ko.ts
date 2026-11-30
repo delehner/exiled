@@ -624,6 +624,7 @@ export const ko: Catalog = {
   "rust.up_what_budget": "주요 능력치(최대 3개)가 빌드 수치의 70% 이상",
   "rust.up_what_ideal": "모든 능력치가 빌드 수치의 110% 이상",
   "rust.up_what_recommended": "모든 능력치가 빌드 수치의 90% 이상",
+  "rust.vendor_class_unknown": "{slots}의 아이템 종류를 알 수 없어, 검색이 빌드의 아이템 종류로 제한되지 않습니다.",
   "rust.vendor_all_terms_off": "모든 검색 항목이 꺼져 있거나 제외되었습니다: 검색을 만들려면 하나를 켜세요.",
   "rust.vendor_all_bases_off": "모든 기반이 꺼져 있거나 제외되었습니다: 검색을 만들려면 하나를 켜세요.",
   "rust.vendor_level_not_filtered": "아이템 레벨로 거르지 않음: 제작 데이터가 아직 로드되지 않았습니다(업그레이드나 제작 화면을 한 번 여세요).",

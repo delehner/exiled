@@ -51,6 +51,47 @@ pub fn item_class_for_slot(slot: &str) -> Option<&'static str> {
     }
 }
 
+/// The `Item Class:` values a base type can have, from the words in its name, for items
+/// that carry no class line (PoB's) in a weapon or off-hand slot. Several classes when the
+/// name does not tell one from the other (maces, swords and axes come in one and two hand
+/// kinds; shields and bucklers share names); empty when no word is known.
+pub fn item_classes_for_base(base_type: &str) -> &'static [&'static str] {
+    const BY_WORD: &[(&str, &[&str])] = &[
+        ("crossbow", &["Crossbows"]),
+        ("quarterstaff", &["Quarterstaves"]),
+        ("staff", &["Staves"]),
+        ("bow", &["Bows"]),
+        ("quiver", &["Quivers"]),
+        ("wand", &["Wands"]),
+        ("sceptre", &["Sceptres"]),
+        ("spear", &["Spears"]),
+        ("flail", &["Flails"]),
+        ("dagger", &["Daggers"]),
+        ("claw", &["Claws"]),
+        ("talisman", &["Talismans"]),
+        ("focus", &["Foci"]),
+        ("buckler", &["Bucklers", "Shields"]),
+        ("shield", &["Shields", "Bucklers"]),
+        ("targe", &["Shields", "Bucklers"]),
+        ("mace", &["One Hand Maces", "Two Hand Maces"]),
+        ("club", &["One Hand Maces", "Two Hand Maces"]),
+        ("hammer", &["One Hand Maces", "Two Hand Maces"]),
+        ("sword", &["One Hand Swords", "Two Hand Swords"]),
+        ("axe", &["One Hand Axes", "Two Hand Axes"]),
+    ];
+    let lower = base_type.to_lowercase();
+    // A whole word (`Bow` is not in `Crossbow`, `Axe` is not in `Waxen`); the plural too.
+    let has = |word: &str| {
+        lower
+            .split(|c: char| !c.is_alphabetic())
+            .any(|w| w == word || w.strip_suffix('s') == Some(word))
+    };
+    BY_WORD
+        .iter()
+        .find(|(word, _)| has(word))
+        .map_or(&[], |(_, classes)| *classes)
+}
+
 /// Slots an item of this `Item Class:` can go in, in canonical order: what "compare to my
 /// slot" offers for a price-checked item. Weapon and off-hand classes map to both weapon
 /// slots; unknown classes to none.
@@ -98,6 +139,24 @@ fn is_weapon_or_offhand_class(item_class: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn base_names_tell_the_item_class() {
+        use super::item_classes_for_base as classes;
+        assert_eq!(classes("Gemini Crossbow"), ["Crossbows"]);
+        assert_eq!(classes("Short Bow"), ["Bows"]);
+        assert_eq!(classes("Gothic Quarterstaff"), ["Quarterstaves"]);
+        assert_eq!(classes("Ashen Staff"), ["Staves"]);
+        assert_eq!(classes("Tower Shield"), ["Shields", "Bucklers"]);
+        assert_eq!(classes("Twig Focus"), ["Foci"]);
+        assert_eq!(classes("Fine Quiver"), ["Quivers"]);
+        assert_eq!(classes("Driftwood Wand"), ["Wands"]);
+        assert_eq!(classes("Hardwood Spear"), ["Spears"]);
+        assert_eq!(classes("Smithing Hammer").len(), 2);
+        assert!(classes("Mystery Thing").is_empty());
+        // Whole words only.
+        assert!(classes("Waxen Rebow").is_empty());
+    }
+
     use super::*;
 
     #[test]

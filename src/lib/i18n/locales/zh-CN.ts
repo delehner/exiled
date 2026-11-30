@@ -624,6 +624,7 @@ export const zhCN: Catalog = {
   "rust.up_what_budget": "主要属性（最多 3 项）达到 BD 数值的 70% 或以上",
   "rust.up_what_ideal": "每项属性达到 BD 数值的 110% 或以上",
   "rust.up_what_recommended": "每项属性达到 BD 数值的 90% 或以上",
+  "rust.vendor_class_unknown": "不知道 {slots} 的物品类别，因此搜索不会限定在你的构筑所用的物品类别内。",
   "rust.vendor_all_terms_off": "所有搜索条目都已关闭或被排除：打开一个即可生成搜索。",
   "rust.vendor_all_bases_off": "所有基底都已关闭或被排除：开启一个以生成搜索。",
   "rust.vendor_level_not_filtered": "未按物品等级过滤：打造数据尚未加载（打开一次升级或打造视图）。",

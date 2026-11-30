@@ -624,6 +624,7 @@ export const es: Catalog = {
   "rust.up_what_budget": "sus estadísticas principales (hasta 3) al 70% o más de los valores de la build",
   "rust.up_what_ideal": "todas las estadísticas al 110% o más de los valores de la build",
   "rust.up_what_recommended": "todas las estadísticas al 90% o más de los valores de la build",
+  "rust.vendor_class_unknown": "No se conoce la clase de objeto de {slots}, así que la búsqueda no se limita a las clases de objeto de tu build.",
   "rust.vendor_all_terms_off": "Todos los términos de búsqueda están desactivados o fuera: activa uno para obtener una búsqueda.",
   "rust.vendor_all_bases_off": "Todas las bases están desactivadas o fuera: activa una para obtener una búsqueda.",
   "rust.vendor_level_not_filtered": "Nivel de objeto sin filtrar: los datos de fabricación aún no están cargados (abre una vez la vista Mejoras o Fabricar).",

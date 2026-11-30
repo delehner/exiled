@@ -624,6 +624,7 @@ export const en = {
   "rust.up_what_budget": "its main stats (up to 3) at 70% or more of the build's values",
   "rust.up_what_ideal": "every stat at 110% or more of the build's values",
   "rust.up_what_recommended": "every stat at 90% or more of the build's values",
+  "rust.vendor_class_unknown": "The item class of {slots} is not known, so the search is not limited to your build's item classes.",
   "rust.vendor_all_terms_off": "Every search term is turned off or left out: turn one on to get a search.",
   "rust.vendor_all_bases_off": "Every base is turned off or left out: turn one on to get a search.",
   "rust.vendor_level_not_filtered": "Item level not filtered: the crafting data is not loaded yet (open the Upgrades or Craft view once).",

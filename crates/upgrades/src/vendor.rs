@@ -77,7 +77,7 @@ pub fn vendor_search(
             Vec::new()
         }
         (Some(profile), VendorPreset::Upgrades) => {
-            let terms = upgrade_terms(profile);
+            let terms = upgrade_terms(profile, &mut notes);
             if terms.is_empty() {
                 notes.push(note("vendor_no_stats", &[]));
             }
@@ -189,16 +189,20 @@ fn any(label: impl Into<String>, pattern: impl Into<String>, priority: f64, slot
 /// "Upgrades for my build": the stats the build's items roll (prefix, suffix and explicit
 /// lines; implicit, rune, enchant and unique lines are not what a vendor item rolls) and
 /// the base types of its non-unique items.
-fn upgrade_terms(profile: &BuildProfile) -> Vec<VendorTerm> {
+fn upgrade_terms(profile: &BuildProfile, notes: &mut Vec<(String, Text)>) -> Vec<VendorTerm> {
     let mut drafts = Drafts::default();
     let mut classes: Vec<String> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
     for target in &profile.slots {
         let Some(slot) = target.slot() else { continue };
-        if let Some(class) = target.item_class.as_deref().map(str::trim)
-            && !class.is_empty()
-            && !classes.iter().any(|c| c.eq_ignore_ascii_case(class))
-        {
-            classes.push(class.to_string());
+        let known = slot_classes(target);
+        if known.is_empty() {
+            unknown.push(slot.to_string());
+        }
+        for class in known {
+            if !classes.iter().any(|c| c.eq_ignore_ascii_case(&class)) {
+                classes.push(class);
+            }
         }
         for stat in target.stats.iter().filter(|s| s.kind.is_craftable()) {
             for (id, draft) in stat_drafts(&stat.template, stat.weight, slot) {
@@ -214,10 +218,40 @@ fn upgrade_terms(profile: &BuildProfile) -> Vec<VendorTerm> {
             );
         }
     }
-    if let Some(filter) = class_filter(&classes) {
-        drafts.add("class".into(), filter);
+    // One slot of unknown class and the filter would hide its items: no filter at all.
+    if unknown.is_empty() {
+        if let Some(filter) = class_filter(&classes) {
+            drafts.add("class".into(), filter);
+        }
+    } else {
+        notes.push(note(
+            "vendor_class_unknown",
+            &[("slots", unknown.join(", "))],
+        ));
     }
     sorted(drafts.into_terms(true))
+}
+
+/// The item classes of a slot's item: its `Item Class:` line when it has one, else the
+/// classes its base type's name tells (PoB items have no class line; the slot tells
+/// armour and jewellery, only the base tells a weapon or off-hand). Empty when unknown.
+fn slot_classes(target: &SlotTarget) -> Vec<String> {
+    if let Some(class) = target
+        .item_class
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        return vec![class.to_string()];
+    }
+    target
+        .base_type
+        .as_deref()
+        .map(slot::item_classes_for_base)
+        .unwrap_or_default()
+        .iter()
+        .map(|c| (*c).to_string())
+        .collect()
 }
 
 /// The filter that keeps the highlights to the item classes the build uses (a crossbow
@@ -432,9 +466,16 @@ fn assemble(
     terms.sort_by_key(|t| t.role != TermRole::All);
     let mut any_parts: Vec<String> = Vec::new();
     let mut all_parts: Vec<String> = Vec::new();
+    // A filter that does not fit means no alternative may be added either: without it they
+    // would highlight items the filter was there to hide.
+    let mut filter_left_out = false;
     for term in &mut terms {
         if off.contains(&term.id) {
             term.status = TermStatus::Off;
+            continue;
+        }
+        if term.role == TermRole::Any && filter_left_out {
+            term.status = TermStatus::OverLimit;
             continue;
         }
         let parts = match term.role {
@@ -451,6 +492,7 @@ fn assemble(
             };
             parts.pop();
             term.status = TermStatus::OverLimit;
+            filter_left_out |= term.role == TermRole::All;
         }
     }
     let mut notes = notes;
@@ -842,6 +884,11 @@ fn note(code: &str, params: &[(&str, String)]) -> (String, Text) {
         "vendor_all_bases_off" => {
             "Every base is turned off or left out: turn one on to get a search.".to_string()
         }
+        "vendor_class_unknown" => format!(
+            "The item class of {} is not known, so the search is not limited to your build's \
+             item classes.",
+            p("slots")
+        ),
         "vendor_all_terms_off" => {
             "Every search term is turned off or left out: turn one on to get a search.".to_string()
         }

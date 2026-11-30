@@ -624,6 +624,7 @@ export const ja: Catalog = {
   "rust.up_what_budget": "主要ステータス（最大 3）がビルドの値の 70% 以上",
   "rust.up_what_ideal": "すべてのステータスがビルドの値の 110% 以上",
   "rust.up_what_recommended": "すべてのステータスがビルドの値の 90% 以上",
+  "rust.vendor_class_unknown": "{slots} のアイテムクラスが不明なため、検索はビルドのアイテムクラスに限定されません。",
   "rust.vendor_all_terms_off": "すべての検索項目がオフか除外されています。検索を作るには一つオンにしてください。",
   "rust.vendor_all_bases_off": "すべてのベースがオフか除外されています。検索を作るには一つオンにしてください。",
   "rust.vendor_level_not_filtered": "アイテムレベルで絞り込んでいません：クラフトデータがまだ読み込まれていません（アップグレードかクラフトのビューを一度開いてください）。",
