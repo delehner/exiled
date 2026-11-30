@@ -83,6 +83,10 @@ struct LeagueConfig {
     /// Game version whose tables give the essences (`--essences fetch`), e.g. "0.5.5.10".
     #[serde(default)]
     dat_patch: Option<String>,
+    /// SHA-256 of the exported essence tables of `dat_patch` (`essences::PINNED_TABLES`):
+    /// tool, schema or game drift fails the build.
+    #[serde(default)]
+    dat_tables: BTreeMap<String, String>,
 }
 
 struct Options {
@@ -176,9 +180,15 @@ fn options(id: &str, out: Option<PathBuf>, f: &HashMap<String, String>) -> Resul
                 };
                 // Beside the RePoE cache: `<cache>/../dat/<patch>/`.
                 let root = cache.parent().map_or(cache.clone(), Path::to_path_buf);
-                Some(essences::export(&root, &patch)?)
+                let dir = essences::export(&root, &patch)?;
+                essences::verify_tables(&dir, &config.dat_tables)?;
+                Some(dir)
             }
-            Some(dir) => Some(PathBuf::from(dir)),
+            Some(dir) => {
+                let dir = PathBuf::from(dir);
+                essences::verify_tables(&dir, &config.dat_tables)?;
+                Some(dir)
+            }
         },
     })
 }

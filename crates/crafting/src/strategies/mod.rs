@@ -60,6 +60,7 @@ const NOTE_FORESEE: &str = "Hinekora's Lock: previews of different currencies ar
 const NOTE_WEIGHTS: &str = "Chances use the data's weights (uniform within the eligible pool unless observed weights are loaded): estimates.";
 
 const NOTE_FRACTURED_BASE: &str = "Starts from a bought base that already has the fractured target mod (and nothing else worth keeping); starting over means buying another.";
+const NOTE_ESSENCE_ONLY: &str = "A target mod only an essence gives: its Perfect Essence replaces a mod as soon as the item has one not in the target (with the side's crystallisation omen when the side is full), and again whenever the mod is lost.";
 const NOTE_DESECRATE: &str = "Desecration: the revealed options come from the item's regular pool and the Abyssal mods; an unwanted desecrated mod is removed with an Omen of Light before trying again.";
 
 /// What the library builds plans for.
@@ -742,6 +743,58 @@ impl<'a> Lib<'a> {
         out
     }
 
+    /// Target mods only an essence gives (no regular mod that rolls on the base meets the
+    /// requirement), each with the first Perfect Essence (or alloy) that adds it.
+    fn essence_only(&self) -> Vec<(usize, &'a MethodDef, Affix)> {
+        let mut out: Vec<(usize, &'a MethodDef, Affix)> = Vec::new();
+        for (m, r, affix, _) in self.replacing() {
+            let rolls = self.e.data().mods.iter().any(|d| {
+                rollable(d, &self.tags, self.ilvl, ModKind::Regular)
+                    && meets(&self.tiers, d, &self.t.requirements[r])
+            });
+            if !rolls && !out.iter().any(|(x, ..)| *x == r) {
+                out.push((r, m, affix));
+            }
+        }
+        out
+    }
+
+    /// `body` guarded by the essence-only target mods: while one is missing and the item has
+    /// an unwanted mod, its Perfect Essence (with the side's crystallisation omen when the
+    /// side is full) instead.
+    fn essence_guard(&self, body: Step) -> (Step, bool) {
+        let only = self.essence_only();
+        let guarded = !only.is_empty();
+        let step = only.into_iter().fold(body, |body, (r, m, affix)| {
+            let replace = match self.side(&m.id, OmenOn::Remove, affix) {
+                Some(c) => if_else(
+                    Condition::FreeAffix { affix },
+                    vec![use_(&m.id)],
+                    vec![use_(&c)],
+                ),
+                None => use_(&m.id),
+            };
+            // Only with an unwanted mod on the item: the essence removes a random removable
+            // mod first (none on a base with only its fractured mod), likeliest the junk.
+            if_else(
+                Condition::All {
+                    of: vec![
+                        !Condition::HasMod {
+                            requirement: self.t.requirements[r].clone(),
+                        },
+                        Condition::UnwantedMods {
+                            affix: None,
+                            at_least: 1,
+                        },
+                    ],
+                },
+                vec![replace],
+                vec![body],
+            )
+        });
+        (step, guarded)
+    }
+
     fn perfect_essences(&mut self) {
         for (m, r, affix, kind) in self.replacing() {
             // With the side's crystallisation omen when the side is full, so the removal
@@ -1084,6 +1137,7 @@ impl<'a> Lib<'a> {
                 let Some(body) = self.build_then_desecrate(&exalt.id, &bone.id, d) else {
                     continue;
                 };
+                let (body, guarded) = self.essence_guard(body);
                 let mut steps = match start {
                     Some(_) => Vec::new(),
                     None => self.magic_to_rare(),
@@ -1105,6 +1159,9 @@ impl<'a> Lib<'a> {
                 let mut notes = vec![NOTE_DESECRATE, NOTE_REVEAL, NOTE_OMEN];
                 if start.is_some() {
                     notes.insert(0, NOTE_FRACTURED_BASE);
+                }
+                if guarded {
+                    notes.push(NOTE_ESSENCE_ONLY);
                 }
                 let needs: &[&str] = match start {
                     Some(_) => &[ids::ANNUL],
@@ -1132,6 +1189,11 @@ impl<'a> Lib<'a> {
     fn finish_fractured(&mut self, start: &Item, price: f64, d: Option<usize>) {
         for exalt in self.exalts() {
             let id = format!("fractured_finish:{}", exalt.id);
+            let (body, guarded) = self.essence_guard(self.clean_or_fill(&exalt.id));
+            let mut notes = vec![NOTE_FRACTURED_BASE, NOTE_OMEN];
+            if guarded {
+                notes.push(NOTE_ESSENCE_ONLY);
+            }
             self.push(
                 id.clone(),
                 format!(
@@ -1140,11 +1202,11 @@ impl<'a> Lib<'a> {
                 ),
                 &[ids::ANNUL],
                 vec![Step::Repeat {
-                    steps: vec![self.clean_or_fill(&exalt.id)],
+                    steps: vec![body],
                     until: Condition::TargetHit,
                     max_times: crate::strategy::MAX_REPEAT,
                 }],
-                vec![NOTE_FRACTURED_BASE, NOTE_OMEN],
+                notes,
             );
             if let Some(c) = self.out.last_mut()
                 && c.id == id

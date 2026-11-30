@@ -531,7 +531,8 @@ jobs:
               with:
                   toolchain: stable
 
-            # npx runs pathofexile-dat at the version pinned in xtask (DAT_TOOL).
+            # xtask installs pathofexile-dat from xtask/dat/package-lock.json
+            # (npm ci --ignore-scripts) and runs it with npx --no-install.
             - name: Set up Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:

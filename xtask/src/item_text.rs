@@ -195,17 +195,7 @@ fn export_dat(cache: &Path) -> Result<PathBuf, String> {
         "exporting ClientStrings and ItemClasses of {patch} with {} (GGG patch CDN)",
         crate::essences::DAT_TOOL
     );
-    let status = std::process::Command::new("npx")
-        .args(["--yes", crate::essences::DAT_TOOL])
-        .current_dir(&dir)
-        .status()
-        .map_err(|e| format!("running npx {}: {e}", crate::essences::DAT_TOOL))?;
-    if !status.success() {
-        return Err(format!(
-            "npx {} failed ({status})",
-            crate::essences::DAT_TOOL
-        ));
-    }
+    crate::essences::run_dat_tool(&dir)?;
     Ok(tables)
 }
 

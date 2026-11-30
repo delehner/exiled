@@ -353,7 +353,7 @@ fn origins(output: &ToolOutput) -> Vec<PriceOrigin> {
         ToolOutput::BuildCost(Some(summary)) => {
             summary.slots.iter().filter_map(|s| s.origin).for_each(add);
         }
-        ToolOutput::CraftPlan(_) => add(PriceOrigin::CraftEstimate),
+        ToolOutput::CraftPlan { .. } => add(PriceOrigin::CraftEstimate),
         ToolOutput::SuggestUpgrades(report) => {
             let planned = [&report.expected, &report.conservative]
                 .into_iter()

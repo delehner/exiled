@@ -119,7 +119,8 @@ impl ToolName {
                 name: "craft_plan",
                 description: "A craft plan for a slot of the build: method, steps, chance \
                     per attempt and expected cost with p50/p90, from live currency prices. \
-                    Probabilities are estimates.",
+                    Probabilities are estimates; `timed_out` means the search stopped \
+                    early and a cheaper plan may exist.",
                 input_schema: r#"{"type":"object","properties":{"slot":{"type":"string"}},"required":["slot"]}"#,
                 network: NetworkUse::Aggregated,
                 uses_progress: false,
@@ -264,7 +265,12 @@ pub enum ToolOutput {
     },
     BuildCost(Option<BuildCostSummary>),
     SlotTargets(Vec<SlotTarget>),
-    CraftPlan(Box<CraftPlanSummary>),
+    CraftPlan {
+        plan: Box<CraftPlanSummary>,
+        /// The time budget ran out (or the plan was stopped) before every strategy was
+        /// priced: `plan` is the best found so far, and a cheaper one may exist.
+        timed_out: bool,
+    },
     /// Same report the upgrades view shows for the same budget and slot.
     SuggestUpgrades(Box<UpgradeReport>),
     GuideNextSteps {
