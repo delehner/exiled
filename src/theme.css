@@ -71,7 +71,15 @@
   --glow: rgb(226 110 50 / 0.55);
   --focus: #f6dc8c;
   --shadow: 0 18px 40px -18px rgb(0 0 0 / 0.85);
-  --frame: inset 0 0 0 3px var(--surface), inset 0 0 0 4px rgb(255 230 180 / 0.06);
+  --frame-hairline: rgb(255 230 180 / 0.06);
+  --frame: inset 0 0 0 3px var(--surface), inset 0 0 0 4px var(--frame-hairline);
+  --frame-sm: inset 0 0 0 2px var(--surface), inset 0 0 0 3px var(--frame-hairline);
+  --gold-haze: rgb(201 162 90 / 0.08);
+  --ember-haze: rgb(150 50 24 / 0.18);
+  --header-bg: rgb(12 10 8 / 0.9);
+  --tabs-bg: rgb(12 10 8 / 0.6);
+  --line-soft: rgb(58 48 38 / 0.6);
+  --text-shadow-deep: drop-shadow(0 2px 10px rgb(0 0 0 / 0.6));
 
   /* Roles used by the components */
   --accent: var(--primary-strong);

@@ -231,15 +231,15 @@
     color: var(--text-muted);
   }
   .league {
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .league select {
     font: inherit;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
   .bar {
     display: flex;

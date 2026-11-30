@@ -120,7 +120,7 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 2px 10px rgb(0 0 0 / 0.6));
+    filter: var(--text-shadow-deep);
   }
   .unit {
     font-family: var(--font-ui);
