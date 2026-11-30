@@ -24,7 +24,7 @@ use item_parser::{Item, Rarity};
 use serde::Serialize;
 use tokio::sync::Mutex;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
     #[error(
         "the current league is unknown (poe2scout is unavailable or lists no current league yet); set the league in Settings"
@@ -283,6 +283,9 @@ pub struct Pricer {
     /// could not be downloaded yet. Prices of another league are not served then, and
     /// trade searches it.
     detected: std::sync::Mutex<Option<String>>,
+    /// The error of the last poe2scout download that left no prices, repeated by
+    /// [`Pricer::price`] within `SCOUT_RETRY`.
+    last_scout_error: std::sync::Mutex<Option<Error>>,
 }
 
 impl Pricer {
@@ -309,6 +312,7 @@ impl Pricer {
             league: std::sync::RwLock::new(league),
             league_next_check: std::sync::Mutex::new(None),
             detected: std::sync::Mutex::new(None),
+            last_scout_error: std::sync::Mutex::new(None),
         }
     }
 
@@ -374,6 +378,14 @@ impl Pricer {
             return Ok(None);
         }
         let mut cache = self.cache.lock().await;
+        // With no prices at all, a failed poe2scout download is not repeated on every key
+        // press: the same error comes back until `SCOUT_RETRY` passes.
+        if cache.is_none()
+            && lock(&self.scout_failed_at).is_some_and(|at| at.elapsed() < SCOUT_RETRY)
+            && let Some(e) = lock(&self.last_scout_error).clone()
+        {
+            return Err(e);
+        }
         self.refresh(&mut cache).await?;
         Ok(cache.as_ref().and_then(|(_, snap)| snap.quote(item)))
     }
@@ -494,14 +506,20 @@ impl Pricer {
                 *lock(&self.league_next_check) = Some(Instant::now() + self.config.league_check);
                 Ok(())
             }
-            // Keep serving the old snapshot (same league) if a refresh fails.
-            Err(_) if cache.is_some() => Ok(()),
             Err(e) => {
-                // Look at the league list again soon: poe2scout may still be filling in
-                // the new league.
-                if set.is_none() {
-                    *lock(&self.league_next_check) = Some(Instant::now() + SCOUT_RETRY);
+                // The download may have found a new current league (`detected`): keep
+                // serving the old snapshot only if it is still of the target league.
+                let target = self.target_league();
+                let keep = cache.as_ref().is_some_and(|(_, snap)| {
+                    target
+                        .as_ref()
+                        .is_none_or(|l| l.eq_ignore_ascii_case(&snap.league))
+                });
+                if keep {
+                    return Ok(());
                 }
+                *cache = None;
+                *lock(&self.last_scout_error) = Some(e.clone());
                 Err(e)
             }
         }
@@ -807,6 +825,45 @@ mod tests {
         let seen = fake.seen.lock().unwrap();
         assert_eq!(seen[0].0, "New");
         assert!(!seen[0].2, "no rates from the old league");
+    }
+
+    #[tokio::test]
+    async fn the_hourly_refresh_finding_a_new_league_drops_the_old_prices() {
+        let list = leagues(&[("Old", true)]);
+        let server = scout_server_with(list.clone(), &["New"]);
+        let config = Config {
+            // Every lookup is a full refresh; the league check never runs.
+            refresh: Duration::ZERO,
+            ..scout_config(&server.url, Duration::from_secs(3600))
+        };
+        let pricer = pricer_with(config, fake_rare());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Old");
+
+        *list.lock().unwrap() = vec![("Old", false), ("New", true)];
+        let err = chaos_league(&pricer).await.unwrap_err();
+        assert!(
+            matches!(&err, Error::ScoutUnavailable(r) if r == "HTTP 503"),
+            "{err:?}"
+        );
+        assert!(pricer.cache.lock().await.is_none(), "old league dropped");
+    }
+
+    #[tokio::test]
+    async fn a_dead_poe2scout_is_asked_at_most_once_per_retry_window() {
+        let server = test_server::TestServer::start(|_, _| (503, "{}".into()));
+        let pricer = pricer_with(scout_config(&server.url, Duration::ZERO), fake_rare());
+        for _ in 0..3 {
+            let err = chaos_league(&pricer).await.unwrap_err();
+            assert!(
+                matches!(&err, Error::ScoutUnavailable(r) if r == "HTTP 503"),
+                "{err:?}"
+            );
+        }
+        assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+        // A league change is worth a fresh try right away.
+        pricer.set_league(Some("Dawn".into()));
+        let _ = chaos_league(&pricer).await;
+        assert_eq!(server.requests().len(), 2);
     }
 
     #[tokio::test]
