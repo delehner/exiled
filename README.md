@@ -18,6 +18,7 @@ Early development. What exists today:
 - `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.
 - Optional game log: with **Read game log (Client.txt)** turned on in the settings (off by default), the overlay shows your character's level and the current zone, read from the game's log file.
 - `crates/log_watcher`: follows the game's `Client.txt` read-only and turns it into typed events (level up, zone entered, area level).
+- `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config). Not wired into the app yet.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases.

@@ -6,6 +6,13 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- Edit the trade search: open "Edit search" under a trade price to turn each mod on or off and set its min and max, and to add item level, quality and corrupted filters. Click "Search again" to price the edited search, or "Reset" to go back to the item's values. A new search only runs when you click, through the same rate limit as Alt+D; while the trade site asks you to wait, the button counts down.
+- "Check for updates" in the tray menu: shows the overlay and checks for a new version right away. The banner says whether an update is available, exiled is up to date, or the check failed.
+
 ## [0.1.0] - 2026-11-29
 
 First release.

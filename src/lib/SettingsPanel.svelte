@@ -121,7 +121,7 @@
   </p>
 
   <label class="row path">
-    Log file
+    Client.txt path
     <input
       type="text"
       bind:value={logPathInput}

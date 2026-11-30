@@ -62,7 +62,7 @@ Editing needs the overlay to take clicks: if click-through is on, press Alt+Shif
 
 **Why two keys?** exiled never sends keys to the game, per the GGG third-party policy ([ADR 0001](adr/0001-first-architecture-decisions.md)). You copy the item, exiled reads the copy.
 
-exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates** and **Quit**.
+exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit**.
 
 ### Settings
 
@@ -71,7 +71,7 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 - **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D or click **Search again**; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
-- **Log file**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
+- **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
@@ -86,14 +86,14 @@ What exiled does with the log:
 - It only uses level-up, zone and area-level lines; everything else in the file is skipped. At start it reads the last 512 KiB to find where you are; it never goes through the whole history.
 - Nothing read from the log leaves your machine.
 
-Where it looks when **Log file** is empty:
+Where it looks when **Client.txt path** is empty:
 
 | Install | `Client.txt` |
 | --- | --- |
 | Steam | `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt`, plus the same folder in every other Steam library (from Steam's `steamapps\libraryfolders.vdf`) |
 | Standalone (GGG installer) | `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt` or `C:\Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt` |
 
-For any other folder, paste the full path in **Log file**.
+For any other folder, paste the full path in **Client.txt path**.
 
 Limits: only the English game client's messages are recognised. The log has no character id, so a party member's level up would show too. The line formats come from community tools and have not been checked against every patch yet.
 
@@ -107,7 +107,7 @@ Right-click the exiled tray icon → **Quit**.
 
 ## Uninstall
 
-Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall**, or run the uninstaller in the install folder. To remove your settings too, delete `%APPDATA%\com.delehner.exiled`.
+Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall**, or run the uninstaller in the install folder. To remove your settings and logs too, delete `%APPDATA%\com.delehner.exiled` and `%LOCALAPPDATA%\com.delehner.exiled`.
 
 ## Troubleshooting
 
@@ -118,6 +118,14 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 | "The clipboard does not hold a Path of Exile item" | Hover the item in game and press Ctrl+C before Alt+D. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
 | "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
-| "Game log not found" | The game is not in a default folder. Set **Log file** in the settings to the full path of `logs\Client.txt` in the game folder. |
+| "Game log not found" | The game is not in a default folder. Set **Client.txt path** in the settings to the full path of `logs\Client.txt` in the game folder. |
 | "Waiting for the game log" | The file does not exist yet at that path: start the game once, or fix the path. |
 | Level or zone stays "?" | Nothing was logged yet since exiled started reading: change zone or level up. A client in another language is not supported. |
+
+### Log file
+
+exiled writes what goes wrong (a hotkey taken by another app, an invalid settings file, a failed price lookup or update check, a crash) to `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log`. Right-click the tray icon → **Open log folder** to open it. The file is capped at 1 MB; when it fills up it becomes `exiled.log.1` (replacing the older one) and a new `exiled.log` starts, so the logs never take more than about 2 MB. Times are in UTC.
+
+The log never holds clipboard text that is not an item, nor keys or tokens. Attach `exiled.log` (and `exiled.log.1`, if there is one) when you report a problem.
+
+For more detail, set the environment variable `EXILED_LOG` to `debug` (for example `setx EXILED_LOG debug` in a terminal), then quit exiled from the tray and start it again. Remove the variable (or set it to `info`) to go back to the default. Other values: `warn`, `error`, `trace`, `off`.

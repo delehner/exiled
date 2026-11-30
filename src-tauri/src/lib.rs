@@ -14,9 +14,13 @@
 //!
 //! The game log (`Client.txt`) is read only when the player turned it on in the settings
 //! (off by default), read-only, for the level and zone line in the overlay (`game_log`).
+//!
+//! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
+//! tray opens it.
 
 mod game_log;
 mod hotkeys;
+mod logging;
 mod settings;
 mod updater;
 
@@ -43,6 +47,7 @@ const TRAY: &str = "exiled";
 const MENU_SHOW: &str = "tray:show";
 const MENU_SETTINGS: &str = "tray:settings";
 const MENU_CHECK_UPDATES: &str = "tray:check-updates";
+const MENU_LOG_FOLDER: &str = "tray:log-folder";
 const MENU_QUIT: &str = "tray:quit";
 
 /// What the UI receives for each price check.
@@ -112,6 +117,8 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
+            // First, so every later warning (settings, hotkeys, tray) lands in the file.
+            logging::init(app.handle());
             let settings_file = settings::path(&app.path().app_config_dir()?);
             let loaded = settings::load(&settings_file);
             let state = Arc::new(State {
@@ -406,8 +413,8 @@ fn on_toggle_click_through(app: &AppHandle) {
     let _ = window.emit("click-through", enabled);
 }
 
-/// Tray icon with Show overlay, Settings, Check for updates, the unavailable hotkeys
-/// (disabled) and Quit.
+/// Tray icon with Show overlay, Settings, Check for updates, Open log folder, the
+/// unavailable hotkeys (disabled) and Quit.
 /// Left click shows the overlay; right click opens the menu.
 fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
@@ -429,6 +436,13 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
         app,
         MENU_CHECK_UPDATES,
         "Check for updates",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_LOG_FOLDER,
+        "Open log folder",
         true,
         None::<&str>,
     )?)?;
@@ -490,6 +504,7 @@ fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
             show_from_tray(app);
             updater::check_in_background(app, true);
         }
+        MENU_LOG_FOLDER => logging::open_folder(app),
         MENU_QUIT => app.exit(0),
         _ => {}
     }
