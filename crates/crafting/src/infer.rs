@@ -56,8 +56,8 @@ impl Engine {
         let values_changed = kept.iter().any(|(_, _, x, y)| x != y);
 
         let mut out = Vec::new();
-        for (mi, def) in self.data().methods.iter().enumerate() {
-            let Ok(dist) = self.apply_exact(&ctx, &b, mi, &split) else {
+        for (mi, def) in self.methods().iter().enumerate() {
+            let Ok(dist) = self.apply_exact(&ctx, &b, mi, &split, &[]) else {
                 continue;
             };
             let mut likelihood: f64 = dist

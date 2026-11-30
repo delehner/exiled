@@ -27,6 +27,105 @@ pub struct Dataset {
     pub mods: Vec<ModDef>,
     /// Currencies, essences and any other way to change an item.
     pub methods: Vec<MethodDef>,
+    /// Omens: modifiers of the next use of some methods. The engine adds one method per
+    /// (method, omen) pair, with id `"<method>+<omen>"` (one omen per use: whether omens stack
+    /// is unconfirmed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub omens: Vec<OmenDef>,
+    /// Per-item limits on special modifiers (one crafted and one desecrated since 0.5.0).
+    #[serde(default, skip_serializing_if = "Limits::is_empty")]
+    pub limits: Limits,
+}
+
+/// How many modifiers of a [`ModKind`] an item may have; `None` = no limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    #[serde(default)]
+    pub crafted: Option<u32>,
+    #[serde(default)]
+    pub desecrated: Option<u32>,
+}
+
+impl Limits {
+    pub fn is_empty(&self) -> bool {
+        self.crafted.is_none() && self.desecrated.is_none()
+    }
+
+    pub fn of(&self, kind: ModKind) -> Option<u32> {
+        match kind {
+            ModKind::Regular => None,
+            ModKind::Crafted => self.crafted,
+            ModKind::Desecrated => self.desecrated,
+        }
+    }
+}
+
+/// Where a modifier comes from. Random additions draw from one kind's pool
+/// ([`Effect::AddRandom`] `pool`); crafted mods are only added by [`Effect::AddGuaranteed`].
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ModKind {
+    #[default]
+    Regular,
+    Crafted,
+    Desecrated,
+}
+
+impl ModKind {
+    pub fn is_regular(&self) -> bool {
+        *self == ModKind::Regular
+    }
+}
+
+/// An omen: changes the effects of the next use of one of `applies_to`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OmenDef {
+    pub id: String,
+    /// Display name (`"Omen of Sinistral Exaltation"`), also the price name.
+    pub name: String,
+    /// [`MethodDef::id`]s it can modify.
+    pub applies_to: Vec<String>,
+    /// Applied to every matching effect of the method. Each must match at least one.
+    pub modifiers: Vec<OmenModifier>,
+}
+
+/// Which of a method's effects an omen modifier changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OmenOn {
+    /// [`Effect::AddRandom`].
+    Add,
+    /// [`Effect::RemoveRandom`].
+    Remove,
+}
+
+/// What an omen changes. Only rules the game text documents are here; see
+/// `docs/research/crafting-data.md` for the omens left out (Homogenising, Catalysing,
+/// Sanctification, Blessed, Putrefaction).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OmenModifier {
+    /// Only prefixes or suffixes (Sinistral/Dextral Exaltation, Coronation, Erasure,
+    /// Annulment, Crystallisation, Necromancy).
+    OnlyAffix { on: OmenOn, affix: Affix },
+    /// A different count (Greater Exaltation: add 2; Greater Annulment: remove 2).
+    SetCount { on: OmenOn, count: u32 },
+    /// The removal takes the lowest-level modifier, ties uniform (Whittling).
+    RemoveLowestLevel,
+    /// The removal only takes modifiers of this kind (Light: desecrated).
+    RemoveOnlyKind { kind: ModKind },
+    /// Additions fill this affix first, then any (Sinistral/Dextral Alchemy: "the maximum
+    /// number of prefix/suffix modifiers").
+    FillFirst { affix: Affix },
+    /// Additions only pick mods with this tag (Sovereign/Liege/Blackblooded: Ulaman,
+    /// Amanamu, Kurgal).
+    RequireTag { tag: String },
+    /// The revealed options can be rerolled this many times more (Abyssal Echoes: 1).
+    RerollChoices { times: u32 },
 }
 
 /// Item rarity, as far as crafting cares. Uniques are not crafted.
@@ -108,6 +207,10 @@ pub struct ItemClass {
     pub name: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Affix caps for this class when they differ from [`Dataset::rarities`] (basic jewels:
+    /// 2 prefixes + 2 suffixes on a rare).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarities: Option<RarityLimits>,
 }
 
 /// A base type (`"Plate Vest"`). An item's tags are its class tags plus these.
@@ -146,6 +249,12 @@ pub struct ModDef {
     /// an effect such as an essence).
     #[serde(default)]
     pub weights: Vec<SpawnWeight>,
+    /// Regular (default), crafted or desecrated.
+    #[serde(default, skip_serializing_if = "ModKind::is_regular")]
+    pub kind: ModKind,
+    /// Modifier tags (e.g. `"ulaman"` on desecrated mods), for omens that filter by tag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// One value of a modifier, rolled uniformly in `min..=max`. Values are integers; a source
@@ -216,6 +325,22 @@ pub struct Requires {
     /// The item needs at least this many modifiers that can be removed (not fractured).
     #[serde(default)]
     pub min_mods: u32,
+    /// The item needs at least this many modifiers, fractured included (Fracturing Orb: 4).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_total_mods: u32,
+    /// The item may have at most this many fractured modifiers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_fractured: Option<u32>,
+    /// Highest item level the method works on (Gnawed bones: 64).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_item_level: Option<u32>,
+    /// The item needs at least one of these tags (bones by item class); empty = any item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub any_tag: Vec<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// The generic operations every method is made of.
@@ -235,6 +360,19 @@ pub enum Effect {
         min_mod_level: u32,
         #[serde(default)]
         affix: Option<Affix>,
+        /// Which pool the additions draw from (desecration: `desecrated`). A kind with a
+        /// [`Limits`] entry stops adding once the item has that many.
+        #[serde(default, skip_serializing_if = "ModKind::is_regular")]
+        pool: ModKind,
+        /// The player sees this many options (independent weighted draws) and keeps the best
+        /// for the target (desecration's reveal; the option count is unconfirmed). 0 or 1 =
+        /// a plain random addition.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        choose_from: u32,
+        /// When the item has no free prefix and no free suffix, a random removable modifier
+        /// is removed first to make room (desecration on a full item).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        make_room: bool,
     },
     /// Removes `count` modifiers, one at a time, uniformly among those not fractured
     /// (and of `affix`, when set).
@@ -244,6 +382,12 @@ pub enum Effect {
         #[serde(default)]
         affix: Option<Affix>,
     },
+    /// Fractures one random modifier not yet fractured: it can no longer be removed or
+    /// rerolled (Fracturing Orb).
+    Fracture,
+    /// Foresight (Hinekora's Lock): changes nothing by itself; a strategy's
+    /// [`crate::Step::Foresee`] uses such a method to preview outcomes before choosing.
+    Foresee,
     /// Rerolls the values of every mod not fractured, within its range (Divine Orb).
     RerollValues,
     /// Adds a fixed modifier, chosen by the item's tags (first matching entry). The method

@@ -158,12 +158,21 @@ impl<'a> Plan<'a> {
             Ok(n_target + extra.len() - 1)
         })?;
         reqs.extend(extra);
+        for instr in &program {
+            if let Instr::Foresee { lock, .. } = instr
+                && !engine.foresees(*lock)
+            {
+                return Err(Error::InvalidStrategy(format!(
+                    "`{}` is not a foresight method (its only effect must be `foresee`)",
+                    engine.methods()[*lock].id
+                )));
+            }
+        }
         let split = engine.roll_split(&reqs);
 
         let mut missing = Vec::new();
         let use_price = engine
-            .data()
-            .methods
+            .methods()
             .iter()
             .map(|m| {
                 m.cost_items()
@@ -205,6 +214,10 @@ impl<'a> Plan<'a> {
         })
     }
 
+    fn goal(&self) -> &[ReqC] {
+        &self.reqs[..self.n_target]
+    }
+
     fn hit(&self, st: &State) -> bool {
         self.engine.all_met(&self.reqs[..self.n_target], st)
     }
@@ -220,7 +233,28 @@ impl<'a> Plan<'a> {
                     >= *k
             }
             CondC::HasMod(i) => self.engine.req_met(&self.reqs[*i], st),
-            CondC::FreeAffix(a) => self.engine.has_free(st, *a),
+            CondC::FreeAffix(a) => self.engine.has_free(&self.ctx, st, *a),
+            CondC::MissingTarget(a) => self.reqs[..self.n_target]
+                .iter()
+                .any(|r| r.affix == Some(*a) && !self.engine.req_met(r, st)),
+            CondC::UnwantedMods(a, k) => {
+                st.mods
+                    .iter()
+                    .filter(|i| !i.fractured && a.is_none_or(|a| self.engine.affix_of(i.m) == a))
+                    .filter(|i| {
+                        !self.reqs[..self.n_target]
+                            .iter()
+                            .any(|r| self.engine.req_met_by(r, i))
+                    })
+                    .count() as u32
+                    >= *k
+            }
+            CondC::TargetModFractured => st.mods.iter().any(|i| {
+                i.fractured
+                    && self.reqs[..self.n_target]
+                        .iter()
+                        .any(|r| self.engine.req_met_by(r, i))
+            }),
             CondC::Not(c) => !self.holds(c, st),
             CondC::All(cs) => cs.iter().all(|c| self.holds(c, st)),
             CondC::Any(cs) => cs.iter().any(|c| self.holds(c, st)),
@@ -257,8 +291,8 @@ impl Moments {
         }
     }
 
-    /// Adds `p ×` (this child after paying `c` for one use of `method`).
-    fn add(&mut self, p: f64, c: f64, method: usize, child: &Moments) {
+    /// Adds `p ×` (this child after paying `c` for one use of each of `uses`).
+    fn add(&mut self, p: f64, c: f64, uses: &[usize], child: &Moments) {
         self.ps += p * child.ps;
         self.s1 += p * (child.s1 + c * child.ps);
         self.s2 += p * (child.s2 + 2.0 * c * child.s1 + c * c * child.ps);
@@ -266,7 +300,7 @@ impl Moments {
         self.f1 += p * (child.f1 + c * child.pf);
         self.f2 += p * (child.f2 + 2.0 * c * child.f1 + c * c * child.pf);
         for j in 0..self.su.len() {
-            let own = if j == method { 1.0 } else { 0.0 };
+            let own = uses.iter().filter(|&&u| u == j).count() as f64;
             self.su[j] += p * (child.su[j] + own * child.ps);
             self.fu[j] += p * (child.fu[j] + own * child.pf);
         }
@@ -319,6 +353,43 @@ impl Exact<'_, '_> {
                 }
             }
             Instr::Jump(to) => self.eval(*to, 0, st)?,
+            Instr::Foresee {
+                lock,
+                options,
+                accept,
+                otherwise,
+            } => {
+                let lock_price = plan.use_price[*lock];
+                let mut out = Moments::zero(n);
+                let mut left = 1.0;
+                for &o in options {
+                    let Ok(dist) =
+                        plan.engine
+                            .apply_exact(&plan.ctx, st, o, &plan.split, plan.goal())
+                    else {
+                        continue;
+                    };
+                    let mut taken = 0.0;
+                    for (s, p) in &dist {
+                        if plan.holds(accept, s) {
+                            let child = self.eval(pc + 1, 0, s)?;
+                            out.add(
+                                left * p,
+                                lock_price + plan.use_price[o],
+                                &[*lock, o],
+                                &child,
+                            );
+                            taken += p;
+                        }
+                    }
+                    left *= 1.0 - taken;
+                }
+                if left > 0.0 {
+                    let child = self.eval(*otherwise, 0, st)?;
+                    out.add(left, lock_price, &[*lock], &child);
+                }
+                out
+            }
             Instr::Restart => Moments::leaf(false, n),
             Instr::Stop => Moments::leaf(plan.hit(st), n),
         };
@@ -338,7 +409,10 @@ impl Exact<'_, '_> {
         skip: (usize, u32),
     ) -> Result<Moments, Error> {
         let plan = self.plan;
-        let dist = match plan.engine.apply_exact(&plan.ctx, st, method, &plan.split) {
+        let dist = match plan
+            .engine
+            .apply_exact(&plan.ctx, st, method, &plan.split, plan.goal())
+        {
             Ok(d) => d,
             Err(_) => return self.eval(skip.0, skip.1, st),
         };
@@ -346,7 +420,7 @@ impl Exact<'_, '_> {
         let mut out = Moments::zero(plan.use_price.len());
         for (s, p) in &dist {
             let child = self.eval(next.0, next.1, s)?;
-            out.add(*p, c, method, &child);
+            out.add(*p, c, &[method], &child);
         }
         Ok(out)
     }
@@ -367,7 +441,10 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng) -> (bool, f64) {
         };
         match instr {
             Instr::Use(m) => {
-                if let Ok(next) = plan.engine.apply_sample(&plan.ctx, &st, *m, rng) {
+                if let Ok(next) = plan
+                    .engine
+                    .apply_sample(&plan.ctx, &st, *m, plan.goal(), rng)
+                {
                     st = next;
                     cost += plan.use_price[*m];
                 }
@@ -381,7 +458,10 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng) -> (bool, f64) {
                 if k >= *max_uses || plan.holds(until, &st) {
                     pc += 1;
                     k = 0;
-                } else if let Ok(next) = plan.engine.apply_sample(&plan.ctx, &st, *method, rng) {
+                } else if let Ok(next) =
+                    plan.engine
+                        .apply_sample(&plan.ctx, &st, *method, plan.goal(), rng)
+                {
                     st = next;
                     cost += plan.use_price[*method];
                     k += 1;
@@ -398,6 +478,28 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng) -> (bool, f64) {
                 };
             }
             Instr::Jump(to) => pc = *to,
+            Instr::Foresee {
+                lock,
+                options,
+                accept,
+                otherwise,
+            } => {
+                cost += plan.use_price[*lock];
+                let mut taken = false;
+                for &o in options {
+                    if let Ok(next) = plan
+                        .engine
+                        .apply_sample(&plan.ctx, &st, o, plan.goal(), rng)
+                        && plan.holds(accept, &next)
+                    {
+                        st = next;
+                        cost += plan.use_price[o];
+                        taken = true;
+                        break;
+                    }
+                }
+                pc = if taken { pc + 1 } else { *otherwise };
+            }
             Instr::Restart => return (false, cost),
             Instr::Stop => return (plan.hit(&st), cost),
         }
@@ -498,7 +600,7 @@ fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
 
     let mut usage: Vec<Usage> = Vec::new();
     if p > 0.0 {
-        for (i, def) in plan.engine.data().methods.iter().enumerate() {
+        for (i, def) in plan.engine.methods().iter().enumerate() {
             let uses = (m.su[i] + m.fu[i]) / p;
             if uses <= 0.0 {
                 continue;
