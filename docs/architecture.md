@@ -114,12 +114,14 @@ One `State` in `src-tauri/src/lib.rs` (`app.manage(Arc<State>)`) holds everythin
 |---|---|---|
 | `pricer` | `lib.rs` | `pricing::Pricer` (poe2scout cache, trade source, rate limiter, build cost cache) |
 | `settings` | `settings.rs` | `Settings`, including `TelemetryConsent` (#68) and the agent's opt-ins (#66) |
-| `last_check` | `lib.rs` (issue #63) | last parsed `Item` from the hotkey, in memory only |
+| `last_check` | `lib.rs` (issue #63) | `LastCheck`: last parsed `Item` from the hotkey and, once priced, its `Quote` (a check id keeps a late quote off a newer item); in memory only. The single source of the checked item for the price links, upgrades, crafting's buy price and the agent's `ItemRef::LastChecked` |
+| `check_seq` | `lib.rs` | id of the latest price check |
 | `builds` | `builds.rs` | `Build`, `BuildCost`, run state |
 | `game_log` | `game_log.rs` | watcher and `LogStatus` |
 | `guide` | `guide.rs` (#64) | steps for the current build, manual level |
-| `upgrades` | `upgrades.rs` (#65) | last suggestions (cheap to recompute) |
-| `crafting` | `crafting.rs` (#67) | `Box<dyn CraftPlanner>` with the league data, last plans |
+| `upgrades` | `upgrades.rs` (#65) | the craft option source (`PlannerOptions` over crafting's planner once the data loads; `NoCraftOptions` before) |
+| `crafting` | `crafting.rs` (#67) | the shared `Arc<EnginePlanner>` (league data + the telemetry weights in use), last plans, "Search buy price" results |
+| `telemetry` | `telemetry.rs` (#68) | collector (craft detector with `RuleInference`, or `EngineInference` once real league data is loaded), local counts, upload queue, server aggregates |
 | `agent` | `agent.rs` (#66) | conversation, provider, cancel flag |
 
 Events (Rust → UI):
@@ -153,7 +155,13 @@ Rules: commands return data; events only notify. A view opened in the middle of 
 
 Navigating never sends a request to the trade API or reads the clipboard: a view opened by a link shows cached results and waits for a click.
 
-`App.svelte` renders the view of `nav.route` (a tab row for price, build, guide, upgrades and agent; craft opens only from a link, since it needs a target) and a back button; views whose panel is not built yet show `Placeholder.svelte`, which each feature issue replaces with its panel. The price view reads the build (`get_build`) and the item's slots (`item_slots`, a wrapper over `domain::slot::slots_for_item_class`) to decide which links to show: "Compare to my slot" offers the item's slots the build has (all of them when it has none), one button per slot when there are several. A view opened with `last_checked` reads the item with `get_last_check` (memory only; `None` before the first check, after a check that found no item, and after a restart).
+`App.svelte` renders the view of `nav.route` (a tab row for price, build, guide, upgrades and agent; craft opens only from a link, since it needs a target) and a back button; every route renders its feature's panel (`BuildPanel`, `GuidePanel`, `UpgradesPanel`, `CraftPanel`, `AgentPanel`, `SettingsPanel` with `AssistantSettings` and `TelemetryToggle`) with the route's context. The price view reads the build (`get_build`) and the item's slots (`item_slots`, a wrapper over `domain::slot::slots_for_item_class`) to decide which links to show: "Compare to my slot" offers the item's slots the build has (all of them when it has none), one button per slot when there are several. A view opened with `last_checked` reads the item with `get_last_check`, and the Rust side of upgrades, crafting and the agent read the same `last_check` (memory only; `None` before the first check, after a check that found no item, and after a restart).
+
+### How the features feed each other (1.0 integration)
+
+- **Crafting → upgrades.** When crafting's league data loads (and each time its weights change), `crafting.rs` hands `upgrades::PlannerOptions` over the shared planner to the upgrades (`SlotPlanner`: best plan per slot with a 1.5 s search), so the build-wide plan weighs crafting each non-unique slot. The upgrades report loads the data the first time.
+- **Telemetry ↔ crafting.** The planner uses `get_crafting_weights`' weights (server aggregates only with telemetry on, else this machine's own counts) through `crafting::TemplateWeights` (keyed by stat template, a factor over the data weight), re-weighted when they change; without weights, the data's own. With real league data (published or cached, not the bundled synthetic league), telemetry's craft detector explains crafts with `EngineInference` (`Engine::from_parsed` + `Engine::infer`, grouped into the record's currencies), falling back to the rules for items the data can't map. Consent rules are unchanged: nothing is sent without telemetry on.
+- **Agent → everything.** `suggest_upgrades` is the upgrades `report` (truncated to `limit`), `craft_plan` is crafting's `craft_plan_for_agent`, `guide_next_steps` is `guide::agent::next_steps` (progress only through the message's `ProgressPermit`), `price_item` of `last_checked` reuses the check's quote (no new search), `build_cost` returns the last build price.
 
 ## 7. Policy matrix
 
@@ -175,7 +183,7 @@ The feature issues are split so up to four agents can work at once with little f
 
 | Issue | Owns (new files unless noted) | Touches (only these lines) |
 |---|---|---|
-| #63 Navigation + last check | `src/App.svelte`, `src/lib/nav.svelte.ts`, `src/lib/Placeholder.svelte`; link buttons in `QuoteView.svelte`, `BuildPanel.svelte`, `BuildCostPanel.svelte` | `lib.rs`: `last_check`, `get_last_check` |
+| #63 Navigation + last check | `src/App.svelte`, `src/lib/nav.svelte.ts`; link buttons in `QuoteView.svelte`, `BuildPanel.svelte`, `BuildCostPanel.svelte` | `lib.rs`: `last_check`, `get_last_check` |
 | #64 Build guide | `crates/guide/**`, `docs/research/passive-tree-data.md`, `data/passive-tree/**`, `src-tauri/src/guide.rs`, `src/lib/GuidePanel.svelte` | shared touch points |
 | #65 Upgrades | `crates/upgrades/**`, `src-tauri/src/upgrades.rs`, `src/lib/UpgradesPanel.svelte`, `src/lib/SlotCompare.svelte` | shared touch points |
 | #66 Agent | `crates/agent/**`, `src-tauri/src/agent.rs`, `src/lib/AgentPanel.svelte`; `settings.rs`, `SettingsPanel.svelte` and `types.ts` (`Settings`) this round | shared touch points, `docs/dependencies.md` (`keyring`) |
@@ -184,7 +192,7 @@ The feature issues are split so up to four agents can work at once with little f
 
 Shared touch points: `Cargo.toml` (`members`), `src-tauri/Cargo.toml` (one dependency line), `src-tauri/src/lib.rs` (`mod`, one `State` field, the `generate_handler!` entries), `src/App.svelte` (one view branch), `CLAUDE.md`/`README.md` (one Layout line), `docs/install.md` (one section per feature). Changing a `domain` type is allowed in the PR that needs it, with `src/lib/domain.ts` updated in the same PR and called out in the description.
 
-Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. #68 (telemetry) follows #66 for `settings.rs`/`SettingsPanel.svelte`, and meets #57/#67 at the crafting `WeightSource`. The agent's guide, upgrades and craft tools answer "not available yet" until those land, and are wired in small follow-ups.
+Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. #68 (telemetry) follows #66 for `settings.rs`/`SettingsPanel.svelte`, and meets #57/#67 at the crafting `WeightSource`. The 1.0 integration PR merged them all and wired the agent's guide, upgrades and craft tools, the shared `last_check`, crafting as the upgrades' craft source, and telemetry's weights and inference into the crafting planner (section 6).
 
 ## 9. Telemetry
 

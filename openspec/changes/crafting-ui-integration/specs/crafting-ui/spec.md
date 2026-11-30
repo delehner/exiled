@@ -50,7 +50,7 @@ Código: `crates/crafting/src/domain.rs`, `src-tauri/src/crafting.rs` (`cancel_c
 
 ### Requirement: Planner compartilhado com upgrades
 
-O planner SHALL poder ser compartilhado (`Arc<EnginePlanner>` implementa `domain::CraftPlanner`), para o otimizador de upgrades (#65, `upgrades::PlannerOptions`) usar o mesmo planner da tela de craft: o melhor plano para cada slot não único, nada para únicos, bases sem dados e alvos inalcançáveis.
+O planner SHALL poder ser compartilhado (`Arc<EnginePlanner>` implementa `domain::CraftPlanner`), para o otimizador de upgrades (`upgrades::PlannerOptions`) usar o mesmo planner da tela de craft: o melhor plano para cada slot não único, nada para únicos, bases sem dados e alvos inalcançáveis.
 
 Código: `crates/domain/src/craft.rs` (`impl CraftPlanner for Arc<T>`), `crates/crafting/src/domain.rs`
 
@@ -58,6 +58,17 @@ Código: `crates/domain/src/craft.rs` (`impl CraftPlanner for Arc<T>`), `crates/
 
 - **WHEN** o otimizador de upgrades planeja os slots de um build com um anel único
 - **THEN** o anel único não recebe plano
+
+### Requirement: Upgrades recebem o planner ao carregar
+
+Ao carregar os dados de crafting, e a cada troca de pesos, o app SHALL entregar o planner compartilhado aos upgrades (`Upgrades::set_craft_source` com `PlannerOptions`).
+
+Código: `src-tauri/src/crafting.rs` (`reweigh`, `SlotPlanner`), `src-tauri/src/upgrades.rs`
+
+#### Scenario: Primeiro plano da build
+
+- **WHEN** o jogador abre os upgrades antes de abrir o Craft view
+- **THEN** os dados de crafting carregam e o plano da build já considera craftar
 
 ### Requirement: Plano de craft sem trade
 
@@ -88,7 +99,7 @@ Código: `src/lib/CraftPanel.svelte`, `src/App.svelte`, `src/lib/BuildPanel.svel
 
 ### Requirement: Comprar vs. craftar rotulado como estimativa
 
-O preço de compra SHALL vir do tier do último build cost para o slot ou do preço do último item checado; uma busca de trade nova SHALL acontecer só por clique em "Search buy price" (uma busca + um fetch, ADR 0005). Média, p50/p90 e chance por tentativa SHALL ser rotulados como estimativa, com a origem dos pesos e de cada preço.
+O preço de compra SHALL vir do tier do último build cost para o slot ou do preço do último item checado (a cotação guardada no `last_check` compartilhado); uma busca de trade nova SHALL acontecer só por clique em "Search buy price" (uma busca + um fetch, ADR 0005). Média, p50/p90 e chance por tentativa SHALL ser rotulados como estimativa, com a origem dos pesos e de cada preço.
 
 Código: `src/lib/CraftPanel.svelte`, `src-tauri/src/crafting.rs` (`craft_buy_price`), `crates/pricing/src/trade/`
 

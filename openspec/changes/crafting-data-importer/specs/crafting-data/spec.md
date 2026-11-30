@@ -18,7 +18,7 @@ Código: `xtask/src/main.rs`, `xtask/Cargo.toml`, `.cargo/config.toml`
 
 ### Requirement: Dados do jogo fora do repositório
 
-Os dados derivados dos arquivos do jogo MUST NOT ser commitados: `data/*/` SHALL ficar no `.gitignore`, exceto `data/synthetic/`, uma liga inventada que serve aos testes e de reserva no app e que SHALL se declarar sintética no `manifest.json`.
+Os dados derivados dos arquivos do jogo MUST NOT ser commitados: `data/*/` SHALL ficar no `.gitignore`, exceto `data/synthetic/` e `data/passive-tree/` (só manifesto e README do guia; o arquivo gerado é ignorado lá), uma liga inventada que serve aos testes e de reserva no app e que SHALL se declarar sintética no `manifest.json`.
 
 Código: `.gitignore`, `data/synthetic/`
 
@@ -88,7 +88,7 @@ Código: `crates/crafting/src/remote.rs`, `crates/crafting/tests/remote.rs`
 
 ### Requirement: Loader da pasta da liga
 
-`League::load` SHALL montar o `Dataset` do motor a partir de `data/<liga>/` (ou de um pacote publicado), recusando arquivos inválidos com o nome do arquivo e o erro, e um teste SHALL carregar todas as pastas de `data/*/` presentes e checar a integridade referencial (classes com bases, pools com mods existentes do afixo certo, tiers em ordem de nível, caps por classe com classe existente).
+`League::load` SHALL montar o `Dataset` do motor a partir de `data/<liga>/` (ou de um pacote publicado), recusando arquivos inválidos com o nome do arquivo e o erro, e um teste SHALL carregar todas as pastas de liga de `data/*/` presentes e checar a integridade referencial (classes com bases, pools com mods existentes do afixo certo, tiers em ordem de nível, caps por classe com classe existente).
 
 Código: `crates/crafting/src/loader.rs`, `crates/crafting/tests/league_data.rs`
 
@@ -96,6 +96,17 @@ Código: `crates/crafting/src/loader.rs`, `crates/crafting/tests/league_data.rs`
 
 - **WHEN** `manifest.json` tem um campo fora do esquema
 - **THEN** o load falha com `LoadError` apontando `manifest.json`
+
+### Requirement: Só pastas de liga contam como liga
+
+`League::folders` SHALL devolver só as pastas de `data/` cujo `manifest.json` tem o campo `league`; outros dados do jogo em `data/` (como `data/passive-tree/` do guia) SHALL ficar de fora. Uma pasta com `manifest.json` inválido SHALL contar como liga, para falhar no load em vez de sumir.
+
+Código: `crates/crafting/src/loader.rs` (`League::folders`), `crates/crafting/tests/league_data.rs` (`folders_skip_non_league_data`)
+
+#### Scenario: Árvore passiva ao lado das ligas
+
+- **WHEN** `data/` tem `synthetic/` e `passive-tree/`
+- **THEN** o teste de integridade carrega só `synthetic/`
 
 ### Requirement: Regras de limite e caps nos dados
 
@@ -132,7 +143,7 @@ Código: `crates/crafting/src/from_parsed.rs`
 
 ### Requirement: Dados mínimos e atribuição
 
-Os dados publicados SHALL guardar só os campos que o motor usa (ids, níveis, grupos, tags, faixas, texto do mod), sem arte, áudio ou conteúdo do PoE2DB, wiki ou Craft of Exile, e `NOTICE`, `data/README.md` e `manifest.json` SHALL dizer que os dados derivam dos arquivos do jogo e pertencem à GGG.
+Os dados publicados SHALL guardar só os campos que o motor usa (ids, níveis, grupos, tags, faixas, texto do mod), sem arte, áudio ou conteúdo do PoE2DB, wiki ou Craft of Exile, e `NOTICE`, `data/NOTICE`, `data/README.md` e `manifest.json` SHALL dizer que os dados derivam dos arquivos do jogo e pertencem à GGG.
 
 Código: `NOTICE`, `data/README.md`, `xtask/src/main.rs` (manifest)
 

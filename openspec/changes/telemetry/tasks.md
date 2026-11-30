@@ -19,8 +19,8 @@
 ## 4. Pesos no motor
 
 - [x] 4.1 Fontes de peso: uniforme → local → agregado do servidor só com consentimento (`get_crafting_weights`, no formato `weights.json` do `crates/crafting` do #70)
-- [ ] 4.2 Toda estimativa mostra a `WeightsOrigin` (a tela de craft é do #67; o status da telemetria já mostra a origem)
-- [ ] 4.3 Trocar `RuleInference` por um `Inference` com `crafting::Engine::infer` quando houver dados reais da liga (#70, importador)
+- [x] 4.2 Toda estimativa mostra a `WeightsOrigin` (status da telemetria e rótulo de cada plano no `CraftPanel`; o planner usa os pesos de `get_crafting_weights` via `crafting::TemplateWeights`)
+- [x] 4.3 `Inference` com `crafting::Engine::infer` (+ `from_parsed`) quando houver dados reais da liga; `RuleInference` como fallback (integração 1.0)
 
 ## 5. Textos e verificação
 

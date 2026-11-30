@@ -24,5 +24,5 @@ Fase 5 do `docs/plan.md`, no escopo do 1.0 decidido pelo Denilson (2026-11-30, i
 
 - Issue #66; branch `agent/66-ai-agent`, PR em draft.
 - `crates/agent/**` (novo), `src-tauri/src/agent.rs` (novo), `src-tauri/src/settings.rs`, `src-tauri/src/builds.rs` (dois acessores `pub(crate)`), `src-tauri/src/lib.rs` (ponto de contato), `src/lib/SettingsPanel.svelte`, `src/lib/AssistantSettings.svelte` (novo), `src/lib/types.ts` (`Settings`), `src/lib/AgentPanel.svelte` (novo), `src/App.svelte` (ponto de contato), `docs/dependencies.md`, `docs/install.md`, `CLAUDE.md`, `README.md`.
-- Ferramentas de guia, upgrades e crafting respondem "not available yet" até #64, #65 e #67 entrarem; `last_checked` responde `NoItem` até a #63.
+- Ferramentas de guia, upgrades e crafting respondem com as próprias features (`guide::agent::next_steps`, `upgrades::report`, `craft_plan_for_agent`); `price_item` de `last_checked` lê o `last_check` do app (integração do 1.0 com #63, #64, #65 e #67).
 - Inegociáveis da GGG respeitados: nenhuma entrada ao jogo, nenhuma leitura de clipboard, no máximo uma busca de trade por mensagem com permissão, do `Client.txt` só nível, classe/ascendência e zona com opt-in próprio. Sem telemetria: nada vai ao nosso backend.

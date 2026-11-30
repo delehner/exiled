@@ -7,7 +7,7 @@
 
 ## 2. Otimização da build inteira
 
-- [x] 2.1 Opções por slot: manter, comprar (tiers do build cost), craftar (`CraftOptionSource`; `NoCraftOptions` até a #67), item checado
+- [x] 2.1 Opções por slot: manter, comprar (tiers do build cost), craftar (`CraftOptionSource`; `PlannerOptions` sobre o planner do crafting quando os dados carregam, `NoCraftOptions` antes), item checado
 - [x] 2.2 Alocação por DP (mochila de múltipla escolha) com restrições de ganhos que não somam (resistências e atributos no build inteiro; item checado em um slot)
 - [x] 2.3 Busca tabu determinística quando a DP não prova o ótimo
 - [x] 2.4 Risco: chance de caber no orçamento (amostragem com semente fixa), conservador (p90) e esperado (média)
@@ -20,6 +20,7 @@
 - [x] 3.2 `UpgradesPanel.svelte` e `SlotCompare.svelte`: lado a lado, ranking com motivo e origem, filtro de orçamento e slot, visão esperada/conservadora, links para o Build view ("Price this build") e para o plano de craft
 - [x] 3.3 Ferramenta `suggest_upgrades`: saída `UpgradeReport` em `domain::tools`; `upgrades::report` (shell) é a função que o `ToolBackend` da #66 chama
 - [x] 3.4 `docs/install.md`: seção de upgrades
+- [x] 3.5 Integração do 1.0: item checado do `last_check` compartilhado (sai o `remember_check`), planner do crafting como fonte de craft, `suggest_upgrades` ligado no agente
 
 ## 4. Verificação
 

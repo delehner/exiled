@@ -2,9 +2,9 @@
 
 ### Requirement: Rotas do overlay
 
-O overlay SHALL mostrar uma view por vez, escolhida por `nav.route` (`price`, `build`, `guide`, `upgrades`, `craft`, `agent`, `settings`), com abas para `price`, `build`, `guide`, `upgrades` e `agent` e botão voltar para a rota anterior (ou para `price` sem histórico). A view `craft` SHALL abrir só por link, com um alvo. Views ainda sem painel SHALL mostrar um placeholder com o contexto da rota.
+O overlay SHALL mostrar uma view por vez, escolhida por `nav.route` (`price`, `build`, `guide`, `upgrades`, `craft`, `agent`, `settings`), com abas para `price`, `build`, `guide`, `upgrades` e `agent` e botão voltar para a rota anterior (ou para `price` sem histórico). A view `craft` SHALL abrir só por link, com um alvo.
 
-Código: `src/App.svelte`, `src/lib/nav.svelte.ts`, `src/lib/Placeholder.svelte`
+Código: `src/App.svelte`, `src/lib/nav.svelte.ts`
 
 #### Scenario: Voltar
 
@@ -16,10 +16,16 @@ Código: `src/App.svelte`, `src/lib/nav.svelte.ts`, `src/lib/Placeholder.svelte`
 - **WHEN** o jogador clica no botão de configurações e depois clica nele de novo
 - **THEN** a view `settings` abre e depois fecha, voltando à view anterior
 
-#### Scenario: Feature ainda não implementada
+### Requirement: Cada rota com o seu painel
 
-- **WHEN** o jogador navega para `agent` antes da issue do agente entrar
-- **THEN** a view mostra o placeholder "Coming soon"
+Cada rota SHALL mostrar o painel da sua feature (`BuildPanel`, `GuidePanel`, `UpgradesPanel`, `CraftPanel`, `AgentPanel`, `SettingsPanel` com `AssistantSettings` e `TelemetryToggle`), com o contexto da rota (slot, item comparado, alvo do craft, pergunta pré-preenchida).
+
+Código: `src/App.svelte`
+
+#### Scenario: Link abre o painel com o contexto
+
+- **WHEN** o jogador clica em "Compare to my Ring 1" no resultado do price check
+- **THEN** a view `upgrades` abre o `UpgradesPanel` com o slot "Ring 1" e o item checado lado a lado
 
 ### Requirement: Nova checagem mostra a view de preço
 
@@ -34,9 +40,9 @@ Código: `src/App.svelte` (evento `check`), `src/lib/nav.svelte.ts` (`showPriceC
 
 ### Requirement: Último item checado só em memória
 
-A cada price check, o app SHALL guardar em memória o último item já parseado (`item_parser::Item`), antes de avisar o UI, e SHALL limpá-lo quando a checagem não acha item. O app MUST NOT guardar o texto do clipboard nem persistir o item em disco, e SHALL expô-lo pelo comando `get_last_check`, usado como `ItemRef::LastChecked` pelas ferramentas do agente.
+A cada price check, o app SHALL guardar em memória o último item já parseado (`item_parser::Item`), antes de avisar o UI, e SHALL limpá-lo quando a checagem não acha item. O app MUST NOT guardar o texto do clipboard nem persistir o item em disco, e SHALL expô-lo pelo comando `get_last_check`.
 
-Código: `src-tauri/src/lib.rs` (campo `last_check` no `State`, `State::set_last_check`, comando `get_last_check`)
+Código: `src-tauri/src/lib.rs` (`LastCheck`, campo `last_check` no `State`, `State::set_last_check`, comando `get_last_check`)
 
 #### Scenario: Último item disponível
 
@@ -52,6 +58,17 @@ Código: `src-tauri/src/lib.rs` (campo `last_check` no `State`, `State::set_last
 
 - **WHEN** o app é reiniciado
 - **THEN** `get_last_check` não devolve item nenhum
+
+### Requirement: Uma fonte só do item checado
+
+Quando a checagem acha preço, o `last_check` SHALL guardar também a cotação, só se aquela checagem ainda for a última. Ele SHALL ser a única fonte do item checado: `get_last_check`, os upgrades (comparação e item checado com o preço), o preço de compra do Craft view e `ItemRef::LastChecked` do agente.
+
+Código: `src-tauri/src/lib.rs` (`State::set_last_quote`, `State::last_checked`), `upgrades.rs`, `crafting.rs`, `agent.rs`
+
+#### Scenario: Cotação atrasada não vai para outro item
+
+- **WHEN** o jogador checa um raro e, antes da cotação chegar, checa outro item
+- **THEN** a cotação do primeiro não fica no `last_check` do segundo
 
 ### Requirement: Links entre features só quando fazem sentido
 
@@ -73,6 +90,17 @@ Código: `src/App.svelte`, `src-tauri/src/lib.rs` (`item_slots`), `crates/domain
 
 - **WHEN** o jogador checa um anel com um build importado que usa "Ring 1" e "Ring 2"
 - **THEN** o resultado oferece "Compare to my" com um botão para "Ring 1" e outro para "Ring 2"
+
+### Requirement: Perguntar ao assistente sobre o item
+
+O resultado do price check SHALL oferecer "Ask the assistant", que abre a view `agent` com uma pergunta sobre o item checado pré-preenchida; a pergunta MUST NOT ser enviada sem o clique do jogador em enviar.
+
+Código: `src/App.svelte` (`askPrompt`), `src/lib/AgentPanel.svelte` (`prompt`)
+
+#### Scenario: Perguntar ao assistente
+
+- **WHEN** o jogador clica em "Ask the assistant" no resultado do price check
+- **THEN** a view `agent` abre com a pergunta sobre o item no campo de texto, e nada é enviado ao provedor até ele clicar em enviar
 
 ### Requirement: Links por slot do build
 

@@ -64,7 +64,7 @@ Editing needs the overlay to take clicks: if click-through is on, press the clic
 
 ### Build and build cost
 
-Click **Build** in the overlay header. In Path of Building (PoE 2), open **Import/Export Build** and copy the build code, then paste it in the box (Ctrl+V) and click **Import**. Paste the code itself: links such as pobb.in or poe.ninja are not opened. exiled shows the class, ascendancy and level, the main skill, the skill groups and the items per slot. The code is saved to `%APPDATA%\com.delehner.exiled\build.json` and loaded again next time; **Change build** replaces it, **Remove** deletes it. A new price check (F2 by default) switches back to the price view; click **Build** to return.
+Click the **Build** tab under the overlay header. In Path of Building (PoE 2), open **Import/Export Build** and copy the build code, then paste it in the box (Ctrl+V) and click **Import**. Paste the code itself: links such as pobb.in or poe.ninja are not opened. exiled shows the class, ascendancy and level, the main skill, the skill groups and the items per slot. The code is saved to `%APPDATA%\com.delehner.exiled\build.json` and loaded again next time; **Change build** replaces it, **Remove** deletes it. A new price check (F2 by default) switches back to the price view; click **Build** to return.
 
 **Price this build** prices every equipped item (a weapon also used as the swap weapon counts once):
 
@@ -79,7 +79,7 @@ The table shows each slot's three prices and the totals (in divines above one di
 
 ### Build guide
 
-With a build imported, click **Guide** in the overlay header. It shows the next steps of the build at your level: passives to allocate, gems to add, swap or remove, and gear to look for. Tick a step when it is done (the marks stay on this computer). Gear steps have **Find an upgrade** and **Craft it** links; following them never searches the trade site.
+With a build imported, click the **Guide** tab. It shows the next steps of the build at your level: passives to allocate, gems to add, swap or remove, and gear to look for. Tick a step when it is done (the marks stay on this computer). Gear steps have **Find an upgrade** and **Craft it** links; following them never searches the trade site.
 
 - **Your level:** type it in **My level** and click **Set**, or leave it empty: with **Read game log** on, the guide follows your level and zone from `Client.txt` by itself (nothing from the log leaves your computer); otherwise it uses the build's level. **Follow game log / build** clears a typed level.
 - **Stages and levels:** the guide uses Path of Building's passive tree specs, skill sets and item sets as levelling stages, in order. Name them with a level or act ("Level 1-12", "Act 2") to place each stage; without one, passive points are spread between level 1 and the build's level (an estimate), gear uses the item's level requirement, and the first skill set starts at level 1.
@@ -89,13 +89,13 @@ exiled puts an icon in the system tray (notification area; it may be under the ^
 
 ### Upgrades
 
-Click **Upgrades** in the overlay header (with a build imported). Everything here comes from what the app already has: the build, your last **Price this build**, the last item you price-checked and the poe2scout currency prices. Nothing on this page searches the trade site or reads the clipboard.
+Click the **Upgrades** tab (with a build imported), or **Compare to my …** on a price check, or **Upgrades** next to a slot in the Build view. Everything here comes from what the app already has: the build, your last **Price this build**, the last item you price-checked and the poe2scout currency prices. Nothing on this page searches the trade site or reads the clipboard.
 
 - **Compare to my slot**: the last item you price-checked side by side with the build's item in its slot (rings: pick Ring 1 or Ring 2), stat by stat: now, the item, what the build wants. Resistances, life, mana, energy shield and attributes are compared as totals (implicit and rune lines included).
 - **Invest here first**: type a budget in divines and click **Update**. exiled picks one option per slot (keep, buy at a build price tier, craft, or the item you checked) that gives the build the most within the budget, and lists the steps in the order to buy, each with its cost, where the price came from, and how (which tier to search, or the craft steps). **Expected** counts crafts at their average cost; **Conservative** at the cost 9 crafts in 10 stay under. The chance the whole plan fits your budget is shown too.
 - **By slot**: every option ranked by gain per divine, with the stats that change most.
 
-Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options appear once crafting plans are available.
+Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options come from the same planner as the Craft view (the first time, exiled loads the crafting data, which can take a few seconds; each slot gets a shorter search than the Craft view, so its plan may differ slightly from **Craft** for that slot).
 
 ### Craft plans (buy vs craft)
 
@@ -175,7 +175,7 @@ Limits: only the English game client's messages are recognised. The log has no c
 
 ### Assistant
 
-**Ask** in the overlay header opens the assistant: ask about your build, item prices, upgrades or levelling in your own words. It answers with numbers from exiled's own tools (poe2scout prices, the trade site, your build and its last price) and lists the tools it used under each answer, with where the numbers came from. It never guesses a price.
+The **Assistant** tab opens the assistant (or **Ask the assistant** on a price check, which fills in a question about that item; nothing is sent until you click Send): ask about your build, item prices, upgrades or levelling in your own words. It answers with numbers from exiled's own tools (poe2scout prices, the trade site, your build and its last price) and lists the tools it used under each answer, with where the numbers came from. It never guesses a price.
 
 Set it up once:
 

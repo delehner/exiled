@@ -1,8 +1,8 @@
 # data
 
-League-versioned crafting data, one folder per league (`data/<league>/`), read by `crates/crafting` (`League::load` in `crates/crafting/src/loader.rs`). Crafting rules live in data, not in code.
+League-versioned crafting data, one folder per league (`data/<league>/`), read by `crates/crafting` (`League::load` in `crates/crafting/src/loader.rs`; `League::folders` takes only folders whose `manifest.json` names a league). Crafting rules live in data, not in code. The build guide's passive tree has its own folder, `data/passive-tree/` (manifest with hashes and README; see there). Attribution for all game data: [`NOTICE`](NOTICE).
 
-**Only `data/synthetic/` is in git.** It is a made-up test league (numbers invented, mod texts in the game's wording so real Ctrl+C captures map onto it) used by the tests and bundled with the app as the offline fallback. Real leagues are derived from the game files, which belong to Grinding Gear Games (`NOTICE`): they are generated locally, gitignored (`/data/*/` except `synthetic`), and distributed to the app as published bundles (below).
+**Of the leagues, only `data/synthetic/` is in git.** It is a made-up test league (numbers invented, mod texts in the game's wording so real Ctrl+C captures map onto it) used by the tests and bundled with the app as the offline fallback. Real leagues are derived from the game files, which belong to Grinding Gear Games (`NOTICE`): they are generated locally, gitignored (`/data/*/` except `synthetic` and `passive-tree`), and distributed to the app as published bundles (below).
 
 | File | Written by | Holds |
 |---|---|---|

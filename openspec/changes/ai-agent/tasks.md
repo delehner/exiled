@@ -22,4 +22,4 @@
 
 - [x] 4.1 fmt/clippy/test, `npm run check && npm run build` locais; clippy do app para Windows
 - [ ] 4.2 CI verde (App: Build no Windows) e teste manual com uma chave real (pergunta do critério de aceite)
-- [ ] 4.3 Ligar `last_checked` (#63) e as ferramentas de guia, upgrades e crafting (#64, #65, #67) em PRs pequenos
+- [x] 4.3 Ligar `last_checked` (#63) e as ferramentas de guia, upgrades e crafting (#64, #65, #67) (PR de integração do 1.0)

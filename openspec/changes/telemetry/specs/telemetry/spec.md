@@ -62,9 +62,9 @@ Código: `src-tauri/src/lib.rs` (`price_check` → `Telemetry::on_check`), `crat
 
 ### Requirement: Craft deduzido de dois checks
 
-Dois checks seguidos do mesmo item com diff compatível com uma currency SHALL virar observação de craft; ambíguos são ponderados e diffs sem regra são descartados.
+Dois checks seguidos do mesmo item com diff compatível com uma currency SHALL virar observação de craft; ambíguos são ponderados e diffs sem explicação são descartados. A explicação SHALL ficar atrás da trait `Inference` (regras em `RuleInference`).
 
-Código: `crates/telemetry/src/craft.rs` (`Detector`, `RuleInference`)
+Código: `crates/telemetry/src/craft.rs` (`Detector`, `Inference`, `RuleInference`)
 
 #### Scenario: Craft detectado
 
@@ -75,6 +75,17 @@ Código: `crates/telemetry/src/craft.rs` (`Detector`, `RuleInference`)
 
 - **WHEN** dois checks seguidos do mesmo raro têm dois mods a mais ou um mod mantido com outro valor
 - **THEN** nenhuma observação de craft é criada
+
+### Requirement: Motor de crafting explica os crafts
+
+Com dados reais da liga carregados (publicados ou em cache, nunca a liga sintética), o app SHALL plugar no detector o motor (`Engine::from_parsed` nos dois itens + `Engine::infer`, métodos agrupados nas currencies do registro); itens que os dados não mapeiam e erros do motor SHALL cair nas regras. Os itens parseados MUST NOT entrar no registro.
+
+Código: `src-tauri/src/crafting.rs` (`EngineInference`), `src-tauri/src/telemetry.rs` (`set_inference`)
+
+#### Scenario: Motor explica com dados reais
+
+- **WHEN** os dados publicados da liga estão carregados e o jogador checa o mesmo raro antes e depois de um Exalted Orb
+- **THEN** o motor ranqueia os métodos que explicam o mod novo e o registro leva Exalted com o peso do motor
 
 ### Requirement: Só campos parseados
 
@@ -152,11 +163,22 @@ Código: `crates/telemetry/src/local.rs` (`LocalStore`), `crates/telemetry/src/w
 - **WHEN** a telemetria está ligada e o backend publicou agregados da liga
 - **THEN** os pesos vêm do servidor, com origem `server`
 
+### Requirement: Pesos aprendidos no planner
+
+O `EnginePlanner` do Craft view, dos upgrades e do agente SHALL usar os pesos de `get_crafting_weights` (por template de stat, `crafting::TemplateWeights`: fator sobre o peso dos dados, origem `local` ou `server`) e SHALL ser repesado quando eles mudam; sem pesos, fica o peso dos dados da liga.
+
+Código: `crates/crafting/src/weights.rs` (`TemplateWeights`), `src-tauri/src/crafting.rs` (`reweigh`, `weighted`)
+
+#### Scenario: Pesos locais no plano
+
+- **WHEN** a telemetria está desligada e o jogador já checou itens da liga
+- **THEN** os planos de craft usam os pesos locais e mostram a origem `local`
+
 ### Requirement: Origem dos pesos visível
 
 Toda estimativa de craft SHALL mostrar a `WeightsOrigin`.
 
-Código: `src/lib/TelemetryToggle.svelte` (origem no status); tela de craft (planejado, #67)
+Código: `src/lib/TelemetryToggle.svelte` (origem no status), `src/lib/CraftPanel.svelte` (rótulo dos pesos em cada plano)
 
 #### Scenario: Status da telemetria
 

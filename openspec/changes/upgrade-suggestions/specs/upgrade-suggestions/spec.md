@@ -60,9 +60,9 @@ Código: `crates/upgrades/src/lib.rs`, `crates/upgrades/src/options.rs`, `src/li
 
 ### Requirement: Nenhuma requisição nova
 
-Comparação e sugestões SHALL usar só dados em memória (build, último build cost, último item checado já parseado, `Pricer::rates_snapshot`) e MUST NOT iniciar busca de trade nem ler o clipboard. Sem build cost, a UI SHALL pedir o clique em "Price this build".
+Comparação e sugestões SHALL usar só dados em memória (build, último build cost, o `last_check` compartilhado do app com a cotação da checagem, `Pricer::rates_snapshot`) e os planos do motor de crafting (locais além do poe2scout), e MUST NOT iniciar busca de trade nem ler o clipboard. Sem build cost, a UI SHALL pedir o clique em "Price this build".
 
-Código: `src-tauri/src/upgrades.rs`, `src-tauri/src/builds.rs` (`profile_and_cost`)
+Código: `src-tauri/src/upgrades.rs`, `src-tauri/src/builds.rs` (`profile_and_cost`), `src-tauri/src/lib.rs` (`last_check`)
 
 #### Scenario: Sem build cost
 
@@ -92,13 +92,24 @@ Código: `crates/upgrades/src/optimize.rs`
 
 #### Scenario: Sem integração de crafting
 
-- **WHEN** não há fonte de planos de craft (`NoCraftOptions`, antes da #67)
+- **WHEN** não há fonte de planos de craft (`NoCraftOptions`: os dados de crafting ainda não carregaram ou falharam)
 - **THEN** as opções por slot são só manter, comprar e o item checado, e o relatório diz que não há planos de craft
 
 #### Scenario: Sem orçamento
 
 - **WHEN** o jogador não informa orçamento
 - **THEN** o plano escolhe a melhor opção de cada slot (`unbounded`)
+
+### Requirement: Opções de craft do planner do crafting
+
+As opções de craft SHALL vir do planner do Craft view: `PlannerOptions` sobre o `EnginePlanner` compartilhado (com os pesos em uso), com busca mais curta por slot (1,5 s); o relatório SHALL carregar os dados de crafting na primeira vez.
+
+Código: `crates/upgrades/src/craft.rs` (`PlannerOptions`), `src-tauri/src/crafting.rs` (`SlotPlanner`), `src-tauri/src/upgrades.rs` (`report`)
+
+#### Scenario: Craft entra no plano
+
+- **WHEN** os dados de crafting estão carregados e um slot não único tem stats que o motor conhece
+- **THEN** o plano considera craftar esse slot pelo melhor plano do motor, com o custo esperado ou o p90 conforme a visão
 
 ### Requirement: Otimizador determinístico
 
@@ -129,9 +140,9 @@ Código: `crates/upgrades/src/optimize.rs`, `crates/domain/src/upgrade.rs`, `src
 
 ### Requirement: Ferramenta do agente
 
-A ferramenta `suggest_upgrades` SHALL ser atendida pela mesma função do painel (`src-tauri/src/upgrades.rs::report`), devolvendo o mesmo `UpgradeReport` para o mesmo orçamento e slot, e MUST NOT iniciar busca de trade.
+A ferramenta `suggest_upgrades` SHALL ser atendida pela mesma função do painel (`src-tauri/src/upgrades.rs::report`), devolvendo o mesmo `UpgradeReport` para o mesmo orçamento e slot (as sugestões cortadas em `limit`), e MUST NOT iniciar busca de trade.
 
-Código: `crates/domain/src/tools.rs`, `src-tauri/src/upgrades.rs`, `src-tauri/src/agent.rs` (planejado, #66)
+Código: `crates/domain/src/tools.rs`, `src-tauri/src/upgrades.rs`, `src-tauri/src/agent.rs`
 
 #### Scenario: Agente pede upgrades
 

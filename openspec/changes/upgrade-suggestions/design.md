@@ -10,4 +10,4 @@ O build do PoB é o alvo e, até o jogador poder registrar o equipamento (plano,
 - **DP exata com prova, tabu como fallback.** A DP otimiza uma relaxação (cada opção com os stats agregados contados sozinhos) com custos arredondados para baixo; se a resposta cabe com custos exatos e o valor real iguala o relaxado, é ótima. Senão, tabu determinística a partir da DP com custos arredondados para cima. Com ~12 slots × ~5 opções × 1001 baldes a DP é instantânea.
 - **Chance de caber por amostragem com semente fixa** (log-normal pelo p50/p90 do motor): determinística, sem dependência nova (gerador SplitMix64 próprio).
 - **`ToolOutput::SuggestUpgrades` passa a levar o `UpgradeReport`**, para o agente ver o mesmo plano que o painel (comentário da issue). A #66 ainda não está na `main`; o ajuste lá é trocar o tipo do valor.
-- **Último item checado guardado em `upgrades.rs`** até a #63 trazer o `last_check` compartilhado; aí `remember_check` sai e o módulo lê o `last_check`.
+- **Último item checado**: o módulo lê o `last_check` compartilhado do app (item e cotação); o `remember_check` provisório saiu na integração do 1.0.

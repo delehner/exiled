@@ -121,16 +121,32 @@ Código: `crates/agent/src/prompt.rs`, `crates/agent/src/lib.rs` (`ToolReport`),
 - **WHEN** o jogador pergunta qual o upgrade mais barato para o peitoral
 - **THEN** a resposta traz preços vindos de ferramentas, cada um com a origem, e o painel lista as ferramentas usadas
 
-### Requirement: Ferramentas de features ainda ausentes
+### Requirement: Ferramentas respondem com as próprias features
 
-Enquanto as features não existirem, `craft_plan`, `suggest_upgrades` e `guide_next_steps` SHALL responder `ToolError::Failed { "not available yet" }`, e `price_item` com `last_checked` SHALL responder `no_item` até o último item verificado ser guardado (#63).
+As ferramentas SHALL responder como as views: `suggest_upgrades` é o `report` dos upgrades (sugestões cortadas em `limit`, 5 sem ele); `craft_plan` usa o planner do Craft view; `guide_next_steps` usa `guide::agent::next_steps`, com progresso do log só por `ProgressPermit::share`.
 
-Código: `src-tauri/src/agent.rs` (`Backend::call`)
+Código: `src-tauri/src/agent.rs`, `upgrades.rs` (`report`), `crafting.rs` (`craft_plan_for_agent`), `guide.rs` (`agent_next_steps`)
 
-#### Scenario: Crafting ainda ausente
+#### Scenario: Upgrades pelo agente
 
-- **WHEN** o modelo chama `craft_plan`
-- **THEN** recebe `{"error": "failed", "message": "not available yet"}` e diz isso ao jogador
+- **WHEN** o modelo chama `suggest_upgrades` com `budget_divines` 10 e `limit` 3
+- **THEN** recebe o mesmo plano que o Upgrades view mostra para 10 divines, com as 3 melhores sugestões
+
+### Requirement: Último item checado pelo agente
+
+`price_item` com `last_checked` SHALL ler o `last_check` do app: com a cotação da checagem do jogador, SHALL devolvê-la sem nova busca; sem cotação, SHALL precificar o item pelas regras de `price_item` (busca no trade só com o `TradePermit` da mensagem); sem checagem, SHALL responder `no_item`.
+
+Código: `src-tauri/src/agent.rs` (`Backend::price_item`), `src-tauri/src/lib.rs` (`last_check`)
+
+#### Scenario: Último item já cotado
+
+- **WHEN** o jogador checou um raro com preço e o modelo chama `price_item` com `last_checked`
+- **THEN** recebe aquele preço sem gastar o `TradePermit` e sem nova busca no trade
+
+#### Scenario: Nenhum item checado
+
+- **WHEN** o modelo chama `price_item` com `last_checked` antes de qualquer checagem
+- **THEN** recebe `{"error": "no_item"}`
 
 ### Requirement: Provedores atrás de uma trait, modelo nas configurações
 
