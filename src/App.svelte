@@ -193,12 +193,29 @@
       {#if check.status === "parsed"}
         <p class="muted">Looking up price…</p>
       {:else if check.status === "priced"}
-        {#key check}<QuoteView quote={check.quote} {clickThrough} />{/key}
+        {#key check}
+          <QuoteView
+            quote={check.quote}
+            filters={check.quote.filters}
+            skippedMods={check.quote.skipped_mods}
+            {clickThrough}
+          />
+        {/key}
       {:else if check.reason === "trade_disabled"}
         <p class="muted">Rare, magic and normal items are priced with the trade site, which is off.</p>
         {#if !settingsOpen}
           <button class="link" onclick={() => (settingsOpen = true)}>Open settings</button>
         {/if}
+      {:else if check.search}
+        <!-- A trade search was built but found no price: offer it for editing. -->
+        {#key check}
+          <QuoteView
+            filters={check.search.filters}
+            skippedMods={check.search.skipped_mods}
+            reason={check.reason}
+            {clickThrough}
+          />
+        {/key}
       {:else}
         <p class="muted">{check.reason}</p>
       {/if}

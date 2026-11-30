@@ -12,12 +12,21 @@
   let {
     initial,
     clickThrough,
+    open = false,
     onquote,
+    onnolistings,
+    onsearch,
   }: {
     /** The item's default search, from the hotkey price check (Reset goes back to it). */
     initial: TradeFilters;
     clickThrough: boolean;
+    /** Start expanded (the check found no price, so editing is the next step). */
+    open?: boolean;
     onquote: (quote: Quote) => void;
+    /** "Search again" ran and found no listings; the edited filters stay as they are. */
+    onnolistings: () => void;
+    /** A "Search again" started: the previous outcome no longer applies. */
+    onsearch: () => void;
   } = $props();
 
   /** A fresh, deep copy of the item's default search. */
@@ -74,11 +83,16 @@
     if (!canSearch) return;
     busy = true;
     error = null;
+    onsearch();
     try {
       onquote(await invoke<Quote>("search_again", { filters: $state.snapshot(filters) }));
     } catch (e: unknown) {
       const err = e as Partial<SearchError> | string;
       if (typeof err === "object" && err !== null && typeof err.message === "string") {
+        if (err.no_listings) {
+          onnolistings();
+          return;
+        }
         if (typeof err.wait_secs === "number" && err.wait_secs > 0) {
           now = Date.now();
           waitUntil = now + err.wait_secs * 1000;
@@ -98,7 +112,7 @@
   }
 </script>
 
-<details class="edit">
+<details class="edit" {open}>
   <summary>Edit search</summary>
 
   {#if clickThrough}

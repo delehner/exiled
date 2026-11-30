@@ -64,13 +64,18 @@ enum CheckEvent {
     },
     Priced {
         item: item_parser::Item,
+        // Boxed: `Quote` carries the editable filters and dwarfs the other variants
+        // (clippy::large_enum_variant). Serialized the same as unboxed.
         quote: Box<pricing::Quote>,
     },
     /// No price found or lookup failed; `reason` never contains clipboard text. It is
     /// `"trade_disabled"` for normal/magic/rare items while trade pricing is off.
+    /// `search` is the trade search that was built for the item (e.g. it found no
+    /// listings), so the player can edit it and search again; `None` otherwise.
     NoPrice {
         item: item_parser::Item,
         reason: String,
+        search: Option<Box<pricing::ItemSearch>>,
     },
     NotAnItem,
 }
@@ -324,6 +329,8 @@ async fn set_settings(
 struct SearchError {
     message: String,
     wait_secs: Option<u64>,
+    /// The search ran and found nothing: the UI says so and keeps the edited filters.
+    no_listings: bool,
 }
 
 impl SearchError {
@@ -331,6 +338,7 @@ impl SearchError {
         Self {
             message: message.into(),
             wait_secs: None,
+            no_listings: false,
         }
     }
 }
@@ -344,6 +352,7 @@ impl From<pricing::Error> for SearchError {
             _ => None,
         };
         Self {
+            no_listings: matches!(e, pricing::Error::NoListings),
             message: e.to_string(),
             wait_secs,
         }
@@ -404,40 +413,67 @@ async fn warm_up_trade(state: &State) {
 async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
     use item_parser::Rarity;
 
-    let result = match item.rarity {
+    match item.rarity {
         Rarity::Normal | Rarity::Magic | Rarity::Rare => {
             let settings = state.settings();
             if !settings.trade_enabled {
-                return CheckEvent::NoPrice {
+                return no_price(item, TRADE_DISABLED.into(), None);
+            }
+            let options = rare_options(&settings);
+            match state.pricer.price_rare(&item, options).await {
+                Ok(quote) => CheckEvent::Priced {
                     item,
-                    reason: TRADE_DISABLED.into(),
-                };
+                    quote: Box::new(quote),
+                },
+                Err(e) => {
+                    log::warn!("price lookup failed: {e}");
+                    // The search was built (or could be) but gave no price: offer it for
+                    // editing. Built from data in memory, no request.
+                    let search = search_was_built(&e)
+                        .then(|| state.pricer.editable_search(&item, options))
+                        .flatten()
+                        .map(Box::new);
+                    no_price(item, e.to_string(), search)
+                }
             }
-            state
-                .pricer
-                .price_rare(&item, rare_options(&settings))
-                .await
-                .map(Some)
         }
-        _ => state.pricer.price(&item).await,
-    };
-    match result {
-        Ok(Some(quote)) => CheckEvent::Priced {
-            item,
-            quote: Box::new(quote),
-        },
-        Ok(None) => CheckEvent::NoPrice {
-            item,
-            reason: "No price data for this item yet".into(),
-        },
-        Err(e) => {
-            log::warn!("price lookup failed: {e}");
-            CheckEvent::NoPrice {
+        _ => match state.pricer.price(&item).await {
+            Ok(Some(quote)) => CheckEvent::Priced {
                 item,
-                reason: e.to_string(),
+                quote: Box::new(quote),
+            },
+            Ok(None) => no_price(item, "No price data for this item yet".into(), None),
+            Err(e) => {
+                log::warn!("price lookup failed: {e}");
+                no_price(item, e.to_string(), None)
             }
-        }
+        },
     }
+}
+
+fn no_price(
+    item: item_parser::Item,
+    reason: String,
+    search: Option<Box<pricing::ItemSearch>>,
+) -> CheckEvent {
+    CheckEvent::NoPrice {
+        item,
+        reason,
+        search,
+    }
+}
+
+/// Whether a failed rare check got as far as building a trade search worth editing
+/// (no listings, rate limit, a rejected or failed request). Not when the item can't be
+/// searched at all, or the trade API can't be used.
+fn search_was_built(e: &pricing::Error) -> bool {
+    !matches!(
+        e,
+        pricing::Error::NotTradeable
+            | pricing::Error::NoMatchingMods { .. }
+            | pricing::Error::NoLeague
+            | pricing::Error::LoginRequired
+    )
 }
 
 /// Price-check hotkey. The capture (one Ctrl+C to the game when allowed, a short wait for

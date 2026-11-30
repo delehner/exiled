@@ -83,6 +83,14 @@ export interface TradeFilters {
 export interface SearchError {
   message: NoPriceReason;
   wait_secs: number | null;
+  /** The search ran and found nothing. */
+  no_listings: boolean;
+}
+
+/** Mirrors pricing::ItemSearch: a trade search built for an item that got no price. */
+export interface ItemSearch {
+  filters: TradeFilters;
+  skipped_mods: string[];
 }
 
 // Mirrors hotkey::Hotkeys (crates/hotkey). null = hotkey off.
@@ -171,7 +179,7 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 export type CheckEvent =
   | { status: "parsed"; item: Item }
   | { status: "priced"; item: Item; quote: Quote }
-  | { status: "no_price"; item: Item; reason: NoPriceReason }
+  | { status: "no_price"; item: Item; reason: NoPriceReason; search: ItemSearch | null }
   | { status: "not_an_item" };
 
 // Mirrors `updater::UpdateStatus` (src-tauri/src/updater.rs).
