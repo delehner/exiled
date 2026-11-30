@@ -41,7 +41,7 @@ Set Path of Exile 2 to **Windowed Fullscreen** (or **Windowed**) in Options → 
 
 ## 4. Use it
 
-Start exiled from the Start menu. Nothing appears: the overlay starts hidden and has no taskbar button.
+Start exiled from the Start menu. A small exiled button (the launcher) appears at the left edge of the main screen; the overlay itself starts hidden and has no taskbar button.
 
 | Key (default) | What it does |
 | --- | --- |
@@ -49,6 +49,9 @@ Start exiled from the Start menu. Nothing appears: the overlay starts hidden and
 | F3 | Shows the overlay, or hides it. |
 | F4 | Toggles click-through, so mouse clicks pass through the overlay to the game. |
 | Esc or × | Hides the overlay. |
+| Launcher button (click) | Shows the overlay, or hides it, like F3. Drag it to move it. It glows when a price check result arrives. Clicking it sends nothing to the game. |
+
+The overlay first opens next to the launcher. Drag its header to move it and an edge or the bottom-right corner to resize it; exiled remembers its size and place, and the launcher's place, across restarts.
 
 You can change or turn off each hotkey in the settings; see [Hotkeys](#hotkeys).
 
@@ -121,6 +124,8 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 - **Hotkeys**: the price-check, show/hide overlay and click-through keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
+- **UI scale**: makes the overlay's text and controls bigger (90% to 150%, default 100%). Try 125% on 1440p and 150% on 4K.
+- **Show the launcher button**: on by default. Turn it off to hide the launcher; F3 and the tray still show the overlay.
 - **Assistant (AI)**: your Anthropic API key, the model and two options, both off by default. See [Assistant](#assistant).
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.

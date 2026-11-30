@@ -1,6 +1,6 @@
 # Icon concepts
 
-Three original concepts for the app icon (window, tray and installer). No Grinding Gear Games art, logos, fonts or trademarks. Not wired into the app yet: `src-tauri/icons/` still has the placeholder until one is picked.
+Three original concepts for the app icon (window, tray and installer). No Grinding Gear Games art, logos, fonts or trademarks. Not picked yet: `src-tauri/icons/` (window, tray, installer) still has the Tauri placeholder, and the launcher button and overlay header show concept 2 (`src/assets/app-icon.svg`) as a stand-in.
 
 | Concept | File | Idea |
 |---|---|---|
@@ -18,7 +18,7 @@ mkdir -p /tmp/resvg && cd /tmp/resvg && npm init -y >/dev/null && npm install @r
 cp "$repo/design/icon-concepts/render.mjs" . && node render.mjs "$repo/design/icon-concepts"
 ```
 
-Use a concept as the app icon (one command; regenerates `src-tauri/icons/*` with `tauri icon`, desktop sizes only):
+Use a concept as the app icon (one command; regenerates `src-tauri/icons/*` with `tauri icon`, desktop sizes only, and copies the SVG to `src/assets/app-icon.svg`):
 
 ```sh
 design/icon-concepts/use.sh ember-eye

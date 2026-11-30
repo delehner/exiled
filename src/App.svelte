@@ -21,6 +21,8 @@
   import CraftPanel from "./lib/CraftPanel.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { APP_ICON } from "./lib/appIcon";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -77,6 +79,16 @@
   });
 
   const priceKey = $derived(settings.hotkeys.price_check);
+  const toggleKey = $derived(settings.hotkeys.toggle_overlay);
+
+  /** The corner grip resizes the window (also possible from any edge). */
+  function startResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    getCurrentWindow()
+      .startResizeDragging("SouthEast")
+      .catch((err) => console.warn("could not resize the overlay", err));
+  }
   // Settings loaded from the backend (not the defaults placeholder) before showing the notice.
   let settingsLoaded = $state(false);
 
@@ -166,7 +178,9 @@
 
 <main data-tauri-drag-region>
   <header data-tauri-drag-region>
-    <span class="brand">exiled</span>
+    <img class="logo" src={APP_ICON} alt="" width="22" height="22" draggable="false" data-tauri-drag-region />
+    <h1 class="brand" data-tauri-drag-region>exiled</h1>
+    {#if toggleKey}<span class="hint" data-tauri-drag-region><kbd>{toggleKey}</kbd> show/hide</span>{/if}
     {#if clickThrough}<span class="badge">click-through</span>{/if}
     {#if canGoBack()}<button class="text" onclick={back}>← Back</button>{/if}
     <button
@@ -362,6 +376,7 @@
 
   <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
 </main>
+<div class="grip" aria-hidden="true" title="Drag to resize" onpointerdown={startResize}></div>
 
 <style>
   :global(html, body) {
@@ -372,21 +387,47 @@
     user-select: none;
   }
   main {
+    position: relative;
+    box-sizing: border-box;
+    height: calc(100vh - 16px);
     margin: 8px;
     padding: 10px 12px;
     background: rgba(18, 16, 14, 0.94);
     border: 1px solid #5c4a32;
     border-radius: 8px;
-    max-height: calc(100vh - 16px);
     overflow-y: auto;
   }
   header {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 8px;
+    margin: -2px 0 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #3b2f1f;
+    cursor: move;
+  }
+  .logo {
+    flex: none;
+    border-radius: 5px;
+  }
+  .hint {
+    font-size: 11px;
+    color: #9a9080;
+    white-space: nowrap;
+  }
+  .grip {
+    position: fixed;
+    right: 9px;
+    bottom: 9px;
+    width: 14px;
+    height: 14px;
+    cursor: se-resize;
+    background: linear-gradient(135deg, transparent 50%, #5c4a32 50%, #5c4a32 60%, transparent 60%, transparent 70%, #5c4a32 70%, #5c4a32 80%, transparent 80%);
   }
   .brand {
+    margin: 0;
+    font-size: 15px;
+    letter-spacing: 0.04em;
     font-weight: 600;
     color: #c8a46a;
     flex: 1;

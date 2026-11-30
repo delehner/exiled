@@ -54,7 +54,40 @@ pub struct Settings {
     /// Crafting telemetry consent: off by default; changed only by the terms screen, turning
     /// it off and the deletion request (`telemetry.rs`), never by a settings save.
     pub telemetry: domain::TelemetryConsent,
+    /// UI scale of the overlay, in percent ([`UI_SCALE_MIN`]..=[`UI_SCALE_MAX`]), for
+    /// readable text on 1440p and 4K screens.
+    pub ui_scale_pct: u16,
+    /// Where the player left the overlay window (`None` = the default place). Saved by the
+    /// app when the window is moved or resized (`overlay.rs`), never by a settings save.
+    pub window: Option<WindowGeometry>,
+    /// Show the launcher button (a small always-on-top button that shows or hides the
+    /// overlay). On by default.
+    pub launcher_enabled: bool,
+    /// Where the player left the launcher (`None` = the default place); only its position
+    /// is used. Saved by the app, like `window`.
+    pub launcher_position: Option<WindowGeometry>,
 }
+
+/// A window's outer position and size, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Largest window side kept from the file; bigger values are treated as corrupt.
+const MAX_WINDOW_SIDE: u32 = 16_384;
+
+impl WindowGeometry {
+    fn usable(&self) -> bool {
+        (1..=MAX_WINDOW_SIDE).contains(&self.width) && (1..=MAX_WINDOW_SIDE).contains(&self.height)
+    }
+}
+
+pub const UI_SCALE_MIN: u16 = 90;
+pub const UI_SCALE_MAX: u16 = 150;
 
 fn legacy_defaults_version() -> u32 {
     1
@@ -112,16 +145,24 @@ impl Default for Settings {
             assistant_trade: false,
             assistant_share_progress: false,
             telemetry: domain::TelemetryConsent::default(),
+            ui_scale_pct: 100,
+            window: None,
+            launcher_enabled: true,
+            launcher_position: None,
         }
     }
 }
 
 impl Settings {
-    /// Range clamped, blank log path = auto, blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
+    /// Range and UI scale clamped, unusable window places dropped, blank log path = auto,
+    /// blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
     /// them with [`hotkey::Hotkeys::check`] and the file path with [`Settings::loaded`].
     pub fn validated(self) -> Self {
         Self {
             trade_range_pct: self.trade_range_pct.clamp(1, 50),
+            ui_scale_pct: self.ui_scale_pct.clamp(UI_SCALE_MIN, UI_SCALE_MAX),
+            window: self.window.filter(WindowGeometry::usable),
+            launcher_position: self.launcher_position.filter(WindowGeometry::usable),
             log_path: self
                 .log_path
                 .map(|p| p.trim().trim_matches('"').trim().to_owned())
@@ -261,7 +302,11 @@ mod tests {
                     "data_types": [],
                     "accepted_at": null,
                     "install_id": null
-                }
+                },
+                "ui_scale_pct": 100,
+                "window": null,
+                "launcher_enabled": true,
+                "launcher_position": null
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -388,6 +433,28 @@ mod tests {
     }
 
     #[test]
+    fn ui_scale_is_clamped_and_bad_window_places_dropped() {
+        let s: Settings = serde_json::from_str(
+            r#"{"ui_scale_pct":400,"window":{"x":10,"y":10,"width":0,"height":600},"launcher_position":{"x":5,"y":5,"width":44,"height":44}}"#,
+        )
+        .unwrap();
+        let s = s.validated();
+        assert_eq!(s.ui_scale_pct, UI_SCALE_MAX);
+        assert_eq!(s.window, None);
+        assert_eq!(s.launcher_position.map(|g| (g.x, g.y)), Some((5, 5)));
+        let s = Settings {
+            ui_scale_pct: 50,
+            ..Settings::default()
+        }
+        .validated();
+        assert_eq!(s.ui_scale_pct, UI_SCALE_MIN);
+        // Files from before these fields: default scale, launcher on, default places.
+        let s: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
+        assert_eq!((s.ui_scale_pct, s.launcher_enabled), (100, true));
+        assert_eq!((s.window, s.launcher_position), (None, None));
+    }
+
+    #[test]
     fn log_path_is_trimmed_and_blank_means_auto() {
         let with = |p: &str| {
             Settings {
@@ -501,6 +568,20 @@ mod tests {
                 "2026-12-11T00:00:00Z".into(),
                 "0123456789abcdef0123456789abcdef".into(),
             ),
+            ui_scale_pct: 125,
+            window: Some(WindowGeometry {
+                x: -1200,
+                y: 80,
+                width: 720,
+                height: 1080,
+            }),
+            launcher_enabled: false,
+            launcher_position: Some(WindowGeometry {
+                x: 24,
+                y: 540,
+                width: 66,
+                height: 66,
+            }),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
