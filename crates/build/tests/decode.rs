@@ -241,3 +241,24 @@ fn malformed_secondary_gem_fields_are_absent() {
     assert_eq!(group.gems[0].level, None);
     assert_eq!(group.gems[0].quality, None);
 }
+
+#[test]
+fn summary_of_synthetic_build() {
+    let build = decode(&encode(SYNTHETIC)).expect("valid build code");
+    assert_eq!(build.main_socket_group, Some(1));
+    let summary = build.summary();
+    assert!(summary.skill_groups[0].main);
+    assert!(summary.main_skill.is_some());
+    assert!(!summary.equipment.is_empty());
+}
+
+#[test]
+fn summary_without_skills_or_items_is_empty() {
+    let build =
+        parse_xml(r#"<PathOfBuilding2><Build level="1" mainSocketGroup="5"/></PathOfBuilding2>"#)
+            .expect("minimal build");
+    let summary = build.summary();
+    assert_eq!(summary.main_skill, None);
+    assert!(summary.skill_groups.is_empty());
+    assert!(summary.equipment.is_empty());
+}

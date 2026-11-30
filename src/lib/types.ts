@@ -143,3 +143,96 @@ export interface HotkeyIssue {
   keys: string;
   action: string;
 }
+
+/** Window event (CustomEvent<Settings>) the settings panel sends after a successful save. */
+export const SETTINGS_EVENT = "exiled:settings";
+
+/** Mirrors `builds::PriceState` (src-tauri/src/builds.rs). */
+export interface BuildPriceState {
+  running: boolean;
+  cancelling: boolean;
+  progress: BuildProgress | null;
+}
+
+// Mirrors build::BuildSummary (crates/build/src/summary.rs).
+export interface SkillGroupSummary {
+  label: string | null;
+  slot: string | null;
+  enabled: boolean;
+  main: boolean;
+  skills: string[];
+  supports: string[];
+}
+
+export interface EquippedItem {
+  /** PoB slot names, canonical first (e.g. ["Weapon 1", "Weapon 1 Swap"]). */
+  slots: string[];
+  item_id: number;
+  name: string;
+  item: Item | null;
+}
+
+export interface BuildSummary {
+  class_name: string | null;
+  ascendancy: string | null;
+  level: number | null;
+  main_skill: string | null;
+  skill_groups: SkillGroupSummary[];
+  equipment: EquippedItem[];
+}
+
+// Mirrors pricing::BuildCost (crates/pricing/src/build_cost.rs).
+export type Tier = "budget" | "recommended" | "ideal";
+
+export const TIERS: Tier[] = ["budget", "recommended", "ideal"];
+
+export interface PerTier<T> {
+  budget: T;
+  recommended: T;
+  ideal: T;
+}
+
+export type TierOutcome =
+  | {
+      status: "priced";
+      value: number;
+      unit: string;
+      /** `value` in BuildCost.unit; null when it can't be converted. */
+      base: number | null;
+      listings: number | null;
+      url: string | null;
+    }
+  | { status: "failed"; reason: string }
+  | { status: "trade_disabled" }
+  | { status: "pending" };
+
+export interface SlotCost {
+  slots: string[];
+  name: string;
+  rarity: Rarity;
+  source: "poe2scout" | "trade" | "none";
+  tiers: PerTier<TierOutcome>;
+  skipped_mods: string[];
+}
+
+export interface TierTotal {
+  value: number;
+  missing: number;
+}
+
+export interface BuildCost {
+  league: string | null;
+  unit: string | null;
+  divine_price: number | null;
+  slots: SlotCost[];
+  totals: PerTier<TierTotal>;
+  trade_enabled: boolean;
+  searches: number;
+  /** "cancelled", or the error that stopped the run early. */
+  stopped: string | null;
+}
+
+/** Payload of the `build-price` event. */
+export type BuildProgress =
+  | { kind: "searching"; slot: string; tier: Tier; done: number; total: number }
+  | { kind: "waiting"; wait_secs: number; done: number; total: number };

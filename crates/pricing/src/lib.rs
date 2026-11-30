@@ -5,11 +5,18 @@
 //! - Normal, magic and rare items: an optional [`RarePriceSource`] (the PoE 2 trade API in
 //!   `trade`, off by default in the app). The rest of the crate only sees the trait, so the
 //!   trade code stays isolated and can be dropped without touching anything else.
+//! - Build cost: every equipped item of a build in three tiers (`build_cost`), searched
+//!   one by one through the same rare source and rate limiter, only on the player's click.
 
+mod build_cost;
 mod filters;
 mod scout;
 mod trade;
 
+pub use build_cost::{
+    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PerTier, PriceSource, SlotCost, Tier,
+    TierOutcome, TierTotal,
+};
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 
 use std::collections::HashMap;
@@ -226,6 +233,13 @@ pub struct RareRequest<'a> {
     pub options: RareOptions,
 }
 
+/// The default search for an item, as editable filters, and the lines it leaves out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemSearch {
+    pub filters: TradeFilters,
+    pub skipped: Vec<String>,
+}
+
 /// A price source for items without an aggregated price (normal, magic, rare).
 ///
 /// Implementations make at most one search and one listing fetch per call and never retry.
@@ -234,6 +248,22 @@ pub trait RarePriceSource: Send + Sync {
 
     /// Loads static data (e.g. the stat list) ahead of the first check.
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>>;
+
+    /// The default search for an item without searching (may load static data such as the
+    /// stat list). Used by the build cost to derive its tiers.
+    fn filters<'a>(
+        &'a self,
+        _item: &'a Item,
+        _options: RareOptions,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        Box::pin(async { Err(Error::NotTradeable) })
+    }
+
+    /// How long until one more search and fetch would pass the source's rate limiter;
+    /// zero when they would pass now.
+    fn ready_in(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// With no snapshot yet, a failed poe2scout download is not retried by rare checks for
@@ -246,6 +276,9 @@ pub struct Pricer {
     rare: Box<dyn RarePriceSource>,
     cache: Mutex<Option<(Instant, Arc<Snapshot>)>>,
     scout_failed_at: std::sync::Mutex<Option<Instant>>,
+    /// Build cost results per (league, search body), kept longer than the trade cache so a
+    /// cancelled or interrupted build price resumes where it stopped.
+    build_cache: build_cost::Cache,
 }
 
 impl Pricer {
@@ -268,6 +301,7 @@ impl Pricer {
             rare,
             cache: Mutex::new(None),
             scout_failed_at: std::sync::Mutex::new(None),
+            build_cache: build_cost::Cache::default(),
         }
     }
 
@@ -319,25 +353,8 @@ impl Pricer {
         search: RareSearch<'_>,
         options: RareOptions,
     ) -> Result<Quote, Error> {
-        let snapshot = {
-            let mut cache = self.cache.lock().await;
-            // Trade still works without rates when the league is configured, so a recent
-            // poe2scout failure is not retried here.
-            let recently_failed = self
-                .scout_failed_at
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some_and(|at| at.elapsed() < SCOUT_RETRY);
-            if cache.is_some() || !recently_failed {
-                let _ = self.refresh(&mut cache).await;
-            }
-            cache.as_ref().map(|(_, snap)| snap.clone())
-        };
-        let league = snapshot
-            .as_ref()
-            .map(|s| s.league.clone())
-            .or_else(|| self.config.league.clone())
-            .ok_or(Error::NoLeague)?;
+        let snapshot = self.rates().await;
+        let league = self.league(snapshot.as_deref()).ok_or(Error::NoLeague)?;
         self.rare
             .quote(RareRequest {
                 search,
@@ -346,6 +363,29 @@ impl Pricer {
                 options: options.clamped(),
             })
             .await
+    }
+
+    /// The poe2scout snapshot for converting trade prices, refreshed when stale. `None`
+    /// when poe2scout is down; trade still works then if the league is configured, so a
+    /// recent poe2scout failure is not retried here.
+    async fn rates(&self) -> Option<Arc<Snapshot>> {
+        let mut cache = self.cache.lock().await;
+        let recently_failed = self
+            .scout_failed_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some_and(|at| at.elapsed() < SCOUT_RETRY);
+        if cache.is_some() || !recently_failed {
+            let _ = self.refresh(&mut cache).await;
+        }
+        cache.as_ref().map(|(_, snap)| snap.clone())
+    }
+
+    /// The snapshot's league, else the configured one.
+    fn league(&self, snapshot: Option<&Snapshot>) -> Option<String> {
+        snapshot
+            .map(|s| s.league.clone())
+            .or_else(|| self.config.league.clone())
     }
 
     async fn refresh(&self, cache: &mut Option<(Instant, Arc<Snapshot>)>) -> Result<(), Error> {

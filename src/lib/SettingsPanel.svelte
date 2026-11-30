@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { DEFAULT_SETTINGS, TRADE_RANGE_MAX, TRADE_RANGE_MIN, type Settings } from "./types";
+  import { DEFAULT_SETTINGS, TRADE_RANGE_MAX, TRADE_RANGE_MIN, type Settings, SETTINGS_EVENT } from "./types";
   import UpdateCheck from "./UpdateCheck.svelte";
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
@@ -32,6 +32,7 @@
     settings = next;
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
+      window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_EVENT, { detail: $state.snapshot(settings) }));
       rangeInput = settings.trade_range_pct;
       logPathInput = settings.log_path ?? "";
       error = null;
