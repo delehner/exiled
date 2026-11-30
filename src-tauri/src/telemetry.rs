@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ::telemetry::queue::{SEND_AFTER, SEND_AT};
-use ::telemetry::{Backoff, Client, Collector, LocalStore, Queue, SendError, WeightsFile};
+use ::telemetry::{Backoff, Client, Collector, Fetched, LocalStore, Queue, SendError, WeightsFile};
 use domain::telemetry::{CURRENT_DATA_TYPES, TERMS_VERSION};
 use domain::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};
 use serde::Serialize;
@@ -36,8 +36,9 @@ const EVENT: &str = "telemetry-status";
 const TICK: Duration = Duration::from_secs(30);
 /// Batches sent per wake-up at most.
 const BATCHES_PER_TICK: usize = 5;
-/// How often the league's aggregates are downloaded again.
-const WEIGHTS_REFRESH: Duration = Duration::from_secs(6 * 3600);
+/// How often the league's aggregates are checked again (the backend updates them daily; an
+/// unchanged file is a `304` without a body).
+const WEIGHTS_REFRESH: Duration = Duration::from_secs(12 * 3600);
 /// Wait after a failed aggregates download.
 const WEIGHTS_RETRY: Duration = Duration::from_secs(15 * 60);
 
@@ -68,6 +69,7 @@ struct Inner {
 struct ServerWeights {
     league: String,
     file: WeightsFile,
+    etag: Option<String>,
 }
 
 /// What the UI shows next to the toggle and in the settings.
@@ -365,7 +367,15 @@ impl Telemetry {
                 return;
             }
         }
-        let result = tauri::async_runtime::block_on(self.client.weights(&league));
+        let etag = {
+            let inner = self.lock();
+            inner
+                .server
+                .as_ref()
+                .filter(|s| s.league == league)
+                .and_then(|s| s.etag.clone())
+        };
+        let result = tauri::async_runtime::block_on(self.client.weights(&league, etag.as_deref()));
         let mut inner = self.lock();
         inner.weights_tried = Some((league.clone(), Instant::now()));
         // Turned off meanwhile: keep nothing.
@@ -373,14 +383,15 @@ impl Telemetry {
             return;
         }
         match result {
-            Ok(Some(file)) => {
+            Ok(Fetched::Fresh { file, etag }) => {
                 log::info!(
                     "telemetry: crafting aggregates for {league}: {} mods",
                     file.weights.len()
                 );
-                inner.server = Some(ServerWeights { league, file });
+                inner.server = Some(ServerWeights { league, file, etag });
             }
-            Ok(None) => inner.server = None,
+            Ok(Fetched::NotModified) => {}
+            Ok(Fetched::Missing) => inner.server = None,
             Err(e) => log::warn!("telemetry: aggregates download failed: {e}"),
         }
     }

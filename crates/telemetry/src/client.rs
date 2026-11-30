@@ -111,22 +111,32 @@ impl Client {
         .await
     }
 
-    /// The league's aggregates; `None` when the backend has none for it yet.
-    pub async fn weights(&self, league: &str) -> Result<Option<WeightsFile>, String> {
+    /// The league's aggregates. `etag`: the one of the file already held, so an unchanged
+    /// file costs no download (`304`).
+    pub async fn weights(&self, league: &str, etag: Option<&str>) -> Result<Fetched, String> {
         let slug = league_slug(league);
         if slug.is_empty() {
-            return Ok(None);
+            return Ok(Fetched::Missing);
         }
-        let mut res = self
+        let mut req = self
             .http
-            .get(format!("{}/telemetry/{slug}/weights.json", self.site))
-            .send()
-            .await
-            .map_err(|e| e.without_url().to_string())?;
+            .get(format!("{}/telemetry/{slug}/weights.json", self.site));
+        if let Some(etag) = etag {
+            req = req.header(reqwest::header::IF_NONE_MATCH, etag);
+        }
+        let mut res = req.send().await.map_err(|e| e.without_url().to_string())?;
+        if res.status().as_u16() == 304 {
+            return Ok(Fetched::NotModified);
+        }
         // S3 behind CloudFront answers 403 for a missing object.
         if matches!(res.status().as_u16(), 403 | 404) {
-            return Ok(None);
+            return Ok(Fetched::Missing);
         }
+        let etag = res
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         if !res.status().is_success() {
             return Err(format!("status {}", res.status().as_u16()));
         }
@@ -138,8 +148,22 @@ impl Client {
             }
         }
         let text = String::from_utf8(body).map_err(|_| "weights file is not UTF-8".to_owned())?;
-        WeightsFile::from_json(&text).map(Some)
+        let file = WeightsFile::from_json(&text)?;
+        Ok(Fetched::Fresh { file, etag })
     }
+}
+
+/// Result of [`Client::weights`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fetched {
+    /// The backend has no aggregates for the league (yet).
+    Missing,
+    /// Same as the file held (its `etag` matched).
+    NotModified,
+    Fresh {
+        file: WeightsFile,
+        etag: Option<String>,
+    },
 }
 
 #[cfg(test)]
@@ -209,14 +233,22 @@ mod tests {
                 r#"{"source":"s","weights":[{"mod":"a","weight":1.5,"samples":3}]}"#.into(),
                 None,
             ),
+            "/telemetry/same/weights.json" => (304, String::new(), None),
             "/telemetry/broken/weights.json" => (200, "{".into(), None),
             _ => (403, "<Error/>".into(), None),
         });
         let client = Client::new(&server.url, &server.url, "t");
-        let w = client.weights("Dawn of the Hunt").await.unwrap().unwrap();
-        assert_eq!(w.weights[0].samples, 3);
-        assert_eq!(client.weights("Standard").await, Ok(None));
-        assert!(client.weights("Broken").await.is_err());
-        assert_eq!(client.weights("---").await, Ok(None));
+        let Fetched::Fresh { file, .. } = client.weights("Dawn of the Hunt", None).await.unwrap()
+        else {
+            panic!("no file")
+        };
+        assert_eq!(file.weights[0].samples, 3);
+        assert_eq!(
+            client.weights("Same", Some("\"abc\"")).await,
+            Ok(Fetched::NotModified)
+        );
+        assert_eq!(client.weights("Standard", None).await, Ok(Fetched::Missing));
+        assert!(client.weights("Broken", None).await.is_err());
+        assert_eq!(client.weights("---", None).await, Ok(Fetched::Missing));
     }
 }

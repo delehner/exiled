@@ -14,9 +14,9 @@ pub const MAX_QUEUED: usize = 2000;
 /// Records per request (the backend refuses more).
 pub const MAX_BATCH: usize = 200;
 /// A batch goes out when this many records wait...
-pub const SEND_AT: usize = 50;
+pub const SEND_AT: usize = 100;
 /// ...or the oldest one has waited this long.
-pub const SEND_AFTER: Duration = Duration::from_secs(10 * 60);
+pub const SEND_AFTER: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pending {

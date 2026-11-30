@@ -29,7 +29,7 @@ pub mod weights;
 use domain::{TelemetryConsent, TelemetryDataType};
 use item_parser::Item;
 
-pub use client::{Client, SendError};
+pub use client::{Client, Fetched, SendError};
 pub use craft::{Detector, Outcome};
 pub use local::LocalStore;
 pub use queue::{Backoff, Queue};

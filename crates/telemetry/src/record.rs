@@ -175,6 +175,22 @@ fn mod_key(lines: &[item_parser::ModLine]) -> Option<String> {
     valid_key(&key).then_some(key)
 }
 
+/// Explicit mods a rarity can hold (total, prefixes, suffixes); the backend refuses a whole
+/// batch with a record past them, so such an item is not recorded at all.
+pub fn caps(rarity: ObsRarity) -> (usize, usize, usize) {
+    match rarity {
+        ObsRarity::Normal => (0, 0, 0),
+        ObsRarity::Magic => (2, 1, 1),
+        ObsRarity::Rare => (6, 3, 3),
+    }
+}
+
+fn fits_caps(rarity: ObsRarity, mods: &[ObsMod]) -> bool {
+    let (total, prefixes, suffixes) = caps(rarity);
+    let count = |a| mods.iter().filter(|m| m.affix == Some(a)).count();
+    mods.len() <= total && count(Affix::Prefix) <= prefixes && count(Affix::Suffix) <= suffixes
+}
+
 /// The record for a checked item, or `None` when telemetry does not look at it (not
 /// normal/magic/rare, corrupted, unidentified, mirrored, no item class or level) or a
 /// field does not look like game text.
@@ -226,7 +242,7 @@ pub fn observe(item: &Item) -> Option<ItemObservation> {
             fractured: m.fractured,
         });
     }
-    if mods.len() > MAX_MODS {
+    if mods.len() > MAX_MODS || !fits_caps(rarity, &mods) {
         return None;
     }
     Some(ItemObservation {
@@ -322,6 +338,15 @@ Stack Size: 3/20
         assert!(!valid_name("Ruby Ring\nDoom"));
         assert!(!valid_name(""));
         assert!(valid_name("Dawn of the Hunt"));
+        let seven = RARE.replace(
+            "12% increased Rarity of Items found",
+            "12% increased Rarity of Items found\n+5 to Strength\n+6 to Dexterity\n+7 to Intelligence\n+8 to Armour",
+        );
+        assert_eq!(
+            observe(&item_parser::parse(&seven).unwrap()),
+            None,
+            "past the rare caps"
+        );
         let no_level = RARE.replace("Item Level: 75", "Item Level: 0");
         assert_eq!(observe(&item_parser::parse(&no_level).unwrap()), None);
     }
