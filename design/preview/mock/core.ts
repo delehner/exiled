@@ -9,8 +9,15 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
   }
   if (cmd === "get_settings") {
     // ?locale=<code> (or pseudo) in the preview: the overlay's language.
-    const locale = new URLSearchParams(location.search).get("locale");
-    if (locale) return { ...(structuredClone(answer) as object), ui_language: locale === "pseudo" ? "en" : locale } as T;
+    const q = new URLSearchParams(location.search);
+    const locale = q.get("locale");
+    const textsize = Number(q.get("textsize")) || undefined;
+    if (locale || textsize)
+      return {
+        ...(structuredClone(answer) as object),
+        ...(locale ? { ui_language: locale === "pseudo" ? "en" : locale } : {}),
+        ...(textsize ? { text_size_pct: textsize } : {}),
+      } as T;
   }
   return (typeof answer === "function" ? (answer as (a: unknown) => unknown)(args) : structuredClone(answer)) as T;
 }

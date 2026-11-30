@@ -97,7 +97,7 @@
   // Chart geometry.
   const W = 320;
   const H = 140;
-  const PAD = { l: 34, r: 6, t: 6, b: 16 };
+  const PAD = { l: 6, r: 6, t: 6, b: 6 };
 
   const series = $derived.by(() => {
     const snaps = snapshots;
@@ -153,18 +153,18 @@
   </div>
 
   {#if series}
-    <svg viewBox="0 0 {W} {H}" role="img" aria-label={t("wealth.chart", { unit: shownUnit })}>
-      <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} class="axis" />
-      <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} class="axis" />
-      <text x={PAD.l - 3} y={PAD.t + 8} class="label" text-anchor="end">{fmtNum(series.max)}</text>
-      <text x={PAD.l - 3} y={H - PAD.b} class="label" text-anchor="end">0</text>
-      <text x={PAD.l} y={H - 3} class="label">{date(series.t0)}</text>
-      <text x={W - PAD.r} y={H - 3} class="label" text-anchor="end">{date(series.t1)}</text>
-      <polyline points={series.gear} class="gear" />
-      <polyline points={series.currency} class="currency" />
-      <polyline points={series.total} class="total" />
-      {#each series.dots as d, i (i)}<circle cx={d.x} cy={d.y} r="2" class="dot" />{/each}
-    </svg>
+    <div class="chart">
+      <div class="yaxis" aria-hidden="true"><span>{fmtNum(series.max)}</span><span>0</span></div>
+      <svg viewBox="0 0 {W} {H}" role="img" aria-label={t("wealth.chart", { unit: shownUnit })}>
+        <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} class="axis" />
+        <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} class="axis" />
+        <polyline points={series.gear} class="gear" />
+        <polyline points={series.currency} class="currency" />
+        <polyline points={series.total} class="total" />
+        {#each series.dots as d, i (i)}<circle cx={d.x} cy={d.y} r="2" class="dot" />{/each}
+      </svg>
+      <div class="xaxis" aria-hidden="true"><span>{date(series.t0)}</span><span>{date(series.t1)}</span></div>
+    </div>
     <p class="legend">
       <span class="k total">{t("cost.total")}</span> <span class="k currency">{t("wealth.currency")}</span> <span class="k gear">{t("wealth.gear")}</span>
       · {short(shownUnit)}
@@ -197,6 +197,7 @@
   </form>
 
   {#if snapshots.length}
+    <div class="table-wrap">
     <table>
       <thead>
         <tr><th scope="col">{t("wealth.when")}</th><th scope="col" class="num">{t("wealth.currency")}</th><th scope="col" class="num">{t("wealth.gear")}</th><th scope="col" class="num">{t("cost.total")}</th><th></th></tr>
@@ -217,6 +218,7 @@
         {/each}
       </tbody>
     </table>
+    </div>
   {/if}
 </section>
 
@@ -254,9 +256,30 @@
   .axis {
     stroke: var(--chip-bg);
   }
-  .label {
-    font-size: 8px;
-    fill: var(--text-faint);
+  .chart {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-1);
+  }
+  .chart svg {
+    grid-column: 2;
+  }
+  .yaxis {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    text-align: right;
+  }
+  .xaxis {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--space-2);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
   }
   polyline {
     fill: none;
@@ -313,6 +336,9 @@
     display: flex;
     gap: 6px;
     margin-top: 4px;
+  }
+  .table-wrap {
+    overflow-x: auto;
   }
   table {
     width: 100%;

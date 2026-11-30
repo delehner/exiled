@@ -61,6 +61,9 @@ pub struct Settings {
     /// UI scale of the overlay, in percent ([`UI_SCALE_MIN`]..=[`UI_SCALE_MAX`]), for
     /// readable text on 1440p and 4K screens.
     pub ui_scale_pct: u16,
+    /// Text size of the overlay, in percent of the base ([`TEXT_SIZES`]): scales the root
+    /// font-size, so only text and what is sized in rem grows, applied live by the UI.
+    pub text_size_pct: u16,
     /// Where the player left the overlay window (`None` = the default place). Saved by the
     /// app when the window is moved or resized (`overlay.rs`), never by a settings save.
     pub window: Option<WindowGeometry>,
@@ -108,6 +111,16 @@ impl WindowGeometry {
 
 pub const UI_SCALE_MIN: u16 = 90;
 pub const UI_SCALE_MAX: u16 = 150;
+/// The "Text size" steps (percent); 100 is the default.
+pub const TEXT_SIZES: [u16; 4] = [90, 100, 115, 130];
+
+/// The step of [`TEXT_SIZES`] closest to `pct` (the lower one on a tie).
+fn nearest_text_size(pct: u16) -> u16 {
+    TEXT_SIZES
+        .into_iter()
+        .min_by_key(|s| s.abs_diff(pct))
+        .unwrap_or(100)
+}
 
 fn legacy_defaults_version() -> u32 {
     1
@@ -177,6 +190,7 @@ impl Default for Settings {
             assistant_share_progress: false,
             telemetry: domain::TelemetryConsent::default(),
             ui_scale_pct: 100,
+            text_size_pct: 100,
             window: None,
             launcher_enabled: true,
             launcher_position: None,
@@ -200,6 +214,7 @@ impl Settings {
         Self {
             trade_range_pct: self.trade_range_pct.clamp(1, 50),
             ui_scale_pct: self.ui_scale_pct.clamp(UI_SCALE_MIN, UI_SCALE_MAX),
+            text_size_pct: nearest_text_size(self.text_size_pct),
             window: self.window.filter(WindowGeometry::usable),
             launcher_position: self.launcher_position.filter(WindowGeometry::usable),
             log_path: self
@@ -349,6 +364,7 @@ mod tests {
                     "install_id": null
                 },
                 "ui_scale_pct": 100,
+                "text_size_pct": 100,
                 "window": null,
                 "launcher_enabled": true,
                 "launcher_position": null,
@@ -501,7 +517,28 @@ mod tests {
         // Files from before these fields: default scale, launcher on, default places.
         let s: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
         assert_eq!((s.ui_scale_pct, s.launcher_enabled), (100, true));
+        assert_eq!(s.text_size_pct, 100);
         assert_eq!((s.window, s.launcher_position), (None, None));
+    }
+
+    #[test]
+    fn text_size_snaps_to_a_step() {
+        let with = |pct: u16| {
+            Settings {
+                text_size_pct: pct,
+                ..Settings::default()
+            }
+            .validated()
+            .text_size_pct
+        };
+        assert_eq!(
+            [with(90), with(100), with(115), with(130)],
+            [90, 100, 115, 130]
+        );
+        assert_eq!(
+            [with(0), with(105), with(112), with(400)],
+            [90, 100, 115, 130]
+        );
     }
 
     #[test]
@@ -621,6 +658,7 @@ mod tests {
                 "0123456789abcdef0123456789abcdef".into(),
             ),
             ui_scale_pct: 125,
+            text_size_pct: 115,
             window: Some(WindowGeometry {
                 x: -1200,
                 y: 80,

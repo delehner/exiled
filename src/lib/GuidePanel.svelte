@@ -471,7 +471,7 @@
   .import-tip .save-build {
     margin: 0 2px;
     padding: 0 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .import-tip code {
     font-size: var(--fs-2xs);

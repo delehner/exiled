@@ -22,14 +22,16 @@
   --font-num: var(--font-ui);
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
-  --fs-2xs: 11px;
-  --fs-xs: 12px;
-  --fs-sm: 13px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
-  --fs-xl: 18px;
-  --fs-2xl: 22px;
-  --fs-price: 34px;
+  /* Type scale in rem: the "Text size" setting scales the root font-size (src/lib/textSize.ts), so
+     everything that uses these tokens (or rem/em) grows with it. Floor for any text: 13px at 100%. */
+  --fs-2xs: 0.8125rem;
+  --fs-xs: 0.8125rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 0.9375rem;
+  --fs-lg: 1.0625rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+  --fs-price: 2.25rem;
   --line-height: 1.45;
 
   --space-1: 4px;
@@ -157,6 +159,9 @@
   box-sizing: border-box;
 }
 
+html {
+  font-size: 100%;
+}
 html,
 body {
   margin: 0;
@@ -284,6 +289,10 @@ textarea {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   padding: 2px 6px;
+}
+/* Short numeric fields set in px by components still grow with the text size. */
+input:not([type="checkbox"], [type="radio"]) {
+  min-width: 3em;
 }
 /* Long translated options must not push the panel wider than the window. */
 select {

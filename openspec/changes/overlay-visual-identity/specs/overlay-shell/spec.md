@@ -37,3 +37,14 @@ Código: `src/theme.css`, `src/App.svelte`
 
 - **WHEN** o jogador navega com Tab
 - **THEN** o controle com foco tem um contorno visível em ouro claro
+
+### Requirement: Tamanho do texto legível no jogo
+
+O texto SHALL ser legível a olho nu dentro do jogo: o corpo mede 15 px, o texto secundário e as legendas medem no mínimo 13 px, e todos os tamanhos vêm de tokens em `rem` de `src/theme.css` (nenhum `px` solto em componente), para que a configuração "Tamanho do texto" os escale.
+
+Código: `src/theme.css`, `src/App.svelte`
+
+#### Scenario: Tamanho mínimo do texto
+
+- **WHEN** o overlay abre com o tamanho de texto padrão (100%)
+- **THEN** o texto do corpo mede 15 px e nenhum texto, nem o secundário, mede menos de 13 px
