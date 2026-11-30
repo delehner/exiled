@@ -269,6 +269,19 @@
   });
   const ownUnpriced = (o: CraftPlanOption) => o.plan.unpriced.filter((n) => !commonUnpriced.includes(n));
 
+  /** The figures line: only what is known, joined by the caller. */
+  function figures(o: CraftPlanOption): string[] {
+    const p = o.plan;
+    const out: string[] = [];
+    if (p.p50 !== null) out.push(`p50 ${money(p.p50)}`);
+    if (p.p90 !== null) out.push(`p90 ${money(p.p90)}`);
+    if (p.success_chance !== null) out.push(t("craft.perAttempt", { chance: pct(p.success_chance) }));
+    if (o.chance_within_budget !== null) out.push(t("craft.withinBudget", { chance: pct(o.chance_within_budget) }));
+    if (RISK[o.risk]) out.push(t("craft.risk", { risk: t(RISK[o.risk]) }));
+    out.push(p.figures);
+    return out;
+  }
+
   const RISK: Record<string, MessageKey> = {
     low: "craft.risk.low",
     medium: "craft.risk.medium",
@@ -587,10 +600,7 @@
               <span class="cost">{money(p.expected_cost)}</span>
             </button>
             <p class="figures">
-              {#if p.p50 !== null}p50 {money(p.p50)}{/if}{#if p.p90 !== null} · p90 {money(p.p90)}{/if}
-              {#if p.success_chance !== null} · {t("craft.perAttempt", { chance: pct(p.success_chance) })}{/if}
-              {#if o.chance_within_budget !== null} · {t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}{/if}
-              {#if RISK[o.risk]} · {t("craft.risk", { risk: t(RISK[o.risk]) })}{/if} · {p.figures}
+              {figures(o).join(" · ")}
             </p>
             {#if ownUnpriced(o).length}<p class="note">{t("craft.unpriced", { names: ownUnpriced(o).join(", ") })}</p>{/if}
             {#if open === o.id}

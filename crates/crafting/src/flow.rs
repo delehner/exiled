@@ -315,7 +315,8 @@ pub(crate) fn policy_is_rough(trie: &PolicyTrie) -> bool {
 /// The simulated attempts of a policy as flow steps: the route that most often reaches the
 /// target as the main line, the other common outcomes of each step as branches (rare ones
 /// folded into one "other cases" step), each step with its chance, uses and cost per attempt.
-pub(crate) fn policy(engine: &Engine, trie: &PolicyTrie) -> Vec<FlowStep> {
+/// The flow and whether it was cut short (too many steps, or an untraced part of the attempts).
+pub(crate) fn policy(engine: &Engine, trie: &PolicyTrie) -> (Vec<FlowStep>, bool) {
     let mut kids: Vec<Vec<usize>> = vec![Vec::new(); trie.nodes.len()];
     for (i, n) in trie.nodes.iter().enumerate() {
         if let Some(p) = n.parent {
@@ -327,9 +328,10 @@ pub(crate) fn policy(engine: &Engine, trie: &PolicyTrie) -> Vec<FlowStep> {
         trie,
         kids,
         out: Vec::new(),
+        cut: trie.truncated,
     };
     p.children(0, 0, false);
-    p.out
+    (p.out, p.cut)
 }
 
 struct PolicyWalk<'a> {
@@ -337,6 +339,7 @@ struct PolicyWalk<'a> {
     trie: &'a PolicyTrie,
     kids: Vec<Vec<usize>>,
     out: Vec<FlowStep>,
+    cut: bool,
 }
 
 impl PolicyWalk<'_> {
@@ -362,10 +365,18 @@ impl PolicyWalk<'_> {
                 std::cmp::Reverse(i),
             )
         };
+        // Attempts that ended stuck are "other cases", never a line of their own.
+        let mut folded = 0u64;
+        kids.retain(|&i| {
+            let stuck = matches!(nodes[i].kind, NodeKind::Stuck);
+            if stuck {
+                folded += nodes[i].reach;
+            }
+            !stuck
+        });
         let main = kids.iter().copied().max_by_key(key);
         kids.retain(|i| Some(*i) != main);
         kids.sort_by_key(|&i| (std::cmp::Reverse(nodes[i].reach), i));
-        let mut folded = 0u64;
         for i in kids {
             let n = &nodes[i];
             let of_step = n.reach as f64 / nodes[at].reach.max(1) as f64;
@@ -381,14 +392,28 @@ impl PolicyWalk<'_> {
             if keep && self.out.len() < MAX_POLICY_STEPS {
                 self.node(i, depth + 1, true);
             } else {
+                self.cut |= keep;
                 folded += n.reach;
             }
         }
-        if folded > 0 {
-            self.other(at, folded, depth + 1);
-        }
         if let Some(m) = main {
-            self.node(m, depth, otherwise);
+            // The main line and the other cases keep room within the limit.
+            if folded > 0 && self.out.len() + 2 <= MAX_POLICY_STEPS {
+                self.other(at, folded, depth + 1);
+                folded = 0;
+            }
+            if self.out.len() < MAX_POLICY_STEPS {
+                self.node(m, depth, otherwise);
+            } else {
+                self.cut = true;
+            }
+        }
+        if folded > 0 {
+            if self.out.len() < MAX_POLICY_STEPS {
+                self.other(at, folded, depth + 1);
+            } else {
+                self.cut = true;
+            }
         }
     }
 
@@ -407,6 +432,7 @@ impl PolicyWalk<'_> {
             NodeKind::Action(_) => FlowKind::Use,
             NodeKind::Hit => FlowKind::Stop,
             NodeKind::Restart => FlowKind::Restart,
+            NodeKind::Stuck => FlowKind::Other,
         };
         let mut s = blank(id, depth, otherwise, kind);
         s.reach = self.share(n.reach);
@@ -445,7 +471,7 @@ impl PolicyWalk<'_> {
                 s.ends_miss = self.share(ends(&NodeKind::Restart)).filter(|v| *v > 0.0);
             }
             NodeKind::Hit => s.ends_hit = self.share(n.reach),
-            NodeKind::Restart => s.ends_miss = self.share(n.reach),
+            NodeKind::Restart | NodeKind::Stuck => s.ends_miss = self.share(n.reach),
         }
         self.out.push(s);
         self.children(i, depth, otherwise);

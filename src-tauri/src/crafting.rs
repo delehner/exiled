@@ -671,6 +671,9 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
         loaded.planner.data_version(),
         loaded.origin
     );
+    if let DataOrigin::Stale { reason, since } = &loaded.origin {
+        log::warn!("using older crafting data (cached since {since:?}): {reason}");
+    }
     // Real league data explains the crafts telemetry detects; the bundled synthetic league
     // (made-up numbers) never does.
     if matches!(loaded.origin, DataOrigin::Bundled { .. }) {

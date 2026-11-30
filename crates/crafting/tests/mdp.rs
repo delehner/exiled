@@ -123,6 +123,10 @@ fn budget_and_percentiles_are_deterministic() {
     assert!((p - (1.0 - 0.9f64.powi(10))).abs() < 0.03, "{p}");
     assert_eq!(a.finished, a.runs);
     assert!(a.p50_cost.unwrap() <= a.p90_cost.unwrap());
+    // The sampled crafts agree with value iteration (within 5%), and the cost is right-skewed.
+    let (mean, exact) = (a.sim_mean.unwrap(), a.expected_cost.unwrap());
+    assert!((mean - exact).abs() <= 0.05 * exact, "{mean} vs {exact}");
+    assert!(a.p50_cost.unwrap() < mean);
 }
 
 #[test]
