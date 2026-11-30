@@ -63,3 +63,7 @@ Tree size: 49 packages installed (dev included); 1 in production (`@tauri-apps/a
 | `exiled.denilsonlehner.com/updates/` | Auto-update manifest and installers | Ours (ADR 0003) |
 | Anthropic Messages API (`api.anthropic.com`) | The assistant (Phase 5), with the player's own key (BYOK) | Optional: only when the player saves a key and sends a message. The player pays Anthropic; exiled hosts no AI and charges nothing (Denilson, 2026-11-30). Other providers can come later behind `agent::LlmProvider` |
 | Craft of Exile | — | **Not used** (ADR 0004) |
+
+## Licenses
+
+The repository is MIT ([`LICENSE`](../LICENSE)). Checked 2026-11-30 with `cargo metadata` over the locked tree: every Rust package is under a permissive license (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, Unlicense, BSL-1.0, CC0, CDLA-Permissive-2.0) or offers one as an alternative (`r-efi` is `MIT OR Apache-2.0 OR LGPL-2.1-or-later`; we take MIT or Apache). The only weak-copyleft license is MPL-2.0 (`cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext`, `selectors`, pulled in by Tauri): file-level, we ship them unmodified, so it does not reach our code. A new dependency must be MIT-compatible; GPL, AGPL and LGPL-only crates are not allowed.
