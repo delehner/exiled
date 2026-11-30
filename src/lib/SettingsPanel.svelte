@@ -164,6 +164,10 @@
     rangeInput = clamped;
     if (clamped !== settings.trade_range_pct) save({ ...settings, trade_range_pct: clamped });
   }
+
+  function openSupportPage() {
+    invoke("open_support_page").catch(() => {});
+  }
 </script>
 
 <section id="settings" class="settings" aria-labelledby="settings-title">
@@ -331,6 +335,10 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <UpdateCheck />
+
+  <p class="note flush">
+    <button class="link" onclick={openSupportPage}>{t("settings.support")}</button>
+  </p>
 </section>
 
 <style>

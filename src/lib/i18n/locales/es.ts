@@ -528,6 +528,7 @@ export const es: Catalog = {
   "settings.scale": "Escala de la interfaz",
   "settings.scale.note": "Agranda o reduce el texto y los controles del overlay (más grande ayuda en pantallas 1440p y 4K). Arrastra un borde o la esquina inferior derecha para cambiar el tamaño de la ventana; su tamaño y posición se recuerdan.",
   "settings.telemetry": "Telemetría",
+  "settings.support": "Apoya exiled ☕",
   "settings.title": "Ajustes",
   "settings.trade": "Tasar raros con el sitio de comercio",
   "settings.trade.note": "La API del sitio de comercio no es oficial y puede limitar las peticiones. Las búsquedas solo ocurren cuando pulsas el atajo de precio {key} o haces clic en Buscar de nuevo; la lista de estadísticas se descarga una vez al activar el comercio.",

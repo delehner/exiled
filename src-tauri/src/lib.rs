@@ -392,6 +392,7 @@ pub fn run() {
             agent::clear_api_key,
             agent::has_api_key,
             agent::open_api_key_page,
+            agent::open_support_page,
             updater::check_update,
             updater::pending_update,
             updater::install_update,

@@ -528,6 +528,7 @@ export const ptBR: Catalog = {
   "settings.scale": "Escala da interface",
   "settings.scale.note": "Deixa o texto e os controles do overlay maiores ou menores (maior ajuda em telas 1440p e 4K). Arraste uma borda ou o canto inferior direito para redimensionar a janela; o tamanho e a posição ficam salvos.",
   "settings.telemetry": "Telemetria",
+  "settings.support": "Apoie o exiled ☕",
   "settings.title": "Configurações",
   "settings.trade": "Precificar raros pelo site de trade",
   "settings.trade.note": "A API do site de trade não é oficial e pode limitar as requisições. Buscas de itens só acontecem quando você pressiona o atalho de preço {key} ou clica em Buscar de novo; a lista de atributos é baixada uma vez quando o trade é ligado.",

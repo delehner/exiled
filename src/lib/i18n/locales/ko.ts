@@ -528,6 +528,7 @@ export const ko: Catalog = {
   "settings.scale": "UI 크기",
   "settings.scale.note": "오버레이의 글자와 컨트롤을 크게 또는 작게 합니다(1440p와 4K 화면에서는 크게 하는 편이 좋습니다). 가장자리나 오른쪽 아래 모서리를 드래그해 창 크기를 바꿀 수 있으며, 크기와 위치는 기억됩니다.",
   "settings.telemetry": "원격 측정",
+  "settings.support": "exiled 후원하기 ☕",
   "settings.title": "설정",
   "settings.trade": "거래 사이트로 희귀 아이템 가격 매기기",
   "settings.trade.note": "거래 사이트 API는 비공식이며 요청이 제한될 수 있습니다. 아이템 검색은 가격 확인 단축키 {key}를 누르거나 다시 검색을 클릭할 때만 이루어지며, 능력치 목록은 거래를 켤 때 한 번 내려받습니다.",
