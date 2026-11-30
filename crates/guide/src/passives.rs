@@ -222,7 +222,7 @@ impl Stage<'_> {
 
         let mut out = Vec::new();
         let mut done = 0usize;
-        for (n, chunk) in main.iter().enumerate() {
+        for chunk in &main {
             done += chunk.nodes.len();
             let text = if chunk.unordered {
                 format!(
@@ -235,7 +235,7 @@ impl Stage<'_> {
                 chunk_text(tree, chunk)
             };
             out.push(GuideStep {
-                id: format!("p{}-{n}", self.index),
+                id: chunk_id('p', self.index, chunk),
                 level: Some(self.level_at(done, scale)),
                 act: self.hint.act,
                 kind: GuideStepKind::Passives {
@@ -263,9 +263,9 @@ impl Stage<'_> {
                     .filter(|(_, n)| n.kind == NodeKind::AscendancyStart)
                     .map(|(id, _)| *id),
             );
-            for (n, chunk) in order(tree, focus, &asc_targets, &seeds).iter().enumerate() {
+            for chunk in &order(tree, focus, &asc_targets, &seeds) {
                 out.push(GuideStep {
-                    id: format!("a{}-{n}", self.index),
+                    id: chunk_id('a', self.index, chunk),
                     level: self.hint.end,
                     act: self.hint.act,
                     kind: GuideStepKind::Ascendancy {
@@ -276,6 +276,17 @@ impl Stage<'_> {
             }
         }
         out
+    }
+}
+
+/// Step id of a chunk, stable when the order changes: the stage and the node the step
+/// heads for (`p0-n12345`), else its first node (`p0-t12345`, travel only), else `p0-u`
+/// (the unordered rest of a stage).
+fn chunk_id(prefix: char, stage: usize, chunk: &Chunk) -> String {
+    match (chunk.unordered, chunk.destination, chunk.nodes.first()) {
+        (true, _, _) | (false, None, None) => format!("{prefix}{stage}-u"),
+        (false, Some(dest), _) => format!("{prefix}{stage}-n{dest}"),
+        (false, None, Some(first)) => format!("{prefix}{stage}-t{first}"),
     }
 }
 
@@ -621,6 +632,7 @@ mod tests {
             },
             links: links.to_vec(),
             tags: tags.iter().map(|t| t.to_string()).collect(),
+            game_id: String::new(),
         }
     }
 

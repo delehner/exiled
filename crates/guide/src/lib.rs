@@ -13,6 +13,7 @@
 //! or an estimate that spreads the passive points between level 1 and the build's level.
 
 pub mod agent;
+pub mod build_file;
 mod gear;
 mod gems;
 mod passives;

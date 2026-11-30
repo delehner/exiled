@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Version of [`TreeData`]'s JSON layout. A layout change bumps it, and the generated file
-/// gets a new name (its hash changes too). 2: node [`Node::tags`].
+/// gets a new name (its hash changes too). 2: node [`Node::tags`] and [`Node::game_id`].
 pub const SCHEMA_VERSION: u32 = 2;
 
 /// Base URL the release workflow publishes the generated tree data under.
@@ -79,6 +79,10 @@ pub struct Node {
     /// `bow`, …). Sorted; the stat text itself is not kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// GGG's string id of the node (the export's `id`, e.g. "lightning14"): what the
+    /// in-game Build Planner's `.build` files name passives by ([`crate::build_file`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub game_id: String,
 }
 
 impl Node {
@@ -276,6 +280,7 @@ pub fn from_ggg_export(
                 class_start,
                 links: Vec::new(),
                 tags: tags_of(&stats),
+                game_id: str_field(node, "id").unwrap_or_default().to_string(),
             },
         );
     }
@@ -337,9 +342,10 @@ pub const DAMAGE_KINDS: &[&str] = &[
 
 /// Tags of a node from its stat lines (markup already stripped): `life` (maximum life,
 /// regeneration, recovery, leech), `defence` (armour, evasion, energy shield,
-/// resistances, block, deflection, damage taken, stun and ailment thresholds), and on lines
-/// about dealing damage (damage, critical, attack or cast speed, penetration, ailment
-/// chance) `damage` plus the [`DAMAGE_KINDS`] they name. A keyword reading, not a stat
+/// resistances, block, deflection, damage taken, stun and ailment thresholds; not on lines
+/// that weaken enemies: penetration, exposure, curses and other enemy debuffs, armour
+/// break), and on lines about dealing damage (damage, critical, attack or cast speed,
+/// enemy debuffs, ailment chance) `damage` plus the [`DAMAGE_KINDS`] they name. A keyword reading, not a stat
 /// model: good enough to rank notables, never shown as the node's effect.
 pub fn tags_of(stats: &[String]) -> Vec<String> {
     let mut tags = BTreeSet::new();
@@ -353,34 +359,47 @@ pub fn tags_of(stats: &[String]) -> Vec<String> {
         if has_word("life") && !line.contains("life flask charges") {
             tags.insert("life");
         }
-        let defensive = [
-            "armour",
-            "evasion",
-            "energy shield",
-            "resistance",
-            "block",
-            "deflect",
-            "damage taken",
-            "damage from",
-            "stun threshold",
-            "ailment threshold",
-        ]
-        .iter()
-        .any(|k| line.contains(k));
+        // Lines that weaken enemies (penetration, exposure, curses and other enemy
+        // debuffs, armour break) name resistances or armour but help the damage.
+        let debuff = line.contains("penetrat")
+            || has_word("exposure")
+            || line.starts_with("enemies")
+            || line.contains("enemy monster")
+            || line.contains("of enemy")
+            || line.contains("broken armour")
+            || line.contains("armour break") && !line.contains("break taken")
+            || words.first() == Some(&"break")
+            || line.contains("hits break");
+        let defensive = !debuff
+            && [
+                "armour",
+                "evasion",
+                "energy shield",
+                "resistance",
+                "block",
+                "deflect",
+                "damage taken",
+                "damage from",
+                "stun threshold",
+                "ailment threshold",
+            ]
+            .iter()
+            .any(|k| line.contains(k));
         if defensive {
             tags.insert("defence");
         }
-        let offensive = [
-            "damage",
-            "critical",
-            "attack speed",
-            "cast speed",
-            "penetrat",
-        ]
-        .iter()
-        .any(|k| line.contains(k))
-            && !line.contains("damage taken")
-            && !line.contains("damage from")
+        let offensive = debuff
+            || [
+                "damage",
+                "critical",
+                "attack speed",
+                "cast speed",
+                "penetrat",
+            ]
+            .iter()
+            .any(|k| line.contains(k))
+                && !line.contains("damage taken")
+                && !line.contains("damage from")
             || ["ignite", "shock", "freeze", "bleed", "poison"]
                 .iter()
                 .any(|k| has_word(k) && line.contains("chance"));
@@ -433,7 +452,7 @@ mod tests {
             "classes": [{"name": "Warrior"}, {"name": "Witch"}],
             "nodes": {
                 "root": {"out": ["10"], "in": []},
-                "10": {"name": "WARRIOR", "classStartIndex": [0], "out": ["11"], "in": ["root"]},
+                "10": {"id": "warrior_start", "name": "WARRIOR", "classStartIndex": [0], "out": ["11"], "in": ["root"]},
                 "11": {"name": "Strength", "isGenericAttribute": true, "out": ["12"], "in": ["10"]},
                 "12": {"name": "Heart", "isNotable": true, "stats": ["+10 to Strength", "[Bow|Bows] deal 10% increased [Fire] Damage"], "out": [], "in": ["11"]},
                 "20": {"name": "Titan", "isAscendancyStart": true, "ascendancyId": "Warrior1", "out": ["21"], "in": []},
@@ -450,6 +469,8 @@ mod tests {
         let start = tree.node(10).unwrap();
         assert_eq!(start.kind, NodeKind::ClassStart);
         assert_eq!(start.class_start, [0]);
+        assert_eq!(start.game_id, "warrior_start");
+        assert_eq!(tree.node(11).unwrap().game_id, "");
         assert_eq!(start.links, [11]);
         assert_eq!(tree.node(11).unwrap().kind, NodeKind::Attribute);
         assert_eq!(tree.node(11).unwrap().links, [10, 12]);
@@ -485,6 +506,45 @@ mod tests {
             tags(&["15% increased chance to Shock"]),
             ["damage", "shock"]
         );
+        // Offensive lines that name resistances or armour are not defence.
+        let cases: &[(&str, &[&str])] = &[
+            ("Damage Penetrates 15% Fire Resistance", &["damage", "fire"]),
+            (
+                "Attack Damage Penetrates 15% of Enemy Elemental Resistances",
+                &["attack", "damage", "elemental"],
+            ),
+            (
+                "Enemies Frozen by you have -8% to Cold Resistance",
+                &["cold", "damage"],
+            ),
+            (
+                "Exposure you inflict lowers Resistances by an additional 5%",
+                &["damage"],
+            ),
+            (
+                "Enemies you Curse have -3% to Chaos Resistance",
+                &["chaos", "damage"],
+            ),
+            ("Break 25% increased Armour", &["damage"]),
+            ("100% increased Armour Break Duration", &["damage"]),
+            (
+                "Fully Broken Armour you inflict also increases Fire Damage taken from Hits",
+                &["damage", "fire"],
+            ),
+            (
+                "Hits have 15% chance to treat Enemy Monster Elemental Resistance values as inverted",
+                &["damage", "elemental"],
+            ),
+            // Still defence.
+            ("25% reduced Armour Break taken", &["defence"]),
+            (
+                "30% increased Evasion Rating if you have Hit an Enemy Recently",
+                &["defence"],
+            ),
+        ];
+        for (line, want) in cases {
+            assert_eq!(tags(&[line]), *want, "{line}");
+        }
         assert_eq!(tags(&["Life Flask Charges gained 10% faster"]).len(), 0);
         assert_eq!(tags(&["10% increased Movement Speed"]).len(), 0);
     }

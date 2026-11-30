@@ -53,3 +53,5 @@ windows-sys = { version = "0.61", features = [
 # The assistant's API key in the Windows Credential Manager (BYOK; docs/dependencies.md).
 keyring-core = "1"
 windows-native-keyring-store = "1"
+# The native Save dialog of the guide's "Save .build" (IFileSaveDialog; docs/dependencies.md).
+rfd = { version = "0.17", default-features = false }

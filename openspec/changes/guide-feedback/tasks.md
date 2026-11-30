@@ -14,8 +14,15 @@
 - [x] 2.4 `src-tauri`: `GuideView.gear` e comando `price_guide_gear` (um clique, uma busca)
 - [x] 2.5 Painel: "Gear for level N" com "Price it", objetivo, links para upgrades e craft
 
-## 3. Verificação
+## 3. Revisão
 
-- [x] 3.1 Testes: ordem com árvore sintética e com a árvore real 0.5.5 + `real_0_5_0.code` (ignorado, `EXILED_PASSIVE_TREE`), tags, filtros da progressão, busca única, desserialização sem o campo novo, plano da progressão
-- [x] 3.2 fmt/clippy/test, clippy do app para `x86_64-pc-windows-msvc`, `npm run check && npm run build`, `openspec validate`
-- [ ] 3.3 Publicar o arquivo da árvore com schema 2 (**App: Data** na `main`) antes da próxima release
+- [x] 3.1 Tags: linhas que enfraquecem o inimigo não são `defence` (testes por caso)
+- [x] 3.2 Preços limpos quando o log muda o nível
+- [x] 3.3 Ids dos passos pelo nó de destino; chave das marcas pelos ids ordenados
+- [x] 3.4 "Price it" com os stats do texto "Now:" (`ProgressionStat`)
+
+## 4. Verificação
+
+- [x] 4.1 Testes: ordem com árvore sintética e com a árvore real 0.5.5 + `real_0_5_0.code` (ignorado, `EXILED_PASSIVE_TREE`), tags, filtros da progressão, busca única, desserialização sem o campo novo, plano da progressão
+- [x] 4.2 fmt/clippy/test, clippy do app para `x86_64-pc-windows-msvc`, `npm run check && npm run build`, `openspec validate`
+- [ ] 4.3 Publicar o arquivo da árvore com schema 2 (**App: Data** na `main`) antes da próxima release

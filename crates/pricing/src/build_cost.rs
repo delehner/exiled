@@ -29,7 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use item_parser::{Item, Rarity};
 use serde::{Deserialize, Serialize};
 
-use crate::filters::{RangeFilter, TradeFilters, TradeRarity};
+use crate::filters::{RangeFilter, StatFilter, TradeFilters, TradeRarity};
 use crate::trade::query;
 use crate::{Error, Pricer, Quote, RareOptions, RareRequest, RareSearch, Snapshot};
 
@@ -670,15 +670,22 @@ pub fn progression_fraction(level: u32, build_level: u32) -> f64 {
     share.clamp(PROGRESSION_MIN_FRACTION, BUDGET_MIN)
 }
 
+/// One stat the gear progression searches: the stat key (a pseudo total's text such as
+/// "+# total maximum Life", else the line's template) and its minimum. The guide's
+/// selection (`upgrades::progression`, the same list its "Now" text shows) is passed in,
+/// so the search and the text never disagree.
+pub type ProgressionStat = (String, Option<f64>);
+
 /// The gear progression's trade search for a slot (`docs/architecture.md`, "Build
-/// guide"): the budget tier's stats (at most [`BUDGET_MAX_STATS`], pseudo totals such as
-/// life and resistances first) at `fraction` of the finished item's values, any base of
-/// the item class (no base type, so cheap bases match), rare or magic, and at most
-/// `level` as the character level requirement.
+/// guide"): exactly `wanted` (in its order, at most [`BUDGET_MAX_STATS`], with its
+/// minimums), any base of the item class (no base type, so cheap bases match), rare or
+/// magic, and at most `level` as the character level requirement. Without `wanted`, the
+/// budget tier's stats at `fraction` of the finished item's values.
 pub(crate) fn progression_filters(
     default: &TradeFilters,
     level: u32,
     fraction: f64,
+    wanted: &[ProgressionStat],
 ) -> TradeFilters {
     let mut filters = default.clone();
     filters.item_level.enabled = false;
@@ -691,7 +698,11 @@ pub(crate) fn progression_filters(
             .filter(|v| *v > 0.0)
             .map(|v| scaled(v, fraction, false));
     }
-    keep_main_stats(&mut filters);
+    if wanted.is_empty() {
+        keep_main_stats(&mut filters);
+    } else {
+        select_wanted(&mut filters, wanted);
+    }
     filters.rarity = TradeRarity::Nonunique;
     // Any base the character can wear; the base type stays only when there is no
     // category (it would match every item class) or no stat to search by.
@@ -706,6 +717,52 @@ pub(crate) fn progression_filters(
     filters
 }
 
+/// Enables the filters that match `wanted` (by key, in its order, first
+/// [`BUDGET_MAX_STATS`]) with its minimums, moves them to the front, and disables the rest.
+fn select_wanted(filters: &mut TradeFilters, wanted: &[ProgressionStat]) {
+    let mut chosen: Vec<StatFilter> = Vec::new();
+    for (key, min) in wanted.iter().take(BUDGET_MAX_STATS) {
+        let want = stat_key(key);
+        let Some(pos) = filters
+            .stats
+            .iter()
+            .position(|s| s.label.split(" / ").any(|part| stat_key(part) == want))
+        else {
+            continue;
+        };
+        let mut stat = filters.stats.remove(pos);
+        stat.enabled = true;
+        stat.min = *min;
+        stat.max = None;
+        chosen.push(stat);
+    }
+    for stat in &mut filters.stats {
+        stat.enabled = false;
+    }
+    chosen.append(&mut filters.stats);
+    filters.stats = chosen;
+}
+
+/// A stat text as a comparable key: numbers as `#`, lower case, no leading `+`.
+fn stat_key(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.trim().trim_start_matches('+').chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() {
+            while chars
+                .peek()
+                .is_some_and(|n| n.is_ascii_digit() || *n == '.')
+            {
+                chars.next();
+            }
+            out.push('#');
+        } else {
+            out.extend(c.to_lowercase());
+        }
+    }
+    out.replace("+#", "#")
+}
+
 impl Pricer {
     /// Prices what to wear in a slot at `level` on the way to the build's item
     /// ([`progression_filters`]). Only on the player's click ("Price it" in the guide):
@@ -718,6 +775,7 @@ impl Pricer {
         item: &Item,
         level: u32,
         fraction: f64,
+        wanted: &[ProgressionStat],
         options: RareOptions,
     ) -> Result<Quote, Error> {
         let mut item = item.clone();
@@ -731,7 +789,7 @@ impl Pricer {
             return Err(Error::NotTradeable);
         }
         let search = self.rare.filters(&item, RareOptions::default()).await?;
-        let filters = progression_filters(&search.filters, level, fraction);
+        let filters = progression_filters(&search.filters, level, fraction, wanted);
         self.search_rare(&filters, options).await
     }
 }
