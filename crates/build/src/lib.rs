@@ -10,9 +10,11 @@
 
 mod item_text;
 mod model;
+mod summary;
 mod xml;
 
 pub use model::*;
+pub use summary::{BuildSummary, EquippedItem, SkillGroupSummary};
 
 use std::io::Read;
 

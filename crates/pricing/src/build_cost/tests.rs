@@ -1,0 +1,702 @@
+//! Offline tests: the real PoB export `crates/build/tests/fixtures/real_0_5_0.code`, the
+//! trade stat list fixture, the poe2scout fixtures and a fake trade source that records
+//! every search body and prices it by its minimums.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use serde_json::Value;
+
+use super::*;
+use crate::filters::{RangeFilter, StatFilter, ToggleFilter, TradeRarity};
+use crate::trade::query::StatIndex;
+use crate::{BoxFuture, Config, ItemSearch, RarePriceSource, scout};
+
+const CODE: &str = include_str!("../../../build/tests/fixtures/real_0_5_0.code");
+
+fn read(file: &str) -> String {
+    let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(path).unwrap()
+}
+
+fn snapshot() -> Snapshot {
+    let leagues: Vec<scout::League> = serde_json::from_str(&read("scout_leagues.json")).unwrap();
+    let league = leagues.into_iter().find(|l| l.is_current).unwrap();
+    let page = |f: &str| {
+        let p: scout::Page = serde_json::from_str(&read(f)).unwrap();
+        p.items
+            .into_iter()
+            .filter_map(scout::ScoutItem::into_entry)
+            .collect()
+    };
+    Snapshot {
+        league: league.value,
+        unit: league.base_currency_text.unwrap(),
+        divine_price: league.divine_price,
+        currency: page("scout_currency.json"),
+        uniques: page("build_scout_uniques.json"),
+    }
+}
+
+/// Fake trade source: real stat matching, fake prices (sum of the enabled minimums).
+struct FakeTrade {
+    index: StatIndex,
+    bodies: std::sync::Mutex<Vec<Value>>,
+    /// Answers `ready_in` from the front; zero when empty.
+    waits: std::sync::Mutex<VecDeque<Duration>>,
+    /// The n-th search (0-based) fails with the error this returns.
+    fail: Option<(usize, fn() -> Error)>,
+}
+
+impl FakeTrade {
+    fn new() -> Self {
+        Self {
+            index: StatIndex::from_response(
+                serde_json::from_str(&read("trade_stats.json")).unwrap(),
+            ),
+            bodies: std::sync::Mutex::new(Vec::new()),
+            waits: std::sync::Mutex::new(VecDeque::new()),
+            fail: None,
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.bodies.lock().unwrap().len()
+    }
+}
+
+impl RarePriceSource for FakeTrade {
+    fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
+        Box::pin(async move {
+            let RareSearch::Filters(filters) = req.search else {
+                panic!("build cost searches with filters");
+            };
+            let body = query::body(filters)?;
+            let n = {
+                let mut bodies = self.bodies.lock().unwrap();
+                bodies.push(body);
+                bodies.len() - 1
+            };
+            if let Some((at, err)) = self.fail
+                && at == n
+            {
+                return Err(err());
+            }
+            let value: f64 = filters
+                .stats
+                .iter()
+                .filter(|s| s.enabled)
+                .map(|s| s.min.unwrap_or(1.0))
+                .sum::<f64>()
+                + 1.0;
+            Ok(Quote {
+                source: "trade".into(),
+                source_url: Some(format!("https://example.invalid/search/{n}")),
+                league: req.league.to_string(),
+                value,
+                unit: "Exalted Orb".into(),
+                low: Some(value),
+                high: Some(value),
+                volume: Some(u32::from(req.options.listings)),
+                skipped_mods: Vec::new(),
+                filters: None,
+            })
+        })
+    }
+
+    fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn filters<'a>(
+        &'a self,
+        item: &'a Item,
+        options: RareOptions,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        Box::pin(async move {
+            let search = self.index.filters(item, options)?;
+            Ok(ItemSearch {
+                filters: search.filters,
+                skipped: search.skipped,
+            })
+        })
+    }
+
+    fn ready_in(&self) -> Duration {
+        self.waits
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Duration::ZERO)
+    }
+}
+
+struct Shared(Arc<FakeTrade>);
+
+impl RarePriceSource for Shared {
+    fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
+        self.0.quote(req)
+    }
+    fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
+        self.0.warm_up()
+    }
+    fn filters<'a>(
+        &'a self,
+        item: &'a Item,
+        options: RareOptions,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        self.0.filters(item, options)
+    }
+    fn ready_in(&self) -> Duration {
+        self.0.ready_in()
+    }
+}
+
+async fn pricer(fake: Arc<FakeTrade>) -> Pricer {
+    let config = Config {
+        league: Some("Standard".into()),
+        // Nothing listens there; the snapshot is set by hand below.
+        scout_url: "http://127.0.0.1:9".into(),
+        ..Config::default()
+    };
+    let pricer = Pricer::with_rare_source(config, Box::new(Shared(fake)));
+    *pricer.cache.lock().await = Some((Instant::now(), Arc::new(snapshot())));
+    pricer
+}
+
+fn slots() -> Vec<BuildSlot> {
+    build::decode(CODE)
+        .unwrap()
+        .equipped_items()
+        .into_iter()
+        .map(|e| BuildSlot {
+            slots: e.slots,
+            item: e.item.expect("every real item parses"),
+        })
+        .collect()
+}
+
+const TRADE_ON: BuildCostOptions = BuildCostOptions {
+    trade_enabled: true,
+};
+
+fn no_progress(_: BuildProgress) {}
+
+fn slot<'a>(cost: &'a BuildCost, name: &str) -> &'a SlotCost {
+    cost.slots
+        .iter()
+        .find(|s| s.slots[0] == name)
+        .unwrap_or_else(|| panic!("no slot {name}"))
+}
+
+fn price(outcome: &TierOutcome) -> f64 {
+    match outcome {
+        TierOutcome::Priced { base: Some(b), .. } => *b,
+        other => panic!("not priced: {other:?}"),
+    }
+}
+
+fn stat(id: &str, value: Option<f64>) -> StatFilter {
+    StatFilter {
+        id: id.into(),
+        label: id.into(),
+        enabled: true,
+        value,
+        min: value.map(|v| v - 1.0),
+        max: value.map(|v| v + 1.0),
+    }
+}
+
+fn default_filters() -> TradeFilters {
+    TradeFilters {
+        stats: vec![
+            stat("pseudo.pseudo_total_life", Some(68.0)),
+            stat("pseudo.pseudo_total_fire_resistance", Some(31.0)),
+            stat("implicit.stat_1", Some(5.0)),
+            stat("explicit.stat_2", Some(10.5)),
+            stat("explicit.stat_3", None),
+            stat("explicit.stat_4", Some(-10.0)),
+            stat("rune.stat_5", Some(12.0)),
+        ],
+        item_level: RangeFilter {
+            enabled: true,
+            min: Some(80.0),
+            max: None,
+        },
+        quality: RangeFilter {
+            enabled: true,
+            min: Some(20.0),
+            max: None,
+        },
+        corrupted: ToggleFilter {
+            enabled: true,
+            value: true,
+        },
+        category: Some("accessory.ring".into()),
+        rarity: TradeRarity::Nonunique,
+        base_type: None,
+    }
+}
+
+fn mins(f: &TradeFilters) -> Vec<(bool, Option<f64>)> {
+    f.stats.iter().map(|s| (s.enabled, s.min)).collect()
+}
+
+#[test]
+fn tier_rules() {
+    let default = default_filters();
+    for tier in Tier::ALL {
+        let f = tier_filters(&default, tier);
+        assert!(
+            f.stats.iter().all(|s| s.max.is_none()),
+            "{tier:?}: min only"
+        );
+        assert!(!f.item_level.enabled && !f.quality.enabled && !f.corrupted.enabled);
+        assert_eq!(f.category, default.category);
+    }
+    // Budget: pseudo totals first, then explicits; implicits and runes dropped; at most 3.
+    assert_eq!(
+        mins(&tier_filters(&default, Tier::Budget)),
+        [
+            (true, Some(47.0)),
+            (true, Some(21.0)),
+            (false, Some(3.0)),
+            (true, Some(7.35)),
+            (false, None),
+            (false, None),
+            (false, Some(8.0)),
+        ]
+    );
+    // Recommended: everything, 90%, rounded down; no bound without a positive value.
+    assert_eq!(
+        mins(&tier_filters(&default, Tier::Recommended)),
+        [
+            (true, Some(61.0)),
+            (true, Some(27.0)),
+            (true, Some(4.0)),
+            (true, Some(9.45)),
+            (true, None),
+            (true, None),
+            (true, Some(10.0)),
+        ]
+    );
+    // Ideal: everything, 110%, rounded up.
+    assert_eq!(
+        mins(&tier_filters(&default, Tier::Ideal)),
+        [
+            (true, Some(75.0)),
+            (true, Some(35.0)),
+            (true, Some(6.0)),
+            (true, Some(11.55)),
+            (true, None),
+            (true, None),
+            (true, Some(14.0)),
+        ]
+    );
+}
+
+#[test]
+fn budget_of_an_item_with_only_implicits_keeps_one_stat() {
+    let mut f = default_filters();
+    f.stats = vec![
+        stat("implicit.stat_1", Some(5.0)),
+        stat("rune.stat_2", Some(3.0)),
+    ];
+    let budget = tier_filters(&f, Tier::Budget);
+    assert_eq!(mins(&budget), [(true, Some(3.0)), (false, Some(2.0))]);
+}
+
+#[test]
+fn item_class_from_slot_and_base() {
+    assert_eq!(item_class("Helmet", "Viper Cap"), Some("Helmets"));
+    assert_eq!(item_class("Ring 2", "Gold Ring"), Some("Rings"));
+    assert_eq!(
+        item_class("Charm 3", "Bright Thawing Charm of the Surgeon"),
+        Some("Charms")
+    );
+    assert_eq!(
+        item_class("Flask 1", "Bubbling Ultimate Life Flask of the Bottomless"),
+        Some("Life Flasks")
+    );
+    assert_eq!(
+        item_class("Flask 2", "Gargantuan Mana Flask"),
+        Some("Mana Flasks")
+    );
+    assert_eq!(item_class("Weapon 1", "Gemini Crossbow"), Some("Crossbows"));
+    assert_eq!(item_class("Weapon 1", "Recurve Bow"), Some("Bows"));
+    assert_eq!(
+        item_class("Weapon 1", "Ashen Quarterstaff"),
+        Some("Quarterstaves")
+    );
+    assert_eq!(item_class("Weapon 2 Swap", "Tower Shield"), Some("Shields"));
+    assert_eq!(item_class("Weapon 1", "Heavy Maul"), Some("Two Hand Maces"));
+    assert_eq!(
+        item_class("Weapon 1", "Forge Greathammer"),
+        Some("Two Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Studded Greatclub"),
+        Some("Two Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Warpick Hammer"),
+        Some("One Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Wooden Club"),
+        Some("One Hand Maces")
+    );
+    assert_eq!(
+        item_class("Weapon 1", "Flanged Mace"),
+        Some("One Hand Maces")
+    );
+    for base in ["Warpick", "Strife Pick", "Morning Star"] {
+        assert_eq!(
+            item_class("Weapon 1", base),
+            Some("One Hand Maces"),
+            "{base}"
+        );
+    }
+    assert_eq!(item_class("Weapon 2", "Painted Targe"), Some("Shields"));
+    assert_eq!(item_class("Weapon 1", "Heavy Maul of the Bear"), None);
+    assert_eq!(item_class("Weapon 1", "Unknown Thing"), None);
+    assert_eq!(item_class("Arm 1", "Something"), None);
+}
+
+#[tokio::test]
+async fn prices_the_real_build_in_three_tiers() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let seen = std::sync::Mutex::new(Vec::new());
+    let progress = |p: BuildProgress| seen.lock().unwrap().push(p);
+    let cost = pricer
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &progress)
+        .await;
+
+    assert_eq!(cost.stopped, None);
+    assert_eq!(cost.league.as_deref(), Some("Forbidden Rites"));
+    assert_eq!(cost.unit.as_deref(), Some("Exalted Orb"));
+    assert_eq!(cost.slots.len(), 14);
+    assert_eq!(cost.searches, fake.calls());
+    // 7 trade items; the flask's and the magic charm's mods are not in the stat list
+    // fixture, so 5 are searched, up to 3 tiers each.
+    assert!(
+        cost.searches > 5 && cost.searches <= 15,
+        "{}",
+        cost.searches
+    );
+    for name in ["Flask 1", "Charm 3"] {
+        assert!(matches!(
+            &slot(&cost, name).tiers.recommended,
+            TierOutcome::Failed { reason } if reason.contains("match")
+        ));
+    }
+    let searching = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| matches!(p, BuildProgress::Searching { .. }))
+        .count();
+    assert_eq!(searching, cost.searches);
+
+    // Every searched slot is priced in every tier, budget ≤ recommended ≤ ideal.
+    let searched = ["Weapon 1", "Gloves", "Boots", "Amulet", "Ring 1"];
+    for s in cost
+        .slots
+        .iter()
+        .filter(|s| searched.contains(&s.slots[0].as_str()))
+    {
+        let (b, r, i) = (
+            price(&s.tiers.budget),
+            price(&s.tiers.recommended),
+            price(&s.tiers.ideal),
+        );
+        assert!(b <= r && r <= i, "{}: {b} {r} {i}", s.name);
+    }
+
+    // Uniques: poe2scout, one price for all tiers; Headhunter is shown in divines.
+    let belt = slot(&cost, "Belt");
+    assert_eq!(belt.source, PriceSource::Poe2scout);
+    match &belt.tiers.recommended {
+        TierOutcome::Priced { unit, base, .. } => {
+            assert_eq!(unit, "Divine Orb");
+            assert!((base.unwrap() - 30000.0).abs() < 1e-6);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(belt.tiers.budget, belt.tiers.ideal);
+    // Rite of Passage is not in the poe2scout fixture.
+    let charm = slot(&cost, "Charm 1");
+    assert!(matches!(
+        charm.tiers.recommended,
+        TierOutcome::Failed { .. }
+    ));
+
+    // Totals add every priced slot; the unpriced unique, flask and charm are missing.
+    for tier in Tier::ALL {
+        let total = cost.totals.get(tier);
+        assert_eq!(total.missing, 3, "{tier:?}");
+        let sum: f64 = cost
+            .slots
+            .iter()
+            .filter_map(|s| match s.tiers.get(tier) {
+                TierOutcome::Priced { base, .. } => *base,
+                _ => None,
+            })
+            .sum();
+        assert!((total.value - sum).abs() < 1e-6);
+    }
+    assert!(cost.totals.budget.value <= cost.totals.recommended.value);
+    assert!(cost.totals.recommended.value <= cost.totals.ideal.value);
+
+    // The searches: categories from the slots, the weapon by base type, no upper bounds.
+    let bodies = fake.bodies.lock().unwrap();
+    let categories: Vec<&str> = bodies
+        .iter()
+        .filter_map(|b| {
+            b["query"]["filters"]["type_filters"]["filters"]["category"]["option"].as_str()
+        })
+        .collect();
+    for c in [
+        "accessory.amulet",
+        "armour.gloves",
+        "armour.boots",
+        "accessory.ring",
+        "weapon.crossbow",
+    ] {
+        assert!(categories.contains(&c), "{c} in {categories:?}");
+    }
+    assert!(
+        bodies
+            .iter()
+            .any(|b| b["query"]["type"] == "Gemini Crossbow")
+    );
+    for b in bodies.iter() {
+        for f in b["query"]["stats"][0]["filters"].as_array().unwrap() {
+            assert!(f["value"].get("max").is_none(), "{f}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn pricing_again_uses_the_cache() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let cancel = AtomicBool::new(false);
+    let first = pricer
+        .price_build(&slots(), TRADE_ON, &cancel, &no_progress)
+        .await;
+    let calls = fake.calls();
+    let second = pricer
+        .price_build(&slots(), TRADE_ON, &cancel, &no_progress)
+        .await;
+    assert_eq!(fake.calls(), calls, "no new searches");
+    assert_eq!(second.searches, 0);
+    assert_eq!(second.totals, first.totals);
+}
+
+#[tokio::test]
+async fn trade_off_prices_uniques_only() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let cost = pricer
+        .price_build(
+            &slots(),
+            BuildCostOptions {
+                trade_enabled: false,
+            },
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert_eq!(fake.calls(), 0);
+    assert_eq!(cost.searches, 0);
+    assert!(!cost.trade_enabled);
+    let rare = slot(&cost, "Ring 1");
+    assert_eq!(rare.tiers.recommended, TierOutcome::TradeDisabled);
+    assert!(matches!(
+        slot(&cost, "Ring 2").tiers.recommended,
+        TierOutcome::Priced { .. }
+    ));
+    assert_eq!(cost.totals.recommended.missing, 8);
+}
+
+#[tokio::test]
+async fn cancel_stops_before_the_next_search() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let cancel = AtomicBool::new(false);
+    let progress = |p: BuildProgress| {
+        if matches!(p, BuildProgress::Searching { .. }) {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    };
+    let cost = pricer
+        .price_build(&slots(), TRADE_ON, &cancel, &progress)
+        .await;
+    assert_eq!(cost.stopped.as_deref(), Some("cancelled"));
+    assert_eq!(
+        fake.calls(),
+        1,
+        "the search in flight finishes, no other starts"
+    );
+    let pending = cost
+        .slots
+        .iter()
+        .filter(|s| s.tiers.ideal == TierOutcome::Pending)
+        .count();
+    assert!(pending >= 5, "{pending}");
+
+    // Resuming reuses the finished search.
+    cancel.store(false, Ordering::SeqCst);
+    let resumed = pricer
+        .price_build(&slots(), TRADE_ON, &cancel, &no_progress)
+        .await;
+    assert_eq!(resumed.stopped, None);
+    assert_eq!(resumed.searches + 1, fake.calls());
+}
+
+#[tokio::test]
+async fn a_rate_limit_refusal_stops_the_run() {
+    let mut fake = FakeTrade::new();
+    fake.fail = Some((1, || Error::RateLimited { wait_secs: 60 }));
+    let fake = Arc::new(fake);
+    let pricer = pricer(fake.clone()).await;
+    let cost = pricer
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(
+        fake.calls(),
+        2,
+        "never retried, nothing sent after the refusal"
+    );
+    assert!(cost.stopped.unwrap().contains("rate limit"));
+    let priced = cost
+        .slots
+        .iter()
+        .filter(|s| s.source == PriceSource::Trade)
+        .flat_map(|s| Tier::ALL.map(|t| s.tiers.get(t).clone()))
+        .filter(|o| matches!(o, TierOutcome::Priced { .. }))
+        .count();
+    assert!(priced >= 1);
+}
+
+#[tokio::test]
+async fn no_listings_fails_one_tier_and_goes_on() {
+    let mut fake = FakeTrade::new();
+    fake.fail = Some((0, || Error::NoListings));
+    let fake = Arc::new(fake);
+    let pricer = pricer(fake.clone()).await;
+    let cost = pricer
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(cost.stopped, None);
+    assert_eq!(cost.searches, fake.calls());
+    let failed = cost
+        .slots
+        .iter()
+        .flat_map(|s| Tier::ALL.map(|t| s.tiers.get(t).clone()))
+        .filter(|o| matches!(o, TierOutcome::Failed { .. }))
+        .count();
+    // The unpriced unique (3 tiers) plus at least the failed search.
+    assert!(failed >= 4, "{failed}");
+}
+
+#[tokio::test]
+async fn waits_for_the_rate_limiter_and_reports_it() {
+    let fake = Arc::new(FakeTrade::new());
+    fake.waits
+        .lock()
+        .unwrap()
+        .extend([Duration::from_millis(20), Duration::from_millis(10)]);
+    let pricer = pricer(fake.clone()).await;
+    let seen = std::sync::Mutex::new(Vec::new());
+    let progress = |p: BuildProgress| seen.lock().unwrap().push(p);
+    let cost = pricer
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &progress)
+        .await;
+    assert_eq!(cost.stopped, None);
+    let seen = seen.lock().unwrap();
+    assert!(matches!(
+        seen[0],
+        BuildProgress::Waiting {
+            wait_secs: 1,
+            done: 0,
+            ..
+        }
+    ));
+    assert!(matches!(seen[1], BuildProgress::Waiting { .. }));
+    assert!(matches!(seen[2], BuildProgress::Searching { done: 0, .. }));
+}
+
+#[tokio::test]
+async fn a_long_penalty_stops_without_searching() {
+    let fake = Arc::new(FakeTrade::new());
+    fake.waits
+        .lock()
+        .unwrap()
+        .push_back(MAX_WAIT + Duration::from_secs(1));
+    let pricer = pricer(fake.clone()).await;
+    let cost = pricer
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(fake.calls(), 0);
+    assert!(cost.stopped.unwrap().contains("301s"));
+}
+
+#[test]
+fn build_cost_json_shape() {
+    let outcome = TierOutcome::Priced {
+        value: 2.0,
+        unit: "Divine Orb".into(),
+        base: Some(760.0),
+        listings: Some(10),
+        url: None,
+    };
+    let json = serde_json::to_value(&outcome).unwrap();
+    assert_eq!(json["status"], "priced");
+    assert_eq!(json["base"], 760.0);
+    assert_eq!(
+        serde_json::to_value(TierOutcome::Pending).unwrap()["status"],
+        "pending"
+    );
+    assert_eq!(
+        serde_json::to_value(TierOutcome::TradeDisabled).unwrap()["status"],
+        "trade_disabled"
+    );
+    let progress = BuildProgress::Waiting {
+        wait_secs: 3,
+        done: 1,
+        total: 9,
+    };
+    assert_eq!(serde_json::to_value(&progress).unwrap()["kind"], "waiting");
+    assert_eq!(
+        serde_json::to_value(Tier::Recommended).unwrap(),
+        "recommended"
+    );
+}
+
+#[tokio::test]
+async fn a_magic_weapon_of_unknown_class_is_not_searched() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let item = item_parser::parse(
+        "Rarity: Magic\nHeavy Maul of the Bear\n--------\nItem Level: 80\n--------\n+12 to Strength",
+    )
+    .unwrap();
+    assert_eq!(item.item_class, None);
+    let slots = [BuildSlot {
+        slots: vec!["Weapon 1".into()],
+        item,
+    }];
+    let cost = pricer
+        .price_build(&slots, TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    assert_eq!(fake.calls(), 0);
+    assert_eq!(cost.stopped, None);
+    assert!(matches!(
+        &cost.slots[0].tiers.recommended,
+        TierOutcome::Failed { reason } if reason.contains("not priced")
+    ));
+}

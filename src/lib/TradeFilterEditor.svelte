@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentHotkeys } from "./hotkeys.svelte";
   // Edits the trade search of the current quote and searches again.
   //
   // Policy: a new trade search happens only when the player clicks "Search again" (never
@@ -101,7 +102,7 @@
   <summary>Edit search</summary>
 
   {#if clickThrough}
-    <p class="note">Click-through is on: press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> to edit.</p>
+    <p class="note">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to edit{:else}open the overlay from the tray to edit{/if}.</p>
   {/if}
 
   <fieldset disabled={clickThrough || busy}>

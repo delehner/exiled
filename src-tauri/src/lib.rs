@@ -21,6 +21,7 @@
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod builds;
 mod capture;
 mod game_log;
 mod hotkeys;
@@ -83,6 +84,8 @@ struct State {
     save_lock: tauri::async_runtime::Mutex<()>,
     /// A `search_again` is in flight; a second one is refused instead of queued.
     search_busy: AtomicBool,
+    /// Imported PoB build and its price (`builds.rs`).
+    builds: builds::Builds,
     game_log: Arc<game_log::GameLog>,
 }
 
@@ -121,7 +124,8 @@ pub fn run() {
         .setup(move |app| {
             // First, so every later warning (settings, hotkeys, tray) lands in the file.
             logging::init(app.handle());
-            let settings_file = settings::path(&app.path().app_config_dir()?);
+            let config_dir = app.path().app_config_dir()?;
+            let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
             let state = Arc::new(State {
                 pricer: pricing::Pricer::new(pricing::Config::default()),
@@ -130,6 +134,7 @@ pub fn run() {
                 settings_file,
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 search_busy: AtomicBool::new(false),
+                builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
             });
             app.manage(state.clone());
@@ -176,6 +181,13 @@ pub fn run() {
             resume_hotkeys,
             get_log_status,
             search_again,
+            builds::get_build,
+            builds::import_build,
+            builds::clear_build,
+            builds::get_build_cost,
+            builds::get_build_price_state,
+            builds::price_build,
+            builds::cancel_build_price,
             updater::check_update,
             updater::pending_update,
             updater::install_update
@@ -338,7 +350,7 @@ impl From<pricing::Error> for SearchError {
     }
 }
 
-/// Clears `search_busy` when the search ends, also on error.
+/// Clears a busy flag (`search_busy`, a build price) when the work ends, also on error.
 struct BusyGuard<'a>(&'a AtomicBool);
 
 impl Drop for BusyGuard<'_> {

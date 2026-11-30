@@ -15,6 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+build = { path = "../crates/build" }
 file_log = { path = "../crates/file_log" }
 hotkey = { path = "../crates/hotkey" }
 item_parser = { path = "../crates/item_parser" }

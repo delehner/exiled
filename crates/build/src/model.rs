@@ -14,6 +14,9 @@ pub struct Build {
     pub ascendancy: Option<String>,
     /// Game version the build targets (`<Build targetVersion>`), e.g. "0_1".
     pub target_version: Option<String>,
+    /// 1-based index of the main skill group in the active skill set
+    /// (`<Build mainSocketGroup>`).
+    pub main_socket_group: Option<usize>,
     pub tree: Tree,
     pub skills: Skills,
     pub items: Items,

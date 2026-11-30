@@ -10,7 +10,8 @@
 #   3. publish (Linux, environment `release`): uploads installer and
 #      signature to updates/ in the site bucket, then latest.json last, and
 #      invalidates latest.json. No signing key here.
-# Secrets and the AWS_RELEASE_ROLE_ARN variable belong to the GitHub
+# Secrets (including AWS_RELEASE_ROLE_ARN, a secret so the account ID stays
+# masked in logs) belong to the GitHub
 # Environment `release`, which only accepts tags v*. The site and its
 # infrastructure live in delehner/exiled-site; its release role (only
 # updates/* and the invalidation) trusts the OIDC subject
@@ -295,17 +296,17 @@ jobs:
 
             - name: Check release role
               env:
-                  AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+                  AWS_RELEASE_ROLE_ARN: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
               run: |
                   if [ -z "${AWS_RELEASE_ROLE_ARN}" ]; then
-                    echo "::error::Variable AWS_RELEASE_ROLE_ARN of the release environment is not set (value: the release role ARN from delehner/exiled-site)."
+                    echo "::error::Secret AWS_RELEASE_ROLE_ARN of the release environment is not set (value: the release role ARN from delehner/exiled-site; docs/release.md)."
                     exit 1
                   fi
 
             - name: Configure AWS credentials
               uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
               with:
-                  role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+                  role-to-assume: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
                   aws-region: ${{ env.AWS_REGION }}
 
             - name: Resolve targets

@@ -15,12 +15,13 @@ Early development. What exists today:
 - Overlay app (Windows): hover an item in game and press Ctrl+D; exiled copies the item (one Ctrl+C to the game) and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com). Hotkeys (price check Ctrl+D, show/hide overlay Ctrl+Shift+D, click-through Ctrl+Shift+Y) can be changed in the settings ([`docs/install.md`](docs/install.md#hotkeys)).
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)). The search can be edited (include or exclude mods, change their values, filter on item level, quality and corrupted) and run again with a click, to compare with a slightly different item ([ADR 0005](docs/adr/0005-trade-search-again-on-click.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
-- `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.
+- `crates/pricing`: the price sources (poe2scout and the optional trade API) and the build cost, testable offline with fixtures.
 - Optional game log: with **Read game log (Client.txt)** turned on in the settings (off by default), the overlay shows your character's level and the current zone, read from the game's log file.
 - `crates/log_watcher`: follows the game's `Client.txt` read-only and turns it into typed events (level up, zone entered, area level).
 - `crates/hotkey`: parses and checks hotkeys (refuses clipboard and Windows shortcuts, warns about Path of Exile 2 default keys) and the hotkey settings.
 - `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
-- `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config). Not wired into the app yet.
+- Build view: paste a Path of Building (PoE 2) export code to see the class, ascendancy, level, skill groups (main skill) and the items per slot. **Price this build** prices every equipped item in three tiers (budget, recommended, ideal) with a total: uniques with poe2scout, the rest with the trade site when it is on, one search at a time within its rate limit, only when you click ([ADR 0006](docs/adr/0006-build-cost-searches-on-click.md)).
+- `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config) and the summary the Build view shows.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases.
 
@@ -31,8 +32,9 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - It reads the clipboard **only when you press its price-check hotkey**, once per key press.
 - The only key it ever sends to the game is **one Ctrl+C** when you press the price-check hotkey, so the game copies the item under your mouse, and only while Path of Exile 2 is the window in front. No other key, no repeats, no timers ([ADR 0007](docs/adr/0007-one-key-price-check.md)). Turn off **Copy the item for me** in the settings to press Ctrl+C yourself instead.
 - It never reads game memory, moves the cursor, clicks for you, or modifies game files.
-- It searches the trade site (when turned on) only when you press the price-check hotkey or click **Search again**, never while you type.
+- It searches the trade site (when turned on) only when you press the price-check hotkey or click **Search again** or **Price this build**, never while you type. A build price sends its searches one at a time, within the trade site's rate limit, and can be cancelled.
 - It reads the game log (`Client.txt`) only if you turn on **Read game log** in the settings (off by default), read-only and without locking the file, for your level and the current zone. Nothing from it leaves your machine.
+- A pasted build code is decoded locally and saved in the app's config folder; build site links (pobb.in, poe.ninja) are never opened.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
 - It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". No telemetry.
 

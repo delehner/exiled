@@ -8,6 +8,7 @@
     TRADE_RANGE_MIN,
     type Hotkeys,
     type Settings,
+    SETTINGS_EVENT,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
@@ -50,6 +51,7 @@
     settings = next;
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
+      window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_EVENT, { detail: $state.snapshot(settings) }));
       rangeInput = settings.trade_range_pct;
       logPathInput = settings.log_path ?? "";
       error = null;

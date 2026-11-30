@@ -1,0 +1,631 @@
+//! Build cost: every equipped item of a build priced in three tiers.
+//!
+//! - Uniques: poe2scout (no trade request), the same price in every tier.
+//! - Normal, magic and rare items: the trade search built from the item's mods (the same
+//!   stat matching as the price check), loosened or tightened per tier (see [`Tier`]). Each
+//!   tier is one search plus one fetch; its price is the median of the 10 cheapest
+//!   listings (one fetch returns at most 10).
+//!
+//! Policy (`docs/adr/0006`): this only runs when the player clicks "Price this build". The
+//! searches go one at a time through the trade source's rate limiter: before each one we
+//! wait until it fits (reporting the wait), and any refusal from the API (rate limit,
+//! cooldown, login, HTTP error) stops the run instead of retrying. The run can be
+//! cancelled between searches. Results are cached per (league, search) for
+//! [`CACHE_TTL`], so pricing the same build again, or resuming a cancelled run, only
+//! searches what is missing. With trade pricing off, only uniques are priced.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use item_parser::{Item, Rarity};
+use serde::{Deserialize, Serialize};
+
+use crate::filters::TradeFilters;
+use crate::trade::query;
+use crate::{Error, Pricer, Quote, RareOptions, RareRequest, RareSearch, Snapshot};
+
+/// How long a build cost search result is reused.
+pub(crate) const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+const CACHE_CAP: usize = 512;
+/// Listings per tier: one fetch returns at most 10.
+const LISTINGS: u8 = 10;
+/// A rate limit wait longer than this stops the run instead of waiting.
+const MAX_WAIT: Duration = Duration::from_secs(300);
+/// Waits are slept in steps of this, so a cancel is noticed quickly.
+const WAIT_STEP: Duration = Duration::from_millis(250);
+
+/// Budget keeps at most this many stats.
+pub(crate) const BUDGET_MAX_STATS: usize = 3;
+/// Minimum per stat, as a fraction of the item's value, for each tier.
+pub(crate) const BUDGET_MIN: f64 = 0.7;
+pub(crate) const RECOMMENDED_MIN: f64 = 0.9;
+pub(crate) const IDEAL_MIN: f64 = 1.1;
+
+/// One equipped item of the build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildSlot {
+    /// PoB slot names, canonical first (e.g. `["Weapon 1", "Weapon 1 Swap"]`).
+    pub slots: Vec<String>,
+    pub item: Item,
+}
+
+/// Price tier of a slot.
+///
+/// For a trade search, starting from the item's matched stats (pseudo totals for
+/// resistances, life, mana and attributes, then the other matched lines), every bound is
+/// a minimum only (a better roll still fits the build) and:
+///
+/// - **Budget:** only the main mods: pseudo totals and explicit stats, at most
+///   [`BUDGET_MAX_STATS`] of them, pseudo totals first; minimum 70% of the item's value.
+///   Implicit, rune and enchant stats searched on their own are dropped, but the pseudo
+///   totals still sum every line behind them, implicit and rune lines included.
+/// - **Recommended:** every matched stat, minimum 90% of the item's value (the item as
+///   PoB has it, with some room for rolls).
+/// - **Ideal:** every matched stat, minimum 110% of the item's value.
+///
+/// Whole values round down for budget and recommended and up for ideal. Stats without a
+/// value, or with a negative one (the "reduced" wording), are searched without bounds.
+/// Weapons are searched by their exact base type in every tier. Uniques use one poe2scout
+/// price for all three tiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Budget,
+    Recommended,
+    Ideal,
+}
+
+impl Tier {
+    pub const ALL: [Tier; 3] = [Tier::Budget, Tier::Recommended, Tier::Ideal];
+}
+
+/// One value per tier.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct PerTier<T> {
+    pub budget: T,
+    pub recommended: T,
+    pub ideal: T,
+}
+
+impl<T> PerTier<T> {
+    pub fn from_fn(mut f: impl FnMut(Tier) -> T) -> Self {
+        Self {
+            budget: f(Tier::Budget),
+            recommended: f(Tier::Recommended),
+            ideal: f(Tier::Ideal),
+        }
+    }
+
+    pub fn get(&self, tier: Tier) -> &T {
+        match tier {
+            Tier::Budget => &self.budget,
+            Tier::Recommended => &self.recommended,
+            Tier::Ideal => &self.ideal,
+        }
+    }
+
+    pub fn get_mut(&mut self, tier: Tier) -> &mut T {
+        match tier {
+            Tier::Budget => &mut self.budget,
+            Tier::Recommended => &mut self.recommended,
+            Tier::Ideal => &mut self.ideal,
+        }
+    }
+}
+
+/// Knobs for one build price run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuildCostOptions {
+    /// Trade pricing is on in the settings. Off: only uniques are priced.
+    pub trade_enabled: bool,
+}
+
+/// Progress of a build price run, for the UI.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BuildProgress {
+    /// The trade search for a slot is next (`done` of `total` searches finished).
+    Searching {
+        slot: String,
+        tier: Tier,
+        done: usize,
+        total: usize,
+    },
+    /// Waiting for the rate limiter before the next search.
+    Waiting {
+        wait_secs: u64,
+        done: usize,
+        total: usize,
+    },
+}
+
+/// Where a slot's price comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceSource {
+    Poe2scout,
+    Trade,
+    /// Not priced (unparsed item, unsupported rarity).
+    None,
+}
+
+/// The price of one tier of one slot.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum TierOutcome {
+    Priced {
+        /// In `unit` (divines above one divine, as in the price check).
+        value: f64,
+        unit: String,
+        /// `value` in [`BuildCost::unit`]; `None` when it can't be converted.
+        base: Option<f64>,
+        /// Trade: listings the median is based on. poe2scout: daily volume.
+        listings: Option<u32>,
+        /// Trade search or poe2scout page.
+        url: Option<String>,
+    },
+    /// No price (no listings, no poe2scout entry, no matching mods...).
+    Failed { reason: String },
+    /// A trade item while trade pricing is off.
+    TradeDisabled,
+    /// Not reached: the run was cancelled or stopped first.
+    Pending,
+}
+
+/// One equipped item and its three prices.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SlotCost {
+    pub slots: Vec<String>,
+    /// Item name, else base type.
+    pub name: String,
+    pub rarity: Rarity,
+    pub source: PriceSource,
+    pub tiers: PerTier<TierOutcome>,
+    /// Mod lines no trade stat matched; left out of every tier.
+    pub skipped_mods: Vec<String>,
+}
+
+/// Sum of one tier over the slots.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct TierTotal {
+    /// In [`BuildCost::unit`].
+    pub value: f64,
+    /// Slots left out of `value` (not priced, or in a currency that can't be converted).
+    pub missing: usize,
+}
+
+/// A build's price: per slot and in total.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BuildCost {
+    pub league: Option<String>,
+    /// poe2scout base currency (e.g. "Exalted Orb") of the totals and of every `base`;
+    /// `None` when poe2scout is unavailable (then there is no total).
+    pub unit: Option<String>,
+    /// Base currency per Divine Orb, to show large totals in divines.
+    pub divine_price: Option<f64>,
+    pub slots: Vec<SlotCost>,
+    pub totals: PerTier<TierTotal>,
+    pub trade_enabled: bool,
+    /// Trade searches sent in this run (cached results are not counted).
+    pub searches: usize,
+    /// Why the run ended early: `"cancelled"`, or the error that stopped it. Slots not
+    /// reached are [`TierOutcome::Pending`].
+    pub stopped: Option<String>,
+}
+
+/// Build cost results per (league, listing count + search body).
+#[derive(Default)]
+pub(crate) struct Cache(Mutex<HashMap<(String, String), (Instant, Quote)>>);
+
+impl Cache {
+    fn get(&self, key: &(String, String)) -> Option<Quote> {
+        let map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        map.get(key)
+            .filter(|(at, _)| at.elapsed() < CACHE_TTL)
+            .map(|(_, q)| q.clone())
+    }
+
+    fn put(&self, key: (String, String), quote: Quote) {
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        map.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+        if map.len() >= CACHE_CAP {
+            map.clear();
+        }
+        map.insert(key, (Instant::now(), quote));
+    }
+}
+
+/// One trade search: the tiers of one slot that share it.
+struct Job {
+    slot: usize,
+    tiers: Vec<Tier>,
+    filters: TradeFilters,
+    key: (String, String),
+}
+
+impl Pricer {
+    /// Prices every slot of a build in three tiers. Call only on the player's explicit
+    /// click: trade searches run one at a time through the rate limiter, waiting when it
+    /// asks to (reported through `progress`), stopping on any refusal and when `cancel` is
+    /// set. Never retries a request.
+    pub async fn price_build(
+        &self,
+        slots: &[BuildSlot],
+        options: BuildCostOptions,
+        cancel: &AtomicBool,
+        progress: &(dyn Fn(BuildProgress) + Send + Sync),
+    ) -> BuildCost {
+        let snapshot = self.rates().await;
+        let rates = snapshot.as_deref();
+        let league = self.league(rates);
+
+        let mut out: Vec<SlotCost> = Vec::with_capacity(slots.len());
+        let mut jobs: Vec<Job> = Vec::new();
+        let mut stopped: Option<String> = None;
+
+        for (index, slot) in slots.iter().enumerate() {
+            let mut cost = SlotCost {
+                slots: slot.slots.clone(),
+                name: slot
+                    .item
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| slot.item.base_type.clone()),
+                rarity: slot.item.rarity,
+                source: PriceSource::None,
+                tiers: PerTier::from_fn(|_| TierOutcome::Pending),
+                skipped_mods: Vec::new(),
+            };
+            match slot.item.rarity {
+                Rarity::Unique => {
+                    cost.source = PriceSource::Poe2scout;
+                    let outcome = unique_outcome(rates, &slot.item);
+                    cost.tiers = PerTier::from_fn(|_| outcome.clone());
+                }
+                Rarity::Normal | Rarity::Magic | Rarity::Rare => {
+                    cost.source = PriceSource::Trade;
+                    if !options.trade_enabled {
+                        cost.tiers = PerTier::from_fn(|_| TierOutcome::TradeDisabled);
+                    } else if stopped.is_none() && cancel.load(Ordering::SeqCst) {
+                        stopped = Some("cancelled".into());
+                    } else if stopped.is_none() {
+                        match self.plan_slot(index, slot, league.as_deref()).await {
+                            Ok((slot_jobs, skipped)) => {
+                                cost.skipped_mods = skipped;
+                                jobs.extend(slot_jobs);
+                            }
+                            Err(e) if stops_the_run(&e) => stopped = Some(e.to_string()),
+                            Err(e) => {
+                                let reason = e.to_string();
+                                cost.tiers = PerTier::from_fn(|_| TierOutcome::Failed {
+                                    reason: reason.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    cost.tiers = PerTier::from_fn(|_| TierOutcome::Failed {
+                        reason: "not priced".into(),
+                    });
+                }
+            }
+            out.push(cost);
+        }
+
+        let total = jobs.len();
+        let mut searches = 0;
+        'jobs: for (done, job) in jobs.iter().enumerate() {
+            if stopped.is_some() {
+                break;
+            }
+            let Some(league) = league.as_deref() else {
+                stopped = Some(Error::NoLeague.to_string());
+                break;
+            };
+            let quote = match self.build_cache.get(&job.key) {
+                Some(quote) => Ok(quote),
+                None => {
+                    loop {
+                        if cancel.load(Ordering::SeqCst) {
+                            stopped = Some("cancelled".into());
+                            break 'jobs;
+                        }
+                        let wait = self.rare.ready_in();
+                        if wait.is_zero() {
+                            break;
+                        }
+                        if wait > MAX_WAIT {
+                            stopped = Some(
+                                Error::RateLimited {
+                                    wait_secs: round_up(wait),
+                                }
+                                .to_string(),
+                            );
+                            break 'jobs;
+                        }
+                        progress(BuildProgress::Waiting {
+                            wait_secs: round_up(wait),
+                            done,
+                            total,
+                        });
+                        tokio::time::sleep(wait.min(WAIT_STEP)).await;
+                    }
+                    progress(BuildProgress::Searching {
+                        slot: out[job.slot].slots.first().cloned().unwrap_or_default(),
+                        tier: job.tiers[0],
+                        done,
+                        total,
+                    });
+                    searches += 1;
+                    let result = self
+                        .rare
+                        .quote(RareRequest {
+                            search: RareSearch::Filters(&job.filters),
+                            league,
+                            rates,
+                            options: RareOptions {
+                                listings: LISTINGS,
+                                ..RareOptions::default()
+                            }
+                            .clamped(),
+                        })
+                        .await;
+                    if let Ok(quote) = &result {
+                        self.build_cache.put(job.key.clone(), quote.clone());
+                    }
+                    result
+                }
+            };
+            let outcome = match quote {
+                Ok(quote) => priced(rates, &quote),
+                Err(e) if stops_the_run(&e) => {
+                    stopped = Some(e.to_string());
+                    break;
+                }
+                Err(e) => TierOutcome::Failed {
+                    reason: e.to_string(),
+                },
+            };
+            for tier in &job.tiers {
+                *out[job.slot].tiers.get_mut(*tier) = outcome.clone();
+            }
+        }
+        let totals = PerTier::from_fn(|tier| {
+            let mut total = TierTotal::default();
+            for slot in &out {
+                match slot.tiers.get(tier) {
+                    TierOutcome::Priced {
+                        base: Some(base), ..
+                    } => total.value += base,
+                    _ => total.missing += 1,
+                }
+            }
+            total
+        });
+
+        BuildCost {
+            league,
+            unit: rates.map(|s| s.unit.clone()),
+            divine_price: rates.and_then(|s| s.divine_price),
+            slots: out,
+            totals,
+            trade_enabled: options.trade_enabled,
+            searches,
+            stopped,
+        }
+    }
+
+    /// The trade searches of one slot (one per distinct tier search) and its skipped lines.
+    async fn plan_slot(
+        &self,
+        index: usize,
+        slot: &BuildSlot,
+        league: Option<&str>,
+    ) -> Result<(Vec<Job>, Vec<String>), Error> {
+        let league = league.ok_or(Error::NoLeague)?;
+        let canonical = slot.slots.first().map(String::as_str).unwrap_or_default();
+        let mut item = slot.item.clone();
+        if item.item_class.is_none() {
+            item.item_class = item_class(canonical, &item.base_type).map(str::to_string);
+        }
+        let weapon = canonical.starts_with("Weapon");
+        // A magic item's base line still carries its affixes ("Heavy Maul of the Bear"),
+        // so it can't be searched by base type: without a category it would match any
+        // item class.
+        if weapon && item.rarity == Rarity::Magic && item.item_class.is_none() {
+            return Err(Error::NotTradeable);
+        }
+        let search = self.rare.filters(&item, RareOptions::default()).await?;
+
+        let mut jobs: Vec<Job> = Vec::new();
+        for tier in Tier::ALL {
+            let mut filters = tier_filters(&search.filters, tier);
+            if weapon && item.rarity != Rarity::Magic && filters.base_type.is_none() {
+                filters.base_type = Some(item.base_type.clone());
+            }
+            let body = query::body(&filters)?.to_string();
+            let key = (league.to_string(), format!("{LISTINGS}:{body}"));
+            match jobs.iter_mut().find(|j| j.key == key) {
+                Some(job) => job.tiers.push(tier),
+                None => jobs.push(Job {
+                    slot: index,
+                    tiers: vec![tier],
+                    filters,
+                    key,
+                }),
+            }
+        }
+        Ok((jobs, search.skipped))
+    }
+}
+
+/// The trade filters of one tier, from the item's default search (see [`Tier`]).
+pub(crate) fn tier_filters(default: &TradeFilters, tier: Tier) -> TradeFilters {
+    let mut filters = default.clone();
+    filters.item_level.enabled = false;
+    filters.quality.enabled = false;
+    filters.corrupted.enabled = false;
+
+    let factor = match tier {
+        Tier::Budget => BUDGET_MIN,
+        Tier::Recommended => RECOMMENDED_MIN,
+        Tier::Ideal => IDEAL_MIN,
+    };
+    for stat in &mut filters.stats {
+        stat.max = None;
+        stat.min = stat
+            .value
+            .filter(|v| *v > 0.0)
+            .map(|v| scaled(v, factor, tier == Tier::Ideal));
+    }
+
+    if tier == Tier::Budget {
+        let main = |id: &str| id.starts_with("pseudo.") || id.starts_with("explicit.");
+        // Pseudo totals come first in the default search, so "first N main" keeps them.
+        let keep: Vec<usize> = filters
+            .stats
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.enabled && main(&s.id))
+            .map(|(i, _)| i)
+            .take(BUDGET_MAX_STATS)
+            .collect();
+        // An item with only implicits or runes keeps its first stat.
+        let keep = if keep.is_empty() {
+            filters
+                .stats
+                .iter()
+                .position(|s| s.enabled)
+                .into_iter()
+                .collect()
+        } else {
+            keep
+        };
+        for (i, stat) in filters.stats.iter_mut().enumerate() {
+            stat.enabled = keep.contains(&i);
+        }
+    }
+    filters
+}
+
+/// `value × factor`, rounded outwards from the item (down, or up when `up`): whole numbers
+/// for whole values, else two decimals.
+fn scaled(value: f64, factor: f64, up: bool) -> f64 {
+    let v = value * factor;
+    let round = |x: f64| if up { x.ceil() } else { x.floor() };
+    if value.fract() == 0.0 {
+        round(v)
+    } else {
+        round(v * 100.0) / 100.0
+    }
+}
+
+/// `Item Class:` for a PoB item, which has none: from the slot, and for weapons and
+/// off-hands from the base type's last word. `None` when unknown (the search then has no
+/// category; weapons are searched by base type anyway).
+pub(crate) fn item_class(slot: &str, base_type: &str) -> Option<&'static str> {
+    let base = base_type.to_ascii_lowercase();
+    if base.contains("life flask") {
+        return Some("Life Flasks");
+    }
+    if base.contains("mana flask") {
+        return Some("Mana Flasks");
+    }
+    let by_slot = match slot {
+        "Helmet" => Some("Helmets"),
+        "Body Armour" => Some("Body Armours"),
+        "Gloves" => Some("Gloves"),
+        "Boots" => Some("Boots"),
+        "Amulet" => Some("Amulets"),
+        "Belt" => Some("Belts"),
+        "Flask 1" => Some("Life Flasks"),
+        "Flask 2" => Some("Mana Flasks"),
+        s if s.starts_with("Ring") => Some("Rings"),
+        s if s.starts_with("Charm") => Some("Charms"),
+        _ => None,
+    };
+    if by_slot.is_some() || !slot.starts_with("Weapon") {
+        return by_slot;
+    }
+    // Longer names first where one ends with another: "crossbow" before "bow",
+    // "quarterstaff" before "staff", "greathammer" before "hammer", "greatclub" before
+    // "club".
+    const WEAPONS: &[(&str, &str)] = &[
+        ("crossbow", "Crossbows"),
+        ("quarterstaff", "Quarterstaves"),
+        ("greathammer", "Two Hand Maces"),
+        ("greatclub", "Two Hand Maces"),
+        ("maul", "Two Hand Maces"),
+        ("hammer", "One Hand Maces"),
+        ("club", "One Hand Maces"),
+        ("mace", "One Hand Maces"),
+        ("pick", "One Hand Maces"),
+        ("star", "One Hand Maces"),
+        ("bow", "Bows"),
+        ("staff", "Staves"),
+        ("wand", "Wands"),
+        ("sceptre", "Sceptres"),
+        ("spear", "Spears"),
+        ("flail", "Flails"),
+        ("talisman", "Talismans"),
+        ("claw", "Claws"),
+        ("dagger", "Daggers"),
+        ("quiver", "Quivers"),
+        ("focus", "Foci"),
+        ("buckler", "Bucklers"),
+        ("shield", "Shields"),
+        ("targe", "Shields"),
+    ];
+    WEAPONS
+        .iter()
+        .find(|(suffix, _)| base.ends_with(suffix))
+        .map(|(_, class)| *class)
+}
+
+/// API refusals and transport failures stop the run: the next search would hit the same
+/// wall, and retrying is not ours to do.
+fn stops_the_run(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::RateLimited { .. }
+            | Error::Cooldown { .. }
+            | Error::LoginRequired
+            | Error::Refused(_)
+            | Error::Http(_)
+            | Error::NoLeague
+    )
+}
+
+fn unique_outcome(rates: Option<&Snapshot>, item: &Item) -> TierOutcome {
+    let Some(snap) = rates else {
+        return TierOutcome::Failed {
+            reason: "poe2scout is unavailable".into(),
+        };
+    };
+    match snap.quote(item) {
+        Some(quote) => priced(rates, &quote),
+        None => TierOutcome::Failed {
+            reason: "No price data for this item yet".into(),
+        },
+    }
+}
+
+fn priced(rates: Option<&Snapshot>, quote: &Quote) -> TierOutcome {
+    TierOutcome::Priced {
+        value: quote.value,
+        unit: quote.unit.clone(),
+        base: rates.and_then(|s| s.currency_value(&quote.unit).map(|r| quote.value * r)),
+        listings: quote.volume,
+        url: quote.source_url.clone(),
+    }
+}
+
+fn round_up(wait: Duration) -> u64 {
+    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
+}
+
+#[cfg(test)]
+mod tests;

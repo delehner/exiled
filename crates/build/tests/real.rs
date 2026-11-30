@@ -152,3 +152,51 @@ fn decodes_real_build_config() {
         Some(&ConfigValue::Boolean(true))
     );
 }
+
+#[test]
+fn summarizes_real_build() {
+    let build = decode(CODE).expect("real build code");
+    assert_eq!(build.main_socket_group, Some(2));
+    let summary = build.summary();
+    assert_eq!(summary.class_name.as_deref(), Some("Mercenary"));
+    assert_eq!(summary.ascendancy.as_deref(), Some("Witchhunter"));
+    assert_eq!(summary.level, Some(97));
+    assert_eq!(summary.main_skill.as_deref(), Some("Sorcery Ward"));
+    assert_eq!(summary.skill_groups.len(), 15);
+    assert!(summary.skill_groups[1].main);
+    assert_eq!(
+        summary.skill_groups.iter().filter(|g| g.main).count(),
+        1,
+        "one main group"
+    );
+    let galvanic = &summary.skill_groups[3];
+    assert_eq!(galvanic.skills, ["Galvanic Shards"]);
+    assert_eq!(galvanic.supports.len(), 5);
+
+    // 15 equipped slots, but the swap weapon is the main weapon: 14 items.
+    let equipment = &summary.equipment;
+    assert_eq!(equipment.len(), 14);
+    assert_eq!(equipment[0].slots, ["Weapon 1", "Weapon 1 Swap"]);
+    assert_eq!(equipment[0].name, "Onslaught Core");
+    let slots: Vec<&str> = equipment.iter().map(|e| e.slots[0].as_str()).collect();
+    assert_eq!(
+        slots,
+        [
+            "Weapon 1",
+            "Helmet",
+            "Body Armour",
+            "Gloves",
+            "Boots",
+            "Amulet",
+            "Ring 1",
+            "Ring 2",
+            "Belt",
+            "Flask 1",
+            "Flask 2",
+            "Charm 1",
+            "Charm 2",
+            "Charm 3",
+        ]
+    );
+    assert!(equipment.iter().all(|e| e.item.is_some()));
+}

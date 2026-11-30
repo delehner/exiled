@@ -3,12 +3,16 @@
   import { invoke } from "@tauri-apps/api/core";
   import { DEFAULT_SETTINGS, type CheckEvent, type HotkeyIssue, type LogStatus, type Settings } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
+  import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
+  import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
   let settingsOpen = $state(false);
+  // The Build view replaces the price check until closed; a new price check shows it again.
+  let buildOpen = $state(false);
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
   // For the hints (price-check keys, copy on or off); kept current by the settings panel.
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
@@ -20,7 +24,10 @@
 
   $effect(() => {
     const unlisten = [
-      listen<CheckEvent>("check", (e) => (check = e.payload)),
+      listen<CheckEvent>("check", (e) => {
+        check = e.payload;
+        buildOpen = false;
+      }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => (settingsOpen = true)),
@@ -51,6 +58,7 @@
     invoke<Settings>("get_settings")
       .then((s) => {
         settings = s;
+        setCurrentHotkeys(s.hotkeys);
         settingsLoaded = true;
       })
       .catch((e) => console.warn("could not read the settings", e));
@@ -84,6 +92,12 @@
   <header data-tauri-drag-region>
     <span class="brand">exiled</span>
     {#if clickThrough}<span class="badge">click-through</span>{/if}
+    <button
+      class="text"
+      onclick={() => (buildOpen = !buildOpen)}
+      aria-pressed={buildOpen}
+      class:active={buildOpen}>Build</button
+    >
     <button
       onclick={() => (settingsOpen = !settingsOpen)}
       aria-label="Settings"
@@ -137,9 +151,16 @@
     {/if}
   {/if}
 
-  {#if settingsOpen}<SettingsPanel onchange={(s) => (settings = s)} />{/if}
+  {#if settingsOpen}<SettingsPanel
+      onchange={(s) => {
+        settings = s;
+        setCurrentHotkeys(s.hotkeys);
+      }}
+    />{/if}
 
-  {#if !check}
+  {#if buildOpen}
+    <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
+  {:else if !check}
     {#if !priceKey}
       <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
     {:else if settings.copy_item}
@@ -242,6 +263,12 @@
     line-height: 1;
     padding: 0 2px;
     cursor: pointer;
+  }
+  header button.text {
+    font-size: 12px;
+    padding: 1px 6px;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
   }
   header button.active {
     color: #c8a46a;
