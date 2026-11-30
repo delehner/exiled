@@ -102,6 +102,18 @@ impl Money<'_> {
             None => format!("{base:.0} {}", self.base_unit),
         }
     }
+
+    /// [`Money::show`] as a code: the raw amount (the overlay formats it for its
+    /// language) and the unit's game name.
+    pub fn text(&self, base: f64) -> Text {
+        match self.divine_price.filter(|d| *d > 0.0) {
+            Some(d) => Text::new("money_div", &[("amount", (base / d).to_string())]),
+            None => Text::new("money_unit", &[("amount", base.to_string())]).with(
+                "unit",
+                Text::new("game_name", &[("name", self.base_unit.clone())]),
+            ),
+        }
+    }
 }
 
 pub(crate) struct OptionInputs<'a> {
@@ -227,7 +239,8 @@ fn buy_options(
                     "up_buy_unique",
                     &[("name", name.to_string()), ("slot", slot.to_string())],
                 ),
-                Text::new("up_about", &[("price", money.show(value))])
+                Text::new("up_about", &[])
+                    .with("price", money.text(value))
                     .with("origin", origin_code(origin)),
             ],
             label: format!("{slot}: buy {name}"),
@@ -299,7 +312,8 @@ fn buy_options(
                 )
                 .with("tier", Text::new(&format!("up_tier_{tier}"), &[]))
                 .with("what", Text::new(&format!("up_what_{tier}"), &[])),
-                Text::new("up_about_trade", &[("price", money.show(value))])
+                Text::new("up_about_trade", &[])
+                    .with("price", money.text(value))
                     .with("origin", origin_code(origin)),
             ],
             label,
@@ -342,40 +356,38 @@ fn craft_option(
             .unwrap_or_default(),
     )];
     let mut guide_texts = vec![
-        Text::new(
-            "up_craft",
-            &[("slot", slot.to_string()), ("mean", money.show(mean))],
-        )
-        .with(
-            "base",
-            plan.target
-                .base_type
-                .as_deref()
-                .map_or_else(|| Text::new("up_the_base", &[]), Text::plain),
-        )
-        .with(
-            "method",
-            plan.method_text
-                .clone()
-                .unwrap_or_else(|| Text::plain(plan.method.clone())),
-        )
-        .with(
-            "figures",
-            Text::new(
-                match plan.figures {
-                    domain::Figures::Exact => "up_figures_exact",
-                    domain::Figures::Simulated => "up_figures_simulated",
-                },
-                &[],
+        Text::new("up_craft", &[("slot", slot.to_string())])
+            .with("mean", money.text(mean))
+            .with(
+                "base",
+                plan.target
+                    .base_type
+                    .as_deref()
+                    .map_or_else(|| Text::new("up_the_base", &[]), Text::plain),
+            )
+            .with(
+                "method",
+                plan.method_text
+                    .clone()
+                    .unwrap_or_else(|| Text::plain(plan.method.clone())),
+            )
+            .with(
+                "figures",
+                Text::new(
+                    match plan.figures {
+                        domain::Figures::Exact => "up_figures_exact",
+                        domain::Figures::Simulated => "up_figures_simulated",
+                    },
+                    &[],
+                ),
+            )
+            .with(
+                "p90",
+                plan.p90.map_or_else(
+                    || Text::plain(""),
+                    |c| Text::new("up_p90", &[]).with("price", money.text(c)),
+                ),
             ),
-        )
-        .with(
-            "p90",
-            plan.p90.map_or_else(
-                || Text::plain(""),
-                |c| Text::new("up_p90", &[("price", money.show(c))]),
-            ),
-        ),
     ];
     guide.extend(plan.steps.iter().cloned());
     if plan.step_texts.len() == plan.steps.len() {

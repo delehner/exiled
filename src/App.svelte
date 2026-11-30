@@ -1,6 +1,7 @@
 <script lang="ts">
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
+  import { loadGameNames } from "./lib/i18n/gameNames.svelte";
   import { reasonText } from "./lib/i18n/errors";
   import { GAME_LANGUAGE_NAMES, hotkeyActionName, slotName } from "./lib/i18n/names";
   import { listen } from "@tauri-apps/api/event";
@@ -84,6 +85,11 @@
         settingsLoaded = true;
       })
       .catch((e) => console.warn("could not read the settings", e));
+  });
+
+  // Game names (currencies, bases) in the overlay's language when a dictionary has them.
+  $effect(() => {
+    loadGameNames(i18n.locale);
   });
 
   // The tray menu and tooltip in the overlay's language (English until this runs).

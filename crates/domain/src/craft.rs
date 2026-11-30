@@ -254,6 +254,14 @@ pub struct CraftPlanSummary {
     pub weights: WeightsOrigin,
 }
 
+impl CraftPlanSummary {
+    /// Without the overlay's message codes: what the agent reads is the English.
+    pub fn english_only(&mut self) {
+        self.method_text = None;
+        self.step_texts.clear();
+    }
+}
+
 /// Why no plan came out.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]

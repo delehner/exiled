@@ -99,7 +99,7 @@ fn guides_render(plan: &domain::InvestmentPlan) {
 fn boots_plan(expected: f64, p90: f64) -> CraftPlanSummary {
     let target = profile().slot("Boots").cloned().unwrap();
     CraftPlanSummary {
-        method_text: None,
+        method_text: Some(domain::Text::new("strategy_essence_spam_preset", &[])),
         step_texts: Vec::new(),
         target: CraftTarget::from_slot(&target).unwrap(),
         method: "Essence spam".into(),
@@ -352,8 +352,8 @@ fn conservative_view_counts_crafts_at_p90() {
     // A cheap craft on average with a long tail.
     let plans = [boots_plan(60.0, 400.0)];
     let report = report(&inputs(&profile, Some(&cost), &plans, Some(2.0)));
-    let expected = report.expected.unwrap();
-    let conservative = report.conservative.unwrap();
+    let expected = report.expected.clone().unwrap();
+    let conservative = report.conservative.clone().unwrap();
     assert_eq!(expected.view, RiskView::Expected);
     let crafted = |plan: &domain::InvestmentPlan| {
         plan.steps
@@ -364,6 +364,16 @@ fn conservative_view_counts_crafts_at_p90() {
     assert_eq!(crafted(&expected), Some(60.0));
     guides_render(&expected);
     guides_render(&conservative);
+    // The agent gets the English only.
+    let mut english = report.clone();
+    english.english_only();
+    let plans = [&english.expected, &english.conservative];
+    for step in plans.into_iter().flatten().flat_map(|p| &p.steps) {
+        assert!(step.guide_texts.is_empty() && !step.guide.is_empty());
+        if let UpgradeSource::Craft { plan } = &step.suggestion.source {
+            assert!(plan.method_text.is_none() && plan.step_texts.is_empty());
+        }
+    }
     // At p90 the craft (400) does not fit 2 divines: the conservative plan buys instead.
     assert_eq!(crafted(&conservative), None);
     let chance = expected.fit_chance.unwrap();

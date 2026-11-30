@@ -163,6 +163,16 @@ pub struct Detector {
 }
 
 impl Dictionary {
+    /// English base, unique, currency and gem name → this language's name (the first in
+    /// order when several read as the same English), for showing game names translated.
+    pub fn localized_names(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for (local, name) in &self.names {
+            out.entry(name.en.clone()).or_insert_with(|| local.clone());
+        }
+        out
+    }
+
     pub fn detector(&self) -> Detector {
         Detector {
             language: self.language,
@@ -819,6 +829,26 @@ mod tests {
         assert!(same_stem("arco", "arcos"));
         assert!(same_stem("одноручный", "одноручные"));
         assert!(!same_stem("anel", "arco"));
+    }
+
+    #[test]
+    fn localized_names_go_from_english() {
+        let mut d = Dictionary::default();
+        for (local, en) in [
+            ("Orbe Exaltado", "Exalted Orb"),
+            ("Anel de Ferro", "Iron Ring"),
+        ] {
+            d.names.insert(
+                local.into(),
+                Name {
+                    en: en.into(),
+                    kind: NameKind::Currency,
+                },
+            );
+        }
+        let names = d.localized_names();
+        assert_eq!(names["Exalted Orb"], "Orbe Exaltado");
+        assert_eq!(names["Iron Ring"], "Anel de Ferro");
     }
 
     #[test]

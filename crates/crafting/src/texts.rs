@@ -5,7 +5,7 @@
 //! source of the wording and a text with no template still shows (in English).
 //!
 //! `{name}` captures a value; `{name@group}` captures a part that is itself coded with
-//! `group`'s templates. The overlay's English catalog must say exactly these templates
+//! `group`'s templates, and `{name@group,}` a ", " list of such parts. The overlay's English catalog must say exactly these templates
 //! (checked by the tests).
 
 use domain::Text;
@@ -204,6 +204,28 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
         "`{id}` is not available or has no price",
     ),
     ("skip", "skip_no_data", "the data has no `{id}`"),
+    (
+        "skip",
+        "skip_cant_give",
+        "nothing in it can give {mod@label}",
+    ),
+    ("skip", "skip_cant_give", "nothing in it can give {mod}"),
+    ("skip", "skip_never", "never reaches the target"),
+    ("skip", "skip_cant_roll", "can't roll {mods}"),
+    // A target mod's label (`Engine::label`): its text, then its notes.
+    (
+        "label",
+        "craft_mod_with_notes",
+        "{mod} ({notes@labelnote,})",
+    ),
+    ("labelnote", "craft_tier_1", "tier 1"),
+    ("labelnote", "craft_tier_range", "tier 1-{max}"),
+    (
+        "labelnote",
+        "craft_stat_at_least",
+        "{stat} at least {value}",
+    ),
+    ("labelnote", "craft_at_least", "at least {value}"),
     ("skip", "skip_wrong_base", "{label} is a `{base}`"),
     // What the target leaves out.
     (
@@ -342,6 +364,15 @@ fn put(text: &mut Text, name: &str, value: &str) -> Option<()> {
         return None;
     }
     match name.split_once('@') {
+        Some((name, group)) if group.ends_with(',') => {
+            let group = group.trim_end_matches(',');
+            let items: Vec<Text> = value.split(", ").map(|v| coded(group, v)).collect();
+            if items.iter().any(|t| t.code == "plain") {
+                return None;
+            }
+            text.nested
+                .insert(name.to_string(), Text::list("join_comma", items));
+        }
         Some((name, group)) => {
             // A nested part must match one of its templates: a split that leaves it plain
             // is the wrong split.
@@ -401,6 +432,8 @@ mod tests {
             "Regal, build with Exalted Orb (side omens), then Gnawed Jawbone for the desecrated mod",
             "Starting over means buying another Doom Coil at 12.50.",
             "the target needs 4 prefixes, a rare holds 3",
+            "nothing in it can give +# to Ward (tier 1-3, at least 20)",
+            "nothing in it can give +# to Ward",
             "Crafted mod left out: +# to maximum Life (no essence in the crafting data gives it).",
             "\"+# to maximum Life\" is marked crafted on the source item: only Essence of the Body gives it, so the plans use that essence.",
             "- If the item is rare with 2 prefixes and 1 suffixes (1 of 3 target mods: #1 yes, #2 no, #3 no): use Exalted Orb. (expected cost from here 4.20)",
@@ -411,7 +444,8 @@ mod tests {
                 "line"
             } else if english_text.starts_with("Starting") {
                 "note"
-            } else if english_text.starts_with("the target") {
+            } else if english_text.starts_with("the target") || english_text.starts_with("nothing")
+            {
                 "skip"
             } else if english_text.starts_with("Crafted") || english_text.starts_with('"') {
                 "target"

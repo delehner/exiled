@@ -670,8 +670,7 @@ pub fn craft_plan_tool(
         .map(|o| {
             // The model reads the English; the codes are for the overlay only.
             let mut plan = o.plan;
-            plan.method_text = None;
-            plan.step_texts.clear();
+            plan.english_only();
             ToolOutput::CraftPlan {
                 plan: Box::new(plan),
                 timed_out,

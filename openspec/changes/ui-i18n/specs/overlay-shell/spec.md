@@ -44,6 +44,17 @@ Código: `crates/domain/src/catalog.rs`, `crates/crafting/src/texts.rs`
 - **WHEN** a UI está em japonês e o plano de crafting mostra os passos de uma estratégia
 - **THEN** o nome da estratégia, os passos e as notas aparecem em japonês, com a numeração dos passos igual à do inglês
 
+### Requirement: Números e nomes do jogo nas mensagens do backend
+
+Custos e preços nas mensagens do backend SHALL chegar como números crus e ser formatados pela UI no idioma escolhido. Nomes de moedas, bases, únicos e gemas SHALL aparecer no idioma da UI quando o dicionário de texto de item desse idioma estiver carregado, e em inglês (o nome do jogo) quando não estiver.
+
+Código: `crates/domain/src/catalog.rs` (`DECIMALS`), `src/lib/i18n/text.ts`, `src/lib/i18n/gameNames.svelte.ts`, `src-tauri/src/item_text.rs`
+
+#### Scenario: Custo em português
+
+- **WHEN** a UI está em português e um passo custa 4.2 div
+- **THEN** o passo mostra "4,20 div"
+
 ### Requirement: Bandeja no idioma da interface
 
 O menu e a dica da bandeja SHALL usar os rótulos que a UI envia no idioma dela, ao iniciar e a cada troca. Rótulo vazio, com mais de 120 caracteres ou sem `{keys}` onde ele é exigido MUST ser trocado pelo inglês.

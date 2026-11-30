@@ -140,3 +140,23 @@ pub struct UpgradeReport {
     /// divines without a divine price...).
     pub notes: Vec<String>,
 }
+
+impl UpgradeReport {
+    /// Without the overlay's message codes: what the agent reads is the English.
+    pub fn english_only(&mut self) {
+        let plans = [&mut self.expected, &mut self.conservative];
+        let planned = plans
+            .into_iter()
+            .flatten()
+            .flat_map(|plan| plan.steps.iter_mut())
+            .flat_map(|step| {
+                step.guide_texts.clear();
+                std::iter::once(&mut step.suggestion)
+            });
+        for s in planned.chain(self.suggestions.iter_mut()) {
+            if let UpgradeSource::Craft { plan } = &mut s.source {
+                plan.english_only();
+            }
+        }
+    }
+}
