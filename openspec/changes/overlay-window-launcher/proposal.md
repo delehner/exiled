@@ -8,7 +8,7 @@ O Denilson pediu (2026-11-30) que o overlay deixe de ser pequeno e escondido num
 - Configuração `ui_scale_pct` (90 a 150%, padrão 100) no painel, aplicada como zoom do webview.
 - Janela `launcher`: botão de 44×44 com o ícone do app, sempre no topo, transparente, sem borda, fora da barra de tarefas, sem tomar foco ao aparecer. Padrão na borda esquerda do monitor principal, a um quarto da altura (abaixo dos ícones de buff do jogo); arrastável, posição salva (`launcher_position`). Clique alterna o overlay como o atalho de mostrar/esconder; pulsa quando chega um resultado de price check; aparece realçado enquanto o overlay está aberto. Configuração `launcher_enabled` (padrão ligada) mostra ou esconde.
 - Cabeçalho do overlay com o ícone, o nome em destaque, o atalho de mostrar/esconder e uma linha separadora.
-- Ícone do lançador e do cabeçalho em `src/assets/app-icon.svg`: provisório (conceito 2 de `design/icon-concepts/`) até o Denilson escolher; `design/icon-concepts/use.sh <conceito>` troca esse arquivo e `src-tauri/icons/*` com um comando.
+- Ícone do app: o Denilson escolheu o conceito 2, Ember eye, de `design/icon-concepts/` (2026-11-30); está em `src-tauri/icons/*` (janela, tray, instalador) e em `src/assets/app-icon.svg` (lançador e cabeçalho). `design/icon-concepts/use.sh <conceito>` troca os dois com um comando.
 - Sem dependência nova: posições em `settings.json`, sem `tauri-plugin-window-state` (ADR 0004).
 
 Inegociáveis da GGG e telemetria: o lançador é uma janela nossa; clicar nele não envia nada ao jogo nem lê o clipboard. Nenhum input novo ao jogo, nenhuma requisição de rede, nenhuma telemetria. Click-through e sempre-no-topo do overlay ficam como estão; o lançador não muda o click-through.

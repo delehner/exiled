@@ -1,6 +1,6 @@
 # Icon concepts
 
-Three original concepts for the app icon (window, tray and installer). No Grinding Gear Games art, logos, fonts or trademarks. Not picked yet: `src-tauri/icons/` (window, tray, installer) still has the Tauri placeholder, and the launcher button and overlay header show concept 2 (`src/assets/app-icon.svg`) as a stand-in.
+Three original concepts for the app icon (window, tray and installer). No Grinding Gear Games art, logos, fonts or trademarks. Denilson picked concept 2, **Ember eye** (2026-11-30): it is the app icon in `src-tauri/icons/` (window, tray, installer) and `src/assets/app-icon.svg` (launcher button and overlay header).
 
 | Concept | File | Idea |
 |---|---|---|

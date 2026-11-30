@@ -14,7 +14,7 @@
 ## 3. Cabeçalho e ícone
 
 - [x] 3.1 Cabeçalho com ícone, nome, atalho de mostrar/esconder e separador
-- [x] 3.2 `src/assets/app-icon.svg` provisório; `design/icon-concepts/use.sh` troca o ícone com um comando
+- [x] 3.2 Ícone Ember eye (escolha do Denilson) em `src-tauri/icons/*` e `src/assets/app-icon.svg` via `design/icon-concepts/use.sh ember-eye`
 
 ## 4. Verificação
 
