@@ -35,6 +35,8 @@
 //!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
+#[doc(hidden)]
+pub mod catalog;
 pub mod craft;
 pub mod guide;
 pub mod price;
@@ -77,6 +79,8 @@ use std::pin::Pin;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[cfg(test)]
+#[doc(hidden)]
+pub mod catalog;
 mod json_shape {
     //! Pins the JSON the UI mirrors in `src/lib/domain.ts`.
 
@@ -90,6 +94,7 @@ mod json_shape {
             act: Some(1),
             kind: GuideStepKind::Passives { nodes: vec![1, 2] },
             text: "Allocate".into(),
+            message: None,
         };
         let json = serde_json::to_value(&step).unwrap();
         assert_eq!(

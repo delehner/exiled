@@ -1063,3 +1063,12 @@ fn progression_searches_exactly_the_wanted_stats_in_order() {
         "adds # to # fire damage"
     );
 }
+
+#[test]
+fn stop_reasons_carry_a_code() {
+    let (english, text) = stop_by(&Error::RateLimited { wait_secs: 5 });
+    assert_eq!(english, Error::RateLimited { wait_secs: 5 }.to_string());
+    assert_eq!(text.code, "error.rate_limited");
+    assert_eq!(text.params["wait"], "5");
+    assert_eq!(cancelled().1.code, "cost_cancelled");
+}

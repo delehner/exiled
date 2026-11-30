@@ -202,6 +202,7 @@ mod tests {
             trade_enabled: true,
             searches: 1,
             stopped: Some("rate limited".into()),
+            stopped_text: None,
             priced_at: at,
             reused: 0,
         }

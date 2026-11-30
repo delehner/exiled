@@ -397,3 +397,22 @@ fn build_file_needs_a_tree_with_game_ids() {
         Err(BuildFileError::NoGameIds)
     );
 }
+
+/// Every step's code says, in the overlay's English catalog, exactly the step's English text.
+#[test]
+fn step_messages_render_the_english_text() {
+    let catalog = domain::catalog::english();
+    let tree = synthetic_tree();
+    for steps in [
+        steps(&real_build(), None),
+        steps(&synthetic_build(), None),
+        steps(&synthetic_build(), Some(&tree)),
+    ] {
+        for step in &steps {
+            let message = step.message.as_ref().expect("every step has a code");
+            let rendered = domain::catalog::render(message, &catalog)
+                .unwrap_or_else(|| panic!("unknown code in {message:?}"));
+            assert_eq!(rendered, step.text);
+        }
+    }
+}

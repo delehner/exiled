@@ -109,6 +109,7 @@ mod tests {
             act: None,
             kind: GuideStepKind::Note,
             text: id.into(),
+            message: None,
         }
     }
 

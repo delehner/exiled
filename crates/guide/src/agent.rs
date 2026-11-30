@@ -59,6 +59,7 @@ mod tests {
                 act: None,
                 kind: GuideStepKind::Note,
                 text: format!("level {l}"),
+                message: None,
             })
             .collect()
     }

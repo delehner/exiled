@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use build::{Build, TreeSpec};
-use domain::{GuideStep, GuideStepKind};
+use domain::{GuideStep, GuideStepKind, Text};
 
 use crate::title::{self, TitleHint};
 use crate::tree::{DAMAGE_KINDS, Node, NodeKind, TreeData};
@@ -114,6 +114,11 @@ pub fn steps(build: &Build, tree: Option<&TreeData>) -> Vec<GuideStep> {
                     plural(removed.len()),
                     names_suffix(tree, &removed)
                 ),
+                message: Some(
+                    Text::new("guide_refund", &[("count", removed.len().to_string())])
+                        .with("stage", stage.name_text())
+                        .with("names", names_text(tree, &removed)),
+                ),
             });
         }
         let added: BTreeSet<u32> = current.difference(&previous).copied().collect();
@@ -150,6 +155,13 @@ impl Stage<'_> {
         }
     }
 
+    fn name_text(&self) -> Text {
+        match self.spec.title.as_deref().map(str::trim) {
+            Some(t) if !t.is_empty() => Text::new("guide_tree_named", &[("title", t.to_string())]),
+            _ => Text::new("guide_tree_n", &[("n", (self.index + 1).to_string())]),
+        }
+    }
+
     /// Level after spending `points` of this stage's main-tree points.
     fn level_at(&self, points: usize, scale: &LevelScale) -> u32 {
         match self.hint.end {
@@ -174,6 +186,13 @@ impl Stage<'_> {
                 self.name(),
                 added.len(),
                 plural(added.len())
+            ),
+            message: Some(
+                Text::new(
+                    "guide_allocate_no_tree",
+                    &[("count", added.len().to_string())],
+                )
+                .with("stage", self.name_text()),
             ),
         }]
     }
@@ -224,15 +243,22 @@ impl Stage<'_> {
         let mut done = 0usize;
         for chunk in &main {
             done += chunk.nodes.len();
-            let text = if chunk.unordered {
-                format!(
-                    "Allocate {} passive point{} (not connected in the tree data, order unknown){}",
-                    chunk.nodes.len(),
-                    plural(chunk.nodes.len()),
-                    names_suffix(Some(tree), &chunk.nodes)
+            let (text, message) = if chunk.unordered {
+                (
+                    format!(
+                        "Allocate {} passive point{} (not connected in the tree data, order unknown){}",
+                        chunk.nodes.len(),
+                        plural(chunk.nodes.len()),
+                        names_suffix(Some(tree), &chunk.nodes)
+                    ),
+                    Text::new(
+                        "guide_allocate_unconnected",
+                        &[("count", chunk.nodes.len().to_string())],
+                    )
+                    .with("names", names_text(Some(tree), &chunk.nodes)),
                 )
             } else {
-                chunk_text(tree, chunk)
+                (chunk_text(tree, chunk), chunk_message(tree, chunk))
             };
             out.push(GuideStep {
                 id: chunk_id('p', self.index, chunk),
@@ -242,6 +268,7 @@ impl Stage<'_> {
                     nodes: chunk.nodes.clone(),
                 },
                 text,
+                message: Some(message),
             });
         }
 
@@ -272,6 +299,9 @@ impl Stage<'_> {
                         nodes: chunk.nodes.clone(),
                     },
                     text: format!("Ascendancy: {}", chunk_text(tree, chunk)),
+                    message: Some(
+                        Text::new("guide_ascendancy", &[]).with("step", chunk_message(tree, chunk)),
+                    ),
                 });
             }
         }
@@ -594,6 +624,55 @@ fn plural(n: usize) -> &'static str {
 }
 
 /// ": Name, Name, …" for up to a few named nodes; empty without names.
+/// [`chunk_text`] as a code for the overlay's language.
+fn chunk_message(tree: &TreeData, chunk: &Chunk) -> Text {
+    let count = chunk.nodes.len().to_string();
+    match chunk.destination.and_then(|d| tree.node(d)) {
+        Some(node) if node.kind == NodeKind::JewelSocket => {
+            Text::new("guide_allocate_jewel", &[("count", count)])
+        }
+        Some(node) if !node.name.is_empty() => Text::new(
+            if node.kind == NodeKind::Keystone {
+                "guide_allocate_keystone"
+            } else {
+                "guide_allocate_notable"
+            },
+            &[("name", node.name.clone()), ("count", count)],
+        ),
+        _ => Text::new("guide_allocate_small", &[("count", count)])
+            .with("names", names_text(Some(tree), &chunk.nodes)),
+    }
+}
+
+/// [`names_suffix`] as a code: the node names stay as the tree data has them.
+fn names_text(tree: Option<&TreeData>, nodes: &[u32]) -> Text {
+    let Some(tree) = tree else {
+        return Text::plain("");
+    };
+    let names: Vec<&str> = nodes
+        .iter()
+        .filter_map(|id| tree.node(*id))
+        .map(|n| n.name.as_str())
+        .filter(|n| !n.is_empty())
+        .collect();
+    if names.is_empty() {
+        return Text::plain("");
+    }
+    const SHOWN: usize = 4;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        Text::new(
+            "guide_names_more",
+            &[
+                ("names", shown),
+                ("more", (names.len() - SHOWN).to_string()),
+            ],
+        )
+    } else {
+        Text::new("guide_names", &[("names", shown)])
+    }
+}
+
 fn names_suffix(tree: Option<&TreeData>, nodes: &[u32]) -> String {
     let Some(tree) = tree else {
         return String::new();

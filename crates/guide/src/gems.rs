@@ -3,7 +3,7 @@
 //! (no official gem data export exists; see `docs/research/passive-tree-data.md`).
 
 use build::{Build, SkillGroup};
-use domain::{GemAction, GuideStep, GuideStepKind};
+use domain::{GemAction, GuideStep, GuideStepKind, Text};
 
 use crate::title;
 
@@ -51,13 +51,19 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
     for (index, set) in build.skills.sets.iter().enumerate() {
         let hint = title::parse(set.title.as_deref());
         let level = hint.start.or(if index == 0 { Some(1) } else { None });
-        let stage = match set.title.as_deref().map(str::trim) {
-            Some(t) if !t.is_empty() => format!(" (skills \"{t}\")"),
-            _ if index > 0 => format!(" (skill set {})", index + 1),
-            _ => String::new(),
+        let (stage, stage_text) = match set.title.as_deref().map(str::trim) {
+            Some(t) if !t.is_empty() => (
+                format!(" (skills \"{t}\")"),
+                Text::new("guide_stage_skills", &[("title", t.to_string())]),
+            ),
+            _ if index > 0 => (
+                format!(" (skill set {})", index + 1),
+                Text::new("guide_stage_skill_set", &[("n", (index + 1).to_string())]),
+            ),
+            _ => (String::new(), Text::plain("")),
         };
         let current = groups(&set.groups);
-        let mut push = |name: &str, action: GemAction, text: String| {
+        let mut push = |name: &str, action: GemAction, text: String, message: Text| {
             out.push(GuideStep {
                 id: format!("g{index}-{}", out.len()),
                 level,
@@ -67,6 +73,7 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                     action,
                 },
                 text: format!("{text}{stage}"),
+                message: Some(message.with("stage", stage_text.clone())),
             });
         };
         for group in &current {
@@ -85,10 +92,23 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
             ] {
                 let added: Vec<&String> = new.iter().filter(|n| !old.contains(n)).collect();
                 let removed: Vec<&String> = old.iter().filter(|o| !new.contains(o)).collect();
-                let target = if kind.is_empty() {
-                    String::new()
-                } else {
+                let support = !kind.is_empty();
+                let target = if support {
                     format!(" in {}", group.key)
+                } else {
+                    String::new()
+                };
+                let code = |what: &str, params: &[(&str, String)]| {
+                    let mut params = params.to_vec();
+                    if support {
+                        params.push(("group", group.key.clone()));
+                    }
+                    let prefix = if support {
+                        "guide_support_"
+                    } else {
+                        "guide_gem_"
+                    };
+                    Text::new(&format!("{prefix}{what}"), &params)
                 };
                 let mut removed = removed.into_iter();
                 for name in added {
@@ -97,8 +117,14 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                             name,
                             GemAction::Swap,
                             format!("Swap {kind}{gone} for {name}{target}"),
+                            code("swap", &[("gone", gone.clone()), ("name", name.clone())]),
                         ),
-                        None => push(name, GemAction::Add, format!("Add {kind}{name}{target}")),
+                        None => push(
+                            name,
+                            GemAction::Add,
+                            format!("Add {kind}{name}{target}"),
+                            code("add", &[("name", name.clone())]),
+                        ),
                     }
                 }
                 for gone in removed {
@@ -106,6 +132,7 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                         gone,
                         GemAction::Remove,
                         format!("Remove {kind}{gone}{target}"),
+                        code("remove", &[("name", gone.clone())]),
                     );
                 }
             }
@@ -115,7 +142,12 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
             .filter(|g| !current.iter().any(|c| c.key == g.key))
         {
             for name in &group.actives {
-                push(name, GemAction::Remove, format!("Remove {name}"));
+                push(
+                    name,
+                    GemAction::Remove,
+                    format!("Remove {name}"),
+                    Text::new("guide_gem_remove", &[("name", name.clone())]),
+                );
             }
         }
         previous = current;

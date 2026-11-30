@@ -268,6 +268,8 @@ export interface GuideStep {
   act: number | null;
   kind: GuideStepKind;
   text: string;
+  /** `text` as a code for the overlay's language. */
+  message?: Text | null;
 }
 
 /** `domain::GuidePosition`. */
@@ -291,6 +293,7 @@ export interface GearProgression {
   level: number;
   fraction: number;
   now_text: string;
+  now_message?: Text | null;
   now_stats: GearStat[];
   goal: SlotTarget;
   goal_level: number | null;
@@ -378,4 +381,6 @@ export interface BuildVerdict {
 export interface Text {
   code: string;
   params: Record<string, string>;
+  nested?: Record<string, Text>;
+  items?: Text[];
 }

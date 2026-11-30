@@ -201,6 +201,7 @@ mod tests {
             trade_enabled: true,
             searches: 3,
             stopped: None,
+            stopped_text: None,
             priced_at: 0,
             reused: 0,
         };
@@ -262,6 +263,7 @@ mod tests {
             trade_enabled: true,
             searches: 1,
             stopped: Some("cancelled".into()),
+            stopped_text: None,
             priced_at: 0,
             reused: 0,
         };

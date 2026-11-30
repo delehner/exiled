@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { textOf } from "./i18n/text";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
@@ -247,7 +248,7 @@
     {#if cost.stopped === "cancelled"}
       <p class="note">{t("cost.cancelled")}</p>
     {:else if cost.stopped}
-      <p class="error">{t("cost.stopped", { reason: cost.stopped })}</p>
+      <p class="error">{t("cost.stopped", { reason: textOf(cost.stopped_text, cost.stopped) })}</p>
     {/if}
     <table>
       <thead>

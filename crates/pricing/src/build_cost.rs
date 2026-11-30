@@ -244,6 +244,10 @@ pub struct BuildCost {
     /// Why the run ended early: `"cancelled"`, or the error that stopped it. Slots not
     /// reached are [`TierOutcome::Pending`].
     pub stopped: Option<String>,
+    /// `stopped` as a code for the overlay's language: `cost_cancelled`, or a pricing
+    /// error as `error.<code>`.
+    #[serde(default)]
+    pub stopped_text: Option<domain::Text>,
     /// When the run ended (Unix seconds); 0 in results saved before it was kept.
     #[serde(default)]
     pub priced_at: u64,
@@ -373,7 +377,7 @@ impl Pricer {
 
         let mut out: Vec<SlotCost> = Vec::with_capacity(slots.len());
         let mut jobs: Vec<Job> = Vec::new();
-        let mut stopped: Option<String> = None;
+        let mut stopped: Option<(String, domain::Text)> = None;
 
         for (index, slot) in slots.iter().enumerate() {
             let mut cost = SlotCost {
@@ -420,7 +424,7 @@ impl Pricer {
                         cost.skipped_mods = kept.skipped_mods.clone();
                         reused += 3;
                     } else if stopped.is_none() && cancel.load(Ordering::SeqCst) {
-                        stopped = Some("cancelled".into());
+                        stopped = Some(cancelled());
                     } else if stopped.is_none() {
                         match self.plan_slot(index, slot, league.as_deref()).await {
                             Ok((slot_jobs, skipped)) => {
@@ -441,7 +445,7 @@ impl Pricer {
                                     }
                                 }
                             }
-                            Err(e) if stops_the_run(&e) => stopped = Some(e.to_string()),
+                            Err(e) if stops_the_run(&e) => stopped = Some(stop_by(&e)),
                             Err(e) => {
                                 let failed = failed(&e);
                                 cost.tiers = PerTier::from_fn(|_| failed.clone());
@@ -466,7 +470,7 @@ impl Pricer {
                 break;
             }
             let Some(league) = league.as_deref() else {
-                stopped = Some(Error::NoLeague.to_string());
+                stopped = Some(stop_by(&Error::NoLeague));
                 break;
             };
             let quote = match self.build_cache.get(&job.key) {
@@ -474,7 +478,7 @@ impl Pricer {
                 None => {
                     loop {
                         if cancel.load(Ordering::SeqCst) {
-                            stopped = Some("cancelled".into());
+                            stopped = Some(cancelled());
                             break 'jobs;
                         }
                         let wait = self.rare.ready_in();
@@ -482,12 +486,9 @@ impl Pricer {
                             break;
                         }
                         if wait > MAX_WAIT {
-                            stopped = Some(
-                                Error::RateLimited {
-                                    wait_secs: round_up(wait),
-                                }
-                                .to_string(),
-                            );
+                            stopped = Some(stop_by(&Error::RateLimited {
+                                wait_secs: round_up(wait),
+                            }));
                             break 'jobs;
                         }
                         progress(BuildProgress::Waiting {
@@ -527,7 +528,7 @@ impl Pricer {
             let outcome = match quote {
                 Ok((at, quote)) => priced(rates, &quote, at),
                 Err(e) if stops_the_run(&e) => {
-                    stopped = Some(e.to_string());
+                    stopped = Some(stop_by(&e));
                     break;
                 }
                 Err(e) => failed(&e),
@@ -557,7 +558,8 @@ impl Pricer {
             totals,
             trade_enabled: options.trade_enabled,
             searches,
-            stopped,
+            stopped_text: stopped.as_ref().map(|s| s.1.clone()),
+            stopped: stopped.map(|s| s.0),
             priced_at: now_secs(),
             reused,
         }
@@ -981,3 +983,17 @@ fn round_up(wait: Duration) -> u64 {
 
 #[cfg(test)]
 mod tests;
+
+/// Why a run ended early, in English (kept in `stopped`) and as a code.
+fn stop_by(e: &Error) -> (String, domain::Text) {
+    let code = e.code();
+    let params: Vec<(&str, String)> = code.params.iter().map(|(k, v)| (*k, v.clone())).collect();
+    (
+        e.to_string(),
+        domain::Text::new(&format!("error.{}", code.code), &params),
+    )
+}
+
+fn cancelled() -> (String, domain::Text) {
+    ("cancelled".into(), domain::Text::new("cost_cancelled", &[]))
+}

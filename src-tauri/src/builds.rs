@@ -233,20 +233,45 @@ pub async fn get_build(
     Ok(state.builds.active().await?.map(|b| b.summary()))
 }
 
+/// Why an import failed: the English message, and the same as a code for the overlay's
+/// language (`rust.<code>`), when there is one.
+#[derive(Debug, Serialize)]
+pub struct ImportError {
+    pub message: String,
+    pub text: Option<domain::Text>,
+}
+
+impl From<String> for ImportError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            text: None,
+        }
+    }
+}
+
 /// Decodes a pasted PoB export code, makes it the active build and saves the code.
 #[tauri::command]
 pub async fn import_build(
     state: tauri::State<'_, Arc<State>>,
     code: String,
-) -> Result<build::BuildSummary, String> {
+) -> Result<build::BuildSummary, ImportError> {
     let state = state.inner().clone();
     let builds = &state.builds;
     if builds.busy.swap(true, Ordering::SeqCst) {
-        return Err(busy_message(builds));
+        return Err(busy_error(builds));
     }
     let _busy = BusyGuard(&builds.busy);
     let code = code.trim().to_string();
-    let decoded = decode(code.clone()).await?;
+    let to_decode = code.clone();
+    let decoded = tauri::async_runtime::spawn_blocking(move || build::decode(&to_decode))
+        .await
+        .map_err(|e| format!("could not decode the build: {e}"))?
+        .map(Arc::new)
+        .map_err(|e| ImportError {
+            message: format!("could not read the build code: {e}"),
+            text: Some(e.text()),
+        })?;
     let file = builds.file.clone();
     let to_save = code.clone();
     tauri::async_runtime::spawn_blocking(move || save(&file, &to_save))
@@ -284,6 +309,18 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     *lock(&builds.cost) = None;
     state.crafting.on_build_changed();
     Ok(())
+}
+
+fn busy_error(builds: &Builds) -> ImportError {
+    let code = if builds.running.load(Ordering::SeqCst) {
+        "build_busy_pricing"
+    } else {
+        "build_busy_changing"
+    };
+    ImportError {
+        message: busy_message(builds),
+        text: Some(domain::Text::new(code, &[])),
+    }
 }
 
 fn busy_message(builds: &Builds) -> String {
