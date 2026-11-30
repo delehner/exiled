@@ -4,10 +4,10 @@ A release is a signed NSIS installer published to the auto-update endpoint `http
 
 ## One-time setup
 
-1. **GitHub Environment `release`** (done): only tags `v*` may deploy to it. It holds the signing secrets and the AWS role variable, so a branch or a PR workflow can't read them.
+1. **GitHub Environment `release`** (done): only tags `v*` may deploy to it. It holds the signing secrets and the AWS role secret, so a branch or a PR workflow can't read them.
 2. **Updater key** (done): `.scripts/exiled/updater-key.sh` (in the workspace, outside git) ran `tauri signer generate` into `~/.tauri/exiled.key` and printed the public key, now committed in `plugins.updater.pubkey` of `src-tauri/tauri.conf.json` (minisign key id `D9B60283947D8D87`). Keep a backup of the key and its password outside the machine: losing either ends updates for every installed copy.
 3. **Signing secrets in the environment:** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be secrets of the `release` environment, not of the repository. `.scripts/exiled/updater-key.sh --reenviar-secrets` sets them there (asks for the password, never prints it) and deletes the repository-level copies.
-4. **Infrastructure:** the site lives in the private `delehner/exiled-site` repository. Its release role (writes under `updates/` in the site bucket and invalidates the distribution; also needs `s3:ListBucket` on `updates/` and `cloudfront:ListDistributions`) trusts the OIDC subject `repo:delehner@39555258/exiled@1477145544:environment:release`. This repository uses immutable OIDC subjects (owner and repository IDs), and jobs with an environment get `environment:<name>` instead of the ref. Its ARN is the variable `AWS_RELEASE_ROLE_ARN` of the `release` environment, set by the exiled-site post-merge steps.
+4. **Infrastructure:** the site lives in the private `delehner/exiled-site` repository. Its release role (writes under `updates/` in the site bucket and invalidates the distribution; also needs `s3:ListBucket` on `updates/` and `cloudfront:ListDistributions`) trusts the OIDC subject `repo:delehner@39555258/exiled@1477145544:environment:release`. This repository uses immutable OIDC subjects (owner and repository IDs), and jobs with an environment get `environment:<name>` instead of the ref. Its ARN is the secret `AWS_RELEASE_ROLE_ARN` of the `release` environment, set by the exiled-site post-merge steps. It is a secret, not a variable, because Actions masks secrets in logs and the ARN carries the AWS account ID.
 
 ## Cutting a release
 

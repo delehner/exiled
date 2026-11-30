@@ -9,7 +9,7 @@
 //! it. See `docs/adr/0002` and `0005`.
 
 mod listings;
-mod query;
+pub(crate) mod query;
 mod rate_limit;
 
 use std::collections::HashMap;
@@ -21,9 +21,10 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use crate::{
-    BoxFuture, EditableSearch, Error, Quote, RareOptions, RarePriceSource, RareRequest, RareSearch,
+    BoxFuture, Error, ItemSearch, Quote, RareOptions, RarePriceSource, RareRequest, RareSearch,
     encode,
 };
+use item_parser::Item;
 use listings::{FetchResponse, SearchResponse};
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
@@ -232,19 +233,37 @@ impl RarePriceSource for TradeSource {
         Box::pin(async move { self.stat_index().await.map(|_| ()) })
     }
 
-    fn editable_search(
-        &self,
-        item: &item_parser::Item,
+    fn filters<'a>(
+        &'a self,
+        item: &'a Item,
         options: RareOptions,
-    ) -> Option<EditableSearch> {
-        // Only a stat list already in memory: no download, no wait on one in progress.
-        let index = self.stats.try_lock().ok()?.as_ref()?.1.clone();
-        let search = index.filters(item, options).ok()?;
-        Some(EditableSearch {
-            filters: search.filters,
-            skipped_mods: search.skipped,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        Box::pin(async move {
+            let index = self.stat_index().await?;
+            item_search(&index, item, options)
         })
     }
+
+    fn editable_search(&self, item: &Item, options: RareOptions) -> Option<ItemSearch> {
+        // Only a stat list already in memory: no download, no wait on one in progress.
+        let index = self.stats.try_lock().ok()?.as_ref()?.1.clone();
+        item_search(&index, item, options).ok()
+    }
+
+    fn ready_in(&self) -> Duration {
+        self.lock_limiter()
+            .wait_for(&[Policy::Search, Policy::Fetch], Instant::now())
+    }
+}
+
+/// The default search of an item from a stat list, shared by `filters` (build cost) and
+/// `editable_search` (the no-price "Edit search" panel).
+fn item_search(index: &StatIndex, item: &Item, options: RareOptions) -> Result<ItemSearch, Error> {
+    let search = index.filters(item, options)?;
+    Ok(ItemSearch {
+        filters: search.filters,
+        skipped: search.skipped,
+    })
 }
 
 fn rate_limited(wait: Duration) -> Error {
@@ -391,7 +410,11 @@ mod tests {
         let search = pricer
             .editable_search(&item, RareOptions::default())
             .expect("the search that found nothing is editable");
-        assert!(search.skipped_mods.is_empty());
+        assert!(search.skipped.is_empty());
+        // The UI reads the skipped lines as `skipped_mods`.
+        let json = serde_json::to_value(&search).unwrap();
+        assert_eq!(json["skipped_mods"], serde_json::json!([]));
+        assert!(json["filters"]["stats"].is_array());
         assert!(search.filters.stats.iter().all(|s| s.enabled));
         let life = search
             .filters
