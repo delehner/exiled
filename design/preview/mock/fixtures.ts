@@ -1,6 +1,6 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
 import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Settings, type WealthView } from "../../../src/lib/types";
-import type { BuildVerdict, CraftPlanSummary, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
+import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
 const LEAGUE = "Standard";
 
@@ -144,29 +144,156 @@ const craftPlan = (method: string, mean: number, p50: number, p90: number, chanc
 });
 
 const CRAFT_TARGET = {
-  slot: "Body Armour",
-  item_class: "Body Armours",
-  base_type: "Hunter Hood Coat",
+  slot: "Weapon 1",
+  item_class: "Crossbows",
+  base_type: "Siege Crossbow",
   min_item_level: 80,
   stats: [
-    { template: "+# to maximum Life", min: 80, max_tier: 3, kind: "prefix" as const, values: [80], origin: "rolled" as const, weight: 1 },
-    { template: "#% increased Evasion Rating", min: null, max_tier: 2, kind: "prefix" as const, values: [], origin: "fractured" as const, weight: 0.8 },
-    { template: "+#% to Lightning Resistance", min: 30, max_tier: null, kind: "suffix" as const, values: [30], origin: "rolled" as const, weight: 0.6 },
-    { template: "+#% to Cold Resistance", min: 30, max_tier: null, kind: "suffix" as const, values: [30], origin: "desecrated" as const, weight: 0.6 },
+    { template: "#% increased Physical Damage", min: null, max_tier: 2, kind: "prefix" as const, values: [], origin: "fractured" as const, weight: 1 },
+    { template: "#% increased Attack Speed", min: 14, max_tier: 1, kind: "suffix" as const, values: [14], origin: "crafted" as const, weight: 1 },
+    { template: "Adds # to # Physical Damage", min: null, max_tier: 3, kind: "prefix" as const, values: [], origin: "rolled" as const, weight: 0.8 },
+    { template: "+#% to Critical Hit Chance", min: null, max_tier: 3, kind: "suffix" as const, values: [], origin: "desecrated" as const, weight: 0.6 },
   ],
   notes: ["Runes, enchants and implicits are not crafted: socket the runes separately."],
 };
 
+const plain = (text: string) => ({ code: "plain", params: { text } });
+const FLOW_BASE = {
+  otherwise: false,
+  method: null,
+  method_kind: null,
+  effects: [],
+  condition: null,
+  max_uses: null,
+  unit_cost: null,
+  guaranteed: [],
+  pool: [],
+};
+const crossbowFlow: FlowStep[] = [
+  {
+    ...FLOW_BASE,
+    id: 0,
+    depth: 0,
+    kind: "use",
+    method: "Orb of Alchemy",
+    method_kind: "currency",
+    effects: ["set_rarity", "add_random"],
+    unit_cost: 3,
+    pool: [
+      { label: "Adds # to # Physical Damage", probability: 0.17, wanted: true },
+      { label: "+#% to Critical Hit Chance", probability: 0.09, wanted: true },
+      { label: "+# to Level of all Projectile Skills", probability: 0.06, wanted: false },
+      { label: "#% increased Accuracy Rating", probability: 0.12, wanted: false },
+      { label: "+# to Accuracy Rating", probability: 0.1, wanted: false },
+    ],
+    reach: 1,
+    uses: 1,
+    progress: 0.38,
+    cost: 3,
+    ends_hit: 0,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 1,
+    depth: 0,
+    kind: "decision",
+    condition: plain("the item has Adds Physical Damage, tier 3 or better"),
+    reach: 1,
+    uses: null,
+    progress: null,
+    cost: null,
+    ends_hit: 0,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 2,
+    depth: 1,
+    kind: "use",
+    method: "Perfect Essence of Haste",
+    method_kind: "essence",
+    effects: ["remove_random", "add_guaranteed"],
+    guaranteed: ["#% increased Attack Speed"],
+    unit_cost: 12,
+    reach: 0.4,
+    uses: 1,
+    progress: 0.92,
+    cost: 4.8,
+    ends_hit: 0,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 3,
+    depth: 1,
+    kind: "use_until",
+    method: "Orb of Annulment + Omen of Sinistral Annulment",
+    method_kind: "omen",
+    effects: ["remove_random"],
+    condition: plain("the item has no unwanted suffix"),
+    max_uses: 3,
+    unit_cost: 7,
+    reach: 0.4,
+    uses: 1.6,
+    progress: 0.31,
+    cost: 4.5,
+    ends_hit: 0.03,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 4,
+    depth: 1,
+    kind: "use",
+    method: "Gnawed Jawbone",
+    method_kind: "bones",
+    effects: ["add_desecrated"],
+    unit_cost: 5,
+    reach: 0.37,
+    uses: 1,
+    progress: 0.3,
+    cost: 1.9,
+    ends_hit: 0.09,
+    ends_miss: 0,
+  },
+  { ...FLOW_BASE, id: 5, depth: 1, otherwise: true, kind: "restart", reach: 0.6, uses: null, progress: null, cost: null, ends_hit: 0, ends_miss: 0.6 },
+  { ...FLOW_BASE, id: 6, depth: 0, kind: "stop", reach: 0.28, uses: null, progress: null, cost: null, ends_hit: 0.04, ends_miss: 0.24 },
+];
+
+const geometricQuantiles = (p: number, each: number) =>
+  Array.from({ length: 19 }, (_, i) => Math.max(1, Math.ceil(Math.log(1 - (i + 1) * 0.05) / Math.log(1 - p))) * each);
+
+const crossbowPlan = (): CraftPlanSummary => {
+  const q = geometricQuantiles(0.12, 54);
+  return {
+    ...craftPlan("Fractured base, Perfect Essence of Haste, desecrate", 452, q[9], q[17], 0.12, [
+      "1. Buy a Siege Crossbow, item level 80 or more, with Physical Damage fractured.",
+      "2. Orb of Alchemy.",
+      "3. If the item has Adds Physical Damage, tier 3 or better:",
+      "   Use Perfect Essence of Haste.",
+      "   Use Orb of Annulment + Omen of Sinistral Annulment until the item has no unwanted suffix (at most 3 times).",
+      "   Use Gnawed Jawbone.",
+      "   Otherwise: start over with a new base.",
+      "4. Stop here.",
+    ]),
+    target: { slot: "Weapon 1", item_class: "Crossbows", base_type: "Siege Crossbow", min_item_level: 80, stats: CRAFT_TARGET.stats, notes: [] },
+    p10: q[1],
+    flow: crossbowFlow,
+    cost_quantiles: q,
+  };
+};
+
 const CRAFT_VIEW = {
   id: 1,
-  source: { kind: "slot", slot: "Body Armour" },
-  name: "Dusk Shell",
+  source: { kind: "slot", slot: "Weapon 1" },
+  name: "Gale Thrower",
   divine_price: 260,
   league: LEAGUE,
   data_origin: { kind: "downloaded" },
   buy: [
-    { label: "Recommended tier", base_value: 90, price: null, origin: "trade" },
-    { label: "Ideal tier", base_value: 480, price: null, origin: "trade" },
+    { label: "Recommended tier", base_value: 900, price: null, origin: "trade" },
+    { label: "Ideal tier", base_value: 3200, price: null, origin: "trade" },
   ],
   plans: {
     target: CRAFT_TARGET,
@@ -175,30 +302,23 @@ const CRAFT_VIEW = {
     data_version: "0.4.1",
     weights: "data",
     unmatched: [],
-    skipped: [{ id: "essence_spam", reason: "no essence gives Evasion at this tier" }],
+    skipped: [{ id: "essence_spam", reason: "no essence gives Critical Hit Chance at this tier" }],
     options: [
       {
-        id: "transmute_augment_regal",
-        policy: true,
+        id: "fractured_haste",
+        policy: false,
         chance_within_budget: null,
         risk: "medium",
-        notes: ["Stop as soon as both prefixes hit: the suffixes are cheap to buy separately."],
-        plan: craftPlan("Transmute → Augment → Regal → Exalt", 64, 41, 150, 0.08, [
-          "1. Buy a Hunter Hood Coat, item level 80 or more.",
-          "2. Orb of Transmutation.",
-          "If it has +# to maximum Life T3 or better: Orb of Augmentation.",
-          "Otherwise: Orb of Alteration and repeat step 2.",
-          "3. Regal Orb, then Exalted Orb until both resistances are on.",
-          "Stop here when every target stat is on.",
-        ]),
+        notes: ["Buy the fractured base once and craft on it: the fractured mod is never removed."],
+        plan: crossbowPlan(),
       },
       {
         id: "chaos_spam",
-        policy: false,
+        policy: true,
         chance_within_budget: null,
         risk: "high",
         notes: [],
-        plan: craftPlan("Chaos Orb spam", 118, 72, 290, 0.03, ["1. Chaos Orb until the target is met."]),
+        plan: craftPlan("Best policy", 1180, 720, 2900, 0.03, ["- If the item is a normal Siege Crossbow: use Orb of Alchemy.", "- Any other item: start over with a new base."]),
       },
     ],
   },
@@ -314,7 +434,8 @@ export const COMMANDS: Record<string, unknown> = {
   get_build_verdict: VERDICT,
   get_build_cost: BUILD_COST,
   get_build_price_state: { running: false, cancelling: false, progress: null },
-  craft_start: { source: { kind: "slot", slot: "Body Armour" }, name: "Dusk Shell", target: CRAFT_TARGET, reason: null },
+  get_game_names: { "Orb of Alchemy": "Orbe de Alquimia" },
+  craft_start: { source: { kind: "slot", slot: "Weapon 1" }, name: "Gale Thrower", target: CRAFT_TARGET, reason: null },
   craft_currencies: [
     { name: "Orb of Transmutation", base_value: 0.1 },
     { name: "Regal Orb", base_value: 0.6 },

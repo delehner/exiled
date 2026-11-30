@@ -252,6 +252,102 @@ pub struct CraftPlanSummary {
     /// Where the probabilities came from (dataset, uniform, learned locally, server
     /// aggregates).
     pub weights: WeightsOrigin,
+    /// The plan as a flow chart: one node per step of the strategy, in guide order, with
+    /// what each step does and its odds and cost (empty for the optimal policy, which is a
+    /// table of item states and not a sequence).
+    #[serde(default)]
+    pub flow: Vec<FlowStep>,
+    /// The simulated total cost at the 5th, 10th ... 95th percentile (19 values, same
+    /// exclusions as `expected_cost`), to draw the spread; empty when not simulated.
+    #[serde(default)]
+    pub cost_quantiles: Vec<f64>,
+}
+
+/// What a flow step is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowKind {
+    /// Use a method once.
+    Use,
+    /// Use a method until a condition holds, at most `max_uses` times.
+    UseUntil,
+    /// A decision point: the steps under it (deeper `depth`) run when it holds, the
+    /// `otherwise` ones when it does not.
+    Decision,
+    /// The steps under it run again while the condition does not hold.
+    Repeat,
+    /// Preview with Hinekora's Lock, then apply the first outcome that is good enough.
+    Foresee,
+    /// Give up on this item and start over with a new base.
+    Restart,
+    /// End the attempt here.
+    Stop,
+}
+
+/// Which kind of currency a step uses, for the icon and the explanation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowMethodKind {
+    Currency,
+    Essence,
+    Omen,
+    Bones,
+}
+
+/// A mod a step can add, with the chance it is the one picked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlowMod {
+    /// The mod's name in the game data.
+    pub label: String,
+    pub probability: f64,
+    /// It is one of the target's mods.
+    pub wanted: bool,
+}
+
+/// One node of the plan's flow chart. Figures come from a seeded simulation of the
+/// strategy (estimates), per attempt from a fresh base.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlowStep {
+    pub id: u32,
+    /// How deep it sits under a decision or repeat (0 = main line).
+    pub depth: u32,
+    /// Under the `otherwise` side of the decision above it (or its "no preview" side).
+    #[serde(default)]
+    pub otherwise: bool,
+    pub kind: FlowKind,
+    /// The method used (`Use`, `UseUntil`, `Foresee`).
+    pub method: Option<String>,
+    pub method_kind: Option<FlowMethodKind>,
+    /// What the method does, in short codes the overlay explains: `add_random`,
+    /// `add_prefix`, `add_suffix`, `add_guaranteed`, `remove_random`, `fracture`,
+    /// `reroll`, `set_rarity`, `foresee`, `add_desecrated`.
+    #[serde(default)]
+    pub effects: Vec<String>,
+    /// The condition of a decision, repeat, until or foresee, as the guide words it.
+    #[serde(default)]
+    pub condition: Option<crate::Text>,
+    pub max_uses: Option<u32>,
+    /// Price of one use, in the plan's base unit (`None` when a currency has no price).
+    pub unit_cost: Option<f64>,
+    /// Mods a guaranteed step always adds.
+    #[serde(default)]
+    pub guaranteed: Vec<String>,
+    /// Mods a random addition picks from, on the starting item (only when this is the first
+    /// random addition and nothing before it changes the item's mods).
+    #[serde(default)]
+    pub pool: Vec<FlowMod>,
+    /// Share of attempts that get to this step.
+    pub reach: Option<f64>,
+    /// Uses of the method per attempt that reaches it.
+    pub uses: Option<f64>,
+    /// Share of uses that raise the number of target mods on the item.
+    pub progress: Option<f64>,
+    /// Expected cost of this step per attempt (uses times unit price).
+    pub cost: Option<f64>,
+    /// Share of attempts that end here with the target on the item.
+    pub ends_hit: Option<f64>,
+    /// Share of attempts that end here without it (start over with a new base).
+    pub ends_miss: Option<f64>,
 }
 
 impl CraftPlanSummary {

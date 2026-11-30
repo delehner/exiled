@@ -139,6 +139,43 @@ export interface CraftPlanSummary {
   data_version: string;
   /** Where the probabilities came from. */
   weights: WeightsOrigin;
+  /** The plan as a flow chart (empty for the optimal policy). */
+  flow?: FlowStep[];
+  /** Simulated total cost at the 5th, 10th ... 95th percentile (19 values); may be empty. */
+  cost_quantiles?: number[];
+}
+
+export type FlowKind = "use" | "use_until" | "decision" | "repeat" | "foresee" | "restart" | "stop";
+export type FlowMethodKind = "currency" | "essence" | "omen" | "bones";
+
+/** `domain::FlowMod`: a mod a random addition can pick, with its chance. */
+export interface FlowMod {
+  label: string;
+  probability: number;
+  wanted: boolean;
+}
+
+/** `domain::FlowStep`: one node of the flow chart, with the simulation's figures per attempt. */
+export interface FlowStep {
+  id: number;
+  depth: number;
+  otherwise: boolean;
+  kind: FlowKind;
+  method: string | null;
+  method_kind: FlowMethodKind | null;
+  /** `add_random`, `add_prefix`, `add_suffix`, `add_desecrated`, `add_guaranteed`, `remove_random`, `fracture`, `reroll`, `set_rarity`, `foresee`. */
+  effects: string[];
+  condition?: Text | null;
+  max_uses: number | null;
+  unit_cost: number | null;
+  guaranteed: string[];
+  pool: FlowMod[];
+  reach: number | null;
+  uses: number | null;
+  progress: number | null;
+  cost: number | null;
+  ends_hit: number | null;
+  ends_miss: number | null;
 }
 
 /** `domain::CraftRequest`. Money in the base unit; `cancel` stays on the Rust side. */

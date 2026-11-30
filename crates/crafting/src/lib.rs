@@ -27,6 +27,7 @@ pub mod data;
 pub mod domain;
 mod engine;
 mod evaluate;
+mod flow;
 mod from_parsed;
 mod guide;
 mod infer;
