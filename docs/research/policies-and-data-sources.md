@@ -108,7 +108,7 @@ Timeline (official forum):
   - "Sanctifying an item now multiplies each modifier value based on the current value, instead of randomising values."
   - Greater/Perfect currencies rarer; Greater Transmutation/Augmentation minimum modifier level 55 → 44; Divine Orbs more common (paraphrase).
   - 13 Alloy currencies that replace an existing modifier, similar to Perfect Essences (paraphrase); Verisium Runeforging.
-  - Recombinators still exist ("...including those of the Recombinator and Expedition Vendors.").
+  - Correction (2026-11-30): "The Recombinator has been disabled. The Omen of Recombination has been removed." The "...including those of the Recombinator and Expedition Vendors." line only reclaims items from deprecated inventories. See [crafting-data.md](crafting-data.md#28-recombinator).
   - Many modifier eligibility/tier changes (e.g. "The "of the Parasite" and "of the Thirsty" Suffix Modifiers modifier can no longer roll.").
 - 0.5.5 "The Forbidden Rites" (current league, Sept 2026) — https://www.pathofexile.com/forum/view-thread/4000864: no changes to exalt/regal/chaos, omens, desecration, recombinators or mod weights; Essence Atlas option "Doryani's Refined Formula" replaced by "Archaic Corruption".
 - **1.0 Full Release, "Conquerors of Wraeclast", Dec 11, 2026** — https://www.pathofexile.com/forum/view-thread/4013917 (Nov 11, 2026): Reforging, "A new crafting system that allows players to replace unwanted item modifiers with permanently fractured modifiers", "including powerful new effects obtained through blood-infused materials".
