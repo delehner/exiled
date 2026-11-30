@@ -39,6 +39,7 @@ mod rng;
 pub mod strategies;
 pub mod strategy;
 mod target;
+pub mod texts;
 pub mod weights;
 
 pub use data::{Affix, Dataset, Rarity};

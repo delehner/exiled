@@ -136,6 +136,32 @@ pub struct CraftStart {
     /// `None` for uniques and items that are not crafted (the view says so).
     pub target: Option<CraftTarget>,
     pub reason: Option<String>,
+    /// `reason` and the target's notes as codes for the overlay's language.
+    pub reason_text: Option<domain::Text>,
+    pub note_texts: Vec<domain::Text>,
+}
+
+impl CraftStart {
+    fn new(
+        source: CraftSource,
+        name: String,
+        target: Option<CraftTarget>,
+        reason: Option<String>,
+    ) -> Self {
+        Self {
+            reason_text: reason
+                .as_deref()
+                .map(|r| crafting::texts::coded("start", r)),
+            note_texts: target
+                .as_ref()
+                .map(|t| crafting::texts::coded_all("target", &t.notes))
+                .unwrap_or_default(),
+            source,
+            name,
+            target,
+            reason,
+        }
+    }
 }
 
 /// One currency the player can mark as owned, with its price.
@@ -702,26 +728,23 @@ async fn start(
                 .ok_or_else(|| "no item checked yet".to_string())?
                 .item;
             let target = CraftTarget::from_item(item);
-            Ok(CraftStart {
-                source: source.clone(),
-                name: item_name(item),
-                reason: target
-                    .is_none()
-                    .then(|| "uniques and non-equipment items are bought, never crafted".into()),
+            let reason = target
+                .is_none()
+                .then(|| "uniques and non-equipment items are bought, never crafted".into());
+            Ok(CraftStart::new(
+                source.clone(),
+                item_name(item),
                 target,
-            })
+                reason,
+            ))
         }
         CraftSource::Slot { slot } => {
             let (name, target, _) = slot_item(state, slot).await?;
             let craft = CraftTarget::from_slot(&target);
-            Ok(CraftStart {
-                source: source.clone(),
-                name,
-                reason: craft
-                    .is_none()
-                    .then(|| "a unique is bought, never crafted".into()),
-                target: craft,
-            })
+            let reason = craft
+                .is_none()
+                .then(|| "a unique is bought, never crafted".into());
+            Ok(CraftStart::new(source.clone(), name, craft, reason))
         }
     }
 }

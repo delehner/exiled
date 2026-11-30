@@ -2,6 +2,7 @@
   import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
+  import { textOf, textsOf, type RustText } from "./i18n/text";
   import { slotName as slotLabel } from "./i18n/names";
   // Craft view (issue #67): the best ways to craft a build slot or the last checked item,
   // and "buy vs craft".
@@ -46,6 +47,8 @@
     name: string;
     target: CraftTarget | null;
     reason: string | null;
+    reason_text?: RustText | null;
+    note_texts?: RustText[];
   }
   interface BuyOption {
     label: string;
@@ -403,7 +406,7 @@
   {#if startError}
     <p class="error">{startError}</p>
   {:else if start && !start.target}
-    <p class="note">{start.reason ?? t("craft.notCrafted")}</p>
+    <p class="note">{start.reason ? textOf(start.reason_text, start.reason) : t("craft.notCrafted")}</p>
   {:else if start?.target}
     <p class="base">
       {start.target.base_type ?? t("craft.unknownBase")}
@@ -431,7 +434,7 @@
     </ul>
     {#if start.target.notes.length}
       <ul class="notes">
-        {#each start.target.notes as n}<li>{n}</li>{/each}
+        {#each textsOf(start.note_texts, start.target.notes) as n}<li>{n}</li>{/each}
       </ul>
     {/if}
     <div class="controls">
@@ -520,7 +523,7 @@
       {/if}
       {#if bestCraft}
         <p>
-          <Rich text={t("craft.bestCraft", { method: bestCraft.method, p50: money(bestCraft.p50), p90: money(bestCraft.p90) })}
+          <Rich text={t("craft.bestCraft", { method: textOf(bestCraft.method_text, bestCraft.method), p50: money(bestCraft.p50), p90: money(bestCraft.p90) })}
             >{#snippet mean()}<strong>{money(bestCraft.expected_cost)}</strong>{/snippet}</Rich
           >
           <span class="origin">{t("upgrades.craftEstimate")}</span>
@@ -547,7 +550,7 @@
           {@const p = o.plan}
           <li>
             <button class="plan" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}>
-              <span class="name">{p.method}{#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}</span>
+              <span class="name">{textOf(p.method_text, p.method)}{#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}</span>
               <span class="cost">{money(p.expected_cost)}</span>
             </button>
             <p class="figures">
@@ -559,13 +562,13 @@
             {#if p.unpriced.length}<p class="note">{t("craft.unpriced", { names: p.unpriced.join(", ") })}</p>{/if}
             {#if open === o.id}
               <ol class="steps">
-                {#each p.steps as step}
-                  <li class:decision={DECISION.test(step)}>{step}</li>
+                {#each textsOf(p.step_texts, p.steps) as step, i}
+                  <li class:decision={DECISION.test(p.steps[i])}>{step}</li>
                 {/each}
               </ol>
               {#if o.notes.length}
                 <ul class="notes">
-                  {#each o.notes as n}<li>{n}</li>{/each}
+                  {#each textsOf(o.note_texts, o.notes) as n}<li>{n}</li>{/each}
                 </ul>
               {/if}
             {/if}
@@ -581,7 +584,7 @@
       >
       {#if skippedOpen}
         <ul class="skipped">
-          {#each plans.skipped as s}<li><code>{s.id}</code>: {s.reason}</li>{/each}
+          {#each plans.skipped as s}<li><code>{s.id}</code>: {textOf(s.reason_text, s.reason)}</li>{/each}
         </ul>
       {/if}
     {/if}

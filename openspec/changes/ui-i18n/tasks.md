@@ -9,6 +9,7 @@
 - [x] 2.1 Todos os componentes com `t()`
 - [x] 2.2 Bandeja traduzida (`set_tray_labels`)
 - [x] 2.3 Catálogos pt-BR, es, ru, zh-CN, ja e ko (assistidos por máquina)
+- [x] 2.4 Textos do Rust como códigos: erros de importação de build, parada do custo da build, guia da build, crafting (nomes, passos, notas, motivos, notas do alvo) e guias das melhorias
 
 ## 3. Visual
 

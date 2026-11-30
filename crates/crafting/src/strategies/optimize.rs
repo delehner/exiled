@@ -132,6 +132,8 @@ pub struct Ranked {
     /// The plan starts from a bought base with a fractured target mod.
     pub fractured_base: bool,
     pub guide: String,
+    /// `guide`'s non-empty lines as codes for the overlay's language (`crate::texts`).
+    pub guide_texts: Vec<domain::Text>,
     pub notes: Vec<String>,
 }
 
@@ -467,10 +469,17 @@ impl Engine {
             (None, false) => (None, None),
         };
         let mut guide = self.guide(&c.strategy, &request.target, &c.start)?;
+        let mut guide_texts = self.guide_texts(
+            &c.strategy,
+            crate::texts::coded("name", &c.name),
+            &request.target,
+            &c.start,
+        )?;
         for n in &c.notes {
             guide.push_str("Note: ");
             guide.push_str(n);
             guide.push('\n');
+            guide_texts.push(crate::texts::coded("line", &format!("Note: {n}")));
         }
         Ok(Ok(Ranked {
             id: c.id.clone(),
@@ -487,6 +496,7 @@ impl Engine {
             start: c.start.clone(),
             fractured_base: c.start.mods.iter().any(|m| m.fractured),
             guide,
+            guide_texts,
             notes: c.notes.clone(),
         }))
     }
@@ -595,6 +605,11 @@ impl Engine {
                         risk: Risk::Unknown,
                         start,
                         fractured_base,
+                        guide_texts: mdp::render(&sol)
+                            .lines()
+                            .filter(|l| !l.trim().is_empty())
+                            .map(|l| crate::texts::coded("line", l))
+                            .collect(),
                         guide: mdp::render(&sol),
                         notes: vec![
                             lumped_note

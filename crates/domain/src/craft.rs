@@ -160,6 +160,9 @@ pub struct CraftPlanOption {
     pub risk: CraftRisk,
     /// Modelling notes the player should know (assumptions, unconfirmed mechanics).
     pub notes: Vec<String>,
+    /// `notes` as codes for the overlay's language, one per note.
+    #[serde(default)]
+    pub note_texts: Vec<crate::Text>,
     pub plan: CraftPlanSummary,
 }
 
@@ -168,6 +171,9 @@ pub struct CraftPlanOption {
 pub struct CraftSkipped {
     pub id: String,
     pub reason: String,
+    /// `reason` as a code for the overlay's language.
+    #[serde(default)]
+    pub reason_text: Option<crate::Text>,
 }
 
 /// The ranked plans for a target: cheapest expected cost first. All costs are estimates
@@ -214,6 +220,9 @@ pub struct CraftPlanSummary {
     pub target: CraftTarget,
     /// Strategy name as the engine labels it (e.g. "Essence spam").
     pub method: String,
+    /// `method` as a code for the overlay's language.
+    #[serde(default)]
+    pub method_text: Option<crate::Text>,
     pub base_unit: String,
     /// Expected total cost (base item + currencies) until the target is hit, **excluding
     /// everything listed in `unpriced`** (counted as free). `None` when the target can't
@@ -232,6 +241,9 @@ pub struct CraftPlanSummary {
     pub figures: Figures,
     /// Readable steps with decision points ("if X, stop; else continue with Y").
     pub steps: Vec<String>,
+    /// `steps` as codes for the overlay's language, one per step (empty when unknown).
+    #[serde(default)]
+    pub step_texts: Vec<crate::Text>,
     /// Items without a price, counted as free: currencies, and the base's name when no
     /// base price was given and none is known (engine's `Evaluation::missing_prices`).
     pub unpriced: Vec<String>,
@@ -290,6 +302,7 @@ pub trait CraftPlanner: Send + Sync {
             unmatched: Vec::new(),
             timed_out: false,
             options: vec![CraftPlanOption {
+                note_texts: Vec::new(),
                 id: plan.method.clone(),
                 policy: false,
                 chance_within_budget: None,

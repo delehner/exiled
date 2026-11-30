@@ -1,3 +1,4 @@
+import type { RustText } from "./i18n/text";
 import type { MessageKey } from "./i18n/locales/en";
 import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
@@ -379,6 +380,8 @@ export interface BuildCost {
   searches: number;
   /** "cancelled", or the error that stopped the run early. */
   stopped: string | null;
+  /** `stopped` as a code for the overlay's language (absent in prices saved before it). */
+  stopped_text?: RustText | null;
   /** When the run ended (Unix seconds); 0 when unknown. */
   priced_at: number;
   /** Tiers kept from the last result by a "Price missing only" run. */

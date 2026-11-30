@@ -2,6 +2,7 @@
   import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
+  import { textOf, textsOf } from "./i18n/text";
   // Upgrade suggestions (issue #65): the ways to improve each slot ranked by gain per
   // divine, and the build-wide plan for a budget ("invest here first"), in the expected
   // and the conservative (p90 crafts) view.
@@ -106,7 +107,7 @@
       case "buy":
         return s.source.tier === "unique" ? t("upgrades.buyUnique") : t("upgrades.buy", { tier: tierName(s.source.tier) });
       case "craft":
-        return t("upgrades.craft", { method: s.source.plan.method });
+        return t("upgrades.craft", { method: textOf(s.source.plan.method_text, s.source.plan.method) });
       case "checked":
         return t("upgrades.checked");
     }
@@ -249,7 +250,7 @@
                 <details>
                   <summary>{t("upgrades.how")}</summary>
                   <ul class="guide">
-                    {#each step.guide as line}<li>{line}</li>{/each}
+                    {#each textsOf(step.guide_texts, step.guide) as line}<li>{line}</li>{/each}
                   </ul>
                   {#if s.source.kind === "craft"}
                     <button onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: s.comparison.slot } })}>{t("upgrades.openPlan")}</button>

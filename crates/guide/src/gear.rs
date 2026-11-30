@@ -8,7 +8,7 @@
 
 use build::Build;
 use domain::slot::slot_rank;
-use domain::{GuideStep, GuideStepKind, SlotTarget};
+use domain::{GuideStep, GuideStepKind, SlotTarget, Text};
 
 use crate::title;
 
@@ -20,9 +20,12 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
         let goal = index == last;
         let prefix = if goal { "Goal: " } else { "" };
         let hint = title::parse(set.title.as_deref());
-        let stage = match set.title.as_deref().map(str::trim) {
-            Some(t) if !t.is_empty() && build.items.sets.len() > 1 => format!(" (gear \"{t}\")"),
-            _ => String::new(),
+        let (stage, stage_text) = match set.title.as_deref().map(str::trim) {
+            Some(t) if !t.is_empty() && build.items.sets.len() > 1 => (
+                format!(" (gear \"{t}\")"),
+                Text::new("guide_stage_gear", &[("title", t.to_string())]),
+            ),
+            _ => (String::new(), Text::plain("")),
         };
         let mut slots: Vec<(String, u32)> = set
             .slots
@@ -47,17 +50,31 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                 continue;
             };
             let slot_label = slot_names.join(" / ");
+            let slots_text = Text::list(
+                "list_slash",
+                slot_names
+                    .iter()
+                    .map(|s| Text::new("slot", &[("slot", s.clone())]))
+                    .collect(),
+            );
             let id = format!("i{index}-{}", slot_names[0]);
             match &item.parsed {
                 Some(parsed) => {
                     let target = SlotTarget::from_item(slot_names, parsed);
-                    let what = match &target.unique_name {
-                        Some(unique) => format!("{unique} (unique)"),
+                    let (what, what_text) = match &target.unique_name {
+                        Some(unique) => (
+                            format!("{unique} (unique)"),
+                            Text::new("guide_unique", &[("name", unique.clone())]),
+                        ),
                         None => match &target.base_type {
-                            Some(base) if *base != target.name => {
-                                format!("{} ({base})", target.name)
-                            }
-                            _ => target.name.clone(),
+                            Some(base) if *base != target.name => (
+                                format!("{} ({base})", target.name),
+                                Text::new(
+                                    "guide_named_base",
+                                    &[("name", target.name.clone()), ("base", base.clone())],
+                                ),
+                            ),
+                            _ => (target.name.clone(), Text::plain(target.name.clone())),
                         },
                     };
                     out.push(GuideStep {
@@ -71,6 +88,19 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                             target: Box::new(target),
                         },
                         text: format!("{prefix}{slot_label}: {what}{stage}"),
+                        message: Some(
+                            Text::new(
+                                if goal {
+                                    "guide_gear_goal"
+                                } else {
+                                    "guide_gear"
+                                },
+                                &[],
+                            )
+                            .with("slots", slots_text.clone())
+                            .with("what", what_text)
+                            .with("stage", stage_text.clone()),
+                        ),
                     });
                 }
                 None => {
@@ -86,6 +116,18 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                         kind: GuideStepKind::Note,
                         text: format!(
                             "{prefix}{slot_label}: {name}{stage} (item text not readable)"
+                        ),
+                        message: Some(
+                            Text::new(
+                                if goal {
+                                    "guide_gear_goal_unreadable"
+                                } else {
+                                    "guide_gear_unreadable"
+                                },
+                                &[("name", name.to_string())],
+                            )
+                            .with("slots", slots_text.clone())
+                            .with("stage", stage_text.clone()),
                         ),
                     });
                 }

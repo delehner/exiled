@@ -488,6 +488,7 @@ pub(crate) fn plan(
             marginal_gain: gain,
             cumulative_cost: cumulative,
             guide: option.guide.clone(),
+            guide_texts: option.guide_texts.clone(),
         });
     }
     let total_cost = problem.total_cost(choice, conservative);

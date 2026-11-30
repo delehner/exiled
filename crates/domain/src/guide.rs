@@ -17,6 +17,10 @@ pub struct GuideStep {
     pub kind: GuideStepKind,
     /// Readable text, e.g. "Allocate Heart of the Warrior (2 points)".
     pub text: String,
+    /// `text` as a code for the overlay's language (`rust.<code>`); names from the build and
+    /// the tree data stay as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<crate::Text>,
 }
 
 /// What the step asks the player to do.
@@ -78,6 +82,9 @@ pub struct GearProgression {
     /// Readable "now" target, e.g. "A rare Ring you can wear at level 30: +27 total
     /// maximum Life, +12% total to Fire Resistance".
     pub now_text: String,
+    /// `now_text` as a code for the overlay's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now_message: Option<crate::Text>,
     /// The key stats of the "now" target, at most a handful, life and resistances first.
     pub now_stats: Vec<GearStat>,
     /// The finished build's item.

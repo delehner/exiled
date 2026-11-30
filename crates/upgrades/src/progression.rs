@@ -47,6 +47,7 @@ pub fn plan(
                 level,
                 fraction,
                 now_text: now_text(goal, level, &now_stats),
+                now_message: Some(now_message(goal, level, &now_stats)),
                 now_stats,
                 goal: goal.clone(),
                 goal_level,
@@ -102,6 +103,32 @@ fn now_text(goal: &SlotTarget, level: u32, stats: &[GearStat]) -> String {
         )
     };
     format!("A rare or magic {what} you can wear at level {level}{stats}")
+}
+
+/// [`now_text`] as a code: the item class and stat labels stay as they are.
+fn now_message(goal: &SlotTarget, level: u32, stats: &[GearStat]) -> domain::Text {
+    let what = goal
+        .item_class
+        .as_deref()
+        .map(singular)
+        .unwrap_or_else(|| goal.slot().unwrap_or("item").to_string());
+    let stats = if stats.is_empty() {
+        domain::Text::plain("")
+    } else {
+        domain::Text::new(
+            "guide_now_stats",
+            &[(
+                "stats",
+                stats
+                    .iter()
+                    .map(|s| s.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )],
+        )
+    };
+    domain::Text::new("guide_now", &[("what", what), ("level", level.to_string())])
+        .with("stats", stats)
 }
 
 /// "Rings" → "Ring", "Body Armours" → "Body Armour", "Quarterstaves" → "Quarterstaff".
@@ -168,6 +195,11 @@ Item Level: 81
             p.now_text,
             "A rare or magic Ring you can wear at level 30: +14% total to Cold Resistance, \
              +27 total maximum Life, +12% total to Fire Resistance"
+        );
+        let catalog = domain::catalog::english();
+        assert_eq!(
+            domain::catalog::render(p.now_message.as_ref().unwrap(), &catalog).as_deref(),
+            Some(p.now_text.as_str())
         );
         assert_eq!(p.goal_level, Some(40));
         assert!(!p.goal_wearable);

@@ -35,6 +35,8 @@
 //!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
+#[doc(hidden)]
+pub mod catalog;
 pub mod craft;
 pub mod guide;
 pub mod price;
@@ -90,6 +92,7 @@ mod json_shape {
             act: Some(1),
             kind: GuideStepKind::Passives { nodes: vec![1, 2] },
             text: "Allocate".into(),
+            message: None,
         };
         let json = serde_json::to_value(&step).unwrap();
         assert_eq!(

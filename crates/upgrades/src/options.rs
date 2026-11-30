@@ -3,7 +3,7 @@
 
 use domain::{
     BuildCostSummary, CraftPlanSummary, Price, PriceOrigin, Rates, SlotCostSummary, SlotTarget,
-    UpgradeSource,
+    Text, UpgradeSource,
 };
 use item_parser::Item;
 
@@ -49,6 +49,8 @@ pub(crate) struct Opt {
     pub exclusive: bool,
     /// What to do, for "invest here first".
     pub guide: Vec<String>,
+    /// `guide` as codes for the overlay's language, one per line.
+    pub guide_texts: Vec<Text>,
     /// Short label for notes ("Ring 1: recommended tier").
     pub label: String,
 }
@@ -133,6 +135,7 @@ pub(crate) fn slot_options(inputs: &OptionInputs, money: &Money) -> Vec<SlotOpti
                 craft: None,
                 exclusive: false,
                 guide: Vec::new(),
+                guide_texts: Vec::new(),
                 label: format!("{slot}: keep"),
             }];
             if let Some(cost) = inputs.cost
@@ -219,6 +222,14 @@ fn buy_options(
                 format!("Buy {name} for {slot}."),
                 format!("About {} ({}).", money.show(value), origin_text(origin)),
             ],
+            guide_texts: vec![
+                Text::new(
+                    "up_buy_unique",
+                    &[("name", name.to_string()), ("slot", slot.to_string())],
+                ),
+                Text::new("up_about", &[("price", money.show(value))])
+                    .with("origin", origin_code(origin)),
+            ],
             label: format!("{slot}: buy {name}"),
         });
         return;
@@ -271,6 +282,26 @@ fn buy_options(
                     origin_text(origin)
                 ),
             ],
+            guide_texts: vec![
+                Text::new(
+                    "up_buy_tier",
+                    &[
+                        (
+                            "base",
+                            target
+                                .base_type
+                                .as_deref()
+                                .unwrap_or(&target.name)
+                                .to_string(),
+                        ),
+                        ("slot", slot.to_string()),
+                    ],
+                )
+                .with("tier", Text::new(&format!("up_tier_{tier}"), &[]))
+                .with("what", Text::new(&format!("up_what_{tier}"), &[])),
+                Text::new("up_about_trade", &[("price", money.show(value))])
+                    .with("origin", origin_code(origin)),
+            ],
             label,
         });
     }
@@ -310,11 +341,56 @@ fn craft_option(
             .map(|c| format!(", 9 in 10 crafts under {}", money.show(c)))
             .unwrap_or_default(),
     )];
+    let mut guide_texts = vec![
+        Text::new(
+            "up_craft",
+            &[("slot", slot.to_string()), ("mean", money.show(mean))],
+        )
+        .with(
+            "base",
+            plan.target
+                .base_type
+                .as_deref()
+                .map_or_else(|| Text::new("up_the_base", &[]), Text::plain),
+        )
+        .with(
+            "method",
+            plan.method_text
+                .clone()
+                .unwrap_or_else(|| Text::plain(plan.method.clone())),
+        )
+        .with(
+            "figures",
+            Text::new(
+                match plan.figures {
+                    domain::Figures::Exact => "up_figures_exact",
+                    domain::Figures::Simulated => "up_figures_simulated",
+                },
+                &[],
+            ),
+        )
+        .with(
+            "p90",
+            plan.p90.map_or_else(
+                || Text::plain(""),
+                |c| Text::new("up_p90", &[("price", money.show(c))]),
+            ),
+        ),
+    ];
     guide.extend(plan.steps.iter().cloned());
+    if plan.step_texts.len() == plan.steps.len() {
+        guide_texts.extend(plan.step_texts.iter().cloned());
+    } else {
+        guide_texts.extend(plan.steps.iter().map(|s| Text::plain(s.clone())));
+    }
     if !plan.unpriced.is_empty() {
         guide.push(format!(
             "Not counted in the cost (no price): {}.",
             plan.unpriced.join(", ")
+        ));
+        guide_texts.push(Text::new(
+            "up_unpriced",
+            &[("names", plan.unpriced.join(", "))],
         ));
     }
     Ok(Opt {
@@ -326,6 +402,7 @@ fn craft_option(
         craft: Some(craft),
         exclusive: false,
         guide,
+        guide_texts,
         label,
     })
 }
@@ -354,6 +431,7 @@ fn checked_option(
         _ => guide.push("It has no price yet.".into()),
     }
     Opt {
+        guide_texts: Vec::new(),
         source: Some(UpgradeSource::Checked {
             price: price.cloned(),
         }),
@@ -378,6 +456,17 @@ fn price(base: f64, origin: PriceOrigin, money: &Money) -> Price {
         listings: None,
         url: None,
     }
+}
+
+fn origin_code(origin: PriceOrigin) -> Text {
+    Text::new(
+        match origin {
+            PriceOrigin::Poe2scout => "up_origin_poe2scout",
+            PriceOrigin::Trade => "up_origin_trade",
+            PriceOrigin::CraftEstimate => "up_origin_craft",
+        },
+        &[],
+    )
 }
 
 pub(crate) fn origin_text(origin: PriceOrigin) -> &'static str {

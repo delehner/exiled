@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { textOf, type RustText } from "./i18n/text";
   import { t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
@@ -44,7 +45,8 @@
       code = "";
       changing = false;
     } catch (e: unknown) {
-      error = String(e);
+      const err = e as { message?: string; text?: RustText | null } | string;
+      error = typeof err === "object" && err?.message ? textOf(err.text, err.message) : String(e);
     } finally {
       importing = false;
     }

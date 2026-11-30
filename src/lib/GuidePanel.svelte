@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { textOf } from "./i18n/text";
   import { formatNumber, t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
@@ -299,7 +300,7 @@
             <label>
               <input type="checkbox" checked={done.has(step.id)} onchange={() => toggleDone(step.id)} />
               <span class="lvl">{step.level ?? "·"}</span>
-              <span class="text">{step.text}</span>
+              <span class="text">{textOf(step.message, step.text)}</span>
             </label>
             {#if slot}
               <span class="links">
@@ -340,7 +341,7 @@
               <label>
                 <input type="checkbox" checked onchange={() => toggleDone(step.id)} />
                 <span class="lvl">{step.level ?? "·"}</span>
-                <span class="text">{step.text}</span>
+                <span class="text">{textOf(step.message, step.text)}</span>
               </label>
             </li>
           {/each}
@@ -360,7 +361,7 @@
             {#if g.goal_wearable}
               <span class="now">{t("guide.gear.wearable", { level: g.goal_level ?? "?" })}</span>
             {/if}
-            <span class="now">{t("guide.gear.now", { text: g.now_text })}</span>
+            <span class="now">{t("guide.gear.now", { text: textOf(g.now_message, g.now_text) })}</span>
             <span class="actions">
               <button class="link" disabled={price?.state === "busy"} onclick={() => priceGear(slot)}
                 >{price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}</button

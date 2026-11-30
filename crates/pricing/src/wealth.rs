@@ -267,6 +267,7 @@ mod tests {
             trade_enabled: true,
             searches: 0,
             stopped: None,
+            stopped_text: None,
             priced_at: 42,
             reused: 0,
         }

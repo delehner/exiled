@@ -36,7 +36,11 @@ pub fn next_steps(
         .map_or(NEXT_STEPS, usize::from)
         .clamp(1, MAX_NEXT_STEPS);
     // The area goes to the model only inside `shared`, never in the position.
-    let GuidePosition { next, .. } = position_with(steps, level, None, count);
+    let GuidePosition { mut next, .. } = position_with(steps, level, None, count);
+    // The model reads the English; the codes are for the overlay only.
+    for step in &mut next {
+        step.message = None;
+    }
     ToolOutput::GuideNextSteps {
         steps: next,
         progress: shared,
@@ -59,6 +63,7 @@ mod tests {
                 act: None,
                 kind: GuideStepKind::Note,
                 text: format!("level {l}"),
+                message: None,
             })
             .collect()
     }
