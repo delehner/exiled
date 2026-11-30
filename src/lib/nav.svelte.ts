@@ -6,9 +6,9 @@
  * slot" or "craft this", from a build slot to its craft plan or upgrades, from a guide
  * step to the gear it asks for. Views never import each other; they only navigate.
  *
- * Skeleton: App.svelte does not read `nav` yet. The cross-feature navigation issue wires
- * it in (replacing the `buildOpen`/`settingsOpen` flags); feature panels can already call
- * `navigate` and read `nav.route`.
+ * App.svelte renders the view of `nav.route` (views not built yet show a placeholder) and
+ * offers back; a panel links to another feature by calling `navigate`, never by importing
+ * it. The checked item itself stays on the Rust side (`get_last_check`).
  *
  * Navigating never starts a server action: a view opened by a link shows cached results
  * and waits for the player's click before any trade search (ADR 0002, 0005, 0006).
@@ -46,10 +46,17 @@ export const nav = $state<{ route: Route; history: Route[] }>({
   history: [],
 });
 
-/** Opens a view. The previous route goes on the back stack (capped). */
+/** Opens a view. The previous route goes on the back stack (capped); opening the route
+ * already shown does nothing. */
 export function navigate(route: Route) {
+  if (JSON.stringify(route) === JSON.stringify(nav.route)) return;
   nav.history = [...nav.history, nav.route].slice(-MAX_HISTORY);
   nav.route = route;
+}
+
+/** Whether `back` leaves the current view (anything but the price view with no history). */
+export function canGoBack(): boolean {
+  return nav.history.length > 0 || nav.route.view !== "price";
 }
 
 /** Back to the previous view, or the price check when there is none. */
