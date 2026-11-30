@@ -29,15 +29,19 @@
   let cancelling = $state(false);
   let progress = $state<BuildProgress | null>(null);
   let error = $state<string | null>(null);
+  /** Cancelled before any search (while the build was loading): not an error. */
+  let cancelledEarly = $state(false);
 
   const TIER_LABEL: Record<Tier, string> = { budget: "Budget", recommended: "Recommended", ideal: "Ideal" };
 
   $effect(() => {
-    invoke<BuildCost | null>("get_build_cost")
-      .then((c) => (cost = c))
-      .catch((e) => console.warn("could not read the build cost", e));
-    // A done event that arrives before the state reply makes that reply stale.
+    // A done event that arrives before a reply below makes that reply stale.
     let doneSeen = false;
+    invoke<BuildCost | null>("get_build_cost")
+      .then((c) => {
+        if (!doneSeen) cost = c;
+      })
+      .catch((e) => console.warn("could not read the build cost", e));
     const unlisten = [
       listen<BuildProgress>("build-price", (e) => {
         busy = true;
@@ -70,11 +74,14 @@
     busy = true;
     cancelling = false;
     error = null;
+    cancelledEarly = false;
     progress = null;
     try {
       cost = await invoke<BuildCost>("price_build");
     } catch (e: unknown) {
-      error = String(e);
+      // The backend answers "cancelled" when Cancel came before the first search.
+      if (String(e) === "cancelled") cancelledEarly = true;
+      else error = String(e);
     } finally {
       busy = false;
       progress = null;
@@ -163,6 +170,7 @@
     </p>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if cancelledEarly && !busy}<p class="note">Cancelled before any search.</p>{/if}
 
   {#if cost}
     {#if cost.stopped === "cancelled"}
