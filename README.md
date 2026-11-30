@@ -60,6 +60,14 @@ A behavior change starts as an OpenSpec change in `openspec/changes/`; see the "
 
 The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`domain`, `item_parser`, `pricing`, `build`, `log_watcher`, `hotkey`, `file_log`, `telemetry`) build and test on any platform.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Authors, reviewers and approvers:** [Denilson Lehner](https://github.com/delehner) (sole maintainer; multi-factor authentication is on for GitHub and SignPath).
+- **What is signed:** only the Windows installer built by the [release workflow](.github/workflows/release.yml) from the tagged source on GitHub-hosted runners. Every release is approved by hand in SignPath.
+- **Privacy:** see the "What the app reads (and what it never does)" section above; the only network traffic is described there, and the installer itself sends nothing.
+
 ## License
 
 Not yet licensed (all rights reserved) while the repository is private. Third-party notices are in [`NOTICE`](NOTICE).

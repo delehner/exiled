@@ -6,7 +6,12 @@
 #      and the updater public key is a real key,
 #   2. build (Windows, no environment, no secrets): builds the unsigned NSIS
 #      installer and keeps it as an artifact,
-#   3. sign (Linux, environment `release`, no AWS): downloads the installer
+#   2b. authenticode (Linux, environment `release`, no AWS): sends the
+#      unsigned installer to SignPath (Authenticode, SignPath Foundation
+#      certificate) and keeps the signed installer as an artifact; only
+#      uploads and downloads, nothing is compiled (docs/release.md),
+#   3. sign (Linux, environment `release`, no AWS): downloads the
+#      Authenticode-signed installer
 #      and only runs the Tauri signer with TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)
 #      (npm ci --ignore-scripts, nothing compiled),
 #   4. tree-data (Linux, no secrets): regenerates the build guide's passive
@@ -142,6 +147,8 @@ jobs:
         name: Build installer (Windows, unsigned)
         needs: verify
         runs-on: windows-latest
+        outputs:
+            artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
         permissions:
             contents: read
         env:
@@ -188,7 +195,11 @@ jobs:
                   cp "${INSTALLER}" unsigned/
                   ls -la unsigned
 
+            # SignPath checks the artifact came from this run (origin
+            # verification), so it must be uploaded by actions/upload-artifact
+            # in a GitHub-hosted job of this workflow.
             - name: Upload unsigned installer
+              id: upload-unsigned
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: unsigned-${{ env.TAG }}
@@ -196,9 +207,59 @@ jobs:
                   if-no-files-found: error
                   retention-days: 30
 
-    sign:
-        name: Sign installer
+    authenticode:
+        name: Authenticode-sign installer (SignPath)
         needs: [verify, build]
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - name: Check SignPath secret
+              env:
+                  HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+              run: |
+                  if [ "${HAS_TOKEN}" != "true" ]; then
+                    echo "::error::Secret SIGNPATH_API_TOKEN must be set in the release environment (docs/release.md)."
+                    exit 1
+                  fi
+
+            # No checkout, no setup: this job only hands the artifact to
+            # SignPath and downloads the signed one. The SignPath ids are not
+            # secret (they are in the public code signing policy).
+            - name: Submit signing request
+              uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+              with:
+                  api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+                  organization-id: "<SIGNPATH_ORGANIZATION_ID>"
+                  project-slug: "exiled"
+                  signing-policy-slug: "release-signing"
+                  artifact-configuration-slug: "installer"
+                  github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+                  github-token: ${{ secrets.GITHUB_TOKEN }}
+                  wait-for-completion: true
+                  # A release approver must approve each request in SignPath.
+                  wait-for-completion-timeout-in-seconds: 7200
+                  output-artifact-directory: signed
+
+            - name: Check signed installer
+              run: |
+                  INSTALLER="signed/exiled_${{ needs.verify.outputs.version }}_x64-setup.exe"
+                  [ -s "${INSTALLER}" ] || { echo "::error::${INSTALLER} is missing."; ls -la signed; exit 1; }
+                  ls -la signed
+
+            - name: Upload Authenticode-signed installer
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: authenticode-${{ env.TAG }}
+                  path: signed/
+                  if-no-files-found: error
+                  retention-days: 30
+
+    sign:
+        name: Sign installer (Tauri updater)
+        needs: [verify, authenticode]
         runs-on: ubuntu-latest
         environment: release
         permissions:
@@ -235,10 +296,12 @@ jobs:
             - name: Install the Tauri CLI (no scripts)
               run: npm ci --ignore-scripts
 
-            - name: Download unsigned installer
+            # The minisign signature must cover the Authenticode-signed bytes
+            # (what the updater downloads), so it is made after SignPath.
+            - name: Download Authenticode-signed installer
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  name: unsigned-${{ env.TAG }}
+                  name: authenticode-${{ env.TAG }}
                   path: release
 
             - name: Sign installer
