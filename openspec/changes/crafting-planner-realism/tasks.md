@@ -20,3 +20,10 @@
 
 - [x] 4.1 Fixture do item (texto simples e PoB) e testes no `item_parser`, `build` e `domain`
 - [x] 4.2 `crates/crafting/tests/realism.rs`: equivalente sintético sempre; dados reais quando presentes (pulado sem eles)
+
+## 5. Continuação
+
+- [x] 5.1 Busca do preço da base fraturada no trade, por clique (`craft_fractured_base_price`)
+- [x] 5.2 Política do MDP também a partir da base fraturada
+- [x] 5.3 `cargo xtask ... --essences fetch|<dir>`: essências das tabelas do jogo (`pathofexile-dat`), mods garantidos no `mods.json`
+- [ ] 5.4 Rodar a exportação real (0.5.5.10) e publicar as essências (precisa de permissão para baixar do CDN da GGG)

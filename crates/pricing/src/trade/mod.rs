@@ -146,6 +146,11 @@ impl TradeSource {
                 let body = query::default_body(&search.filters);
                 (search.filters, search.skipped, body)
             }
+            RareSearch::FracturedBase(item) => {
+                let search = self.stat_index().await?.fractured_base(item, req.options)?;
+                let body = query::default_body(&search.filters);
+                (search.filters, search.skipped, body)
+            }
             // Edited filters already carry stat ids: no stat list needed, but they come
             // from the webview, so they are validated.
             RareSearch::Filters(filters) => {

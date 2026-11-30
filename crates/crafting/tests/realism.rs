@@ -193,6 +193,25 @@ fn synthetic_ring_from_an_item_plans_tiers_fractured_base_and_desecration() {
     assert_eq!(tier("+#% to Fire Resistance"), Some(1));
     let best = plans.best().and_then(|p| p.expected_cost).unwrap();
     assert!(best.is_finite() && best < 1_000.0, "best plan costs {best}");
+    // The MDP also plans from the fractured base, priced at what the player said.
+    let priced = CraftRequest {
+        fractured_base_price: Some(5.0),
+        ..request.clone()
+    };
+    let plans = planner
+        .plans(&target, &rates(), Some(1.0), &priced)
+        .unwrap();
+    let policy = plans
+        .options
+        .iter()
+        .find(|o| o.id == "policy_fractured")
+        .unwrap_or_else(|| panic!("no policy from the fractured base: {:?}", plans.skipped));
+    assert!(policy.policy && policy.plan.expected_cost.is_some_and(|c| c >= 5.0));
+    assert!(
+        policy.plan.unpriced.is_empty(),
+        "{:?}",
+        policy.plan.unpriced
+    );
 
     // A tolerance accepts tiers below the rolled one.
     let loose = CraftRequest {

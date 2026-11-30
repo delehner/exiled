@@ -253,6 +253,9 @@ pub enum RareSearch<'a> {
     Item(&'a Item),
     /// Filters the player edited (the "Search again" button).
     Filters(&'a TradeFilters),
+    /// A base with the item's fractured mod (crafting): base type, fractured stat, item
+    /// level, not corrupted.
+    FracturedBase(&'a Item),
 }
 
 /// One rare price lookup handed to a [`RarePriceSource`].
@@ -459,6 +462,24 @@ impl Pricer {
             return Err(Error::NotTradeable);
         }
         self.rare_quote(RareSearch::Item(item), options).await
+    }
+
+    /// Price of a base with `item`'s fractured mod (base type, the mod in the trade
+    /// list's fractured group, at least its item level, not corrupted): one search and one
+    /// fetch at most, through the same rate limiter, only on the player's click (crafting's
+    /// "Search fractured base price").
+    pub async fn price_fractured_base(
+        &self,
+        item: &Item,
+        options: RareOptions,
+    ) -> Result<Quote, Error> {
+        if !item.modifiers.iter().any(|m| m.fractured) {
+            return Err(Error::NoMatchingMods {
+                skipped: Vec::new(),
+            });
+        }
+        self.rare_quote(RareSearch::FracturedBase(item), options)
+            .await
     }
 
     /// The item's default trade search as editable filters, without searching and
