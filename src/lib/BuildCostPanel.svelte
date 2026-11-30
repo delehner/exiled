@@ -8,14 +8,22 @@
   // automatically, on input or on a timer. The run lives in the backend: a view opened
   // during it reads its state (`get_build_price_state`) and gets the result from
   // `build-price-done`, so switching views never loses Cancel or the progress.
+  //
+  // The last result is saved per build and league (build-price.json) and shown again with
+  // its age; past 30 minutes it is marked stale but stays. A run stopped early (rate limit,
+  // Cancel) can be resumed with "Price missing only", which searches only the tiers left
+  // pending; "Re-price all" prices everything again (still one click, one search at a time).
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { navigate } from "./nav.svelte";
+  import { fmtIn, fmtNum, money, short, unitOf } from "./money.svelte";
+  import UnitSelect from "./UnitSelect.svelte";
   import {
     TIERS,
     type BuildCost,
     type BuildPriceState,
     type BuildProgress,
+    type PriceMode,
     type Tier,
     type TierOutcome,
   } from "./types";
@@ -35,6 +43,47 @@
   let cancelledEarly = $state(false);
 
   const TIER_LABEL: Record<Tier, string> = { budget: "Budget", recommended: "Recommended", ideal: "Ideal" };
+  /** Same rule as the backend's search cache (ADR 0006). */
+  const STALE_SECS = 30 * 60;
+
+  let now = $state(Math.floor(Date.now() / 1000));
+  $effect(() => {
+    const t = setInterval(() => (now = Math.floor(Date.now() / 1000)), 30_000);
+    return () => clearInterval(t);
+  });
+
+  /** Tiers "Price missing only" would price: not reached, or skipped while trade was off. */
+  const missing = $derived(
+    cost
+      ? cost.slots.reduce(
+          (n, s) =>
+            n +
+            TIERS.filter((t) => s.tiers[t].status === "pending" || (tradeEnabled && s.tiers[t].status === "trade_disabled"))
+              .length,
+          0,
+        )
+      : 0,
+  );
+
+  /** Oldest price of the result (Unix seconds), else when the run ended. */
+  const oldest = $derived.by(() => {
+    if (!cost) return null;
+    let min: number | null = null;
+    for (const s of cost.slots)
+      for (const t of TIERS) {
+        const o = s.tiers[t];
+        if (o.status === "priced" && o.at !== null && (min === null || o.at < min)) min = o.at;
+      }
+    return min ?? (cost.priced_at > 0 ? cost.priced_at : null);
+  });
+  const stale = $derived(cost !== null && (oldest === null || now - oldest >= STALE_SECS));
+
+  function age(secs: number): string {
+    if (secs < 60) return "just now";
+    if (secs < 3600) return `${Math.floor(secs / 60)} min ago`;
+    if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
+    return `${Math.floor(secs / 86400)} d ago`;
+  }
 
   $effect(() => {
     // A done event that arrives before a reply below makes that reply stale.
@@ -71,7 +120,7 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
-  async function price() {
+  async function price(mode: PriceMode) {
     if (busy || clickThrough) return;
     busy = true;
     cancelling = false;
@@ -79,7 +128,7 @@
     cancelledEarly = false;
     progress = null;
     try {
-      cost = await invoke<BuildCost>("price_build");
+      cost = await invoke<BuildCost>("price_build", { mode });
     } catch (e: unknown) {
       // The backend answers "cancelled" when Cancel came before the first search.
       if (String(e) === "cancelled") cancelledEarly = true;
@@ -95,14 +144,10 @@
     invoke("cancel_build_price").catch((e) => console.warn("could not cancel", e));
   }
 
-  const short = (unit: string) => (unit === "Exalted Orb" ? "ex" : unit === "Divine Orb" ? "div" : unit);
-
-  function fmtNum(n: number): string {
-    return n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2);
-  }
-
-  /** An amount in the build's base unit, in divines above one divine. */
+  /** An amount in the build's base unit, in the view's unit (Unit picker); without
+   * poe2scout rates, in divines above one divine as before. */
   function fmtBase(v: number, c: BuildCost): string {
+    if (money.rates) return fmtIn(v, unitOf("build_cost"), c.unit);
     if (c.divine_price && v >= c.divine_price) return `${fmtNum(v / c.divine_price)} div`;
     return `${fmtNum(v)} ${short(c.unit ?? "")}`;
   }
@@ -149,9 +194,17 @@
   {/if}
 
   <div class="actions">
-    <button class="primary" onclick={price} disabled={busy || clickThrough}>
-      {cost ? "Price again" : "Price this build"}
-    </button>
+    {#if cost && missing > 0}
+      <button class="primary" onclick={() => price("missing")} disabled={busy || clickThrough} title="Keeps what is priced and searches only the {missing} missing tiers">
+        Price missing only ({missing})
+      </button>
+      <button onclick={() => price("all")} disabled={busy || clickThrough}>Re-price all</button>
+    {:else}
+      <button class="primary" onclick={() => price("all")} disabled={busy || clickThrough}>
+        {cost ? "Re-price all" : "Price this build"}
+      </button>
+    {/if}
+    <UnitSelect view="build_cost" />
     {#if busy}
       <button onclick={cancel} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel"}</button>
     {/if}
@@ -175,10 +228,16 @@
   {#if cancelledEarly && !busy}<p class="note">Cancelled before any search.</p>{/if}
 
   {#if cost}
+    {#if oldest !== null}
+      <p class="note" class:stale>
+        Priced {age(now - oldest)}{#if cost.reused} · {cost.reused} tiers kept from the last run{/if}{#if stale}
+          · stale: prices may have moved; Re-price all to refresh{/if}
+      </p>
+    {/if}
     {#if cost.stopped === "cancelled"}
-      <p class="note">Cancelled. Price again to finish; finished searches are reused for 30 minutes.</p>
+      <p class="note">Cancelled. Price missing only to finish; nothing priced is searched again.</p>
     {:else if cost.stopped}
-      <p class="error">Stopped: {cost.stopped}</p>
+      <p class="error">Stopped: {cost.stopped}. Price missing only to resume later.</p>
     {/if}
     <table>
       <thead>
@@ -279,6 +338,9 @@
   button:focus-visible {
     outline: 2px solid #c8a46a;
     outline-offset: 1px;
+  }
+  .note.stale {
+    color: #c8a46a;
   }
   .progress {
     margin: 4px 0;

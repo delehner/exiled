@@ -163,6 +163,8 @@ export interface Settings {
   launcher_enabled: boolean;
   /** Where the launcher was left; saved by the app. */
   launcher_position: WindowGeometry | null;
+  /** Currency units: the global default (here) and the last unit per view (saved by the views). */
+  currency_units: UnitPrefs;
 }
 
 /** Mirrors `settings::AssistantProvider`. */
@@ -193,6 +195,7 @@ export const DEFAULT_SETTINGS: Settings = {
   window: null,
   launcher_enabled: true,
   launcher_position: null,
+  currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
 };
 
 /** Mirrors `settings::WindowGeometry` (src-tauri/src/settings.rs): physical pixels. */
@@ -321,6 +324,8 @@ export type TierOutcome =
       base: number | null;
       listings: number | null;
       url: string | null;
+      /** When the price was fetched (Unix seconds); null in results saved before timestamps. */
+      at: number | null;
     }
   | { status: "failed"; reason: string }
   | { status: "trade_disabled" }
@@ -350,6 +355,55 @@ export interface BuildCost {
   searches: number;
   /** "cancelled", or the error that stopped the run early. */
   stopped: string | null;
+  /** When the run ended (Unix seconds); 0 when unknown. */
+  priced_at: number;
+  /** Tiers kept from the last result by a "Price missing only" run. */
+  reused: number;
+}
+
+/** `pricing::PriceMode`: what a build price click prices. */
+export type PriceMode = "all" | "missing";
+
+/** `pricing::UnitView`: views with their own currency unit. */
+export type UnitView = "craft" | "upgrades" | "build_cost" | "wealth";
+
+/** `pricing::UnitPrefs`, in `Settings.currency_units`. */
+export interface UnitPrefs {
+  /** Unit of a view the player never changed. */
+  default_unit: string;
+  /** Last unit picked per view (saved by `set_view_unit`, never by a settings save). */
+  views: Partial<Record<UnitView, string>>;
+}
+
+/** `pricing::CurrencyRates`: units to offer and their poe2scout prices. */
+export interface CurrencyRates {
+  league: string;
+  /** poe2scout base currency every amount is in. */
+  unit: string;
+  divine_price: number | null;
+  units: { name: string; value: number }[];
+}
+
+/** `pricing::WealthSnapshot`: one point of the wealth chart, values in `unit`. */
+export interface WealthSnapshot {
+  at: number;
+  league: string | null;
+  unit: string;
+  divine_price: number | null;
+  counts: Record<string, number>;
+  currency: number;
+  unpriced: string[];
+  /** Recommended total of the last build price; null without one. */
+  gear: number | null;
+  gear_missing: number;
+  gear_priced_at: number | null;
+}
+
+/** `wealth::WealthView`. */
+export interface WealthView {
+  snapshots: WealthSnapshot[];
+  currencies: string[];
+  last_counts: Record<string, number>;
 }
 
 /** Payload of the `build-price` event. */

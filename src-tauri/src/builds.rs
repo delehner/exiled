@@ -10,6 +10,12 @@
 //! settings only uniques are priced (poe2scout). One run at a time. The run's state lives
 //! here, not in the webview, so progress and Cancel survive switching views
 //! (`get_build_price_state`, and `build-price-done` with the result when it ends).
+//!
+//! The last result of each build and league is saved in `build-price.json` (keyed by a
+//! hash of the code, never the code itself; `pricing::SavedBuildPrices`), restored at
+//! start and on a new import of the same build, so reopening the overlay shows it with
+//! its age instead of asking to price again. "Price missing only" (`PriceMode::Missing`)
+//! resumes a run stopped by the rate limit or Cancel from that result.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +27,7 @@ use tauri::{Emitter, WebviewWindow};
 use crate::{BusyGuard, State};
 
 const FILE: &str = "build.json";
+const PRICE_FILE: &str = "build-price.json";
 /// Event with a `pricing::BuildProgress` payload while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
 /// Event when a run ends: the `pricing::BuildCost`, or `null` when it ended without one.
@@ -41,6 +48,9 @@ pub struct Builds {
     current: Mutex<Option<Arc<build::Build>>>,
     /// Last build price result (also partial ones), until the build changes.
     cost: Mutex<Option<pricing::BuildCost>>,
+    /// `build-price.json`: the last result per build and league.
+    price_file: PathBuf,
+    saved: Mutex<pricing::SavedBuildPrices>,
     /// Import, removal or a price run in progress: they exclude each other.
     busy: AtomicBool,
     /// A price run in progress (subset of `busy`), and its last progress event.
@@ -58,8 +68,10 @@ pub struct PriceState {
 }
 
 impl Builds {
-    /// Reads the saved code (not decoded yet). A missing or invalid file means no build.
-    pub fn load(config_dir: &Path) -> Self {
+    /// Reads the saved code (not decoded yet) and the saved prices; the build's last price
+    /// (of `league` when known, else its latest one) is shown again. A missing or invalid
+    /// file means no build, or no saved price.
+    pub fn load(config_dir: &Path, league: Option<&str>) -> Self {
         let file = config_dir.join(FILE);
         let stored_code = match std::fs::read_to_string(&file) {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
@@ -80,11 +92,18 @@ impl Builds {
                 None
             }
         };
+        let price_file = config_dir.join(PRICE_FILE);
+        let saved = load_prices(&price_file);
+        let cost = stored_code
+            .as_deref()
+            .and_then(|code| saved.get(&pricing::code_hash(code), league).cloned());
         Self {
             file,
             stored_code: Mutex::new(stored_code),
             current: Mutex::new(None),
-            cost: Mutex::new(None),
+            cost: Mutex::new(cost),
+            price_file,
+            saved: Mutex::new(saved),
             busy: AtomicBool::new(false),
             running: AtomicBool::new(false),
             progress: Mutex::new(None),
@@ -97,6 +116,11 @@ impl Builds {
     /// (ADR 0006).
     pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
         lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
+    }
+
+    /// The last build price (also partial), for the wealth chart's gear value.
+    pub(crate) fn last_cost(&self) -> Option<pricing::BuildCost> {
+        lock(&self.cost).clone()
     }
 
     /// The active build, decoding the saved code the first time.
@@ -136,6 +160,34 @@ impl Builds {
     }
 }
 
+/// Reads `build-price.json`; empty when missing or unusable (logged without its content).
+fn load_prices(file: &Path) -> pricing::SavedBuildPrices {
+    match std::fs::read_to_string(file) {
+        Ok(text) => {
+            let (saved, note) = pricing::SavedBuildPrices::from_json(&text);
+            if let Some(note) = note {
+                log::warn!("build price file: {note:?}");
+            }
+            saved
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => pricing::SavedBuildPrices::default(),
+        Err(e) => {
+            log::warn!("build price file unreadable, ignoring it: {e}");
+            pricing::SavedBuildPrices::default()
+        }
+    }
+}
+
+/// Writes a file atomically (temp file + rename).
+pub(crate) fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, file)
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -150,16 +202,11 @@ async fn decode(code: String) -> Result<Arc<build::Build>, String> {
 
 /// Writes `build.json` atomically (temp file + rename).
 fn save(file: &Path, code: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let json = serde_json::to_string(&Stored {
         code: code.to_string(),
     })
     .map_err(std::io::Error::other)?;
-    let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, file)
+    write_atomic(file, &json)
 }
 
 fn remove(file: &Path) -> std::io::Result<()> {
@@ -199,9 +246,14 @@ pub async fn import_build(
         .map_err(|e| format!("could not save the build: {e}"))?
         .map_err(|e| format!("could not save the build: {e}"))?;
     let summary = decoded.summary();
+    // The same build imported again gets its saved price back.
+    let league = state.pricer.current_league();
+    let restored = lock(&builds.saved)
+        .get(&pricing::code_hash(&code), league.as_deref())
+        .cloned();
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
-    *lock(&builds.cost) = None;
+    *lock(&builds.cost) = restored;
     state.crafting.on_build_changed();
     Ok(summary)
 }
@@ -257,14 +309,16 @@ pub fn get_build_cost(state: tauri::State<'_, Arc<State>>) -> Option<pricing::Bu
     lock(&state.builds.cost).clone()
 }
 
-/// Prices the active build. Only the "Price this build" button calls it: trade searches
-/// one at a time through the rate limiter (progress as `build-price` events), only with
-/// trade pricing on (otherwise uniques only), stopped by `cancel_build_price`. Reads no
-/// clipboard and sends nothing to the game.
+/// Prices the active build. Only the "Price this build" (`mode` all, the default) and
+/// "Price missing only" (`mode` missing: only the tiers the last result left pending or
+/// off) buttons call it: trade searches one at a time through the rate limiter (progress
+/// as `build-price` events), only with trade pricing on (otherwise uniques only), stopped
+/// by `cancel_build_price`. Reads no clipboard and sends nothing to the game.
 #[tauri::command]
 pub async fn price_build(
     window: WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
+    mode: Option<pricing::PriceMode>,
 ) -> Result<pricing::BuildCost, String> {
     let state = state.inner().clone();
     let builds = &state.builds;
@@ -283,7 +337,7 @@ pub async fn price_build(
     builds.running.store(true, Ordering::SeqCst);
     let running = BusyGuard(&builds.running);
 
-    let result = run_price(&window, &state).await;
+    let result = run_price(&window, &state, mode.unwrap_or_default()).await;
     drop(running);
     drop(busy);
     // For views that opened during the run and have no pending call; `null` without a
@@ -295,6 +349,7 @@ pub async fn price_build(
 async fn run_price(
     window: &WebviewWindow,
     state: &Arc<State>,
+    mode: pricing::PriceMode,
 ) -> Result<pricing::BuildCost, String> {
     let builds = &state.builds;
     let build = builds
@@ -324,14 +379,25 @@ async fn run_price(
         *lock(&progress_state.builds.progress) = Some(p.clone());
         let _ = emitter.emit(PROGRESS_EVENT, p);
     };
+    let previous = match mode {
+        pricing::PriceMode::Missing => lock(&builds.cost).clone(),
+        pricing::PriceMode::All => None,
+    };
     let cost = state
         .pricer
-        .price_build(&slots, options, &builds.cancel, &progress)
+        .price_build_resuming(
+            &slots,
+            options,
+            previous.as_ref(),
+            &builds.cancel,
+            &progress,
+        )
         .await;
     log::info!(
-        "build priced: {} slots, {} trade searches{}",
+        "build priced: {} slots, {} trade searches, {} tiers kept{}",
         cost.slots.len(),
         cost.searches,
+        cost.reused,
         cost.stopped
             .as_deref()
             .map(|s| format!(", stopped: {s}"))
@@ -344,6 +410,21 @@ async fn run_price(
         .is_some_and(|current| Arc::ptr_eq(current, &build));
     if same {
         *lock(&builds.cost) = Some(cost.clone());
+        let code = lock(&builds.stored_code).clone();
+        if let Some(code) = code {
+            let text = {
+                let mut saved = lock(&builds.saved);
+                saved.put(&pricing::code_hash(&code), cost.clone());
+                saved.to_json()
+            };
+            let file = builds.price_file.clone();
+            // A failed save keeps the result in memory; only a restart loses it.
+            match tauri::async_runtime::spawn_blocking(move || write_atomic(&file, &text)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => log::warn!("could not save the build price: {e}"),
+                Err(e) => log::warn!("could not save the build price: {e}"),
+            }
+        }
     }
     Ok(cost)
 }
