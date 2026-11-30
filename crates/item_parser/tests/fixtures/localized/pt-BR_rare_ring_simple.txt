@@ -1,0 +1,13 @@
+Categoria dos Itens: Anel
+Raridade do Item: Raro
+Grim Coil
+Anel de Safira
+--------
+Nível do Item: 81
+--------
++24% à resistência a dano de frio (marker)
+--------
++68 de vida máxima
++31% à resistência a dano de fogo
++12% à resistência a dano elétrico
++9 à destreza

@@ -523,7 +523,7 @@ pub(crate) fn bounds(value: f64, pct: u8) -> (f64, f64) {
 }
 
 /// `Item Class:` header → trade category.
-const CATEGORIES: &[(&str, &str)] = &[
+pub(crate) const CATEGORIES: &[(&str, &str)] = &[
     ("Claws", "weapon.claw"),
     ("Daggers", "weapon.dagger"),
     ("One Hand Swords", "weapon.onesword"),

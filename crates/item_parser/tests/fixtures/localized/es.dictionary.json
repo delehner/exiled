@@ -1,0 +1,57 @@
+{
+ "language": "es",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Mágico": "magic",
+  "Normal": "normal",
+  "Raro": "rare",
+  "Único": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Nivel de objeto"
+  ],
+  "quality": [
+   "Calidad de objeto"
+  ],
+  "stack_size": [
+   "Tamaño de la pila"
+  ],
+  "corrupted": [
+   "Corrupto"
+  ],
+  "mirrored": [
+   "Reflejado"
+  ]
+ },
+ "classes": {
+  "anillo": "Rings",
+  "arco": "Bows"
+ },
+ "names": {
+  "Anillo de zafiro": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Orbe exaltado": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  },
+  "Arco de doble cuerda": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  }
+ },
+ "stats": {
+  "# a la vida máxima": "# to maximum Life",
+  "#% a la resistencia al fuego": "#% to Fire Resistance",
+  "#% a la resistencia al hielo": "#% to Cold Resistance",
+  "#% a la resistencia al rayo": "#% to Lightning Resistance",
+  "# a la destreza": "# to Dexterity",
+  "daño físico aumentado un #%": "#% increased Physical Damage",
+  "# a la precisión": "# to Accuracy Rating",
+  "agrega de # a # de daño de fuego": "Adds # to # Fire Damage",
+  "velocidad de ataque aumentada un #%": "#% increased Attack Speed"
+ }
+}

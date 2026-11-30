@@ -1,0 +1,10 @@
+{
+  "language": "es",
+  "site": "https://es.pathofexile.com",
+  "realm": "international",
+  "supported": true,
+  "labels": {},
+  "notes": [
+    "Generated labels: rarity words, item level, quality, stack size, corrupted and mirrored from the site's search filters. No hand-written labels yet: markers such as (implicit), the advanced { ... } headers, Unidentified and (augmented) are read by structure until a real in-game capture confirms the words; add them here with the capture as their source."
+  ]
+}

@@ -1,0 +1,14 @@
+Categoría de objeto: Arco
+Rareza del objeto: Raro
+Gale Song
+Arco de doble cuerda
+--------
+Nivel de objeto: 78
+--------
+{ ? "Heated" (1: 6) }
+Agrega de 18(15-22) a 31(26-37) de daño de fuego
+{ ? "Robust" (1: 3) }
+Daño físico aumentado un 42(40-49)%
++88(77-95) a la precisión
+{ ? "of the Falcon" (1: 2) }
+Velocidad de ataque aumentada un 14(11-14)%

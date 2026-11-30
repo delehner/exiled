@@ -11,8 +11,13 @@
 //!   loader, engine) and writes `<dir>/<league>/<sha256>.json` plus `<dir>/index.json`, which
 //!   the release workflow uploads under `updates/crafting-data/` (`docs/release.md`).
 //!
+//! - `cargo xtask item-text --out <dir>` builds the dictionaries for item text copied from
+//!   a game client in another language, from the official trade sites (`item_text.rs`).
+//!
 //! Only the fields the engine needs are kept (ids, levels, groups, tags, stat ranges, mod
 //! text).
+
+mod item_text;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -36,6 +41,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("crafting-data") => parse(&args[1..]).and_then(|o| generate(&o)),
         Some("crafting-publish") => publish(&args[1..]),
+        Some("item-text") => item_text::run(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -49,7 +55,8 @@ fn main() -> ExitCode {
 
 const USAGE: &str = "usage:
   cargo xtask crafting-data --id <league> [--out data/<league>] [--repoe-dir <dir>] [--cache <dir>] [--date YYYY-MM-DD]
-  cargo xtask crafting-publish --out <dir> [--cache <dir>] [--date YYYY-MM-DD]";
+  cargo xtask crafting-publish --out <dir> [--cache <dir>] [--date YYYY-MM-DD]
+  cargo xtask item-text --out <dir> [--from <dir>] [--date YYYY-MM-DD]";
 
 /// `xtask/rules/<league>/league.json`.
 #[derive(Deserialize)]

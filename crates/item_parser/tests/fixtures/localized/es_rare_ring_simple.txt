@@ -1,0 +1,13 @@
+Categoría de objeto: Anillo
+Rareza del objeto: Raro
+Grim Coil
+Anillo de zafiro
+--------
+Nivel de objeto: 81
+--------
++24% a la resistencia al hielo (marker)
+--------
++68 a la vida máxima
++31% a la resistencia al fuego
++12% a la resistencia al rayo
++9 a la destreza

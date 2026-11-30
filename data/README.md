@@ -45,6 +45,10 @@ Between releases, **App: Data** (`.github/workflows/data.yml`, from `main`, by h
 
 `crafting::remote::LeagueStore` (no network in the crate: the app passes an HTTPS `Fetch`, off the UI thread) reads `https://exiled.denilsonlehner.com/updates/crafting-data/index.json`, reuses the cached bundle whose hash the index names, else downloads it (size limited to what the index says), checks size, SHA-256, format, league id, loader and engine, then caches it (`<cache>/<league>/<sha256>.json`, last two kept). On any failure it falls back to the newest cached bundle that still verifies, then to `data/synthetic/` bundled with the app, and reports which one it used and why (`DataOrigin`), so the UI can say the figures are stale or synthetic.
 
+## Item text dictionaries
+
+For item text copied from a game client in another language (`crates/item_parser/src/lang.rs`). `cargo xtask item-text --out <dir> [--from <dir>] [--date YYYY-MM-DD]` reads the public data lists (`/api/trade2/data/{stats,items,static,filters}`) of the English trade site and of each language in `xtask/rules/item-text/<code>.json`, caches them in `~/.cache/exiled-xtask/item-text/<date>/` (one request a second), pairs them (stats and static items by id, uniques and bases by position, rarity words and labels from the filters) and writes `<dir>/<code>/<sha256>.json` plus `<dir>/index.json` (`format`, `generated`, per language: realm, supported, path, SHA-256, size and rarity words). The release and **App: Data** workflows publish them under `updates/data/item-text/` (files first, immutable; `index.json` last, no cache); the app reads the index at start and downloads only the language it needs. Never committed: the text is Grinding Gear Games'. Research and what is not covered: [`docs/research/game-client-languages.md`](../docs/research/game-client-languages.md).
+
 ## Rules
 
 - Every file states its source and league; hand-written rules cite the in-game text or patch note.

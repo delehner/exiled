@@ -1,0 +1,57 @@
+{
+ "language": "ja",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "ノーマル": "normal",
+  "マジック": "magic",
+  "ユニーク": "unique",
+  "レア": "rare"
+ },
+ "labels": {
+  "item_level": [
+   "アイテムレベル"
+  ],
+  "quality": [
+   "アイテム品質"
+  ],
+  "stack_size": [
+   "スタックサイズ"
+  ],
+  "corrupted": [
+   "コラプト状態"
+  ],
+  "mirrored": [
+   "ミラー化"
+  ]
+ },
+ "classes": {
+  "指輪": "Rings",
+  "弓": "Bows"
+ },
+ "names": {
+  "サファイアの指輪": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "高貴なオーブ": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  },
+  "デュアルストリングボウ": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  }
+ },
+ "stats": {
+  "最大ライフ #": "# to maximum Life",
+  "火耐性 #%": "#% to Fire Resistance",
+  "冷気耐性 #%": "#% to Cold Resistance",
+  "雷耐性 #%": "#% to Lightning Resistance",
+  "器用さ #": "# to Dexterity",
+  "物理ダメージが#%増加する": "#% increased Physical Damage",
+  "命中力 #": "# to Accuracy Rating",
+  "#から#の火ダメージを追加する": "Adds # to # Fire Damage",
+  "アタックスピードが#%増加する": "#% increased Attack Speed"
+ }
+}

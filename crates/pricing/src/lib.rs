@@ -29,6 +29,12 @@ pub use units::{CurrencyRates, UnitPrefs, UnitView};
 pub use wealth::{WealthLog, WealthSnapshot, wealth_currencies};
 
 use std::collections::HashMap;
+
+/// English `Item Class:` values and the trade category each one searches (e.g. "Bows" →
+/// "weapon.bow"). Also read by `cargo xtask item-text` to map localized category names.
+pub fn trade_categories() -> &'static [(&'static str, &'static str)] {
+    trade::CATEGORIES
+}
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

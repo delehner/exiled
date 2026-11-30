@@ -1,0 +1,5 @@
+Categoría de objeto: X
+Rareza del objeto: ?
+Orbe exaltado
+--------
+Tamaño de la pila: 3/5000

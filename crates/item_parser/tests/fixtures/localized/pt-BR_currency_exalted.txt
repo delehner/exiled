@@ -1,0 +1,5 @@
+Categoria dos Itens: X
+Raridade do Item: ?
+Orbe Exaltado
+--------
+Tamanho do Agrupamento: 3/5000

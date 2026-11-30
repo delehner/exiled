@@ -1,0 +1,11 @@
+{
+  "language": "zh-CN",
+  "site": "https://poe.game.qq.com",
+  "realm": "tencent",
+  "supported": false,
+  "labels": {},
+  "notes": [
+    "Tencent's trade site for the mainland China client: its own leagues (/api/trade2/data/leagues lists Chinese league ids) and a QQ login. Only used to recognise the language and say it is not supported in 1.0.",
+    "Generated labels: rarity words, item level, quality, stack size, corrupted and mirrored from the site's search filters. No hand-written labels yet: markers such as (implicit), the advanced { ... } headers, Unidentified and (augmented) are read by structure until a real in-game capture confirms the words; add them here with the capture as their source."
+  ]
+}

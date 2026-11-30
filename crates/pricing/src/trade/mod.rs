@@ -26,6 +26,7 @@ use crate::{
 };
 use item_parser::Item;
 use listings::{FetchResponse, SearchResponse};
+pub(crate) use query::CATEGORIES;
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
 

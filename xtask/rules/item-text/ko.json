@@ -1,0 +1,11 @@
+{
+  "language": "ko",
+  "site": "https://poe.kakaogames.com",
+  "realm": "kakao",
+  "supported": true,
+  "labels": {},
+  "notes": [
+    "Kakao Games' trade site for the Korean client. Its leagues have the same ids as the international realm (checked 2026-11-30 at /api/trade2/data/leagues); searching it needs a Kakao login, so exiled searches the international site by stat id.",
+    "Generated labels: rarity words, item level, quality, stack size, corrupted and mirrored from the site's search filters. No hand-written labels yet: markers such as (implicit), the advanced { ... } headers, Unidentified and (augmented) are read by structure until a real in-game capture confirms the words; add them here with the capture as their source."
+  ]
+}

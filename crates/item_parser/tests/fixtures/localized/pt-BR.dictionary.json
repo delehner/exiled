@@ -1,0 +1,57 @@
+{
+ "language": "pt-BR",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Mágico": "magic",
+  "Normal": "normal",
+  "Raro": "rare",
+  "Único": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Nível do Item"
+  ],
+  "quality": [
+   "Qualidade de Item"
+  ],
+  "stack_size": [
+   "Tamanho do Agrupamento"
+  ],
+  "corrupted": [
+   "Corrompido"
+  ],
+  "mirrored": [
+   "Espelhado"
+  ]
+ },
+ "classes": {
+  "anel": "Rings",
+  "arco": "Bows"
+ },
+ "names": {
+  "Anel de Safira": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Orbe Exaltado": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  },
+  "Arco de Corda Dupla": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  }
+ },
+ "stats": {
+  "# de vida máxima": "# to maximum Life",
+  "#% à resistência a dano de fogo": "#% to Fire Resistance",
+  "#% à resistência a dano de frio": "#% to Cold Resistance",
+  "#% à resistência a dano elétrico": "#% to Lightning Resistance",
+  "# à destreza": "# to Dexterity",
+  "dano físico aumentado em #%": "#% increased Physical Damage",
+  "# de precisão": "# to Accuracy Rating",
+  "adiciona de # a # de dano de fogo": "Adds # to # Fire Damage",
+  "velocidade de ataque aumentada em #%": "#% increased Attack Speed"
+ }
+}

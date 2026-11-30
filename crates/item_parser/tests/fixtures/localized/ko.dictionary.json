@@ -1,0 +1,57 @@
+{
+ "language": "ko",
+ "realm": "kakao",
+ "supported": true,
+ "rarities": {
+  "고유": "unique",
+  "마법": "magic",
+  "일반": "normal",
+  "희귀": "rare"
+ },
+ "labels": {
+  "item_level": [
+   "아이템 레벨"
+  ],
+  "quality": [
+   "아이템 퀄리티"
+  ],
+  "stack_size": [
+   "스택 크기"
+  ],
+  "corrupted": [
+   "타락"
+  ],
+  "mirrored": [
+   "복제된"
+  ]
+ },
+ "classes": {
+  "반지": "Rings",
+  "활": "Bows"
+ },
+ "names": {
+  "사파이어 반지": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "엑잘티드 오브": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  },
+  "이중시위 활": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  }
+ },
+ "stats": {
+  "생명력 최대치 #": "# to maximum Life",
+  "화염 저항 #%": "#% to Fire Resistance",
+  "냉기 저항 #%": "#% to Cold Resistance",
+  "번개 저항 #%": "#% to Lightning Resistance",
+  "민첩 #": "# to Dexterity",
+  "물리 피해 #% 증가": "#% increased Physical Damage",
+  "정확도 #": "# to Accuracy Rating",
+  "화염 피해 #~# 추가": "Adds # to # Fire Damage",
+  "공격 속도 #% 증가": "#% increased Attack Speed"
+ }
+}

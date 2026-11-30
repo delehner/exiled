@@ -32,6 +32,7 @@ mod crafting;
 mod game_log;
 mod guide;
 mod hotkeys;
+mod item_text;
 mod league;
 mod logging;
 mod money;
@@ -93,6 +94,13 @@ enum CheckEvent {
         search: Option<Box<pricing::ItemSearch>>,
     },
     NotAnItem,
+    /// Item text from a client exiled cannot price (Tencent, mainland China).
+    UnsupportedLanguage {
+        language: item_parser::ClientLanguage,
+    },
+    /// Item text in another language whose dictionary could not be loaded (offline, or
+    /// a language without a dictionary).
+    UnknownLanguage,
 }
 
 struct State {
@@ -135,6 +143,8 @@ struct State {
     /// Window places waiting to be saved after a move or resize (`overlay.rs`).
     overlay_place: overlay::PendingPlace,
     launcher_place: overlay::PendingPlace,
+    /// Dictionaries for item text from other client languages (`item_text.rs`).
+    item_text: item_text::ItemText,
 }
 
 impl State {
@@ -263,6 +273,7 @@ pub fn run() {
                 overlay_placed: AtomicBool::new(false),
                 overlay_place: overlay::PendingPlace::default(),
                 launcher_place: overlay::PendingPlace::default(),
+                item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             app.manage(state.clone());
             if let Some(window) = app.get_webview_window(OVERLAY) {
@@ -289,6 +300,10 @@ pub fn run() {
                 if state.settings().trade_enabled {
                     warm_up_trade(&state).await;
                 }
+                state
+                    .item_text
+                    .refresh(state.settings().game_language)
+                    .await;
             });
 
             // One by one, so a hotkey owned by another app does not block the others or
@@ -530,6 +545,11 @@ async fn set_settings(
     if previous.launcher_enabled != settings.launcher_enabled {
         overlay::apply_launcher(&app, &settings);
     }
+    if previous.game_language != settings.game_language {
+        let state = state.clone();
+        let language = settings.game_language;
+        tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
+    }
     if previous.hotkeys != settings.hotkeys {
         let state = state.clone();
         // Reads the settings when it runs, so the last of two quick saves wins.
@@ -753,16 +773,31 @@ fn price_check(app: &AppHandle) {
     let Some(text) = capture::item_text(app, state.settings().copy_item) else {
         return;
     };
-    let item = item_parser::parse(&text);
+    let preferred = state.settings().game_language;
+    let mut item = state.item_text.parse(&text, preferred);
+    // Another language without its dictionary yet: download it (our site only) and read
+    // the same text again; no new key press or clipboard read.
+    if item == Err(item_parser::ParseError::UnknownLanguage)
+        && tauri::async_runtime::block_on(state.item_text.fetch_for(&text, preferred))
+    {
+        item = state.item_text.parse(&text, preferred);
+    }
     drop(text);
 
     overlay::show(&window, &state);
 
     let item = match item {
         Ok(item) => item,
-        Err(_) => {
+        Err(e) => {
             state.set_last_check(None);
-            let _ = window.emit("check", CheckEvent::NotAnItem);
+            let event = match e {
+                item_parser::ParseError::UnsupportedLanguage(language) => {
+                    CheckEvent::UnsupportedLanguage { language }
+                }
+                item_parser::ParseError::UnknownLanguage => CheckEvent::UnknownLanguage,
+                _ => CheckEvent::NotAnItem,
+            };
+            let _ = window.emit("check", event);
             return;
         }
     };
