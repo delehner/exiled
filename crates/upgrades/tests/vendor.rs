@@ -642,3 +642,80 @@ fn the_player_can_turn_the_class_filter_off() {
     );
     assert!(!search.text.contains("class: "));
 }
+
+/// A PoB item has no `Item Class:` line.
+fn pob_weapon(base: &str) -> SlotTarget {
+    let mut weapon = item("rare_crossbow");
+    weapon.item_class = None;
+    weapon.base_type = base.into();
+    SlotTarget::from_item(vec!["Weapon 1".into()], &weapon)
+}
+
+#[test]
+fn a_pob_crossbow_without_an_item_class_line_still_filters_crossbows() {
+    let mut build = profile();
+    build.slots.push(pob_weapon("Gemini Crossbow"));
+    assert_eq!(build.slots.last().unwrap().item_class, None);
+    let search = vendor_search(Some(&build), VendorPreset::Upgrades, &[], &[], SEARCH_LIMIT);
+    let filter = search.terms.iter().find(|t| t.id == "class").unwrap();
+    assert!(filter.pattern.contains("crossbows"), "{}", filter.pattern);
+    assert!(!search.notes.iter().any(|n| n.contains("item class of")));
+}
+
+#[test]
+fn an_unknown_weapon_base_drops_the_class_filter_and_says_so() {
+    let mut build = profile();
+    build.slots.push(pob_weapon("Mystery Thing"));
+    let search = vendor_search(Some(&build), VendorPreset::Upgrades, &[], &[], SEARCH_LIMIT);
+    assert!(search.terms.iter().all(|t| t.id != "class"));
+    assert!(!search.text.contains("class: "), "{}", search.text);
+    assert!(!search.text.is_empty(), "the alternatives stay");
+    assert!(
+        search
+            .notes
+            .iter()
+            .any(|n| n.contains("Weapon 1") && n.contains("item class")),
+        "{:?}",
+        search.notes
+    );
+}
+
+#[test]
+fn off_hands_and_two_handers_are_known_by_their_base() {
+    for (base, class) in [
+        ("Tower Shield", "shields"),
+        ("Twig Focus", "foci"),
+        ("Fine Quiver", "quivers"),
+        ("Gothic Quarterstaff", "quarterstaves"),
+    ] {
+        let mut build = profile();
+        build.slots.push(pob_weapon(base));
+        let search = vendor_search(Some(&build), VendorPreset::Upgrades, &[], &[], SEARCH_LIMIT);
+        let filter = search.terms.iter().find(|t| t.id == "class").unwrap();
+        assert!(filter.pattern.contains(class), "{base}: {}", filter.pattern);
+    }
+}
+
+#[test]
+fn a_filter_that_does_not_fit_leaves_no_alternatives_in_the_search() {
+    let mut build = profile();
+    build.slots.push(pob_weapon("Gemini Crossbow"));
+    for limit in [0, 10, 20, 30] {
+        let search = vendor_search(Some(&build), VendorPreset::Upgrades, &[], &[], limit);
+        assert!(search.length <= limit, "{limit}: {}", search.text);
+        let filter = search.terms.iter().find(|t| t.id == "class").unwrap();
+        assert_eq!(filter.status, TermStatus::OverLimit, "{limit}");
+        assert_eq!(
+            search.text, "",
+            "{limit}: alternatives without the class filter"
+        );
+        assert!(
+            search
+                .terms
+                .iter()
+                .filter(|t| t.role == TermRole::Any)
+                .all(|t| t.status == TermStatus::OverLimit),
+            "{limit}"
+        );
+    }
+}

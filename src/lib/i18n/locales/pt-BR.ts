@@ -624,6 +624,7 @@ export const ptBR: Catalog = {
   "rust.up_what_budget": "os atributos principais (até 3) a 70% ou mais dos valores da build",
   "rust.up_what_ideal": "todos os atributos a 110% ou mais dos valores da build",
   "rust.up_what_recommended": "todos os atributos a 90% ou mais dos valores da build",
+  "rust.vendor_class_unknown": "A classe de item de {slots} não é conhecida, então a busca não fica limitada às classes de item do seu build.",
   "rust.vendor_all_terms_off": "Todos os termos de busca estão desligados ou de fora: ligue um para gerar a busca.",
   "rust.vendor_all_bases_off": "Todas as bases estão desligadas ou de fora: ligue uma para gerar a busca.",
   "rust.vendor_level_not_filtered": "Nível do item não filtrado: os dados de craft ainda não foram carregados (abra a tela Melhorias ou Craft uma vez).",
