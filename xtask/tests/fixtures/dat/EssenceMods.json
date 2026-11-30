@@ -50,5 +50,21 @@
   "Mod": 3,
   "OutcomeMods": [],
   "OutcomeModWeights": []
+ },
+ {
+  "_index": 6,
+  "Essence": 3,
+  "TargetItemCategory": 0,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 7,
+  "Essence": 4,
+  "TargetItemCategory": 0,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
  }
 ]

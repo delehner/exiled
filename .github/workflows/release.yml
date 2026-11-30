@@ -17,8 +17,9 @@
 #      bucket, then latest.json last, and invalidates latest.json. No signing
 #      key here,
 #   6. crafting-data-build (Linux, no secrets): builds the league crafting
-#      data bundles with `cargo run --locked -p xtask -- crafting-publish`
-#      (the game-derived data is never in git) and keeps them as an artifact,
+#      data bundles with `cargo run --locked -p xtask -- crafting-publish
+#      --essences fetch` (essences from GGG's patch CDN through the pinned
+#      pathofexile-dat; the game-derived data is never in git) and keeps them as an artifact,
 #   7. crafting-data (Linux, environment `release`): downloads those bundles
 #      and uploads them under updates/crafting-data/ (content-addressed,
 #      immutable), then index.json last, and invalidates index.json.
@@ -512,7 +513,9 @@ jobs:
         needs: [verify]
         runs-on: ubuntu-latest
         # No environment, no secrets, no OIDC token: it compiles and runs
-        # xtask (Cargo build scripts) and downloads the pinned RePoE export.
+        # xtask (Cargo build scripts), downloads the pinned RePoE export and
+        # runs the pinned pathofexile-dat (npx) to export the essence tables
+        # from GGG's patch CDN (`--essences fetch`, into the xtask cache).
         permissions:
             contents: read
         steps:
@@ -526,9 +529,16 @@ jobs:
               with:
                   toolchain: stable
 
+            # npx runs pathofexile-dat at the version pinned in xtask (DAT_TOOL).
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 22
+
+            # --essences fetch fails the build when the tables yield no essences.
             - name: Build bundles
               run: |
-                  cargo run --locked --package xtask -- crafting-publish --out crafting-data
+                  cargo run --locked --package xtask -- crafting-publish --out crafting-data --essences fetch
                   cat crafting-data/index.json
 
             - name: Upload crafting data artifact

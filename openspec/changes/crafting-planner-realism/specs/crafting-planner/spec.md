@@ -155,7 +155,7 @@ Código: `crates/crafting/src/strategies/optimize.rs` (`PolicyStart`, `solve_pol
 
 ### Requirement: Essências das tabelas do jogo
 
-O xtask SHALL poder gerar o `essences.json` a partir das tabelas de essências da versão fixada (`dat_patch`), exportadas para o cache e nunca versionadas: um método por essência com o mod garantido por classe de item. Essências de resultado aleatório MUST ficar de fora; os mods garantidos SHALL entrar no `mods.json`.
+O xtask SHALL poder gerar o `essences.json` a partir das tabelas de essências da versão fixada (`dat_patch`), exportadas para o cache e nunca versionadas: um método por essência com o mod garantido por classe de item. Essências de resultado aleatório, essências corrompidas e Verisium Alloys MUST ficar de fora; os mods garantidos SHALL entrar no `mods.json`; tabelas sem essência MUST falhar o build.
 
 Código: `xtask/src/essences.rs`, `xtask/src/main.rs`, `xtask/dat/config.json`
 
