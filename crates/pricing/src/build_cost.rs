@@ -703,10 +703,10 @@ pub(crate) fn progression_filters(
             .filter(|v| *v > 0.0)
             .map(|v| scaled(v, fraction, false));
     }
-    if wanted.is_empty() {
+    // Never a search with no stat: when none of the wanted stats matches a filter, the
+    // budget tier's choice.
+    if wanted.is_empty() || !select_wanted(&mut filters, wanted) {
         keep_main_stats(&mut filters);
-    } else {
-        select_wanted(&mut filters, wanted);
     }
     filters.rarity = TradeRarity::Nonunique;
     // Any base the character can wear; the base type stays only when there is no
@@ -724,7 +724,8 @@ pub(crate) fn progression_filters(
 
 /// Enables the filters that match `wanted` (by key, in its order, first
 /// [`BUDGET_MAX_STATS`]) with its minimums, moves them to the front, and disables the rest.
-fn select_wanted(filters: &mut TradeFilters, wanted: &[ProgressionStat]) {
+/// `false` (filters untouched) when none matches.
+fn select_wanted(filters: &mut TradeFilters, wanted: &[ProgressionStat]) -> bool {
     let mut chosen: Vec<StatFilter> = Vec::new();
     for (key, min) in wanted.iter().take(BUDGET_MAX_STATS) {
         let want = stat_key(key);
@@ -741,11 +742,15 @@ fn select_wanted(filters: &mut TradeFilters, wanted: &[ProgressionStat]) {
         stat.max = None;
         chosen.push(stat);
     }
+    if chosen.is_empty() {
+        return false;
+    }
     for stat in &mut filters.stats {
         stat.enabled = false;
     }
     chosen.append(&mut filters.stats);
     filters.stats = chosen;
+    true
 }
 
 /// A stat text as a comparable key: numbers as `#`, lower case, no leading `+`.

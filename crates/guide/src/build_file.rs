@@ -72,11 +72,12 @@ impl BuildFile {
         nodes.dedup();
         for id in nodes {
             let Some(node) = tree.node(id) else { continue };
-            if node.game_id.is_empty() {
-                continue;
-            }
+            // The ascendancy counts even when the node itself can't be written.
             if let Some(asc) = &node.ascendancy {
                 ascendancies.insert(asc.clone());
+            }
+            if node.game_id.is_empty() {
+                continue;
             }
             let weapon_set = spec
                 .weapon_sets
@@ -165,5 +166,34 @@ mod tests {
         assert_eq!(safe_file_stem("  ..  "), "Unnamed");
         assert_eq!(safe_file_stem("a\tb"), "a-b");
         assert_eq!(safe_file_stem(&"x".repeat(300)).len(), 100);
+    }
+
+    #[test]
+    fn ascendancy_from_a_node_without_game_id() {
+        use crate::tree::{Node, NodeKind};
+        let node = |game_id: &str, ascendancy: Option<&str>| Node {
+            name: "n".into(),
+            kind: NodeKind::Small,
+            ascendancy: ascendancy.map(str::to_string),
+            class_start: Vec::new(),
+            links: Vec::new(),
+            tags: Vec::new(),
+            game_id: game_id.into(),
+        };
+        let tree = TreeData {
+            schema: crate::tree::SCHEMA_VERSION,
+            game_version: "test".into(),
+            source: "test".into(),
+            classes: Vec::new(),
+            nodes: [(1, node("a", None)), (2, node("", Some("Tester1")))]
+                .into_iter()
+                .collect(),
+        };
+        let xml = r#"<PathOfBuilding2><Build level="10" className="Tester"/>
+            <Tree><Spec classId="0" nodes="1,2"/></Tree></PathOfBuilding2>"#;
+        let build = build::parse_xml(xml).unwrap();
+        let file = BuildFile::from_build(&build, &tree).unwrap();
+        assert_eq!(file.ascendancy.as_deref(), Some("Tester1"));
+        assert_eq!(file.passives.len(), 1);
     }
 }
