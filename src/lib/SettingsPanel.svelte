@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { DEFAULT_SETTINGS, TRADE_RANGE_MAX, TRADE_RANGE_MIN, type Settings } from "./types";
+  import UpdateCheck from "./UpdateCheck.svelte";
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   let rangeInput = $state<number | null>(DEFAULT_SETTINGS.trade_range_pct);
@@ -90,6 +91,8 @@
   </label>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+  <UpdateCheck />
 </section>
 
 <style>
