@@ -102,9 +102,14 @@ Código: `crates/upgrades/src/optimize.rs`
 
 ### Requirement: Opções de craft do planner do crafting
 
-As opções de craft SHALL vir do planner do Craft view: `PlannerOptions` sobre o `EnginePlanner` compartilhado (com os pesos em uso), com busca mais curta por slot (1,5 s); o relatório SHALL carregar os dados de crafting na primeira vez.
+As opções de craft SHALL vir do planner do Craft view (`PlannerOptions`, busca de 1,5 s por slot), só para os slots que o relatório pede (o filtrado, senão todos), em cache por alvo enquanto as cotações e o planner forem os mesmos. Um relatório roda por vez e para entre slots quando cancelado.
 
-Código: `crates/upgrades/src/craft.rs` (`PlannerOptions`), `src-tauri/src/crafting.rs` (`SlotPlanner`), `src-tauri/src/upgrades.rs` (`report`)
+Código: `crates/upgrades/src/craft.rs`, `src-tauri/src/crafting.rs` (`SlotPlanner`), `src-tauri/src/upgrades.rs` (`report`, `craft_plans`)
+
+#### Scenario: Pedido mais novo substitui o anterior
+
+- **WHEN** o jogador muda o orçamento enquanto o plano anterior ainda planeja crafts
+- **THEN** o anterior para no próximo slot e o novo reaproveita os planos já calculados
 
 #### Scenario: Craft entra no plano
 

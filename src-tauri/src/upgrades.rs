@@ -11,9 +11,10 @@
 //! never a clipboard read. Without a build price the view asks for the "Price this
 //! build" click.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use domain::{SlotComparison, UpgradeReport};
+use domain::{CraftPlanSummary, SlotComparison, SlotTarget, UpgradeReport};
 use serde::Serialize;
 use tauri::AppHandle;
 use upgrades::{CraftOptionSource, NoCraftOptions};
@@ -21,22 +22,61 @@ use upgrades::{CraftOptionSource, NoCraftOptions};
 use crate::State;
 
 /// The upgrades' state: where craft options come from (the crafting engine's planner
-/// once the league data is loaded, no craft options before or when it can't load). The
-/// checked item is the shell's `last_check`.
+/// once the league data is loaded, no craft options before or when it can't load), the
+/// craft plans already computed, and the run state of the view's report. The checked
+/// item is the shell's `last_check`.
 pub struct Upgrades {
-    craft_source: RwLock<Arc<dyn CraftOptionSource>>,
+    /// The source and its version (bumped on every change, so cached plans of an older
+    /// planner or older weights are never reused).
+    craft_source: RwLock<(u64, Arc<dyn CraftOptionSource>)>,
+    /// Craft plans per slot target, for one (rates snapshot, source version).
+    plans: Mutex<PlanCache>,
+    /// One report computes at a time: a second one (the agent while the view plans, a
+    /// double click) waits and then reuses the cached plans instead of planning again.
+    running: tauri::async_runtime::Mutex<()>,
+    /// Id of the view's latest report; an older one stops planning between slots.
+    view_generation: AtomicU64,
 }
 
 impl Default for Upgrades {
     fn default() -> Self {
         Self {
-            craft_source: RwLock::new(Arc::new(NoCraftOptions)),
+            craft_source: RwLock::new((0, Arc::new(NoCraftOptions))),
+            plans: Mutex::default(),
+            running: tauri::async_runtime::Mutex::new(()),
+            view_generation: AtomicU64::new(0),
         }
     }
 }
 
+/// What cached craft plans were computed with.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct PlanKey {
+    /// The rates snapshot (its address, league and divine price: a refresh is another one).
+    rates: usize,
+    league: String,
+    divine_price: Option<u64>,
+    source: u64,
+}
+
+#[derive(Default)]
+struct PlanCache {
+    key: PlanKey,
+    /// Plans of each slot target planned so far (empty = nothing to craft there).
+    by_target: Vec<(SlotTarget, Vec<CraftPlanSummary>)>,
+}
+
+impl PlanCache {
+    fn get(&self, target: &SlotTarget) -> Option<&Vec<CraftPlanSummary>> {
+        self.by_target
+            .iter()
+            .find(|(t, _)| t == target)
+            .map(|(_, p)| p)
+    }
+}
+
 impl Upgrades {
-    fn craft_source(&self) -> Arc<dyn CraftOptionSource> {
+    fn craft_source(&self) -> (u64, Arc<dyn CraftOptionSource>) {
         self.craft_source
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -45,12 +85,16 @@ impl Upgrades {
 
     /// Where craft options come from; `crafting::planner` sets the engine's.
     pub fn set_craft_source(&self, source: Arc<dyn CraftOptionSource>) {
-        *self
+        let mut current = self
             .craft_source
             .write()
-            .unwrap_or_else(PoisonError::into_inner) = source;
+            .unwrap_or_else(PoisonError::into_inner);
+        *current = (current.0 + 1, source);
     }
 }
+
+/// Why a report stopped before the end.
+pub const REPORT_REPLACED: &str = "replaced by a newer request";
 
 /// What the upgrades view needs to know before asking for anything.
 #[derive(Serialize)]
@@ -159,19 +203,38 @@ pub async fn suggest_upgrades(
     slot: Option<String>,
 ) -> Result<UpgradeReport, String> {
     let state = state.inner().clone();
-    report(&app, &state, budget_divines, slot).await
+    // A newer view request (another budget, slot or click) replaces this one: it stops
+    // planning between slots.
+    let id = state
+        .upgrades
+        .view_generation
+        .fetch_add(1, Ordering::SeqCst)
+        + 1;
+    let replaced = {
+        let state = state.clone();
+        move || state.upgrades.view_generation.load(Ordering::SeqCst) != id
+    };
+    report(&app, &state, budget_divines, slot, &replaced).await
 }
 
-/// The report the view and the agent's `suggest_upgrades` tool (#66) share, so both give
-/// the same answer for the same budget and slot.
+/// The report the view and the agent's `suggest_upgrades` tool share, so both give the
+/// same answer for the same budget and slot. Craft plans are computed only for the slots
+/// the report needs (the one asked for, else every slot), cached per slot target for the
+/// same rates and planner, and planned one slot at a time: `cancelled` (checked between
+/// slots) stops it with [`REPORT_REPLACED`]. Reports run one at a time.
 pub async fn report(
     app: &AppHandle,
     state: &Arc<State>,
     budget_divines: Option<f64>,
     slot: Option<String>,
+    cancelled: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<UpgradeReport, String> {
     if budget_divines.is_some_and(|b| !b.is_finite() || b < 0.0) {
         return Err("The budget must be zero or more divines".into());
+    }
+    let _one_at_a_time = state.upgrades.running.lock().await;
+    if cancelled() {
+        return Err(REPORT_REPLACED.into());
     }
     let (profile, cost) = state
         .builds
@@ -188,13 +251,31 @@ pub async fn report(
     {
         log::warn!("upgrades without craft options: {e}");
     }
-    let source = state.upgrades.craft_source();
+    let (version, source) = state.upgrades.craft_source();
+    let plans = match &rates {
+        Some(r) => {
+            let key = PlanKey {
+                rates: Arc::as_ptr(r) as *const () as usize,
+                league: domain::Rates::league(r.as_ref()).to_string(),
+                divine_price: domain::Rates::divine_price(r.as_ref()).map(f64::to_bits),
+                source: version,
+            };
+            // Only the targets this report needs: the asked slot, else every slot.
+            let wanted: Vec<SlotTarget> = profile
+                .slots
+                .iter()
+                .filter(|t| {
+                    slot.as_deref()
+                        .is_none_or(|s| t.slots.iter().any(|x| x == s))
+                })
+                .cloned()
+                .collect();
+            craft_plans(state, key, &profile, wanted, source, r.clone(), cancelled).await?
+        }
+        None => Vec::new(),
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let rates_ref = rates.as_deref().map(|r| r as &dyn domain::Rates);
-        let plans = match rates_ref {
-            Some(r) => source.plans(&profile, r),
-            None => Vec::new(),
-        };
         let price = checked.as_ref().and_then(|c| c.price(rates_ref));
         upgrades::report(&upgrades::Inputs {
             profile: &profile,
@@ -213,4 +294,70 @@ pub async fn report(
 
 fn item_name(item: &item_parser::Item) -> String {
     item.name.clone().unwrap_or_else(|| item.base_type.clone())
+}
+
+/// Craft plans for `wanted`, from the cache when this rates snapshot and planner already
+/// planned a target, else planned now one target at a time off the UI thread, stopping
+/// when `cancelled` says so.
+async fn craft_plans(
+    state: &Arc<State>,
+    key: PlanKey,
+    profile: &domain::BuildProfile,
+    wanted: Vec<SlotTarget>,
+    source: Arc<dyn CraftOptionSource>,
+    rates: Arc<pricing::Snapshot>,
+    cancelled: &(dyn Fn() -> bool + Send + Sync),
+) -> Result<Vec<CraftPlanSummary>, String> {
+    {
+        let mut cache = state
+            .upgrades
+            .plans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if cache.key != key {
+            *cache = PlanCache {
+                key: key.clone(),
+                by_target: Vec::new(),
+            };
+        }
+    }
+    let mut out = Vec::new();
+    for target in wanted {
+        let cached = state
+            .upgrades
+            .plans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&target)
+            .cloned();
+        let plans = match cached {
+            Some(plans) => plans,
+            None => {
+                if cancelled() {
+                    return Err(REPORT_REPLACED.into());
+                }
+                let one = domain::BuildProfile {
+                    slots: vec![target.clone()],
+                    ..profile.clone()
+                };
+                let (source, rates) = (source.clone(), rates.clone());
+                let plans = tauri::async_runtime::spawn_blocking(move || {
+                    source.plans(&one, rates.as_ref() as &dyn domain::Rates)
+                })
+                .await
+                .map_err(|e| format!("could not plan the crafts: {e}"))?;
+                let mut cache = state
+                    .upgrades
+                    .plans
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if cache.key == key {
+                    cache.by_target.push((target, plans.clone()));
+                }
+                plans
+            }
+        };
+        out.extend(plans);
+    }
+    Ok(out)
 }

@@ -423,11 +423,14 @@ impl ToolBackend for Backend {
                     budget_divines,
                     limit,
                 } => {
+                    // Stopped by the chat's Stop, like the rest of the turn.
+                    let stopped = || self.state.agent.cancel.load(Ordering::SeqCst);
                     let mut report = crate::upgrades::report(
                         &self.app,
                         &self.state,
                         *budget_divines,
                         slot.clone(),
+                        &stopped,
                     )
                     .await
                     .map_err(upgrade_error)?;
