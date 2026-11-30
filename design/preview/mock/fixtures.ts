@@ -13,6 +13,7 @@ const ring = {
   corrupted: false,
   unidentified: false,
   stack_size: null,
+    language: "en" as const,
   modifiers: [
     { kind: "implicit" as const, name: null, tier: null, fractured: false, desecrated: false, lines: [{ text: "+24% to Cold Resistance", template: "+#% to Cold Resistance" }] },
     { kind: "prefix" as const, name: "Glinting", tier: 2, fractured: false, desecrated: false, lines: [{ text: "Adds 9 to 17 Physical Damage to Attacks", template: "Adds # to # Physical Damage to Attacks" }] },

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
+  import Rich from "./lib/i18n/Rich.svelte";
+  import { GAME_LANGUAGE_NAMES, hotkeyActionName, slotName } from "./lib/i18n/names";
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
   import {
@@ -43,7 +46,7 @@
       listen<CheckEvent>("check", (e) => {
         check = e.payload;
         // A new check (its first event) shows the price view, whatever view was open.
-        if (e.payload.status === "parsed" || e.payload.status === "not_an_item") showPriceCheck();
+        if (e.payload.status === "parsed" || !("item" in e.payload)) showPriceCheck();
       }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
@@ -76,6 +79,7 @@
       .then((s) => {
         settings = s;
         setCurrentHotkeys(s.hotkeys);
+        setLocale(s.ui_language);
         settingsLoaded = true;
       })
       .catch((e) => console.warn("could not read the settings", e));
@@ -109,13 +113,13 @@
   const hide = () => invoke("hide_overlay");
 
   /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "wealth" | "agent"; label: string; icon: IconName }[] = [
-    { view: "price", label: "Price", icon: "price" },
-    { view: "build", label: "Build", icon: "build" },
-    { view: "guide", label: "Guide", icon: "guide" },
-    { view: "upgrades", label: "Upgrades", icon: "upgrades" },
-    { view: "wealth", label: "Wealth", icon: "wealth" },
-    { view: "agent", label: "Assistant", icon: "agent" },
+  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "wealth" | "agent"; label: MessageKey; icon: IconName }[] = [
+    { view: "price", label: "app.tab.price", icon: "price" },
+    { view: "build", label: "app.tab.build", icon: "build" },
+    { view: "guide", label: "app.tab.guide", icon: "guide" },
+    { view: "upgrades", label: "app.tab.upgrades", icon: "upgrades" },
+    { view: "wealth", label: "app.tab.wealth", icon: "wealth" },
+    { view: "agent", label: "app.tab.agent", icon: "agent" },
   ];
 
   function toggleSettings() {
@@ -144,7 +148,7 @@
     return () => (stale = true);
   });
 
-  const checkedClass = $derived(check && check.status !== "not_an_item" ? check.item.item_class : null);
+  const checkedClass = $derived(check && "item" in check ? check.item.item_class : null);
   $effect(() => {
     const itemClass = checkedClass;
     itemSlots = [];
@@ -170,7 +174,7 @@
 
   /** The question "Ask the assistant" pre-fills for the checked item (never sent by itself). */
   function askPrompt(name: string): string {
-    return `I just price-checked ${name} (the last checked item). What is it worth, and is it an upgrade for my build?`;
+    return t("app.askPrompt", { name });
   }
 
   function onKey(e: KeyboardEvent) {
@@ -184,26 +188,26 @@
   <header data-tauri-drag-region>
     <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
     <h1 class="brand" data-tauri-drag-region>exiled</h1>
-    {#if toggleKey}<span class="hint" data-tauri-drag-region><kbd>{toggleKey}</kbd> show/hide</span>{/if}
-    {#if clickThrough}<span class="badge"><Icon name="pointer" size={12} />click-through</span>{/if}
-    {#if canGoBack()}<button class="icon-btn" onclick={back} aria-label="Back" title="Back"><Icon name="back" /></button>{/if}
+    {#if toggleKey}<span class="hint" data-tauri-drag-region><Rich text={t("app.toggleHint")}>{#snippet key()}<kbd>{toggleKey}</kbd>{/snippet}</Rich></span>{/if}
+    {#if clickThrough}<span class="badge"><Icon name="pointer" size={12} />{t("app.clickThrough")}</span>{/if}
+    {#if canGoBack()}<button class="icon-btn" onclick={back} aria-label={t("app.back")} title={t("app.back")}><Icon name="back" /></button>{/if}
     <button
       class="icon-btn"
       onclick={toggleSettings}
-      aria-label="Settings"
-      title="Settings"
+      aria-label={t("app.settings")}
+      title={t("app.settings")}
       aria-pressed={nav.route.view === "settings"}
       class:active={nav.route.view === "settings"}><Icon name="settings" /></button
     >
-    <button class="icon-btn" onclick={hide} aria-label="Hide" title="Hide"><Icon name="close" /></button>
+    <button class="icon-btn" onclick={hide} aria-label={t("app.hide")} title={t("app.hide")}><Icon name="close" /></button>
   </header>
 
-  <nav class="tabs" aria-label="Views">
+  <nav class="tabs" aria-label={t("app.views")}>
     {#each TABS as tab (tab.view)}
       <button
         onclick={() => navigate({ view: tab.view })}
         aria-current={nav.route.view === tab.view ? "page" : undefined}
-        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={15} /><span>{tab.label}</span></button
+        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={15} /><span>{t(tab.label)}</span></button
       >
     {/each}
   </nav>
@@ -215,12 +219,13 @@
       <ul>
         {#each hotkeyIssues as issue}
           <li>
-            <kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Pick another key in the settings,
-            or close that app and restart exiled.
+            <Rich text={t("app.hotkeyTaken", { action: hotkeyActionName(issue.action) })}
+              >{#snippet keys()}<kbd>{issue.keys}</kbd>{/snippet}</Rich
+            >
           </li>
         {/each}
       </ul>
-      <button onclick={() => (hotkeyWarningDismissed = true)} aria-label="Dismiss hotkey warning">×</button>
+      <button onclick={() => (hotkeyWarningDismissed = true)} aria-label={t("app.dismissHotkeyWarning")}>×</button>
     </div>
   {/if}
 
@@ -229,26 +234,26 @@
   {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
     <div class="notice" role="status">
       <p>
-        New: with the mouse over an item in the game, {#if priceKey}<kbd>{priceKey}</kbd>{:else}the price-check hotkey{/if}
-        now copies it for you. exiled presses Ctrl+C once in the game, only when you press the hotkey and the game is in
-        front. Turn off "Copy the item for me" in the settings to copy items yourself.
+        <Rich text={t("app.copyNotice")}
+          >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
+        >
       </p>
-      <button onclick={dismissCopyNotice} aria-label="Dismiss the copy notice">×</button>
+      <button onclick={dismissCopyNotice} aria-label={t("app.dismissCopyNotice")}>×</button>
     </div>
   {/if}
 
   {#if logStatus.kind === "not_found"}
-    <p class="log missing">Game log not found. Set the path to Client.txt in the settings.</p>
+    <p class="log missing">{t("app.log.notFound")}</p>
   {:else if logStatus.kind === "watching"}
     {@const p = logStatus.progress}
     {#if logStatus.status.state === "file_missing"}
-      <p class="log missing" title={logStatus.path}>Waiting for the game log (Client.txt)…</p>
+      <p class="log missing" title={logStatus.path}>{t("app.log.waiting")}</p>
     {:else if logStatus.status.state === "error"}
-      <p class="log missing" title={logStatus.path}>Cannot read the game log: {logStatus.status.message}</p>
+      <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
     {:else}
       <p class="log" title={logStatus.path}>
-        <span class="lvl">{p.level ? `Level ${p.level}` : "Level ?"}</span>{#if p.class}<span>{p.class}</span>{/if}
-        <span>{p.area ?? "zone ?"}{#if p.area_level}&nbsp;(area level {p.area_level}){/if}</span>
+        <span class="lvl">{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</span>{#if p.class}<span>{p.class}</span>{/if}
+        <span>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</span>
       </p>
     {/if}
   {/if}
@@ -285,35 +290,38 @@
     {/key}
   {:else if !check}
     {#if !priceKey}
-      <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
+      <p class="muted">{t("app.price.hotkeyOff")}</p>
     {:else if settings.copy_item}
-      <p class="muted">Hover an item in game and press <kbd>{priceKey}</kbd>.</p>
+      <p class="muted"><Rich text={t("app.price.hover")}>{#snippet key()}<kbd>{priceKey}</kbd>{/snippet}</Rich></p>
     {:else}
-      <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>{priceKey}</kbd>.</p>
+      <p class="muted"><Rich text={t("app.price.copyFirst")}>{#snippet key()}<kbd>{priceKey}</kbd>{/snippet}</Rich></p>
     {/if}
   {:else if check.status === "not_an_item"}
     {#if settings.copy_item}
-      <p class="muted">
-        No Path of Exile item found. Hover an item in the game window and press the price-check hotkey again.
-      </p>
+      <p class="muted">{t("app.price.notAnItem")}</p>
     {:else}
-      <p class="muted">The clipboard does not hold a Path of Exile item. Copy one with Ctrl+C first.</p>
+      <p class="muted">{t("app.price.notAnItemClipboard")}</p>
     {/if}
+  {:else if check.status === "unsupported_language"}
+    <p class="muted">{t("app.price.unsupportedLanguage")}</p>
+  {:else if check.status === "unknown_language"}
+    <p class="muted">{t("app.price.unknownLanguage")}</p>
   {:else}
     {@const item = check.item}
-    <section class="result {item.rarity}" aria-label="Price check">
+    <section class="result {item.rarity}" aria-label={t("app.price.section")}>
       <header class="item">
         <h2 class="name">{item.name ?? item.base_type}</h2>
         <p class="meta">
           {#if item.name}<span>{item.base_type}</span>{/if}
           {#if item.item_class}<span>{item.item_class}</span>{/if}
-          {#if item.item_level}<span>ilvl {item.item_level}</span>{/if}
-          {#if item.stack_size}<span>stack {item.stack_size.current}/{item.stack_size.max}</span>{/if}
-          {#if item.corrupted}<span class="corrupted">corrupted</span>{/if}
+          {#if item.item_level}<span>{t("app.item.ilvl", { level: item.item_level })}</span>{/if}
+          {#if item.stack_size}<span>{t("app.item.stack", { current: item.stack_size.current, max: item.stack_size.max })}</span>{/if}
+          {#if item.corrupted}<span class="corrupted">{t("app.item.corrupted")}</span>{/if}
+          {#if item.language && item.language !== "en"}<span title={t("app.item.languageHint")}>{t("app.item.language", { language: GAME_LANGUAGE_NAMES[item.language] })}</span>{/if}
         </p>
       </header>
       {#if check.status === "parsed"}
-        <p class="muted">Looking up price…</p>
+        <p class="muted">{t("app.price.lookingUp")}</p>
       {:else if check.status === "priced"}
         {#key check}
           <QuoteView
@@ -324,8 +332,8 @@
           />
         {/key}
       {:else if check.reason === "trade_disabled"}
-        <p class="muted">Rare, magic and normal items are priced with the trade site, which is off.</p>
-        <button class="link" onclick={() => navigate({ view: "settings" })}>Open settings</button>
+        <p class="muted">{t("app.price.tradeOff")}</p>
+        <button class="link" onclick={() => navigate({ view: "settings" })}>{t("app.openSettings")}</button>
       {:else if check.search}
         <!-- A trade search was built but found no price: offer it for editing. -->
         {#key check}
@@ -344,34 +352,34 @@
     <!-- Memory only: the build and this check; no request, no clipboard read. -->
     <BuildVerdictLine {check} />
 
-    <nav class="links" aria-label="Item actions">
+    <nav class="links" aria-label={t("app.itemActions")}>
       {#if compareSlots.length === 1}
         <button
           class="link"
           onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-          ><Icon name="compare" size={14} />Compare to my {compareSlots[0]}</button
+          ><Icon name="compare" size={14} />{t("app.compareTo", { slot: slotName(compareSlots[0]) })}</button
         >
       {:else if compareSlots.length}
-        <span class="muted">Compare to my</span>
+        <span class="muted">{t("app.compareToMy")}</span>
         {#each compareSlots as slot (slot)}
           <button class="link" onclick={() => navigate({ view: "upgrades", slot, compare: { kind: "last_checked" } })}
-            >{slot}</button
+            >{slotName(slot)}</button
           >
         {/each}
       {/if}
       {#if CRAFTABLE.includes(item.rarity)}
         <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-          ><Icon name="craft" size={14} />Craft this</button
+          ><Icon name="craft" size={14} />{t("app.craftThis")}</button
         >
       {/if}
       <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
       <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt(item.name ?? item.base_type) })}
-        ><Icon name="agent" size={14} />Ask the assistant</button
+        ><Icon name="agent" size={14} />{t("app.askAssistant")}</button
       >
     </nav>
 
     {#if item.modifiers.length}
-      <ul class="mods" aria-label="Modifiers">
+      <ul class="mods" aria-label={t("app.modifiers")}>
         {#each item.modifiers as mod}
           {#each mod.lines as line}
             <li class={mod.kind}>
@@ -386,10 +394,10 @@
 
   {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
 
-    <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
+    <footer>{t("app.notAffiliated")}</footer>
   </div>
 </main>
-<div class="grip" aria-hidden="true" title="Drag to resize" onpointerdown={startResize}></div>
+<div class="grip" aria-hidden="true" title={t("app.dragToResize")} onpointerdown={startResize}></div>
 
 <style>
   /* The panel: site frame (double rule, gold corner marks); header and tabs stay, the content scrolls. */
