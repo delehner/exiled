@@ -6,7 +6,8 @@
   // game's vendor search box, so the game highlights the matching items.
   //
   // Policy (CLAUDE.md, ADR 0007): "Copy" writes our own text to the clipboard, once per
-  // click; the player pastes it in the game. exiled never types into the game, never reads
+  // click; the player pastes it in the game. Only with the opt-in vendor search hotkey does
+  // exiled paste it for them, once per key press (vendor_hotkey.rs, not here). It never reads
   // the screen and starts no trade search here.
   import { invoke } from "@tauri-apps/api/core";
   import type { VendorPreset, VendorSearch } from "./domain";
@@ -37,6 +38,13 @@
         if (!stale) error = String(e);
       });
     return () => (stale = true);
+  });
+
+  // The vendor search hotkey fills the game with this same selection (nothing is sent here).
+  $effect(() => {
+    invoke("set_vendor_selection", { preset, off: [...off[preset]] }).catch((e) =>
+      console.warn("could not tell the vendor hotkey the selection", e),
+    );
   });
 
   function toggle(id: string) {

@@ -30,6 +30,10 @@ pub struct Settings {
     /// The overlay told the player once that "Copy the item for me" is on (shown after an
     /// update or a first install, until dismissed), so they know exiled presses Ctrl+C.
     pub copy_item_notice_seen: bool,
+    /// "Vendor search hotkey": one press, with Path of Exile 2 in front, fills the game's
+    /// search box with the vendor search (Ctrl+F, Ctrl+A, Ctrl+V once, clipboard restored;
+    /// `vendor_hotkey.rs`). Off by default; its key is `hotkeys.vendor_search`.
+    pub vendor_hotkey: bool,
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
@@ -164,6 +168,7 @@ impl Default for Settings {
             league: None,
             copy_item: true,
             copy_item_notice_seen: false,
+            vendor_hotkey: false,
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
@@ -183,6 +188,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The hotkeys to register: the vendor search only while its setting is on.
+    pub fn registered_hotkeys(&self) -> hotkey::Hotkeys {
+        self.hotkeys.registered(self.vendor_hotkey)
+    }
+
     /// Range and UI scale clamped, unusable window places dropped, blank log path = auto,
     /// blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
     /// them with [`hotkey::Hotkeys::check`] and the file path with [`Settings::loaded`].
@@ -319,10 +329,12 @@ mod tests {
                 "league": null,
                 "copy_item": true,
                 "copy_item_notice_seen": false,
+                "vendor_hotkey": false,
                 "hotkeys": {
                     "price_check": "F2",
                     "toggle_overlay": "F3",
-                    "click_through": "F4"
+                    "click_through": "F4",
+                    "vendor_search": "F6"
                 },
                 "hotkey_defaults_version": 2,
                 "assistant_provider": "anthropic",
@@ -365,6 +377,7 @@ mod tests {
         assert_eq!(s.trade_range_pct, 15);
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
+        assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         assert_eq!(
             s.league, None,
@@ -591,10 +604,12 @@ mod tests {
             league: Some("Dawn of the Hunt".into()),
             copy_item: false,
             copy_item_notice_seen: true,
+            vendor_hotkey: true,
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),
                 toggle_overlay: None,
-                click_through: Some("F6".into()),
+                click_through: Some("F7".into()),
+                vendor_search: Some("Alt+V".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,

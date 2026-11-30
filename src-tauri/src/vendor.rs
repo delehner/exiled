@@ -3,12 +3,14 @@
 //!
 //! Policy (CLAUDE.md, ADR 0007): nothing here sends input to the game or reads the
 //! clipboard. The string goes to the clipboard only on the player's "Copy" click (one
-//! write of our own text); the player pastes it in the game. The verdict reuses the item
+//! write of our own text); the player pastes it in the game, or, with the opt-in vendor
+//! search hotkey on, `vendor_hotkey.rs` does that once per manual press. The verdict reuses the item
 //! of the last price check (`last_check`, no new Ctrl+C) and the build in memory; no trade
 //! search. Item levels come from the crafting planner: the view's search loads the league
 //! data like the Upgrades view does, the verdict and the agent only use it once loaded.
 
 use std::sync::Arc;
+use std::sync::PoisonError;
 
 use domain::{BuildProfile, BuildVerdict, CraftBase, VendorPreset, VendorSearch};
 use tauri::AppHandle;
@@ -48,6 +50,81 @@ pub async fn copy_vendor_search(
         .write_text(search.text.clone())
         .map_err(|e| format!("could not copy the search: {e}"))?;
     Ok(search)
+}
+
+/// The preset and the turned-off terms the player chose in the Vendor section, which the
+/// vendor search hotkey fills the game with. In memory: a restart goes back to the default,
+/// "Upgrades for my build" with every term on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Selection {
+    pub preset: VendorPreset,
+    pub off: Vec<String>,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self {
+            preset: VendorPreset::Upgrades,
+            off: Vec::new(),
+        }
+    }
+}
+
+/// The Vendor section tells the backend what the player picked, so the hotkey uses the
+/// same search. No input is sent and nothing is read.
+#[tauri::command]
+pub fn set_vendor_selection(
+    state: tauri::State<'_, Arc<State>>,
+    preset: VendorPreset,
+    off: Vec<String>,
+) {
+    *state
+        .vendor_selection
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Selection { preset, off };
+}
+
+/// The text of one hotkey press: the player's last selection (or the default) for the
+/// build in memory. Item levels only from a planner already loaded: a press never loads
+/// data.
+pub async fn hotkey_text(state: &Arc<State>) -> hotkey::press::Text {
+    use hotkey::press::Text;
+    let selection = state
+        .vendor_selection
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let profile = match state.builds.profile_and_cost().await {
+        Ok(Some((profile, _))) => profile,
+        Ok(None) => return Text::NoBuild,
+        Err(e) => {
+            log::warn!("vendor hotkey: could not read the build: {e}");
+            return Text::NoBuild;
+        }
+    };
+    let planner = crate::crafting::loaded_planner(state);
+    let search = tauri::async_runtime::spawn_blocking(move || {
+        let bases = match selection.preset {
+            VendorPreset::CraftingBases => bases(&profile, planner.as_deref()),
+            VendorPreset::Upgrades => Vec::new(),
+        };
+        vendor::vendor_search(
+            Some(&profile),
+            selection.preset,
+            &bases,
+            &selection.off,
+            SEARCH_LIMIT,
+        )
+    })
+    .await;
+    match search {
+        Ok(search) if !search.text.is_empty() => Text::Ready(search.text),
+        Ok(_) => Text::Empty,
+        Err(e) => {
+            log::warn!("vendor hotkey: could not build the search: {e}");
+            Text::Empty
+        }
+    }
 }
 
 /// "For your build" for the last checked item: memory only (the build, `last_check`, the

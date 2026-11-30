@@ -22,7 +22,7 @@ npx --yes @fission-ai/openspec@2.2.0 validate --all --strict --no-interactive
 
 A change that breaks any of these is out of scope, no matter who asks (full text in [CLAUDE.md](CLAUDE.md)):
 
-- One server action per key press: the only input sent to the game is a single Ctrl+C on a manual price-check hotkey press.
+- One server action per key press: the only input sent to the game is a single Ctrl+C on a manual price-check hotkey press, plus, for the opt-in vendor search hotkey (off by default), Ctrl+F, Ctrl+A and Ctrl+V once each on a manual press ([ADR 0010](docs/adr/0010-vendor-search-hotkey.md)).
 - Clipboard read only once per manual key press; never log clipboard text that is not an item.
 - No game memory reads, no client file changes, no information the game does not show.
 - `Client.txt` is read-only, opt-in and never locked, written or truncated.

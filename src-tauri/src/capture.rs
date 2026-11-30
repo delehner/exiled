@@ -7,6 +7,10 @@
 //! then reads it once. Nothing else is ever sent: no other key, no repetition, no click, no
 //! cursor movement, and nothing outside a manual key press. Otherwise (setting off, game not
 //! in front, or not Windows) the hotkey only reads the clipboard once, as before.
+//!
+//! The key events of that Ctrl+C come from `hotkey::press::chord`, shared with the opt-in
+//! vendor search hotkey (`vendor_hotkey.rs`), which sends Ctrl+F, Ctrl+A and Ctrl+V the same
+//! way.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -59,7 +63,7 @@ fn copy_from_game() {
         return;
     }
     let before = win::clipboard_sequence();
-    if let Err(e) = win::send_ctrl_c() {
+    if let Err(e) = win::send_chord(b'C') {
         log::warn!("could not send Ctrl+C to the game: {e}");
         return;
     }
@@ -76,6 +80,31 @@ fn copy_from_game() {
 /// Only Windows can send the copy: elsewhere the hotkey reads the clipboard only.
 #[cfg(not(windows))]
 fn copy_from_game() {}
+
+/// Path of Exile 2 is the foreground window (never true outside Windows).
+pub fn game_is_foreground() -> bool {
+    #[cfg(windows)]
+    {
+        win::game_is_foreground()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// One `Ctrl+<letter>` to the game, as one batch (`hotkey::press::chord`). Windows only.
+pub fn send_chord(letter: u8) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        win::send_chord(letter)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = letter;
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+    }
+}
 
 /// The game window's title (Exiled Exchange 2 matches the same one). Path of Exile 1 is
 /// "Path of Exile" and browsers append their own name.
@@ -102,6 +131,7 @@ fn is_game_window(title: &str, class: &str, exe: &str) -> bool {
 
 #[cfg(windows)]
 mod win {
+    use hotkey::press::{Held, Vk, chord};
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
     use windows_sys::Win32::System::Threading::{
@@ -110,7 +140,7 @@ mod win {
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-        KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_C, VK_CONTROL,
+        KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_CONTROL,
         VK_LMENU, VK_LSHIFT, VK_RMENU, VK_RSHIFT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -209,33 +239,33 @@ mod win {
         }
     }
 
-    /// One Ctrl+C, as a single `SendInput` batch so no other input lands in the middle.
-    ///
-    /// - If the player is already holding Ctrl (a Ctrl+... hotkey, as EE2 skips the
-    ///   modifiers already pressed): no Ctrl is injected, only the Shift/Alt releases below
-    ///   and C down, C up. The player's own Ctrl stays down, untouched.
-    /// - Otherwise: Ctrl down first (so releasing a held Alt does not open the window menu),
-    ///   then the releases, C down, C up, Ctrl up.
-    ///
-    /// Every Shift or Alt the player still holds from the hotkey gets a key-up, so the game
-    /// sees Ctrl+C, not Ctrl+Shift+C or Ctrl+Alt+C. Those releases are not undone on
-    /// purpose (that would be more input): until the player lets go of the key physically,
-    /// Windows and the game think it is up.
-    pub fn send_ctrl_c() -> std::io::Result<()> {
-        let held_ctrl = is_down(VK_CONTROL);
-        let mut inputs = Vec::with_capacity(8);
-        if !held_ctrl {
-            inputs.push(key(VK_CONTROL, false));
+    fn vk(key: Vk) -> VIRTUAL_KEY {
+        match key {
+            Vk::Ctrl => VK_CONTROL,
+            Vk::LeftShift => VK_LSHIFT,
+            Vk::RightShift => VK_RSHIFT,
+            Vk::LeftAlt => VK_LMENU,
+            Vk::RightAlt => VK_RMENU,
+            // The virtual-key code of a capital letter is its ASCII value.
+            Vk::Letter(letter) => VIRTUAL_KEY::from(letter),
         }
-        for vk in [VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU] {
-            if is_down(vk) {
-                inputs.push(key(vk, true));
-            }
-        }
-        inputs.extend([key(VK_C, false), key(VK_C, true)]);
-        if !held_ctrl {
-            inputs.push(key(VK_CONTROL, true));
-        }
+    }
+
+    /// One Ctrl+`letter`, as a single `SendInput` batch so no other input lands in the
+    /// middle. Which keys go down and up, given what the player still holds from the
+    /// hotkey, is `hotkey::press::chord`.
+    pub fn send_chord(letter: u8) -> std::io::Result<()> {
+        let held = Held {
+            ctrl: is_down(VK_CONTROL),
+            left_shift: is_down(VK_LSHIFT),
+            right_shift: is_down(VK_RSHIFT),
+            left_alt: is_down(VK_LMENU),
+            right_alt: is_down(VK_RMENU),
+        };
+        let inputs: Vec<INPUT> = chord(letter, held)
+            .into_iter()
+            .map(|e| key(vk(e.key), e.up))
+            .collect();
         // SAFETY: `inputs` is a valid slice of initialized `INPUT`s and `cbsize` is the size
         // of one `INPUT`, as the API requires.
         let sent = unsafe {
