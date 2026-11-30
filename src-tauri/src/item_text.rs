@@ -118,6 +118,21 @@ impl ItemText {
         }
     }
 
+    /// English game name → its name in `lang`, from that language's dictionary when it is
+    /// loaded (empty otherwise: the overlay shows the English name). No network.
+    pub fn localized_names(
+        &self,
+        lang: ClientLanguage,
+    ) -> std::collections::BTreeMap<String, String> {
+        self.loaded
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|d| d.language == lang && d.supported)
+            .map(Dictionary::localized_names)
+            .unwrap_or_default()
+    }
+
     fn index(&self) -> Option<Index> {
         self.index
             .read()

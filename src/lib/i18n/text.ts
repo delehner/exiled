@@ -1,6 +1,7 @@
 // Messages from Rust as a code and its values (`domain::Text`): shown in the overlay's
 // language when the catalog has `rust.<code>`, else the English text that came with them.
-import { i18n, t, type MessageKey } from "./index.svelte";
+import { formatNumber, i18n, t, type MessageKey } from "./index.svelte";
+import { gameName } from "./gameNames.svelte";
 import { en } from "./locales/en";
 import { slotName } from "./names";
 
@@ -16,6 +17,20 @@ export interface RustText {
 /** Catalog key of a code: `rust.<code>`, or the code itself when it names an area
  * (`error.no_league`, the pricing errors). */
 const keyOf = (code: string) => (code.includes(".") ? code : `rust.${code}`);
+
+/** Parameters that carry a raw number and the decimals they are shown with, by
+ * `code.param` (same table as `domain::catalog::DECIMALS`). */
+const DECIMALS: Record<string, number> = {
+  "money_div.amount": 2,
+  "money_unit.amount": 0,
+  "policy_best.cost": 2,
+  "policy_line.cost": 2,
+  "note_buy_again.price": 2,
+};
+
+/** Parameters that are game names (currencies, bases, uniques, gems): shown as the game
+ * names them in the overlay's language when the item text dictionary has it. */
+const GAME_NAMES = new Set(["name", "gone", "method", "currency", "essence", "bone", "lock", "unit", "base"]);
 
 const LISTS: Record<string, Intl.ListFormatType> = {
   list_and: "conjunction",
@@ -41,6 +56,15 @@ export function render(text: RustText): string {
     return new Intl.ListFormat(i18n.locale, { style: "long", type: list }).format(parts);
   }
   const params: Record<string, string> = { ...text.params };
+  for (const [name, value] of Object.entries(params)) {
+    const digits = DECIMALS[`${text.code}.${name}`];
+    const n = Number(value);
+    if (digits !== undefined && value !== "" && Number.isFinite(n)) {
+      params[name] = formatNumber(n, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    } else if (GAME_NAMES.has(name)) {
+      params[name] = gameName(value);
+    }
+  }
   // Slot names travel in English (Path of Building's); shown translated.
   if (params.slot) params.slot = slotName(params.slot);
   for (const [name, part] of Object.entries(text.nested ?? {})) params[name] = render(part);

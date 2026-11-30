@@ -345,6 +345,7 @@ pub fn run() {
             set_settings,
             get_hotkey_issues,
             set_tray_labels,
+            get_game_names,
             check_hotkeys,
             pause_hotkeys,
             resume_hotkeys,
@@ -429,6 +430,19 @@ struct TrayText(RwLock<hotkeys::TrayLabels>);
 fn tray_labels<M: Manager<Wry>>(app: &M) -> hotkeys::TrayLabels {
     app.try_state::<TrayText>()
         .map(|t| t.0.read().unwrap_or_else(PoisonError::into_inner).clone())
+        .unwrap_or_default()
+}
+
+/// English game name → its name in the overlay's language (`language` is a UI locale
+/// code), when that language's item text dictionary is loaded; empty otherwise.
+#[tauri::command]
+fn get_game_names(
+    language: String,
+    state: tauri::State<'_, Arc<State>>,
+) -> std::collections::BTreeMap<String, String> {
+    item_parser::ClientLanguage::from_code(&language)
+        .filter(|l| *l != item_parser::ClientLanguage::English)
+        .map(|l| state.item_text.localized_names(l))
         .unwrap_or_default()
 }
 

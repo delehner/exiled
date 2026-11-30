@@ -360,7 +360,10 @@ impl Engine {
                 } => {
                     let names = options
                         .iter()
-                        .map(|m| self.method_name(m).map(Text::plain))
+                        .map(|m| {
+                            self.method_name(m)
+                                .map(|n| Text::new("game_name", &[("name", n.to_string())]))
+                        })
                         .collect::<Result<Vec<_>, _>>()?;
                     out.push(
                         at(

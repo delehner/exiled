@@ -352,3 +352,65 @@ fn salvage_and_prices_are_validated() {
     let policy = out.ranked.iter().find(|r| r.policy).unwrap();
     assert!(policy.expected_cost.unwrap() > 0.0);
 }
+
+/// Paths in `text` where a part fell back to `plain` (only a mod's own text is data).
+fn plain_parts(text: &domain::Text, path: &str, out: &mut Vec<String>) {
+    if text.code == "plain" {
+        out.push(format!("{path}: {:?}", text.params.get("text")));
+        return;
+    }
+    for (name, part) in &text.nested {
+        if name == "mod" && part.code == "plain" {
+            continue;
+        }
+        plain_parts(part, &format!("{path}.{name}"), out);
+    }
+    for (i, part) in text.items.iter().enumerate() {
+        plain_parts(part, &format!("{path}[{i}]"), out);
+    }
+}
+
+#[test]
+fn real_library_plans_never_fall_back_to_english() {
+    let e = engine();
+    let catalog = domain::catalog::english();
+    let desecrated = Target {
+        base: "iron_ring".into(),
+        requirements: vec![Requirement::group("Life"), Requirement::group("Ward")],
+    };
+    let mut lumped = request();
+    lumped.policy_max_states = 1_500;
+    let mut desecration = OptimizeRequest::new(desecrated, 50, 2.0);
+    desecration.top = 100;
+    desecration.time_budget = Some(Duration::from_secs(60));
+    let mut seen_policy = 0;
+    for req in [request(), lumped, desecration] {
+        let out = e.optimize(&req, &prices()).unwrap();
+        let mut fallbacks = Vec::new();
+        for r in &out.ranked {
+            seen_policy += usize::from(r.policy);
+            let mut texts = vec![crafting::texts::coded("name", &r.name)];
+            texts.extend(crafting::texts::coded_all("note", &r.notes));
+            texts.extend(r.guide_texts.iter().cloned());
+            for t in &texts {
+                plain_parts(t, &r.id, &mut fallbacks);
+                assert!(
+                    domain::catalog::render(t, &catalog).is_some(),
+                    "{}: {t:?}",
+                    r.id
+                );
+            }
+            let lines: Vec<&str> = r.guide.lines().filter(|l| !l.trim().is_empty()).collect();
+            assert_eq!(r.guide_texts.len(), lines.len(), "{}", r.id);
+        }
+        for s in &out.skipped {
+            plain_parts(
+                &crafting::texts::coded("skip", &s.reason),
+                &s.id,
+                &mut fallbacks,
+            );
+        }
+        assert!(fallbacks.is_empty(), "{fallbacks:#?}");
+    }
+    assert!(seen_policy >= 2, "the policy guides are covered");
+}

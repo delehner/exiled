@@ -445,6 +445,8 @@ impl ToolBackend for Backend {
                     report
                         .suggestions
                         .truncate(limit.map_or(DEFAULT_UPGRADE_LIMIT, usize::from));
+                    // The model reads the English; the codes are for the overlay only.
+                    report.english_only();
                     Ok(ToolOutput::SuggestUpgrades(Box::new(report)))
                 }
                 ToolCall::GuideNextSteps { level, count } => {

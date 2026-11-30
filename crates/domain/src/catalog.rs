@@ -6,6 +6,17 @@ use std::collections::BTreeMap;
 
 use crate::Text;
 
+/// Parameters that carry a raw number, with the decimals they are shown with (`code`,
+/// `param`, digits). The overlay formats them for its language (`DECIMALS` in
+/// `src/lib/i18n/text.ts`, kept equal by a test).
+pub const DECIMALS: &[(&str, &str, usize)] = &[
+    ("money_div", "amount", 2),
+    ("money_unit", "amount", 0),
+    ("policy_best", "cost", 2),
+    ("policy_line", "cost", 2),
+    ("note_buy_again", "price", 2),
+];
+
 /// One catalog message: plain, or plural forms by `count`.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -109,7 +120,15 @@ pub fn render(text: &Text, catalog: &BTreeMap<String, Message>) -> Option<String
     };
     let mut out = template;
     for (name, value) in &text.params {
-        out = out.replace(&format!("{{{name}}}"), value);
+        let digits = DECIMALS
+            .iter()
+            .find(|(c, p, _)| *c == text.code && p == name)
+            .map(|(_, _, d)| *d);
+        let value = match (digits, value.parse::<f64>()) {
+            (Some(d), Ok(n)) => format!("{n:.d$}"),
+            _ => value.clone(),
+        };
+        out = out.replace(&format!("{{{name}}}"), &value);
     }
     for (name, nested) in &text.nested {
         out = out.replace(&format!("{{{name}}}"), &render(nested, catalog)?);
@@ -143,4 +162,34 @@ fn json_string(s: &str) -> Option<(String, usize)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimals_match_the_overlay() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/i18n/text.ts");
+        let source = std::fs::read_to_string(path).expect("reading text.ts");
+        for (code, param, digits) in DECIMALS {
+            assert!(
+                source.contains(&format!("\"{code}.{param}\": {digits},")),
+                "{code}.{param} in text.ts"
+            );
+        }
+        assert_eq!(source.matches("\": ").count(), DECIMALS.len());
+    }
+
+    #[test]
+    fn raw_numbers_render_with_their_decimals() {
+        let catalog = english();
+        let price = Text::new("money_div", &[("amount", "1.23456".into())]);
+        assert_eq!(render(&price, &catalog).unwrap(), "1.23 div");
+        let unit = Text::new("money_unit", &[("amount", "12.2".into())]).with(
+            "unit",
+            Text::new("game_name", &[("name", "Exalted Orb".into())]),
+        );
+        assert_eq!(render(&unit, &catalog).unwrap(), "12 Exalted Orb");
+    }
 }
