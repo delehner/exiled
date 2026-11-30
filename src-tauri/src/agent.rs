@@ -279,6 +279,10 @@ pub async fn has_api_key() -> Result<bool, String> {
 /// webview).
 #[tauri::command]
 pub fn open_api_key_page() -> Result<(), String> {
+    open_in_browser(::agent::anthropic::KEYS_PAGE)
+}
+
+fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let program = "explorer";
     #[cfg(target_os = "macos")]
@@ -287,11 +291,20 @@ pub fn open_api_key_page() -> Result<(), String> {
     let program = "xdg-open";
     // Not waited on: explorer.exe returns 1 even when it opened the page.
     std::process::Command::new(program)
-        .arg(::agent::anthropic::KEYS_PAGE)
+        .arg(url)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("could not open the browser: {e}"))
 }
+
+/// Opens the support page in the browser (a fixed URL, never one from the webview). Only
+/// called from the player's click on the Settings link.
+#[tauri::command]
+pub fn open_support_page() -> Result<(), String> {
+    open_in_browser(SUPPORT_PAGE)
+}
+
+const SUPPORT_PAGE: &str = "https://buymeacoffee.com/delehner";
 
 async fn read_key() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(key_store::get)

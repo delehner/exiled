@@ -528,6 +528,7 @@ export const zhCN: Catalog = {
   "settings.scale": "界面缩放",
   "settings.scale.note": "放大或缩小悬浮窗的文字和控件（在 1440p 和 4K 屏幕上放大更易读）。拖动边缘或右下角可调整窗口大小；大小和位置会被记住。",
   "settings.telemetry": "遥测",
+  "settings.support": "支持 exiled ☕",
   "settings.title": "设置",
   "settings.trade": "用交易网站为稀有物品估价",
   "settings.trade.note": "交易网站的 API 不是官方接口，可能会限流。只有在你按下查价快捷键 {key} 或点击“再次搜索”时才会搜索物品；开启交易时会下载一次属性列表。",

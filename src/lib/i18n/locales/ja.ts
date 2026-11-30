@@ -528,6 +528,7 @@ export const ja: Catalog = {
   "settings.scale": "UI スケール",
   "settings.scale.note": "オーバーレイの文字とコントロールを大きく、または小さくします（1440p や 4K では大きめが見やすいです）。端や右下の角をドラッグしてウィンドウサイズを変更できます。サイズと位置は記憶されます。",
   "settings.telemetry": "テレメトリ",
+  "settings.support": "exiled を応援する ☕",
   "settings.title": "設定",
   "settings.trade": "レアの価格をトレードサイトで調べる",
   "settings.trade.note": "トレードサイトの API は非公式で、リクエストが制限されることがあります。アイテムの検索は、価格チェックのホットキー {key} を押すか「再検索」をクリックしたときだけ行われます。ステータス一覧はトレードをオンにしたときに一度だけダウンロードされます。",

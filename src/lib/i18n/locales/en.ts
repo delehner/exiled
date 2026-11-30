@@ -528,6 +528,7 @@ export const en = {
   "settings.scale": "UI scale",
   "settings.scale.note": "Makes the overlay's text and controls bigger or smaller (larger helps on 1440p and 4K screens). Drag an edge or the bottom-right corner to resize the window; its size and place are remembered.",
   "settings.telemetry": "Telemetry",
+  "settings.support": "Support exiled ☕",
   "settings.title": "Settings",
   "settings.trade": "Price rares with the trade site",
   "settings.trade.note": "The trade site API is unofficial and may be rate-limited. Item searches only happen when you press the price-check hotkey {key} or click Search again; the stat list is downloaded once when trade is turned on.",
