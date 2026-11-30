@@ -68,9 +68,11 @@ pub struct PriceState {
 }
 
 impl Builds {
-    /// Reads the saved code (not decoded yet) and the saved prices; the build's last price
-    /// (of `league` when known, else its latest one) is shown again. A missing or invalid
-    /// file means no build, or no saved price.
+    /// Reads the saved code (not decoded yet) and the saved prices; with the league set
+    /// (`league`), the build's last price in it is shown again. With the league on auto it
+    /// is restored once poe2scout names the current league (`current_cost`), never a
+    /// result of another league. A missing or invalid file means no build, or no saved
+    /// price.
     pub fn load(config_dir: &Path, league: Option<&str>) -> Self {
         let file = config_dir.join(FILE);
         let stored_code = match std::fs::read_to_string(&file) {
@@ -94,9 +96,8 @@ impl Builds {
         };
         let price_file = config_dir.join(PRICE_FILE);
         let saved = load_prices(&price_file);
-        let cost = stored_code
-            .as_deref()
-            .and_then(|code| saved.get(&pricing::code_hash(code), league).cloned());
+        let hash = stored_code.as_deref().map(pricing::code_hash);
+        let cost = saved.current(None, hash.as_deref(), league);
         Self {
             file,
             stored_code: Mutex::new(stored_code),
@@ -118,9 +119,16 @@ impl Builds {
         lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
     }
 
-    /// The last build price (also partial), for the wealth chart's gear value.
-    pub(crate) fn last_cost(&self) -> Option<pricing::BuildCost> {
-        lock(&self.cost).clone()
+    /// The build price of the current league (also partial): this session's result when it
+    /// is of that league, else the saved one (`SavedBuildPrices::current`); kept in memory
+    /// so every reader (upgrades, agent, wealth) sees the same one. `league` = `None` (not
+    /// known yet) never restores a saved result.
+    pub(crate) fn current_cost(&self, league: Option<&str>) -> Option<pricing::BuildCost> {
+        let hash = lock(&self.stored_code).as_deref().map(pricing::code_hash);
+        let mut cost = lock(&self.cost);
+        let current = lock(&self.saved).current(cost.as_ref(), hash.as_deref(), league);
+        cost.clone_from(&current);
+        current
     }
 
     /// The active build, decoding the saved code the first time.
@@ -246,11 +254,10 @@ pub async fn import_build(
         .map_err(|e| format!("could not save the build: {e}"))?
         .map_err(|e| format!("could not save the build: {e}"))?;
     let summary = decoded.summary();
-    // The same build imported again gets its saved price back.
+    // The same build imported again gets its saved price of the current league back.
     let league = state.pricer.current_league();
-    let restored = lock(&builds.saved)
-        .get(&pricing::code_hash(&code), league.as_deref())
-        .cloned();
+    let restored =
+        lock(&builds.saved).current(None, Some(&pricing::code_hash(&code)), league.as_deref());
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
     *lock(&builds.cost) = restored;
@@ -303,10 +310,29 @@ pub fn get_build_price_state(state: tauri::State<'_, Arc<State>>) -> PriceState 
     }
 }
 
-/// The last build price result for the active build, if any.
+/// The last build price result for the active build in the current league, if any: the
+/// one "Price missing only" resumes from. Asks poe2scout for the current league when it is
+/// not known yet (refreshed when stale; never a trade request).
 #[tauri::command]
-pub fn get_build_cost(state: tauri::State<'_, Arc<State>>) -> Option<pricing::BuildCost> {
-    lock(&state.builds.cost).clone()
+pub async fn get_build_cost(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<Option<pricing::BuildCost>, String> {
+    let state = state.inner().clone();
+    let league = current_league(&state).await;
+    Ok(state.builds.current_cost(league.as_deref()))
+}
+
+/// The league prices are for: the one set, else poe2scout's current one (asking it when
+/// not known yet). `None` when poe2scout is down and no league is set.
+pub(crate) async fn current_league(state: &State) -> Option<String> {
+    if let Some(league) = state.pricer.current_league() {
+        return Some(league);
+    }
+    let rates = state.pricer.rates_snapshot().await;
+    state
+        .pricer
+        .current_league()
+        .or_else(|| rates.map(|r| r.league.clone()))
 }
 
 /// Prices the active build. Only the "Price this build" (`mode` all, the default) and
@@ -379,8 +405,12 @@ async fn run_price(
         *lock(&progress_state.builds.progress) = Some(p.clone());
         let _ = emitter.emit(PROGRESS_EVENT, p);
     };
+    // The same result the view counted "missing" tiers from (`get_build_cost`).
     let previous = match mode {
-        pricing::PriceMode::Missing => lock(&builds.cost).clone(),
+        pricing::PriceMode::Missing => {
+            let league = current_league(state).await;
+            builds.current_cost(league.as_deref())
+        }
         pricing::PriceMode::All => None,
     };
     let cost = state

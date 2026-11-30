@@ -392,7 +392,7 @@ async fn prices_the_real_build_in_three_tiers() {
     for name in ["Flask 1", "Charm 3"] {
         assert!(matches!(
             &slot(&cost, name).tiers.recommended,
-            TierOutcome::Failed { reason } if reason.contains("match")
+            TierOutcome::Failed { reason, .. } if reason.contains("match")
         ));
     }
     let searching = seen
@@ -701,7 +701,7 @@ async fn a_magic_weapon_of_unknown_class_is_not_searched() {
     assert_eq!(cost.stopped, None);
     assert!(matches!(
         &cost.slots[0].tiers.recommended,
-        TierOutcome::Failed { reason } if reason.contains("not priced")
+        TierOutcome::Failed { reason, .. } if reason.contains("not priced")
     ));
 }
 
@@ -921,4 +921,77 @@ fn filters_without_required_level_still_deserialize() {
     value.as_object_mut().unwrap().remove("required_level");
     let back: TradeFilters = serde_json::from_value(value).unwrap();
     assert!(!back.required_level.enabled);
+}
+
+#[tokio::test]
+async fn price_missing_only_retries_transient_failures_and_keeps_definitive_ones() {
+    let mut previous = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    let full = previous.searches;
+    let trade_slots: Vec<usize> = previous
+        .slots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            s.source == PriceSource::Trade && matches!(s.tiers.budget, TierOutcome::Priced { .. })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let (retry, keep) = (trade_slots[0], trade_slots[1]);
+    previous.slots[retry].tiers = PerTier::from_fn(|_| TierOutcome::Failed {
+        reason: "poe2scout is unavailable".into(),
+        transient: true,
+    });
+    previous.slots[keep].tiers = PerTier::from_fn(|_| TierOutcome::Failed {
+        reason: "no listings".into(),
+        transient: false,
+    });
+    assert!(previous.has_missing(true));
+
+    let fake = Arc::new(FakeTrade::new());
+    let resumed = pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert!(fake.calls() >= 1 && fake.calls() < full, "{}", fake.calls());
+    assert!(matches!(
+        resumed.slots[retry].tiers.budget,
+        TierOutcome::Priced { .. }
+    ));
+    assert!(matches!(
+        &resumed.slots[keep].tiers.budget,
+        TierOutcome::Failed {
+            transient: false,
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn a_league_spelled_differently_is_the_same_league() {
+    let mut previous = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    previous.league = previous.league.map(|l| l.to_uppercase());
+    let fake = Arc::new(FakeTrade::new());
+    pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert_eq!(fake.calls(), 0);
 }

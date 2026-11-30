@@ -100,21 +100,35 @@ impl SavedBuildPrices {
         serde_json::to_string(self).unwrap_or_else(|_| String::from("{}"))
     }
 
-    /// The saved result of a build: of `league` when given and saved; else (no league
-    /// known yet, e.g. right after start) the most recent one of the build.
-    pub fn get(&self, code_hash: &str, league: Option<&str>) -> Option<&BuildCost> {
-        let of_build = || {
-            self.entries
-                .iter()
-                .rev()
-                .filter(|e| e.code_hash == code_hash)
+    /// The saved result of a build in `league`.
+    pub fn get(&self, code_hash: &str, league: &str) -> Option<&BuildCost> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| e.code_hash == code_hash && e.league.eq_ignore_ascii_case(league))
+            .map(|e| &e.cost)
+    }
+
+    /// The result the Build view shows and "Price missing only" resumes from, for the
+    /// league prices are for now: `in_memory` (this session's last result) when it is of
+    /// that league, else the saved one of that league. With the league not known yet
+    /// (poe2scout has not answered, no league set), only `in_memory`: a saved result is
+    /// never shown as current without knowing it is of the current league.
+    pub fn current(
+        &self,
+        in_memory: Option<&BuildCost>,
+        code_hash: Option<&str>,
+        league: Option<&str>,
+    ) -> Option<BuildCost> {
+        let Some(league) = league else {
+            return in_memory.cloned();
         };
-        match league {
-            Some(league) => of_build()
-                .find(|e| e.league.eq_ignore_ascii_case(league))
-                .map(|e| &e.cost),
-            None => of_build().next().map(|e| &e.cost),
+        if let Some(cost) =
+            in_memory.filter(|c| super::same_league(c.league.as_deref(), Some(league)))
+        {
+            return Some(cost.clone());
         }
+        code_hash.and_then(|hash| self.get(hash, league)).cloned()
     }
 
     /// Saves `cost` as the latest result of the build in its league, replacing the one
@@ -173,6 +187,7 @@ mod tests {
                     recommended: TierOutcome::Pending,
                     ideal: TierOutcome::Failed {
                         reason: "No listings".into(),
+                        transient: false,
                     },
                 },
                 skipped_mods: Vec::new(),
@@ -201,14 +216,10 @@ mod tests {
         let (back, note) = SavedBuildPrices::from_json(&saved.to_json());
         assert_eq!(note, None);
         assert_eq!(back, saved);
-        assert_eq!(back.get("a", Some("standard")).unwrap().priced_at, 10);
-        assert_eq!(
-            back.get("a", None).unwrap().priced_at,
-            20,
-            "most recent of the build"
-        );
-        assert_eq!(back.get("a", Some("Hardcore")), None);
-        assert_eq!(back.get("c", None), None);
+        assert_eq!(back.get("a", "standard").unwrap().priced_at, 10);
+        assert_eq!(back.get("a", "Rise of the Abyssal").unwrap().priced_at, 20);
+        assert_eq!(back.get("a", "Hardcore"), None);
+        assert_eq!(back.get("c", "Standard"), None);
     }
 
     #[test]
@@ -217,12 +228,12 @@ mod tests {
         saved.put("a", cost("Standard", 1));
         saved.put("a", cost("Standard", 2));
         assert_eq!(saved.entries.len(), 1);
-        assert_eq!(saved.get("a", Some("Standard")).unwrap().priced_at, 2);
+        assert_eq!(saved.get("a", "Standard").unwrap().priced_at, 2);
         for i in 0..(SAVED_CAP as u64 + 4) {
             saved.put(&format!("h{i}"), cost("Standard", i));
         }
         assert_eq!(saved.entries.len(), SAVED_CAP);
-        assert_eq!(saved.get("a", None), None, "the oldest went first");
+        assert_eq!(saved.get("a", "Standard"), None, "the oldest went first");
     }
 
     #[test]
@@ -259,7 +270,7 @@ mod tests {
         let (saved, note) = SavedBuildPrices::from_json(text);
         assert_eq!(note, Some(LoadNote::DroppedEntries(1)));
         assert_eq!(saved.version, SAVED_VERSION);
-        let cost = saved.get("a", Some("Standard")).unwrap();
+        let cost = saved.get("a", "Standard").unwrap();
         assert_eq!(cost.priced_at, 0);
         assert_eq!(cost.reused, 0);
         assert!(matches!(
@@ -270,6 +281,38 @@ mod tests {
         assert!(cost.has_missing(true));
         assert_eq!(cost.oldest_price_at(), None);
         assert!(cost.is_stale(1), "no timestamp: stale");
+    }
+
+    #[test]
+    fn the_current_result_is_always_of_the_current_league() {
+        let mut saved = SavedBuildPrices::default();
+        saved.put("a", cost("Standard", 10));
+        saved.put("a", cost("Rise of the Abyssal", 20));
+        // League not known yet: nothing saved is shown as current.
+        assert_eq!(saved.current(None, Some("a"), None), None);
+        let session = cost("Standard", 30);
+        assert_eq!(
+            saved.current(Some(&session), Some("a"), None),
+            Some(session.clone())
+        );
+        // Known league: this session's result when it matches (any letter case)...
+        assert_eq!(
+            saved.current(Some(&session), Some("a"), Some("STANDARD")),
+            Some(session.clone())
+        );
+        // ...else the saved one of that league, never another league's.
+        assert_eq!(
+            saved
+                .current(Some(&session), Some("a"), Some("Rise of the Abyssal"))
+                .unwrap()
+                .priced_at,
+            20
+        );
+        assert_eq!(
+            saved.current(Some(&session), Some("a"), Some("Hardcore")),
+            None
+        );
+        assert_eq!(saved.current(None, None, Some("Standard")), None);
     }
 
     #[test]

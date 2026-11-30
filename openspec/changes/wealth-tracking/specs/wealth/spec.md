@@ -13,7 +13,7 @@ Código: `crates/pricing/src/wealth.rs` (`clean_counts`, `Snapshot::value_curren
 
 ### Requirement: Equipamento pelo último preço da build
 
-O valor do equipamento de um snapshot SHALL ser o total recommended do último preço da build (com os slots sem preço contados), só quando ele está na mesma moeda base; sem preço da build, o snapshot SHALL ficar sem valor de equipamento. Tirar um snapshot MUST NOT precificar a build.
+O valor do equipamento de um snapshot SHALL ser o total recommended do último preço da build (com os slots sem preço contados), só quando ele é da mesma liga e moeda base; sem preço da build, o snapshot SHALL ficar sem valor de equipamento. Tirar um snapshot MUST NOT precificar a build.
 
 Código: `crates/pricing/src/wealth.rs` (`Snapshot::wealth_snapshot`), `src-tauri/src/wealth.rs` (`add_wealth_snapshot`)
 
@@ -35,7 +35,7 @@ Código: `crates/pricing/src/wealth.rs` (`WealthLog`, `WEALTH_CAP`, `WEALTH_VERS
 
 ### Requirement: Gráfico do valor
 
-A aba Wealth SHALL mostrar um gráfico SVG (sem biblioteca) com as linhas total, moeda e equipamento ao longo do tempo, na unidade escolhida: em divines pelo preço do divine de cada snapshot, nas outras unidades pelas taxas atuais; sem preço para a unidade em algum snapshot, o gráfico SHALL usar a moeda base e avisar.
+A aba Wealth SHALL mostrar um gráfico SVG (sem biblioteca) por liga (a atual por padrão, as outras num seletor) com as linhas total, moeda e equipamento, na unidade escolhida: em divines pelo preço do divine de cada snapshot, nas outras unidades pelas taxas atuais; sem preço para a unidade em algum snapshot, o gráfico SHALL usar a moeda base e avisar.
 
 Código: `src/lib/WealthPanel.svelte`
 
