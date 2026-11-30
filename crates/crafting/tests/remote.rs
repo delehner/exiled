@@ -142,7 +142,7 @@ fn offline_or_failing_uses_the_cache_then_the_bundled_data() {
     // Index down: the cache still serves.
     let down = FakeFetch::default();
     let got = s.load("rites", Some(&down), bundled).unwrap();
-    assert!(matches!(&got.origin, DataOrigin::Stale { reason } if reason.contains("404")));
+    assert!(matches!(&got.origin, DataOrigin::Stale { reason, .. } if reason.contains("404")));
 
     // A corrupted cache file is not used.
     std::fs::write(s.cache_dir.join("rites").join(format!("{sha}.json")), b"{}").unwrap();

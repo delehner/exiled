@@ -26,6 +26,10 @@
   } = $props();
 
   const list = $derived(rows(plan.flow ?? []));
+  /** A policy's flow: its branches say how the step above turned out. */
+  const isPolicy = $derived((plan.flow ?? []).some((s) => s.branch_chance !== null && s.branch_chance !== undefined));
+  const isBranch = (s: FlowStep) => s.branch_chance !== null && s.branch_chance !== undefined;
+  const outcome = (s: FlowStep) => (s.outcome ? t(OUTCOME[s.outcome], { chance: pct(s.branch_chance) }) : "");
   const attemptCost = $derived((plan.flow ?? []).reduce((sum, s) => sum + (s.cost ?? 0), 0));
   const fractured = $derived(target.stats.filter((s) => s.origin === "fractured").map((s) => s.template));
   let root = $state<HTMLElement | null>(null);
@@ -44,6 +48,12 @@
     foresee: "craft.flow.kind.foresee",
     restart: "craft.flow.kind.restart",
     stop: "craft.flow.kind.stop",
+    other: "craft.flow.kind.other",
+  };
+  const OUTCOME: Record<string, MessageKey> = {
+    progress: "craft.flow.outcome.progress",
+    same: "craft.flow.outcome.same",
+    regress: "craft.flow.outcome.regress",
   };
   const kindLabel = (s: FlowStep) => t(KIND[s.method_kind ?? (s.kind === "use" || s.kind === "use_until" ? "currency" : s.kind)]);
 
@@ -121,6 +131,7 @@
 
 <div class="flow" bind:this={root} role="group" aria-label={t("craft.flow.label")}>
   {#if plan.flow_approximate}<p class="approx" role="note">{t("craft.flow.approx")}</p>{/if}
+  {#if isPolicy}<p class="policy" role="note">{t("craft.flow.policyNote")}</p>{/if}
   <div class="end base">
     <strong>{t("craft.flow.start")}</strong>
     <span>{baseName}</span>
@@ -131,9 +142,17 @@
   {#each list as r (r.step.id)}
     {@const s = r.step}
     <div class="row" class:miss={r.miss} style:--depth={Math.min(s.depth, 3)}>
-      {#if r.branch}
+      {#if s.outcome}
+        <span class="branch">{outcome(s)}</span>
+      {:else if r.branch && s.kind !== "other"}
         <span class="branch">{r.branch === "then" ? t("craft.flow.branch.then") : t("craft.flow.branch.otherwise")}</span>
       {/if}
+      {#if s.kind === "other"}
+        <p class="others">
+          <CraftIcon kind={s.kind} method={null} />
+          <span>{t("craft.flow.others", { chance: pct(s.branch_chance) })}</span>
+        </p>
+      {:else}
       <button
         class="node {s.kind}"
         class:open={selected === s.id}
@@ -166,8 +185,9 @@
           </span>
         {/if}
       </button>
+      {/if}
 
-      {#if selected === s.id && detail}
+      {#if selected === s.id && detail && s.kind !== "other"}
         <section class="detail" id="flow-detail-{s.id}" aria-label={t("craft.flow.detailOf", { name: s.method ? method(s) : kindLabel(s) })}>
           {#each why(s) as line}<p>{line}</p>{/each}
           {#if r.miss}<p class="aside">{t("craft.flow.offPath")}</p>{/if}
@@ -197,8 +217,13 @@
             </ul>
             <p class="aside">{t("craft.flow.poolNote")}</p>
           {/if}
-          <h5>{t("craft.flow.miss")}</h5>
-          <p>{miss(s)}</p>
+          {#if isBranch(s) && s.kind === "use"}
+            <h5>{t("craft.flow.next")}</h5>
+            <p>{t("craft.flow.next.policy")}</p>
+          {:else}
+            <h5>{t("craft.flow.miss")}</h5>
+            <p>{miss(s)}</p>
+          {/if}
           {#if s.kind !== "restart" && s.ends_miss !== null && s.ends_miss > 0}<p class="aside">{t("craft.flow.endsMiss", { chance: pct(s.ends_miss) })}</p>{/if}
           {#if s.kind !== "stop" && s.ends_hit !== null && s.ends_hit > 0}<p class="aside">{t("craft.flow.endsHit", { chance: pct(s.ends_hit) })}</p>{/if}
         </section>
@@ -237,6 +262,20 @@
     color: var(--warn);
     background: var(--warn-bg);
     border: 1px solid var(--warn-line);
+    border-radius: var(--radius);
+  }
+  .policy {
+    margin: 0 0 6px;
+    color: var(--text-muted);
+  }
+  .others {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 4px 8px;
+    color: var(--text-muted);
+    border: 1px dashed var(--line-strong);
     border-radius: var(--radius);
   }
   .end {

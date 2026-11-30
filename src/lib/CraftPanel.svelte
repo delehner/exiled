@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
+  import { formatDate, formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
   import { textOf, textsOf, type RustText } from "./i18n/text";
@@ -69,7 +69,7 @@
     data_origin:
       | { kind: "downloaded" }
       | { kind: "current" }
-      | { kind: "stale"; reason: string }
+      | { kind: "stale"; reason: string; since?: number | null }
       | { kind: "bundled"; reason: string };
   }
   interface CraftFailure {
@@ -110,6 +110,7 @@
   let running = $state(false);
   let open = $state<string | null>(null);
   let skippedOpen = $state(false);
+  let costlyOpen = $state(false);
   /** The written steps instead of the diagram. */
   let writtenSteps = $state(false);
 
@@ -249,6 +250,30 @@
     const div = view?.divine_price;
     return v !== null && v !== undefined && !!div && v / div > UNREALISTIC_DIV;
   }
+
+  /** Plans costing more than this many times the best one are kept out of the list. */
+  const COSTLY_FACTOR = 20;
+  const split = $derived.by(() => {
+    const options = view?.plans.options ?? [];
+    const best = options[0]?.plan.expected_cost ?? null;
+    const costly = (o: CraftPlanOption) =>
+      best !== null && best > 0 && o.plan.expected_cost !== null && o.plan.expected_cost > best * COSTLY_FACTOR;
+    return { shown: options.filter((o) => !costly(o)), costly: options.filter(costly) };
+  });
+
+  /** What no price was found for, when it is the same for every plan: said once, on top. */
+  const commonUnpriced = $derived.by(() => {
+    const options = view?.plans.options ?? [];
+    if (!options.length) return [];
+    return options[0].plan.unpriced.filter((n) => options.every((o) => o.plan.unpriced.includes(n)));
+  });
+  const ownUnpriced = (o: CraftPlanOption) => o.plan.unpriced.filter((n) => !commonUnpriced.includes(n));
+
+  const RISK: Record<string, MessageKey> = {
+    low: "craft.risk.low",
+    medium: "craft.risk.medium",
+    high: "craft.risk.high",
+  };
 
   function cancel() {
     invoke("cancel_craft_plan").catch((e) => console.warn("could not cancel the craft plan", e));
@@ -501,7 +526,14 @@
         {t("craft.bundledData", { reason: view.data_origin.reason })}
       </p>
     {:else if view.data_origin.kind === "stale"}
-      <p class="note">{t("craft.staleData", { reason: view.data_origin.reason })}</p>
+      <p class="note">
+        {view.data_origin.since
+          ? t("craft.staleData", { date: formatDate(view.data_origin.since * 1000) })
+          : t("craft.staleDataUnknown")}
+      </p>
+    {/if}
+    {#if commonUnpriced.length}
+      <p class="note">{t("craft.unpriced", { names: commonUnpriced.join(", ") })}</p>
     {/if}
     {#if plans.unmatched.length}
       <p class="note">{t("craft.unmatched", { stats: plans.unmatched.join("; ") })}</p>
@@ -547,22 +579,20 @@
       {#if searchError}<p class="error">{searchError}</p>{/if}
     </div>
 
-    {#if plans.options.length}
-      <ol class="plans">
-        {#each plans.options as o (o.id)}
-          {@const p = o.plan}
-          <li>
+    {#snippet planItem(o: CraftPlanOption)}
+      {@const p = o.plan}
+      <li>
             <button class="plan" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}>
               <span class="name">{textOf(p.method_text, p.method)}{#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}</span>
               <span class="cost">{money(p.expected_cost)}</span>
             </button>
             <p class="figures">
-              p50 {money(p.p50)} · p90 {money(p.p90)}
+              {#if p.p50 !== null}p50 {money(p.p50)}{/if}{#if p.p90 !== null} · p90 {money(p.p90)}{/if}
               {#if p.success_chance !== null} · {t("craft.perAttempt", { chance: pct(p.success_chance) })}{/if}
               {#if o.chance_within_budget !== null} · {t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}{/if}
-              · {t("craft.risk", { risk: o.risk })} · {p.figures}
+              {#if RISK[o.risk]} · {t("craft.risk", { risk: t(RISK[o.risk]) })}{/if} · {p.figures}
             </p>
-            {#if p.unpriced.length}<p class="note">{t("craft.unpriced", { names: p.unpriced.join(", ") })}</p>{/if}
+            {#if ownUnpriced(o).length}<p class="note">{t("craft.unpriced", { names: ownUnpriced(o).join(", ") })}</p>{/if}
             {#if open === o.id}
               <div class="tabs" role="group" aria-label={t("craft.flow.show")}>
                 <button class="text" aria-pressed={!writtenSteps} onclick={() => (writtenSteps = false)}>{t("craft.flow.tab.diagram")}</button>
@@ -575,7 +605,7 @@
                   {/each}
                 </ol>
               {:else}
-                <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view.name} {money} {pct} />
+                <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view?.name ?? ""} {money} {pct} />
               {/if}
               {#if o.notes.length}
                 <ul class="notes">
@@ -584,8 +614,22 @@
               {/if}
             {/if}
           </li>
-        {/each}
+    {/snippet}
+    {#if plans.options.length}
+      <ol class="plans">
+        {#each split.shown as o (o.id)}{@render planItem(o)}{/each}
       </ol>
+      {#if split.costly.length}
+        <button class="text" onclick={() => (costlyOpen = !costlyOpen)} aria-expanded={costlyOpen}
+          >{t(costlyOpen ? "craft.hideCostly" : "craft.showCostly", { count: split.costly.length })}</button
+        >
+        {#if costlyOpen}
+          <p class="note">{t("craft.costlyNote", { factor: COSTLY_FACTOR })}</p>
+          <ol class="plans" start={split.shown.length + 1}>
+            {#each split.costly as o (o.id)}{@render planItem(o)}{/each}
+          </ol>
+        {/if}
+      {/if}
     {:else}
       <p class="error">{t("craft.noStrategy")}</p>
     {/if}

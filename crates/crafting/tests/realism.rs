@@ -418,3 +418,61 @@ fn omens_file_loads_and_rejects_unknown_currencies() {
     assert!(e.message.contains("no_such_orb"), "{e}");
     assert!(load(r#"{"source": "test", "omens": [{"id": 1}]}"#).is_err());
 }
+
+/// The best policy of the real crossbow: a flow of its most common route, the spread of its
+/// cost and the planner's time (needs the real league data, else skipped).
+#[test]
+fn real_crossbow_policy_has_a_flow_and_a_spread_within_the_budget() {
+    let Some(league) = real_league() else {
+        eprintln!("skipped: no real league data (data/forbidden-rites/ or EXILED_CRAFTING_DATA)");
+        return;
+    };
+    let planner = EnginePlanner::from_league(&league).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../item_parser/tests/fixtures/rare_crossbow_fractured_corrupted_simple.txt");
+    let target = target(&fixture);
+    let request = CraftRequest {
+        top: 30,
+        time_budget_ms: Some(20_000),
+        ..CraftRequest::default()
+    };
+    let started = std::time::Instant::now();
+    let plans = planner
+        .plans(&target, &rates(), Some(1.0), &request)
+        .unwrap();
+    let took = started.elapsed();
+    eprintln!("planner took {took:?}, timed out {}", plans.timed_out);
+    assert!(took < std::time::Duration::from_secs(21), "{took:?}");
+    for o in plans.options.iter().filter(|o| o.policy) {
+        let p = &o.plan;
+        eprintln!(
+            "{}: mean {:?} p10 {:?} p50 {:?} p90 {:?} chance {:?} approx {} flow {} steps",
+            o.id,
+            p.expected_cost,
+            p.p10,
+            p.p50,
+            p.p90,
+            p.success_chance,
+            p.flow_approximate,
+            p.flow.len()
+        );
+        assert!(p.p50.is_some() && p.p90.is_some(), "{} has no spread", o.id);
+        eprintln!("attempts per craft {:?}", p.expected_attempts);
+        assert_eq!(p.cost_quantiles.len(), 19);
+        assert!(!p.flow.is_empty());
+        for s in &p.flow {
+            eprintln!(
+                "  {}{:<2} {:?} {:?} {:?} reach {:?} chance {:?} uses {:?} cost {:?}",
+                "  ".repeat(s.depth as usize),
+                s.id,
+                s.kind,
+                s.outcome,
+                s.method,
+                s.reach,
+                s.branch_chance,
+                s.uses,
+                s.cost
+            );
+        }
+    }
+}

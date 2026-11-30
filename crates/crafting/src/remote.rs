@@ -206,8 +206,10 @@ pub enum DataOrigin {
     Downloaded,
     /// The cached bundle the index still announces.
     Current,
-    /// An older cached bundle, because the current one could not be had.
-    Stale { reason: String },
+    /// An older cached bundle, because the current one could not be had. `since`: when the
+    /// bundle was downloaded (seconds since the Unix epoch), when known. `reason` is for the
+    /// log: the overlay says only that nothing newer is online.
+    Stale { reason: String, since: Option<u64> },
     /// The data bundled with the app (synthetic), because nothing else was usable.
     Bundled { reason: String },
 }
@@ -271,10 +273,10 @@ impl LeagueStore {
             },
             None => "offline".into(),
         };
-        if let Some((league, sha)) = self.newest_cached(id) {
+        if let Some((league, sha, since)) = self.newest_cached(id) {
             return Ok(Loaded {
                 league,
-                origin: DataOrigin::Stale { reason },
+                origin: DataOrigin::Stale { reason, since },
                 sha256: Some(sha),
             });
         }
@@ -362,13 +364,21 @@ impl LeagueStore {
     }
 
     /// The newest cached bundle of `id` that still verifies.
-    fn newest_cached(&self, id: &str) -> Option<(League, String)> {
+    fn newest_cached(&self, id: &str) -> Option<(League, String, Option<u64>)> {
         if !valid_id(id) {
             return None;
         }
         cached_files(&self.cache_dir.join(id))
             .into_iter()
-            .find_map(|(path, sha)| read_verified(&path, &sha).ok().map(|l| (l, sha)))
+            .find_map(|(path, sha)| {
+                let league = read_verified(&path, &sha).ok()?;
+                let since = std::fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs());
+                Some((league, sha, since))
+            })
     }
 }
 

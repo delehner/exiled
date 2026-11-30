@@ -50,6 +50,10 @@ pub trait Process {
     fn restart_cost(&self, s: &Self::State) -> Option<f64>;
     /// The state in words, for the guide.
     fn describe(&self, s: &Self::State) -> String;
+    /// How many target mods the state holds, to tell progress from setbacks in the flow.
+    fn progress(&self, _s: &Self::State) -> usize {
+        0
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -65,11 +69,18 @@ pub struct SolveOptions {
     /// Policy simulation, for the cost spread and the chance within budget.
     pub runs: u32,
     pub seed: u64,
-    /// Actions per simulated craft before it counts as unfinished.
+    /// Actions per simulated attempt before it counts as unfinished.
     pub max_actions: u32,
     pub budget: Option<f64>,
     /// Guide lines (most visited states first).
     pub guide_lines: usize,
+    /// Most attempts (start to hit or restart) the policy simulation runs.
+    pub max_attempts: u64,
+    /// Time the policy simulation may take after solving (a bound of its own, apart from
+    /// `deadline`, which only bounds the solving); `None` = until `sim_limit`/`deadline`.
+    pub sim_time: Option<std::time::Duration>,
+    /// The simulation never runs past this instant.
+    pub sim_limit: Option<Instant>,
     /// Set from another thread to stop (with [`Error::TooLarge`]), like the deadline.
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -86,6 +97,9 @@ impl Default for SolveOptions {
             max_actions: 100_000,
             budget: None,
             guide_lines: 20,
+            max_attempts: 5_000_000,
+            sim_time: None,
+            sim_limit: None,
             cancel: None,
         }
     }
@@ -126,15 +140,78 @@ pub struct Solution {
     pub states: usize,
     /// Value iteration met the tolerance.
     pub converged: bool,
+    pub p10_cost: Option<f64>,
     pub p50_cost: Option<f64>,
     pub p90_cost: Option<f64>,
+    /// The 5th, 10th ... 95th percentile of the total cost (19 values), empty when the
+    /// simulation saw too few hits to say.
+    pub quantiles: Vec<f64>,
     /// Share of simulated crafts finished within the budget (unfinished ones count as over).
     pub p_within_budget: Option<f64>,
-    /// Simulated crafts that reached the target within `max_actions`.
+    /// Simulated crafts that reached the target.
     pub finished: u32,
     pub runs: u32,
     /// The most visited states and what to do there.
     pub guide: Vec<PolicyLine>,
+    /// What the simulated attempts did, step by step (the policy's flow).
+    #[serde(skip)]
+    pub trie: Option<PolicyTrie>,
+}
+
+/// How an action turned out, for the flow's branches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Outcome {
+    /// First step of an attempt.
+    Start,
+    /// The item got more of the target's mods.
+    Progress,
+    /// Nothing changed on the target.
+    Same,
+    /// The item lost target mods.
+    Regress,
+}
+
+/// What a node of the simulated attempts is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NodeKind {
+    /// An action used, repeatedly while nothing changed (an index into `PolicyTrie::actions`).
+    Action(u32),
+    /// The attempt ended with the target.
+    Hit,
+    /// The attempt ended by starting over.
+    Restart,
+}
+
+/// One node of the simulated attempts: the same action sequence and outcomes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrieNode {
+    pub parent: Option<usize>,
+    /// How the parent's last use turned out.
+    pub outcome: Outcome,
+    pub kind: NodeKind,
+    /// Attempts that got here.
+    pub reach: u64,
+    /// Of those, attempts that ended with the target.
+    pub hits: u64,
+    /// Uses of the action in all attempts.
+    pub uses: u64,
+    /// Uses that gave the item more target mods.
+    pub progress: u64,
+    /// Total cost of the uses.
+    pub spent: f64,
+}
+
+/// The simulated attempts as a tree of what the policy did, for the flow chart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolicyTrie {
+    /// Attempts simulated (each from a fresh base to a hit or a restart).
+    pub attempts: u64,
+    /// Attempts that ended with the target.
+    pub hits: u64,
+    /// `(id, name)` of the actions used.
+    pub actions: Vec<(String, String)>,
+    /// Node 0 is the start; the others are in creation order (parents first).
+    pub nodes: Vec<TrieNode>,
 }
 
 /// (id, name, cost, outcomes as (state index, p)).
@@ -372,12 +449,15 @@ pub fn solve<M: Process>(
         expected_cost: None,
         states: n,
         converged,
+        p10_cost: None,
         p50_cost: None,
         p90_cost: None,
+        quantiles: Vec::new(),
         p_within_budget: None,
         finished: 0,
         runs: 0,
         guide: Vec::new(),
+        trie: None,
     };
     if !reach[0] {
         // No sequence of actions reaches the target: say so instead of a huge number.
@@ -439,12 +519,15 @@ pub fn solve<M: Process>(
         expected_cost: expected,
         states: n,
         converged,
+        p10_cost: None,
         p50_cost: None,
         p90_cost: None,
+        quantiles: Vec::new(),
         p_within_budget: None,
         finished: 0,
         runs: 0,
         guide: Vec::new(),
+        trie: None,
     };
     if expected.is_none() {
         return Ok(sol);
@@ -453,6 +536,46 @@ pub fn solve<M: Process>(
     Ok(sol)
 }
 
+/// Past the simulation's own deadline, or cancelled.
+fn sim_late(opts: &SolveOptions, until: Option<Instant>) -> bool {
+    until.is_some_and(|d| Instant::now() >= d)
+        || opts
+            .cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Deepest tree of attempts kept: past it the attempts still count, but stop being traced.
+const MAX_TRIE_NODES: usize = 30_000;
+/// Hits after which more attempts add little (also needs `ENOUGH_ATTEMPTS`).
+const ENOUGH_HITS: u64 = 3_000;
+const ENOUGH_ATTEMPTS: u64 = 20_000;
+/// Hits needed to quote percentiles.
+const MIN_HITS_FOR_QUANTILES: u64 = 10;
+/// Cost samples drawn for the percentiles (at least).
+const MIN_SAMPLES: u32 = 2_000;
+/// Failed attempts costs kept to draw from when there are few of them.
+const KEPT_COSTS: usize = 4_096;
+
+/// How one attempt ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    Hit,
+    Restart,
+    Stuck,
+}
+
+/// A standard normal draw (Box-Muller).
+fn normal(rng: &mut Rng) -> f64 {
+    let u = rng.unit().max(f64::MIN_POSITIVE);
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * rng.unit()).cos()
+}
+
+/// Simulates attempts of the policy from a fresh base: each ends with the target, by starting
+/// over, or stuck. The attempts give the flow (what the policy does, as a tree) and, since
+/// every attempt is independent, the total cost of a craft: the failed attempts before the
+/// first hit are drawn as a geometric count of attempt costs. A craft that takes tens of
+/// thousands of attempts costs a few draws, not tens of thousands of simulated crafts.
 fn simulate_policy<M: Process>(
     mdp: &M,
     g: &Graph<M::State>,
@@ -463,49 +586,241 @@ fn simulate_policy<M: Process>(
     sol: &mut Solution,
 ) {
     let mut rng = Rng::new(opts.seed);
-    let mut visits = vec![0u64; g.states.len()];
-    let mut costs = Vec::with_capacity(opts.runs as usize);
-    let mut within = 0u32;
-    let mut runs = 0u32;
-    'runs: for _ in 0..opts.runs {
-        if timed_out(opts) {
+    let n = g.states.len();
+    let mut visits = vec![0u64; n];
+    let until = match (opts.sim_time, opts.sim_limit, opts.deadline) {
+        (Some(t), limit, _) => {
+            let d = Instant::now() + t;
+            Some(limit.map_or(d, |l| l.min(d)))
+        }
+        (None, limit, deadline) => limit.or(deadline),
+    };
+    let progress: Vec<usize> = g.states.iter().map(|s| mdp.progress(s)).collect();
+
+    let mut ids: HashMap<&str, u32> = HashMap::new();
+    let mut actions: Vec<(String, String)> = Vec::new();
+    let act: Vec<Vec<u32>> = g
+        .actions
+        .iter()
+        .map(|list| {
+            list.iter()
+                .map(|(id, name, _, _)| {
+                    *ids.entry(id.as_str()).or_insert_with(|| {
+                        actions.push((id.clone(), name.clone()));
+                        actions.len() as u32 - 1
+                    })
+                })
+                .collect()
+        })
+        .collect();
+
+    let mut nodes = vec![TrieNode {
+        parent: None,
+        outcome: Outcome::Start,
+        kind: NodeKind::Restart,
+        reach: 0,
+        hits: 0,
+        uses: 0,
+        progress: 0,
+        spent: 0.0,
+    }];
+    // (parent, outcome, action | HIT | RESTART) → node.
+    const HIT: u32 = u32::MAX;
+    const RESTART: u32 = u32::MAX - 1;
+    let mut index: HashMap<(usize, Outcome, u32), usize> = HashMap::new();
+    let mut child = |nodes: &mut Vec<TrieNode>, parent: usize, outcome: Outcome, key: u32| {
+        if let Some(&i) = index.get(&(parent, outcome, key)) {
+            return Some(i);
+        }
+        if nodes.len() >= MAX_TRIE_NODES {
+            return None;
+        }
+        nodes.push(TrieNode {
+            parent: Some(parent),
+            outcome,
+            kind: match key {
+                HIT => NodeKind::Hit,
+                RESTART => NodeKind::Restart,
+                a => NodeKind::Action(a),
+            },
+            reach: 0,
+            hits: 0,
+            uses: 0,
+            progress: 0,
+            spent: 0.0,
+        });
+        index.insert((parent, outcome, key), nodes.len() - 1);
+        Some(nodes.len() - 1)
+    };
+
+    // What the attempts cost: every failed one with the base that replaces it.
+    let (mut attempts, mut hits, mut stuck) = (0u64, 0u64, 0u64);
+    let (mut fail_n, mut fail_sum, mut fail_sq) = (0u64, 0.0f64, 0.0f64);
+    let mut fail_kept: Vec<f64> = Vec::new();
+    let mut hit_costs: Vec<f64> = Vec::new();
+    let mut path: Vec<usize> = Vec::new();
+    while attempts < opts.max_attempts {
+        if attempts % 256 == 0 && attempts > 0 && sim_late(opts, until) {
             break;
         }
-        runs += 1;
+        if hits >= ENOUGH_HITS && attempts >= ENOUGH_ATTEMPTS {
+            break;
+        }
+        attempts += 1;
+        nodes[0].reach += 1;
+        path.clear();
         let mut s = 0usize;
-        let mut cost = entry;
+        let mut cost = 0.0;
+        let mut open: Option<usize> = None;
+        let mut tracking = true;
+        let mut last = Outcome::Start;
+        let mut end = End::Stuck;
+        let mut restart_cost = 0.0;
         for _ in 0..opts.max_actions {
             visits[s] += 1;
             if g.goal[s] {
-                if opts.budget.is_some_and(|b| cost <= b) {
-                    within += 1;
-                }
-                costs.push(cost);
-                continue 'runs;
+                end = End::Hit;
+                break;
             }
-            match choice[s] {
-                Some(k) => {
-                    let (_, _, c, outs) = &g.actions[s][k];
-                    cost += c;
-                    let mut pick = rng.unit();
-                    let mut next = outs[outs.len() - 1].0;
-                    for &(t, p) in outs {
-                        if pick < p {
-                            next = t;
-                            break;
-                        }
-                        pick -= p;
-                    }
-                    s = next;
+            let Some(k) = choice[s] else {
+                if let Some(r) = g.restart[s] {
+                    end = End::Restart;
+                    restart_cost = r;
                 }
-                None => match g.restart[s] {
-                    Some(r) => {
-                        cost += r + entry;
-                        s = 0;
+                break;
+            };
+            let (_, _, c, outs) = &g.actions[s][k];
+            cost += c;
+            let key = act[s][k];
+            if tracking {
+                let same = open.is_some_and(|o| {
+                    last == Outcome::Same && nodes[o].kind == NodeKind::Action(key)
+                });
+                if !same {
+                    open = child(&mut nodes, open.unwrap_or(0), last, key);
+                    if let Some(o) = open {
+                        nodes[o].reach += 1;
+                        path.push(o);
                     }
-                    None => continue 'runs,
-                },
+                }
+                match open {
+                    Some(o) => {
+                        nodes[o].uses += 1;
+                        nodes[o].spent += c;
+                    }
+                    None => tracking = false,
+                }
             }
+            let mut pick = rng.unit();
+            let mut next = outs[outs.len() - 1].0;
+            for &(t, p) in outs {
+                if pick < p {
+                    next = t;
+                    break;
+                }
+                pick -= p;
+            }
+            let class = if progress[next] > progress[s] {
+                Outcome::Progress
+            } else if progress[next] < progress[s] {
+                Outcome::Regress
+            } else {
+                Outcome::Same
+            };
+            if class == Outcome::Progress
+                && tracking
+                && let Some(o) = open
+            {
+                nodes[o].progress += 1;
+            }
+            last = class;
+            s = next;
+        }
+        if end == End::Stuck {
+            stuck += 1;
+            continue;
+        }
+        if tracking {
+            let key = if end == End::Hit { HIT } else { RESTART };
+            if let Some(t) = child(&mut nodes, open.unwrap_or(0), last, key) {
+                nodes[t].reach += 1;
+                path.push(t);
+            }
+            if end == End::Hit {
+                for &i in &path {
+                    nodes[i].hits += 1;
+                }
+                nodes[0].hits += 1;
+            }
+        }
+        match end {
+            End::Hit => {
+                hits += 1;
+                if hit_costs.len() < KEPT_COSTS * 16 {
+                    hit_costs.push(cost);
+                }
+            }
+            _ => {
+                let c = cost + restart_cost + entry;
+                fail_n += 1;
+                fail_sum += c;
+                fail_sq += c * c;
+                if fail_kept.len() < KEPT_COSTS {
+                    fail_kept.push(c);
+                }
+            }
+        }
+    }
+
+    sol.trie = Some(PolicyTrie {
+        attempts,
+        hits,
+        actions,
+        nodes,
+    });
+
+    // Total costs of whole crafts: a geometric number of failed attempts, then one that ends
+    // (a hit, or stuck: unfinished).
+    let runs = MIN_SAMPLES.max(opts.runs);
+    let ended = (hits + stuck) as f64;
+    let mut costs: Vec<f64> = Vec::new();
+    let mut within = 0u32;
+    if hits > 0 && attempts > 0 {
+        // Chance the next attempt is not a failed one.
+        let q = ended / attempts as f64;
+        let p_hit_given_end = hits as f64 / ended;
+        let fail_mean = if fail_n > 0 {
+            fail_sum / fail_n as f64
+        } else {
+            0.0
+        };
+        let fail_sd = if fail_n > 1 {
+            ((fail_sq / fail_n as f64 - fail_mean * fail_mean).max(0.0)).sqrt()
+        } else {
+            0.0
+        };
+        for _ in 0..runs {
+            let failures = if q >= 1.0 {
+                0.0
+            } else {
+                ((1.0 - rng.unit()).ln() / (1.0 - q).ln()).floor().max(0.0)
+            };
+            if rng.unit() >= p_hit_given_end {
+                continue;
+            }
+            let failed = if failures <= 64.0 {
+                (0..failures as u64)
+                    .map(|_| fail_kept[rng.below(fail_kept.len() as u64) as usize])
+                    .sum::<f64>()
+            } else {
+                (failures * fail_mean + fail_sd * failures.sqrt() * normal(&mut rng)).max(0.0)
+            };
+            let last = hit_costs[rng.below(hit_costs.len() as u64) as usize];
+            let total = entry + failed + last;
+            if opts.budget.is_some_and(|b| total <= b) {
+                within += 1;
+            }
+            costs.push(total);
         }
     }
     sol.runs = runs;
@@ -513,12 +828,15 @@ fn simulate_policy<M: Process>(
     costs.sort_by(f64::total_cmp);
     let pct = |q: f64| -> Option<f64> {
         // Unfinished crafts sit above every finished one.
-        let rank = ((q * runs as f64).ceil() as usize).max(1);
-        (rank <= costs.len()).then(|| costs[rank - 1])
+        let rank = ((q * f64::from(runs)).ceil() as usize).max(1);
+        (hits >= MIN_HITS_FOR_QUANTILES && rank <= costs.len()).then(|| costs[rank - 1])
     };
+    sol.p10_cost = pct(0.1);
     sol.p50_cost = pct(0.5);
     sol.p90_cost = pct(0.9);
-    if opts.budget.is_some() && runs > 0 {
+    let all: Option<Vec<f64>> = (1..20).map(|i| pct(f64::from(i) * 0.05)).collect();
+    sol.quantiles = all.unwrap_or_default();
+    if opts.budget.is_some() {
         sol.p_within_budget = Some(f64::from(within) / f64::from(runs));
     }
     let total: u64 = visits.iter().sum();

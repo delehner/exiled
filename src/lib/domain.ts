@@ -139,7 +139,8 @@ export interface CraftPlanSummary {
   data_version: string;
   /** Where the probabilities came from. */
   weights: WeightsOrigin;
-  /** The plan as a flow chart (empty for the optimal policy). */
+  /** The plan as a flow chart; for the optimal policy, the route that most often reaches the
+   * target with the branches at each step. */
   flow?: FlowStep[];
   /** Simulated total cost at the 5th, 10th ... 95th percentile (19 values); may be empty. */
   cost_quantiles?: number[];
@@ -147,7 +148,9 @@ export interface CraftPlanSummary {
   flow_approximate?: boolean;
 }
 
-export type FlowKind = "use" | "use_until" | "decision" | "repeat" | "foresee" | "restart" | "stop";
+export type FlowKind = "use" | "use_until" | "decision" | "repeat" | "foresee" | "restart" | "stop" | "other";
+/** `domain::FlowOutcome`: how the step above turned out, on the branches of a policy's flow. */
+export type FlowOutcome = "progress" | "same" | "regress";
 export type FlowMethodKind = "currency" | "essence" | "omen" | "bones";
 
 /** `domain::FlowMod`: a mod a random addition can pick, with its chance. */
@@ -180,6 +183,10 @@ export interface FlowStep {
   cost: number | null;
   ends_hit: number | null;
   ends_miss: number | null;
+  /** Policy flows: how the step above turned out for this branch to be taken. */
+  outcome?: FlowOutcome | null;
+  /** Policy flows: chance of this branch once the step above is done. */
+  branch_chance?: number | null;
 }
 
 /** `domain::CraftRequest`. Money in the base unit; `cancel` stays on the Rust side. */
