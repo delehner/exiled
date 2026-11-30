@@ -165,6 +165,12 @@ impl State {
         self.last_checked().map(|c| c.item)
     }
 
+    /// Id of the latest price check (changes with every check, found item or not): a
+    /// result computed from an older `LastCheck` is stale when this differs from its id.
+    fn check_id(&self) -> u64 {
+        self.check_seq.load(Ordering::SeqCst)
+    }
+
     /// The last price check with its quote (when it was priced).
     fn last_checked(&self) -> Option<LastCheck> {
         self.last_check

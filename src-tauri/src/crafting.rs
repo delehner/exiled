@@ -28,7 +28,7 @@ use domain::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{BusyGuard, SearchError, State, TRADE_DISABLED};
+use crate::{BusyGuard, LastCheck, SearchError, State, TRADE_DISABLED};
 
 /// Event with a [`CraftEvent`] when a plan finishes (or fails).
 const PLAN_EVENT: &str = "craft-plan";
@@ -542,9 +542,13 @@ impl CraftPlanner for SlotPlanner {
 /// The planner, loading the league data the first time (off the UI thread). A planner on
 /// fallback data is replaced after [`RETRY_FALLBACK`].
 async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded, String> {
+    // The cached planner is for one league: another league (a league start, the League
+    // setting) loads its own data, inference and weights. An empty league (no rates yet)
+    // takes whatever is loaded.
     let fresh = |l: &Loaded| {
-        matches!(l.origin, DataOrigin::Downloaded | DataOrigin::Current)
-            || l.at.elapsed() < RETRY_FALLBACK
+        (league.is_empty() || l.league == league)
+            && (matches!(l.origin, DataOrigin::Downloaded | DataOrigin::Current)
+                || l.at.elapsed() < RETRY_FALLBACK)
     };
     if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
         return Ok(reweigh(state, l));
@@ -620,23 +624,29 @@ async fn slot_item(
     Ok((target.name.clone(), target, item))
 }
 
-fn checked_item(state: &State) -> Option<item_parser::Item> {
-    state.last_check()
-}
+/// Message when the checked item changed while something was computed for the old one.
+const CHECK_CHANGED: &str = "a new item was checked meanwhile: open Craft this again";
 
 fn item_name(item: &item_parser::Item) -> String {
     item.name.clone().unwrap_or_else(|| item.base_type.clone())
 }
 
-/// The craft target of a source, before the player edits it.
-async fn start(state: &State, source: &CraftSource) -> Result<CraftStart, String> {
+/// The craft target of a source, before the player edits it. `checked` is the last check
+/// the caller read once (so the whole run uses one item and its price).
+async fn start(
+    state: &State,
+    source: &CraftSource,
+    checked: Option<&LastCheck>,
+) -> Result<CraftStart, String> {
     match source {
         CraftSource::LastChecked => {
-            let item = checked_item(state).ok_or_else(|| "no item checked yet".to_string())?;
-            let target = CraftTarget::from_item(&item);
+            let item = &checked
+                .ok_or_else(|| "no item checked yet".to_string())?
+                .item;
+            let target = CraftTarget::from_item(item);
             Ok(CraftStart {
                 source: source.clone(),
-                name: item_name(&item),
+                name: item_name(item),
                 reason: target
                     .is_none()
                     .then(|| "uniques and non-equipment items are bought, never crafted".into()),
@@ -658,18 +668,18 @@ async fn start(state: &State, source: &CraftSource) -> Result<CraftStart, String
     }
 }
 
-/// The price of the last checked item (its price check's quote), in the rates' base unit.
-fn checked_price(state: &State, rates: Option<&dyn Rates>) -> Option<Price> {
-    state.last_checked().and_then(|c| c.price(rates))
-}
-
-/// Buy prices for a source: build price tiers or the checked item's price, plus a trade
-/// search the player clicked. All from memory.
-fn buy_options(state: &State, source: &CraftSource, rates: Option<&dyn Rates>) -> Vec<BuyOption> {
+/// Buy prices for a source: build price tiers or the checked item's price (from the
+/// `checked` the run read), plus a trade search the player clicked. All from memory.
+fn buy_options(
+    state: &State,
+    source: &CraftSource,
+    checked: Option<&LastCheck>,
+    rates: Option<&dyn Rates>,
+) -> Vec<BuyOption> {
     let mut out = Vec::new();
     match source {
         CraftSource::LastChecked => {
-            if let Some(p) = checked_price(state, rates) {
+            if let Some(p) = checked.and_then(|c| c.price(rates)) {
                 out.push(BuyOption {
                     label: "Checked item".into(),
                     base_value: p.base_value,
@@ -722,7 +732,8 @@ pub async fn craft_start(
     source: CraftSource,
 ) -> Result<CraftStart, String> {
     let state = state.inner().clone();
-    start(&state, &source).await
+    let checked = state.last_checked();
+    start(&state, &source, checked.as_ref()).await
 }
 
 /// Plans `target` (the view's edited copy, else the source's own) with the poe2scout rates,
@@ -778,7 +789,15 @@ async fn run_plan(
     mut request: CraftRequest,
 ) -> Result<CraftView, CraftFailure> {
     let fail = |m: String| CraftFailure::new(id, m);
-    let start = start(state, &source).await.map_err(fail)?;
+    // One read of the last check for the whole run: target, base price and buy price all
+    // come from the same item, and a newer check makes the result stale.
+    let checked = match source {
+        CraftSource::LastChecked => state.last_checked(),
+        CraftSource::Slot { .. } => None,
+    };
+    let start = start(state, &source, checked.as_ref())
+        .await
+        .map_err(fail)?;
     let Some(own) = start.target.clone() else {
         return Err(CraftFailure::new(
             id,
@@ -805,13 +824,22 @@ async fn run_plan(
     let planner = loaded.planner.clone();
 
     let cancel = Arc::new(AtomicBool::new(false));
-    *lock(&state.crafting.cancel) = Some(cancel.clone());
-    state.crafting.running.store(true, Ordering::SeqCst);
+    {
+        // Registered under the lock `stop_running` takes, after checking this run is still
+        // the latest: a newer request that already stopped "the running plan" can't miss
+        // this one, and this one never overwrites the newer one's flag.
+        let mut slot = lock(&state.crafting.cancel);
+        if state.crafting.generation.load(Ordering::SeqCst) != id {
+            return Err(CraftFailure::new(id, "replaced by a newer plan"));
+        }
+        *slot = Some(cancel.clone());
+        state.crafting.running.store(true, Ordering::SeqCst);
+    }
     request.cancel = Some(cancel);
     let base_price = match &source {
         // A normal checked item is the base itself: its price is the base's.
-        CraftSource::LastChecked => state
-            .last_checked()
+        CraftSource::LastChecked => checked
+            .as_ref()
             .filter(|c| c.item.rarity == item_parser::Rarity::Normal)
             .and_then(|c| c.price(Some(rates.as_ref())))
             .and_then(|p| p.base_value),
@@ -824,10 +852,13 @@ async fn run_plan(
     .await
     .map_err(|e| CraftFailure::new(id, format!("the craft plan stopped: {e}")))?
     .map_err(|e| CraftFailure::craft(id, e))?;
+    if checked.as_ref().is_some_and(|c| c.id != state.check_id()) {
+        return Err(CraftFailure::new(id, CHECK_CHANGED));
+    }
     Ok(CraftView {
         id,
         name: start.name,
-        buy: buy_options(state, &source, Some(rates.as_ref())),
+        buy: buy_options(state, &source, checked.as_ref(), Some(rates.as_ref())),
         divine_price: rates.divine_price(),
         league: rates.league().to_string(),
         data_origin: loaded.origin,
@@ -897,8 +928,13 @@ pub async fn craft_buy_price(
     if !settings.trade_enabled {
         return Err(SearchError::new(TRADE_DISABLED));
     }
+    // The checked item is read once: a search result never lands on a newer check.
+    let checked = match &source {
+        CraftSource::LastChecked => state.last_checked(),
+        CraftSource::Slot { .. } => None,
+    };
     let item = match &source {
-        CraftSource::LastChecked => checked_item(&state),
+        CraftSource::LastChecked => checked.as_ref().map(|c| c.item.clone()),
         CraftSource::Slot { slot } => slot_item(&state, slot).await.map_err(SearchError::new)?.2,
     }
     .ok_or_else(|| SearchError::new("no item to search for"))?;
@@ -919,7 +955,12 @@ pub async fn craft_buy_price(
         })?;
     let rates = state.pricer.rates_snapshot().await;
     let price = quote.to_price(rates.as_ref().map(|r| r.as_ref() as &dyn Rates));
+    // Checked under the lock `on_check` clears: either the check is still current and the
+    // result is kept, or a newer check already happened (or will clear it right after).
     let mut searched = lock(&state.crafting.searched);
+    if checked.as_ref().is_some_and(|c| c.id != state.check_id()) {
+        return Err(SearchError::new(CHECK_CHANGED));
+    }
     searched.retain(|(s, _)| *s != source);
     searched.push((source, price.clone()));
     Ok(price)
