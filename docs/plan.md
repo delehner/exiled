@@ -85,7 +85,7 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 ### Fase 1 — Price check (MVP)
 - Janela transparente + hotkey global.
 - Hotkey → captura do clipboard → `item_parser` → consulta de preço.
-  - *Feito: price check com uma tecla (Ctrl+D por padrão): com o mouse sobre o item e o jogo em primeiro plano, o overlay envia um Ctrl+C e lê o clipboard uma vez ([ADR 0007](adr/0007-one-key-price-check.md)). Hotkeys configuráveis nas configurações (price check, mostrar/esconder overlay, click-through), validadas em `crates/hotkey` contra os controles padrão do PoE 2.*
+  - *Feito: price check com uma tecla (F2 por padrão, [ADR 0008](adr/0008-default-hotkeys-off-gameplay-keys.md)): com o mouse sobre o item e o jogo em primeiro plano, o overlay envia um Ctrl+C e lê o clipboard uma vez ([ADR 0007](adr/0007-one-key-price-check.md)). Hotkeys configuráveis nas configurações (price check, mostrar/esconder overlay, click-through), validadas em `crates/hotkey` contra os controles padrão do PoE 2.*
 - Currency e únicos: preço agregado (poe2scout, fonte única).
 - Raros: query no trade por mods, com faixa de ±% configurável.
 - Rate limiter que respeita os headers da API + cache local.

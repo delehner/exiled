@@ -12,7 +12,7 @@ Windows 10 or 11. Download the installer of the latest release, 0.1.0: [`exiled_
 
 Early development. What exists today:
 
-- Overlay app (Windows): hover an item in game and press Ctrl+D; exiled copies the item (one Ctrl+C to the game) and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com). Hotkeys (price check Ctrl+D, show/hide overlay Ctrl+Shift+D, click-through Ctrl+Shift+Y) can be changed in the settings ([`docs/install.md`](docs/install.md#hotkeys)).
+- Overlay app (Windows): hover an item in game and press F2; exiled copies the item (one Ctrl+C to the game) and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com). Hotkeys (price check F2, show/hide overlay F3, click-through F4, chosen away from the keys you move and cast with) can be changed in the settings ([`docs/install.md`](docs/install.md#hotkeys)).
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)). The search can be edited (include or exclude mods, change their values, filter on item level, quality and corrupted) and run again with a click, to compare with a slightly different item ([ADR 0005](docs/adr/0005-trade-search-again-on-click.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
 - `crates/pricing`: the price sources (poe2scout and the optional trade API) and the build cost, testable offline with fixtures.
