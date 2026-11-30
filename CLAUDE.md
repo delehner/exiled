@@ -2,6 +2,17 @@
 
 Desktop overlay for Path of Exile 2 (Tauri 2 + Svelte 5, Rust). Plan and phases: [`docs/plan.md`](docs/plan.md). How the features talk to each other: [`docs/architecture.md`](docs/architecture.md). Decisions: [`docs/adr/`](docs/adr/).
 
+## Specs (OpenSpec)
+
+What the app does is specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec) in `openspec/specs/<capability>/spec.md` (requirements + scenarios, in pt-BR, each citing the code that implements it); project context in `openspec/config.yaml`. CLI pinned: `npx --yes @fission-ai/openspec@2.2.0` (same version in `.github/workflows/openspec.yml`).
+
+- **Before any task, read the relevant specs** in `openspec/specs/` (and the open changes in `openspec/changes/` that touch the same area).
+- **A behavior change needs an OpenSpec change** (`openspec/changes/<id>/`: `proposal.md`, `tasks.md`, spec deltas) approved by Denilson before the implementation; a change he asked for explicitly counts as approved (handbook ADR 0008). Flow: propose (`/openspec-propose`) → approval → implement (`/openspec-apply-change`) → archive (`/openspec-archive-change`), which updates `openspec/specs/`.
+- **Bug fix or refactor without behavior change:** no change, but the PR body has a `Spec: <capability>/<requirement>` line citing the requirement it keeps or restores.
+- **Spec and code diverge: the spec wins**, and the code is fixed (or a change updates the spec). In doubt whether it is a behavior change, treat it as one and ask.
+- The non-negotiables below are also in the specs; no change may break them.
+- CI (**OpenSpec**, `openspec.yml`) runs `openspec validate --all --strict` and fails a PR that changes code without a file under `openspec/changes/` (or `openspec/specs/`) or a `Spec:` line; it follows the handbook template (`templates/workflows/openspec.yml`).
+
 ## Non-negotiable (GGG third-party policy)
 
 Read-only, always. Any change that breaks one of these is out of scope, no matter who asks:
@@ -41,6 +52,7 @@ cargo fmt --all --check
 cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
 cargo test --workspace --exclude exiled
 npm run check && npm run build
+npx --yes @fission-ai/openspec@2.2.0 validate --all --strict --no-interactive
 ```
 
 The Tauri app only builds on Windows (or Linux with webkit2gtk); the dev machine is WSL2 without webkit, so app checks run in CI on `windows-latest` (**App: Build**, `app.yml`); the libraries in `crates/` are checked on Linux by **Rust: Libraries** (`rust.yml`). Each runs only when its files change.
