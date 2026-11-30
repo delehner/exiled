@@ -12,5 +12,8 @@ https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), licensed under
 the MIT License. No code or data was copied. The build test fixtures are a
 synthetic XML file and a build exported by the maintainer.
 
+Game data used by the app (the passive tree for the build guide, from
+Grinding Gear Games' official export) is listed in data/NOTICE.
+
 Path of Exile and Path of Exile 2 are trademarks of Grinding Gear Games.
 This project is not affiliated with or endorsed by Grinding Gear Games.

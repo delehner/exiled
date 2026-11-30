@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "crates/**"
+      - "data/passive-tree/manifest.json"
       - "src-tauri/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -22,6 +23,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "crates/**"
+      - "data/passive-tree/manifest.json"
       - "src-tauri/**"
       - "Cargo.toml"
       - "Cargo.lock"

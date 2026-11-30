@@ -93,7 +93,7 @@ impl Builds {
     }
 
     /// The active build, decoding the saved code the first time.
-    async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+    pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();
         if current.is_some() {
             return Ok(current);

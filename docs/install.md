@@ -77,6 +77,14 @@ Click **Build** in the overlay header. In Path of Building (PoE 2), open **Impor
 
 The table shows each slot's three prices and the totals (in divines above one divine); a "+N?" next to a total counts slots without a price (hover a cell for the reason). Searches run one at a time within the trade site's rate limit, so a build can take a few minutes: the overlay shows which slot it is searching and how long it waits. **Cancel** stops before the next search. Results are reused for 30 minutes, so **Price again** after a cancel only searches what is missing. If the trade site refuses a search (rate limit, error), the run stops and the rest stays "…"; try again later ([ADR 0006](adr/0006-build-cost-searches-on-click.md)). Jewels socketed in the passive tree are not priced yet.
 
+### Build guide
+
+With a build imported, click **Guide** in the overlay header. It shows the next steps of the build at your level: passives to allocate, gems to add, swap or remove, and gear to look for. Tick a step when it is done (the marks stay on this computer). Gear steps have **Find an upgrade** and **Craft it** links; following them never searches the trade site.
+
+- **Your level:** type it in **My level** and click **Set**, or leave it empty: with **Read game log** on, the guide follows your level and zone from `Client.txt` by itself (nothing from the log leaves your computer); otherwise it uses the build's level. **Follow game log / build** clears a typed level.
+- **Stages and levels:** the guide uses Path of Building's passive tree specs, skill sets and item sets as levelling stages, in order. Name them with a level or act ("Level 1-12", "Act 2") to place each stage; without one, passive points are spread between level 1 and the build's level (an estimate), gear uses the item's level requirement, and the first skill set starts at level 1.
+- **Passive order:** the first time the guide opens, exiled downloads the passive tree data (about 400 KB, Grinding Gear Games' official export, from `exiled.denilsonlehner.com`) and checks it against a hash built into the app. With it, each stage's passives are listed in order, one notable at a time along the shortest path; without it (offline, or before a release publishes it), each stage lists its passives without order or names, and the guide says so.
+
 exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit**.
 
 ### Settings

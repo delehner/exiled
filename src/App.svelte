@@ -6,6 +6,7 @@
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
+  import GuidePanel from "./lib/GuidePanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
 
   let check = $state<CheckEvent | null>(null);
@@ -13,6 +14,8 @@
   let settingsOpen = $state(false);
   // The Build view replaces the price check until closed; a new price check shows it again.
   let buildOpen = $state(false);
+  // Same for the build guide (#63 moves both to `nav.route`).
+  let guideOpen = $state(false);
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
   // For the hints (price-check keys, copy on or off); kept current by the settings panel.
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
@@ -27,6 +30,7 @@
       listen<CheckEvent>("check", (e) => {
         check = e.payload;
         buildOpen = false;
+        guideOpen = false;
       }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
@@ -94,9 +98,21 @@
     {#if clickThrough}<span class="badge">click-through</span>{/if}
     <button
       class="text"
-      onclick={() => (buildOpen = !buildOpen)}
+      onclick={() => {
+        buildOpen = !buildOpen;
+        guideOpen = false;
+      }}
       aria-pressed={buildOpen}
       class:active={buildOpen}>Build</button
+    >
+    <button
+      class="text"
+      onclick={() => {
+        guideOpen = !guideOpen;
+        buildOpen = false;
+      }}
+      aria-pressed={guideOpen}
+      class:active={guideOpen}>Guide</button
     >
     <button
       onclick={() => (settingsOpen = !settingsOpen)}
@@ -158,7 +174,9 @@
       }}
     />{/if}
 
-  {#if buildOpen}
+  {#if guideOpen}
+    <GuidePanel />
+  {:else if buildOpen}
     <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
   {:else if !check}
     {#if !priceKey}

@@ -24,6 +24,7 @@
 mod builds;
 mod capture;
 mod game_log;
+mod guide;
 mod hotkeys;
 mod league;
 mod logging;
@@ -93,6 +94,8 @@ struct State {
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
     game_log: Arc<game_log::GameLog>,
+    /// Build guide: steps, tree data, typed level (`guide.rs`).
+    guide: guide::Guide,
 }
 
 impl State {
@@ -145,8 +148,10 @@ pub fn run() {
                 search_busy: AtomicBool::new(false),
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
+                guide: guide::Guide::new(app.path().app_cache_dir()?),
             });
             app.manage(state.clone());
+            guide::follow_log(app.handle());
             // Looking for the default Client.txt locations touches the disk: off the main
             // thread.
             let log_state = state.clone();
@@ -198,6 +203,8 @@ pub fn run() {
             builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
+            guide::get_guide,
+            guide::set_guide_level,
             updater::check_update,
             updater::pending_update,
             updater::install_update
