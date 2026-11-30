@@ -41,7 +41,7 @@ Releases are cut by the `release-manager` agent (delehner-core plugin), authoriz
 
 Releases run one at a time (concurrency group `release`, never cancelled): a second tag waits for the first to finish, so `latest.json` ends up pointing at the last tag pushed. Push tags in version order.
 
-The CI build in `ci.yml` stays unsigned (`--no-sign`) and is only for testing.
+The CI build in `app.yml` stays unsigned (`--no-sign`) and is only for testing.
 
 ## Fixing a bad release
 

@@ -12,20 +12,20 @@ You only download it once: after installing, exiled updates itself (see [Updates
 
 ### Test builds from CI
 
-To try unreleased changes, CI builds an unsigned NSIS installer on every push to `main` (and on pull requests that are ready for review) and attaches it to the run as the artifact `exiled-windows-<commit sha>`. Downloading it needs access to this private repository.
+To try unreleased changes, CI (workflow **App: Build**, [`app.yml`](../.github/workflows/app.yml)) builds an unsigned NSIS installer on every push to `main` that changes the app (and on pull requests that are ready for review) and attaches it to the run as the artifact `exiled-windows-<commit sha>`. Docs-only changes do not trigger it. Downloading it needs access to this private repository.
 
-1. On GitHub, open **Actions** → **CI**, filter by branch `main`, and open the latest run with a green check.
+1. On GitHub, open **Actions** → **App: Build**, filter by branch `main`, and open the latest run with a green check.
 2. Under **Artifacts**, download `exiled-windows-<sha>`.
 3. Unzip it. Inside is `exiled_<version>_x64-setup.exe`.
 
 With the GitHub CLI instead:
 
 ```sh
-gh run list -R delehner/exiled --workflow CI --branch main --status success --limit 1
+gh run list -R delehner/exiled --workflow app.yml --branch main --status success --limit 1
 gh run download <run-id> -R delehner/exiled --pattern 'exiled-windows-*'
 ```
 
-Artifacts expire after the repository's retention period (90 days unless changed in the repository settings; the workflow does not override it). If the latest run's artifact is gone, push to `main` or re-run the workflow.
+Artifacts expire after the repository's retention period (90 days unless changed in the repository settings; the workflow does not override it). If the latest run's artifact is gone, or `main` has app changes without a build, run the workflow by hand: **Actions** → **App: Build** → **Run workflow** on `main` (workflow_dispatch), or `gh workflow run app.yml -R delehner/exiled --ref main`.
 
 ## 2. Run the installer
 

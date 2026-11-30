@@ -35,4 +35,4 @@ cargo test --workspace --exclude exiled
 npm run check && npm run build
 ```
 
-The Tauri app only builds on Windows (or Linux with webkit2gtk); the dev machine is WSL2 without webkit, so app checks run in CI on `windows-latest`.
+The Tauri app only builds on Windows (or Linux with webkit2gtk); the dev machine is WSL2 without webkit, so app checks run in CI on `windows-latest` (**App: Build**, `app.yml`); the libraries in `crates/` are checked on Linux by **Rust: Libraries** (`rust.yml`). Each runs only when its files change.
