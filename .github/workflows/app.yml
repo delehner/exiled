@@ -23,6 +23,9 @@ on:
       - "Cargo.lock"
       - "rust-toolchain*"
       - ".cargo/**"
+      - "rustfmt.toml"
+      - ".rustfmt.toml"
+      - "clippy.toml"
       - ".github/workflows/app.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -40,11 +43,15 @@ on:
       - "Cargo.lock"
       - "rust-toolchain*"
       - ".cargo/**"
+      - "rustfmt.toml"
+      - ".rustfmt.toml"
+      - "clippy.toml"
       - ".github/workflows/app.yml"
   workflow_dispatch:
 
+# Manual runs get their own group, so a push never cancels them.
 concurrency:
-  group: app-${{ github.ref }}
+  group: app-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

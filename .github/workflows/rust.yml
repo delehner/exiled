@@ -14,6 +14,9 @@ on:
       - "Cargo.lock"
       - "rust-toolchain*"
       - ".cargo/**"
+      - "rustfmt.toml"
+      - ".rustfmt.toml"
+      - "clippy.toml"
       - ".github/workflows/rust.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -24,6 +27,9 @@ on:
       - "Cargo.lock"
       - "rust-toolchain*"
       - ".cargo/**"
+      - "rustfmt.toml"
+      - ".rustfmt.toml"
+      - "clippy.toml"
       - ".github/workflows/rust.yml"
 
 concurrency:
