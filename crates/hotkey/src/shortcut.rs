@@ -161,7 +161,7 @@ impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParseError::Empty => f.write_str("Press a key combination"),
-            ParseError::NoKey => f.write_str("Add a key to the modifiers (for example Ctrl+D)"),
+            ParseError::NoKey => f.write_str("Add a key to the modifiers (for example Ctrl+F2)"),
             ParseError::TwoKeys(a, b) => write!(f, "Use one key, not {a} and {b}"),
             ParseError::WindowsKey => f.write_str("The Windows key is kept for Windows shortcuts"),
             ParseError::Unsupported(k) => write!(f, "{k} cannot be used as a hotkey"),
@@ -308,6 +308,7 @@ impl Shortcut {
             Key::Letter(b'Z') if only(true, false, false) => "undoes in text fields",
             Key::Letter(b'F') if only(true, false, false) => "searches the stash",
             Key::F(4) if self.alt => "closes the game window",
+            Key::Named("Tab") if only(false, true, false) => "switches windows",
             Key::Named("Space") if only(false, true, false) => "opens the window menu",
             Key::Named("Delete") if self.ctrl && self.alt => "opens the Windows security screen",
             _ => return None,
@@ -495,9 +496,17 @@ mod tests {
             "Ctrl+Alt+F4",
             "Alt+Space",
             "Ctrl+Alt+Delete",
+            "Alt+Tab",
         ] {
             assert!(sc(text).rejection().is_some(), "{text} should be rejected");
         }
+        assert_eq!(
+            sc("Alt+Tab").rejection().unwrap(),
+            "Alt+Tab switches windows; pick another"
+        );
+        // Tab with other modifiers is a gameplay key (map): a warning, not a refusal.
+        assert_eq!(sc("Ctrl+Tab").rejection(), None);
+        assert_eq!(sc("Alt+Shift+Tab").rejection(), None);
         assert_eq!(
             sc("Ctrl+C").rejection().unwrap(),
             "Ctrl+C copies items in the game; pick another"

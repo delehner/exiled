@@ -108,7 +108,7 @@ To change a hotkey, open the settings, click the hotkey and press the new keys (
 
 - keys without Ctrl or Alt (they would fire while you type in chat); F1–F12 alone are fine;
 - the Windows key, Enter, Esc and Backspace;
-- any Ctrl+C combination (exiled presses Ctrl+C itself; Ctrl+Alt+C is the game's advanced copy), Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z, Ctrl+F (stash search), Alt+F4, Alt+Space and Ctrl+Alt+Delete;
+- any Ctrl+C combination (exiled presses Ctrl+C itself; Ctrl+Alt+C is the game's advanced copy), Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z, Ctrl+F (stash search), Alt+F4, Alt+Space, Alt+Tab and Ctrl+Alt+Delete;
 - C with any modifier for the price check (exiled presses C itself);
 - a key already used by another exiled hotkey (the hotkey you are changing is the one refused).
 

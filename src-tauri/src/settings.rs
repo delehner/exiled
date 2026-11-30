@@ -89,9 +89,9 @@ impl Settings {
         })
     }
 
-    /// [`Settings::validated`] plus hotkeys safe to register (unusable ones back to their
-    /// defaults, or off), for settings read from disk. Each change is logged.
-    /// Hotkeys still on the defaults of an older version move to the current ones first.
+    /// [`Settings::validated`] for settings read from disk: hotkeys still on the defaults of
+    /// an older version move to the current ones, then unusable ones go back to their
+    /// defaults (or off). Each change is logged.
     fn loaded(self) -> Self {
         let migrated = self.hotkeys.migrate_defaults(self.hotkey_defaults_version);
         if migrated != self.hotkeys {

@@ -45,7 +45,6 @@ impl Action {
         }
     }
 
-    /// The default key combination.
     /// The default key combination (ADR 0008): F-row keys Path of Exile 2 does not bind
     /// (it binds F1 and F8), away from the left-hand movement and skill keys, one press each
     /// while the right hand stays on the mouse. F5 and F9 are left free: Awakened PoE Trade
