@@ -27,3 +27,9 @@ variable "github_oidc_subject" {
   description = "Exact GitHub OIDC `sub` claim allowed to assume the site deploy role: the default branch of this repository, in GitHub's immutable subject format (repo:<owner>@<owner_id>/<repo>@<repo_id>:ref:...), which this repository uses."
   default     = "repo:delehner@39555258/exiled@1477145544:ref:refs/heads/main"
 }
+
+variable "github_oidc_release_subject" {
+  type        = string
+  description = "GitHub OIDC `sub` pattern (StringLike) also allowed to assume the site deploy role: release tags `v*` of this repository, in the same immutable subject format. Used by release.yml to publish the updater channel under `updates/`."
+  default     = "repo:delehner@39555258/exiled@1477145544:ref:refs/tags/v*"
+}
