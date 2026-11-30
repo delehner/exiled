@@ -1,0 +1,9 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Void Flux
+--------
+Stack Size: 1/10
+--------
+Transforms all Fire, Cold and Lightning Resistance modifiers on an item to equivalent Chaos resistance modifiers
+--------
+Right click this item then left click on a magic or rare item to apply it.

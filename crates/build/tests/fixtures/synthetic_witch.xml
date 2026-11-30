@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SYNTHETIC fixture: hand-written to match the element and attribute names PoB-PoE2 writes
+  (src/Modules/Build.lua SaveDB, src/Classes/PassiveSpec.lua, SkillsTab.lua, ItemsTab.lua,
+  ConfigTab.lua, Item.lua BuildRaw at commit 601768bd). Node ids, items and values are
+  made up; this is not a real exported build. Replace with a real export when one is
+  available (see docs/research/pob-poe2-format.md).
+-->
+<PathOfBuilding2>
+	<Build level="92" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1" viewMode="TREE" characterLevelAutoMode="false">
+		<PlayerStat stat="Life" value="3120"/>
+	</Build>
+	<Import/>
+	<Party/>
+	<Calcs/>
+	<Tree activeSpec="2">
+		<Spec title="Act 1" treeVersion="0_5" classId="3" ascendClassId="0" classInternalId="3" ascendancyInternalId="" secondaryAscendClassId="nil" nodes="4739,10364" masteryEffects="">
+			<URL>https://www.pathofexile.com/passive-skill-tree/AAAA</URL>
+			<Sockets/>
+			<Overrides/>
+		</Spec>
+		<Spec title="Endgame" treeVersion="0_5" classId="3" ascendClassId="1" classInternalId="3" ascendancyInternalId="Witch1" secondaryAscendClassId="nil" nodes="4739,10364,44683,55193,61834" masteryEffects="">
+			<URL>https://www.pathofexile.com/passive-skill-tree/BBBB</URL>
+			<WeaponSet1 nodes="44683"/>
+			<WeaponSet2 nodes="55193"/>
+			<Sockets>
+				<Socket nodeId="61834" itemId="3"/>
+				<Socket nodeId="26725" itemId="0"/>
+			</Sockets>
+			<Overrides/>
+		</Spec>
+	</Tree>
+	<TreeView searchStr="" zoomY="0" showHeatMap="false" zoomLevel="3" showStatDifferences="true" zoomX="0"/>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" sortGemsByDPS="true" showSupportGemTypes="ALL" sortGemsByDPSField="CombinedDPS" showLegacyGems="false">
+		<SkillSet id="1" title="Mapping">
+			<Skill enabled="true" includeInFullDPS="true" label="Main" set1="true" set2="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+				<Gem nameSpec="Fireball" skillId="FireballPlayer" gemId="Metadata/Items/Gem/SkillGemFireball" variantId="Fireball" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true" count="1" corrupted="false" corruptLevel="nil"/>
+				<Gem nameSpec="Focused Curse" skillId="SupportFocusedCursePlayer" gemId="Metadata/Items/Gem/SupportGemFocusedCurse" variantId="FocusedCurseSupport" level="1" quality="0" enabled="false" enableGlobal1="true" enableGlobal2="true" count="1"/>
+			</Skill>
+			<Skill enabled="false" slot="Weapon 1" source="Item:1:Some Staff" mainActiveSkill="nil" mainActiveSkillCalcs="nil">
+				<Gem nameSpec="Raise Zombie" skillId="RaiseZombiePlayer" gemId="Metadata/Items/Gem/SkillGemRaiseZombie" level="18" quality="0"/>
+			</Skill>
+		</SkillSet>
+		<SkillSet id="2" title="Bossing"/>
+	</Skills>
+	<Items activeItemSet="1" useSecondWeaponSet="false" showStatDifferences="true">
+		<Item id="1">
+			Rarity: RARE
+			Doom Coil
+			Gold Ring
+			Unique ID: 0000000000000000000000000000000000000000000000000000000000000000
+			Item Level: 82
+			Quality: 0
+			LevelReq: 60
+			Implicits: 1
+			{tags:resource}+10% to Rarity of Items found
+			{crafted}+70 to maximum Life
+			{fractured}+30% to Fire Resistance
+			+25% to Cold Resistance
+			Corrupted
+		</Item>
+		<Item id="2" variant="2">
+			Rarity: UNIQUE
+			Sample Unique
+			Iron Ring
+			Variant: Pre 0.2
+			Variant: Current
+			Selected Variant: 2
+			Implicits: 1
+			+(2-4) to all Attributes
+			{variant:1}+(10-20) to Strength
+			{variant:2}{range:0.5}+(20-30) to Strength
+		</Item>
+		<Item id="3">
+			This is not PoB item text
+		</Item>
+		<Item id="4">
+			<ModRange id="1" range="0.5"/>
+			Rarity: NORMAL
+			Simple Robe
+			Energy Shield: 30
+			Item Level: 1
+			Implicits: 0
+		</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot name="Weapon 1" itemId="0" itemPbURL=""/>
+			<Slot name="Ring 1" itemId="1" itemPbURL=""/>
+			<Slot name="Ring 2" itemId="2" itemPbURL=""/>
+			<Slot name="Body Armour" itemId="4" itemPbURL=""/>
+			<SocketIdURL name="Jewel 61834" nodeId="61834" itemPbURL=""/>
+			<RuneSlot slotName="Weapon 1 Rune 1" runeName="None"/>
+		</ItemSet>
+		<ItemSet id="2" title="Swap" useSecondWeaponSet="false">
+			<Slot name="Ring 1" itemId="2" itemPbURL=""/>
+		</ItemSet>
+	</Items>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyIsBoss" string="Pinnacle"/>
+			<Input name="conditionStationary" boolean="true"/>
+			<Input name="multiplierPowerCharge" number="3"/>
+			<Placeholder name="enemyArmour" number="1234"/>
+		</ConfigSet>
+	</Config>
+	<Notes>Synthetic test build.</Notes>
+</PathOfBuilding2>

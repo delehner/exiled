@@ -60,6 +60,12 @@ export type CheckEvent =
   | { status: "no_price"; item: Item; reason: NoPriceReason }
   | { status: "not_an_item" };
 
+// Mirrors `updater::UpdateStatus` (src-tauri/src/updater.rs).
+export type UpdateStatus =
+  | { status: "available"; version: string }
+  | { status: "up_to_date" }
+  | { status: "error"; message: string };
+
 /** A global hotkey that could not be registered at startup (get_hotkey_issues). */
 export interface HotkeyIssue {
   keys: string;

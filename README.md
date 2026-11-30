@@ -16,6 +16,7 @@ Early development. What exists today:
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
 - `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.
+- `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config). Not wired into the app yet.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases.
 
@@ -26,15 +27,17 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - It reads the clipboard **only when you press its hotkey**, once per key press. You copy the item in game with Ctrl+C yourself; exiled never sends keys to the game.
 - It never reads game memory, moves the cursor, clicks for you, or modifies game files.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
+- It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". No telemetry.
 
 ## Development
 
 ```sh
-cargo test -p item_parser
-cargo clippy -p item_parser --all-targets -- -D warnings
+cargo fmt --all --check
+cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
+cargo test --workspace --exclude exiled
 ```
 
-The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the parser builds and tests on any platform.
+The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`item_parser`, `pricing`, `build`) build and test on any platform.
 
 ## License
 

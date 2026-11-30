@@ -1,0 +1,19 @@
+Item Class: Jewels
+Rarity: Rare
+Blight Splinter
+Ruby
+--------
+Item Level: 84
+--------
+{ Prefix Modifier "Flaming" (Tier: 1) - Damage, Elemental, Fire }
+10(5-15)% increased Fire Damage
+{ Prefix Modifier "Beating" (Tier: 1) - Damage, Attack }
+6(6-16)% increased Damage with Maces
+{ Suffix Modifier "of Thumping" (Tier: 1) - Attack }
+17(15-25)% increased Stun Buildup with Maces
+{ Suffix Modifier "of Raging" (Tier: 1) - Attack }
+Gain 1 Rage on Melee Hit
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.
+--------
+Corrupted

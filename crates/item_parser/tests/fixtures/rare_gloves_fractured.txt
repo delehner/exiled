@@ -1,0 +1,34 @@
+Item Class: Gloves
+Rarity: Rare
+Blood Talons
+Stalking Bracers
+--------
+Quality: +25% (augmented)
+Evasion Rating: 435 (augmented)
+--------
+Requires: Level 65, 80 Dex
+--------
+Sockets: S S 
+--------
+Item Level: 81
+--------
++1 Suffix Modifier allowed (rune)
+Can roll Marksman modifiers (rune)
+--------
+{ Prefix Modifier "Stag's" (Tier: 1) - Life, Evasion }
+41(39-42)% increased Evasion Rating
++47(42-49) to maximum Life
+{ Desecrated Prefix Modifier "Mirage's" (Tier: 1) - Evasion }
+94(92-100)% increased Evasion Rating
+{ Prefix Modifier "Kolr's" (Tier: 1) - Damage }
+33(31-40)% increased Projectile Damage
+{ Fractured Suffix Modifier "of the Hunt" (Tier: 1) }
++2 to Level of all Projectile Skills
+{ Suffix Modifier "of Renown" (Tier: 1) - Attack, Speed }
+15(14-16)% increased Attack Speed
+{ Suffix Modifier "of Diversion" (Tier: 2) - Evasion }
+Gain Deflection Rating equal to 18(18-20)% of Evasion Rating
+{ Suffix Modifier "of the Panther" (Tier: 5) - Attribute }
++22(21-24) to Dexterity
+--------
+Fractured Item

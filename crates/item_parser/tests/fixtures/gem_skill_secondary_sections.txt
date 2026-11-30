@@ -1,0 +1,36 @@
+Item Class: Skill Gems
+Rarity: Gem
+Explosive Shot
+--------
+Attack, AoE, Ammunition, Projectile, Fire, Detonator
+Level: 10
+Cost: 27 Mana
+--------
+Requires: Level 36, 37 Str, 37 Dex
+Requires: Crossbow
+--------
+Sockets: G G 
+--------
+Load your Crossbow with flaming bolts that explode on impact. The explosion will cause any Grenades in its area of effect to also explode.
+--------
+Explosive Shot
+--------
+Projectile
+--------
+Cost: 0 Mana
+Attack Speed: 70% of base
+Attack Damage: 249%
+--------
+Converts 30% of Physical damage to Fire damage
+--------
+Explosion
+--------
+Converts 80% of Physical damage to Fire damage
+Explosion radius is 2.7 metres
+--------
+Ammunition
+--------
+30% less reload speed
++1 Bolt loaded per clip
+--------
+Skills can be managed in the Skills Panel.

@@ -76,7 +76,7 @@ src/              UI do overlay
 data/             bases, mods, pesos estimados, regras de crafting por liga
 ```
 
-*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).*
+*Decidido: o `item_parser` vive em `crates/item_parser`, lib pura fora do `src-tauri` (ADR 0001).* *O `build` (importação do PoB) segue o mesmo padrão em `crates/build`.*
 
 O **`item_parser` é a fundação**: preço, build e crafting dependem todos do mesmo modelo de item. Modelar bem e cobrir com testes usando textos reais de itens.
 
@@ -196,10 +196,10 @@ O cliente do PoE 2 não expõe os pesos dos modificadores, ao contrário do PoE 
 ## 10. Pontos a verificar no início
 
 - [x] Texto original da política da GGG sobre leitura de clipboard: "Reading from the screen or clipboard may only be performed once per manual key press". Para logs, a única regra é "You may only read this information as long as the user is aware of what you are doing with that data": `log_watcher` contínuo permitido, só leitura, sem disparar entrada no jogo, com opção de ligar/desligar ([pesquisa](research/policies-and-data-sources.md#1-ggg-third-party-policy-reading-clienttxt)).
-- [x] Termos de uso do poe2scout e do poe.ninja para consumo por apps: poe2scout tem API pública, sem termos nem rate limit publicados, e pede `User-Agent` com contato; poe.ninja só tolera os endpoints de economia documentados, bloqueia abuso e não tem SLA (página não lida direto, confirmar no navegador) ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
+- [x] Termos de uso do poe2scout e do poe.ninja para consumo por apps: poe2scout tem API pública, sem termos nem rate limit publicados, e pede `User-Agent` com contato; poe.ninja só tolera os endpoints de economia documentados, bloqueia abuso e não tem SLA (página não lida direto); o poe.ninja não é usado, poe2scout é a fonte única ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
 - [x] Decidir se a API de trade entra, e sob quais limites: entra opcional, desligada por padrão e isolada atrás de uma interface; uma busca + um fetch por tecla, rate limit pelos headers, sem credenciais nem cookies ([ADR 0002](adr/0002-trade-api-optional.md)).
 - [x] Status do registro de apps OAuth na GGG: continua fechado em 29/11/2026 ("We are currently unable to process new applications."); reavaliar depois do 1.0 ([pesquisa](research/policies-and-data-sources.md#3-ggg-oauth-app-registration)).
-- [ ] Formato de exportação do Path of Building para PoE 2.
+- [x] Formato de exportação do Path of Building para PoE 2: XML `<PathOfBuilding2>` comprimido com zlib e codificado em base64 URL-safe; árvore em `<Tree><Spec nodes>`, gemas em `<Skills><SkillSet><Skill><Gem>`, itens em `<Items><Item>` (texto no formato próprio do PoB, não o do Ctrl+C) e `<ItemSet><Slot>`. Lido pelo `crates/build`; detalhes, fontes e perguntas em aberto em [`research/pob-poe2-format.md`](research/pob-poe2-format.md). Falta um código real exportado como fixture.
 - [x] APIs públicas do poe2scout e poe.ninja para PoE 2: endpoints do poe2scout em `api.poe2scout.com/openapi/v1.json` (realm `poe2`, liga atual Forbidden Rites); poe.ninja em `/poe2/api/economy/...` ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
 - [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures; falta o do `Client.txt`.
 - [x] Licença e estado do pyoe2-craftpath: MIT, última versão 0.5.1 (dez/2025), testado no patch 0.4.0, parado na linha publicada; serve de referência de algoritmo, não como dependência. Pesos do Craft of Exile sem licença pública; o Craft of Exile não é usado (ADR 0004, [PR #22](https://github.com/delehner/exiled/pull/22)) ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).

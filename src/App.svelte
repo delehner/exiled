@@ -4,6 +4,7 @@
   import type { CheckEvent, HotkeyIssue } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
+  import UpdateBanner from "./lib/UpdateBanner.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -62,6 +63,8 @@
       <button onclick={() => (hotkeyWarningDismissed = true)} aria-label="Dismiss hotkey warning">×</button>
     </div>
   {/if}
+
+  <UpdateBanner />
 
   {#if settingsOpen}<SettingsPanel />{/if}
 

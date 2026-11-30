@@ -11,6 +11,7 @@
 
 mod hotkeys;
 mod settings;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,6 +82,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(updater::plugin())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -139,13 +141,18 @@ pub fn run() {
             if let Err(e) = build_tray(app, &issues) {
                 log::warn!("could not create the tray icon: {e}");
             }
+
+            updater::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
             get_settings,
             set_settings,
-            get_hotkey_issues
+            get_hotkey_issues,
+            updater::check_update,
+            updater::pending_update,
+            updater::install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running exiled");
