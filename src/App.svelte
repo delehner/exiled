@@ -23,6 +23,7 @@
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
+  import BuildVerdictLine from "./lib/BuildVerdictLine.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -301,6 +302,9 @@
         {#if item.corrupted} · <span class="corrupted">corrupted</span>{/if}
       </p>
     </section>
+
+    <!-- Memory only: the build and this check; no request, no clipboard read. -->
+    <BuildVerdictLine {check} />
 
     <section class="price">
       {#if check.status === "parsed"}

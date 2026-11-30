@@ -29,6 +29,8 @@
 //!   build-wide [`InvestmentPlan`]).
 //! - [`guide`]: [`GuideStep`], [`GuidePosition`].
 //! - [`tools`]: the agent's typed tools, their network use and the per-message budget.
+//! - [`vendor`]: the vendor search string and the "for your build" verdict
+//!   ([`VendorSearch`], [`BuildVerdict`]).
 //! - [`telemetry`]: opt-in consent (off by default, terms version) and where crafting
 //!   weights come from; nothing is sent without a current consent.
 
@@ -41,6 +43,7 @@ pub mod slot;
 pub mod telemetry;
 pub mod tools;
 pub mod upgrade;
+pub mod vendor;
 
 pub use build::{BuildProfile, SlotTarget, StatKind, StatTarget};
 pub use craft::{
@@ -58,6 +61,10 @@ pub use tools::{
 pub use upgrade::{
     InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver, StatDelta, UpgradeReport,
     UpgradeSource, UpgradeSuggestion,
+};
+pub use vendor::{
+    BuildVerdict, CraftBase, TermRole, TermStatus, VendorPreset, VendorSearch, VendorTerm,
+    VerdictKind,
 };
 
 use std::future::Future;

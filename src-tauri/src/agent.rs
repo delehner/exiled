@@ -17,7 +17,9 @@
 //! - **Same answers as the views.** `suggest_upgrades` is the upgrades view's `report`
 //!   (truncated to `limit`), `craft_plan` the Craft view's planner
 //!   (`crafting::craft_plan_for_agent`), `guide_next_steps` the guide's
-//!   `guide::agent::next_steps` (`guide::agent_next_steps`).
+//!   `guide::agent::next_steps` (`guide::agent_next_steps`), `vendor_search_string` the
+//!   Upgrades view's vendor search with every term on (`vendor::search_for_agent`; the
+//!   agent can't copy it: only the player's click writes the clipboard).
 //! - **Game log only with its own opt-in.** Progress reaches a tool output only through
 //!   `ProgressPermit::share` (never the character name).
 //! - **BYOK.** The key lives in the Windows Credential Manager (`keyring-core` with the
@@ -450,6 +452,9 @@ impl ToolBackend for Backend {
                     let shared =
                         progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
                     crate::guide::agent_next_steps(&self.state, *level, *count, shared).await
+                }
+                ToolCall::VendorSearchString { preset } => {
+                    crate::vendor::search_for_agent(&self.state, *preset).await
                 }
             }
         })

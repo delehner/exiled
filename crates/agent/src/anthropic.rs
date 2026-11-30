@@ -551,7 +551,7 @@ mod tests {
             body["system"][0]["cache_control"],
             json!({"type": "ephemeral"})
         );
-        assert_eq!(body["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(body["tools"].as_array().unwrap().len(), 8);
         assert_eq!(body["tools"][0]["name"], "price_item");
         assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
         assert_eq!(

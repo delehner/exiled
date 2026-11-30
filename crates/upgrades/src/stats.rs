@@ -103,7 +103,7 @@ fn weight_multiplier(key: &str) -> f64 {
 }
 
 /// Keys a line counts for: its pseudo totals, else its own template.
-fn keys(template: &str) -> Vec<String> {
+pub(crate) fn keys(template: &str) -> Vec<String> {
     match pseudo_keys(template) {
         Some(keys) => keys.iter().map(|k| k.to_string()).collect(),
         None => vec![template.to_string()],

@@ -39,6 +39,7 @@ mod settings;
 mod telemetry;
 mod updater;
 mod upgrades;
+mod vendor;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -336,6 +337,9 @@ pub fn run() {
             upgrades::get_upgrade_context,
             upgrades::compare_with_slot,
             upgrades::suggest_upgrades,
+            vendor::vendor_search,
+            vendor::copy_vendor_search,
+            vendor::get_build_verdict,
             guide::get_guide,
             guide::set_guide_level,
             crafting::craft_start,

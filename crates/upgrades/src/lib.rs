@@ -14,10 +14,13 @@
 //! clipboard. Costs are in the league's base unit ([`Rates::base_unit`]).
 //!
 //! The value rule (v1 weights, pseudo totals, caps) is in [`stats`].
+//!
+//! [`vendor`]: the vendor search string and the "for your build" verdict on a checked item.
 
 pub mod craft;
 pub mod optimize;
 pub mod stats;
+pub mod vendor;
 
 mod compare;
 mod options;
