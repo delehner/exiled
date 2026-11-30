@@ -109,9 +109,9 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string }[] = [
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
-  price_check: "Ctrl+D",
-  toggle_overlay: "Ctrl+Shift+D",
-  click_through: "Ctrl+Shift+Y",
+  price_check: "F2",
+  toggle_overlay: "F3",
+  click_through: "F4",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -139,6 +139,8 @@ export interface Settings {
   /** The one-time "Copy the item for me is on" notice was dismissed. */
   copy_item_notice_seen: boolean;
   hotkeys: Hotkeys;
+  /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
+  hotkey_defaults_version: number;
   /** League to price in; null = poe2scout's current league. */
   league: string | null;
 }
@@ -158,6 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
   copy_item: true,
   copy_item_notice_seen: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
+  hotkey_defaults_version: 2,
 };
 
 /** What the game log says (`log_watcher::Progress`). */

@@ -24,6 +24,11 @@ pub enum Key {
 /// accepted so the UI can send what the browser reports.
 const NAMED: &[(&str, &[&str])] = &[
     ("Space", &["SPACE"]),
+    ("Tab", &["TAB"]),
+    ("ArrowUp", &["ARROWUP", "UP"]),
+    ("ArrowDown", &["ARROWDOWN", "DOWN"]),
+    ("ArrowLeft", &["ARROWLEFT", "LEFT"]),
+    ("ArrowRight", &["ARROWRIGHT", "RIGHT"]),
     ("Insert", &["INSERT"]),
     ("Delete", &["DELETE", "DEL"]),
     ("Home", &["HOME"]),
@@ -43,9 +48,9 @@ const NAMED: &[(&str, &[&str])] = &[
     ("/", &["/", "SLASH"]),
 ];
 
-/// Keys that exist but are not offered as hotkeys (the game, the chat or Windows need them).
+/// Keys that exist but are not offered as hotkeys (the chat, menus or Windows need them to
+/// work).
 const UNSUPPORTED: &[&str] = &[
-    "TAB",
     "ENTER",
     "NUMPADENTER",
     "ESCAPE",
@@ -56,14 +61,6 @@ const UNSUPPORTED: &[&str] = &[
     "SCROLLLOCK",
     "PRINTSCREEN",
     "PAUSE",
-    "ARROWUP",
-    "ARROWDOWN",
-    "ARROWLEFT",
-    "ARROWRIGHT",
-    "UP",
-    "DOWN",
-    "LEFT",
-    "RIGHT",
     "CONTEXTMENU",
     "NUMPADADD",
     "NUMPADSUBTRACT",
@@ -164,7 +161,7 @@ impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParseError::Empty => f.write_str("Press a key combination"),
-            ParseError::NoKey => f.write_str("Add a key to the modifiers (for example Ctrl+D)"),
+            ParseError::NoKey => f.write_str("Add a key to the modifiers (for example Ctrl+F2)"),
             ParseError::TwoKeys(a, b) => write!(f, "Use one key, not {a} and {b}"),
             ParseError::WindowsKey => f.write_str("The Windows key is kept for Windows shortcuts"),
             ParseError::Unsupported(k) => write!(f, "{k} cannot be used as a hotkey"),
@@ -290,7 +287,9 @@ fn game_use(key: Key) -> Option<&'static str> {
 
 impl Shortcut {
     /// Why the shortcut cannot be used at all, if so: it would fire while typing, or it is a
-    /// Windows, clipboard or game key that must keep working. `None` = usable.
+    /// Windows, clipboard or copy shortcut that must keep working. Only safety and function:
+    /// gameplay keys are the player's call and only get a [`Shortcut::warning`]. `None` =
+    /// usable.
     pub fn rejection(&self) -> Option<String> {
         let keys = self.to_string();
         if !self.ctrl && !self.alt && !self.key.is_function_key() {
@@ -309,6 +308,7 @@ impl Shortcut {
             Key::Letter(b'Z') if only(true, false, false) => "undoes in text fields",
             Key::Letter(b'F') if only(true, false, false) => "searches the stash",
             Key::F(4) if self.alt => "closes the game window",
+            Key::Named("Tab") if only(false, true, false) => "switches windows",
             Key::Named("Space") if only(false, true, false) => "opens the window menu",
             Key::Named("Delete") if self.ctrl && self.alt => "opens the Windows security screen",
             _ => return None,
@@ -316,48 +316,76 @@ impl Shortcut {
         Some(format!("{keys} {reason}; pick another"))
     }
 
-    /// A clash worth knowing about that does not stop the shortcut from working: a Path of
-    /// Exile 2 default binding, or AltGr. `None` = no known clash.
+    /// A clash worth knowing about that does not stop the shortcut from working: its key is
+    /// one players use to move (WASD, arrows, Space) or for skills, flasks or panels (the
+    /// left-hand cluster, Tab, or a Path of Exile 2 default binding), with or without
+    /// modifiers, or AltGr. `None` = no known clash. Exiled's defaults never warn (ADR 0008).
     pub fn warning(&self) -> Option<String> {
         let keys = self.to_string();
         let key = self.key;
-        if self.ctrl {
-            let second_bar = matches!(key, Key::Letter(b'Q' | b'W' | b'E' | b'R' | b'T'));
-            if second_bar && !self.alt && !self.shift {
-                return Some(format!(
-                    "Path of Exile 2 uses {keys} for a skill on the second skill bar by default"
-                ));
-            }
-            if key == Key::Letter(b'U') && !self.alt && !self.shift {
-                return Some(format!(
-                    "Path of Exile 2 opens the atlas passive tree with {keys} by default"
-                ));
-            }
-            if second_bar || matches!(key, Key::Named("Space") | Key::Digit(1 | 2)) {
-                let use_ = game_use(key).unwrap_or("a game action");
-                return Some(format!(
-                    "While you hold Ctrl for the second skill bar, {key} ({use_}) would reach \
-                     exiled instead of the game"
-                ));
-            }
-            if self.alt {
-                return Some(
-                    "Ctrl+Alt is AltGr on many keyboard layouts; it may stop you typing some \
-                     characters"
-                        .into(),
-                );
-            }
-            return None;
+        if is_movement(key) {
+            return Some(format!(
+                "{key} is a movement key in Path of Exile 2 (WASD, arrows, dodge on Space); \
+                 {keys} will get in the way while you move"
+            ));
         }
-        let use_ = game_use(key)?;
-        if !self.alt && !self.shift {
-            return Some(format!("Path of Exile 2 uses {key} for {use_} by default"));
+        if let Some(use_) = gameplay_use(key) {
+            return Some(format!(
+                "{key} is a gameplay key in Path of Exile 2 ({use_}); {keys} can get in the way \
+                 while you play"
+            ));
         }
-        Some(format!(
-            "Path of Exile 2 uses {key} for {use_}; while you hold Alt (highlight) or Shift \
-             (attack in place), {key} would reach exiled instead of the game"
-        ))
+        if self.ctrl && self.alt {
+            return Some(
+                "Ctrl+Alt is AltGr on many keyboard layouts; it may stop you typing some \
+                 characters"
+                    .into(),
+            );
+        }
+        None
     }
+}
+
+/// Movement and dodge: WASD, the arrow keys and Space (dodge roll).
+fn is_movement(key: Key) -> bool {
+    matches!(
+        key,
+        Key::Letter(b'W' | b'A' | b'S' | b'D')
+            | Key::Named("Space" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight")
+    )
+}
+
+/// The left-hand cluster players keep their fingers on (skills, flasks, panels), whether or
+/// not the game binds the key by default; WASD and Space are movement, checked first.
+const LEFT_CLUSTER: &[Key] = &[
+    Key::Letter(b'Q'),
+    Key::Letter(b'E'),
+    Key::Letter(b'R'),
+    Key::Letter(b'T'),
+    Key::Letter(b'F'),
+    Key::Letter(b'G'),
+    Key::Letter(b'Z'),
+    Key::Letter(b'X'),
+    Key::Letter(b'C'),
+    Key::Letter(b'V'),
+    Key::Letter(b'B'),
+    Key::Digit(1),
+    Key::Digit(2),
+    Key::Digit(3),
+    Key::Digit(4),
+    Key::Digit(5),
+    Key::Named("`"),
+    Key::Named("Tab"),
+];
+
+/// What the game uses the key for, for keys players press while playing: a Path of Exile 2
+/// default binding, or the left-hand cluster.
+fn gameplay_use(key: Key) -> Option<&'static str> {
+    game_use(key).or_else(|| {
+        LEFT_CLUSTER
+            .contains(&key)
+            .then_some("left-hand gameplay keys")
+    })
 }
 
 #[cfg(test)]
@@ -391,6 +419,9 @@ mod tests {
             "Alt+F9",
             "Ctrl+Numpad0",
             "Ctrl+Delete",
+            "Ctrl+Tab",
+            "Ctrl+ArrowUp",
+            "Alt+ArrowLeft",
             "Ctrl+-",
             "Ctrl+=",
             "Ctrl+[",
@@ -422,10 +453,10 @@ mod tests {
         assert_eq!(err("Ctrl+D+E"), ParseError::TwoKeys("D".into(), "E".into()));
         assert_eq!(err("Win+D"), ParseError::WindowsKey);
         assert_eq!(err("Ctrl+MetaLeft+D"), ParseError::WindowsKey);
-        assert_eq!(err("Ctrl+Tab"), ParseError::Unsupported("Tab".into()));
+        assert_eq!(err("Ctrl+Escape"), ParseError::Unsupported("Escape".into()));
         assert_eq!(
-            err("Ctrl+ArrowUp"),
-            ParseError::Unsupported("ArrowUp".into())
+            err("Ctrl+Backspace"),
+            ParseError::Unsupported("Backspace".into())
         );
         assert_eq!(err("Ctrl+Enter"), ParseError::Unsupported("Enter".into()));
         assert_eq!(err("Ctrl+F13"), ParseError::Unsupported("F13".into()));
@@ -442,7 +473,7 @@ mod tests {
 
     #[test]
     fn keys_without_ctrl_or_alt_are_rejected_except_function_keys() {
-        for text in ["D", "Shift+D", "Space", "Numpad1", "Shift+1"] {
+        for text in ["D", "Shift+D", "Space", "Numpad1", "Shift+1", "Shift+Y"] {
             let reason = sc(text).rejection().unwrap();
             assert!(reason.starts_with("Add Ctrl or Alt"), "{text}: {reason}");
         }
@@ -465,9 +496,17 @@ mod tests {
             "Ctrl+Alt+F4",
             "Alt+Space",
             "Ctrl+Alt+Delete",
+            "Alt+Tab",
         ] {
             assert!(sc(text).rejection().is_some(), "{text} should be rejected");
         }
+        assert_eq!(
+            sc("Alt+Tab").rejection().unwrap(),
+            "Alt+Tab switches windows; pick another"
+        );
+        // Tab with other modifiers is a gameplay key (map): a warning, not a refusal.
+        assert_eq!(sc("Ctrl+Tab").rejection(), None);
+        assert_eq!(sc("Alt+Shift+Tab").rejection(), None);
         assert_eq!(
             sc("Ctrl+C").rejection().unwrap(),
             "Ctrl+C copies items in the game; pick another"
@@ -478,36 +517,89 @@ mod tests {
     }
 
     #[test]
-    fn game_defaults_warn_but_are_allowed() {
+    fn movement_keys_warn_but_the_player_may_use_them() {
+        for text in [
+            "Ctrl+W",
+            "Ctrl+Shift+A",
+            "Alt+S",
+            "Ctrl+D",
+            "Ctrl+Shift+D",
+            "Ctrl+Alt+Shift+D",
+            "Ctrl+Space",
+            "Shift+Alt+Space",
+            "Ctrl+ArrowUp",
+            "Alt+Left",
+        ] {
+            assert_eq!(sc(text).rejection(), None, "{text}");
+            let warning = sc(text).warning().unwrap();
+            assert!(warning.contains("movement key"), "{text}: {warning}");
+        }
+        assert_eq!(
+            sc("Ctrl+D").warning().unwrap(),
+            "D is a movement key in Path of Exile 2 (WASD, arrows, dodge on Space); Ctrl+D will \
+             get in the way while you move"
+        );
+    }
+
+    #[test]
+    fn gameplay_keys_warn_with_any_modifier() {
         let warns = |t: &str| sc(t).rejection().is_none() && sc(t).warning().is_some();
-        assert!(warns("Ctrl+Q"));
-        assert!(warns("Ctrl+T"));
-        assert!(warns("Ctrl+U"));
-        assert!(warns("Ctrl+Space"));
-        assert!(warns("Ctrl+Shift+W"));
-        assert!(warns("Alt+D"), "Alt (highlight) + D (detonate)");
-        assert!(warns("Alt+Shift+T"), "the old click-through key");
-        assert!(warns("Alt+1"));
-        assert!(warns("F1"));
-        assert!(warns("F8"));
+        // Left-hand cluster, bound by default or not.
+        for text in [
+            "Ctrl+Q",
+            "Ctrl+T",
+            "Alt+E",
+            "Ctrl+Shift+R",
+            "Ctrl+G",
+            "Alt+B",
+            "Ctrl+Shift+X",
+            "Alt+1",
+            "Ctrl+3",
+            "Ctrl+5",
+            "Ctrl+`",
+            "Alt+C",
+            "Ctrl+Tab",
+        ] {
+            assert!(warns(text), "{text}");
+        }
+        // Path of Exile 2 default bindings outside the cluster.
+        for text in [
+            "Ctrl+U",
+            "Ctrl+I",
+            "Alt+P",
+            "Ctrl+Shift+O",
+            "Ctrl+6",
+            "F1",
+            "F8",
+        ] {
+            assert!(warns(text), "{text}");
+        }
         assert!(warns("Ctrl+Alt+Y"), "AltGr");
         assert_eq!(
-            sc("Alt+D").warning().unwrap(),
-            "Path of Exile 2 uses D for detonate; while you hold Alt (highlight) or Shift \
-             (attack in place), D would reach exiled instead of the game"
+            sc("Ctrl+Shift+Q").warning().unwrap(),
+            "Q is a gameplay key in Path of Exile 2 (a skill); Ctrl+Shift+Q can get in the way \
+             while you play"
+        );
+        assert_eq!(
+            sc("Ctrl+G").warning().unwrap(),
+            "G is a gameplay key in Path of Exile 2 (the skills panel); Ctrl+G can get in the \
+             way while you play"
         );
     }
 
     #[test]
     fn defaults_and_free_keys_have_no_warning() {
         for text in [
-            "Ctrl+D",
-            "Ctrl+Shift+D",
+            "F2",
+            "F3",
+            "F4",
+            "Ctrl+F2",
+            "F6",
+            "F10",
             "Ctrl+Shift+Y",
             "Alt+Y",
-            "Alt+S",
-            "F6",
-            "Ctrl+F5",
+            "Ctrl+Numpad1",
+            "Ctrl+Home",
         ] {
             assert_eq!(sc(text).rejection(), None, "{text}");
             assert_eq!(sc(text).warning(), None, "{text}");

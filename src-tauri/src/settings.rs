@@ -33,6 +33,15 @@ pub struct Settings {
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
+    /// Defaults version the hotkeys were saved under ([`hotkey::DEFAULTS_VERSION`]). Missing
+    /// = 1 (ADR 0007's Ctrl+D, Ctrl+Shift+D, Ctrl+Shift+Y): those move to the ADR 0008
+    /// defaults when loaded, unless the player changed them.
+    #[serde(default = "legacy_defaults_version")]
+    pub hotkey_defaults_version: u32,
+}
+
+fn legacy_defaults_version() -> u32 {
+    1
 }
 
 impl Default for Settings {
@@ -46,6 +55,7 @@ impl Default for Settings {
             copy_item: true,
             copy_item_notice_seen: false,
             hotkeys: hotkey::Hotkeys::default(),
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
         }
     }
 }
@@ -82,19 +92,31 @@ impl Settings {
         }
         Ok(Self {
             hotkeys: checked.hotkeys,
+            // Hotkeys saved from the UI are the player's choice under the current defaults.
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             ..self.validated()
         })
     }
 
-    /// [`Settings::validated`] plus hotkeys safe to register (unusable ones back to their
-    /// defaults, or off), for settings read from disk. Each change is logged.
+    /// [`Settings::validated`] for settings read from disk: hotkeys still on the defaults of
+    /// an older version move to the current ones, then unusable ones go back to their
+    /// defaults (or off). Each change is logged.
     fn loaded(self) -> Self {
-        let (hotkeys, notes) = self.hotkeys.sanitized();
+        let migrated = self.hotkeys.migrate_defaults(self.hotkey_defaults_version);
+        if migrated != self.hotkeys {
+            log::info!(
+                "settings: hotkeys moved to the new defaults: {:?} -> {:?}",
+                self.hotkeys,
+                migrated
+            );
+        }
+        let (hotkeys, notes) = migrated.sanitized();
         for note in notes {
             log::warn!("settings: {note}");
         }
         Self {
             hotkeys,
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             ..self.validated()
         }
     }
@@ -157,10 +179,11 @@ mod tests {
                 "copy_item": true,
                 "copy_item_notice_seen": false,
                 "hotkeys": {
-                    "price_check": "Ctrl+D",
-                    "toggle_overlay": "Ctrl+Shift+D",
-                    "click_through": "Ctrl+Shift+Y"
-                }
+                    "price_check": "F2",
+                    "toggle_overlay": "F3",
+                    "click_through": "F4"
+                },
+                "hotkey_defaults_version": 2
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -221,6 +244,31 @@ mod tests {
     }
 
     #[test]
+    fn old_default_hotkeys_move_to_the_new_defaults_custom_ones_stay() {
+        let dir = temp_dir("old-defaults");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"hotkeys":{"price_check":"Ctrl+D","toggle_overlay":"Alt+Y","click_through":"Ctrl+Shift+Y"}}"#,
+        )
+        .unwrap();
+        let s = load(&file);
+        assert_eq!(s.hotkeys.price_check.as_deref(), Some("F2"));
+        assert_eq!(s.hotkeys.toggle_overlay.as_deref(), Some("Alt+Y"));
+        assert_eq!(s.hotkeys.click_through.as_deref(), Some("F4"));
+        assert_eq!(s.hotkey_defaults_version, hotkey::DEFAULTS_VERSION);
+        // Chosen again after the update (saved with the current version): kept.
+        std::fs::write(
+            &file,
+            r#"{"hotkeys":{"price_check":"Ctrl+D"},"hotkey_defaults_version":2}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&file).hotkeys.price_check.as_deref(), Some("Ctrl+D"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn unusable_hotkeys_in_the_file_fall_back() {
         let dir = temp_dir("hotkeys");
         let file = path(&dir);
@@ -232,7 +280,7 @@ mod tests {
         .unwrap();
         let s = load(&file);
         assert!(!s.copy_item);
-        assert_eq!(s.hotkeys.price_check.as_deref(), Some("Ctrl+D"));
+        assert_eq!(s.hotkeys.price_check.as_deref(), Some("F2"));
         assert_eq!(s.hotkeys.toggle_overlay, None);
         assert_eq!(s.hotkeys.click_through.as_deref(), Some("Alt+Y"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -319,6 +367,7 @@ mod tests {
                 toggle_overlay: None,
                 click_through: Some("F6".into()),
             },
+            hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
