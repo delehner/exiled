@@ -34,12 +34,12 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         own_targets: OWN_TARGETS.iter().map(|t| (*t).to_string()).collect(),
     };
     match file_log::init(config) {
-        Ok(path) => {
+        // The full path holds the Windows user name; never log it.
+        Ok(_) => {
             file_log::install_panic_hook();
             log::info!(
-                "exiled {} started, log level {level}, log file {}",
-                app.package_info().version,
-                path.display()
+                "exiled {} started, log level {level}",
+                app.package_info().version
             );
         }
         Err(e) => eprintln!("exiled: could not start the file logger: {e}"),

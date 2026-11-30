@@ -139,8 +139,15 @@ impl FileLogger {
         if out.size > 0 && out.size + len > self.max_bytes {
             // Close before renaming (Windows refuses to rename an open file).
             out.file = None;
-            let _ = fs::rename(&self.path, &self.rotated);
             out.size = 0;
+            if fs::rename(&self.path, &self.rotated).is_err() {
+                // Keep the cap: start the current file over instead of growing it.
+                match truncate(&self.path) {
+                    Ok(file) => out.file = Some(file),
+                    // Nowhere to report it; try again on the next record.
+                    Err(_) => return,
+                }
+            }
         }
         if out.file.is_none() {
             match open(&self.path) {
@@ -191,6 +198,14 @@ fn open(path: &Path) -> io::Result<(File, u64)> {
     let file = OpenOptions::new().create(true).append(true).open(path)?;
     let size = file.metadata()?.len();
     Ok((file, size))
+}
+
+fn truncate(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .create(true)
+        .open(path)
 }
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ` in UTC. Times before 1970 print as the epoch.
@@ -360,6 +375,27 @@ mod tests {
         assert_eq!(rotated, "x".repeat(150));
         let current = fs::read_to_string(dir.join("exiled.log")).unwrap();
         assert!(current.contains("does not fit"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_the_cap_when_rotation_fails() {
+        let dir = temp_dir("rename-fails");
+        // A non-empty directory where the rotated file goes makes the rename fail.
+        fs::create_dir_all(dir.join("exiled.log.1").join("blocker")).unwrap();
+        let logger = FileLogger::new(config(&dir, 200, LevelFilter::Info)).unwrap();
+        for i in 0..30 {
+            emit(
+                &logger,
+                Level::Warn,
+                "exiled_lib",
+                &format!("message number {i:02}"),
+            );
+        }
+        let current = fs::read_to_string(dir.join("exiled.log")).unwrap();
+        assert!(current.len() <= 200, "{}", current.len());
+        assert!(current.contains("message number 29"));
+        assert!(!current.contains("message number 00"));
         let _ = fs::remove_dir_all(&dir);
     }
 

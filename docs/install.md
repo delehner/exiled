@@ -87,15 +87,6 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 
 ## Troubleshooting
 
-### Log file
-
-exiled writes what goes wrong (a hotkey taken by another app, an invalid settings file, a failed price lookup or update check, a crash) to `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log`. Right-click the tray icon → **Open log folder** to open it. The file is capped at 1 MB; when it fills up it becomes `exiled.log.1` (replacing the older one) and a new `exiled.log` starts, so the logs never take more than about 2 MB. Times are in UTC.
-
-The log never holds clipboard text that is not an item, nor keys or tokens. Attach `exiled.log` (and `exiled.log.1`, if there is one) when you report a problem.
-
-For more detail, set the environment variable `EXILED_LOG` to `debug` (for example `setx EXILED_LOG debug` in a terminal), then quit exiled from the tray and start it again. Remove the variable (or set it to `info`) to go back to the default. Other values: `warn`, `error`, `trace`, `off`.
-
-
 | Problem | Fix |
 | --- | --- |
 | Alt+D or Alt+Shift+T does nothing | Another app already uses that key. exiled keeps running without it: the tray menu shows e.g. "Alt+D unavailable (used by another app)", the tray tooltip lists it, and the overlay shows a warning (open it from the tray; you can dismiss it with ×). Close or rebind the other app, then quit exiled from the tray and start it again. |
@@ -103,3 +94,11 @@ For more detail, set the environment variable `EXILED_LOG` to `debug` (for examp
 | "The clipboard does not hold a Path of Exile item" | Hover the item in game and press Ctrl+C before Alt+D. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
 | "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
+
+### Log file
+
+exiled writes what goes wrong (a hotkey taken by another app, an invalid settings file, a failed price lookup or update check, a crash) to `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log`. Right-click the tray icon → **Open log folder** to open it. The file is capped at 1 MB; when it fills up it becomes `exiled.log.1` (replacing the older one) and a new `exiled.log` starts, so the logs never take more than about 2 MB. Times are in UTC.
+
+The log never holds clipboard text that is not an item, nor keys or tokens. Attach `exiled.log` (and `exiled.log.1`, if there is one) when you report a problem.
+
+For more detail, set the environment variable `EXILED_LOG` to `debug` (for example `setx EXILED_LOG debug` in a terminal), then quit exiled from the tray and start it again. Remove the variable (or set it to `info`) to go back to the default. Other values: `warn`, `error`, `trace`, `off`.
