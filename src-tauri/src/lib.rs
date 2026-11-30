@@ -4,7 +4,12 @@
 //! key press, after the player copied the item with Ctrl+C. Nothing here sends input to
 //! the game. Normal/magic/rare items are priced by the trade API only when the player
 //! turned it on in the settings (off by default, ADR 0002).
+//!
+//! The tray icon is the way to reach the overlay without a hotkey and to quit. A hotkey
+//! another app already owns does not stop the app: it is logged, shown in the tray and
+//! reported to the UI (`get_hotkey_issues`).
 
+mod hotkeys;
 mod settings;
 
 use std::path::PathBuf;
@@ -12,16 +17,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+use hotkeys::HotkeyIssue;
 use settings::Settings;
 
 const OVERLAY: &str = "overlay";
 /// `NoPrice` reason for normal/magic/rare items while trade pricing is off. The UI keys on
 /// this exact string.
 const TRADE_DISABLED: &str = "trade_disabled";
+
+const TRAY: &str = "exiled";
+const MENU_SHOW: &str = "tray:show";
+const MENU_SETTINGS: &str = "tray:settings";
+const MENU_QUIT: &str = "tray:quit";
 
 /// What the UI receives for each price check.
 #[derive(Clone, Serialize)]
@@ -51,6 +64,8 @@ struct State {
     settings_file: PathBuf,
     /// Serializes `set_settings` so the file on disk and `settings` never diverge.
     save_lock: tauri::async_runtime::Mutex<()>,
+    /// Hotkeys that failed to register at startup.
+    hotkey_issues: RwLock<Vec<HotkeyIssue>>,
 }
 
 impl State {
@@ -89,9 +104,12 @@ pub fn run() {
                 settings: RwLock::new(loaded),
                 settings_file,
                 save_lock: tauri::async_runtime::Mutex::new(()),
+                hotkey_issues: RwLock::new(Vec::new()),
             });
             app.manage(state.clone());
+            let warm = state.clone();
             tauri::async_runtime::spawn(async move {
+                let state = warm;
                 if let Err(e) = state.pricer.warm_up().await {
                     log::warn!("price warm-up failed: {e}");
                 }
@@ -99,14 +117,35 @@ pub fn run() {
                     warm_up_trade(&state).await;
                 }
             });
-            app.global_shortcut().register(price_check)?;
-            app.global_shortcut().register(toggle_click_through)?;
+
+            // One by one, so a hotkey owned by another app does not block the others or
+            // the app itself.
+            let mut issues = Vec::new();
+            for (shortcut, keys, action) in [
+                (price_check, "Alt+D", "price check"),
+                (toggle_click_through, "Alt+Shift+T", "click-through"),
+            ] {
+                if let Err(e) = app.global_shortcut().register(shortcut) {
+                    log::warn!("could not register {keys} ({action}): {e}");
+                    issues.push(HotkeyIssue { keys, action });
+                }
+            }
+            *state
+                .hotkey_issues
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = issues.clone();
+
+            // Without a tray the overlay still works by hotkey; don't abort over it.
+            if let Err(e) = build_tray(app, &issues) {
+                log::warn!("could not create the tray icon: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
             get_settings,
-            set_settings
+            set_settings,
+            get_hotkey_issues
         ])
         .run(tauri::generate_context!())
         .expect("error while running exiled");
@@ -115,6 +154,16 @@ pub fn run() {
 #[tauri::command]
 fn hide_overlay(window: WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
+}
+
+/// Hotkeys that could not be registered at startup; empty when all work.
+#[tauri::command]
+fn get_hotkey_issues(state: tauri::State<'_, Arc<State>>) -> Vec<HotkeyIssue> {
+    state
+        .hotkey_issues
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
 #[tauri::command]
@@ -235,6 +284,91 @@ fn on_toggle_click_through(app: &AppHandle) {
     let enabled = !state.click_through.fetch_xor(true, Ordering::SeqCst);
     let _ = window.set_ignore_cursor_events(enabled);
     let _ = window.emit("click-through", enabled);
+}
+
+/// Tray icon with Show overlay, Settings, the unavailable hotkeys (disabled) and Quit.
+/// Left click shows the overlay; right click opens the menu.
+fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_SHOW,
+        "Show overlay",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_SETTINGS,
+        "Settings",
+        true,
+        None::<&str>,
+    )?)?;
+    if !issues.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        for issue in issues {
+            menu.append(&MenuItem::new(
+                app,
+                issue.menu_label(),
+                false,
+                None::<&str>,
+            )?)?;
+        }
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_QUIT,
+        "Quit",
+        true,
+        None::<&str>,
+    )?)?;
+
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .tooltip(hotkeys::tooltip(issues))
+        .on_menu_event(on_tray_menu)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_from_tray(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    // The tray keeps itself alive in the app's resource table.
+    tray.build(app)?;
+    Ok(())
+}
+
+fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
+    match event.id().as_ref() {
+        MENU_SHOW => {
+            show_from_tray(app);
+        }
+        MENU_SETTINGS => {
+            if let Some(window) = show_from_tray(app) {
+                let _ = window.emit("open-settings", ());
+            }
+        }
+        MENU_QUIT => app.exit(0),
+        _ => {}
+    }
+}
+
+/// Shows and focuses the overlay. Only from the tray: the player is outside the game
+/// then, so taking focus is fine (the hotkey path never takes it).
+fn show_from_tray(app: &AppHandle) -> Option<WebviewWindow> {
+    let window = app.get_webview_window(OVERLAY)?;
+    show_near_right_edge(&window);
+    let _ = window.set_focus();
+    Some(window)
 }
 
 fn show_near_right_edge(window: &WebviewWindow) {

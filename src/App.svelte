@@ -1,20 +1,28 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
-  import type { CheckEvent } from "./lib/types";
+  import type { CheckEvent, HotkeyIssue } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
   let settingsOpen = $state(false);
+  let hotkeyIssues = $state<HotkeyIssue[]>([]);
 
   $effect(() => {
     const unlisten = [
       listen<CheckEvent>("check", (e) => (check = e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
+      // Tray menu → Settings.
+      listen("open-settings", () => (settingsOpen = true)),
     ];
     return () => unlisten.forEach((p) => p.then((f) => f()));
+  });
+
+  // Hotkeys are registered once at startup, so one read is enough.
+  $effect(() => {
+    invoke<HotkeyIssue[]>("get_hotkey_issues").then((issues) => (hotkeyIssues = issues));
   });
 
   const hide = () => invoke("hide_overlay");
@@ -39,6 +47,14 @@
     >
     <button onclick={hide} aria-label="Hide">×</button>
   </header>
+
+  {#if hotkeyIssues.length}
+    <ul class="warning" role="alert">
+      {#each hotkeyIssues as issue}
+        <li><kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Close that app and restart exiled.</li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if settingsOpen}<SettingsPanel />{/if}
 
@@ -140,6 +156,15 @@
   button:focus-visible {
     outline: 2px solid #c8a46a;
     outline-offset: 1px;
+  }
+  .warning {
+    list-style: none;
+    margin: 0 0 8px;
+    padding: 6px 8px;
+    color: #e8b36a;
+    background: #3b2a12;
+    border: 1px solid #7a5520;
+    border-radius: 4px;
   }
   .link {
     padding: 2px 8px;
