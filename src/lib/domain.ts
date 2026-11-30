@@ -262,6 +262,27 @@ export interface GuidePosition {
   next: GuideStep[];
 }
 
+/** `domain::GearStat`: one key stat of a gear progression "now" target. */
+export interface GearStat {
+  stat: string;
+  min: number | null;
+  label: string;
+}
+
+/** `domain::GearProgression`: what to wear in a slot now, on the way to the build's item. */
+export interface GearProgression {
+  slots: string[];
+  level: number;
+  fraction: number;
+  now_text: string;
+  now_stats: GearStat[];
+  goal: SlotTarget;
+  goal_level: number | null;
+  goal_wearable: boolean;
+  goal_budget: number | null;
+  goal_unit: string | null;
+}
+
 /** `domain::WeightsOrigin`: uniform and local are on this machine; server = opt-in aggregates. */
 export type WeightsOrigin = "uniform" | "data" | "local" | "server";
 

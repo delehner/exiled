@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use domain::tools::{SharedProgress, ToolOutput};
-use domain::{CharacterProgress, GuidePosition, GuideStep};
+use domain::{CharacterProgress, GearProgression, GuidePosition, GuideStep};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
@@ -61,6 +61,56 @@ pub struct GuideView {
     pub level_source: LevelSource,
     pub typed_level: Option<u32>,
     pub tree: TreeStatus,
+    /// What to wear in each slot at the position's level on the way to the build's
+    /// items (`upgrades::progression`); prices only on the "Price it" click
+    /// (`price_guide_gear`).
+    pub gear: Vec<GearProgression>,
+}
+
+/// The level the gear progression is for: the position's, else the build's, else 1.
+fn gear_level(position: &GuidePosition, build: &build::Build) -> u32 {
+    position.level.or(build.level).unwrap_or(1).clamp(1, 100)
+}
+
+/// The gear progression of the build at `level`.
+fn gear(state: &State, build: &build::Build, level: u32) -> Vec<GearProgression> {
+    let goal_levels: Vec<(String, Option<u32>)> = build
+        .equipped_items()
+        .into_iter()
+        .filter_map(|e| {
+            let slot = e.slots.first()?.clone();
+            Some((slot, e.item.and_then(|i| i.requirements.level)))
+        })
+        .collect();
+    let fraction = pricing::progression_fraction(level, build.level.unwrap_or(level));
+    upgrades::progression::plan(
+        &build.profile(),
+        &goal_levels,
+        level,
+        fraction,
+        state.builds.cost_summary().as_ref(),
+    )
+}
+
+/// The item of the build's slot for the gear progression's price, and the fraction.
+pub(crate) async fn progression_item(
+    state: &State,
+    slot: &str,
+    level: u32,
+) -> Result<(item_parser::Item, f64), String> {
+    let build = state
+        .builds
+        .active()
+        .await?
+        .ok_or_else(|| "Import a build first".to_string())?;
+    let item = build
+        .equipped_items()
+        .into_iter()
+        .find(|e| e.slots.first().map(String::as_str) == Some(slot))
+        .and_then(|e| e.item)
+        .ok_or_else(|| format!("The build has no readable item in {slot}"))?;
+    let fraction = pricing::progression_fraction(level, build.level.unwrap_or(level));
+    Ok((item, fraction))
 }
 
 enum TreeState {
@@ -385,12 +435,14 @@ pub async fn get_guide(state: tauri::State<'_, Arc<State>>) -> Result<Option<Gui
     let steps = state.guide.steps(&build, tree.as_deref());
     let progress = log_progress(&state);
     let (position, level_source) = state.guide.position(&steps, build.level, progress.as_ref());
+    let gear = gear(&state, &build, gear_level(&position, &build));
     Ok(Some(GuideView {
         steps,
         position,
         level_source,
         typed_level: *lock(&state.guide.typed_level),
         tree: tree_status,
+        gear,
     }))
 }
 

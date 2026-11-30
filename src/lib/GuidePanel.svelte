@@ -3,11 +3,16 @@
   // gear of the imported build at the character's level. The level is the one the player
   // types here, else the game log's (only with "Read game log" on; local), else the
   // build's. Gear steps link to upgrades and crafting; navigating never searches trade nor
-  // reads the clipboard. "Done" marks stay on this machine (localStorage).
+  // reads the clipboard. "Done" marks stay on this machine (localStorage); a mark can be
+  // undone from the "Done" list, and "Reset progress" clears them all.
+  // Gear for your level (upgrades::progression): per slot, an item the character can wear
+  // now with the slot's key stats, and the build's item as the long-term goal. "Price it"
+  // is the only thing that searches trade: one search per click (price_guide_gear).
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import type { GuidePosition, GuideStep } from "./domain";
+  import type { GearProgression, GuidePosition, GuideStep } from "./domain";
   import { navigate } from "./nav.svelte";
+  import type { Quote, SearchError } from "./types";
 
   /** `guide::GuideView` (src-tauri/src/guide.rs). */
   interface GuideView {
@@ -16,7 +21,11 @@
     level_source: "typed" | "log" | "build" | "none";
     typed_level: number | null;
     tree: { loaded: boolean; game_version: string | null; note: string | null };
+    gear: GearProgression[];
   }
+
+  /** A "Price it" result per slot. */
+  type GearPrice = { state: "busy" } | { state: "priced"; quote: Quote } | { state: "error"; message: string };
 
   const SHOWN = 5;
 
@@ -25,7 +34,10 @@
   let error = $state<string | null>(null);
   let levelText = $state("");
   let showAll = $state(false);
+  let showDone = $state(false);
+  let confirmReset = $state(false);
   let done = $state<Set<string>>(new Set());
+  let prices = $state<Record<string, GearPrice>>({});
 
   /** Small stable hash of the step ids, so marks belong to one build. */
   function buildKey(steps: GuideStep[]): string {
@@ -43,17 +55,61 @@
     }
   }
 
-  function toggleDone(id: string) {
+  function saveDone(next: Set<string>) {
     if (!guide) return;
-    const next = new Set(done);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
     done = next;
     try {
-      localStorage.setItem(buildKey(guide.steps), JSON.stringify([...next]));
+      if (next.size === 0) localStorage.removeItem(buildKey(guide.steps));
+      else localStorage.setItem(buildKey(guide.steps), JSON.stringify([...next]));
     } catch (e) {
       console.warn("could not save the guide marks", e);
     }
+  }
+
+  /** Marks a step done, or undoes the mark: both ways, saved right away. */
+  function toggleDone(id: string) {
+    const next = new Set(done);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    saveDone(next);
+  }
+
+  /** "Reset progress": clears every mark of this build (asks for a second click). */
+  function resetProgress() {
+    if (!confirmReset) {
+      confirmReset = true;
+      return;
+    }
+    confirmReset = false;
+    showDone = false;
+    saveDone(new Set());
+  }
+
+  async function priceGear(slot: string) {
+    if (!guide || prices[slot]?.state === "busy") return;
+    const level = guide.gear.find((g) => g.slots[0] === slot)?.level;
+    if (!level) return;
+    prices = { ...prices, [slot]: { state: "busy" } };
+    try {
+      const quote = await invoke<Quote>("price_guide_gear", { slot, level });
+      prices = { ...prices, [slot]: { state: "priced", quote } };
+    } catch (e: unknown) {
+      const err = e as Partial<SearchError>;
+      const message =
+        err?.message === "trade_disabled"
+          ? "The trade site is off in the settings."
+          : err?.no_listings
+            ? "No listings at this level and these stats."
+            : err?.wait_secs
+              ? `Rate limited: try again in ${err.wait_secs} s.`
+              : String(err?.message ?? e);
+      prices = { ...prices, [slot]: { state: "error", message } };
+    }
+  }
+
+  function money(value: number, unit: string | null): string {
+    const shown = value >= 10 ? Math.round(value).toString() : value.toFixed(1);
+    return unit ? `${shown} ${unit}` : shown;
   }
 
   async function refresh() {
@@ -74,7 +130,11 @@
   $effect(() => {
     refresh();
     const unlisten = listen<GuidePosition>("guide-position", (e) => {
-      if (guide) guide = { ...guide, position: e.payload };
+      if (!guide) return;
+      const levelChanged = guide.position.level !== e.payload.level;
+      guide = { ...guide, position: e.payload };
+      // The gear for your level follows the level.
+      if (levelChanged) refresh();
     });
     return () => {
       unlisten.then((f) => f());
@@ -83,6 +143,7 @@
 
   async function setLevel(level: number | null) {
     error = null;
+    prices = {};
     try {
       await invoke("set_guide_level", { level });
       await refresh();
@@ -105,6 +166,8 @@
 
   const upcoming = $derived(guide ? guide.steps.slice(guide.position.done).filter((s) => !done.has(s.id)) : []);
   const shown = $derived(showAll ? upcoming : upcoming.slice(0, SHOWN));
+  const doneSteps = $derived(guide ? guide.steps.filter((s) => done.has(s.id)) : []);
+  const gearLevel = $derived(guide?.gear[0]?.level ?? null);
   const source = $derived.by(() => {
     if (!guide) return "";
     const level = guide.position.level;
@@ -145,6 +208,14 @@
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
+    <aside class="import-tip" aria-label="Import the passive tree in game">
+      <strong>See the whole tree in game:</strong> Path of Exile 2 has an in-game <em>Build Planner</em> that loads
+      <code>.build</code> files from <code>Documents\My Games\Path of Exile 2\BuildPlanner</code>. Path of Building 2
+      writes one: <em>Import/Export Build</em> → <em>Export to in-game build planner</em>, then open the Build Planner in
+      game. It is a file, not a code to paste, so there is nothing to copy from here. Follow the order below to allocate
+      the points. (From Path of Building 2's exporter; the in-game steps may change with patches.)
+    </aside>
+
     {#if upcoming.length === 0}
       <p class="muted">Nothing left at this level. {guide.position.done} earlier steps are behind you.</p>
     {:else}
@@ -175,6 +246,81 @@
           >{showAll ? "Show only the next steps" : `Show all ${upcoming.length} remaining steps`}</button
         >
       {/if}
+    {/if}
+
+    {#if doneSteps.length > 0}
+      <div class="done-bar">
+        <button class="link" onclick={() => (showDone = !showDone)} aria-expanded={showDone}
+          >{showDone ? "Hide" : "Show"} {doneSteps.length} step{doneSteps.length === 1 ? "" : "s"} marked done</button
+        >
+        <button class="link" onclick={resetProgress}
+          >{confirmReset ? "Click again to clear every mark" : "Reset progress"}</button
+        >
+        {#if confirmReset}
+          <button class="link" onclick={() => (confirmReset = false)}>Keep them</button>
+        {/if}
+      </div>
+      {#if showDone}
+        <ol class="steps done-list">
+          {#each doneSteps as step (step.id)}
+            <li class={step.kind.kind}>
+              <label>
+                <input type="checkbox" checked onchange={() => toggleDone(step.id)} />
+                <span class="lvl">{step.level ?? "·"}</span>
+                <span class="text">{step.text}</span>
+              </label>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    {/if}
+
+    {#if guide.gear.length > 0}
+      <h3>Gear for level {gearLevel}</h3>
+      <p class="muted">
+        What to wear now on the way to the build's items: an item you can equip at your level with the slot's key stats,
+        then the build's item as the long-term goal. Prices only when you click "Price it" (one trade search).
+      </p>
+      <ul class="gear">
+        {#each guide.gear as g (g.slots[0])}
+          {@const slot = g.slots[0]}
+          {@const price = prices[slot]}
+          <li>
+            <span class="slot">{g.slots.join(" / ")}</span>
+            {#if g.goal_wearable}
+              <span class="now">You can wear the goal now (requires level {g.goal_level}).</span>
+            {/if}
+            <span class="now">Now: {g.now_text}</span>
+            <span class="actions">
+              <button class="link" disabled={price?.state === "busy"} onclick={() => priceGear(slot)}
+                >{price?.state === "busy" ? "Searching…" : price ? "Price again" : "Price it"}</button
+              >
+              {#if price?.state === "priced"}
+                <span class="price"
+                  >about {money(price.quote.value, price.quote.unit)}{price.quote.volume
+                    ? ` (${price.quote.volume} listings)`
+                    : ""}</span
+                >
+              {:else if price?.state === "error"}
+                <span class="error">{price.message}</span>
+              {/if}
+            </span>
+            <span class="goal"
+              >Goal: {g.goal.unique_name ? `${g.goal.unique_name} (unique)` : g.goal.name}{g.goal_level
+                ? `, level ${g.goal_level}`
+                : ""}{g.goal_budget !== null ? ` · budget tier about ${money(g.goal_budget, g.goal_unit)}` : ""}</span
+            >
+            <span class="links">
+              <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>Find an upgrade</button>
+              {#if !g.goal.unique_name}
+                <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })}
+                  >Craft it</button
+                >
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
     {/if}
 
     <p class="muted">
@@ -256,6 +402,63 @@
   }
   li.ascendancy .text {
     color: #c8a46a;
+  }
+  h3 {
+    margin: 10px 0 2px;
+    font-size: 12px;
+    color: #c8a46a;
+  }
+  .import-tip {
+    margin: 6px 0;
+    padding: 6px 8px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #e8e2d6;
+    background: #2a231a;
+    border: 1px solid #c8a46a;
+    border-radius: 4px;
+  }
+  .import-tip code {
+    font-size: 10px;
+    color: #c8a46a;
+  }
+  .done-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 4px 0;
+  }
+  .done-list .text {
+    color: #9a9080;
+    text-decoration: line-through;
+  }
+  .gear {
+    margin: 4px 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gear li {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 6px 0;
+    font-size: 12px;
+  }
+  .gear .slot {
+    color: #c8a46a;
+  }
+  .gear .goal {
+    color: #9a9080;
+    font-size: 11px;
+  }
+  .gear .actions {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 11px;
+  }
+  .gear .links {
+    margin-left: 0;
   }
   .links {
     display: flex;

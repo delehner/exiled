@@ -62,3 +62,43 @@ pub struct GuidePosition {
     /// The next steps, at most a handful: the overlay shows only what is next.
     pub next: Vec<GuideStep>,
 }
+
+/// What to wear in a slot at the character's level on the way to the build's item: the
+/// guide's gear progression (`upgrades::progression`). The finished build's item is the
+/// long-term goal; the "now" target is an affordable item with the slot's key stats at a
+/// share of the goal's values that the character can wear.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GearProgression {
+    /// PoB slot names of the goal item, canonical first.
+    pub slots: Vec<String>,
+    /// Character level the "now" target is for.
+    pub level: u32,
+    /// Share of the goal's values the "now" target asks for (0..=1).
+    pub fraction: f64,
+    /// Readable "now" target, e.g. "A rare Ring you can wear at level 30: +27 total
+    /// maximum Life, +12% total to Fire Resistance".
+    pub now_text: String,
+    /// The key stats of the "now" target, at most a handful, life and resistances first.
+    pub now_stats: Vec<GearStat>,
+    /// The finished build's item.
+    pub goal: SlotTarget,
+    /// Level requirement of the goal item, when the item says.
+    pub goal_level: Option<u32>,
+    /// The goal item's requirement is at most `level`: it can be worn now (if affordable).
+    pub goal_wearable: bool,
+    /// Budget tier price of the goal from the last "Price this build", in `goal_unit`.
+    pub goal_budget: Option<f64>,
+    pub goal_unit: Option<String>,
+}
+
+/// One key stat of a [`GearProgression`] "now" target.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GearStat {
+    /// The stat key (a pseudo total such as "+# total maximum Life", else the line's
+    /// template).
+    pub stat: String,
+    /// Minimum to look for; `None` for lines without a number.
+    pub min: Option<f64>,
+    /// The stat with its minimum filled in, for display.
+    pub label: String,
+}

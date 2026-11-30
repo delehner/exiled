@@ -1,6 +1,10 @@
 //! Gear steps: PoB's item sets are the levelling stages. The first set asks for every
 //! equipped item; each later set only for the slots whose item changed. The level is the set
-//! title's, else the item's level requirement.
+//! title's, else the item's level requirement, else (last set only) the build's level.
+//!
+//! The last set is the finished build: its items are labelled "Goal", the long-term target
+//! for the slot. What to wear on the way there is the gear progression
+//! (`upgrades::progression`), shown with each goal by the guide view.
 
 use build::Build;
 use domain::slot::slot_rank;
@@ -11,7 +15,10 @@ use crate::title;
 pub fn steps(build: &Build) -> Vec<GuideStep> {
     let mut out = Vec::new();
     let mut previous: Vec<(String, u32)> = Vec::new();
+    let last = build.items.sets.len().saturating_sub(1);
     for (index, set) in build.items.sets.iter().enumerate() {
+        let goal = index == last;
+        let prefix = if goal { "Goal: " } else { "" };
         let hint = title::parse(set.title.as_deref());
         let stage = match set.title.as_deref().map(str::trim) {
             Some(t) if !t.is_empty() && build.items.sets.len() > 1 => format!(" (gear \"{t}\")"),
@@ -55,12 +62,15 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                     };
                     out.push(GuideStep {
                         id,
-                        level: hint.start.or(parsed.requirements.level),
+                        level: hint
+                            .start
+                            .or(parsed.requirements.level)
+                            .or(build.level.filter(|_| goal)),
                         act: hint.act,
                         kind: GuideStepKind::Gear {
                             target: Box::new(target),
                         },
-                        text: format!("{slot_label}: {what}{stage}"),
+                        text: format!("{prefix}{slot_label}: {what}{stage}"),
                     });
                 }
                 None => {
@@ -71,10 +81,12 @@ pub fn steps(build: &Build) -> Vec<GuideStep> {
                         .unwrap_or("item");
                     out.push(GuideStep {
                         id,
-                        level: hint.start,
+                        level: hint.start.or(build.level.filter(|_| goal)),
                         act: hint.act,
                         kind: GuideStepKind::Note,
-                        text: format!("{slot_label}: {name}{stage} (item text not readable)"),
+                        text: format!(
+                            "{prefix}{slot_label}: {name}{stage} (item text not readable)"
+                        ),
                     });
                 }
             }

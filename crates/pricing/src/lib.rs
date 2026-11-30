@@ -21,8 +21,8 @@ mod to_domain;
 
 pub use build_cost::saved::{SavedBuildPrice, SavedBuildPrices, code_hash};
 pub use build_cost::{
-    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PerTier, PriceMode, PriceSource,
-    SlotCost, Tier, TierOutcome, TierTotal, now_secs,
+    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PROGRESSION_MIN_FRACTION, PerTier,
+    PriceMode, PriceSource, SlotCost, Tier, TierOutcome, TierTotal, now_secs, progression_fraction,
 };
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 pub use units::{CurrencyRates, UnitPrefs, UnitView};
@@ -1173,6 +1173,7 @@ mod tests {
                 min: None,
                 max: None,
             },
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,
