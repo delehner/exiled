@@ -98,10 +98,15 @@ impl TelemetryConsent {
         self.state() == TelemetryState::On && self.data_types.contains(&kind)
     }
 
-    /// Turns telemetry off at once; the consent record stays so turning it back on under
-    /// the same terms needs no new acceptance.
+    /// Turns telemetry off at once and clears the acceptance: turning it back on always
+    /// shows the terms screen again (Denilson: to enable it, the player accepts the terms).
+    /// The installation id stays, so the player can still request deletion of what was
+    /// sent; [`TelemetryConsent::forget`] drops it.
     pub fn turn_off(&mut self) {
-        self.enabled = false;
+        *self = Self {
+            install_id: self.install_id.take(),
+            ..Self::default()
+        };
     }
 
     /// After the player asked for deletion: off, and the installation id is forgotten.
@@ -117,6 +122,9 @@ pub enum WeightsOrigin {
     /// Uniform within each mod group (plan, section 7). Local.
     #[default]
     Uniform,
+    /// Weights shipped with the crafting dataset in `data/` (e.g. extracted spawn
+    /// weights, `docs/research/crafting-data.md`). Local.
+    Data,
     /// Learned on this machine from the player's own checks and crafts. Local.
     Local,
     /// Aggregates downloaded from our backend (telemetry of players who opted in).
@@ -173,6 +181,11 @@ mod tests {
         let mut consent = TelemetryConsent::accept("t".into(), "abc".into());
         consent.turn_off();
         assert_eq!(consent.state(), TelemetryState::Off);
+        assert_eq!(consent.accepted_version, None);
+        assert_eq!(consent.install_id.as_deref(), Some("abc"));
+        // Turning the toggle back on without the terms screen sends nothing.
+        consent.enabled = true;
+        assert_eq!(consent.state(), TelemetryState::NeedsConsent);
         consent.forget();
         assert_eq!(consent, TelemetryConsent::default());
     }

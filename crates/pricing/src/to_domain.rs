@@ -40,13 +40,8 @@ impl Quote {
     /// The quote as a domain [`Price`]; `rates` (the poe2scout snapshot) fills
     /// `base_value` when given.
     pub fn to_price(&self, rates: Option<&dyn Rates>) -> Price {
-        let origin = if self.source == "poe2scout" {
-            PriceOrigin::Poe2scout
-        } else {
-            PriceOrigin::Trade
-        };
         Price {
-            origin,
+            origin: QuoteSource::of(self).origin(),
             league: Some(self.league.clone()),
             value: self.value,
             unit: self.unit.clone(),
@@ -86,7 +81,38 @@ impl BuildCost {
             budget: total(self.totals.budget.value),
             recommended: total(self.totals.recommended.value),
             ideal: total(self.totals.ideal.value),
-            partial: self.stopped.is_some(),
+            budget_missing: self.totals.budget.missing,
+            recommended_missing: self.totals.recommended.missing,
+            ideal_missing: self.totals.ideal.missing,
+            partial: self.stopped.is_some()
+                || self.totals.budget.missing > 0
+                || self.totals.recommended.missing > 0
+                || self.totals.ideal.missing > 0,
+        }
+    }
+}
+
+/// The sources a [`Quote`] can come from. `Quote::source` stays a string because the UI
+/// shows it as is; this is the one place that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuoteSource {
+    Poe2scout,
+    /// The trade API (`"trade"`), or any other rare source (test fakes).
+    RareSource,
+}
+
+impl QuoteSource {
+    fn of(quote: &Quote) -> Self {
+        match quote.source.as_str() {
+            "poe2scout" => QuoteSource::Poe2scout,
+            _ => QuoteSource::RareSource,
+        }
+    }
+
+    fn origin(self) -> PriceOrigin {
+        match self {
+            QuoteSource::Poe2scout => PriceOrigin::Poe2scout,
+            QuoteSource::RareSource => PriceOrigin::Trade,
         }
     }
 }
@@ -155,6 +181,50 @@ mod tests {
     }
 
     #[test]
+    fn missing_slots_make_a_finished_run_partial() {
+        let cost = BuildCost {
+            league: None,
+            unit: Some("Exalted Orb".into()),
+            divine_price: None,
+            slots: Vec::new(),
+            totals: PerTier {
+                budget: TierTotal {
+                    value: 10.0,
+                    missing: 0,
+                },
+                recommended: TierTotal {
+                    value: 10.0,
+                    missing: 2,
+                },
+                ideal: TierTotal::default(),
+            },
+            trade_enabled: true,
+            searches: 3,
+            stopped: None,
+        };
+        let summary = cost.summary();
+        assert!(summary.partial);
+        assert_eq!(summary.recommended_missing, 2);
+    }
+
+    #[test]
+    fn poe2scout_quotes_keep_their_origin() {
+        let quote = Quote {
+            source: "poe2scout".into(),
+            source_url: None,
+            league: "Standard".into(),
+            value: 1.0,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            volume: None,
+            skipped_mods: Vec::new(),
+            filters: None,
+        };
+        assert_eq!(quote.to_price(None).origin, PriceOrigin::Poe2scout);
+    }
+
+    #[test]
     fn build_cost_summary_keeps_base_values_and_marks_partial_runs() {
         let priced = TierOutcome::Priced {
             value: 1.0,
@@ -192,6 +262,7 @@ mod tests {
         };
         let summary = cost.summary();
         assert!(summary.partial);
+        assert_eq!(summary.budget_missing, 0);
         assert_eq!(summary.budget, Some(200.0));
         assert_eq!(summary.slots[0].budget, Some(200.0));
         assert_eq!(summary.slots[0].recommended, None);

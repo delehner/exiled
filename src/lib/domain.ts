@@ -13,12 +13,18 @@ export interface CharacterProgress {
   area_level: number | null;
 }
 
+/** `domain::StatKind`. */
+export type StatKind = "implicit" | "prefix" | "suffix" | "explicit" | "rune" | "enchant" | "unique";
+
 /** `domain::StatTarget`. */
 export interface StatTarget {
   /** Mod line with each number as `#`, e.g. "+#% to Fire Resistance". */
   template: string;
+  /** The exact PoB roll. */
   min: number | null;
-  kind: "implicit" | "prefix" | "suffix" | "explicit" | "rune" | "enchant" | "unique";
+  /** Worst acceptable tier (1 = best), when the item text shows tiers. */
+  max_tier: number | null;
+  kind: StatKind;
   weight: number;
 }
 
@@ -79,6 +85,11 @@ export interface BuildCostSummary {
   budget: number | null;
   recommended: number | null;
   ideal: number | null;
+  /** Slots left out of each total. */
+  budget_missing: number;
+  recommended_missing: number;
+  ideal_missing: number;
+  /** A slot is missing from a total or the run stopped: totals are a lower bound. */
   partial: boolean;
 }
 
@@ -91,16 +102,23 @@ export interface CraftTarget {
   stats: StatTarget[];
 }
 
+/** `domain::Figures`. */
+export type Figures = "exact" | "simulated";
+
 /** `domain::CraftPlanSummary`. Every number is an estimate (plan, section 7). */
 export interface CraftPlanSummary {
   target: CraftTarget;
   method: string;
   base_unit: string;
+  /** Excludes everything in `unpriced` (counted as free). */
   expected_cost: number | null;
+  cost_std_dev: number | null;
+  p10: number | null;
   p50: number | null;
   p90: number | null;
   success_chance: number | null;
   expected_attempts: number | null;
+  figures: Figures;
   steps: string[];
   unpriced: string[];
   data_version: string;
@@ -164,7 +182,24 @@ export interface GuidePosition {
 }
 
 /** `domain::WeightsOrigin`: uniform and local are on this machine; server = opt-in aggregates. */
-export type WeightsOrigin = "uniform" | "local" | "server";
+export type WeightsOrigin = "uniform" | "data" | "local" | "server";
+
+/** `domain::CraftError`. */
+export type CraftError =
+  | { kind: "unknown_base" }
+  | { kind: "no_data" }
+  | { kind: "unreachable" }
+  | { kind: "unsupported"; detail: string };
+
+/** `domain::ToolError`, as the agent view shows a failed tool call. */
+export type ToolError =
+  | { error: "too_many_calls" }
+  | { error: "trade_not_allowed" }
+  | { error: "rate_limited"; wait_secs: number }
+  | { error: "no_build" }
+  | { error: "no_item" }
+  | { error: "unknown_slot"; slot: string }
+  | { error: "failed"; message: string };
 
 /** `domain::TelemetryDataType`. */
 export type TelemetryDataType = "crafting_outcomes";

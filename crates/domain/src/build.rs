@@ -65,12 +65,13 @@ impl SlotTarget {
         let stats = item
             .modifiers
             .iter()
-            .flat_map(|m| m.lines.iter().map(move |l| (m.kind, l)))
+            .flat_map(|m| m.lines.iter().map(move |l| (m, l)))
             .filter(|(_, line)| !line.template.is_empty())
-            .map(|(kind, line)| StatTarget {
+            .map(|(m, line)| StatTarget {
                 template: line.template.clone(),
                 min: line.values.first().map(|r| r.value),
-                kind: mod_kind_name(kind).to_string(),
+                max_tier: m.tier,
+                kind: StatKind::from(m.kind),
                 weight: 1.0,
             })
             .collect();
@@ -101,24 +102,54 @@ pub struct StatTarget {
     /// The mod line with each number as `#` (`item_parser::ModLine::template`), e.g.
     /// "+#% to Fire Resistance": the key every feature matches stats by.
     pub template: String,
-    /// Minimum wanted value (first number of the line); `None` for lines without a number.
+    /// Minimum wanted value (first number of the line, the exact PoB roll); `None` for
+    /// lines without a number.
     pub min: Option<f64>,
-    /// "implicit", "prefix", "suffix", "explicit", "rune", "enchant" or "unique".
-    pub kind: String,
+    /// Worst acceptable mod tier (1 = best), when the item text shows tiers (advanced
+    /// Ctrl+Alt+C text; PoB exports usually don't). Crafting prefers it over `min`, which
+    /// is usually too strict to craft for (see [`crate::CraftTarget::from_slot`]).
+    pub max_tier: Option<u32>,
+    pub kind: StatKind,
     /// Relative importance for comparisons and ranking; 1.0 until the upgrades feature
     /// derives weights (e.g. from PoB's stat sort or the build's main skill).
     pub weight: f64,
 }
 
-fn mod_kind_name(kind: ModKind) -> &'static str {
-    match kind {
-        ModKind::Implicit => "implicit",
-        ModKind::Prefix => "prefix",
-        ModKind::Suffix => "suffix",
-        ModKind::Unique => "unique",
-        ModKind::Explicit => "explicit",
-        ModKind::Rune => "rune",
-        ModKind::Enchant => "enchant",
+/// Where a stat line sits on the item (mirrors `item_parser::ModKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatKind {
+    Implicit,
+    Prefix,
+    Suffix,
+    /// Explicit line whose affix type is unknown (simple text, PoB exports).
+    Explicit,
+    Rune,
+    Enchant,
+    Unique,
+}
+
+impl StatKind {
+    /// Lines a craft rolls (prefixes, suffixes and explicit lines of unknown affix).
+    pub fn is_craftable(self) -> bool {
+        matches!(
+            self,
+            StatKind::Prefix | StatKind::Suffix | StatKind::Explicit
+        )
+    }
+}
+
+impl From<ModKind> for StatKind {
+    fn from(kind: ModKind) -> Self {
+        match kind {
+            ModKind::Implicit => StatKind::Implicit,
+            ModKind::Prefix => StatKind::Prefix,
+            ModKind::Suffix => StatKind::Suffix,
+            ModKind::Unique => StatKind::Unique,
+            ModKind::Explicit => StatKind::Explicit,
+            ModKind::Rune => StatKind::Rune,
+            ModKind::Enchant => StatKind::Enchant,
+        }
     }
 }
 

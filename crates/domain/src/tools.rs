@@ -10,8 +10,8 @@
 //!   a [`TurnBudget`] is created for that message and dropped with it. No timer, event or
 //!   log line starts the agent or a tool.
 //! - **Trade searches need a [`TradePermit`].** Only a [`TurnBudget`] hands one out: at
-//!   most [`TurnLimits::trade_searches`] per message (0 unless the player turned on both
-//!   trade pricing and "Let the assistant search trade"; never more than 1), and the search
+//!   most one per message ([`TurnLimits::trade_search`]; none unless the player turned on both
+//!   trade pricing and "Let the assistant search trade"), and the search
 //!   still goes through the pricer's rate limiter, without retries. Without a permit a
 //!   trade tool answers from cache or with [`ToolError::TradeNotAllowed`]. Build pricing
 //!   (N searches, ADR 0006) is never started by a tool: `build_cost` returns the last
@@ -20,8 +20,11 @@
 //!   (CLAUDE.md) except, when the player turned on "Share level and zone with the AI
 //!   provider" (off by default), the level, class/ascendancy and current zone/area level
 //!   ([`CharacterProgress`], never the character name). Only tools that use progress
-//!   ([`ToolSpec::uses_progress`]) get a [`ProgressPermit`], and only then; without it
-//!   `guide_next_steps` takes the level from the player's message or the build.
+//!   ([`ToolSpec::uses_progress`]) get a [`ProgressPermit`], and only then. A tool output
+//!   can only carry progress as [`SharedProgress`], which only [`ProgressPermit::share`]
+//!   creates. Without the permit, `guide_next_steps` derives its steps only from the level
+//!   the player stated or the build's level, **never** from a cached `GuidePosition`
+//!   computed from the log.
 //! - **Bounded.** At most [`TurnLimits::max_tool_calls`] tool calls per message.
 
 use serde::{Deserialize, Serialize};
@@ -233,16 +236,18 @@ pub enum ToolOutput {
     BuildSummary {
         profile: BuildProfile,
         /// Only with a [`ProgressPermit`].
-        progress: Option<CharacterProgress>,
+        progress: Option<SharedProgress>,
     },
     BuildCost(Option<BuildCostSummary>),
     SlotTargets(Vec<SlotTarget>),
     CraftPlan(Box<CraftPlanSummary>),
     SuggestUpgrades(Vec<UpgradeSuggestion>),
     GuideNextSteps {
+        /// Without a [`ProgressPermit`], from the player-stated level or the build's level
+        /// only.
         steps: Vec<GuideStep>,
         /// Only with a [`ProgressPermit`].
-        progress: Option<CharacterProgress>,
+        progress: Option<SharedProgress>,
     },
 }
 
@@ -270,19 +275,27 @@ pub enum ToolError {
     Failed { message: String },
 }
 
-/// Limits for one user message.
+/// Limits for one user message. Built only from the settings, so a caller can't hand
+/// out more than the player allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TurnLimits {
-    pub max_tool_calls: u8,
-    /// Trade searches the agent may send for this message: 0 or 1.
-    pub trade_searches: u8,
-    /// The player turned on "Share level and zone with the AI provider" (off by default)
-    /// and the game log is on.
-    pub share_progress: bool,
+    max_tool_calls: u8,
+    trade_search: bool,
+    share_progress: bool,
 }
 
 impl TurnLimits {
     pub const MAX_TOOL_CALLS: u8 = 8;
+
+    /// The limits for a message, from the settings: one trade search only when trade
+    /// pricing and "Let the assistant search trade" are both on.
+    pub fn from_settings(trade_enabled: bool, assistant_trade: bool) -> Self {
+        Self {
+            max_tool_calls: Self::MAX_TOOL_CALLS,
+            trade_search: trade_enabled && assistant_trade,
+            share_progress: false,
+        }
+    }
 
     /// Allows the progress tools to include level, class/ascendancy and zone, when the
     /// player turned on both the game log and sharing it with the AI provider.
@@ -291,20 +304,31 @@ impl TurnLimits {
         self
     }
 
-    /// The limits for a message, from the settings: one trade search only when trade
-    /// pricing and "Let the assistant search trade" are both on.
-    pub fn from_settings(trade_enabled: bool, assistant_trade: bool) -> Self {
-        Self {
-            max_tool_calls: Self::MAX_TOOL_CALLS,
-            trade_searches: u8::from(trade_enabled && assistant_trade),
-            share_progress: false,
-        }
+    /// Lowers the tool call limit (never above [`TurnLimits::MAX_TOOL_CALLS`]).
+    pub fn with_max_tool_calls(mut self, max: u8) -> Self {
+        self.max_tool_calls = max.min(Self::MAX_TOOL_CALLS);
+        self
+    }
+
+    pub fn max_tool_calls(&self) -> u8 {
+        self.max_tool_calls
+    }
+
+    pub fn trade_search(&self) -> bool {
+        self.trade_search
+    }
+
+    pub fn share_progress(&self) -> bool {
+        self.share_progress
     }
 }
 
 /// Permission for one trade search (one search + one fetch). Not `Clone`, not
 /// deserializable, and only [`TurnBudget::admit`] creates one, so a trade search by the
-/// agent can always be traced to a player message.
+/// agent can always be traced to a player message. The shell's function that prices an
+/// item for the agent takes it **by value** (#66), so it is spent by the search. It goes
+/// to the first `price_item` call of the message; the system prompt says so, so the
+/// model picks that call with care.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TradePermit {
     _private: (),
@@ -320,10 +344,23 @@ pub struct ProgressPermit {
 }
 
 impl ProgressPermit {
-    /// The progress fields allowed to leave the machine. [`CharacterProgress`] has no
-    /// character name; this is the only way a tool output gets progress.
-    pub fn share(&self, progress: &CharacterProgress) -> CharacterProgress {
-        progress.clone()
+    /// The progress fields allowed to leave the machine ([`CharacterProgress`] has no
+    /// character name). The only way to build a [`SharedProgress`]; spends the permit.
+    pub fn share(self, progress: &CharacterProgress) -> SharedProgress {
+        SharedProgress(progress.clone())
+    }
+}
+
+/// Character progress cleared to go to the AI provider. Private field, no
+/// `Deserialize`: only [`ProgressPermit::share`] creates one, so log data can't reach a
+/// tool output without the player's opt-in. Serializes as the inner progress.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct SharedProgress(CharacterProgress);
+
+impl SharedProgress {
+    pub fn progress(&self) -> &CharacterProgress {
+        &self.0
     }
 }
 
@@ -349,7 +386,7 @@ impl TurnBudget {
     pub fn for_user_message(limits: TurnLimits) -> Self {
         Self {
             calls_left: limits.max_tool_calls,
-            trade_left: limits.trade_searches.min(1),
+            trade_left: u8::from(limits.trade_search),
             share_progress: limits.share_progress,
         }
     }
@@ -498,13 +535,11 @@ mod tests {
     }
 
     #[test]
-    fn trade_searches_are_capped_at_one_even_if_asked_for_more() {
-        let budget = TurnBudget::for_user_message(TurnLimits {
-            max_tool_calls: 8,
-            trade_searches: 5,
-            share_progress: false,
-        });
+    fn at_most_one_trade_search_and_capped_tool_calls() {
+        let budget = TurnBudget::for_user_message(TurnLimits::from_settings(true, true));
         assert_eq!(budget.trade_searches_left(), 1);
+        let limits = TurnLimits::from_settings(true, true).with_max_tool_calls(200);
+        assert_eq!(limits.max_tool_calls(), TurnLimits::MAX_TOOL_CALLS);
     }
 
     #[test]
@@ -534,6 +569,52 @@ mod tests {
     }
 
     #[test]
+    fn shared_progress_serializes_as_the_progress() {
+        let mut budget = TurnBudget::for_user_message(
+            TurnLimits::from_settings(false, false).with_progress_sharing(true, true),
+        );
+        let permit = budget
+            .admit(&ToolCall::GuideNextSteps {
+                level: None,
+                count: None,
+            })
+            .unwrap()
+            .progress
+            .unwrap();
+        let progress = CharacterProgress {
+            class: Some("Invoker".into()),
+            level: Some(40),
+            area: Some("The Grelwood".into()),
+            area_level: Some(12),
+        };
+        let output = ToolOutput::GuideNextSteps {
+            steps: Vec::new(),
+            progress: Some(permit.share(&progress)),
+        };
+        assert_eq!(
+            serde_json::to_value(&output).unwrap(),
+            serde_json::json!({
+                "tool": "guide_next_steps",
+                "result": {"steps": [], "progress": {
+                    "class": "Invoker", "level": 40, "area": "The Grelwood", "area_level": 12
+                }}
+            })
+        );
+    }
+
+    #[test]
+    fn tool_errors_are_tagged() {
+        assert_eq!(
+            serde_json::to_value(ToolError::RateLimited { wait_secs: 5 }).unwrap(),
+            serde_json::json!({"error": "rate_limited", "wait_secs": 5})
+        );
+        assert_eq!(
+            serde_json::to_value(ToolError::TradeNotAllowed).unwrap(),
+            serde_json::json!({"error": "trade_not_allowed"})
+        );
+    }
+
+    #[test]
     fn only_guide_and_build_summary_use_progress() {
         let tools: Vec<_> = ToolName::ALL
             .into_iter()
@@ -544,11 +625,9 @@ mod tests {
 
     #[test]
     fn call_limit_stops_the_loop() {
-        let mut budget = TurnBudget::for_user_message(TurnLimits {
-            max_tool_calls: 2,
-            trade_searches: 0,
-            share_progress: false,
-        });
+        let mut budget = TurnBudget::for_user_message(
+            TurnLimits::from_settings(false, false).with_max_tool_calls(2),
+        );
         let call = ToolCall::BuildSummary {};
         assert!(budget.admit(&call).is_ok());
         assert!(budget.admit(&call).is_ok());

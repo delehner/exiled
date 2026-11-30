@@ -41,8 +41,8 @@ pub mod telemetry;
 pub mod tools;
 pub mod upgrade;
 
-pub use build::{BuildProfile, SlotTarget, StatTarget};
-pub use craft::{CraftError, CraftPlanSummary, CraftPlanner, CraftTarget};
+pub use build::{BuildProfile, SlotTarget, StatKind, StatTarget};
+pub use craft::{CraftError, CraftPlanSummary, CraftPlanner, CraftTarget, Figures};
 pub use guide::{GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 pub use progress::CharacterProgress;
@@ -88,6 +88,92 @@ mod json_shape {
         assert_eq!(
             serde_json::to_value(&source).unwrap(),
             serde_json::json!({"kind": "checked", "price": null})
+        );
+    }
+
+    #[test]
+    fn craft_error_is_tagged_with_detail() {
+        assert_eq!(
+            serde_json::to_value(CraftError::Unsupported("omens".into())).unwrap(),
+            serde_json::json!({"kind": "unsupported", "detail": "omens"})
+        );
+        assert_eq!(
+            serde_json::to_value(CraftError::Unreachable).unwrap(),
+            serde_json::json!({"kind": "unreachable"})
+        );
+    }
+
+    #[test]
+    fn price_shape() {
+        let price = Price {
+            origin: PriceOrigin::Trade,
+            league: Some("Standard".into()),
+            value: 2.0,
+            unit: "Divine Orb".into(),
+            low: None,
+            high: Some(3.0),
+            base_value: Some(400.0),
+            listings: Some(10),
+            url: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&price).unwrap(),
+            serde_json::json!({
+                "origin": "trade", "league": "Standard", "value": 2.0, "unit": "Divine Orb",
+                "low": null, "high": 3.0, "base_value": 400.0, "listings": 10, "url": null
+            })
+        );
+    }
+
+    #[test]
+    fn build_profile_shape() {
+        let profile = BuildProfile {
+            class_name: Some("Witch".into()),
+            ascendancy: None,
+            level: Some(90),
+            main_skill: None,
+            slots: vec![SlotTarget {
+                slots: vec!["Ring 1".into()],
+                name: "Ring".into(),
+                item_class: Some("Rings".into()),
+                base_type: Some("Gold Ring".into()),
+                rarity: Some("rare".into()),
+                unique_name: None,
+                stats: vec![StatTarget {
+                    template: "+#% to Fire Resistance".into(),
+                    min: Some(30.0),
+                    max_tier: None,
+                    kind: StatKind::Suffix,
+                    weight: 1.0,
+                }],
+            }],
+        };
+        let json = serde_json::to_value(&profile).unwrap();
+        assert_eq!(json["slots"][0]["stats"][0]["kind"], "suffix");
+        assert_eq!(
+            json["slots"][0]["stats"][0]["max_tier"],
+            serde_json::Value::Null
+        );
+        assert_eq!(json["class_name"], "Witch");
+        let back: BuildProfile = serde_json::from_value(json).unwrap();
+        assert_eq!(back, profile);
+    }
+
+    #[test]
+    fn tool_output_build_cost_shape() {
+        let output = ToolOutput::BuildCost(None);
+        assert_eq!(
+            serde_json::to_value(&output).unwrap(),
+            serde_json::json!({"tool": "build_cost", "result": null})
+        );
+    }
+
+    #[test]
+    fn weights_and_figures_are_snake_case() {
+        assert_eq!(serde_json::to_value(WeightsOrigin::Data).unwrap(), "data");
+        assert_eq!(
+            serde_json::to_value(Figures::Simulated).unwrap(),
+            "simulated"
         );
     }
 

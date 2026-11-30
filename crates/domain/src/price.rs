@@ -1,5 +1,5 @@
 //! Prices as the features exchange them. The `pricing` crate fetches them and converts its
-//! own types into these (`crates/pricing/src/domain.rs`); upgrades, crafting and the agent
+//! own types into these (`crates/pricing/src/to_domain.rs`); upgrades, crafting and the agent
 //! only read these.
 
 use serde::{Deserialize, Serialize};
@@ -72,11 +72,17 @@ pub struct BuildCostSummary {
     pub unit: Option<String>,
     pub divine_price: Option<f64>,
     pub slots: Vec<SlotCostSummary>,
-    /// Totals per tier, in `unit`.
+    /// Totals per tier, in `unit`, over the priced slots only.
     pub budget: Option<f64>,
     pub recommended: Option<f64>,
     pub ideal: Option<f64>,
-    /// The run was cancelled or stopped: some slots are not priced.
+    /// Slots left out of each total (not priced, or in a currency that can't be
+    /// converted).
+    pub budget_missing: usize,
+    pub recommended_missing: usize,
+    pub ideal_missing: usize,
+    /// Some slot is missing from a total, or the run was cancelled or stopped: the totals
+    /// are a lower bound.
     pub partial: bool,
 }
 
