@@ -60,8 +60,13 @@ fn upgrades_preset_puts_movement_speed_and_resistances_first() {
         "{}",
         search.text
     );
-    // One quoted group of alternatives, nothing else.
-    assert_eq!(search.text.matches('"').count(), 2, "{}", search.text);
+    // One quoted group of alternatives, then the class filter.
+    assert_eq!(search.text.matches('"').count(), 4, "{}", search.text);
+    assert!(
+        search.text.ends_with("\"class: (helmets|boots|rings)\""),
+        "{}",
+        search.text
+    );
     let ids = term_ids(&search, TermStatus::Included);
     for id in [
         "stat:movement speed",
@@ -83,12 +88,19 @@ fn upgrades_preset_puts_movement_speed_and_resistances_first() {
     // Fire resistance (boots and two rings) ranks above life (same slots) and life above
     // the bases.
     let pos = |id: &str| search.terms.iter().position(|t| t.id == id).unwrap();
-    assert_eq!(pos("stat:movement speed"), 0);
+    assert_eq!(pos("class"), 0, "the class filter leads");
+    assert_eq!(pos("stat:movement speed"), 1);
     assert!(pos("res:fire") < pos("stat:life"));
     assert!(pos("stat:life") < pos("base:sapphire ring"));
     let fire = &search.terms[pos("res:fire")];
     assert_eq!(fire.slots, ["Boots", "Ring 1", "Ring 2"]);
-    assert!(search.terms.iter().all(|t| t.role == TermRole::Any));
+    // Everything but the class filter is an alternative.
+    assert!(
+        search
+            .terms
+            .iter()
+            .all(|t| (t.id == "class") == (t.role == TermRole::All))
+    );
 }
 
 #[test]
@@ -119,7 +131,7 @@ fn the_limit_drops_the_lowest_priority_terms() {
         &[],
         SEARCH_LIMIT,
     );
-    let limit = 40;
+    let limit = 80;
     let short = vendor_search(Some(&profile()), VendorPreset::Upgrades, &[], &[], limit);
     assert!(short.length <= limit, "{}", short.text);
     assert_eq!(short.limit, limit);
@@ -127,7 +139,7 @@ fn the_limit_drops_the_lowest_priority_terms() {
     let left_out = term_ids(&short, TermStatus::OverLimit);
     assert!(!left_out.is_empty());
     assert!(left_out.contains(&"base:sapphire ring".to_string()));
-    assert!(short.notes.iter().any(|n| n.contains("40-character")));
+    assert!(short.notes.iter().any(|n| n.contains("80-character")));
     // The full search keeps everything this build has.
     assert!(term_ids(&full, TermStatus::OverLimit).is_empty());
 }
@@ -280,8 +292,8 @@ fn base_types_are_escaped() {
         "{}",
         search.text
     );
-    // The only quotes are the group's.
-    assert_eq!(search.text.matches('"').count(), 2);
+    // The only quotes are the two groups': the alternatives and the class filter.
+    assert_eq!(search.text.matches('"').count(), 4);
 }
 
 #[test]
@@ -524,4 +536,109 @@ fn resistance_patterns_skip_penetration_lines() {
             assert!(!game_matches(p, line), "{p} vs {line}");
         }
     }
+}
+
+fn crossbow_build() -> BuildProfile {
+    let mut build = profile();
+    build.slots.push(SlotTarget::from_item(
+        vec!["Weapon 1".into()],
+        &item("rare_crossbow"),
+    ));
+    build.slots.retain(|t| t.slot() != Some("Helmet"));
+    build
+}
+
+#[test]
+fn a_crossbow_build_never_matches_other_weapon_classes() {
+    let search = vendor_search(
+        Some(&crossbow_build()),
+        VendorPreset::Upgrades,
+        &[],
+        &[],
+        SEARCH_LIMIT,
+    );
+    assert!(search.length <= SEARCH_LIMIT);
+    let filter = search
+        .terms
+        .iter()
+        .find(|t| t.id == "class")
+        .expect("class term");
+    assert_eq!(filter.role, TermRole::All);
+    assert_eq!(filter.status, TermStatus::Included);
+    assert!(filter.pattern.contains("crossbows"), "{}", filter.pattern);
+    let inner = filter.pattern.trim_start_matches("class: ");
+    let classes: Vec<&str> = inner
+        .trim_matches(|c| c == '(' || c == ')')
+        .split('|')
+        .collect();
+    assert_eq!(classes, ["boots", "rings", "crossbows"]);
+    // ANDed with the alternatives: two quoted groups, the class one separate.
+    assert_eq!(search.text.matches('"').count(), 4, "{}", search.text);
+    assert!(search.text.contains(&format!("\"{}\"", filter.pattern)));
+    // "class: " precedes the name, so "bows" can't match the Crossbows line.
+    assert!(filter.pattern.starts_with("class: "));
+}
+
+#[test]
+fn the_length_limit_keeps_the_class_filter_and_drops_alternatives() {
+    for limit in [60, 80, 120] {
+        let search = vendor_search(
+            Some(&crossbow_build()),
+            VendorPreset::Upgrades,
+            &[],
+            &[],
+            limit,
+        );
+        assert!(search.length <= limit, "{limit}: {}", search.text);
+        assert!(search.text.contains("class: "), "{limit}: {}", search.text);
+        let filter = search.terms.iter().find(|t| t.id == "class").unwrap();
+        assert_eq!(filter.status, TermStatus::Included);
+    }
+    let tight = vendor_search(
+        Some(&crossbow_build()),
+        VendorPreset::Upgrades,
+        &[],
+        &[],
+        60,
+    );
+    assert!(
+        tight
+            .terms
+            .iter()
+            .any(|t| t.status == TermStatus::OverLimit),
+        "a tight limit drops alternatives, not the class"
+    );
+}
+
+#[test]
+fn only_the_class_filter_left_gives_no_search() {
+    let build = crossbow_build();
+    let all = vendor_search(Some(&build), VendorPreset::Upgrades, &[], &[], SEARCH_LIMIT);
+    let off: Vec<String> = all
+        .terms
+        .iter()
+        .filter(|t| t.id != "class")
+        .map(|t| t.id.clone())
+        .collect();
+    let search = vendor_search(
+        Some(&build),
+        VendorPreset::Upgrades,
+        &[],
+        &off,
+        SEARCH_LIMIT,
+    );
+    assert_eq!(search.text, "");
+    assert!(search.notes.iter().any(|n| n.contains("Every search term")));
+}
+
+#[test]
+fn the_player_can_turn_the_class_filter_off() {
+    let search = vendor_search(
+        Some(&crossbow_build()),
+        VendorPreset::Upgrades,
+        &[],
+        &["class".to_string()],
+        SEARCH_LIMIT,
+    );
+    assert!(!search.text.contains("class: "));
 }
