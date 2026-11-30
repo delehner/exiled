@@ -877,3 +877,18 @@ fn unknown_advanced_header_is_not_a_mod() {
     .unwrap();
     assert!(item.modifiers.is_empty());
 }
+
+#[test]
+fn gem_with_legacy_requirements_block() {
+    let item = parse(
+        "Item Class: Skill Gems\nRarity: Gem\nTrinity\n--------\n\
+         Buff, Persistent, Lightning, Cold, Fire\nLevel: 18\n--------\n\
+         Requirements:\nLevel: 78\nDex: 75\nInt: 75 (unmet)\n--------\n\
+         Become attuned to all Elements.",
+    )
+    .unwrap();
+    assert_eq!(item.gem_level, Some(18));
+    assert_eq!(item.requirements.level, Some(78));
+    assert_eq!(item.requirements.dex, Some(75));
+    assert_eq!(item.requirements.int, Some(75));
+}

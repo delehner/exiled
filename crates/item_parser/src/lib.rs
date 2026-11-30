@@ -93,7 +93,7 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
                 parse_properties(&mut item, properties);
                 continue;
             }
-            if !section[0].starts_with("Requires: ") {
+            if !section[0].starts_with("Requires: ") && section[0] != "Requirements:" {
                 continue;
             }
         }
@@ -121,7 +121,7 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
 
         // An advanced header we don't recognise: drop the section rather than turning the
         // header lines into bogus mods.
-        if section[0].starts_with("{ ") && section[0].ends_with(" }") {
+        if mods::is_header_like(section[0]) {
             continue;
         }
 

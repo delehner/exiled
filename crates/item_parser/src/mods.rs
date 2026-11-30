@@ -68,8 +68,12 @@ pub(crate) fn annotated_section_kind(section: &[&str]) -> Option<ModKind> {
 
 pub(crate) fn parse_advanced(section: &[&str]) -> Vec<Modifier> {
     let mut mods: Vec<Modifier> = Vec::new();
+    // Inside the body of a `{ ... }` header we don't recognise: its lines are dropped
+    // rather than appended to the previous modifier.
+    let mut skipping = false;
     for line in section {
         if let Some(caps) = ADVANCED_HEADER.captures(line) {
+            skipping = false;
             let kind = match &caps["kind"] {
                 "Implicit" => ModKind::Implicit,
                 "Prefix" => ModKind::Prefix,
@@ -100,6 +104,14 @@ pub(crate) fn parse_advanced(section: &[&str]) -> Vec<Modifier> {
             continue;
         }
 
+        if is_header_like(line) {
+            skipping = true;
+            continue;
+        }
+        if skipping {
+            continue;
+        }
+
         let (text, markers) = split_markers(line);
         // A line before any header (rare, defensive) becomes an explicit mod of its own.
         if mods.is_empty() {
@@ -123,6 +135,11 @@ pub(crate) fn parse_simple(section: &[&str], default_kind: ModKind) -> Vec<Modif
             m
         })
         .collect()
+}
+
+/// A `{ ... }` line, whether or not [`ADVANCED_HEADER`] recognises it.
+pub(crate) fn is_header_like(line: &str) -> bool {
+    line.starts_with("{ ") && line.ends_with(" }")
 }
 
 /// "Damage, Elemental - 20% Increased" → ["Damage", "Elemental"]; the quality boost
@@ -252,6 +269,27 @@ mod tests {
         let (text, markers) = split_markers("+30 to maximum Life (crafted)");
         assert_eq!(text, "+30 to maximum Life");
         assert!(matches!(markers[..], [Marker::Crafted]));
+    }
+
+    #[test]
+    fn unknown_header_inside_section_is_dropped_with_its_lines() {
+        let mods = parse_advanced(&[
+            r#"{ Prefix Modifier "Stag's" (Tier: 1) - Life }"#,
+            "+47(42-49) to maximum Life",
+            "{ Made Up Modifier Format }",
+            "+30 to Made Up Stat",
+            r#"{ Suffix Modifier "of Renown" (Tier: 1) - Attack, Speed }"#,
+            "15(14-16)% increased Attack Speed",
+        ]);
+        assert_eq!(mods.len(), 2);
+        assert_eq!(mods[0].lines.len(), 1);
+        assert_eq!(mods[0].lines[0].text, "+47 to maximum Life");
+        assert_eq!(mods[1].name.as_deref(), Some("of Renown"));
+        assert!(
+            mods.iter()
+                .flat_map(|m| &m.lines)
+                .all(|l| !l.text.starts_with('{') && !l.text.contains("Made Up"))
+        );
     }
 
     #[test]
