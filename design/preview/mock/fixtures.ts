@@ -1,5 +1,5 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
-import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Settings } from "../../../src/lib/types";
+import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Settings, type WealthView } from "../../../src/lib/types";
 import type { BuildVerdict, CraftPlanSummary, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
 const LEAGUE = "Standard";
@@ -82,7 +82,8 @@ export const BUILD: BuildSummary = {
   ],
 };
 
-const priced = (value: number, unit: string, base: number) => ({ status: "priced" as const, value, unit, base, listings: 10, url: null });
+const NOW = Math.floor(Date.now() / 1000);
+const priced = (value: number, unit: string, base: number) => ({ status: "priced" as const, value, unit, base, listings: 10, url: null, at: NOW - 600 });
 const slotCost = (slot: string, name: string, rarity: "rare" | "unique", b: number, r: number, i: number) => ({
   slots: [slot],
   name,
@@ -119,6 +120,8 @@ export const BUILD_COST: BuildCost = {
   trade_enabled: true,
   searches: 15,
   stopped: null,
+  priced_at: NOW - 600,
+  reused: 0,
 };
 
 const craftPlan = (method: string, mean: number, p50: number, p90: number, chance: number, steps: string[]): CraftPlanSummary => ({
@@ -267,6 +270,30 @@ const VERDICT: BuildVerdict = { kind: "upgrade", slot: "Ring 1", reason: "+33 Li
 
 const SETTINGS: Settings = { ...DEFAULT_SETTINGS, trade_enabled: true, copy_item_notice_seen: true, log_enabled: true };
 
+const day = 86400;
+const snap = (ago: number, currency: number, gear: number, counts: Record<string, number>) => ({
+  at: NOW - ago * day,
+  league: LEAGUE,
+  unit: "Exalted Orb",
+  divine_price: 260,
+  counts,
+  currency,
+  unpriced: [],
+  gear,
+  gear_missing: 0,
+  gear_priced_at: NOW - ago * day,
+});
+const WEALTH: WealthView = {
+  snapshots: [
+    snap(6, 410, 520, { "Divine Orb": 1, "Exalted Orb": 150 }),
+    snap(4, 690, 610, { "Divine Orb": 2, "Exalted Orb": 170 }),
+    snap(2, 980, 820, { "Divine Orb": 3, "Exalted Orb": 200 }),
+    snap(0, 1240, 948, { "Divine Orb": 4, "Exalted Orb": 200 }),
+  ],
+  currencies: ["Divine Orb", "Exalted Orb", "Chaos Orb", "Regal Orb"],
+  last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
+};
+
 export const COMMANDS: Record<string, unknown> = {
   get_settings: SETTINGS,
   set_settings: (a: unknown) => (a as { settings: Settings }).settings,
@@ -317,6 +344,18 @@ export const COMMANDS: Record<string, unknown> = {
     weights_origin: "data",
   },
   pending_update: null,
+  get_wealth: WEALTH,
+  get_currency_rates: {
+    league: LEAGUE,
+    unit: "Exalted Orb",
+    divine_price: 260,
+    units: [
+      { name: "Exalted Orb", value: 1 },
+      { name: "Chaos Orb", value: 0.08 },
+      { name: "Divine Orb", value: 260 },
+    ],
+  },
+  get_unit_prefs: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),
 };
 

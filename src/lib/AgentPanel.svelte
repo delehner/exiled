@@ -194,7 +194,7 @@
     {#if running}
       <button onclick={stop}>Stop</button>
     {:else}
-      <button onclick={send} disabled={!input.trim() || hasKey === false}>Send</button>
+      <button class="primary" onclick={send} disabled={!input.trim() || hasKey === false}>Send</button>
     {/if}
   </div>
   {#if lines.length && !running}
@@ -258,41 +258,9 @@
     gap: 6px;
     align-items: flex-end;
   }
-  textarea {
-    flex: 1;
-    resize: vertical;
-    padding: 2px 4px;
-    font: inherit;
-    color: inherit;
-    background: var(--surface-sunken);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--accent);
-    background: var(--chip-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.link {
-    align-self: flex-start;
-    padding: 0;
-    background: none;
-    border: none;
-    text-decoration: underline;
-  }
   button:disabled,
   textarea:disabled {
     opacity: 0.5;
     cursor: default;
-  }
-  button:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
 </style>

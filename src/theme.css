@@ -1,370 +1,114 @@
 /*
- * Overlay design tokens. Components only use these variables; a direction is a token set
- * on <html data-theme="…">. :root holds the current look (before the redesign).
- * Visual directions for review: a = dark glass, b = parchment & gold, c = HUD.
+ * Overlay visual identity: the same "gold & stone" look as the site
+ * (delehner/exiled-site, site/src/style.css). Components read only these tokens;
+ * generic controls (buttons, inputs, headings, notes) are styled once here.
  */
 
-:root {
-  --font-ui: system-ui, "Segoe UI", Selawik, sans-serif;
-  --font-display: var(--font-ui);
-  --font-num: var(--font-ui);
-  --display-weight: 600;
-  --display-tracking: 0;
-  --heading-transform: none;
-  --brand-tracking: 0.04em;
-  --brand-transform: none;
-  --label-tracking: 0;
-  --label-transform: none;
+/* Cinzel (SIL Open Font License 1.1, see public/fonts/Cinzel-OFL.txt, shipped next to it): weights 600-700,
+   Basic Latin subset, about 15 kB, bundled with the app (no network). Headings only. */
+@font-face {
+  font-family: "Cinzel";
+  src: url("/fonts/cinzel-latin.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
 
-  --fs-2xs: 10px;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
+:root {
+  color-scheme: dark;
+
+  --font-display: "Cinzel", "Trajan Pro", "Palatino Linotype", Georgia, serif;
+  --font-ui: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", Georgia, serif;
+  --font-num: var(--font-ui);
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
   --fs-xl: 18px;
   --fs-2xl: 22px;
-  --fs-price: 22px;
-  --price-weight: 600;
-  --price-tracking: 0;
-  --line-height: 1.4;
+  --fs-price: 34px;
+  --line-height: 1.45;
 
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --pad-x: 12px;
+  --pad-x: 14px;
   --pad-y: 10px;
 
   --radius-sm: 3px;
   --radius: 4px;
-  --radius-lg: 6px;
-  --radius-panel: 8px;
-
-  --bg: rgba(18, 16, 14, 0.94);
-  --bg-soft: rgba(18, 16, 14, 0.85);
-  --panel-border: 1px solid #5c4a32;
-  --panel-shadow: none;
-  --panel-blur: none;
-  --header-bg: none;
-  --surface: #1f1b16;
-  --surface-sunken: #12100e;
-  --surface-active: #2a231a;
-  --chip-bg: #3b2f1f;
-  --chip-line: #5c4a32;
-  --hover-bg: #2a231a;
-  --line: #3b2f1f;
-  --line-strong: #5c4a32;
-
-  --text: #e8e2d6;
-  --text-2: #b8b0a0;
-  --text-muted: #9a9080;
-  --text-faint: #7d7466;
-  --brand: #c8a46a;
-  --accent: #c8a46a;
-  --accent-2: #e0c27a;
-  --on-accent: #12100e;
-  --link-fg: var(--accent);
-  --focus: #c8a46a;
-  --price-fg: var(--text);
-  --heading-fg: var(--accent);
-  --price-glow: none;
-
-  --danger: #e07a6a;
-  --warn: #e8b36a;
-  --warn-bg: #3b2a12;
-  --warn-line: #7a5520;
-  --success: #8fc77a;
-  --caution: #c8c86a;
-  --info: #6aa8c8;
-  --ember: #f07a2c;
-  --ember-glow: rgba(240, 122, 44, 0.7);
-
-  --r-rare: #e6d46a;
-  --r-unique: #c9783a;
-  --r-magic: #8888ff;
-  --r-currency: #bba77a;
-
-  --tabs-bg: none;
-  --tabs-border: none;
-  --tabs-pad: 0;
-  --tab-gap: 4px;
-  --tab-direction: row;
-  --tab-icon-gap: 5px;
-  --tab-pad: 2px 6px;
-  --tab-radius: 4px;
-  --tab-indicator-size: 0;
-  --tab-indicator: transparent;
-  --tab-active-bg: #2a231a;
-  --tab-active-fg: #c8a46a;
-  --tab-active-shadow: inset 0 0 0 1px #5c4a32;
-
-  --result-bg: none;
-  --result-border: none;
-  --result-accent-size: 0;
-  --result-shadow: none;
-
-  --icon-stroke: 1.8;
-  --dur: 120ms;
-}
-
-/* A · Dark glass: cool neutral, translucent, one ember accent, soft radii. */
-:root[data-theme="a"] {
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", Selawik, system-ui, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", Selawik, system-ui, sans-serif;
-  --font-num: var(--font-display);
-  --display-weight: 600;
-  --brand-tracking: 0.02em;
-
-  --fs-2xs: 11px;
-  --fs-xs: 11.5px;
-  --fs-sm: 12.5px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
-  --fs-price: 34px;
-  --price-weight: 650;
-  --price-tracking: -0.02em;
-  --pad-x: 14px;
-  --pad-y: 12px;
-
-  --radius-sm: 5px;
-  --radius: 7px;
-  --radius-lg: 10px;
-  --radius-panel: 14px;
-
-  --bg: rgba(17, 18, 22, 0.92);
-  --bg-soft: rgba(17, 18, 22, 0.8);
-  --panel-border: 1px solid rgba(255, 255, 255, 0.1);
-  --panel-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --panel-blur: blur(18px) saturate(140%);
-  --surface: rgba(255, 255, 255, 0.045);
-  --surface-sunken: rgba(0, 0, 0, 0.32);
-  --surface-active: rgba(255, 255, 255, 0.09);
-  --chip-bg: rgba(255, 255, 255, 0.06);
-  --chip-line: rgba(255, 255, 255, 0.12);
-  --hover-bg: rgba(255, 255, 255, 0.08);
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.18);
-
-  --text: #eef0f3;
-  --text-2: #cbd0d6;
-  --text-muted: #b4bac2;
-  --text-faint: #a1a8b1;
-  --brand: #f3f4f6;
-  --accent: #ffa463;
-  --accent-2: #ffc08f;
-  --on-accent: #1d1007;
-  --link-fg: #eef0f3;
-  --focus: #ffa463;
-  --price-fg: #ffffff;
-  --heading-fg: #ffb47d;
-
-  --danger: #ff9b8d;
-  --warn: #ffc16b;
-  --warn-bg: rgba(255, 170, 60, 0.1);
-  --warn-line: rgba(255, 170, 60, 0.35);
-  --success: #7fdc94;
-  --caution: #e6dc72;
-  --info: #79c6f0;
-
-  --r-rare: #f4de6e;
-  --r-unique: #f0a05f;
-  --r-magic: #a9aeff;
-  --r-currency: #d9c697;
-
-  --tabs-bg: rgba(255, 255, 255, 0.04);
-  --tabs-border: 1px solid rgba(255, 255, 255, 0.06);
-  --tabs-pad: 3px;
-  --tab-gap: 2px;
-  --tab-pad: 4px 2px;
-  --tab-icon-gap: 4px;
-  --tab-radius: 5px;
-  --tab-active-bg: rgba(255, 255, 255, 0.11);
-  --tab-active-fg: #ffffff;
-  --tab-active-shadow: inset 0 -2px 0 #ffa463;
-
-  --result-bg: rgba(255, 255, 255, 0.04);
-  --result-border: 1px solid rgba(255, 255, 255, 0.08);
-  --result-accent-size: 3px;
-  --icon-stroke: 1.7;
-  --dur: 140ms;
-}
-
-/* B · Parchment & gold: warm ink, double gilt frame, serif display, small caps labels. */
-:root[data-theme="b"] {
-  --font-ui: "Segoe UI", Selawik, system-ui, sans-serif;
-  --font-display: "Palatino Linotype", "Book Antiqua", Palatino, "TeX Gyre Pagella", Georgia, serif;
-  --font-num: var(--font-display);
-  --display-weight: 700;
-  --display-tracking: 0.02em;
-  --heading-transform: uppercase;
-  --brand-tracking: 0.22em;
-  --brand-transform: uppercase;
-  --label-tracking: 0.08em;
-  --label-transform: uppercase;
-
-  --fs-2xs: 11px;
-  --fs-xs: 11.5px;
-  --fs-sm: 12.5px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
-  --fs-price: 32px;
-  --price-weight: 700;
-  --pad-x: 14px;
-  --pad-y: 12px;
-
-  --radius-sm: 2px;
-  --radius: 3px;
   --radius-lg: 4px;
-  --radius-panel: 6px;
 
-  --bg: radial-gradient(120% 60% at 50% 0%, rgba(44, 32, 18, 0.97), rgba(20, 15, 11, 0.97) 70%);
-  --bg-soft: rgba(20, 15, 11, 0.9);
-  --panel-border: 1px solid #8a6d3b;
-  --panel-shadow: inset 0 0 0 3px rgba(16, 12, 8, 0.95), inset 0 0 0 4px rgba(214, 176, 104, 0.35), 0 10px 28px rgba(0, 0, 0, 0.55);
-  --header-bg: linear-gradient(to bottom, rgba(226, 188, 114, 0.07), transparent);
-  --surface: rgba(54, 40, 24, 0.55);
-  --surface-sunken: #120e0a;
-  --surface-active: rgba(226, 188, 114, 0.14);
-  --chip-bg: rgba(226, 188, 114, 0.08);
-  --chip-line: rgba(226, 188, 114, 0.4);
-  --hover-bg: rgba(226, 188, 114, 0.12);
-  --line: rgba(214, 176, 104, 0.22);
-  --line-strong: rgba(214, 176, 104, 0.5);
+  /* Site palette */
+  --bg-solid: #0e0c0a;
+  --bg: rgb(14 12 10 / 0.96);
+  --bg-soft: rgb(14 12 10 / 0.9);
+  --bg-2: #13100d;
+  --surface: #1a1612;
+  --surface-2: #221c16;
+  --surface-sunken: #0b0908;
+  --surface-active: #2b2219;
+  --line: #3a3026;
+  --line-strong: #5c4a34;
+  --text: #ece2cf;
+  --text-2: #d3c7b1;
+  --text-muted: #bfb197;
+  --text-faint: #b6a78d;
+  --primary: #c9a25a;
+  --primary-strong: #e6c886;
+  --primary-faint: rgb(201 162 90 / 0.14);
+  --secondary: #e07a5a;
+  --secondary-deep: #8e2a1c;
+  --title-grad: linear-gradient(180deg, #f4dfa8 10%, #e2bd72 55%, #c9a25a);
+  --btn-bg: linear-gradient(180deg, #e4c27c 0%, #b88d45 48%, #8a6329 100%);
+  --btn-ink: #1c1309;
+  --btn-edge: #f1d99c;
+  --btn-border: #5e4320;
+  --glow: rgb(226 110 50 / 0.55);
+  --focus: #f6dc8c;
+  --shadow: 0 18px 40px -18px rgb(0 0 0 / 0.85);
+  --frame: inset 0 0 0 3px var(--surface), inset 0 0 0 4px rgb(255 230 180 / 0.06);
 
-  --text: #f2e8d2;
-  --text-2: #dccfb2;
-  --text-muted: #cdbb98;
-  --text-faint: #b9a785;
-  --brand: #e9c77f;
-  --accent: #e7c27a;
-  --accent-2: #f2d596;
-  --on-accent: #1a120a;
-  --link-fg: #ecd29a;
-  --focus: #f2d596;
-  --price-fg: #f6dc98;
-  --heading-fg: #e9c77f;
-  --price-glow: 0 0 14px rgba(231, 194, 122, 0.25);
+  /* Roles used by the components */
+  --accent: var(--primary-strong);
+  --accent-2: var(--primary-strong);
+  --brand: var(--primary-strong);
+  --heading-fg: var(--primary-strong);
+  --link-fg: var(--primary-strong);
+  --on-accent: var(--btn-ink);
+  --chip-bg: linear-gradient(180deg, var(--surface-2), var(--surface));
+  --chip-line: var(--line-strong);
+  --hover-bg: var(--primary-faint);
+  --ember: #f07a2c;
+  --ember-glow: var(--glow);
 
-  --danger: #ff9e86;
+  --danger: #f39c80;
   --warn: #f0c070;
-  --warn-bg: rgba(120, 70, 20, 0.35);
-  --warn-line: rgba(240, 170, 80, 0.45);
-  --success: #a6d98a;
+  --warn-bg: rgb(142 42 28 / 0.22);
+  --warn-line: rgb(224 122 90 / 0.55);
+  --success: #a9cf86;
   --caution: #e2d67a;
   --info: #8cc4dc;
 
+  /* Item rarities, readable on the panel (>= 4.5:1) */
   --r-rare: #f0da70;
-  --r-unique: #f2a967;
-  --r-magic: #b4b8ff;
+  --r-unique: #ec9a5c;
+  --r-magic: #a9adff;
   --r-currency: #dcc894;
 
-  --tabs-bg: none;
-  --tabs-border: none;
-  --tabs-pad: 0;
-  --tab-gap: 0;
-  --tab-direction: column;
-  --tab-icon-gap: 2px;
-  --tab-pad: 4px 2px 5px;
-  --tab-radius: 0;
-  --tab-indicator-size: 2px;
-  --tab-indicator: #e7c27a;
-  --tab-active-bg: radial-gradient(80% 90% at 50% 100%, rgba(231, 194, 122, 0.2), transparent);
-  --tab-active-fg: #f2d596;
-  --tab-active-shadow: none;
-
-  --result-bg: linear-gradient(to bottom, rgba(70, 52, 28, 0.45), rgba(30, 22, 14, 0.35));
-  --result-border: 1px solid rgba(214, 176, 104, 0.35);
-  --result-accent-size: 1px;
-  --result-shadow: inset 0 0 0 2px rgba(16, 12, 8, 0.6), inset 0 0 0 3px rgba(214, 176, 104, 0.15);
-  --icon-stroke: 1.6;
-  --dur: 160ms;
+  --dur: 0.2s;
 }
 
-/* C · HUD: near-opaque black, square corners, monospace figures, uppercase labels, max contrast. */
-:root[data-theme="c"] {
-  --font-ui: "Segoe UI", Selawik, system-ui, sans-serif;
-  --font-display: Bahnschrift, "Segoe UI", Selawik, system-ui, sans-serif;
-  --font-num: "Cascadia Mono", Consolas, ui-monospace, monospace;
-  --display-weight: 600;
-  --display-tracking: 0.04em;
-  --heading-transform: uppercase;
-  --brand-tracking: 0.3em;
-  --brand-transform: uppercase;
-  --label-tracking: 0.1em;
-  --label-transform: uppercase;
-
-  --fs-2xs: 11px;
-  --fs-xs: 11px;
-  --fs-sm: 12.5px;
-  --fs-md: 13px;
-  --fs-lg: 14px;
-  --fs-price: 36px;
-  --price-weight: 600;
-  --price-tracking: -0.03em;
-
-  --radius-sm: 1px;
-  --radius: 2px;
-  --radius-lg: 2px;
-  --radius-panel: 3px;
-
-  --bg: rgba(6, 8, 10, 0.95);
-  --bg-soft: rgba(6, 8, 10, 0.9);
-  --panel-border: 1px solid #343c45;
-  --panel-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 8px 24px rgba(0, 0, 0, 0.5);
-  --header-bg: none;
-  --surface: #10151a;
-  --surface-sunken: #000000;
-  --surface-active: #1a2129;
-  --chip-bg: transparent;
-  --chip-line: #4a535d;
-  --hover-bg: #161c22;
-  --line: #242b33;
-  --line-strong: #46505b;
-
-  --text: #f5f8fa;
-  --text-2: #d3d9df;
-  --text-muted: #adb6c0;
-  --text-faint: #939ca7;
-  --brand: #f5f8fa;
-  --accent: #ff8f45;
-  --accent-2: #ffb07a;
-  --on-accent: #120700;
-  --link-fg: #f5f8fa;
-  --focus: #5fd0ff;
-  --price-fg: #ffffff;
-  --heading-fg: #d3d9df;
-
-  --danger: #ff7b6b;
-  --warn: #ffc857;
-  --warn-bg: rgba(255, 200, 87, 0.08);
-  --warn-line: rgba(255, 200, 87, 0.5);
-  --success: #5ee08a;
-  --caution: #f2e45c;
-  --info: #5fd0ff;
-
-  --r-rare: #ffe066;
-  --r-unique: #ffa15c;
-  --r-magic: #a3aaff;
-  --r-currency: #e3d09a;
-
-  --tabs-bg: none;
-  --tabs-border: none;
-  --tabs-pad: 0;
-  --tab-gap: 0;
-  --tab-pad: 6px 4px;
-  --tab-radius: 0;
-  --tab-indicator-size: 2px;
-  --tab-indicator: #ff8f45;
-  --tab-active-bg: linear-gradient(to top, rgba(255, 143, 69, 0.16), transparent 80%);
-  --tab-active-fg: #ffffff;
-  --tab-active-shadow: none;
-
-  --result-bg: #0b1014;
-  --result-border: 1px solid #2c343d;
-  --result-accent-size: 3px;
-  --result-shadow: none;
-  --icon-stroke: 2;
-  --dur: 80ms;
+/* Global base in a layer: any component rule wins over it, whatever its specificity. */
+@layer base {
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
@@ -379,28 +123,183 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Section titles in every panel follow the direction's display face. */
-html:root :is(h2, h3, h4) {
+/* Headings: Cinzel in gold, like the site. */
+:is(h2, h3, h4) {
+  margin: 0 0 var(--space-2);
   font-family: var(--font-display);
-  letter-spacing: var(--display-tracking);
-  text-transform: var(--heading-transform);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
   color: var(--heading-fg);
 }
-
-html:root :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+h2 {
+  font-size: var(--fs-lg);
+}
+h3 {
+  margin-top: var(--space-3);
+  padding-bottom: 4px;
+  font-size: var(--fs-md);
+  background: linear-gradient(90deg, var(--primary), transparent) bottom left / 100% 1px no-repeat;
+}
+h4 {
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
 
-html:root :where(input, select, textarea) {
+.muted,
+.note {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.error {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+/* Buttons: ghost by default, bronze plate for the main action (site .btn-ghost / .btn-primary). */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--text);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--dur) ease, border-color var(--dur) ease, box-shadow var(--dur) ease, filter var(--dur) ease;
+}
+button:hover:not(:disabled) {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  box-shadow: 0 0 14px -4px var(--glow);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  padding: 4px 14px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--btn-ink);
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+button.primary:hover:not(:disabled) {
+  color: var(--btn-ink);
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6), 0 0 18px 1px var(--glow);
+}
+button.link,
+.link {
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  color: var(--link-fg);
+}
+button.text {
+  padding: 0 2px;
+  color: var(--link-fg);
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+button.text:hover:not(:disabled) {
+  color: var(--text);
+  box-shadow: none;
+  border-color: transparent;
+}
+button.active,
+button[aria-checked="true"] {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  background: linear-gradient(180deg, rgb(201 162 90 / 0.22), rgb(201 162 90 / 0.08));
+}
+
+/* Fields */
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: var(--surface-sunken);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+}
+textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  resize: vertical;
+  user-select: text;
+}
+input[type="checkbox"] {
+  padding: 0;
+  accent-color: var(--primary);
+}
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+input:disabled,
+select:disabled {
+  opacity: 0.5;
 }
 
-html:root :where(input[type="checkbox"]) {
-  accent-color: var(--accent);
+details {
+  margin: 6px 0;
+  font-size: var(--fs-sm);
+}
+summary {
+  cursor: pointer;
+  color: var(--primary-strong);
+}
+summary::marker {
+  color: var(--primary);
+}
+
+/* Carved stone keycaps */
+kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  padding: 0 0.45em 0.06em;
+  font: 700 0.78em/1.45 var(--font-display);
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--text);
+  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.8);
+  background: linear-gradient(180deg, #4a4239 0%, #2f2924 55%, #231e1a 100%);
+  border: 1px solid #0b0908;
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 0 rgb(255 240 210 / 0.18), inset 0 -2px 0 rgb(0 0 0 / 0.45), 0 1px 0 #0b0908;
+}
+
+code {
+  font: 0.9em var(--font-mono);
+  color: #f0987a;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -412,4 +311,5 @@ html:root :where(input[type="checkbox"]) {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
 }

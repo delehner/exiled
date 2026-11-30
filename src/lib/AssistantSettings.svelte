@@ -165,28 +165,14 @@
 </div>
 
 <style>
-  h3 {
-    margin: 8px 0 2px;
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    color: var(--accent);
-  }
   .row {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 4px 0;
   }
-  .note {
-    margin: 0 0 6px 22px;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
   .note.flush {
     margin-left: 0;
-  }
-  .muted {
-    color: var(--text-muted);
   }
   .path input {
     flex: 1;
@@ -199,15 +185,6 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
   }
-  .link {
-    padding: 0;
-    font: inherit;
-    color: var(--accent);
-    background: none;
-    border: none;
-    text-decoration: underline;
-    cursor: pointer;
-  }
   .small {
     padding: 1px 8px;
     font: inherit;
@@ -217,20 +194,5 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     cursor: pointer;
-  }
-  button:disabled,
-  input:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  input:focus-visible,
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-  .error {
-    margin: 4px 0 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
   }
 </style>

@@ -82,15 +82,6 @@
     font-size: var(--fs-sm);
     user-select: text;
   }
-  h3 {
-    margin: 0 0 6px;
-    font-size: var(--fs-md);
-    color: var(--accent);
-  }
-  h4 {
-    margin: 8px 0 2px;
-    font-size: var(--fs-sm);
-  }
   p,
   ul {
     margin: 0;
@@ -102,15 +93,6 @@
     display: flex;
     gap: 8px;
     margin-top: 10px;
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    color: var(--text);
-    background: var(--chip-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
   }
   .accept {
     color: var(--accent);

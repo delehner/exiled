@@ -230,8 +230,7 @@
   {#if cost}
     {#if oldest !== null}
       <p class="note" class:stale>
-        Priced {age(now - oldest)}{#if cost.reused} · {cost.reused} tiers kept from the last run{/if}{#if stale}
-          · stale: prices may have moved; Re-price all to refresh{/if}
+        Priced {age(now - oldest)}{#if cost.reused}{" "}· {cost.reused} tiers kept from the last run{/if}{#if stale}{" "}· stale: prices may have moved; Re-price all to refresh{/if}
       </p>
     {/if}
     {#if cost.stopped === "cancelled"}
@@ -279,7 +278,7 @@
       </tfoot>
     </table>
     <p class="source">
-      Median of the 10 cheapest listings per tier (uniques: poe2scout){#if cost.league} · {cost.league}{/if}
+      Median of the 10 cheapest listings per tier (uniques: poe2scout){#if cost.league}{" "}· {cost.league}{/if}
       · {cost.searches} trade {cost.searches === 1 ? "search" : "searches"}
     </p>
   {/if}
@@ -290,11 +289,6 @@
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid var(--line);
-  }
-  h3 {
-    margin: 0 0 4px;
-    font-size: var(--fs-sm);
-    color: var(--accent);
   }
   .note,
   .source {
@@ -307,37 +301,10 @@
     gap: 6px;
     margin: 6px 0;
   }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: var(--accent);
-    background: var(--chip-bg);
-  }
-  .link {
-    padding: 0 6px;
-    font-size: var(--fs-xs);
-  }
   .link.craft {
     display: block;
     margin-top: 2px;
     font-size: var(--fs-2xs);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
   .note.stale {
     color: var(--accent);
@@ -346,11 +313,6 @@
     margin: 4px 0;
     font-size: var(--fs-xs);
     color: var(--accent);
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
   }
   table {
     width: 100%;
@@ -379,8 +341,11 @@
   }
   .slot {
     display: block;
+    font-family: var(--font-display);
     font-size: var(--fs-2xs);
-    color: var(--text-faint);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
   }
   th.rare { color: var(--r-rare); }
   th.unique { color: var(--r-unique); }
@@ -394,10 +359,5 @@
     font-size: var(--fs-2xs);
     font-weight: 400;
     color: var(--text-faint);
-  }
-  kbd {
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    padding: 0 3px;
   }
 </style>

@@ -226,17 +226,6 @@
     border: none;
     cursor: pointer;
   }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-  kbd {
-    font: inherit;
-  }
   .problem {
     margin: 0 0 6px;
     font-size: var(--fs-xs);

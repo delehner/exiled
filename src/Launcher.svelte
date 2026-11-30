@@ -74,7 +74,7 @@
   onpointerup={onPointerUp}
   onkeydown={onKey}
 >
-  <img src={APP_ICON} alt="" width="32" height="32" draggable="false" />
+  <img src={APP_ICON} alt="" width="30" height="30" draggable="false" />
 </button>
 
 <style>
@@ -87,26 +87,26 @@
   .launcher {
     display: grid;
     place-items: center;
-    box-sizing: border-box;
     width: 40px;
     height: 40px;
     margin: 2px;
     padding: 0;
-    background: var(--bg-soft);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius);
+    box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 3px rgb(255 230 180 / 0.06);
     cursor: pointer;
-    opacity: 0.8;
-    transition: opacity 0.15s,
-      border-color 0.15s;
+    opacity: 0.85;
+    transition: opacity var(--dur), border-color var(--dur), box-shadow var(--dur);
   }
   .launcher:hover,
   .launcher.open {
     opacity: 1;
-    border-color: var(--accent);
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 2px var(--surface), 0 0 12px -2px var(--glow);
   }
   .launcher:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
   img {

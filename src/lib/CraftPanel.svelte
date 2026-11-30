@@ -343,7 +343,7 @@
       <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
-        >Currencies{#if owned.length} ({owned.length}){/if}</button
+        >Currencies{#if owned.length}{" "}({owned.length}){/if}</button
       >
     </div>
     {#if ownedOpen}
@@ -405,7 +405,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="note">No buy price yet{#if isSlot} (price the build or search){/if}.</p>
+        <p class="note">No buy price yet{#if isSlot}{" "}(price the build or search){/if}.</p>
       {/if}
       {#if bestCraft}
         <p>
@@ -478,16 +478,6 @@
     margin-top: 8px;
     font-size: var(--fs-sm);
   }
-  h3 {
-    margin: 0 0 4px;
-    font-size: var(--fs-md);
-    color: var(--accent);
-  }
-  h4 {
-    margin: 0 0 4px;
-    font-size: var(--fs-sm);
-    color: var(--accent);
-  }
   .slot {
     margin-left: 6px;
     font-size: var(--fs-2xs);
@@ -531,18 +521,6 @@
   .controls input {
     width: 60px;
   }
-  input,
-  select {
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: var(--text);
-    background: var(--surface-sunken);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-  }
-  input[type="checkbox"] {
-    width: auto;
-  }
   .owned {
     max-height: 140px;
     overflow-y: auto;
@@ -554,54 +532,11 @@
     gap: 4px;
     font-size: var(--fs-xs);
   }
-  .muted {
-    margin-left: auto;
-    color: var(--text-faint);
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: var(--accent);
-    background: var(--chip-bg);
-  }
-  .link {
-    padding: 0 6px;
-    font-size: var(--fs-xs);
-  }
-  button.text {
-    background: none;
-    border: none;
-    color: var(--accent);
-    padding: 0;
-    font-size: var(--fs-xs);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
   .label,
   .note {
     margin: 4px 0;
     font-size: var(--fs-xs);
     color: var(--text-muted);
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
   }
   .buy {
     margin: 6px 0;

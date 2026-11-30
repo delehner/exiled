@@ -82,24 +82,6 @@
     border-radius: var(--radius-lg);
     background: var(--chip-bg);
   }
-  .text {
-    color: var(--accent);
-  }
-  .note {
-    flex-basis: 100%;
-    order: 1;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .link {
-    padding: 1px 6px;
-    font: inherit;
-    color: var(--accent);
-    background: var(--chip-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
   .close {
     margin-left: auto;
     background: none;
@@ -109,13 +91,5 @@
     line-height: 1;
     padding: 0 2px;
     cursor: pointer;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
 </style>

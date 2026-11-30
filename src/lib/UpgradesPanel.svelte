@@ -92,6 +92,11 @@
     return report?.expected?.base_unit ?? report?.conservative?.base_unit ?? "";
   }
 
+  /** " · 7.30/div" (leading space kept: Svelte trims it inside {#if}). */
+  function perDivine(s: UpgradeSuggestion): string {
+    return s.gain_per_divine !== null ? ` · ${s.gain_per_divine.toFixed(2)}/div` : "";
+  }
+
   function sourceLabel(s: UpgradeSuggestion): string {
     switch (s.source.kind) {
       case "buy":
@@ -206,8 +211,9 @@
           >
         </div>
         <p class="summary">
-          {money(plan.total_cost, plan.divine_price, plan.base_unit)}{#if plan.budget !== null}
-            of {money(plan.budget, plan.divine_price, plan.base_unit)}{/if} · gain +{plan.total_gain.toFixed(2)}
+          {money(plan.total_cost, plan.divine_price, plan.base_unit)}{plan.budget !== null
+            ? ` of ${money(plan.budget, plan.divine_price, plan.base_unit)}`
+            : ""} · gain +{plan.total_gain.toFixed(2)}
           {#if plan.fit_chance !== null}· {Math.round(plan.fit_chance * 100)}% chance it fits the budget{/if}
         </p>
         <p class="muted">{SOLVER[plan.solver]}{view === "conservative" ? "; crafts counted at their p90 cost" : "; crafts counted at their mean cost"}.</p>
@@ -224,7 +230,7 @@
                   <span class="cost">{money(s.cost, plan.divine_price, plan.base_unit)} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
-                  <span>+{step.marginal_gain.toFixed(2)}{#if s.gain_per_divine !== null} · {s.gain_per_divine.toFixed(2)}/div{/if}</span>
+                  <span>+{step.marginal_gain.toFixed(2)}{perDivine(s)}</span>
                   <span>total {money(step.cumulative_cost, plan.divine_price, plan.base_unit)}</span>
                 </div>
                 <details>
@@ -256,7 +262,7 @@
                 <span class="cost">{money(s.cost, divinePrice(), unit())} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
-                <span>{s.comparison.score >= 0 ? "+" : ""}{s.comparison.score.toFixed(2)}{#if s.gain_per_divine !== null} · {s.gain_per_divine.toFixed(2)}/div{/if}</span>
+                <span>{s.comparison.score >= 0 ? "+" : ""}{s.comparison.score.toFixed(2)}{perDivine(s)}</span>
               </div>
               <p class="reason">{reason(s)}</p>
             </li>
@@ -274,30 +280,10 @@
   .upgrades {
     margin-bottom: 8px;
   }
-  h2 {
-    margin: 0 0 6px;
-    font-size: var(--fs-md);
-    color: var(--accent);
-  }
-  h3 {
-    margin: 10px 0 4px;
-    font-size: var(--fs-sm);
-    color: var(--accent);
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
   .notice {
     margin: 4px 0;
     font-size: var(--fs-xs);
     color: var(--accent-2);
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
   }
   .actions,
   .views,
@@ -308,45 +294,6 @@
     gap: 6px;
     margin: 6px 0;
     font-size: var(--fs-sm);
-  }
-  input,
-  select {
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    padding: 1px 4px;
-  }
-  input[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.primary,
-  button.active {
-    color: var(--accent);
-    background: var(--chip-bg);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  summary:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
   .summary {
     margin: 4px 0;
@@ -399,10 +346,6 @@
   }
   details {
     font-size: var(--fs-xs);
-  }
-  summary {
-    cursor: pointer;
-    color: var(--text-muted);
   }
   .guide {
     padding-left: 14px;

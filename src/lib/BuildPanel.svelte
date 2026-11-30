@@ -142,85 +142,25 @@
 </section>
 
 <style>
+  #pob-code {
+    font: var(--fs-xs) / 1.35 var(--font-mono);
+  }
   .build {
     margin-bottom: 8px;
-  }
-  h2 {
-    margin: 0 0 6px;
-    font-size: var(--fs-md);
-    color: var(--accent);
-  }
-  .muted {
-    display: block;
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
   }
   .head {
     margin: 2px 0;
     font-size: var(--fs-lg);
     font-weight: 600;
   }
-  textarea {
-    box-sizing: border-box;
-    width: 100%;
-    margin: 4px 0;
-    padding: 4px;
-    font: var(--fs-xs)/1.3 ui-monospace, monospace;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    resize: vertical;
-    user-select: text;
-  }
-  textarea:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 0;
-  }
   .actions {
     display: flex;
     gap: 6px;
     margin: 6px 0;
   }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.primary {
-    color: var(--accent);
-    background: var(--chip-bg);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
-  }
   details {
     margin: 6px 0;
     font-size: var(--fs-sm);
-  }
-  summary {
-    cursor: pointer;
-    color: var(--accent);
-  }
-  summary:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
   ul {
     list-style: none;
@@ -258,9 +198,10 @@
     grid-area: slot;
     align-self: start;
     padding-top: 2px;
+    font-family: var(--font-display);
+    font-weight: 700;
     font-size: var(--fs-2xs);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
+    letter-spacing: 0.04em;
     color: var(--text-muted);
   }
   .items .name {
@@ -289,19 +230,7 @@
     gap: 4px;
     margin-top: 2px;
   }
-  button.link {
-    padding: 1px 7px;
-    font-size: var(--fs-xs);
-    color: var(--link-fg);
-    background: var(--chip-bg);
-    border-color: var(--chip-line);
-  }
   .name.rare { color: var(--r-rare); }
   .name.unique { color: var(--r-unique); }
   .name.magic { color: var(--r-magic); }
-  kbd {
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    padding: 0 3px;
-  }
 </style>

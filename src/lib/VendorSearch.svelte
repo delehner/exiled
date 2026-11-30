@@ -116,21 +116,6 @@
     padding-top: 6px;
     border-top: 1px solid var(--line);
   }
-  h3 {
-    margin: 4px 0;
-    font-size: var(--fs-sm);
-    color: var(--accent);
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
-  }
   .presets {
     display: flex;
     flex-wrap: wrap;

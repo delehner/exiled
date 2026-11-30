@@ -206,11 +206,6 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 4px;
-    font-size: var(--fs-lg);
-    color: var(--accent);
-  }
   .note,
   .legend {
     margin: 4px 0;
@@ -292,35 +287,6 @@
     display: flex;
     gap: 6px;
     margin-top: 4px;
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: var(--accent);
-    background: var(--chip-bg);
-  }
-  .link {
-    padding: 0 6px;
-    font-size: var(--fs-xs);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .error {
-    grid-column: 1 / -1;
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
   }
   table {
     width: 100%;

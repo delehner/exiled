@@ -108,29 +108,36 @@
 
 <style>
   .value {
-    margin: 0 0 2px;
-    font-family: var(--font-num);
+    margin: 2px 0 4px;
+    text-align: center;
+    font-family: var(--font-display);
     font-size: var(--fs-price);
-    font-weight: var(--price-weight);
-    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    font-variant-numeric: lining-nums tabular-nums;
     line-height: 1.1;
-    letter-spacing: var(--price-tracking);
-    color: var(--price-fg);
-    text-shadow: var(--price-glow);
+    letter-spacing: 0.02em;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 2px 10px rgb(0 0 0 / 0.6));
   }
   .unit {
     font-family: var(--font-ui);
     font-size: var(--fs-md);
-    font-weight: 500;
+    font-weight: 400;
     letter-spacing: 0;
-    color: var(--accent);
-    text-shadow: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    background: none;
+    color: var(--text-2);
   }
   .muted,
   .source {
-    color: var(--text-muted);
     margin: 2px 0;
+    text-align: center;
     font-size: var(--fs-sm);
+    color: var(--text-muted);
   }
   .source {
     font-size: var(--fs-xs);

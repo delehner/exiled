@@ -33,12 +33,4 @@
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
-  select {
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-  }
 </style>

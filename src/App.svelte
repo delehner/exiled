@@ -182,7 +182,7 @@
 
 <main data-tauri-drag-region>
   <header data-tauri-drag-region>
-    <img class="logo" src={APP_ICON} alt="" width="22" height="22" draggable="false" data-tauri-drag-region />
+    <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
     <h1 class="brand" data-tauri-drag-region>exiled</h1>
     {#if toggleKey}<span class="hint" data-tauri-drag-region><kbd>{toggleKey}</kbd> show/hide</span>{/if}
     {#if clickThrough}<span class="badge"><Icon name="pointer" size={12} />click-through</span>{/if}
@@ -207,6 +207,8 @@
       >
     {/each}
   </nav>
+
+  <div class="content">
 
   {#if hotkeyIssues.length && !hotkeyWarningDismissed}
     <div class="warning" role="alert">
@@ -383,49 +385,78 @@
 
   {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
 
-  <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
+    <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
+  </div>
 </main>
 <div class="grip" aria-hidden="true" title="Drag to resize" onpointerdown={startResize}></div>
 
 <style>
+  /* The panel: site frame (double rule, gold corner marks); header and tabs stay, the content scrolls. */
   main {
     position: relative;
-    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
     height: calc(100vh - 16px);
     margin: 8px;
-    padding: var(--pad-y) var(--pad-x);
-    background: var(--bg);
-    border: var(--panel-border);
-    border-radius: var(--radius-panel);
-    box-shadow: var(--panel-shadow);
-    backdrop-filter: var(--panel-blur);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+    background:
+      radial-gradient(120% 50% at 50% 0%, rgb(201 162 90 / 0.08), transparent 70%),
+      radial-gradient(90% 40% at 50% 105%, rgb(150 50 24 / 0.18), transparent 70%),
+      var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame), var(--shadow), 0 0 40px -24px var(--glow);
+    overflow: hidden;
+  }
+  main::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    pointer-events: none;
+    --c: var(--primary);
+    background:
+      linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 1px 14px no-repeat;
   }
   main > header {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin: 0 calc(-1 * var(--pad-x)) var(--space-2);
-    padding: 0 var(--pad-x) var(--space-2);
+    min-height: 44px;
+    padding: 6px var(--pad-x);
+    background: rgb(12 10 8 / 0.9);
     border-bottom: 1px solid var(--line);
-    background: var(--header-bg);
     cursor: move;
+  }
+  main > header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    opacity: 0.5;
   }
   .logo {
     flex: none;
-    border-radius: var(--radius-sm);
   }
   .brand {
-    margin: 0;
     flex: 1;
+    margin: 0;
     font-family: var(--font-display);
     font-size: var(--fs-lg);
-    font-weight: var(--display-weight);
-    letter-spacing: var(--brand-tracking);
-    text-transform: var(--brand-transform);
-    color: var(--brand);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary-strong);
   }
   .hint {
     font-size: var(--fs-xs);
@@ -436,88 +467,82 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: var(--fs-xs);
-    padding: 1px 6px;
+    padding: 0 6px;
+    font-size: var(--fs-2xs);
     color: var(--warn);
+    background: var(--warn-bg);
     border: 1px solid var(--warn-line);
     border-radius: var(--radius-sm);
-    background: var(--warn-bg);
   }
   .icon-btn {
-    display: inline-grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-    color: var(--text-muted);
+    color: var(--text-2);
     background: none;
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    cursor: pointer;
-    transition: color var(--dur) ease, background var(--dur) ease;
+    border-color: transparent;
   }
-  .icon-btn:hover {
-    color: var(--text);
-    background: var(--hover-bg);
+  .icon-btn:hover:not(:disabled) {
+    color: var(--primary-strong);
+    border-color: var(--line-strong);
+    box-shadow: none;
   }
   .icon-btn.active {
-    color: var(--accent);
-    border-color: var(--line-strong);
+    color: var(--primary-strong);
+    border-color: var(--primary);
+    background: var(--primary-faint);
   }
   .tabs {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
-    gap: var(--tab-gap);
-    margin: 0 0 var(--space-3);
-    padding: var(--tabs-pad);
-    background: var(--tabs-bg);
-    border: var(--tabs-border);
-    border-radius: var(--radius);
+    padding: 0 6px;
+    background: linear-gradient(180deg, rgb(12 10 8 / 0.6), transparent);
+    border-bottom: 1px solid var(--line);
   }
   .tabs button {
-    display: flex;
-    flex-direction: var(--tab-direction);
-    align-items: center;
-    justify-content: center;
-    gap: var(--tab-icon-gap);
-    min-height: 30px;
-    padding: var(--tab-pad);
-    font: inherit;
-    font-size: var(--fs-xs);
-    letter-spacing: var(--label-tracking);
-    text-transform: var(--label-transform);
+    flex-direction: column;
+    gap: 2px;
+    min-height: 44px;
+    padding: 5px 2px 4px;
+    font-family: var(--font-display);
+    font-size: var(--fs-2xs);
+    font-weight: 700;
+    letter-spacing: 0.05em;
     color: var(--text-muted);
     background: none;
     border: none;
-    border-bottom: var(--tab-indicator-size) solid transparent;
-    border-radius: var(--tab-radius);
-    cursor: pointer;
-    transition: color var(--dur) ease, background var(--dur) ease;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
   }
-  .tabs button:hover {
-    color: var(--text);
-    background: var(--hover-bg);
+  .tabs button:hover:not(:disabled) {
+    color: var(--primary-strong);
+    box-shadow: none;
   }
   .tabs button.active {
-    color: var(--tab-active-fg);
-    background: var(--tab-active-bg);
-    border-bottom-color: var(--tab-indicator);
-    box-shadow: var(--tab-active-shadow);
+    color: var(--primary-strong);
+    border-bottom-color: var(--primary);
+    background: radial-gradient(80% 90% at 50% 100%, var(--primary-faint), transparent);
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-3) var(--pad-x) var(--space-3);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
   }
   .links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     margin: 0 0 var(--space-3);
   }
   .links .muted {
     margin: 0;
-    font-size: var(--fs-sm);
   }
-  button:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
+  .links button {
+    font-size: var(--fs-xs);
   }
   .notice,
   .warning {
@@ -526,7 +551,8 @@
     gap: 6px;
     margin: 0 0 var(--space-2);
     padding: 6px 8px;
-    border-radius: var(--radius);
+    font-size: var(--fs-sm);
+    border-radius: var(--radius-sm);
   }
   .notice {
     color: var(--text);
@@ -550,13 +576,10 @@
   }
   .warning button,
   .notice button {
-    background: none;
-    border: none;
+    padding: 0 4px;
     color: inherit;
-    font-size: var(--fs-lg);
-    line-height: 1;
-    padding: 0 2px;
-    cursor: pointer;
+    background: none;
+    border-color: transparent;
   }
   .log {
     display: flex;
@@ -567,9 +590,11 @@
     color: var(--text-muted);
   }
   .log span + span::before {
-    content: "·";
+    content: "◆";
     margin-right: var(--space-2);
-    color: var(--text-faint);
+    font-size: 0.6em;
+    vertical-align: 0.2em;
+    color: var(--primary);
   }
   .log .lvl {
     color: var(--text-2);
@@ -577,82 +602,79 @@
   .log.missing {
     color: var(--warn);
   }
-  .link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--link-fg);
-    background: var(--chip-bg);
-    border: 1px solid var(--chip-line);
-    border-radius: var(--radius);
-    cursor: pointer;
-    transition: background var(--dur) ease, border-color var(--dur) ease;
-  }
-  .link:hover {
-    background: var(--hover-bg);
-    border-color: var(--accent);
-  }
+  /* The price check: framed like the site's panels (item-tooltip frame). */
   .result {
+    position: relative;
     margin: 0 0 var(--space-3);
-    padding: var(--space-3);
-    background: var(--result-bg);
-    border: var(--result-border);
-    border-left: var(--result-accent-size) solid var(--rarity, var(--accent));
-    border-radius: var(--radius-lg);
-    box-shadow: var(--result-shadow);
+    padding: var(--space-3) var(--space-3) 10px;
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame);
+  }
+  .result::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    --c: var(--rarity, var(--primary));
+    background:
+      linear-gradient(var(--c), var(--c)) top left / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 1px 12px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 1px 12px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 1px 12px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 1px 12px no-repeat;
   }
   .result.rare { --rarity: var(--r-rare); }
   .result.unique { --rarity: var(--r-unique); }
   .result.magic { --rarity: var(--r-magic); }
   .result.currency { --rarity: var(--r-currency); }
-  .result.normal { --rarity: var(--text-2); }
   .item {
     margin: 0 0 var(--space-2);
+    padding-bottom: var(--space-2);
+    text-align: center;
+    background: linear-gradient(90deg, transparent, var(--line-strong), transparent) bottom / 100% 1px no-repeat;
   }
   .item .name {
     margin: 0;
-    font-family: var(--font-display);
+    padding: 0;
     font-size: var(--fs-lg);
-    font-weight: var(--display-weight);
-    letter-spacing: var(--display-tracking);
+    letter-spacing: 0.05em;
     color: var(--rarity, var(--text));
+    background: none;
   }
   .meta {
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
     gap: 0 var(--space-2);
-    margin: 2px 0 0;
+    margin: 0;
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
   .meta span + span::before {
     content: "·";
     margin-right: var(--space-2);
-    color: var(--text-faint);
-  }
-  .muted {
-    color: var(--text-muted);
-    margin: 4px 0;
   }
   .corrupted {
     color: var(--danger);
   }
   .mods {
     list-style: none;
-    padding: var(--space-2) 0 0;
     margin: 0;
+    padding: 0;
     font-size: var(--fs-sm);
     color: var(--r-magic);
-    border-top: 1px solid var(--line);
   }
   .mods li {
     display: flex;
     justify-content: space-between;
     gap: var(--space-2);
-    margin: 3px 0;
+    padding: 3px 0;
+    border-bottom: 1px solid rgb(58 48 38 / 0.6);
   }
   .mods .implicit,
   .mods .rune,
@@ -661,32 +683,28 @@
   }
   .tier {
     flex: none;
-    min-width: 22px;
-    text-align: center;
-    font-family: var(--font-num);
+    min-width: 24px;
+    font-family: var(--font-display);
     font-size: var(--fs-2xs);
+    font-weight: 700;
+    text-align: center;
     color: var(--text-muted);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
   }
-  kbd {
-    font-family: var(--font-num);
-    font-size: 0.92em;
-    border: 1px solid var(--line-strong);
-    border-bottom-width: 2px;
-    border-radius: var(--radius-sm);
-    padding: 0 4px;
-    color: var(--text);
-  }
   footer {
     margin-top: var(--space-3);
+    padding-top: var(--space-2);
     font-size: var(--fs-2xs);
+    font-style: italic;
     color: var(--text-faint);
+    border-top: 1px solid var(--line);
   }
   .grip {
     position: fixed;
-    right: 9px;
-    bottom: 9px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 3;
     width: 14px;
     height: 14px;
     cursor: se-resize;

@@ -39,6 +39,6 @@
   .icon {
     flex: none;
     display: block;
-    stroke-width: var(--icon-stroke, 1.8);
+    stroke-width: 1.8;
   }
 </style>

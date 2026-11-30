@@ -193,24 +193,9 @@
   .guide {
     margin-bottom: 8px;
   }
-  h2 {
-    margin: 0 0 6px;
-    font-size: var(--fs-md);
-    color: var(--accent);
-  }
   .position {
     margin: 2px 0;
     font-size: var(--fs-sm);
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--danger);
   }
   .level {
     display: flex;
@@ -261,28 +246,5 @@
     display: flex;
     gap: 8px;
     margin-left: calc(2em + 24px);
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.link {
-    padding: 0;
-    font-size: var(--fs-xs);
-    color: var(--accent);
-    background: none;
-    border: none;
-    text-decoration: underline;
-  }
-  button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 0;
   }
 </style>

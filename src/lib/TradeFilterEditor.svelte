@@ -289,14 +289,6 @@
   select:disabled {
     opacity: 0.45;
   }
-  input[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
-  input:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 0;
-  }
   .tag {
     font-size: var(--fs-2xs);
     padding: 0 3px;
@@ -330,17 +322,7 @@
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
-  .note {
-    margin: 4px 0 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
   .note.warn {
     color: var(--warn);
-  }
-  kbd {
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    padding: 0 3px;
   }
 </style>

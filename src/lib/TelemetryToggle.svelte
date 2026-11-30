@@ -136,13 +136,4 @@
   .warn {
     color: var(--warn);
   }
-  .link {
-    padding: 1px 6px;
-    font: inherit;
-    color: var(--accent);
-    background: var(--chip-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
 </style>

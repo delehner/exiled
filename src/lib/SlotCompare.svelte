@@ -74,7 +74,7 @@
             <td class="stat">{d.template}</td>
             <td>{num(d.current)}</td>
             <td class:up={delta !== null && delta > 0} class:down={delta !== null && delta < 0}>
-              {num(d.candidate)}{#if delta !== null && delta !== 0} ({delta > 0 ? "+" : ""}{num(delta)}){/if}
+              {num(d.candidate)}{#if delta !== null && delta !== 0}{" "}({delta > 0 ? "+" : ""}{num(delta)}){/if}
             </td>
             <td>{num(d.target)}</td>
           </tr>
@@ -91,33 +91,10 @@
   .compare {
     margin: 6px 0 10px;
   }
-  h3 {
-    margin: 0 0 4px;
-    font-size: var(--fs-sm);
-    color: var(--accent);
-  }
   .slots {
     display: flex;
     gap: 4px;
     margin-bottom: 4px;
-  }
-  button {
-    padding: 1px 6px;
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  button.active {
-    color: var(--accent);
-    background: var(--chip-bg);
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
   .verdict {
     margin: 4px 0;
@@ -150,16 +127,6 @@
     color: var(--success);
   }
   td.down {
-    color: var(--danger);
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .error {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
     color: var(--danger);
   }
 </style>
