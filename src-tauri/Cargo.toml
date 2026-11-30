@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 file_log = { path = "../crates/file_log" }
 item_parser = { path = "../crates/item_parser" }
+log_watcher = { path = "../crates/log_watcher" }
 pricing = { path = "../crates/pricing" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-clipboard-manager = "2"

@@ -6,13 +6,19 @@ use serde::{Deserialize, Serialize};
 
 const FILE: &str = "settings.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Price normal/magic/rare items with the PoE 2 trade API. Off by default (ADR 0002).
     pub trade_enabled: bool,
     /// ± range around each mod value in trade searches, in percent (1..=50).
     pub trade_range_pct: u8,
+    /// Read the game log (`Client.txt`) for the current level and zone. Off by default:
+    /// the player turns it on knowing what is read (policy, CLAUDE.md).
+    pub log_enabled: bool,
+    /// `Client.txt` set by the player; `None` = look in the default Steam and standalone
+    /// locations.
+    pub log_path: Option<String>,
 }
 
 impl Default for Settings {
@@ -20,6 +26,8 @@ impl Default for Settings {
         Self {
             trade_enabled: false,
             trade_range_pct: 10,
+            log_enabled: false,
+            log_path: None,
         }
     }
 }
@@ -28,6 +36,10 @@ impl Settings {
     pub fn validated(self) -> Self {
         Self {
             trade_range_pct: self.trade_range_pct.clamp(1, 50),
+            log_path: self
+                .log_path
+                .map(|p| p.trim().trim_matches('"').trim().to_owned())
+                .filter(|p| !p.is_empty()),
             ..self
         }
     }
@@ -81,7 +93,12 @@ mod tests {
         let json = serde_json::to_value(Settings::default()).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "trade_enabled": false, "trade_range_pct": 10 })
+            serde_json::json!({
+                "trade_enabled": false,
+                "trade_range_pct": 10,
+                "log_enabled": false,
+                "log_path": null
+            })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
         assert_eq!(partial.trade_range_pct, 10);
@@ -92,15 +109,34 @@ mod tests {
         let s = Settings {
             trade_enabled: true,
             trade_range_pct: 0,
+            ..Settings::default()
         }
         .validated();
         assert_eq!(s.trade_range_pct, 1);
         let s = Settings {
             trade_enabled: true,
             trade_range_pct: 90,
+            ..Settings::default()
         }
         .validated();
         assert_eq!(s.trade_range_pct, 50);
+    }
+
+    #[test]
+    fn log_path_is_trimmed_and_blank_means_auto() {
+        let with = |p: &str| {
+            Settings {
+                log_path: Some(p.into()),
+                ..Settings::default()
+            }
+            .validated()
+            .log_path
+        };
+        assert_eq!(with("   "), None);
+        assert_eq!(
+            with(r#" "C:\PoE2\logs\Client.txt" "#).as_deref(),
+            Some(r"C:\PoE2\logs\Client.txt")
+        );
     }
 
     #[test]
@@ -111,6 +147,8 @@ mod tests {
         let s = Settings {
             trade_enabled: true,
             trade_range_pct: 15,
+            log_enabled: true,
+            log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

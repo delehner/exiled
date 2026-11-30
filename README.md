@@ -16,6 +16,8 @@ Early development. What exists today:
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)). The search can be edited (include or exclude mods, change their values, filter on item level, quality and corrupted) and run again with a click, to compare with a slightly different item ([ADR 0005](docs/adr/0005-trade-search-again-on-click.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
 - `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.
+- Optional game log: with **Read game log (Client.txt)** turned on in the settings (off by default), the overlay shows your character's level and the current zone, read from the game's log file.
+- `crates/log_watcher`: follows the game's `Client.txt` read-only and turns it into typed events (level up, zone entered, area level).
 - `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config). Not wired into the app yet.
 
@@ -28,6 +30,7 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - It reads the clipboard **only when you press its hotkey**, once per key press. You copy the item in game with Ctrl+C yourself; exiled never sends keys to the game.
 - It never reads game memory, moves the cursor, clicks for you, or modifies game files.
 - It searches the trade site (when turned on) only when you press Alt+D or click **Search again**, never while you type.
+- It reads the game log (`Client.txt`) only if you turn on **Read game log** in the settings (off by default), read-only and without locking the file, for your level and the current zone. Nothing from it leaves your machine.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
 - It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". No telemetry.
 
@@ -39,7 +42,7 @@ cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
 cargo test --workspace --exclude exiled
 ```
 
-The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`item_parser`, `pricing`, `build`) build and test on any platform.
+The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the library crates (`item_parser`, `pricing`, `build`, `log_watcher`) build and test on any platform.
 
 ## License
 
