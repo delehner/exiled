@@ -897,7 +897,8 @@ impl Engine {
         st: &State,
     ) -> Vec<(usize, f64)> {
         let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
-        if n <= 1 && rerolls == 0 {
+        // Without a target there is nothing to choose for: the plain weighted draw.
+        if (n <= 1 && rerolls == 0) || goal.is_empty() {
             return pool.iter().map(|&(m, w)| (m, w.value / total)).collect();
         }
         let mut ranked: Vec<(usize, f64, bool)> = pool
@@ -905,7 +906,9 @@ impl Engine {
             .map(|&(m, w)| (m, w.value / total, self.useful(ctx, goal, st, m)))
             .collect();
         ranked.sort_by_key(|&(m, _, useful)| (!useful, m));
-        let n = n.max(1) as i32;
+        // Both bounded by `MAX_EFFECT_COUNT` when the data is compiled.
+        let n = n.clamp(1, MAX_EFFECT_COUNT) as i32;
+        let rerolls = rerolls.min(MAX_EFFECT_COUNT);
         // tail[i] = share of the entries ranked i or worse.
         let mut tail = vec![0.0; ranked.len() + 1];
         for i in (0..ranked.len()).rev() {
@@ -948,10 +951,15 @@ impl Engine {
             }
             pool[pool.len() - 1].0
         };
+        if goal.is_empty() {
+            return draw(rng);
+        }
+        // At most (MAX_EFFECT_COUNT + 1) rounds of MAX_EFFECT_COUNT draws: no deadline needed.
+        let (n, rerolls) = (n.clamp(1, MAX_EFFECT_COUNT), rerolls.min(MAX_EFFECT_COUNT));
         let mut round = 0;
         loop {
             let mut best: Option<(bool, usize)> = None;
-            for _ in 0..n.max(1) {
+            for _ in 0..n {
                 let m = draw(rng);
                 let key = (!self.useful(ctx, goal, st, m), m);
                 if best.is_none_or(|b| key < b) {
@@ -1472,6 +1480,13 @@ impl Engine {
                         next = merge(step);
                     }
                     for _ in 0..a.count {
+                        // Stop once no outcome can take another mod.
+                        if next
+                            .iter()
+                            .all(|(s, _)| self.add_pool(ctx, s, a).is_empty())
+                        {
+                            break;
+                        }
                         let mut step = Vec::with_capacity(next.len());
                         for (s, p) in next {
                             let pool = self.add_pool(ctx, &s, a);
@@ -1495,6 +1510,12 @@ impl Engine {
                 CEffect::RemoveSpecial(r) => {
                     next = dist;
                     for _ in 0..r.count {
+                        if next
+                            .iter()
+                            .all(|(s, _)| self.removable_special(s, r).is_empty())
+                        {
+                            break;
+                        }
                         let mut step = Vec::with_capacity(next.len());
                         for (s, p) in next {
                             let idx = self.removable_special(&s, r);
@@ -1742,6 +1763,10 @@ fn rank_tiers(mods: &[CMod], on_base: &[usize]) -> Vec<u32> {
     out
 }
 
+/// Most mods one effect may add or remove, options one reveal may show and rerolls of them:
+/// the game never goes near it, and it keeps exact work and integer powers bounded.
+pub(crate) const MAX_EFFECT_COUNT: u32 = 16;
+
 /// Compiles a data method's effects, checking each.
 fn compile_method(
     method: &MethodDef,
@@ -1773,6 +1798,12 @@ fn compile_method(
                 if *count == 0 {
                     return bad("add_random count 0".into());
                 }
+                if *count > MAX_EFFECT_COUNT {
+                    return bad(format!("add_random count must be 1 to {MAX_EFFECT_COUNT}"));
+                }
+                if *choose_from > MAX_EFFECT_COUNT {
+                    return bad(format!("choose_from must be at most {MAX_EFFECT_COUNT}"));
+                }
                 if *pool == ModKind::Crafted {
                     return bad("crafted mods are only added by add_guaranteed".into());
                 }
@@ -1799,6 +1830,11 @@ fn compile_method(
             Effect::RemoveRandom { count, affix } => {
                 if *count == 0 {
                     return bad("remove_random count 0".into());
+                }
+                if *count > MAX_EFFECT_COUNT {
+                    return bad(format!(
+                        "remove_random count must be 1 to {MAX_EFFECT_COUNT}"
+                    ));
                 }
                 CEffect::RemoveRandom(*count, *affix)
             }
@@ -1846,8 +1882,14 @@ fn special(count: u32, min_level: u32, affix: Option<Affix>) -> AddC {
 fn with_omen(effects: &[CEffect], omen: &OmenDef) -> Result<Vec<CEffect>, String> {
     let mut out = effects.to_vec();
     for modifier in &omen.modifiers {
-        if let OmenModifier::SetCount { count: 0, .. } = modifier {
-            return Err("set_count 0".into());
+        match modifier {
+            OmenModifier::SetCount { count, .. } if *count == 0 || *count > MAX_EFFECT_COUNT => {
+                return Err(format!("set_count must be 1 to {MAX_EFFECT_COUNT}"));
+            }
+            OmenModifier::RerollChoices { times } if *times > MAX_EFFECT_COUNT => {
+                return Err(format!("reroll_choices must be at most {MAX_EFFECT_COUNT}"));
+            }
+            _ => {}
         }
         let mut hit = false;
         for e in &mut out {
@@ -1977,7 +2019,7 @@ fn with_omen(effects: &[CEffect], omen: &OmenDef) -> Result<Vec<CEffect>, String
                     true
                 }
                 (OmenModifier::RerollChoices { times }, CEffect::AddSpecial(a)) if a.choose > 1 => {
-                    a.rerolls += *times;
+                    a.rerolls = a.rerolls.saturating_add(*times).min(MAX_EFFECT_COUNT);
                     true
                 }
                 _ => false,
