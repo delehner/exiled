@@ -4,7 +4,7 @@ members = ["crates/build", "crates/domain", "crates/file_log", "crates/hotkey", 
 
 [workspace.package]
 edition = "2024"
-license = "UNLICENSED"
+license = "MIT"
 publish = false
 
 [profile.release]
