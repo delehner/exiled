@@ -253,7 +253,7 @@ impl Engine {
             })
         };
 
-        let (cands, skipped) = candidates_in(
+        let (mut cands, skipped) = candidates_in(
             self,
             &super::Context {
                 target: t,
@@ -273,7 +273,6 @@ impl Engine {
         // policy ~14k), and a restart value that high costs more value-iteration rounds than
         // starting from 0 (measured: the fresh policy then ran out of time). A warm start
         // from a run of the same start (a ranked plan from it) is still used.
-        let mut cands = cands;
 
         if request.policy {
             // With a fractured target mod, a second policy starts from a base that has it;

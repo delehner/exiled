@@ -121,8 +121,10 @@ fn assert_realistic(plans: &CraftPlans, item_level: u32, stats: usize) {
     assert_eq!(plans.target.min_item_level, Some(item_level));
     assert_eq!(plans.target.stats.len(), stats, "{:?}", plans.target.stats);
     for s in &plans.target.stats {
+        // A line only an essence gives has no tier: the essence gives its one mod.
+        let essence_only = s.origin == StatOrigin::Crafted && s.max_tier.is_none();
         assert!(
-            s.max_tier.is_some() && s.min.is_none(),
+            (s.max_tier.is_some() || essence_only) && s.min.is_none(),
             "{} is not a tier target: {s:?}",
             s.template
         );
@@ -192,10 +194,10 @@ fn synthetic_ring_from_an_item_plans_tiers_fractured_base_and_desecration() {
         origin("+#% to Cold Resistance"),
         Some(StatOrigin::Desecrated)
     );
+    // Marked crafted, but a mod that rolls: planned as that mod, with a note.
     assert_eq!(
         origin("+#% to Lightning Resistance"),
-        None,
-        "crafted mod left out"
+        Some(StatOrigin::Crafted)
     );
 
     let request = CraftRequest {
@@ -206,7 +208,16 @@ fn synthetic_ring_from_an_item_plans_tiers_fractured_base_and_desecration() {
     let plans = planner
         .plans(&target, &rates(), Some(1.0), &request)
         .unwrap();
-    assert_realistic(&plans, 75, 4);
+    assert_realistic(&plans, 75, 5);
+    assert!(
+        plans
+            .target
+            .notes
+            .iter()
+            .any(|n| n.contains("Lightning Resistance") && n.contains("marked crafted")),
+        "{:?}",
+        plans.target.notes
+    );
     let tier = |t: &str| {
         plans
             .target
@@ -305,9 +316,46 @@ fn real_crossbow_from_the_item_is_planned_realistically() {
             o.plan.p90
         );
     }
-    // 5 rolled lines: the crafted Onslaught mod, the runes and the implicit are left out.
-    assert_realistic(&plans, 86, 5);
-    assert!(plans.target.stats.iter().all(|s| s.max_tier == Some(1)));
+    // 5 rolled lines and the Onslaught line marked crafted (with real essences, the Perfect
+    // Essence of Haste's mod); the runes and the implicit are left out.
+    let onslaught = "#% chance to gain Onslaught on Killing Hits with this Weapon";
+    let stats = if has_essences { 6 } else { 5 };
+    assert_realistic(&plans, 86, stats);
+    assert!(
+        plans
+            .target
+            .stats
+            .iter()
+            .filter(|s| s.template != onslaught)
+            .all(|s| s.max_tier == Some(1))
+    );
+    if has_essences {
+        let notes = plans.target.notes.join(" ");
+        assert!(
+            notes.contains("Perfect Essence of Haste") && notes.contains("marked crafted"),
+            "{notes}"
+        );
+        // The plans get it through that essence.
+        let uses = |o: &domain::CraftPlanOption| {
+            o.plan
+                .steps
+                .iter()
+                .any(|s| s.contains("Perfect Essence of Haste"))
+        };
+        assert!(
+            plans.options.iter().any(uses),
+            "no plan uses the Perfect Essence of Haste: {:?}",
+            plans.options.iter().map(|o| &o.id).collect::<Vec<_>>()
+        );
+    } else {
+        assert!(
+            plans
+                .target
+                .notes
+                .iter()
+                .any(|n| n.contains("Crafted mod left out"))
+        );
+    }
     // The plain template priced this at ~3.9e9 exalts (~10 million divines); a sane plan
     // stays under the 10,000 divine "not realistic" cap.
     let best = plans.best().and_then(|p| p.expected_cost).unwrap();

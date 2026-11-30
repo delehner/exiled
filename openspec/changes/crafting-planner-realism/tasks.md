@@ -1,7 +1,7 @@
 ## 1. Alvo a partir de um item
 
 - [x] 1.1 `StatTarget.values`/`origin`, `SlotTarget.item_level`/`corrupted`, `CraftTarget.notes`, `CraftRequest.tier_tolerance`/`fractured_base_price` (+ `domain.ts`)
-- [x] 1.2 `from_slot`/`from_item`: item level do item; crafted, runas, encantamentos e implícitos fora com nota; nota de corrupção
+- [x] 1.2 `from_slot`/`from_item`: item level do item; runas, encantamentos e implícitos fora com nota (crafted fica, com a origem); nota de corrupção
 - [x] 1.3 `EnginePlanner::map_target`: valor → tier (com tolerância), alvo planejado com tiers, linha dessacrada casa com mods dessacrados
 
 ## 2. Origens dos mods e busca
@@ -27,3 +27,5 @@
 - [x] 5.2 Política do MDP também a partir da base fraturada
 - [x] 5.3 `cargo xtask ... --essences fetch|<dir>`: essências das tabelas do jogo (`pathofexile-dat`), mods garantidos no `mods.json`
 - [x] 5.4 Rodar a exportação real (0.5.5.10) e publicar as essências: `--essences fetch` nos jobs de build de dados do `release.yml` e do `data.yml` (autorizado pelo Denilson)
+- [x] 5.5 Linha marcada crafted planejada pela essência que a dá (Onslaught → Perfect Essence of Haste), nos templates de base fraturada e de dessacração e na política
+- [x] 5.6 Árvore do `pathofexile-dat` fixada (`xtask/dat/package-lock.json`, `npm ci --ignore-scripts`, `npx --no-install`) e SHA-256 das tabelas no `league.json`

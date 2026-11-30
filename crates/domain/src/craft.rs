@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
-use crate::build::{SlotTarget, StatOrigin, StatTarget};
+use crate::build::{SlotTarget, StatTarget};
 use crate::price::Rates;
 use crate::telemetry::WeightsOrigin;
 
@@ -22,15 +22,16 @@ pub struct CraftTarget {
     /// Item level of the bases the craft starts from: the source item's own level when it
     /// has one, else `None` and the engine picks the lowest that rolls every wanted tier.
     pub min_item_level: Option<u32>,
-    /// Stats to reach: only lines a craft rolls ([`crate::StatKind::is_craftable`]), never
-    /// the item's crafted mod. A stat with `max_tier` is reached by any roll of that tier or
+    /// Stats to reach: only lines a craft rolls or an essence gives
+    /// ([`crate::StatKind::is_craftable`]). A stat with `max_tier` is reached by any roll of that tier or
     /// better; one without it is mapped by the planner from its rolled `values` to the tier
     /// they fall in (never an exact value). `origin` says how the planner gets it: a
     /// fractured mod comes from a base that has it fractured, a desecrated one from
-    /// desecration.
+    /// desecration, one marked crafted from the essence that gives it (or it is left out, said
+    /// in the plan's notes).
     pub stats: Vec<StatTarget>,
-    /// What the target leaves out and why (crafted mod, runes, enchants, implicits,
-    /// corruption), for the view to say so.
+    /// What the target leaves out and why (runes, enchants, implicits, corruption;
+    /// the planner adds what it did with a line marked crafted), for the view to say so.
     #[serde(default)]
     pub notes: Vec<String>,
 }
@@ -38,8 +39,9 @@ pub struct CraftTarget {
 impl CraftTarget {
     /// The craft target for a slot of the build, or `None` for a unique (bought, never
     /// crafted), on a base of the PoB item's level when it has one. Implicit, rune and
-    /// enchant lines and the crafted mod are dropped (each said in `notes`), as is
-    /// corruption. When a stat has a `max_tier`, the tier is the requirement and the exact
+    /// enchant lines are dropped (said in `notes`), as is corruption; a line marked crafted stays,
+    /// with its origin, for the planner (PoB marks essence mods crafted: the planner plans
+    /// them through their essence or says it left them out). When a stat has a `max_tier`, the tier is the requirement and the exact
     /// roll (`min`) is dropped: any roll of that tier serves the build, and asking for the
     /// exact roll would make most crafts look impossible. Without a tier, `min` and
     /// `values` stay for the planner to map onto the tier they fall in.
@@ -53,13 +55,6 @@ impl CraftTarget {
         for s in &target.stats {
             if !s.kind.is_craftable() {
                 fixed += 1;
-                continue;
-            }
-            if s.origin == StatOrigin::Crafted {
-                notes.push(format!(
-                    "Crafted mod left out: {} (add it at the end with its essence or alloy).",
-                    s.template
-                ));
                 continue;
             }
             stats.push(StatTarget {
@@ -345,7 +340,7 @@ impl<T: CraftPlanner + ?Sized> CraftPlanner for Arc<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::build::StatKind;
+    use crate::build::{StatKind, StatOrigin};
 
     fn stat(kind: StatKind, min: f64, max_tier: Option<u32>) -> StatTarget {
         StatTarget {
@@ -419,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn crossbow_keeps_origins_and_item_level_and_drops_what_is_not_crafted() {
+    fn crossbow_keeps_origins_and_item_level_and_drops_runes_and_implicits() {
         let text = include_str!(
             "../../item_parser/tests/fixtures/rare_crossbow_fractured_corrupted_simple.txt"
         );
@@ -445,8 +440,13 @@ mod tests {
             origin("Adds # to # Physical Damage"),
             Some(StatOrigin::Rolled)
         );
-        // The crafted mod, the runes and the implicit are not targets.
-        assert_eq!(craft.stats.len(), 5);
+        // The line marked crafted stays (the planner finds its essence); the runes and the
+        // implicit are not targets.
+        assert_eq!(
+            origin("#% chance to gain Onslaught on Killing Hits with this Weapon"),
+            Some(StatOrigin::Crafted)
+        );
+        assert_eq!(craft.stats.len(), 6);
         assert!(craft.stats.iter().all(|s| s.kind.is_craftable()));
         let lightning = craft
             .stats
@@ -455,7 +455,6 @@ mod tests {
             .unwrap();
         assert_eq!(lightning.values, [9.0, 313.0]);
         let notes = craft.notes.join(" ");
-        assert!(notes.contains("Crafted mod left out"), "{notes}");
         assert!(notes.contains("socket the runes"), "{notes}");
         assert!(notes.contains("corrupted"), "{notes}");
     }

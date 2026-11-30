@@ -411,7 +411,7 @@ fn agent_tool_answers_from_the_planner() {
         crafting::craft_plan_tool(&p, Some(&profile), "Helmet", &r, &quick()),
         Err(ToolError::UnknownSlot { .. })
     ));
-    let Ok(ToolOutput::CraftPlan(plan)) =
+    let Ok(ToolOutput::CraftPlan { plan, timed_out }) =
         crafting::craft_plan_tool(&p, Some(&profile), "Ring 1", &r, &quick())
     else {
         panic!("expected a plan");
@@ -424,6 +424,17 @@ fn agent_tool_answers_from_the_planner() {
     direct.method_text = None;
     direct.step_texts.clear();
     assert_eq!(*plan, direct);
+    assert!(!timed_out);
+    // Out of time: the best plan so far, flagged.
+    let rushed = CraftRequest {
+        time_budget_ms: Some(0),
+        ..quick()
+    };
+    if let Ok(ToolOutput::CraftPlan { timed_out, .. }) =
+        crafting::craft_plan_tool(&p, Some(&profile), "Ring 1", &r, &rushed)
+    {
+        assert!(timed_out);
+    }
 }
 
 /// The real league data: a plan for a common ring target comes back within the time budget.
@@ -487,4 +498,33 @@ fn real_data_ring_plan() {
         println!("skipped {}: {}", s.id, s.reason);
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
+}
+
+/// An item level below every tier of the group: the roll still maps to a tier of the base
+/// (never to an exact value).
+#[test]
+fn an_item_level_below_every_tier_still_maps_to_a_tier() {
+    let mut data: serde_json::Value = serde_json::from_str(SYNTHETIC).unwrap();
+    for m in data["mods"].as_array_mut().unwrap() {
+        if m["id"] == "life_t2" {
+            m["level"] = 20.into();
+        }
+    }
+    let p = EnginePlanner::new(
+        Engine::from_json(&data.to_string()).unwrap(),
+        "synthetic test data",
+    );
+    let target = CraftTarget {
+        min_item_level: Some(5),
+        ..ring(vec![stat(
+            "+# to maximum Life",
+            StatKind::Prefix,
+            Some(25.0),
+            None,
+        )])
+    };
+    let mapped = p.map_target(&target, 0).unwrap();
+    let life = &mapped.target.requirements[0];
+    assert_eq!(life.max_tier, Some(1), "25 life is a tier 1 roll");
+    assert_eq!(life.min_value, None);
 }

@@ -110,7 +110,7 @@ export interface CraftTarget {
   base_type: string | null;
   min_item_level: number | null;
   stats: StatTarget[];
-  /** What the target leaves out and why (crafted mod, runes, corruption). */
+  /** What the target leaves out and why (runes, corruption) and what the planner did with a line marked crafted. */
   notes: string[];
 }
 

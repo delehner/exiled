@@ -143,6 +143,11 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
     ),
     (
         "note",
+        "note_essence_only",
+        "A target mod only an essence gives: its Perfect Essence replaces a mod as soon as the item has one not in the target (with the side's crystallisation omen when the side is full), and again whenever the mod is lost.",
+    ),
+    (
+        "note",
         "note_desecrate",
         "Desecration: the revealed options come from the item's regular pool and the Abyssal mods; an unwanted desecrated mod is removed with an Omen of Light before trying again.",
     ),
@@ -214,7 +219,17 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
     (
         "target",
         "target_crafted_left_out",
-        "Crafted mod left out: {stat} (add it at the end with its essence or alloy).",
+        "Crafted mod left out: {stat} (no essence in the crafting data gives it).",
+    ),
+    (
+        "target",
+        "target_crafted_planned",
+        "\"{stat}\" is marked crafted on the source item: planned as the mod it is (rolled or from an essence).",
+    ),
+    (
+        "target",
+        "target_crafted_essence",
+        "\"{stat}\" is marked crafted on the source item: only {names} gives it, so the plans use that essence.",
     ),
     // Why an item is not crafted.
     (
@@ -386,7 +401,8 @@ mod tests {
             "Regal, build with Exalted Orb (side omens), then Gnawed Jawbone for the desecrated mod",
             "Starting over means buying another Doom Coil at 12.50.",
             "the target needs 4 prefixes, a rare holds 3",
-            "Crafted mod left out: +# to maximum Life (add it at the end with its essence or alloy).",
+            "Crafted mod left out: +# to maximum Life (no essence in the crafting data gives it).",
+            "\"+# to maximum Life\" is marked crafted on the source item: only Essence of the Body gives it, so the plans use that essence.",
             "- If the item is rare with 2 prefixes and 1 suffixes (1 of 3 target mods: #1 yes, #2 no, #3 no): use Exalted Orb. (expected cost from here 4.20)",
             "- If the item is magic with no mods (0 of 2 target mods): start over with a new base. (expected cost from here 9.00)",
             "Note: One omen per currency use (whether omens stack is unconfirmed).",
@@ -397,7 +413,7 @@ mod tests {
                 "note"
             } else if english_text.starts_with("the target") {
                 "skip"
-            } else if english_text.starts_with("Crafted") {
+            } else if english_text.starts_with("Crafted") || english_text.starts_with('"') {
                 "target"
             } else {
                 "name"

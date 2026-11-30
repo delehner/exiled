@@ -170,7 +170,8 @@ pub enum StatOrigin {
     Fractured,
     /// Added by desecration (bones), revealed at the Well of Souls.
     Desecrated,
-    /// The item's crafted modifier (essence, alloy): not part of a craft target.
+    /// Marked crafted (PoB marks essence and alloy mods so): planned through the essence
+    /// that gives it when the crafting data has one.
     Crafted,
 }
 

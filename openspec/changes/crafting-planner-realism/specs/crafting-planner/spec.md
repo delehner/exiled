@@ -67,14 +67,19 @@ Código: `crates/crafting/src/strategies/mod.rs` (`desecrate_for`), `crates/craf
 
 ### Requirement: Linhas fora do alvo
 
-O mod crafted, as runas, os encantamentos e os implícitos MUST NOT entrar no alvo, cada caso com uma nota. Num item corrompido, o alvo SHALL avisar que o resultado não será corrompido.
+As runas, os encantamentos e os implícitos MUST NOT entrar no alvo, com uma nota. Uma linha marcada crafted SHALL entrar no alvo com a origem: o mod que rola, senão a essência que a dá; só sem nenhum dos dois ela fica de fora. Cada caso SHALL ter nota. Num item corrompido, o alvo SHALL avisar que o resultado não será corrompido.
 
-Código: `crates/domain/src/craft.rs` (`CraftTarget::from_slot`)
+Código: `CraftTarget::from_slot`, `EnginePlanner::map_target`, `Lib::essence_guard`
 
 #### Scenario: Item corrompido com mod crafted
 
-- **WHEN** o item é corrompido e tem o mod crafted de Onslaught
-- **THEN** o Onslaught fica fora do alvo com nota, e o alvo avisa que o resultado não será corrompido
+- **WHEN** o item é corrompido e tem o mod crafted de Onslaught, que só a Perfect Essence of Haste dá
+- **THEN** o Onslaught entra no alvo com nota da essência, os planos usam a essência (ela troca um mod fora do alvo, com o omen do lado cheio), e o alvo avisa que o resultado não será corrompido
+
+#### Scenario: Linha crafted sem essência
+
+- **WHEN** nenhum mod nem essência dos dados dá a linha marcada crafted
+- **THEN** ela fica fora do alvo com a nota "Crafted mod left out"
 
 ### Requirement: Busca por todas as estratégias
 
@@ -96,7 +101,7 @@ Código: `SolveOptions::cancel`, `Engine::optimize`, `craft_plan_for_agent`
 #### Scenario: Agente
 
 - **WHEN** o agente pede um plano para um slot
-- **THEN** a resposta vem em até 8 s de cálculo, ou um erro dizendo que não terminou
+- **THEN** a resposta vem em até 8 s de cálculo com `timed_out` dizendo se a busca parou antes de avaliar tudo (o plano é o melhor até ali), ou um erro dizendo que não terminou
 
 ### Requirement: Omens, ossos e orbs especiais nos dados
 
@@ -155,11 +160,22 @@ Código: `crates/crafting/src/strategies/optimize.rs` (`PolicyStart`, `solve_pol
 
 ### Requirement: Essências das tabelas do jogo
 
-O xtask SHALL poder gerar o `essences.json` a partir das tabelas de essências da versão fixada (`dat_patch`), exportadas para o cache e nunca versionadas: um método por essência com o mod garantido por classe de item. Essências de resultado aleatório, essências corrompidas e Verisium Alloys MUST ficar de fora; os mods garantidos SHALL entrar no `mods.json`; tabelas sem essência MUST falhar o build.
+O xtask SHALL poder gerar o `essences.json` a partir das tabelas de essências da versão fixada (`dat_patch`), exportadas para o cache e nunca versionadas: um método por essência com o mod garantido por classe de item. Só as famílias comuns (Lesser a Perfect) SHALL entrar; os mods garantidos SHALL entrar no `mods.json`. Tabelas sem essência MUST falhar o build.
 
-Código: `xtask/src/essences.rs`, `xtask/src/main.rs`, `xtask/dat/config.json`
+Código: `xtask/src/essences.rs`, `xtask/src/main.rs`, `xtask/dat/`
 
 #### Scenario: Exportação das essências
 
 - **WHEN** o desenvolvedor roda `cargo xtask crafting-data --id forbidden-rites --essences fetch`
 - **THEN** `data/forbidden-rites/essences.json` traz as essências da 0.5.5.10 e as estratégias de essência entram no ranking
+
+### Requirement: Ferramenta de exportação fixada
+
+A exportação SHALL rodar o `pathofexile-dat` da árvore do `xtask/dat/package-lock.json`, sem scripts de instalação. As tabelas exportadas MUST bater com o SHA-256 fixado por `dat_patch` no `league.json` (`dat_tables`), senão o build falha.
+
+Código: `essences::run_dat_tool`, `essences::verify_tables`
+
+#### Scenario: Deriva da ferramenta
+
+- **WHEN** outra versão do schema ou do jogo muda uma tabela exportada
+- **THEN** o build falha com os dois hashes, em vez de publicar essências lidas com as colunas erradas
