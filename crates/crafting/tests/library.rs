@@ -1,0 +1,272 @@
+//! The strategy library and the optimizer on the SYNTHETIC `tests/fixtures/synthetic_ops.json`
+//! (made-up numbers).
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use crafting::strategies::candidates;
+use crafting::{Engine, Item, ItemMod, OptimizeRequest, PartialBase, Rarity, Requirement, Target};
+
+fn engine() -> Engine {
+    Engine::from_json(include_str!("fixtures/synthetic_ops.json")).expect("synthetic data is valid")
+}
+
+fn prices() -> HashMap<String, f64> {
+    let mut p: HashMap<String, f64> = [
+        ("Orb of Transmutation", 1.0),
+        ("Orb of Augmentation", 1.0),
+        ("Regal Orb", 3.0),
+        ("Exalted Orb", 8.0),
+        ("Greater Exalted Orb", 30.0),
+        ("Orb of Alchemy", 2.0),
+        ("Chaos Orb", 4.0),
+        ("Orb of Annulment", 10.0),
+        ("Divine Orb", 50.0),
+        ("Essence of Flames", 5.0),
+        ("Perfect Essence of Flames", 40.0),
+        ("Frost Alloy", 20.0),
+        ("Mind Alloy", 20.0),
+        ("Fracturing Orb", 60.0),
+        ("Hinekora's Lock", 80.0),
+        ("Gnawed Collarbone", 6.0),
+        ("Ancient Collarbone", 25.0),
+        ("Preserved Jawbone", 6.0),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    for omen in engine().data().omens.iter() {
+        p.insert(omen.name.clone(), 5.0);
+    }
+    p
+}
+
+fn target() -> Target {
+    Target {
+        base: "iron_ring".into(),
+        requirements: vec![
+            Requirement::group("Life").max_tier(1),
+            Requirement::group("FireRes"),
+        ],
+    }
+}
+
+fn request() -> OptimizeRequest {
+    let mut r = OptimizeRequest::new(target(), 50, 2.0);
+    r.top = 100;
+    r.time_budget = Some(Duration::from_secs(60));
+    r
+}
+
+#[test]
+fn the_library_builds_every_template_the_data_allows() {
+    let e = engine();
+    let (cands, skipped) = candidates(&e, &target(), 50, 2.0, &[]).unwrap();
+    let ids: Vec<&str> = cands.iter().map(|c| c.id.as_str()).collect();
+    for want in [
+        "transmute_regal_exalt",
+        "transmute_regal_exalt_omens",
+        "essence_spam:essence_fire",
+        "essence_exalt_omens:essence_fire",
+        "two_stage_essence:essence_fire",
+        "alchemy_annul_exalt",
+        "chaos_spam",
+        "chaos_whittling",
+        "chaos_erasure",
+        "perfect_essence_into_rare:perfect_essence_fire",
+        "omen_annul_reexalt",
+        "high_tier_exalt:greater_exalt",
+        "fracture_then_build:fracturing",
+        "hinekora_slams:hinekora",
+    ] {
+        assert!(ids.contains(&want), "missing {want} in {ids:?}");
+    }
+    // No desecrated target mod: no desecration plan.
+    assert!(!ids.iter().any(|i| i.starts_with("desecration_finish")));
+    assert!(skipped.is_empty(), "{skipped:?}");
+    // Every guide renders.
+    for c in &cands {
+        let g = e.guide(&c.strategy, &target(), &c.start).unwrap();
+        assert!(g.contains("1."), "{}", c.id);
+    }
+}
+
+#[test]
+fn desecration_plans_when_the_target_has_a_desecrated_mod() {
+    let e = engine();
+    let t = Target {
+        base: "iron_ring".into(),
+        requirements: vec![Requirement::group("Life"), Requirement::group("Ward")],
+    };
+    let (cands, _) = candidates(&e, &t, 50, 2.0, &[]).unwrap();
+    let ids: Vec<&str> = cands.iter().map(|c| c.id.as_str()).collect();
+    for want in [
+        "desecration_finish:gnawed_collarbone",
+        "desecration_finish:gnawed_collarbone+liege",
+        "desecration_finish:gnawed_collarbone+abyssal_echoes",
+        "desecration_finish:ancient_collarbone",
+    ] {
+        assert!(ids.contains(&want), "missing {want} in {ids:?}");
+    }
+    let mut req = OptimizeRequest::new(t, 50, 2.0);
+    req.top = 100;
+    req.time_budget = Some(Duration::from_secs(60));
+    req.policy = false;
+    let out = e.optimize(&req, &prices()).unwrap();
+    // The Liege guarantees an Amanamu (ward) mod: its plan beats the plain bone.
+    let cost = |id: &str| {
+        out.ranked
+            .iter()
+            .find(|r| r.id == id)
+            .and_then(|r| r.expected_cost)
+            .unwrap_or_else(|| panic!("{id} not ranked: {:?}", out.skipped))
+    };
+    assert!(
+        cost("desecration_finish:gnawed_collarbone+liege")
+            < cost("desecration_finish:gnawed_collarbone")
+    );
+    // The jawbone is for weapons: priced to zero hits, so skipped.
+    assert!(
+        out.skipped
+            .iter()
+            .any(|s| s.id == "desecration_finish:preserved_jawbone")
+    );
+}
+
+#[test]
+fn optimizer_ranks_and_the_policy_is_never_worse() {
+    let e = engine();
+    let out = e.optimize(&request(), &prices()).unwrap();
+    assert!(!out.timed_out);
+    assert!(out.ranked.len() > 5, "{:?}", out.skipped);
+    for w in out.ranked.windows(2) {
+        assert!(w[0].expected_cost.unwrap() <= w[1].expected_cost.unwrap());
+    }
+    let policy = out
+        .ranked
+        .iter()
+        .find(|r| r.policy)
+        .unwrap_or_else(|| panic!("no policy: {:?}", out.skipped));
+    let best = policy.expected_cost.unwrap();
+    // Every template from a normal base, Hinekora's aside, is one of the policies the solver
+    // considers.
+    for r in out
+        .ranked
+        .iter()
+        .filter(|r| !r.policy && !r.id.starts_with("hinekora"))
+    {
+        if r.exact {
+            assert!(
+                best <= r.expected_cost.unwrap() * (1.0 + 1e-6),
+                "policy {best} vs {} {}",
+                r.id,
+                r.expected_cost.unwrap()
+            );
+        }
+    }
+    assert!(policy.guide.contains("If the item is"));
+    // Deterministic.
+    let again = e.optimize(&request(), &prices()).unwrap();
+    assert_eq!(out, again);
+}
+
+#[test]
+fn budget_and_risk_are_reported() {
+    let e = engine();
+    let mut req = request();
+    req.budget = Some(60.0);
+    let out = e.optimize(&req, &prices()).unwrap();
+    for r in &out.ranked {
+        let p = r.p_within_budget.unwrap();
+        assert!((0.0..=1.0).contains(&p), "{}", r.id);
+        if !r.policy {
+            assert!(r.p50_cost.is_some(), "{}", r.id);
+        }
+    }
+}
+
+#[test]
+fn only_available_currencies_are_used() {
+    let e = engine();
+    let mut req = request();
+    req.policy = false;
+    req.available = Some(
+        [
+            "Orb of Transmutation",
+            "Orb of Augmentation",
+            "Regal Orb",
+            "Exalted Orb",
+            "Orb of Alchemy",
+            "Chaos Orb",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    let out = e.optimize(&req, &prices()).unwrap();
+    let ids: Vec<&str> = out.ranked.iter().map(|r| r.id.as_str()).collect();
+    assert!(ids.contains(&"transmute_regal_exalt"));
+    assert!(ids.contains(&"chaos_spam"));
+    assert!(
+        !ids.iter()
+            .any(|i| i.contains("omens") || i.contains("essence"))
+    );
+    assert!(
+        out.skipped
+            .iter()
+            .any(|s| s.id == "chaos_whittling" && s.reason.contains("not available"))
+    );
+}
+
+#[test]
+fn a_partial_base_is_priced_with_its_price() {
+    let e = engine();
+    let mut req = request();
+    req.policy = false;
+    let item = Item {
+        base: "iron_ring".into(),
+        item_level: 50,
+        rarity: Rarity::Rare,
+        mods: vec![ItemMod {
+            id: "life_t1".into(),
+            values: vec![],
+            fractured: false,
+        }],
+    };
+    req.partial_bases = vec![PartialBase {
+        item,
+        price: 15.0,
+        label: Some("listing #1".into()),
+    }];
+    let out = e.optimize(&req, &prices()).unwrap();
+    let r = out.ranked.iter().find(|r| r.id == "buy_partial:0").unwrap();
+    // At least the price of one listing.
+    assert!(r.expected_cost.unwrap() >= 15.0);
+    assert!(r.guide.contains("listing #1"));
+}
+
+#[test]
+fn impossible_targets_and_time_budgets() {
+    let e = engine();
+    let t = Target {
+        base: "iron_ring".into(),
+        requirements: ["Life", "Mana", "Armour", "Regen"]
+            .map(Requirement::group)
+            .to_vec(),
+    };
+    let out = e
+        .optimize(&OptimizeRequest::new(t, 50, 1.0), &prices())
+        .unwrap();
+    assert!(out.ranked.is_empty());
+    assert!(out.skipped[0].reason.contains("4 prefixes"));
+
+    let mut req = request();
+    req.time_budget = Some(Duration::ZERO);
+    let out = e.optimize(&req, &prices()).unwrap();
+    assert!(out.timed_out);
+    assert!(out.ranked.is_empty());
+    assert!(
+        out.skipped
+            .iter()
+            .any(|s| s.reason == "time budget ran out")
+    );
+}

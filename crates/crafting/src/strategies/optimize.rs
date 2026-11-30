@@ -1,0 +1,450 @@
+//! Pricing every applicable strategy for a target and ranking them, plus the best policy from
+//! the MDP solver for comparison.
+
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use super::policy::EngineMdp;
+use super::{Candidate, PartialBase, Skipped, candidates, guaranteed, meets, rollable};
+use crate::data::{Affix, Effect, ModKind, Rarity};
+use crate::engine::{Engine, Error};
+use crate::evaluate::{Prices, SimOptions};
+use crate::mdp::{self, Solution, SolveOptions};
+use crate::target::{Item, Target};
+
+/// What to optimize.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OptimizeRequest {
+    pub target: Target,
+    /// Item level of the bases the crafts start from.
+    pub item_level: u32,
+    /// What a normal base costs.
+    pub base_price: f64,
+    /// Report the chance each plan finishes within this much.
+    pub budget: Option<f64>,
+    /// Price names the player can use (currencies, omens, essences); `None` = any with a
+    /// price. Methods with an unpriced cost are never used.
+    pub available: Option<Vec<String>>,
+    /// Partly crafted items for sale, each priced as a "buy and finish" plan.
+    pub partial_bases: Vec<PartialBase>,
+    /// How many plans to return.
+    pub top: usize,
+    /// Simulation for every plan (fixed seed: same input, same output).
+    pub sim: SimOptions,
+    /// Wall-clock budget for the whole optimization; plans not reached in time are skipped
+    /// (listed in `skipped`), never blocking the caller for longer.
+    pub time_budget: Option<Duration>,
+    /// Also solve the MDP (best action for every item state).
+    pub policy: bool,
+    /// States the MDP may enumerate before giving up.
+    pub policy_max_states: usize,
+    /// What a failed item sells for when the policy starts over.
+    pub salvage: f64,
+}
+
+impl OptimizeRequest {
+    pub fn new(target: Target, item_level: u32, base_price: f64) -> Self {
+        Self {
+            target,
+            item_level,
+            base_price,
+            budget: None,
+            available: None,
+            partial_bases: Vec::new(),
+            top: 5,
+            sim: SimOptions {
+                runs: 500,
+                seed: 0x5EED,
+                max_attempts: 5_000,
+            },
+            time_budget: Some(Duration::from_secs(5)),
+            policy: true,
+            policy_max_states: 20_000,
+            salvage: 0.0,
+        }
+    }
+}
+
+/// Spread of the total cost relative to its mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Risk {
+    /// Standard deviation under half the mean.
+    Low,
+    /// Up to once the mean.
+    Medium,
+    /// More than the mean: expect some crafts to cost several times the average.
+    High,
+    Unknown,
+}
+
+impl Risk {
+    fn of(mean: Option<f64>, std_dev: Option<f64>) -> Self {
+        match (mean, std_dev) {
+            (Some(m), Some(s)) if m > 0.0 => {
+                let cv = s / m;
+                if cv < 0.5 {
+                    Risk::Low
+                } else if cv <= 1.0 {
+                    Risk::Medium
+                } else {
+                    Risk::High
+                }
+            }
+            _ => Risk::Unknown,
+        }
+    }
+}
+
+/// One ranked plan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Ranked {
+    pub id: String,
+    pub name: String,
+    /// The MDP's best policy rather than a template.
+    pub policy: bool,
+    /// Expected total cost until the target is hit, bases included.
+    pub expected_cost: Option<f64>,
+    /// `expected_cost` is exact (else from the simulation).
+    pub exact: bool,
+    /// Chance one attempt hits (templates).
+    pub p_hit: Option<f64>,
+    pub cost_std_dev: Option<f64>,
+    pub p50_cost: Option<f64>,
+    pub p90_cost: Option<f64>,
+    pub p_within_budget: Option<f64>,
+    pub risk: Risk,
+    pub start: Item,
+    pub guide: String,
+    pub notes: Vec<String>,
+}
+
+/// The ranking.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Optimized {
+    pub source: String,
+    pub league: String,
+    /// Cheapest expected cost first (the policy included when it was solved).
+    pub ranked: Vec<Ranked>,
+    pub skipped: Vec<Skipped>,
+    /// The MDP solution, when solved in time.
+    pub policy: Option<Solution>,
+    /// The time budget ran out before everything was priced.
+    pub timed_out: bool,
+}
+
+/// Quantile `q` of the total cost under a geometric number of attempts with a mean cost per
+/// attempt (used when the simulation could not finish its crafts).
+fn geometric_quantile(p: f64, cost_per_attempt: f64, q: f64) -> Option<f64> {
+    if !(p > 0.0 && p <= 1.0) {
+        return None;
+    }
+    if p >= 1.0 {
+        return Some(cost_per_attempt);
+    }
+    let n = ((1.0 - q).ln() / (1.0 - p).ln()).ceil().max(1.0);
+    Some(n * cost_per_attempt)
+}
+
+impl Engine {
+    /// Prices every strategy that fits the target and returns the cheapest first, with the
+    /// MDP's best policy alongside. Deterministic for the same input; bounded by
+    /// `time_budget` (what is left unpriced is listed in `skipped`).
+    pub fn optimize(
+        &self,
+        request: &OptimizeRequest,
+        prices: &dyn Prices,
+    ) -> Result<Optimized, Error> {
+        let deadline = request.time_budget.map(|d| Instant::now() + d);
+        let late = || deadline.is_some_and(|d| Instant::now() >= d);
+        let t = &request.target;
+        let mut out = Optimized {
+            source: self.data().source.clone(),
+            league: self.data().league.clone(),
+            ranked: Vec::new(),
+            skipped: Vec::new(),
+            policy: None,
+            timed_out: false,
+        };
+
+        // A target no rare can hold is refused before anything else.
+        let caps = self.caps(&t.base)?.get(Rarity::Rare);
+        for affix in [Affix::Prefix, Affix::Suffix] {
+            let need = t
+                .requirements
+                .iter()
+                .filter(|r| self.group_affix(&r.group) == Some(affix))
+                .count() as u32;
+            if need > caps.of(affix) {
+                out.skipped.push(Skipped {
+                    id: "*".into(),
+                    reason: format!(
+                        "the target needs {need} {}es, a rare holds {}",
+                        affix.label(),
+                        caps.of(affix)
+                    ),
+                });
+                return Ok(out);
+            }
+        }
+
+        let allowed = |method: &str| -> bool {
+            let Some(def) = self.methods().iter().find(|m| m.id == method) else {
+                return false;
+            };
+            def.cost_items().iter().all(|c| {
+                prices.price(&c.item).is_some()
+                    && request
+                        .available
+                        .as_ref()
+                        .is_none_or(|a| a.iter().any(|x| x == &c.item))
+            })
+        };
+
+        let (cands, skipped) = candidates(
+            self,
+            t,
+            request.item_level,
+            request.base_price,
+            &request.partial_bases,
+        )?;
+        out.skipped.extend(skipped);
+
+        for c in cands {
+            if late() {
+                out.timed_out = true;
+                out.skipped.push(Skipped {
+                    id: c.id,
+                    reason: "time budget ran out".into(),
+                });
+                continue;
+            }
+            if let Some(m) = c.strategy.methods().into_iter().find(|m| !allowed(m)) {
+                out.skipped.push(Skipped {
+                    id: c.id,
+                    reason: format!("`{m}` is not available or has no price"),
+                });
+                continue;
+            }
+            if let Err(reason) = self.reachable(&c, t) {
+                out.skipped.push(Skipped { id: c.id, reason });
+                continue;
+            }
+            match self.price_candidate(&c, request, prices, deadline)? {
+                Ok(r) => out.ranked.push(r),
+                Err(reason) => out.skipped.push(Skipped { id: c.id, reason }),
+            }
+        }
+
+        if request.policy {
+            if late() {
+                out.timed_out = true;
+                out.skipped.push(Skipped {
+                    id: "policy".into(),
+                    reason: "time budget ran out".into(),
+                });
+            } else {
+                self.solve_policy(request, prices, deadline, &allowed, &mut out)?;
+            }
+        }
+
+        out.ranked.sort_by(|a, b| {
+            let key = |r: &Ranked| r.expected_cost.unwrap_or(f64::INFINITY);
+            key(a).total_cmp(&key(b)).then_with(|| a.id.cmp(&b.id))
+        });
+        out.ranked.truncate(request.top.max(1));
+        Ok(out)
+    }
+
+    /// Whether every requirement can come from one of the candidate's methods.
+    fn reachable(&self, c: &Candidate, t: &Target) -> Result<(), String> {
+        let tags = self.base_tags(&t.base).map_err(|e| e.to_string())?;
+        let ilvl = c.start.item_level;
+        let methods = c.strategy.methods();
+        let defs: Vec<_> = self
+            .methods()
+            .iter()
+            .filter(|m| methods.contains(&m.id.as_str()))
+            .collect();
+        let pools: Vec<ModKind> = defs
+            .iter()
+            .flat_map(|m| m.effects.iter())
+            .filter_map(|e| match e {
+                Effect::AddRandom { pool, .. } => Some(*pool),
+                _ => None,
+            })
+            .collect();
+        let on_item: Vec<&str> = c.start.mods.iter().map(|m| m.id.as_str()).collect();
+        for r in &t.requirements {
+            let from_pool = self
+                .data()
+                .mods
+                .iter()
+                .any(|d| meets(d, r) && pools.iter().any(|&k| rollable(d, tags, ilvl, k)));
+            let from_guaranteed = defs
+                .iter()
+                .any(|m| guaranteed(self, m, tags).is_some_and(|d| meets(d, r)));
+            let already = self
+                .data()
+                .mods
+                .iter()
+                .any(|d| on_item.contains(&d.id.as_str()) && meets(d, r));
+            if !(from_pool || from_guaranteed || already) {
+                return Err(format!(
+                    "nothing in it can give {}",
+                    self.label(r).unwrap_or_default()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Prices one candidate: `Ok(Err(reason))` when it can't hit or can't be estimated.
+    fn price_candidate(
+        &self,
+        c: &Candidate,
+        request: &OptimizeRequest,
+        prices: &dyn Prices,
+        deadline: Option<Instant>,
+    ) -> Result<Result<Ranked, String>, Error> {
+        let (ev, within) = self.evaluate_bounded(
+            &c.start,
+            &c.strategy,
+            &request.target,
+            prices,
+            Some(c.base_price),
+            request.sim,
+            deadline,
+            request.budget,
+        )?;
+        let sim = &ev.simulated;
+        let sim_complete = sim.runs > 0 && sim.finished == sim.runs;
+        let (expected, std_dev, exact, p_hit) = match &ev.exact {
+            Some(e) => {
+                if e.p_hit <= 0.0 {
+                    return Ok(Err("never reaches the target".into()));
+                }
+                (e.expected_cost, e.cost_std_dev, true, Some(e.p_hit))
+            }
+            None if sim_complete => (sim.mean_cost, sim.cost_std_dev, false, Some(sim.p_hit)),
+            None if sim.hits == 0 && sim.attempts > 0 => {
+                return Ok(Err(
+                    "no hit in the simulation (too unlikely to estimate)".into()
+                ));
+            }
+            None => {
+                return Ok(Err(
+                    "too many states to evaluate exactly and the simulation did not finish in time"
+                        .into(),
+                ));
+            }
+        };
+        let (p50, p90) = match (&ev.exact, sim_complete) {
+            (_, true) => (sim.p50_cost, sim.p90_cost),
+            (Some(e), false) => (
+                geometric_quantile(e.p_hit, e.cost_per_attempt, 0.5),
+                geometric_quantile(e.p_hit, e.cost_per_attempt, 0.9),
+            ),
+            (None, false) => (None, None),
+        };
+        let mut guide = self.guide(&c.strategy, &request.target, &c.start)?;
+        for n in &c.notes {
+            guide.push_str("Note: ");
+            guide.push_str(n);
+            guide.push('\n');
+        }
+        Ok(Ok(Ranked {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            policy: false,
+            expected_cost: expected,
+            exact,
+            p_hit,
+            cost_std_dev: std_dev,
+            p50_cost: p50,
+            p90_cost: p90,
+            p_within_budget: within,
+            risk: Risk::of(expected, std_dev),
+            start: c.start.clone(),
+            guide,
+            notes: c.notes.clone(),
+        }))
+    }
+
+    fn solve_policy(
+        &self,
+        request: &OptimizeRequest,
+        prices: &dyn Prices,
+        deadline: Option<Instant>,
+        allowed: &dyn Fn(&str) -> bool,
+        out: &mut Optimized,
+    ) -> Result<(), Error> {
+        let start = Item::normal(request.target.base.clone(), request.item_level);
+        let m = EngineMdp::new(
+            self,
+            &start,
+            &request.target,
+            prices,
+            request.base_price,
+            request.salvage,
+            allowed,
+        )?;
+        let warm = out
+            .ranked
+            .iter()
+            .filter(|r| r.start == start)
+            .filter_map(|r| r.expected_cost)
+            .min_by(f64::total_cmp);
+        let opts = SolveOptions {
+            max_states: request.policy_max_states,
+            deadline,
+            runs: request.sim.runs,
+            seed: request.sim.seed,
+            budget: request.budget,
+            ..SolveOptions::default()
+        };
+        match mdp::solve(&m, &opts, warm) {
+            Ok(sol) => {
+                if let Some(cost) = sol.expected_cost {
+                    let complete = sol.runs > 0 && sol.finished == sol.runs;
+                    out.ranked.push(Ranked {
+                        id: "policy".into(),
+                        name: "Best policy (decides at every step)".into(),
+                        policy: true,
+                        expected_cost: Some(cost),
+                        exact: sol.converged,
+                        p_hit: None,
+                        cost_std_dev: None,
+                        p50_cost: if complete { sol.p50_cost } else { None },
+                        p90_cost: if complete { sol.p90_cost } else { None },
+                        p_within_budget: sol.p_within_budget,
+                        risk: Risk::Unknown,
+                        start,
+                        guide: mdp::render(&sol),
+                        notes: vec![
+                            "Solved over every item state reachable with the available currencies (Hinekora's Lock is left to the templates).".into(),
+                            super::NOTE_OMEN.into(),
+                            super::NOTE_WEIGHTS.into(),
+                        ],
+                    });
+                } else {
+                    out.skipped.push(Skipped {
+                        id: "policy".into(),
+                        reason: "the target can't be reached with these currencies".into(),
+                    });
+                }
+                out.policy = Some(sol);
+            }
+            Err(Error::TooLarge) => {
+                out.timed_out |= deadline.is_some_and(|d| Instant::now() >= d);
+                out.skipped.push(Skipped {
+                    id: "policy".into(),
+                    reason: "too many item states or out of time; the templates still rank".into(),
+                });
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+}

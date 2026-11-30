@@ -537,6 +537,39 @@ impl Engine {
         Ok(simulate(&plan, options))
     }
 
+    /// For the optimizer: exact figures when they fit (`None` on [`Error::TooLarge`]), the
+    /// simulation stopped at `deadline`, and the share of crafts within `budget`.
+    pub(crate) fn evaluate_bounded(
+        &self,
+        start: &Item,
+        strategy: &Strategy,
+        target: &Target,
+        prices: &dyn Prices,
+        base_price: Option<f64>,
+        options: SimOptions,
+        deadline: Option<std::time::Instant>,
+        budget: Option<f64>,
+    ) -> Result<(Evaluation, Option<f64>), Error> {
+        let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
+        let exact = match exact(&plan) {
+            Ok(e) => Some(e),
+            Err(Error::TooLarge) => None,
+            Err(e) => return Err(e),
+        };
+        let (simulated, within) = simulate_bounded(&plan, options, deadline, budget);
+        Ok((
+            Evaluation {
+                strategy: strategy.name.clone(),
+                source: self.data().source.clone(),
+                league: self.data().league.clone(),
+                exact,
+                simulated,
+                missing_prices: plan.missing_prices.clone(),
+            },
+            within,
+        ))
+    }
+
     /// Exact figures when the strategy is small enough, plus the simulation (percentiles).
     pub fn evaluate(
         &self,
@@ -629,11 +662,25 @@ fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
 }
 
 fn simulate(plan: &Plan<'_>, options: SimOptions) -> Simulation {
+    simulate_bounded(plan, options, None, None).0
+}
+
+/// [`simulate`] that stops starting new crafts at `deadline`, and also returns the share of
+/// crafts (unfinished ones included, as over budget) that cost at most `budget`.
+fn simulate_bounded(
+    plan: &Plan<'_>,
+    options: SimOptions,
+    deadline: Option<std::time::Instant>,
+    budget: Option<f64>,
+) -> (Simulation, Option<f64>) {
     let mut rng = Rng::new(options.seed);
     let mut costs = Vec::with_capacity(options.runs as usize);
     let mut attempts_done: Vec<u32> = Vec::with_capacity(options.runs as usize);
     let (mut attempts, mut hits, mut runs) = (0u64, 0u64, 0u32);
     for run in 0..options.runs {
+        if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            break;
+        }
         runs += 1;
         let mut total = 0.0;
         let mut finished = false;
@@ -655,6 +702,13 @@ fn simulate(plan: &Plan<'_>, options: SimOptions) -> Simulation {
     }
 
     let finished = costs.len() as u32;
+    let within = budget.map(|b| {
+        if runs == 0 {
+            0.0
+        } else {
+            costs.iter().filter(|&&c| c <= b).count() as f64 / f64::from(runs)
+        }
+    });
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
     let (mean_cost, cost_std_dev) = if costs.is_empty() {
         (None, None)
@@ -667,7 +721,7 @@ fn simulate(plan: &Plan<'_>, options: SimOptions) -> Simulation {
         attempts_done.iter().map(|&a| f64::from(a)).sum::<f64>() / attempts_done.len() as f64
     });
     costs.sort_by(f64::total_cmp);
-    Simulation {
+    let sim = Simulation {
         seed: options.seed,
         runs,
         finished,
@@ -684,7 +738,8 @@ fn simulate(plan: &Plan<'_>, options: SimOptions) -> Simulation {
         p10_cost: percentile(&costs, 0.10),
         p50_cost: percentile(&costs, 0.50),
         p90_cost: percentile(&costs, 0.90),
-    }
+    };
+    (sim, within)
 }
 
 /// Nearest-rank percentile of sorted values.
