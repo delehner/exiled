@@ -50,7 +50,7 @@ pub use craft::{
     CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans, CraftRequest,
     CraftRisk, CraftSkipped, CraftTarget, Figures,
 };
-pub use guide::{GemAction, GuidePosition, GuideStep, GuideStepKind};
+pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 pub use progress::CharacterProgress;
 pub use telemetry::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};

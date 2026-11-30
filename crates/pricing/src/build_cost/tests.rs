@@ -231,6 +231,7 @@ fn default_filters() -> TradeFilters {
             min: Some(20.0),
             max: None,
         },
+        required_level: crate::filters::RangeFilter::default(),
         corrupted: ToggleFilter {
             enabled: true,
             value: true,
@@ -701,4 +702,82 @@ async fn a_magic_weapon_of_unknown_class_is_not_searched() {
         &cost.slots[0].tiers.recommended,
         TierOutcome::Failed { reason } if reason.contains("not priced")
     ));
+}
+
+#[test]
+fn progression_fraction_follows_the_level() {
+    assert_eq!(progression_fraction(1, 90), PROGRESSION_MIN_FRACTION);
+    assert!((progression_fraction(45, 90) - 0.5).abs() < 1e-9);
+    assert_eq!(progression_fraction(90, 90), BUDGET_MIN);
+    assert_eq!(progression_fraction(100, 90), BUDGET_MIN);
+    assert_eq!(progression_fraction(10, 0), BUDGET_MIN);
+}
+
+#[test]
+fn progression_filters_scale_the_budget_stats_and_cap_the_level() {
+    let default = default_filters();
+    let f = progression_filters(&default, 30, 0.4);
+    let budget = tier_filters(&default, Tier::Budget);
+    // Same stats as the budget tier, lower minimums.
+    let enabled = |f: &TradeFilters| {
+        f.stats
+            .iter()
+            .filter(|s| s.enabled)
+            .map(|s| s.id.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(enabled(&f), enabled(&budget));
+    assert_eq!(f.stats[0].min, Some(27.0)); // 68 life × 0.4, rounded down
+    assert_eq!(f.stats[1].min, Some(12.0)); // 31% fire × 0.4
+    assert!(f.stats.iter().all(|s| s.max.is_none()));
+    assert!(!f.item_level.enabled && !f.quality.enabled && !f.corrupted.enabled);
+    assert_eq!(
+        f.required_level,
+        RangeFilter {
+            enabled: true,
+            min: None,
+            max: Some(30.0)
+        }
+    );
+    assert_eq!(f.rarity, TradeRarity::Nonunique);
+    assert_eq!(f.base_type, None);
+
+    let body = query::body(&f).unwrap();
+    assert_eq!(
+        body["query"]["filters"]["req_filters"]["filters"]["lvl"],
+        serde_json::json!({ "max": 30.0 })
+    );
+    // Off by default: no requirement filter in other searches.
+    let body = query::body(&budget).unwrap();
+    assert!(body["query"]["filters"].get("req_filters").is_none());
+}
+
+#[tokio::test]
+async fn progression_prices_a_slot_with_one_search() {
+    let fake = Arc::new(FakeTrade::new());
+    let pricer = pricer(fake.clone()).await;
+    let ring = slots()
+        .into_iter()
+        .find(|s| s.slots[0] == "Ring 1")
+        .unwrap();
+    let quote = pricer
+        .price_progression("Ring 1", &ring.item, 20, 0.3, RareOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(fake.calls(), 1);
+    assert!(quote.value > 0.0);
+    let body = fake.bodies.lock().unwrap()[0].clone();
+    assert_eq!(
+        body["query"]["filters"]["req_filters"]["filters"]["lvl"]["max"],
+        20.0
+    );
+    assert!(body["query"].get("type").is_none(), "any base: {body}");
+}
+
+#[test]
+fn filters_without_required_level_still_deserialize() {
+    let mut value = serde_json::to_value(default_filters()).unwrap();
+    value.as_object_mut().unwrap().remove("required_level");
+    let back: TradeFilters = serde_json::from_value(value).unwrap();
+    assert!(!back.required_level.enabled);
 }

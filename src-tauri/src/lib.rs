@@ -327,6 +327,7 @@ pub fn run() {
             item_slots,
             league::get_leagues,
             search_again,
+            price_guide_gear,
             builds::get_build,
             builds::import_build,
             builds::clear_build,
@@ -598,6 +599,41 @@ async fn search_again(
         .await
         .map_err(|e| {
             log::warn!("trade search again failed: {e}");
+            SearchError::from(e)
+        })
+}
+
+/// Prices the build guide's gear progression for one slot at `level`
+/// (`Pricer::price_progression`): only the guide's "Price it" button calls it, one search
+/// and one fetch at most per click, through the trade rate limiter and cache. Reads no
+/// clipboard and sends nothing to the game.
+#[tauri::command]
+async fn price_guide_gear(
+    state: tauri::State<'_, Arc<State>>,
+    slot: String,
+    level: u32,
+) -> Result<pricing::Quote, SearchError> {
+    if !(1..=100).contains(&level) {
+        return Err(SearchError::new("The level must be between 1 and 100"));
+    }
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let (item, fraction) = guide::progression_item(&state, &slot, level)
+        .await
+        .map_err(SearchError::new)?;
+    if state.search_busy.swap(true, Ordering::SeqCst) {
+        return Err(SearchError::new("A search is already running"));
+    }
+    let _busy = BusyGuard(&state.search_busy);
+    state
+        .pricer
+        .price_progression(&slot, &item, level, fraction, rare_options(&settings))
+        .await
+        .map_err(|e| {
+            log::warn!("guide gear search failed: {e}");
             SearchError::from(e)
         })
 }

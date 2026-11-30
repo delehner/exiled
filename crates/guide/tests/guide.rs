@@ -63,6 +63,9 @@ fn real_build_has_passive_gem_and_gear_steps_without_tree_data() {
             unreachable!()
         };
         assert!(target.slot().is_some());
+        // One item set: the finished build, every item a long-term goal with a level.
+        assert!(step.text.starts_with("Goal: "), "{}", step.text);
+        assert!(step.level.is_some(), "{}", step.text);
     }
 
     // Ordered by level, ids unique.
@@ -153,9 +156,31 @@ fn synthetic_build_gear_per_item_set() {
         gear,
         [
             ("Ring 1: Doom Coil (Gold Ring) (gear \"Default\")", Some(8)),
-            ("Body Armour: Simple Robe (gear \"Level 30\")", Some(30)),
+            (
+                "Goal: Body Armour: Simple Robe (gear \"Level 30\")",
+                Some(30)
+            ),
         ]
     );
+}
+
+#[test]
+fn final_items_without_a_level_requirement_are_goals_at_the_build_level() {
+    let xml = r#"<PathOfBuilding2><Build level="70" className="Tester"/>
+        <Items activeItemSet="1"><Item id="1">
+            Rarity: RARE
+            Grim Coil
+            Gold Ring
+            Item Level: 30
+            Implicits: 0
+            +40 to maximum Life
+        </Item><ItemSet id="1"><Slot name="Ring 1" itemId="1"/></ItemSet></Items>
+        </PathOfBuilding2>"#;
+    let build = build::parse_xml(xml).unwrap();
+    let steps = steps(&build, None);
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].level, Some(70));
+    assert_eq!(steps[0].text, "Goal: Ring 1: Grim Coil (Gold Ring)");
 }
 
 #[test]
@@ -251,4 +276,44 @@ fn real_build_with_real_tree() {
             .iter()
             .all(|s| !s.text.contains("order unknown") || s.text.contains("not connected")),
     );
+
+    // Connected: every passive step starts next to the class start or an earlier node.
+    let mut allocated: std::collections::BTreeSet<u32> = build.tree.specs[0]
+        .nodes
+        .iter()
+        .copied()
+        .filter(|id| {
+            tree.node(*id)
+                .is_some_and(|n| n.kind == guide::tree::NodeKind::ClassStart)
+        })
+        .collect();
+    for nodes in &passives {
+        for id in nodes {
+            let node = tree.node(*id).unwrap();
+            assert!(
+                node.links.iter().any(|l| allocated.contains(l)),
+                "{} is not connected to what came before",
+                node.name
+            );
+            allocated.insert(*id);
+        }
+    }
+    // Life and defence early: at least two of the first five notables, and the first two
+    // are life, defence or damage.
+    let destinations: Vec<&guide::tree::Node> = passives
+        .iter()
+        .filter_map(|nodes| nodes.last().and_then(|id| tree.node(*id)))
+        .filter(|n| n.kind == guide::tree::NodeKind::Notable)
+        .collect();
+    let defensive = |n: &&&guide::tree::Node| n.has_tag("life") || n.has_tag("defence");
+    assert!(destinations.iter().take(5).filter(defensive).count() >= 2);
+    assert!(
+        destinations
+            .iter()
+            .take(2)
+            .all(|n| defensive(&n) || n.has_tag("damage")),
+        "the first notables are life, defence or damage"
+    );
+    // Deterministic.
+    assert_eq!(guide::steps(&build, Some(&tree)), steps);
 }

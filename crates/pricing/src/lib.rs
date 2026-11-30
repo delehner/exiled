@@ -18,8 +18,8 @@ mod trade;
 mod to_domain;
 
 pub use build_cost::{
-    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PerTier, PriceSource, SlotCost, Tier,
-    TierOutcome, TierTotal,
+    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PROGRESSION_MIN_FRACTION, PerTier,
+    PriceSource, SlotCost, Tier, TierOutcome, TierTotal, progression_fraction,
 };
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 
@@ -1165,6 +1165,7 @@ mod tests {
                 min: None,
                 max: None,
             },
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,

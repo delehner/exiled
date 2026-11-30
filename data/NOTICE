@@ -4,8 +4,9 @@ Passive skill tree (build guide)
   Source: Grinding Gear Games, "poe2-skilltree-export"
           https://github.com/grindinggear/poe2-skilltree-export
           (pinned commit and hashes in data/passive-tree/manifest.json)
-  Use:    reduced by crates/guide (gen-passive-tree) to node names, kinds and
-          connections; published by the release workflow, not stored here.
+  Use:    reduced by crates/guide (gen-passive-tree) to node names, kinds,
+          connections and tags derived from the stat text; published by the
+          release workflow, not stored here.
   Rights: the export is published by Grinding Gear Games for third-party
           tools; it has no license file, so all rights remain with Grinding
           Gear Games. We stop publishing it if they ask.

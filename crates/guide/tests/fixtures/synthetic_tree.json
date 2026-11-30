@@ -1,9 +1,9 @@
-{"schema":1,"game_version":"synthetic","source":"SYNTHETIC test tree: hand-written, made-up ids and names, not game data","classes":["Tester","Other"],"nodes":{
+{"schema":2,"game_version":"synthetic","source":"SYNTHETIC test tree: hand-written, made-up ids and names, not game data","classes":["Tester","Other"],"nodes":{
 "100":{"name":"TESTER","kind":"class_start","class_start":[0],"links":[101]},
 "101":{"name":"Strength","kind":"attribute","links":[100,102,110]},
 "102":{"name":"Alpha","kind":"notable","links":[101,103]},
-"103":{"name":"Life","kind":"small","links":[102,104]},
-"104":{"name":"Beta","kind":"notable","links":[103]},
+"103":{"name":"Life","kind":"small","links":[102,104],"tags":["life"]},
+"104":{"name":"Beta","kind":"notable","links":[103],"tags":["life"]},
 "110":{"name":"Damage","kind":"small","links":[101,111]},
 "111":{"name":"Gamma","kind":"keystone","links":[110]},
 "200":{"name":"Testmaster","kind":"ascendancy_start","ascendancy":"Tester1","links":[201]},
