@@ -19,6 +19,10 @@ pub struct Settings {
     /// `Client.txt` set by the player; `None` = look in the default Steam and standalone
     /// locations.
     pub log_path: Option<String>,
+    /// League to price in, as poe2scout and the trade site name it; `None` = poe2scout's
+    /// current league. For the first hours of a new league, before poe2scout marks it
+    /// current.
+    pub league: Option<String>,
     /// "Copy the item for me": the price-check hotkey sends one Ctrl+C to the game before
     /// reading the clipboard, only while Path of Exile 2 is the foreground window (ADR 0007).
     /// On by default; off = the player copies with Ctrl+C first.
@@ -38,6 +42,7 @@ impl Default for Settings {
             trade_range_pct: 10,
             log_enabled: false,
             log_path: None,
+            league: None,
             copy_item: true,
             copy_item_notice_seen: false,
             hotkeys: hotkey::Hotkeys::default(),
@@ -46,7 +51,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Range clamped, blank log path = auto. Hotkeys are left as they are: the UI path checks
+    /// Range clamped, blank log path = auto, blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
     /// them with [`hotkey::Hotkeys::check`] and the file path with [`Settings::loaded`].
     pub fn validated(self) -> Self {
         Self {
@@ -55,6 +60,10 @@ impl Settings {
                 .log_path
                 .map(|p| p.trim().trim_matches('"').trim().to_owned())
                 .filter(|p| !p.is_empty()),
+            league: self
+                .league
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty()),
             ..self
         }
     }
@@ -144,6 +153,7 @@ mod tests {
                 "trade_range_pct": 10,
                 "log_enabled": false,
                 "log_path": null,
+                "league": null,
                 "copy_item": true,
                 "copy_item_notice_seen": false,
                 "hotkeys": {
@@ -173,6 +183,10 @@ mod tests {
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
+        assert_eq!(
+            s.league, None,
+            "no league field = poe2scout's current league"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -260,6 +274,34 @@ mod tests {
     }
 
     #[test]
+    fn league_from_the_ui_is_trimmed() {
+        let s = Settings {
+            league: Some("  Dawn of the Hunt ".into()),
+            ..Settings::default()
+        }
+        .validated_from_ui()
+        .unwrap();
+        assert_eq!(s.league.as_deref(), Some("Dawn of the Hunt"));
+    }
+
+    #[test]
+    fn league_is_trimmed_and_blank_means_current() {
+        let with = |l: &str| {
+            Settings {
+                league: Some(l.into()),
+                ..Settings::default()
+            }
+            .validated()
+            .league
+        };
+        assert_eq!(with(" \t "), None);
+        assert_eq!(
+            with("  Dawn of the Hunt ").as_deref(),
+            Some("Dawn of the Hunt")
+        );
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -269,6 +311,7 @@ mod tests {
             trade_range_pct: 15,
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
+            league: Some("Dawn of the Hunt".into()),
             copy_item: false,
             copy_item_notice_seen: true,
             hotkeys: hotkey::Hotkeys {

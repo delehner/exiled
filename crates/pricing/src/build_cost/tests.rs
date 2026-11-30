@@ -155,9 +155,11 @@ impl RarePriceSource for Shared {
 
 async fn pricer(fake: Arc<FakeTrade>) -> Pricer {
     let config = Config {
-        league: Some("Standard".into()),
+        // No league set: the league is the hand-set snapshot's. (A set league would win
+        // over a snapshot of another league, which is never served.)
+        league: None,
         // Nothing listens there; the snapshot is set by hand below.
-        scout_url: "http://127.0.0.1:9".into(),
+        scout_url: crate::test_server::closed_url(),
         ..Config::default()
     };
     let pricer = Pricer::with_rare_source(config, Box::new(Shared(fake)));

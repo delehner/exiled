@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use crate::{Entry, Error, Snapshot, encode};
+use crate::{Entry, Error, Snapshot, encode, http_reason};
 
 pub(crate) const CURRENCY_CATEGORIES: &[&str] = &[
     "currency",
@@ -117,20 +117,49 @@ impl Client {
         }
     }
 
+    /// Any failure (no connection, timeout, error status, a body in another format) is
+    /// [`Error::ScoutUnavailable`] with a short reason, never the URL.
     async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
         let url = format!("{}{path}", self.base_url);
-        let res = self.http.get(&url).send().await?.error_for_status()?;
-        Ok(res.json().await?)
+        let unavailable = |e: reqwest::Error| Error::ScoutUnavailable(http_reason(&e));
+        let res = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(unavailable)?;
+        res.json().await.map_err(unavailable)
     }
 
-    pub(crate) async fn snapshot(&self, league: Option<&str>) -> Result<Snapshot, Error> {
-        let leagues: Vec<League> = self.get("/poe2/Leagues").await?;
-        let league = match league {
-            Some(name) => leagues.into_iter().find(|l| l.value == name),
-            None => leagues.into_iter().find(|l| l.is_current),
-        }
-        .ok_or(Error::NoLeague)?;
+    pub(crate) async fn leagues(&self) -> Result<Vec<League>, Error> {
+        self.get("/poe2/Leagues").await
+    }
 
+    /// poe2scout's current challenge league, `None` when none is marked current.
+    pub(crate) async fn current_league(&self) -> Result<Option<League>, Error> {
+        Ok(self.leagues().await?.into_iter().find(|l| l.is_current))
+    }
+
+    /// The league named `name` (case-insensitive; poe2scout's spelling is kept), or the
+    /// current one for `None`.
+    pub(crate) async fn find_league(&self, name: Option<&str>) -> Result<League, Error> {
+        let leagues = self.leagues().await?;
+        match name {
+            Some(name) => leagues
+                .into_iter()
+                .find(|l| l.value.eq_ignore_ascii_case(name))
+                .ok_or_else(|| Error::LeagueNotFound(name.to_owned())),
+            None => leagues
+                .into_iter()
+                .find(|l| l.is_current)
+                .ok_or(Error::NoLeague),
+        }
+    }
+
+    /// All prices of `league` (from [`Client::find_league`] or
+    /// [`Client::current_league`], so the league list is not fetched twice).
+    pub(crate) async fn snapshot(&self, league: League) -> Result<Snapshot, Error> {
         let path_league = encode(&league.value);
         let mut currency = HashMap::new();
         for cat in CURRENCY_CATEGORIES {

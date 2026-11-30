@@ -1,0 +1,96 @@
+# Launch day playbook (Path of Exile 2 1.0)
+
+Path of Exile 2 1.0 launches on **2026-12-11**. Item text, leagues and the trade site can change that day. This is what to do in the first hours so exiled keeps pricing, and how to ship a fix (or step back) fast. Releases follow [`release.md`](release.md); this file only adds the launch-day order.
+
+## Before the launch
+
+- [ ] The latest release (v0.3.0 or later) is out, and `https://exiled.denilsonlehner.com/updates/latest.json` shows it.
+- [ ] Its **App: Release** run is less than 30 days old: the **publish** rollback below re-uses that run's artifact, which expires after 30 days.
+- [ ] The patch flow ran end to end at least once (rehearsal): fix PR, release PR, merge, tag, **App: Release**, `latest.json` checked. v0.3.0 itself counts.
+- [ ] A Windows machine with the game client **in English** and a clean exiled install, to capture items and check the overlay.
+
+## How exiled follows a new league
+
+- **League field empty (default):** prices come from poe2scout's current league. exiled checks poe2scout's league list at most every 10 minutes (on a price check) and switches as soon as poe2scout marks the new league current. No restart, no release.
+- **Before poe2scout lists the new league:** type its name in **Settings → League**, as the trade site shows it. Trade searches (rares) use it right away. Currency and unique prices say "poe2scout has no prices for the league … yet" until poe2scout has them; then they come back by themselves. Clear the field once poe2scout marks the league current.
+- **Trade league name:** exiled uses poe2scout's league name for the trade search. If a rare check says "the trade site does not know the league …", compare with the league names the trade site lists (its league dropdown, or `https://www.pathofexile.com/api/trade2/data/leagues` opened once in a browser) and type the trade site's name in **Settings → League**. If the two sites name the league differently, that is a patch (see below).
+
+## First hour: captures
+
+Hover each item and press the price-check hotkey (**Ctrl+D** by default; with **Copy the item for me** off, press **Ctrl+C** first); note what the overlay shows (parsed fields, price, message). The item text stays on the clipboard after the check: save the text of every item, whether or not exiled got it right, into a file per item. Use the English client.
+
+| # | Item | What to check |
+| --- | --- | --- |
+| 1 | Currency (e.g. Exalted Orb, Divine Orb, a stack) | Name, stack size, poe2scout price |
+| 2 | Unique (any slot) | Name and base, poe2scout price or "no price yet" |
+| 3 | Rare weapon | Damage lines, mods (prefix/suffix, tiers with Ctrl+Alt+C), trade search |
+| 4 | Rare armour piece | Armour/evasion/energy shield, mods, trade search |
+| 5 | Rare jewel | Mods, trade search |
+| 6 | Map / waystone and a tablet | Tier, mods, item class |
+| 7 | Skill gem (and a support gem) | Level, quality, poe2scout price |
+| 8 | Item with a granted skill | The granted skill line |
+| 9 | Corrupted item | Corrupted flag, implicit/enchant lines |
+| 10 | Anything new in 1.0 (new currency, new item class, Reforging results) | Parsed at all? |
+
+Also from the game folder, `logs\Client.txt`: copy one real line of each kind and check that the overlay's level and zone line follows (setting **Read game log** on):
+
+- a level up (`… : <name> (<class>) is now level N`),
+- a zone change (`[SCENE] Set Source [<zone>]` or `You have entered <zone>.`),
+- an area generation (`Generating level N area "<id>" with seed …`).
+
+Replace the character name with a made-up one before the line goes anywhere.
+
+Then check `%LOCALAPPDATA%\com.delehner.exiled\logs\exiled.log` (tray → **Open log folder**) for warnings: failed price lookups, a crash line (`ERROR panic: crash in exiled X.Y.Z on Windows …`).
+
+## Captures into fixtures
+
+Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); real captures beat hand-written ones.
+
+1. Item text → `crates/item_parser/tests/fixtures/<rarity>_<what>.txt`, named like the existing ones (e.g. `rare_bow_1_0.txt`). Keep the text exactly as copied (no trimming); remove a price note (`Note: ~price …`) if there is one.
+2. Add a test in `crates/item_parser/tests/fixtures.rs` asserting what the overlay must show (class, rarity, name, base, item level, mods). A capture that already parses well still gets a short test: it pins 1.0's format.
+3. Price-related changes (a new currency category, a renamed league field) get a JSON fixture in `crates/pricing/tests/fixtures/` from the live answer, and an offline test.
+4. `Client.txt` lines → `crates/log_watcher/tests/fixtures/` with made-up character names (the file header says so), CRLF kept.
+
+## Cutting a patch (v0.3.x) in a few hours
+
+1. **Fix (rust-developer):** branch `agent/<issue>-<short>` from `origin/main`, fix plus fixture and test, run the [verification](../CLAUDE.md#verification), draft PR. Keep it to the launch-day breakage; anything else waits.
+2. **Merge (Denilson):** mark the PR ready for review; **App: Build** builds a test installer on Windows. Install it, re-copy the broken item, check the overlay, merge.
+3. **Release (release-manager):** draft release PR bumping to `0.3.x` in the three places plus the CHANGELOG section ([`release.md`](release.md#cutting-a-release)). Denilson merges it.
+4. **Tag and verify (release-manager):** annotated `v0.3.x` tag on the merge commit, watch **App: Release** to the end, check `latest.json` shows `0.3.x` and the installer URL answers `200`. Installed apps offer the update on their next start or **Check for updates**.
+
+Several fixes on the same day: batch them into one patch when they are ready together; otherwise ship each as its own `0.3.x`, tags pushed in version order.
+
+## Rolling back `latest.json`
+
+When a release turns out bad, stop it from spreading while the fix is made. Published installers are never replaced; this only points `latest.json` back at the previous good version.
+
+1. Find the **App: Release** run of the previous good tag:
+
+   ```sh
+   gh run list -R delehner/exiled --workflow release.yml
+   ```
+
+2. Re-run only its **publish** job (Actions → the run → **Re-run jobs** → **publish**, or):
+
+   ```sh
+   gh run view <run-id> -R delehner/exiled --json jobs --jq '.jobs[] | select(.name | startswith("Publish")) | .databaseId'
+   gh run rerun <run-id> -R delehner/exiled --job <job-id>
+   ```
+
+   It uploads that run's installer and signature again and writes `latest.json` for that version (the artifact is kept for 30 days).
+3. Check `https://exiled.denilsonlehner.com/updates/latest.json` shows the previous version.
+4. Fix forward: the next patch gets a **new** version (`0.3.x+1`), never the bad one again. Apps that already installed the bad version stay on it until then (no downgrades).
+
+A whole new run of an old tag rebuilds the installer and is refused by design; only the **publish** job of the original run works.
+
+## Messages players may report
+
+| Message | Meaning | Action |
+| --- | --- | --- |
+| "poe2scout has no prices for the league … yet" | The league set in Settings is not on poe2scout yet | Wait, or clear **League** once poe2scout lists it |
+| "the current league is unknown …" | poe2scout is down or marks no league current, and no league is set | Type the league in **Settings → League** |
+| "poe2scout is unavailable right now (…)" | poe2scout down, slow or changed its answers (`unexpected answer`) | Check poe2scout.com; `unexpected answer` for long means its API changed: patch |
+| "the trade site is unavailable right now (…)" | Trade site down, in maintenance or overloaded | Wait; `unexpected answer` for long means the API changed: patch |
+| "the trade site does not know the league …" | League name differs on the trade site, or the league is not open yet | See [How exiled follows a new league](#how-exiled-follows-a-new-league) |
+| "none of the item's mods match a trade stat" | New 1.0 mod wording | Capture the item; patch the stat matching |
+| "The clipboard does not hold a Path of Exile item" after Ctrl+C on an item | Item text format changed | Capture; patch the parser |

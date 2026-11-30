@@ -5,6 +5,9 @@
 //! on Windows), capped at 1 MiB, with one rotated file (`exiled.log.1`). Level `Info` by
 //! default; `EXILED_LOG=debug` (or `warn`, `error`, `trace`, `off`) changes it for our
 //! crates. Never log clipboard text that is not an item, nor tokens or keys.
+//!
+//! A crash (panic) leaves one `ERROR panic:` line with the app version, the Windows
+//! version, the thread, the source location and the message with quoted text removed.
 
 use std::path::Path;
 use std::process::Command;
@@ -36,11 +39,15 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     match file_log::init(config) {
         // The full path holds the Windows user name; never log it.
         Ok(_) => {
-            file_log::install_panic_hook();
-            log::info!(
-                "exiled {} started, log level {level}",
-                app.package_info().version
+            // App and OS version on the crash line itself: the startup line may have
+            // rotated out by the time a crash happens.
+            let context = format!(
+                "exiled {} on {}",
+                app.package_info().version,
+                file_log::os_description()
             );
+            log::info!("{context} started, log level {level}");
+            file_log::install_panic_hook(context);
         }
         Err(e) => eprintln!("exiled: could not start the file logger: {e}"),
     }
