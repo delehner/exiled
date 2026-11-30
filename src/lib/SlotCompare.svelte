@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatNumber, t } from "./i18n/index.svelte";
+  import { slotName } from "./i18n/names";
   // The last price-checked item side by side with a slot of the build: what the slot has
   // now (the PoB item until equipped gear can be registered), the candidate and what the
   // build wants, stat by stat. Data in memory only (`compare_with_slot`): no trade search,
@@ -46,11 +48,11 @@
 </script>
 
 <section class="compare" aria-labelledby="compare-title">
-  <h3 id="compare-title">Compare to my slot</h3>
+  <h3 id="compare-title">{t("compare.title")}</h3>
   {#if slots.length > 1}
-    <div class="slots" role="radiogroup" aria-label="Slot">
+    <div class="slots" role="radiogroup" aria-label={t("cost.slot")}>
       {#each slots as s}
-        <button role="radio" aria-checked={slot === s} class:active={slot === s} onclick={() => (slot = s)}>{s}</button>
+        <button role="radio" aria-checked={slot === s} class:active={slot === s} onclick={() => (slot = s)}>{slotName(s)}</button>
       {/each}
     </div>
   {/if}
@@ -59,13 +61,16 @@
   {:else if result}
     {@const c = result.comparison}
     <p class="verdict" class:better={c.score > 0.0001} class:worse={c.score < -0.0001}>
-      {#if c.score > 0.0001}Better than{:else if c.score < -0.0001}Worse than{:else}Same as{/if}
-      the build's {c.slot} ({result.target_name}) · score {c.score >= 0 ? "+" : ""}{c.score.toFixed(2)}
-      {#if c.meets_target}· meets every target{:else}· misses some targets{/if}
+      {t(c.score > 0.0001 ? "compare.better" : c.score < -0.0001 ? "compare.worse" : "compare.same", {
+        slot: slotName(c.slot),
+        item: result.target_name,
+        score: (c.score >= 0 ? "+" : "") + formatNumber(c.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      })}
+      {#if c.meets_target}· {t("compare.meets")}{:else}· {t("compare.misses")}{/if}
     </p>
     <table>
       <thead>
-        <tr><th scope="col">Stat</th><th scope="col">Now</th><th scope="col">{result.candidate_name}</th><th scope="col">Build wants</th></tr>
+        <tr><th scope="col">{t("compare.stat")}</th><th scope="col">{t("compare.now")}</th><th scope="col">{result.candidate_name}</th><th scope="col">{t("compare.wants")}</th></tr>
       </thead>
       <tbody>
         {#each c.deltas as d}
@@ -81,9 +86,9 @@
         {/each}
       </tbody>
     </table>
-    <p class="muted">Stats and weights only (life counts 1.5×; resistances and attributes up to what the build has), never simulated damage.</p>
+    <p class="muted">{t("compare.note")}</p>
   {:else}
-    <p class="muted">Comparing…</p>
+    <p class="muted">{t("compare.comparing")}</p>
   {/if}
 </section>
 
