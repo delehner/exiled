@@ -88,6 +88,13 @@ fn synthetic_build_orders_passives_by_shortest_path() {
             vec![300]
         ]
     );
+    // Ids name the stage and the node the step heads for, not its position.
+    let ids: Vec<&str> = steps
+        .iter()
+        .filter(|s| matches!(s.kind, GuideStepKind::Passives { .. }))
+        .map(|s| s.id.as_str())
+        .collect();
+    assert_eq!(ids, ["p0-n102", "p0-t103", "p1-n104", "p1-n111", "p1-u"]);
     let passives = texts(&steps, |k| matches!(k, GuideStepKind::Passives { .. }));
     assert_eq!(passives[0], "Allocate Alpha (2 points)");
     assert_eq!(passives[1], "Allocate 1 small passive: Life");
@@ -316,4 +323,77 @@ fn real_build_with_real_tree() {
     );
     // Deterministic.
     assert_eq!(guide::steps(&build, Some(&tree)), steps);
+
+    // The in-game Build Planner file names every allocated node by GGG's string id.
+    let file = guide::build_file::BuildFile::from_build(&build, &tree).unwrap();
+    assert_eq!(file.passives.len(), build.tree.specs[0].nodes.len());
+    assert!(file.passives.iter().all(|p| !p.id.is_empty()));
+    assert!(
+        file.ascendancy
+            .as_deref()
+            .is_some_and(|a| a.starts_with("Mercenary")),
+        "{:?}",
+        file.ascendancy
+    );
+    println!("{}", file.file_name());
+}
+
+#[test]
+fn build_file_for_the_in_game_build_planner() {
+    use guide::build_file::BuildFile;
+    let file = BuildFile::from_build(&synthetic_build(), &synthetic_tree()).unwrap();
+    assert_eq!(file.file_name(), "Testmaster Fireball.build");
+    let json: serde_json::Value = serde_json::from_str(&file.to_json()).unwrap();
+    let passives: Vec<serde_json::Value> = [101, 102, 103, 104, 110, 111, 201, 202, 300]
+        .into_iter()
+        .map(|id: u32| serde_json::json!({ "id": format!("test_{id}"), "weapon_set": 0 }))
+        .collect();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "name": "Testmaster Fireball",
+            "ascendancy": "Tester1",
+            "passives": passives,
+            "skills": [],
+            "inventory_slots": [],
+        })
+    );
+
+    // Weapon set passives carry their set; unknown nodes are left out.
+    let xml = r#"<PathOfBuilding2><Build level="10" className="Tester"/>
+        <Tree><Spec classId="0" nodes="100,101,102,999">
+            <WeaponSet2 nodes="102"/>
+        </Spec></Tree></PathOfBuilding2>"#;
+    let build = build::parse_xml(xml).unwrap();
+    let file = BuildFile::from_build(&build, &synthetic_tree()).unwrap();
+    assert_eq!(file.ascendancy, None);
+    assert_eq!(file.name, "Tester");
+    let passives: Vec<(&str, u32)> = file
+        .passives
+        .iter()
+        .map(|p| (p.id.as_str(), p.weapon_set))
+        .collect();
+    assert_eq!(
+        passives,
+        [("test_100", 0), ("test_101", 0), ("test_102", 2)]
+    );
+    assert!(!file.to_json().contains("\"ascendancy\""));
+}
+
+#[test]
+fn build_file_needs_a_tree_with_game_ids() {
+    use guide::build_file::{BuildFile, BuildFileError};
+    let xml = r#"<PathOfBuilding2><Build level="10" className="Tester"/></PathOfBuilding2>"#;
+    let build = build::parse_xml(xml).unwrap();
+    assert_eq!(
+        BuildFile::from_build(&build, &synthetic_tree()),
+        Err(BuildFileError::NoTree)
+    );
+    let xml = r#"<PathOfBuilding2><Build level="10" className="Tester"/>
+        <Tree><Spec classId="0" nodes="999"/></Tree></PathOfBuilding2>"#;
+    let build = build::parse_xml(xml).unwrap();
+    assert_eq!(
+        BuildFile::from_build(&build, &synthetic_tree()),
+        Err(BuildFileError::NoGameIds)
+    );
 }

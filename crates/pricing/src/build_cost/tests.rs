@@ -857,7 +857,7 @@ fn progression_fraction_follows_the_level() {
 #[test]
 fn progression_filters_scale_the_budget_stats_and_cap_the_level() {
     let default = default_filters();
-    let f = progression_filters(&default, 30, 0.4);
+    let f = progression_filters(&default, 30, 0.4, &[]);
     let budget = tier_filters(&default, Tier::Budget);
     // Same stats as the budget tier, lower minimums.
     let enabled = |f: &TradeFilters| {
@@ -902,10 +902,36 @@ async fn progression_prices_a_slot_with_one_search() {
         .find(|s| s.slots[0] == "Ring 1")
         .unwrap();
     let quote = pricer
-        .price_progression("Ring 1", &ring.item, 20, 0.3, RareOptions::default())
+        .price_progression("Ring 1", &ring.item, 20, 0.3, &[], RareOptions::default())
         .await
         .unwrap();
-    assert_eq!(fake.calls(), 1);
+    // With the guide's selection: exactly those stats, in that order, with those minimums.
+    let wanted: Vec<ProgressionStat> = vec![
+        ("+#% total to Lightning Resistance".into(), Some(11.0)),
+        ("+#% total to Cold Resistance".into(), Some(5.0)),
+        // Not matched by the stat list fixture: left out, never replaced by another stat.
+        ("#% increased Lightning Damage".into(), Some(8.0)),
+    ];
+    pricer
+        .price_progression(
+            "Ring 1",
+            &ring.item,
+            20,
+            0.3,
+            &wanted,
+            RareOptions::default(),
+        )
+        .await
+        .unwrap();
+    let body = fake.bodies.lock().unwrap()[1].clone();
+    assert_eq!(
+        body["query"]["stats"][0]["filters"],
+        serde_json::json!([
+            { "id": "pseudo.pseudo_total_lightning_resistance", "value": { "min": 11.0 } },
+            { "id": "pseudo.pseudo_total_cold_resistance", "value": { "min": 5.0 } },
+        ]),
+        "{body}"
+    );
     assert!(quote.value > 0.0);
     let body = fake.bodies.lock().unwrap()[0].clone();
     assert_eq!(
@@ -994,4 +1020,40 @@ async fn a_league_spelled_differently_is_the_same_league() {
         )
         .await;
     assert_eq!(fake.calls(), 0);
+}
+
+#[test]
+fn progression_searches_exactly_the_wanted_stats_in_order() {
+    let mut default = default_filters();
+    default.stats[0].label = "+# total maximum Life".into();
+    default.stats[1].label = "+#% total to Fire Resistance".into();
+    let wanted: Vec<ProgressionStat> = vec![
+        ("+#% total to Fire Resistance".into(), Some(12.0)),
+        ("+# total maximum Life".into(), Some(27.0)),
+        ("#% increased Nothing".into(), Some(1.0)), // no such filter: left out
+    ];
+    let f = progression_filters(&default, 30, 0.4, &wanted);
+    let enabled: Vec<(&str, Option<f64>)> = f
+        .stats
+        .iter()
+        .filter(|s| s.enabled)
+        .map(|s| (s.id.as_str(), s.min))
+        .collect();
+    assert_eq!(
+        enabled,
+        [
+            ("pseudo.pseudo_total_fire_resistance", Some(12.0)),
+            ("pseudo.pseudo_total_life", Some(27.0)),
+        ]
+    );
+    // The rest stay in the filters, off.
+    assert_eq!(f.stats.len(), default.stats.len());
+    assert_eq!(
+        stat_key("+20% increased Rarity of Items found"),
+        stat_key("#% increased Rarity of Items found")
+    );
+    assert_eq!(
+        stat_key("Adds 3 to 7.5 Fire Damage"),
+        "adds # to # fire damage"
+    );
 }

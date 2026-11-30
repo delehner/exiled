@@ -92,12 +92,21 @@ fn gear(state: &State, build: &build::Build, level: u32) -> Vec<GearProgression>
     )
 }
 
-/// The item of the build's slot for the gear progression's price, and the fraction.
+/// What "Price it" searches for a slot: the build's item, the fraction and the "Now"
+/// target's stats exactly as the guide shows them (`upgrades::progression`).
+pub(crate) struct ProgressionSearch {
+    pub item: item_parser::Item,
+    pub fraction: f64,
+    pub wanted: Vec<pricing::ProgressionStat>,
+}
+
+/// The item of the build's slot for the gear progression's price, with the fraction and
+/// the stats of the "Now" text.
 pub(crate) async fn progression_item(
     state: &State,
     slot: &str,
     level: u32,
-) -> Result<(item_parser::Item, f64), String> {
+) -> Result<ProgressionSearch, String> {
     let build = state
         .builds
         .active()
@@ -110,7 +119,16 @@ pub(crate) async fn progression_item(
         .and_then(|e| e.item)
         .ok_or_else(|| format!("The build has no readable item in {slot}"))?;
     let fraction = pricing::progression_fraction(level, build.level.unwrap_or(level));
-    Ok((item, fraction))
+    let wanted = gear(state, &build, level)
+        .into_iter()
+        .find(|g| g.slots.first().map(String::as_str) == Some(slot))
+        .map(|g| g.now_stats.into_iter().map(|s| (s.stat, s.min)).collect())
+        .unwrap_or_default();
+    Ok(ProgressionSearch {
+        item,
+        fraction,
+        wanted,
+    })
 }
 
 enum TreeState {
@@ -466,4 +484,105 @@ pub async fn set_guide_level(
         let _ = app.emit(POSITION_EVENT, position);
     }
     Ok(())
+}
+
+/// Saves the build's passive tree as a `.build` file for the in-game Build Planner
+/// (`guide::build_file`), only on the guide's "Save .build" click and only where the
+/// player confirms a native Save dialog. The dialog starts in
+/// `Documents\My Games\Path of Exile 2\BuildPlanner` when that folder exists (else in
+/// Documents; no folder is created), with the build's name; Windows' Save dialog asks
+/// before replacing a file. Nothing is written when the player cancels. This is the only
+/// write to a game folder (CLAUDE.md). Returns the saved file's name, `None` when cancelled.
+#[tauri::command]
+pub async fn save_build_file(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<Option<String>, String> {
+    let state = state.inner().clone();
+    let build = state
+        .builds
+        .active()
+        .await?
+        .ok_or_else(|| "Import a build first".to_string())?;
+    let (tree, status) = state.guide.tree().await;
+    let tree = tree.ok_or_else(|| {
+        format!(
+            "Saving a .build needs the passive tree data{}",
+            status.note.map(|n| format!(" ({n})")).unwrap_or_default()
+        )
+    })?;
+    let file =
+        guide::build_file::BuildFile::from_build(&build, &tree).map_err(|e| e.to_string())?;
+    let documents = app
+        .path()
+        .document_dir()
+        .map_err(|_| "Your Documents folder was not found".to_string())?;
+    save_with_dialog(&app, &documents, file).await
+}
+
+#[cfg(windows)]
+async fn save_with_dialog(
+    app: &AppHandle,
+    documents: &Path,
+    file: guide::build_file::BuildFile,
+) -> Result<Option<String>, String> {
+    let planner = documents
+        .join("My Games")
+        .join("Path of Exile 2")
+        .join("BuildPlanner");
+    let start = if planner.is_dir() {
+        planner
+    } else {
+        documents.to_path_buf()
+    };
+    let window = app.get_webview_window("overlay");
+    let name = file.file_name();
+    let chosen = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Save for the in-game Build Planner")
+            .set_directory(&start)
+            .set_file_name(&name)
+            .add_filter("Path of Exile 2 build", &[guide::build_file::EXTENSION]);
+        if let Some(window) = &window {
+            dialog = dialog.set_parent(window);
+        }
+        // IFileSaveDialog: asks before replacing an existing file (FOS_OVERWRITEPROMPT is
+        // a Save dialog default).
+        dialog.save_file()
+    })
+    .await
+    .map_err(|e| format!("The Save dialog failed: {e}"))?;
+    let Some(mut path) = chosen else {
+        return Ok(None);
+    };
+    if path.extension().and_then(|e| e.to_str()) != Some(guide::build_file::EXTENSION) {
+        path.set_extension(guide::build_file::EXTENSION);
+        // The dialog did not ask about this name: never replace it.
+        if path.exists() {
+            return Err(
+                "A file with that name already exists; save again with another name".into(),
+            );
+        }
+    }
+    let text = file.to_json();
+    let saved = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string();
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, text))
+        .await
+        .map_err(|e| format!("Saving failed: {e}"))?
+        .map_err(|e| format!("Saving failed: {}", e.kind()))?;
+    log::info!("saved a .build file for the in-game Build Planner");
+    Ok(Some(saved))
+}
+
+#[cfg(not(windows))]
+async fn save_with_dialog(
+    _app: &AppHandle,
+    _documents: &Path,
+    _file: guide::build_file::BuildFile,
+) -> Result<Option<String>, String> {
+    Err("Saving a .build file is only available on Windows".into())
 }
