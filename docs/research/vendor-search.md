@@ -18,10 +18,10 @@ GGG does not publish the syntax; the community tools above are the reference, an
 
 ## What exiled emits
 
-- One quoted group with the alternatives, then one quoted group per filter: `"movement speed|fire.*resi|maximum life" "y: (n|m)" "m level: (7[5-9]|[8-9]\d)"`.
+- One quoted group with the alternatives, then one quoted group per filter: `"movement speed|to fire.*resi|maximum life" "y: (n|m)" "m level: (7[5-9]|[8-9]\d)"`.
 - Every literal (base type, mod wording) is lower-cased, with `\ . + * ? ( ) [ ] { } ^ $ |` escaped and `"` and `!` removed.
 - Mod wordings are the longest text between the numbers of the stat template ("Adds # to # Fire Damage to Attacks" → `fire damage to attacks`), cut to 30 characters at a word boundary: a shorter substring of a line still matches it.
-- Resistances use `fire.*resi` (also matches "Fire and Cold Resistances") plus `elemental resi` for "all Elemental Resistances".
+- Resistances are anchored on the words before the element, so lines like "Damage Penetrates 15% Fire Resistance" do not match: `to fire.*resi` (also "Fire and Cold Resistances"), `(to|and) cold.*resi`, `(to|and) lightning resi`, `to chaos resi`, plus `all elemental resi` for "all Elemental Resistances".
 - Item level ≥ N: `m level: (…)` with ranges up to 99, as poe2.re does.
 - Terms are added by priority (movement speed, resistances, life, other defences, attributes, other mods, base types; filters first) while the whole string stays within 250 characters; the rest are listed as "no room", never cut in the middle.
 
