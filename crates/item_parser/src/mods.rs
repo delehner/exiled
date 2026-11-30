@@ -1,5 +1,9 @@
-//! Modifier sections: advanced (`{ Prefix Modifier "Name" (Tier: 1) — Tags }`) and
+//! Modifier sections: advanced (`{ Prefix Modifier "Name" (Tier: 1) - Tags }`) and
 //! simple (plain lines, optionally suffixed with "(implicit)", "(rune)"...).
+//!
+//! The game separates the tags with " - " (older captures and hand-written fixtures use
+//! " — "); both are accepted. Headers may start with state words ("Fractured",
+//! "Desecrated", "Crafted"...) and end with a quality boost ("- 20% Increased").
 
 use std::sync::LazyLock;
 
@@ -9,7 +13,7 @@ use crate::model::{ModKind, ModLine, Modifier, Roll};
 
 static ADVANCED_HEADER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"^\{ (?P<kind>Implicit|Prefix|Suffix|Unique|Rune|Enchant)[^"}—]*?Modifier(?: "(?P<name>[^"]+)")?(?: \(Tier: (?P<tier>\d+)\))?(?: — (?P<tags>[^}]+))? \}$"#,
+        r#"^\{ (?P<flags>(?:[A-Z][a-z]+ )*?)(?P<kind>Implicit|Prefix|Suffix|Unique|Rune|Enchant)[^"}—]*?Modifier(?: "(?P<name>[^"]*)")?(?: \(Tier: (?P<tier>\d+)\))?(?: (?:—|-) (?P<tags>[^}]+))? \}$"#,
     )
     .expect("valid regex")
 });
@@ -20,11 +24,15 @@ static VALUE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid regex")
 });
 
+/// Header tag segment with the quality boost of a "Quality (X Modifiers)" item.
+static QUALITY_BOOST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d+% Increased$").expect("valid regex"));
+
 const MARKERS: [(&str, Marker); 6] = [
     ("(implicit)", Marker::Kind(ModKind::Implicit)),
     ("(rune)", Marker::Kind(ModKind::Rune)),
     ("(enchant)", Marker::Kind(ModKind::Enchant)),
-    ("(crafted)", Marker::Ignored),
+    ("(crafted)", Marker::Crafted),
     ("(fractured)", Marker::Fractured),
     ("(desecrated)", Marker::Desecrated),
 ];
@@ -34,7 +42,7 @@ enum Marker {
     Kind(ModKind),
     Fractured,
     Desecrated,
-    Ignored,
+    Crafted,
 }
 
 pub(crate) fn is_advanced_section(section: &[&str]) -> bool {
@@ -60,8 +68,12 @@ pub(crate) fn annotated_section_kind(section: &[&str]) -> Option<ModKind> {
 
 pub(crate) fn parse_advanced(section: &[&str]) -> Vec<Modifier> {
     let mut mods: Vec<Modifier> = Vec::new();
+    // Inside the body of a `{ ... }` header we don't recognise: its lines are dropped
+    // rather than appended to the previous modifier.
+    let mut skipping = false;
     for line in section {
         if let Some(caps) = ADVANCED_HEADER.captures(line) {
+            skipping = false;
             let kind = match &caps["kind"] {
                 "Implicit" => ModKind::Implicit,
                 "Prefix" => ModKind::Prefix,
@@ -70,18 +82,33 @@ pub(crate) fn parse_advanced(section: &[&str]) -> Vec<Modifier> {
                 "Rune" => ModKind::Rune,
                 _ => ModKind::Enchant,
             };
+            let flags = caps.name("flags").map_or("", |m| m.as_str());
+            let has_flag = |flag: &str| flags.split_whitespace().any(|w| w == flag);
             mods.push(Modifier {
                 kind,
-                name: caps.name("name").map(|m| m.as_str().to_string()),
+                name: caps
+                    .name("name")
+                    .map(|m| m.as_str())
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string),
                 tier: caps.name("tier").and_then(|m| m.as_str().parse().ok()),
                 tags: caps
                     .name("tags")
-                    .map(|m| m.as_str().split(", ").map(str::to_string).collect())
+                    .map(|m| parse_tags(m.as_str()))
                     .unwrap_or_default(),
-                fractured: false,
-                desecrated: false,
+                fractured: has_flag("Fractured"),
+                desecrated: has_flag("Desecrated"),
+                crafted: has_flag("Crafted"),
                 lines: Vec::new(),
             });
+            continue;
+        }
+
+        if is_header_like(line) {
+            skipping = true;
+            continue;
+        }
+        if skipping {
             continue;
         }
 
@@ -110,6 +137,24 @@ pub(crate) fn parse_simple(section: &[&str], default_kind: ModKind) -> Vec<Modif
         .collect()
 }
 
+/// A `{ ... }` line, whether or not [`ADVANCED_HEADER`] recognises it.
+pub(crate) fn is_header_like(line: &str) -> bool {
+    line.starts_with("{ ") && line.ends_with(" }")
+}
+
+/// "Damage, Elemental - 20% Increased" → ["Damage", "Elemental"]; the quality boost
+/// segment is dropped.
+fn parse_tags(raw: &str) -> Vec<String> {
+    raw.split(" - ")
+        .flat_map(|segment| segment.split(" — "))
+        .map(str::trim)
+        .filter(|segment| !QUALITY_BOOST.is_match(segment))
+        .flat_map(|segment| segment.split(", "))
+        .filter(|tag| !tag.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn empty_mod(kind: ModKind) -> Modifier {
     Modifier {
         kind,
@@ -118,6 +163,7 @@ fn empty_mod(kind: ModKind) -> Modifier {
         tags: Vec::new(),
         fractured: false,
         desecrated: false,
+        crafted: false,
         lines: Vec::new(),
     }
 }
@@ -127,16 +173,19 @@ fn apply_markers(m: &mut Modifier, markers: &[Marker]) {
         match marker {
             Marker::Fractured => m.fractured = true,
             Marker::Desecrated => m.desecrated = true,
-            Marker::Kind(_) | Marker::Ignored => {}
+            Marker::Crafted => m.crafted = true,
+            Marker::Kind(_) => {}
         }
     }
 }
 
-/// Strips trailing markers such as "(rune)" or "— Unscalable Value".
+/// Strips trailing markers such as "(rune)" or "- Unscalable Value".
 fn split_markers(line: &str) -> (&str, Vec<Marker>) {
     let mut text = line.trim();
-    if let Some((before, _)) = text.split_once(" — Unscalable Value") {
-        text = before.trim_end();
+    for separator in [" - Unscalable Value", " — Unscalable Value"] {
+        if let Some((before, _)) = text.split_once(separator) {
+            text = before.trim_end();
+        }
     }
     let mut found = Vec::new();
     while let Some((suffix, marker)) = MARKERS.iter().find(|(s, _)| text.ends_with(s)) {
@@ -162,10 +211,15 @@ fn parse_line(raw: &str) -> ModLine {
         last = whole.end();
 
         let num = |name: &str| caps.name(name).and_then(|m| m.as_str().parse::<f64>().ok());
+        // "reduced"/"fewer" mods show their range high-to-low, e.g. `79(80-70)`.
+        let (min, max) = match (num("min"), num("max")) {
+            (Some(a), Some(b)) if a > b => (Some(b), Some(a)),
+            range => range,
+        };
         values.push(Roll {
             value: v.parse().unwrap_or_default(),
-            min: num("min"),
-            max: num("max"),
+            min,
+            max,
         });
     }
     text.push_str(&raw[last..]);
@@ -209,6 +263,50 @@ mod tests {
 
         let (text, _) = split_markers("Area has patches of Shocked Ground — Unscalable Value");
         assert_eq!(text, "Area has patches of Shocked Ground");
+        let (text, _) = split_markers("Reflects opposite Ring - Unscalable Value");
+        assert_eq!(text, "Reflects opposite Ring");
+
+        let (text, markers) = split_markers("+30 to maximum Life (crafted)");
+        assert_eq!(text, "+30 to maximum Life");
+        assert!(matches!(markers[..], [Marker::Crafted]));
+    }
+
+    #[test]
+    fn unknown_header_inside_section_is_dropped_with_its_lines() {
+        let mods = parse_advanced(&[
+            r#"{ Prefix Modifier "Stag's" (Tier: 1) - Life }"#,
+            "+47(42-49) to maximum Life",
+            "{ Made Up Modifier Format }",
+            "+30 to Made Up Stat",
+            r#"{ Suffix Modifier "of Renown" (Tier: 1) - Attack, Speed }"#,
+            "15(14-16)% increased Attack Speed",
+        ]);
+        assert_eq!(mods.len(), 2);
+        assert_eq!(mods[0].lines.len(), 1);
+        assert_eq!(mods[0].lines[0].text, "+47 to maximum Life");
+        assert_eq!(mods[1].name.as_deref(), Some("of Renown"));
+        assert!(
+            mods.iter()
+                .flat_map(|m| &m.lines)
+                .all(|l| !l.text.starts_with('{') && !l.text.contains("Made Up"))
+        );
+    }
+
+    #[test]
+    fn reversed_range_is_normalized() {
+        let line = parse_line("79(80-70)% reduced Amount Recovered");
+        assert_eq!(line.values[0].min, Some(70.0));
+        assert_eq!(line.values[0].max, Some(80.0));
+    }
+
+    #[test]
+    fn tags_drop_quality_boost() {
+        assert_eq!(
+            parse_tags("Damage, Elemental, Lightning - 20% Increased"),
+            ["Damage", "Elemental", "Lightning"]
+        );
+        assert_eq!(parse_tags("Attack, Speed"), ["Attack", "Speed"]);
+        assert!(parse_tags("20% Increased").is_empty());
     }
 
     #[test]
@@ -228,6 +326,26 @@ mod tests {
             ),
             ("{ Implicit Modifier }", "Implicit", None, None),
             ("{ Unique Modifier — Mana }", "Unique", None, None),
+            // Real captures: " - " separator, state words, quality boost, empty name.
+            (
+                r#"{ Fractured Crafted Suffix Modifier "of Archaeology" (Tier: 1) }"#,
+                "Suffix",
+                Some("of Archaeology"),
+                Some("1"),
+            ),
+            (
+                r#"{ Prefix Modifier "Smiting" (Tier: 1) - Damage, Elemental, Lightning - 20% Increased }"#,
+                "Prefix",
+                Some("Smiting"),
+                Some("1"),
+            ),
+            ("{ Implicit Modifier - Attack }", "Implicit", None, None),
+            (
+                r#"{ Suffix Modifier "" (Tier: 1) }"#,
+                "Suffix",
+                Some(""),
+                Some("1"),
+            ),
         ] {
             let caps = ADVANCED_HEADER
                 .captures(line)

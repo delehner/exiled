@@ -46,7 +46,7 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
     let mut seen_item_level = false;
     let mut seen_explicit_block = false;
 
-    for section in body {
+    for (index, section) in body.iter().enumerate() {
         if let [single] = section.as_slice() {
             match *single {
                 "Corrupted" => {
@@ -59,6 +59,10 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
                 }
                 "Mirrored" => {
                     item.mirrored = true;
+                    continue;
+                }
+                "Fractured Item" => {
+                    item.fractured = true;
                     continue;
                 }
                 _ => {}
@@ -74,6 +78,22 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
             }
             if let Some(sockets) = single.strip_prefix("Sockets: ") {
                 item.sockets = Some(sockets.trim().to_string());
+                continue;
+            }
+        }
+
+        // Gems: the first section is a tag line ("Spell, Repeatable") then the gem
+        // properties; later `Key: value` sections describe the skill, not the gem.
+        if item.rarity == Rarity::Gem {
+            if index == 0 {
+                let properties = match section.first() {
+                    Some(first) if !first.contains(": ") => &section[1..],
+                    _ => &section[..],
+                };
+                parse_properties(&mut item, properties);
+                continue;
+            }
+            if !section[0].starts_with("Requires: ") && section[0] != "Requirements:" {
                 continue;
             }
         }
@@ -96,6 +116,12 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
 
         if !seen_item_level && is_property_section(section) {
             parse_properties(&mut item, section);
+            continue;
+        }
+
+        // An advanced header we don't recognise: drop the section rather than turning the
+        // header lines into bogus mods.
+        if mods::is_header_like(section[0]) {
             continue;
         }
 
@@ -159,6 +185,8 @@ fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
         corrupted: false,
         unidentified: false,
         mirrored: false,
+        fractured: false,
+        gem_level: None,
         note: None,
         modifiers: Vec::new(),
         advanced: false,
@@ -197,8 +225,10 @@ fn parse_requirements(section: &[&str]) -> Requirements {
     req
 }
 
+/// A section whose first line is `Key: value`. Later lines may be free text, as in
+/// flasks ("Recovers 1104 Life over 3 Seconds") or runes ("Rune", "Limited to: 1").
 fn is_property_section(section: &[&str]) -> bool {
-    section.iter().all(|l| {
+    section.first().is_some_and(|l| {
         l.split_once(": ")
             .is_some_and(|(k, _)| !k.is_empty() && !k.contains(['{', '}']))
     })
@@ -207,6 +237,8 @@ fn is_property_section(section: &[&str]) -> bool {
 fn parse_properties(item: &mut Item, section: &[&str]) {
     static QUALITY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\+?(\d+)%").expect("valid regex"));
+    static LEADING_NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(\d+)").expect("valid regex"));
     static STACK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^([\d,]+)\s*/\s*([\d,]+)").expect("valid regex"));
 
@@ -218,8 +250,14 @@ fn parse_properties(item: &mut Item, section: &[&str]) {
         let value = strip_annotations(raw).trim().to_string();
 
         match name {
-            "Quality" => {
+            // `Quality (Lightning Modifiers): +20%` on rings and amulets.
+            _ if name == "Quality" || name.starts_with("Quality (") => {
                 item.quality = QUALITY.captures(&value).and_then(|c| c[1].parse().ok());
+            }
+            "Level" if item.rarity == Rarity::Gem => {
+                item.gem_level = LEADING_NUMBER
+                    .captures(&value)
+                    .and_then(|c| c[1].parse().ok());
             }
             "Stack Size" => {
                 item.stack_size = STACK.captures(&value).and_then(|c| {

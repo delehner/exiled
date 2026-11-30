@@ -224,3 +224,671 @@ fn serializes_to_json() {
     assert_eq!(json["rarity"], "rare");
     assert_eq!(json["modifiers"][0]["kind"], "implicit");
 }
+
+// ---------------------------------------------------------------------------
+// Real in-game captures (Ctrl+C / Ctrl+Alt+C, English client), one row per fixture.
+// ---------------------------------------------------------------------------
+
+/// Expected `(kind, tier, line count)` of one modifier.
+type ModSig = (ModKind, Option<u32>, usize);
+
+const IMPLICIT: ModKind = ModKind::Implicit;
+const PREFIX: ModKind = ModKind::Prefix;
+const SUFFIX: ModKind = ModKind::Suffix;
+const UNIQUE: ModKind = ModKind::Unique;
+const RUNE: ModKind = ModKind::Rune;
+
+#[derive(Default)]
+struct Flags {
+    corrupted: bool,
+    unidentified: bool,
+    mirrored: bool,
+    fractured: bool,
+}
+
+struct Case {
+    file: &'static str,
+    class: &'static str,
+    rarity: Rarity,
+    name: Option<&'static str>,
+    base: &'static str,
+    item_level: Option<u32>,
+    quality: Option<u32>,
+    stack: Option<(u32, u32)>,
+    flags: Flags,
+    mods: Vec<ModSig>,
+}
+
+impl Case {
+    fn new(file: &'static str, class: &'static str, rarity: Rarity, base: &'static str) -> Self {
+        Self {
+            file,
+            class,
+            rarity,
+            name: None,
+            base,
+            item_level: None,
+            quality: None,
+            stack: None,
+            flags: Flags::default(),
+            mods: Vec::new(),
+        }
+    }
+    fn name(mut self, name: &'static str) -> Self {
+        self.name = Some(name);
+        self
+    }
+    fn ilvl(mut self, level: u32) -> Self {
+        self.item_level = Some(level);
+        self
+    }
+    fn quality(mut self, quality: u32) -> Self {
+        self.quality = Some(quality);
+        self
+    }
+    fn stack(mut self, current: u32, max: u32) -> Self {
+        self.stack = Some((current, max));
+        self
+    }
+    fn corrupted(mut self) -> Self {
+        self.flags.corrupted = true;
+        self
+    }
+    fn unidentified(mut self) -> Self {
+        self.flags.unidentified = true;
+        self
+    }
+    fn mirrored(mut self) -> Self {
+        self.flags.mirrored = true;
+        self
+    }
+    fn fractured(mut self) -> Self {
+        self.flags.fractured = true;
+        self
+    }
+    fn mods(mut self, mods: &[ModSig]) -> Self {
+        self.mods = mods.to_vec();
+        self
+    }
+}
+
+fn currency(file: &'static str, base: &'static str, current: u32, max: u32) -> Case {
+    Case::new(file, "Stackable Currency", Rarity::Currency, base).stack(current, max)
+}
+
+fn omen(file: &'static str, base: &'static str, current: u32) -> Case {
+    Case::new(file, "Omen", Rarity::Currency, base).stack(current, 10)
+}
+
+fn real_captures() -> Vec<Case> {
+    use Rarity::*;
+    vec![
+        // Weapons
+        Case::new(
+            "rare_crossbow_fractured_corrupted",
+            "Crossbows",
+            Rare,
+            "Gemini Crossbow",
+        )
+        .name("Onslaught Core")
+        .ilvl(86)
+        .quality(20)
+        .corrupted()
+        .fractured()
+        .mods(&[
+            (RUNE, None, 1),
+            (RUNE, None, 1),
+            (IMPLICIT, None, 1),
+            (PREFIX, Some(1), 1),
+            (PREFIX, Some(1), 1),
+            (PREFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+            (SUFFIX, None, 1),
+        ]),
+        Case::new(
+            "rare_crossbow_fractured",
+            "Crossbows",
+            Rare,
+            "Gemini Crossbow",
+        )
+        .name("Beast Core")
+        .ilvl(82)
+        .quality(20)
+        .fractured()
+        .mods(&[
+            (RUNE, None, 1),
+            (IMPLICIT, None, 1),
+            (PREFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+        ]),
+        Case::new("normal_crossbow", "Crossbows", Normal, "Gemini Crossbow")
+            .ilvl(81)
+            .mods(&[(IMPLICIT, None, 1)]),
+        // Armour
+        Case::new("rare_gloves_fractured", "Gloves", Rare, "Stalking Bracers")
+            .name("Blood Talons")
+            .ilvl(81)
+            .quality(25)
+            .fractured()
+            .mods(&[
+                (RUNE, None, 1),
+                (RUNE, None, 1),
+                (PREFIX, Some(1), 2),
+                (PREFIX, Some(1), 1),
+                (PREFIX, Some(1), 1),
+                (SUFFIX, Some(1), 1),
+                (SUFFIX, Some(1), 1),
+                (SUFFIX, Some(2), 1),
+                (SUFFIX, Some(5), 1),
+            ]),
+        Case::new("unique_helmet", "Helmets", Unique, "Runemastered Viper Cap")
+            .name("Constricting Command")
+            .ilvl(80)
+            .quality(20)
+            .mods(&[(UNIQUE, None, 1); 4]),
+        Case::new(
+            "unique_helmet_corrupted",
+            "Helmets",
+            Unique,
+            "Runemastered Viper Cap",
+        )
+        .name("Constricting Command")
+        .ilvl(80)
+        .quality(20)
+        .corrupted()
+        .mods(&[
+            (RUNE, None, 1),
+            (UNIQUE, None, 1),
+            (UNIQUE, None, 1),
+            (UNIQUE, None, 1),
+            (UNIQUE, None, 1),
+        ]),
+        // Jewellery
+        Case::new("rare_ring_quality_type", "Rings", Rare, "Gold Ring")
+            .name("Behemoth Spiral")
+            .ilvl(83)
+            .quality(20)
+            .fractured()
+            .mods(&[
+                (IMPLICIT, None, 1),
+                (PREFIX, Some(1), 1),
+                (PREFIX, Some(1), 1),
+                (PREFIX, Some(1), 1),
+                (SUFFIX, Some(1), 1),
+                (SUFFIX, Some(1), 1),
+                (SUFFIX, Some(2), 1),
+            ]),
+        Case::new(
+            "rare_amulet_granted_skill",
+            "Amulets",
+            Rare,
+            "Absent Amulet",
+        )
+        .name("Agony Idol")
+        .ilvl(79)
+        .quality(20)
+        .fractured()
+        .mods(&[
+            (IMPLICIT, None, 2),
+            (PREFIX, Some(3), 1),
+            (PREFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+            (SUFFIX, Some(5), 1),
+        ]),
+        Case::new("unique_ring_mirrored", "Rings", Unique, "Ring")
+            .name("Kalandra's Touch")
+            .ilvl(82)
+            .mirrored()
+            .mods(&[(UNIQUE, None, 1)]),
+        Case::new("unique_belt_implicits", "Belts", Unique, "Heavy Belt")
+            .name("Headhunter")
+            .ilvl(84)
+            .mods(&[
+                (IMPLICIT, None, 1),
+                (IMPLICIT, None, 1),
+                (UNIQUE, None, 1),
+                (UNIQUE, None, 1),
+                (UNIQUE, None, 1),
+                (UNIQUE, None, 1),
+            ]),
+        // Flasks and charms
+        Case::new(
+            "magic_life_flask",
+            "Life Flasks",
+            Magic,
+            "Bubbling Ultimate Life Flask of the Bottomless",
+        )
+        .ilvl(80)
+        .quality(20)
+        .mods(&[(PREFIX, Some(1), 1), (SUFFIX, Some(3), 1)]),
+        Case::new(
+            "unique_mana_flask",
+            "Mana Flasks",
+            Unique,
+            "Gargantuan Mana Flask",
+        )
+        .name("Lavianga's Spirits")
+        .ilvl(79)
+        .quality(20)
+        .mods(&[(UNIQUE, None, 1), (UNIQUE, None, 1)]),
+        Case::new("unique_charm", "Charms", Unique, "Golden Charm")
+            .name("Rite of Passage")
+            .ilvl(80)
+            .mods(&[(IMPLICIT, None, 1), (UNIQUE, None, 1)]),
+        // Jewels
+        Case::new("magic_jewel_sapphire", "Jewels", Magic, "Mystic Sapphire")
+            .ilvl(82)
+            .mods(&[(PREFIX, Some(1), 1)]),
+        Case::new("magic_jewel_ruby", "Jewels", Magic, "Haemorrhaging Ruby")
+            .ilvl(81)
+            .mods(&[(PREFIX, Some(1), 1)]),
+        Case::new("rare_jewel_corrupted", "Jewels", Rare, "Ruby")
+            .name("Blight Splinter")
+            .ilvl(84)
+            .corrupted()
+            .mods(&[
+                (PREFIX, Some(1), 1),
+                (PREFIX, Some(1), 1),
+                (SUFFIX, Some(1), 1),
+                (SUFFIX, Some(1), 1),
+            ]),
+        // Endgame
+        Case::new(
+            "rare_waystone_tier_6",
+            "Waystones",
+            Rare,
+            "Waystone (Tier 6)",
+        )
+        .name("Iron Determination")
+        .ilvl(75)
+        .mods(&[
+            (PREFIX, Some(1), 1),
+            (PREFIX, Some(1), 2),
+            (PREFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+            (SUFFIX, Some(1), 1),
+        ]),
+        Case::new(
+            "rare_waystone_tier_16_corrupted",
+            "Waystones",
+            Rare,
+            "Waystone (Tier 16)",
+        )
+        .name("Haunted Charge")
+        .ilvl(81)
+        .corrupted()
+        .mods(&[
+            (PREFIX, None, 1),
+            (PREFIX, None, 1),
+            (PREFIX, None, 1),
+            (SUFFIX, None, 1),
+            (SUFFIX, None, 1),
+            (SUFFIX, None, 2),
+        ]),
+        Case::new(
+            "magic_waystone",
+            "Waystones",
+            Magic,
+            "Waystone (Tier 6) of Erosion",
+        )
+        .ilvl(81)
+        .mods(&[(SUFFIX, Some(1), 1)]),
+        Case::new("normal_tablet", "Tablet", Normal, "Irradiated Tablet")
+            .ilvl(79)
+            .mods(&[(IMPLICIT, None, 2)]),
+        Case::new(
+            "magic_tablet_empty_affix_name",
+            "Tablet",
+            Magic,
+            "Temple Tablet",
+        )
+        .ilvl(79)
+        .mods(&[(IMPLICIT, None, 2), (SUFFIX, Some(1), 1)]),
+        Case::new("unique_tablet", "Tablet", Unique, "Overseer Tablet")
+            .name("Season of the Hunt")
+            .ilvl(82)
+            .mods(&[(IMPLICIT, None, 2), (UNIQUE, None, 1)]),
+        Case::new(
+            "unique_tablet_unidentified",
+            "Tablet",
+            Unique,
+            "Overseer Tablet",
+        )
+        .ilvl(84)
+        .unidentified()
+        .mods(&[(IMPLICIT, None, 2)]),
+        Case::new(
+            "normal_map_fragment",
+            "Map Fragments",
+            Normal,
+            "Head of the King",
+        ),
+        Case::new(
+            "pinnacle_key",
+            "Pinnacle Keys",
+            Currency,
+            "Call of the Shadows",
+        )
+        .stack(2, 5),
+        Case::new("trial_coin", "Trial Coins", Currency, "Djinn Barya").ilvl(81),
+        Case::new(
+            "inscribed_ultimatum",
+            "Inscribed Ultimatum",
+            Currency,
+            "Inscribed Ultimatum",
+        )
+        .ilvl(81),
+        Case::new(
+            "vault_key",
+            "Vault Keys",
+            Currency,
+            "Twilight Reliquary Key",
+        ),
+        // Currency
+        currency("currency_overstacked", "Orb of Transmutation", 1041, 40),
+        currency(
+            "currency_perfect_augmentation",
+            "Perfect Orb of Augmentation",
+            2,
+            30,
+        ),
+        currency("currency_divine_orb", "Divine Orb", 135, 10),
+        currency("currency_shard", "Artificer's Shard", 4, 10),
+        currency("currency_chaos_orb", "Chaos Orb", 27, 20),
+        currency("currency_liquid_emotion", "Liquid Disgust", 7, 10),
+        currency("currency_abyssal_bone", "Preserved Jawbone", 21, 20),
+        currency(
+            "currency_verisium_crest",
+            "Vorana's Crest of the Scythe",
+            14,
+            10,
+        ),
+        currency("currency_void_flux", "Void Flux", 1, 10),
+        currency("currency_catalyst", "Necrotic Catalyst", 16, 20),
+        currency(
+            "currency_perfect_essence",
+            "Perfect Essence of Opulence",
+            5,
+            10,
+        ),
+        currency(
+            "currency_greater_essence_resistance",
+            "Greater Essence of Insulation",
+            15,
+            10,
+        ),
+        currency(
+            "currency_greater_essence_two_lines",
+            "Greater Essence of Electricity",
+            16,
+            10,
+        ),
+        currency("currency_gem_flux", "Thaumaturgic Flux (Level 15)", 2, 20),
+        omen("omen_liege", "Omen of the Liege", 22),
+        omen("omen_refreshment", "Omen of Refreshment", 2),
+        omen("omen_greater_exaltation", "Omen of Greater Exaltation", 2),
+        omen("omen_logbook", "Olroth's Saga", 3),
+        Case::new(
+            "augment_rune",
+            "Augment",
+            Currency,
+            "Farrul's Rune of the Hunt",
+        )
+        .stack(2, 10),
+        // Gems
+        Case::new(
+            "gem_skill_max_level",
+            "Skill Gems",
+            Gem,
+            "Powered by Verisium",
+        ),
+        Case::new("gem_skill_quality_unmet", "Skill Gems", Gem, "Trinity").quality(20),
+        Case::new(
+            "gem_skill_secondary_sections",
+            "Skill Gems",
+            Gem,
+            "Explosive Shot",
+        ),
+        Case::new(
+            "uncut_spirit_gem",
+            "Uncut Spirit Gems",
+            Currency,
+            "Uncut Spirit Gem (Level 18)",
+        ),
+        Case::new(
+            "uncut_skill_gem",
+            "Uncut Skill Gems",
+            Currency,
+            "Uncut Skill Gem (Level 19)",
+        ),
+    ]
+}
+
+#[test]
+fn real_captures_table() {
+    let cases = real_captures();
+    assert_eq!(cases.len(), 52, "one row per real capture");
+    for case in cases {
+        let file = case.file;
+        let item = parse(&fixture(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(
+            item.item_class.as_deref(),
+            Some(case.class),
+            "{file}: class"
+        );
+        assert_eq!(item.rarity, case.rarity, "{file}: rarity");
+        assert_eq!(item.name.as_deref(), case.name, "{file}: name");
+        assert_eq!(item.base_type, case.base, "{file}: base type");
+        assert_eq!(item.item_level, case.item_level, "{file}: item level");
+        assert_eq!(item.quality, case.quality, "{file}: quality");
+        assert_eq!(
+            item.stack_size.map(|s| (s.current, s.max)),
+            case.stack,
+            "{file}: stack size"
+        );
+        assert_eq!(item.corrupted, case.flags.corrupted, "{file}: corrupted");
+        assert_eq!(
+            item.unidentified, case.flags.unidentified,
+            "{file}: unidentified"
+        );
+        assert_eq!(item.mirrored, case.flags.mirrored, "{file}: mirrored");
+        assert_eq!(item.fractured, case.flags.fractured, "{file}: fractured");
+        let mods: Vec<ModSig> = item
+            .modifiers
+            .iter()
+            .map(|m| (m.kind, m.tier, m.lines.len()))
+            .collect();
+        assert_eq!(mods, case.mods, "{file}: modifiers");
+        // Every real capture with affix headers is advanced text; none of them may leak a
+        // header line into a modifier.
+        for m in &item.modifiers {
+            for line in &m.lines {
+                assert!(!line.text.starts_with('{'), "{file}: header as mod line");
+                assert!(
+                    !line.text.contains("Unscalable Value"),
+                    "{file}: marker kept in {:?}",
+                    line.text
+                );
+            }
+        }
+    }
+}
+
+fn find_mod<'a>(item: &'a item_parser::Item, name: &str) -> &'a item_parser::Modifier {
+    item.modifiers
+        .iter()
+        .find(|m| m.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("no mod {name}"))
+}
+
+#[test]
+fn real_header_state_words_and_hyphen_tags() {
+    let item = parse(&fixture("rare_crossbow_fractured_corrupted")).unwrap();
+    assert!(item.advanced);
+    let devastating = find_mod(&item, "Devastating");
+    assert!(devastating.fractured);
+    assert_eq!(
+        devastating.tags,
+        ["Damage", "Elemental", "Fire", "Cold", "Lightning"]
+    );
+    assert_eq!(
+        devastating.lines[0].template,
+        "#% increased Elemental Damage with Attacks"
+    );
+    let vapourising = find_mod(&item, "Vapourising");
+    assert!(vapourising.desecrated);
+    assert_eq!(vapourising.lines[0].values[1].value, 313.0);
+    let essence = find_mod(&item, "of the Essence");
+    assert!(essence.crafted);
+    assert_eq!(essence.tier, None);
+    assert_eq!(essence.tags, ["Speed"]);
+    let implicit = item
+        .modifiers
+        .iter()
+        .find(|m| m.kind == ModKind::Implicit)
+        .unwrap();
+    assert_eq!(implicit.tags, ["Attack"]);
+    assert_eq!(implicit.lines[0].text, "Loads an additional bolt");
+    assert_eq!(item.sockets.as_deref(), Some("S S S"));
+}
+
+#[test]
+fn real_quality_type_and_boosted_tags() {
+    let item = parse(&fixture("rare_ring_quality_type")).unwrap();
+    assert_eq!(item.quality, Some(20));
+    assert!(
+        item.properties
+            .iter()
+            .any(|p| p.name == "Quality (Lightning Modifiers)" && p.value == "+20%")
+    );
+    // "- 20% Increased" is the quality boost, not a tag.
+    assert_eq!(
+        find_mod(&item, "Electrocuting").tags,
+        ["Damage", "Elemental", "Lightning", "Attack"]
+    );
+    let archaeology = find_mod(&item, "of Archaeology");
+    assert!(archaeology.fractured && archaeology.crafted);
+    assert!(archaeology.tags.is_empty());
+}
+
+#[test]
+fn real_empty_affix_name_is_none() {
+    let item = parse(&fixture("magic_tablet_empty_affix_name")).unwrap();
+    let suffix = item
+        .modifiers
+        .iter()
+        .find(|m| m.kind == ModKind::Suffix)
+        .unwrap();
+    assert_eq!(suffix.name, None);
+    assert_eq!(suffix.tier, Some(1));
+}
+
+#[test]
+fn real_reversed_ranges_and_decimals() {
+    let flask = parse(&fixture("unique_mana_flask")).unwrap();
+    let reduced = &flask.modifiers[1].lines[0];
+    assert_eq!(reduced.template, "#% reduced Amount Recovered");
+    assert_eq!(reduced.values[0].value, 79.0);
+    assert_eq!(
+        (reduced.values[0].min, reduced.values[0].max),
+        (Some(70.0), Some(80.0))
+    );
+    assert_eq!(
+        flask.modifiers[0].lines[0].text,
+        "This Flask cannot be Used but applies its Effect constantly"
+    );
+
+    let helmet = parse(&fixture("unique_helmet_corrupted")).unwrap();
+    let regen = &helmet.modifiers[3].lines[0];
+    assert_eq!(regen.template, "# Life Regeneration per second");
+    assert_eq!(regen.values[0].value, 9.4);
+    let surrounded = &helmet.modifiers[4].lines[0];
+    assert_eq!(
+        (surrounded.values[0].min, surrounded.values[0].max),
+        (Some(2.0), Some(4.0))
+    );
+}
+
+#[test]
+fn real_unscalable_value_marker() {
+    let ring = parse(&fixture("unique_ring_mirrored")).unwrap();
+    assert_eq!(ring.modifiers[0].lines[0].text, "Reflects opposite Ring");
+    let charm = parse(&fixture("unique_charm")).unwrap();
+    assert_eq!(
+        charm.modifiers[0].lines[0].text,
+        "Used when you kill a Rare or Unique enemy"
+    );
+    let waystone = parse(&fixture("magic_waystone")).unwrap();
+    assert_eq!(waystone.waystone_tier, Some(6));
+    assert_eq!(
+        waystone.modifiers[0].lines[0].text,
+        "Players are periodically Cursed with Elemental Weakness"
+    );
+}
+
+#[test]
+fn real_property_sections_with_free_text() {
+    // Flask: "Quality" first, then free text lines.
+    let flask = parse(&fixture("magic_life_flask")).unwrap();
+    assert_eq!(flask.quality, Some(20));
+    // Rune: "Stack Size", then a bare "Rune" line.
+    let rune = parse(&fixture("augment_rune")).unwrap();
+    assert_eq!(rune.requirements.level, Some(50));
+    assert!(rune.properties.iter().any(|p| p.name == "Limited to"));
+    // Description with "Ruby: ..." lines is not a property section.
+    let liquid = parse(&fixture("currency_liquid_emotion")).unwrap();
+    assert!(liquid.properties.iter().all(|p| p.name == "Stack Size"));
+    let essence = parse(&fixture("currency_greater_essence_two_lines")).unwrap();
+    assert!(essence.properties.iter().all(|p| p.name == "Stack Size"));
+}
+
+#[test]
+fn real_gems() {
+    let max = parse(&fixture("gem_skill_max_level")).unwrap();
+    assert_eq!(max.gem_level, Some(20));
+    assert_eq!(max.requirements.level, Some(90));
+    assert_eq!(max.sockets.as_deref(), Some("G G"));
+    assert!(max.modifiers.is_empty());
+
+    let trinity = parse(&fixture("gem_skill_quality_unmet")).unwrap();
+    assert_eq!(trinity.gem_level, Some(18));
+    assert_eq!(trinity.quality, Some(20));
+    assert_eq!(trinity.requirements.dex, Some(75));
+    assert_eq!(trinity.requirements.int, Some(75));
+
+    // Secondary skill sections ("Cost: 0 Mana", "Attack Damage: 249%") are not gem
+    // properties.
+    let shot = parse(&fixture("gem_skill_secondary_sections")).unwrap();
+    assert_eq!(shot.gem_level, Some(10));
+    assert_eq!(shot.requirements.str, Some(37));
+    let names: Vec<_> = shot.properties.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Level", "Cost"]);
+    assert_eq!(shot.properties[1].value, "27 Mana");
+}
+
+#[test]
+fn unknown_advanced_header_is_not_a_mod() {
+    let item = parse(
+        "Item Class: Rings\nRarity: Rare\nX\nRuby Ring\n--------\nItem Level: 80\n--------\n\
+         { Made Up Modifier Format }\n+30 to maximum Life",
+    )
+    .unwrap();
+    assert!(item.modifiers.is_empty());
+}
+
+#[test]
+fn gem_with_legacy_requirements_block() {
+    let item = parse(
+        "Item Class: Skill Gems\nRarity: Gem\nTrinity\n--------\n\
+         Buff, Persistent, Lightning, Cold, Fire\nLevel: 18\n--------\n\
+         Requirements:\nLevel: 78\nDex: 75\nInt: 75 (unmet)\n--------\n\
+         Become attuned to all Elements.",
+    )
+    .unwrap();
+    assert_eq!(item.gem_level, Some(18));
+    assert_eq!(item.requirements.level, Some(78));
+    assert_eq!(item.requirements.dex, Some(75));
+    assert_eq!(item.requirements.int, Some(75));
+}

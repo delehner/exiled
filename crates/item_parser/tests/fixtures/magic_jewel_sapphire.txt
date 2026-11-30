@@ -1,0 +1,10 @@
+Item Class: Jewels
+Rarity: Magic
+Mystic Sapphire
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Mystic" (Tier: 1) - Damage, Caster }
+11(5-15)% increased Spell Damage
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

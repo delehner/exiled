@@ -1,0 +1,10 @@
+Item Class: Pinnacle Keys
+Rarity: Currency
+Call of the Shadows
+--------
+Stack Size: 2/5
+--------
+Answer the whispers... as they did.
+--------
+Attach five of this item to the effigy in Caer Tarth to be able to perform the Rite of the Nameless.
+Shift click to unstack.

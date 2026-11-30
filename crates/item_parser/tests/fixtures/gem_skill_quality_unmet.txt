@@ -1,0 +1,20 @@
+Item Class: Skill Gems
+Rarity: Gem
+Trinity
+--------
+Buff, Persistent, Lightning, Cold, Fire
+Level: 18
+Quality: +20% (augmented)
+Reservation: 100 Spirit
+--------
+Requires: Level 78, 75 Dex, 75 (unmet) Int
+--------
+Sockets: G G 
+--------
+Become attuned to all Elements building up Fire, Cold and Lightning Affinity based off the highest Elemental Damage type dealt by your Hits. Your Elemental Damage is enhanced the more Affinity of any type you have.
+--------
+5% more Elemental Damage per 30 Affinity of any type
+On dealing Elemental Damage with a Hit, gain 12 Affinity of the highest Elemental Damage type and lose 3 Affinity of the other types
+15% increased Skill Speed while total Affinity is over 250
+--------
+Skills can be managed in the Skills Panel.

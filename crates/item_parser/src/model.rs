@@ -11,7 +11,7 @@ pub struct Item {
     /// Base type line. For magic items this is the full magic name until base data is wired in.
     pub base_type: String,
     pub item_level: Option<u32>,
-    /// Quality in percent, from the `Quality:` property.
+    /// Quality in percent, from the `Quality:` property (also `Quality (Fire Modifiers):`).
     pub quality: Option<u32>,
     pub requirements: Requirements,
     /// `Key: value` lines from the property sections (armour, damage, waystone stats...).
@@ -24,6 +24,10 @@ pub struct Item {
     pub corrupted: bool,
     pub unidentified: bool,
     pub mirrored: bool,
+    /// `Fractured Item` line: at least one modifier is fractured.
+    pub fractured: bool,
+    /// Gem level, from the `Level:` property of a gem (e.g. "20 (Max)" → 20).
+    pub gem_level: Option<u32>,
     /// Premium stash / trade note (`Note:` line).
     pub note: Option<String>,
     pub modifiers: Vec<Modifier>,
@@ -108,6 +112,8 @@ pub struct Modifier {
     pub tags: Vec<String>,
     pub fractured: bool,
     pub desecrated: bool,
+    /// Crafted modifier (`Crafted` in the advanced header or a "(crafted)" marker).
+    pub crafted: bool,
     pub lines: Vec<ModLine>,
 }
 
@@ -121,6 +127,7 @@ pub struct ModLine {
 }
 
 /// A numeric value in a mod line, with its roll range when the advanced text shows it.
+/// `min <= max` even when the game shows the range reversed (`79(80-70)% reduced ...`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Roll {
     pub value: f64,

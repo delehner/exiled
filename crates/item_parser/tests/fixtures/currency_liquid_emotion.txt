@@ -1,0 +1,17 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Liquid Disgust
+--------
+Stack Size: 7/10
+--------
+Removes a random modifer and Augments a Rare Basic Jewel with a
+new guaranteed Crafted modifier
+
+
+Ruby: (5-10)% increased Life Regeneration rate
+Sapphire: Recover (1-2)% of maximum Mana on Kill
+Emerald: Recover (1-2)% of maximum Life on Kill
+--------
+Can be used at The Withered Willow to Instil Amulets with a Notable Passive Skill.
+Right click this item then left click a Rare Jewel to apply it.
+Shift click to unstack.

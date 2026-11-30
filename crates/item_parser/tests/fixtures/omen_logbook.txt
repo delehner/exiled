@@ -1,0 +1,11 @@
+Item Class: Omen
+Rarity: Currency
+Olroth's Saga
+--------
+Stack Size: 3/10
+--------
+While this item is active in your inventory your next Logbook
+guarantees an Olroth encounter in the revealed Biome
+--------
+Right click this item in your inventory to set it to be active. This item is consumed when triggered.
+Shift click to unstack.

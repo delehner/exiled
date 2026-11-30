@@ -1,0 +1,28 @@
+Item Class: Rings
+Rarity: Rare
+Behemoth Spiral
+Gold Ring
+--------
+Quality (Lightning Modifiers): +20% (augmented)
+--------
+Requires: Level 65
+--------
+Item Level: 83
+--------
+{ Implicit Modifier }
+12(6-15)% increased Rarity of Items found
+--------
+{ Prefix Modifier "Electrocuting" (Tier: 1) - Damage, Elemental, Lightning, Attack - 20% Increased }
+Adds 4(1-4) to 71(60-71) Lightning damage to Attacks
+{ Prefix Modifier "Smiting" (Tier: 1) - Damage, Elemental, Lightning - 20% Increased }
+28(27-30)% increased Lightning Damage
+{ Desecrated Prefix Modifier "Flaring" (Tier: 1) - Damage, Physical, Attack }
+Adds 16(12-19) to 32(22-32) Physical Damage to Attacks
+{ Fractured Crafted Suffix Modifier "of Archaeology" (Tier: 1) }
+15(15-18)% increased Rarity of Items found
+{ Suffix Modifier "of Haast" (Tier: 1) - Elemental, Cold, Resistance }
++43(41-45)% to Cold Resistance
+{ Suffix Modifier "of the Lightning" (Tier: 2) - Elemental, Lightning, Resistance - 20% Increased }
++39(36-40)% to Lightning Resistance
+--------
+Fractured Item

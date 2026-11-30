@@ -1,0 +1,29 @@
+Item Class: Amulets
+Rarity: Rare
+Agony Idol
+Absent Amulet
+--------
+Quality (Fire Modifiers): +20% (augmented)
+--------
+Requires: Level 60
+--------
+Item Level: 79
+--------
+{ Implicit Modifier }
+-1 Prefix Modifier allowed
+-1 Suffix Modifier allowed
+--------
+Grants Skill: Level 18 Eternal Rage
+--------
+{ Fractured Prefix Modifier "Thickened" (Tier: 3) - Armour }
+33(33-38)% increased Armour
+{ Desecrated Prefix Modifier "Countess'" (Tier: 1) }
++50(47-50) to Spirit
+{ Suffix Modifier "of the Sharpshooter" (Tier: 1) }
++3 to Level of all Projectile Skills
+{ Suffix Modifier "of the Kiln" (Tier: 5) - Elemental, Fire, Resistance - 20% Increased }
++25(21-25)% to Fire Resistance
+--------
+We grasp the eternal unborn...
+--------
+Fractured Item
