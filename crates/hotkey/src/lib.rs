@@ -1,0 +1,386 @@
+//! The overlay's global hotkeys: parsing and checking key combinations, and the hotkey
+//! settings saved in `settings.json`.
+//!
+//! - [`Shortcut`]: one key combination (`Ctrl+Shift+D`), parsed from what the player or the
+//!   settings UI typed, with [`Shortcut::rejection`] (unusable: fires while typing, or a
+//!   Windows, clipboard or game-critical key) and [`Shortcut::warning`] (clashes with a Path
+//!   of Exile 2 default binding or AltGr, but allowed).
+//! - [`Hotkeys`]: the three configurable hotkeys, with [`Hotkeys::check`] for the settings UI
+//!   and [`Hotkeys::sanitized`] for files written by older versions or by hand.
+//!
+//! Pure Rust, no Tauri: registering the hotkeys is the app's job.
+
+mod shortcut;
+
+use serde::{Deserialize, Serialize};
+
+pub use shortcut::{Key, ParseError, Shortcut};
+
+/// What a hotkey does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Copy the hovered item (when allowed) and price it.
+    PriceCheck,
+    /// Show the overlay, or hide it when shown.
+    ToggleOverlay,
+    /// Let mouse clicks pass through the overlay, or stop.
+    ClickThrough,
+}
+
+impl Action {
+    /// In the order the settings show them; earlier ones win a duplicate.
+    pub const ALL: [Action; 3] = [
+        Action::PriceCheck,
+        Action::ToggleOverlay,
+        Action::ClickThrough,
+    ];
+
+    /// Shown to the player (tray, overlay warning, settings).
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::PriceCheck => "price check",
+            Action::ToggleOverlay => "show/hide overlay",
+            Action::ClickThrough => "click-through",
+        }
+    }
+
+    /// The default key combination.
+    pub fn default_keys(self) -> &'static str {
+        match self {
+            // The community price-check key (Awakened PoE Trade, Exiled Exchange 2); free
+            // in Path of Exile 2 (D alone is detonate, Ctrl+D is unbound).
+            Action::PriceCheck => "Ctrl+D",
+            // Next to the price check; unbound in the game.
+            Action::ToggleOverlay => "Ctrl+Shift+D",
+            // Y is not bound in the game at all.
+            Action::ClickThrough => "Ctrl+Shift+Y",
+        }
+    }
+}
+
+/// The configurable hotkeys as saved in `settings.json`. A missing field takes its default
+/// (files from before configurable hotkeys); `null` turns that hotkey off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hotkeys {
+    pub price_check: Option<String>,
+    pub toggle_overlay: Option<String>,
+    pub click_through: Option<String>,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Self {
+            price_check: Some(Action::PriceCheck.default_keys().into()),
+            toggle_overlay: Some(Action::ToggleOverlay.default_keys().into()),
+            click_through: Some(Action::ClickThrough.default_keys().into()),
+        }
+    }
+}
+
+/// How bad a [`Problem`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// The hotkey cannot be saved.
+    Error,
+    /// The hotkey works but may clash with the game or the keyboard layout.
+    Warning,
+}
+
+/// Something wrong with one hotkey, for the settings UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    pub action: Action,
+    pub level: Level,
+    pub message: String,
+}
+
+/// Result of [`Hotkeys::check`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Checked {
+    /// The hotkeys in canonical form; the ones that could not be parsed are kept as given.
+    pub hotkeys: Hotkeys,
+    pub problems: Vec<Problem>,
+}
+
+impl Checked {
+    /// The first error, if any: what saving the hotkeys would be refused for.
+    pub fn first_error(&self) -> Option<&Problem> {
+        self.problems.iter().find(|p| p.level == Level::Error)
+    }
+}
+
+impl Hotkeys {
+    pub fn get(&self, action: Action) -> Option<&str> {
+        match action {
+            Action::PriceCheck => self.price_check.as_deref(),
+            Action::ToggleOverlay => self.toggle_overlay.as_deref(),
+            Action::ClickThrough => self.click_through.as_deref(),
+        }
+    }
+
+    pub fn set(&mut self, action: Action, keys: Option<String>) {
+        let slot = match action {
+            Action::PriceCheck => &mut self.price_check,
+            Action::ToggleOverlay => &mut self.toggle_overlay,
+            Action::ClickThrough => &mut self.click_through,
+        };
+        *slot = keys;
+    }
+
+    /// Parses and checks every hotkey: unreadable or rejected keys and duplicates (the later
+    /// action loses) are errors; clashes with game defaults or AltGr are warnings. Blank
+    /// text counts as off.
+    pub fn check(&self) -> Checked {
+        let mut hotkeys = self.clone();
+        let mut problems = Vec::new();
+        let mut used: Vec<(Shortcut, Action)> = Vec::new();
+        for action in Action::ALL {
+            let Some(text) = self.get(action).map(str::trim) else {
+                continue;
+            };
+            if text.is_empty() {
+                hotkeys.set(action, None);
+                continue;
+            }
+            let error = |message: String| Problem {
+                action,
+                level: Level::Error,
+                message,
+            };
+            let shortcut = match text.parse::<Shortcut>() {
+                Ok(shortcut) => shortcut,
+                Err(e) => {
+                    problems.push(error(e.to_string()));
+                    continue;
+                }
+            };
+            hotkeys.set(action, Some(shortcut.to_string()));
+            if let Some(reason) = shortcut.rejection() {
+                problems.push(error(reason));
+                continue;
+            }
+            if let Some((_, other)) = used.iter().find(|(s, _)| *s == shortcut) {
+                problems.push(error(format!(
+                    "{shortcut} is already the {} hotkey",
+                    other.label()
+                )));
+                continue;
+            }
+            used.push((shortcut, action));
+            if let Some(message) = shortcut.warning() {
+                problems.push(Problem {
+                    action,
+                    level: Level::Warning,
+                    message,
+                });
+            }
+        }
+        Checked { hotkeys, problems }
+    }
+
+    /// Hotkeys safe to register, for settings loaded from disk (older versions, hand edits):
+    /// canonical form, and each unusable hotkey replaced by its default, or turned off when
+    /// the default is taken by another hotkey. Returns what was changed, for the log.
+    pub fn sanitized(&self) -> (Hotkeys, Vec<String>) {
+        let checked = self.check();
+        let mut out = checked.hotkeys;
+        let mut notes = Vec::new();
+        for problem in checked.problems {
+            if problem.level != Level::Error {
+                continue;
+            }
+            let action = problem.action;
+            let default = action.default_keys();
+            let default_free = Action::ALL
+                .iter()
+                .filter(|other| **other != action)
+                .filter_map(|other| out.get(*other))
+                .all(|keys| keys != default);
+            let replacement = default_free.then(|| default.to_owned());
+            notes.push(format!(
+                "{} hotkey {:?} not usable ({}); {}",
+                action.label(),
+                self.get(action).unwrap_or_default(),
+                problem.message,
+                match &replacement {
+                    Some(keys) => format!("using {keys}"),
+                    None => "turned off".to_owned(),
+                }
+            ));
+            out.set(action, replacement);
+        }
+        // A replacement can't create a new error: defaults pass every check and are only
+        // used when no other hotkey has them.
+        (out, notes)
+    }
+
+    /// The hotkeys to register: every one that is on and passes [`Hotkeys::check`].
+    pub fn bindings(&self) -> Vec<(Action, Shortcut)> {
+        let checked = self.check();
+        Action::ALL
+            .into_iter()
+            .filter(|action| {
+                !checked
+                    .problems
+                    .iter()
+                    .any(|p| p.action == *action && p.level == Level::Error)
+            })
+            .filter_map(|action| {
+                let shortcut = checked.hotkeys.get(action)?.parse().ok()?;
+                Some((action, shortcut))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(p: &str, o: &str, c: &str) -> Hotkeys {
+        let opt = |s: &str| (s != "-").then(|| s.to_owned());
+        Hotkeys {
+            price_check: opt(p),
+            toggle_overlay: opt(o),
+            click_through: opt(c),
+        }
+    }
+
+    #[test]
+    fn defaults_are_valid_distinct_and_without_warnings() {
+        let checked = Hotkeys::default().check();
+        assert_eq!(checked.problems, vec![]);
+        assert_eq!(checked.hotkeys, Hotkeys::default());
+        assert_eq!(
+            Hotkeys::default().bindings(),
+            vec![
+                (Action::PriceCheck, "Ctrl+D".parse().unwrap()),
+                (Action::ToggleOverlay, "Ctrl+Shift+D".parse().unwrap()),
+                (Action::ClickThrough, "Ctrl+Shift+Y".parse().unwrap()),
+            ]
+        );
+    }
+
+    #[test]
+    fn serialized_shape_missing_fields_and_null() {
+        assert_eq!(
+            serde_json::to_value(Hotkeys::default()).unwrap(),
+            serde_json::json!({
+                "price_check": "Ctrl+D",
+                "toggle_overlay": "Ctrl+Shift+D",
+                "click_through": "Ctrl+Shift+Y"
+            })
+        );
+        // Missing = default; null = off.
+        let partial: Hotkeys =
+            serde_json::from_str(r#"{"price_check":"Alt+S","click_through":null}"#).unwrap();
+        assert_eq!(partial, keys("Alt+S", "Ctrl+Shift+D", "-"));
+        assert_eq!(
+            serde_json::to_value(Action::ToggleOverlay).unwrap(),
+            "toggle_overlay"
+        );
+    }
+
+    #[test]
+    fn check_canonicalizes_and_reports_errors_and_warnings() {
+        let checked = keys("ctrl+keyd", "Alt+Shift+T", "Ctrl+Hyper").check();
+        assert_eq!(
+            checked.hotkeys,
+            keys("Ctrl+D", "Alt+Shift+T", "Ctrl+Hyper"),
+            "unparsable text is kept as given"
+        );
+        assert_eq!(
+            checked.problems,
+            vec![
+                Problem {
+                    action: Action::ToggleOverlay,
+                    level: Level::Warning,
+                    message: sc_warning("Alt+Shift+T"),
+                },
+                Problem {
+                    action: Action::ClickThrough,
+                    level: Level::Error,
+                    message: "Unknown key: Hyper".into(),
+                },
+            ]
+        );
+        assert_eq!(
+            checked.first_error().map(|p| p.action),
+            Some(Action::ClickThrough)
+        );
+    }
+
+    fn sc_warning(text: &str) -> String {
+        text.parse::<Shortcut>().unwrap().warning().unwrap()
+    }
+
+    #[test]
+    fn duplicates_are_an_error_on_the_later_action() {
+        let checked = keys("Ctrl+D", "shift+ctrl+y", "Ctrl+Shift+Y").check();
+        assert_eq!(
+            checked.problems,
+            vec![Problem {
+                action: Action::ClickThrough,
+                level: Level::Error,
+                message: "Ctrl+Shift+Y is already the show/hide overlay hotkey".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn rejected_keys_are_errors_and_blank_is_off() {
+        let checked = keys("Ctrl+C", "  ", "D").check();
+        assert_eq!(checked.hotkeys, keys("Ctrl+C", "-", "D"));
+        let errors: Vec<_> = checked
+            .problems
+            .iter()
+            .map(|p| (p.action, p.level))
+            .collect();
+        assert_eq!(
+            errors,
+            vec![
+                (Action::PriceCheck, Level::Error),
+                (Action::ClickThrough, Level::Error)
+            ]
+        );
+    }
+
+    #[test]
+    fn bindings_skip_off_and_invalid_hotkeys() {
+        let bindings = keys("Ctrl+C", "-", "F6").bindings();
+        assert_eq!(
+            bindings,
+            vec![(Action::ClickThrough, "F6".parse().unwrap())]
+        );
+    }
+
+    #[test]
+    fn sanitized_replaces_unusable_hotkeys_with_defaults() {
+        let (fixed, notes) = keys("Win+D", "Alt+F4", "ctrl+shift+keyy").sanitized();
+        assert_eq!(fixed, Hotkeys::default());
+        assert_eq!(notes.len(), 2);
+        assert!(notes[0].starts_with("price check hotkey \"Win+D\" not usable"));
+        assert!(notes[0].ends_with("using Ctrl+D"));
+    }
+
+    #[test]
+    fn sanitized_turns_off_when_the_default_is_taken() {
+        // The player moved the price check to the overlay's default, then the overlay key
+        // became unusable: it can't fall back to its default.
+        let (fixed, notes) = keys("Ctrl+Shift+D", "Ctrl+Shift+D", "-").sanitized();
+        assert_eq!(fixed, keys("Ctrl+Shift+D", "-", "-"));
+        assert!(notes[0].ends_with("turned off"), "{notes:?}");
+        assert_eq!(fixed.check().problems, vec![]);
+    }
+
+    #[test]
+    fn sanitized_keeps_valid_choices_and_warnings() {
+        let mine = keys("Alt+D", "F6", "-");
+        let (fixed, notes) = mine.sanitized();
+        assert_eq!(fixed, mine, "a warning is the player's call");
+        assert!(notes.is_empty());
+    }
+}

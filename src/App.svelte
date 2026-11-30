@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
-  import type { CheckEvent, HotkeyIssue, LogStatus } from "./lib/types";
+  import { DEFAULT_SETTINGS, type CheckEvent, type HotkeyIssue, type LogStatus, type Settings } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
@@ -10,6 +10,8 @@
   let clickThrough = $state(false);
   let settingsOpen = $state(false);
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
+  // For the hints (price-check keys, copy on or off); kept current by the settings panel.
+  let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   // Dismissed for this session only; the tray menu still lists the issues.
   let hotkeyWarningDismissed = $state(false);
   let logStatus = $state<LogStatus>({ kind: "off" });
@@ -22,6 +24,11 @@
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => (settingsOpen = true)),
+      // The hotkeys were registered again (settings saved or recording finished).
+      listen<HotkeyIssue[]>("hotkey-issues", (e) => {
+        hotkeyIssues = e.payload;
+        hotkeyWarningDismissed = false;
+      }),
       listen<LogStatus>("log-status", (e) => {
         logStatus = e.payload;
         logEventSeen = true;
@@ -36,12 +43,17 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
-  // Hotkeys are registered once at startup, so one read is enough.
+  // Registered at startup; later changes come with the `hotkey-issues` event.
   $effect(() => {
     invoke<HotkeyIssue[]>("get_hotkey_issues")
       .then((issues) => (hotkeyIssues = issues))
       .catch((e) => console.warn("could not read hotkey issues", e));
+    invoke<Settings>("get_settings")
+      .then((s) => (settings = s))
+      .catch((e) => console.warn("could not read the settings", e));
   });
+
+  const priceKey = $derived(settings.hotkeys.price_check);
 
   const hide = () => invoke("hide_overlay");
 
@@ -70,7 +82,10 @@
     <div class="warning" role="alert">
       <ul>
         {#each hotkeyIssues as issue}
-          <li><kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Close that app and restart exiled.</li>
+          <li>
+            <kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Pick another key in the settings,
+            or close that app and restart exiled.
+          </li>
         {/each}
       </ul>
       <button onclick={() => (hotkeyWarningDismissed = true)} aria-label="Dismiss hotkey warning">×</button>
@@ -95,12 +110,24 @@
     {/if}
   {/if}
 
-  {#if settingsOpen}<SettingsPanel />{/if}
+  {#if settingsOpen}<SettingsPanel onchange={(s) => (settings = s)} />{/if}
 
   {#if !check}
-    <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>Alt</kbd>+<kbd>D</kbd>.</p>
+    {#if !priceKey}
+      <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
+    {:else if settings.copy_item}
+      <p class="muted">Hover an item in game and press <kbd>{priceKey}</kbd>.</p>
+    {:else}
+      <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>{priceKey}</kbd>.</p>
+    {/if}
   {:else if check.status === "not_an_item"}
-    <p class="muted">The clipboard does not hold a Path of Exile item. Copy one with Ctrl+C first.</p>
+    {#if settings.copy_item}
+      <p class="muted">
+        No Path of Exile item found. Hover an item in the game window and press the price-check hotkey again.
+      </p>
+    {:else}
+      <p class="muted">The clipboard does not hold a Path of Exile item. Copy one with Ctrl+C first.</p>
+    {/if}
   {:else}
     {@const item = check.item}
     <section class="item {item.rarity}">

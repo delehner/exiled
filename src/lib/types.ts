@@ -85,6 +85,40 @@ export interface SearchError {
   wait_secs: number | null;
 }
 
+// Mirrors hotkey::Hotkeys (crates/hotkey). null = hotkey off.
+export interface Hotkeys {
+  price_check: string | null;
+  toggle_overlay: string | null;
+  click_through: string | null;
+}
+
+export type HotkeyAction = keyof Hotkeys;
+
+export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string }[] = [
+  { action: "price_check", label: "Price check" },
+  { action: "toggle_overlay", label: "Show/hide overlay" },
+  { action: "click_through", label: "Click-through" },
+];
+
+export const DEFAULT_HOTKEYS: Hotkeys = {
+  price_check: "Ctrl+D",
+  toggle_overlay: "Ctrl+Shift+D",
+  click_through: "Ctrl+Shift+Y",
+};
+
+/** Mirrors hotkey::Problem. */
+export interface HotkeyProblem {
+  action: HotkeyAction;
+  level: "error" | "warning";
+  message: string;
+}
+
+/** Result of the `check_hotkeys` command (hotkey::Checked). */
+export interface HotkeyCheck {
+  hotkeys: Hotkeys;
+  problems: HotkeyProblem[];
+}
+
 export interface Settings {
   trade_enabled: boolean;
   trade_range_pct: number;
@@ -92,6 +126,9 @@ export interface Settings {
   log_enabled: boolean;
   /** Client.txt set by the player; null = default Steam/standalone locations. */
   log_path: string | null;
+  /** The price-check hotkey sends one Ctrl+C to the game first (ADR 0006). On by default. */
+  copy_item: boolean;
+  hotkeys: Hotkeys;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -99,6 +136,8 @@ export const DEFAULT_SETTINGS: Settings = {
   trade_range_pct: 10,
   log_enabled: false,
   log_path: null,
+  copy_item: true,
+  hotkeys: { ...DEFAULT_HOTKEYS },
 };
 
 /** What the game log says (`log_watcher::Progress`). */
@@ -138,7 +177,7 @@ export type UpdateStatus =
   | { status: "up_to_date" }
   | { status: "error"; message: string };
 
-/** A global hotkey that could not be registered at startup (get_hotkey_issues). */
+/** A global hotkey that could not be registered (get_hotkey_issues, `hotkey-issues` event). */
 export interface HotkeyIssue {
   keys: string;
   action: string;

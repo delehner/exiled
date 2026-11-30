@@ -1,0 +1,222 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import type { HotkeyAction, HotkeyCheck, HotkeyProblem, Hotkeys } from "./types";
+
+  interface Props {
+    action: HotkeyAction;
+    label: string;
+    hotkeys: Hotkeys;
+    disabled: boolean;
+    /** Saves the hotkeys; resolves to false when the save failed (the panel shows why). */
+    onsave: (hotkeys: Hotkeys) => Promise<boolean>;
+  }
+
+  let { action, label, hotkeys, disabled, onsave }: Props = $props();
+
+  let recording = $state(false);
+  let busy = $state(false);
+  /** Modifiers held while recording, shown until a key completes the combination. */
+  let partial = $state("");
+  let problem = $state<HotkeyProblem | null>(null);
+  let button = $state<HTMLButtonElement | null>(null);
+
+  const MODIFIER_CODES = new Set([
+    "ControlLeft",
+    "ControlRight",
+    "AltLeft",
+    "AltRight",
+    "ShiftLeft",
+    "ShiftRight",
+    "MetaLeft",
+    "MetaRight",
+    "OSLeft",
+    "OSRight",
+  ]);
+
+  const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  function modifiers(e: KeyboardEvent): string[] {
+    const mods: string[] = [];
+    if (e.ctrlKey) mods.push("Ctrl");
+    if (e.altKey) mods.push("Alt");
+    if (e.shiftKey) mods.push("Shift");
+    if (e.metaKey) mods.push("Win");
+    return mods;
+  }
+
+  async function start() {
+    problem = null;
+    partial = "";
+    try {
+      // While recording, the current hotkeys must not fire (pressing one records it).
+      await invoke("pause_hotkeys");
+      recording = true;
+      button?.focus();
+    } catch (e: unknown) {
+      problem = { action, level: "error", message: `Could not record: ${errorText(e)}` };
+    }
+  }
+
+  async function resume() {
+    try {
+      await invoke("resume_hotkeys");
+    } catch (e: unknown) {
+      console.warn("could not register the hotkeys again", e);
+    }
+  }
+
+  /** Cancels a recording (Esc, click elsewhere). */
+  async function stop() {
+    if (!recording) return;
+    recording = false;
+    partial = "";
+    await resume();
+  }
+
+  /** Checks and saves `keys` (null = off), then registers the saved hotkeys again. */
+  async function finish(keys: string | null) {
+    // Not recording any more, so the blur from disabling the button is not a cancel.
+    recording = false;
+    partial = "";
+    busy = true;
+    try {
+      const check = await invoke<HotkeyCheck>("check_hotkeys", { hotkeys: { ...hotkeys, [action]: keys } });
+      const mine = check.problems.filter((p) => p.action === action);
+      const error = mine.find((p) => p.level === "error");
+      if (error) {
+        problem = error;
+        return;
+      }
+      problem = (await onsave(check.hotkeys)) ? (mine[0] ?? null) : null;
+    } catch (e: unknown) {
+      problem = { action, level: "error", message: errorText(e) };
+    } finally {
+      busy = false;
+      // After the save, so the saved hotkeys are the ones registered.
+      await resume();
+    }
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      stop();
+      return;
+    }
+    if (MODIFIER_CODES.has(e.code)) {
+      partial = modifiers(e).join("+");
+      return;
+    }
+    // The backend parses the browser's key code (KeyD, Digit1, F5...) and answers with the
+    // canonical form, or why the combination can't be used.
+    finish([...modifiers(e), e.code].join("+"));
+  }
+
+  function onKeyup(e: KeyboardEvent) {
+    if (recording && MODIFIER_CODES.has(e.code)) partial = modifiers(e).join("+");
+  }
+
+  $effect(() => {
+    // Leaving the settings while recording puts the hotkeys back.
+    return () => {
+      if (recording) invoke("resume_hotkeys").catch(() => {});
+    };
+  });
+
+  const current = $derived(hotkeys[action]);
+  const describedBy = $derived(problem ? `hotkey-${action}-problem` : undefined);
+</script>
+
+<div class="field">
+  <span class="label" id="hotkey-{action}-label">{label}</span>
+  <button
+    bind:this={button}
+    class="keys"
+    class:recording
+    disabled={disabled || busy}
+    onclick={() => (recording ? stop() : start())}
+    onkeydown={onKeydown}
+    onkeyup={onKeyup}
+    onblur={stop}
+    aria-labelledby="hotkey-{action}-label"
+    aria-describedby={describedBy}
+    aria-pressed={recording}
+  >
+    {#if recording}
+      {partial ? `${partial}+…` : "Press keys… (Esc cancels)"}
+    {:else if current}
+      <kbd>{current}</kbd>
+    {:else}
+      Off
+    {/if}
+  </button>
+  {#if current && !recording}
+    <button class="clear" disabled={disabled || busy} onclick={() => finish(null)} aria-label="Turn off the {label} hotkey"
+      >×</button
+    >
+  {/if}
+</div>
+{#if problem}
+  <p id="hotkey-{action}-problem" class="problem {problem.level}" role={problem.level === "error" ? "alert" : undefined}>
+    {problem.message}
+  </p>
+{/if}
+
+<style>
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0;
+  }
+  .label {
+    flex: 1;
+  }
+  .keys {
+    min-width: 9em;
+    padding: 1px 6px;
+    font: inherit;
+    font-size: 11px;
+    color: inherit;
+    text-align: center;
+    background: #12100e;
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .keys.recording {
+    border-color: #c8a46a;
+    color: #c8a46a;
+  }
+  .clear {
+    padding: 0 4px;
+    font: inherit;
+    color: #9a9080;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
+  }
+  kbd {
+    font: inherit;
+  }
+  .problem {
+    margin: 0 0 6px;
+    font-size: 11px;
+  }
+  .problem.error {
+    color: #e07a6a;
+  }
+  .problem.warning {
+    color: #d9b45a;
+  }
+</style>

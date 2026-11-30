@@ -6,25 +6,26 @@ Direct dependencies of the workspace and why each one stays ([ADR 0004](adr/0004
 
 ## Rust
 
-Tree size (normal dependencies, unique crates): `file_log` 1 (`log`), `item_parser` 19, `build` 24, `log_watcher` 1 (`serde`; file polling with `std`, no file-watching crate), `pricing` 96, the app on `x86_64-pc-windows-msvc` 276 (`build` is not wired into the app yet).
+Tree size (normal dependencies, unique crates): `file_log` 1 (`log`), `item_parser` 19, `build` 24, `log_watcher` 1 (`serde`; file polling with `std`, no file-watching crate), `hotkey` 8 (`serde` with derive), `pricing` 96, the app on `x86_64-pc-windows-msvc` 279 (`build` is not wired into the app yet; `hotkey` added 1, our own crate).
 
 | Crate | Where | Used for | Verdict |
 |---|---|---|---|
 | `regex` | `item_parser` | 6 patterns: advanced mod header, value + roll range, waystone tier, quality, stack size, annotations | **Keep.** In the tree anyway (`tauri-utils`, `urlpattern`). Hand-written parsers are possible but riskier for zero gain in the app; revisit only if `item_parser` must be standalone-light |
-| `serde` (derive) | `item_parser`, `build`, `pricing`, `log_watcher`, app | `Item`/`Quote` sent to the UI, settings, API responses | **Keep.** Required by Tauri commands; in the tree anyway |
+| `serde` (derive) | `item_parser`, `build`, `pricing`, `log_watcher`, `hotkey`, app | `Item`/`Quote` sent to the UI, settings, API responses | **Keep.** Required by Tauri commands; in the tree anyway |
 | `thiserror` | `item_parser`, `build`, `pricing` | `ParseError` (3 variants), `build::Error`, `pricing::Error` (11 variants, `#[from] reqwest::Error`) | **Keep.** In the tree anyway (`tauri-utils`, `global-hotkey`, `json-patch`). Replaceable by manual `Display`/`Error` impls (~60 lines) if we ever want the libraries lighter |
-| `serde_json` (dev) | `item_parser`, `build`, `log_watcher` | Tests that pin the JSON shape of `Item` and `Build` | **Keep.** Dev-only, in the tree anyway |
+| `serde_json` (dev) | `item_parser`, `build`, `log_watcher`, `hotkey` | Tests that pin the JSON shape of `Item` and `Build` | **Keep.** Dev-only, in the tree anyway |
 | `base64` 0.22 | `build` | URL-safe base64 of Path of Building codes (lenient padding) | **Keep.** In the tree anyway (reqwest); a decoder of our own is ~30 lines but buys nothing in the app |
 | `flate2` | `build` | zlib/gzip inflate of PoB codes, capped at 8 MiB | **Keep.** Decompression is not ours to write; in the tree anyway (`png`, via Tauri) |
 | `roxmltree` 0.21 | `build` | Read-only XML of the PoB build, DTDs off | **Keep.** The only crate here not already in the app tree, but small, dependency-free and read-only; a hand-written XML parser would be the bigger risk |
 | `reqwest` 0.12 (`json`, `rustls-tls`, no defaults) | `pricing` | HTTPS to poe2scout and the trade API | **Keep, upgrade candidate.** TLS and HTTP are not ours to write. `tauri-plugin-updater` brings reqwest **0.13**, so the app ships two reqwest versions; moving `pricing` to 0.13 (`rustls-no-provider` + the ring provider the updater already installs, or `rustls` with aws-lc) removes the duplicate. Separate PR: changes the TLS setup and root store (webpki-roots → platform verifier) |
 | `serde_json` | `pricing`, app | JSON parsing (poe2scout, trade), `settings.json` | **Keep.** In the tree anyway |
 | `tokio` (`sync`; dev: `macros`, `rt-multi-thread`) | `pricing` | `tokio::sync::Mutex` held across `.await` (single refresh of the price cache and the trade stat list); `#[tokio::test]` | **Keep.** `std::sync::Mutex` can't be held across `.await`; in the tree anyway (reqwest, Tauri) |
-| `item_parser`, `pricing`, `file_log`, `log_watcher` (path) | `build`, `pricing`, app | Our own crates | Ours |
+| `item_parser`, `pricing`, `file_log`, `log_watcher`, `hotkey` (path) | `build`, `pricing`, app | Our own crates | Ours |
 | `tauri` (`tray-icon`) | app | Window, tray, commands | **Keep.** The app shell (ADR 0001) |
 | `tauri-build` (build) | app | `generate_context!`, capabilities | **Keep.** Required by Tauri |
 | `tauri-plugin-clipboard-manager` | app | One clipboard read per key press | **Keep.** Native clipboard per OS; ADR 0001 |
-| `tauri-plugin-global-shortcut` | app | Alt+D, Alt+Shift+T | **Keep.** Global hotkeys per OS; ADR 0001 |
+| `tauri-plugin-global-shortcut` | app | The configurable hotkeys (price check, show/hide overlay, click-through) | **Keep.** Global hotkeys per OS; ADR 0001 |
+| `windows-sys` 0.61 (`Win32_Foundation`, `Win32_System_DataExchange`, `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_WindowsAndMessaging`), Windows only | app | The one Ctrl+C of the one-key price check (ADR 0006): `SendInput`, `GetAsyncKeyState`, `GetForegroundWindow`/`GetWindowTextW`, `GetClipboardSequenceNumber` | **Keep.** In the tree anyway with these exact features on (tao, muda, tray-icon, arboard, tokio and others pull `windows-sys` 0.61.2), so the direct use adds no crate and no feature. No crate of our own can call Win32 without it or `windows`; the `enigo`/`rdev` input crates were not taken (they add crates for one `SendInput` call) |
 | `tauri-plugin-updater` | app | Signed auto-update | **Keep.** Signature checks are not ours to write; ADR 0003 |
 | `log` | `file_log`, app | `log::info!`/`warn!`/`error!` in the app; `file_log` implements `log::Log` | **Keep.** In the tree anyway; the logger itself is ours (`crates/file_log`, ~200 lines) |
 
