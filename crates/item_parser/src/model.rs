@@ -31,6 +31,8 @@ pub struct Item {
     /// Premium stash / trade note (`Note:` line).
     pub note: Option<String>,
     pub modifiers: Vec<Modifier>,
+    /// Skills the item grants (`Grants Skill: Level 18 Eternal Rage`).
+    pub granted_skills: Vec<GrantedSkill>,
     /// True when the text came from Ctrl+Alt+C (has `{ ... Modifier ... }` headers with tiers).
     pub advanced: bool,
 }
@@ -78,6 +80,15 @@ pub struct Property {
     pub value: String,
     /// The value is modified by quality or mods.
     pub augmented: bool,
+}
+
+/// A skill granted by the item, from a `Grants Skill: Level 18 Eternal Rage` line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GrantedSkill {
+    /// Skill name (e.g. "Eternal Rage").
+    pub name: String,
+    /// Skill level, when the line shows one.
+    pub level: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

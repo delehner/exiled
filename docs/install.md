@@ -85,8 +85,32 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 
 - **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D or click **Search again** or **Price this build**; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
+- **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
+- **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
+
+### Game log
+
+With **Read game log (Client.txt)** on, the overlay shows a small line under the header with your character's level and class, the current zone and its area level, e.g. "Level 12 Monk · Clearfell (area level 8)".
+
+What exiled does with the log:
+
+- It reads the game's own log file, `Client.txt`, once a second while the setting is on. Turn it off and reading stops.
+- It only reads: the file is opened with shared read access, never locked, written or truncated, so the game keeps writing it as usual. Reading the log never makes exiled do anything in the game.
+- It only uses level-up, zone and area-level lines; everything else in the file is skipped. At start it reads the last 512 KiB to find where you are; it never goes through the whole history.
+- Nothing read from the log leaves your machine.
+
+Where it looks when **Client.txt path** is empty:
+
+| Install | `Client.txt` |
+| --- | --- |
+| Steam | `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt`, plus the same folder in every other Steam library (from Steam's `steamapps\libraryfolders.vdf`) |
+| Standalone (GGG installer) | `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt` or `C:\Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt` |
+
+For any other folder, paste the full path in **Client.txt path**.
+
+Limits: only the English game client's messages are recognised. The log has no character id, so a party member's level up would show too. The line formats come from community tools and have not been checked against every patch yet.
 
 ### Updates
 
@@ -109,6 +133,10 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 | "The clipboard does not hold a Path of Exile item" | Hover the item in game and press Ctrl+C before Alt+D. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
 | "…priced with the trade site, which is off" for a rare | Turn on **Price rares with the trade site** in the settings. |
+| "Game log not found" | The game is not in a default folder. Set **Client.txt path** in the settings to the full path of `logs\Client.txt` in the game folder. |
+| "Waiting for the game log" | The file does not exist yet at that path: start the game once, or fix the path. |
+| Wrong level or class shown | At start exiled reads the end of the log, so until your character levels up it can show the last level-up from a previous session, possibly of another character. Switching characters writes no line to the log; the next level-up corrects it. |
+| Level or zone stays "?" | Nothing was logged yet since exiled started reading: change zone or level up. A client in another language is not supported. |
 
 ### Log file
 
