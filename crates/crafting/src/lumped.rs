@@ -282,7 +282,7 @@ impl<'a> Lumped<'a> {
     }
 
     fn free(&self, s: &LState, a: Affix) -> bool {
-        self.count(s, a) < self.engine.rarity_limit(s.rarity, a)
+        self.count(s, a) < self.engine.rarity_limit(self.ctx, s.rarity, a)
     }
 
     fn taken(&self, s: &LState) -> u64 {
@@ -359,6 +359,34 @@ impl<'a> Lumped<'a> {
         self.engine.guaranteed(self.ctx, list)
     }
 
+    /// Methods this model doesn't follow (omen effects beyond side and count, desecration,
+    /// fracturing, foresight, crafted/desecrated limits, item level or class gates): their
+    /// strategies are evaluated on concrete items or simulated instead.
+    fn unsupported(&self, method: usize) -> bool {
+        let def = &self.engine.methods[method];
+        let r = &def.requires;
+        r.min_total_mods > 0
+            || r.max_fractured.is_some()
+            || r.max_item_level.is_some()
+            || !r.any_tag.is_empty()
+            || def.effects.iter().any(|e| match e {
+                CEffect::AddSpecial(_)
+                | CEffect::RemoveSpecial(_)
+                | CEffect::Fracture
+                | CEffect::Foresee => true,
+                CEffect::AddGuaranteed(list) => {
+                    self.engine.guaranteed(self.ctx, list).is_some_and(|m| {
+                        self.engine
+                            .data()
+                            .limits
+                            .of(self.engine.mod_kind(m))
+                            .is_some()
+                    })
+                }
+                _ => false,
+            })
+    }
+
     fn check(&self, s: &LState, method: usize) -> Result<(), Blocked> {
         let def = &self.engine.methods[method];
         let req = &def.requires;
@@ -376,6 +404,11 @@ impl<'a> Lumped<'a> {
         let mut removed = false;
         for e in &def.effects {
             match e {
+                // `apply` refuses these first (`unsupported`).
+                CEffect::AddSpecial(_)
+                | CEffect::RemoveSpecial(_)
+                | CEffect::Fracture
+                | CEffect::Foresee => {}
                 CEffect::SetRarity(r) => {
                     changed |= *r != probe.rarity;
                     probe.rarity = *r;
@@ -480,11 +513,20 @@ impl Model for Lumped<'_> {
     }
 
     fn apply(&self, s: &LState, method: usize) -> Result<Vec<(LState, f64)>, ApplyError> {
+        if self.unsupported(method) {
+            return Err(ApplyError::TooLarge);
+        }
         self.check(s, method).map_err(ApplyError::Blocked)?;
         let mut dist = vec![(s.clone(), 1.0)];
         for e in &self.engine.methods[method].effects {
             let mut next = Vec::with_capacity(dist.len());
             match e {
+                CEffect::AddSpecial(_)
+                | CEffect::RemoveSpecial(_)
+                | CEffect::Fracture
+                | CEffect::Foresee => {
+                    return Err(ApplyError::TooLarge);
+                }
                 CEffect::SetRarity(r) => {
                     for (mut s, p) in dist {
                         s.rarity = *r;
@@ -607,9 +649,53 @@ impl Model for Lumped<'_> {
         self.free(s, affix)
     }
 
+    fn unwanted(&self, s: &LState, affix: Option<Affix>, target: u64) -> u32 {
+        let rel = s
+            .rel
+            .iter()
+            .filter(|(c, fr)| {
+                let class = &self.classes[*c as usize];
+                !fr && class.sat & target == 0 && affix.is_none_or(|a| class.affix == a)
+            })
+            .count() as u32;
+        let junk: u32 = AFFIXES
+            .iter()
+            .filter(|a| affix.is_none_or(|x| x == **a))
+            .map(|a| u32::from(s.junk[ai(*a)]))
+            .sum();
+        rel + junk
+    }
+
+    fn fractured_sat(&self, s: &LState) -> u64 {
+        s.rel
+            .iter()
+            .filter(|(_, fr)| *fr)
+            .fold(0, |acc, (c, _)| acc | self.classes[*c as usize].sat)
+    }
+
     fn approximate(&self) -> bool {
         self.approximate
     }
+}
+
+/// Whether the lumped model follows `method` on any base (see `Lumped::unsupported`).
+pub(crate) fn supports(engine: &Engine, method: usize) -> bool {
+    let def = &engine.methods[method];
+    let r = &def.requires;
+    r.min_total_mods == 0
+        && r.max_fractured.is_none()
+        && r.max_item_level.is_none()
+        && r.any_tag.is_empty()
+        && def.effects.iter().all(|e| match e {
+            CEffect::AddSpecial(_)
+            | CEffect::RemoveSpecial(_)
+            | CEffect::Fracture
+            | CEffect::Foresee => false,
+            CEffect::AddGuaranteed(list) => list
+                .iter()
+                .all(|(_, m)| engine.data().limits.of(engine.mod_kind(*m)).is_none()),
+            _ => true,
+        })
 }
 
 /// Next states and their probabilities.
@@ -678,7 +764,7 @@ impl Engine {
         let actions = ids
             .iter()
             .map(|&i| {
-                let def = &self.data().methods[i];
+                let def = &self.methods()[i];
                 let cost = def
                     .cost_items()
                     .iter()
@@ -755,8 +841,12 @@ impl Engine {
                     hit: sat & full == full,
                     prefixes: p,
                     suffixes: x,
-                    free_prefixes: self.rarity_limit(rarity, Affix::Prefix).saturating_sub(p),
-                    free_suffixes: self.rarity_limit(rarity, Affix::Suffix).saturating_sub(x),
+                    free_prefixes: self
+                        .rarity_limit(&ctx, rarity, Affix::Prefix)
+                        .saturating_sub(p),
+                    free_suffixes: self
+                        .rarity_limit(&ctx, rarity, Affix::Suffix)
+                        .saturating_sub(x),
                 }
             })
             .collect();

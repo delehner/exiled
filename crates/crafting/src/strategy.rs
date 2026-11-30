@@ -11,7 +11,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::data::Affix;
+use crate::engine::Error;
 use crate::target::Requirement;
+
+/// Most iterations a [`Step::Repeat`] may ask for (it is unrolled for the evaluators).
+pub const MAX_REPEAT: u32 = 64;
 
 /// Method ids the built-in strategies use. Data that wants them must use these ids.
 pub mod ids {
@@ -21,6 +25,7 @@ pub mod ids {
     pub const EXALT: &str = "exalt";
     pub const ALCHEMY: &str = "alchemy";
     pub const CHAOS: &str = "chaos";
+    pub const ANNUL: &str = "annul";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +61,24 @@ pub enum Step {
         #[serde(default)]
         otherwise: Vec<Step>,
     },
+    /// Run `steps` again and again while `until` does not hold, at most `max_times` times
+    /// (at most [`MAX_REPEAT`]).
+    Repeat {
+        steps: Vec<Step>,
+        until: Condition,
+        max_times: u32,
+    },
+    /// Foresight (Hinekora's Lock): use `lock` (a method whose only effect is `foresee`),
+    /// preview what each of `options` would do, and apply the first whose outcome meets
+    /// `accept` (paying only for that one). Previews of different currencies are taken as
+    /// independent. When none is accepted the item is unchanged and `otherwise` runs.
+    Foresee {
+        lock: String,
+        options: Vec<String>,
+        accept: Condition,
+        #[serde(default)]
+        otherwise: Vec<Step>,
+    },
     /// Give up on this item; the next attempt starts from a new base.
     Restart,
     /// End the attempt here (success only if the target is met).
@@ -80,6 +103,19 @@ pub enum Condition {
     FreeAffix {
         affix: Affix,
     },
+    /// A target requirement on this side (prefix or suffix) is not met yet.
+    MissingTarget {
+        affix: Affix,
+    },
+    /// At least this many removable (not fractured) mods meet no target requirement
+    /// (of `affix` only, when set).
+    UnwantedMods {
+        #[serde(default)]
+        affix: Option<Affix>,
+        at_least: u32,
+    },
+    /// A fractured mod meets a target requirement.
+    TargetModFractured,
     Not {
         condition: Box<Condition>,
     },
@@ -116,6 +152,20 @@ impl Strategy {
                         then, otherwise, ..
                     } => {
                         walk(then, out);
+                        walk(otherwise, out);
+                    }
+                    Step::Repeat { steps, .. } => walk(steps, out),
+                    Step::Foresee {
+                        lock,
+                        options,
+                        otherwise,
+                        ..
+                    } => {
+                        for m in std::iter::once(lock).chain(options) {
+                            if !out.contains(&m.as_str()) {
+                                out.push(m);
+                            }
+                        }
                         walk(otherwise, out);
                     }
                     Step::Restart | Step::Stop => {}
@@ -215,6 +265,13 @@ pub(crate) enum Instr {
         to: usize,
     },
     Jump(usize),
+    /// Accepted: continue at the next instruction; none accepted: at `otherwise`.
+    Foresee {
+        lock: usize,
+        options: Vec<usize>,
+        accept: CondC,
+        otherwise: usize,
+    },
     Restart,
     Stop,
 }
@@ -226,28 +283,31 @@ pub(crate) enum CondC {
     TargetMods(u32),
     HasMod(usize),
     FreeAffix(Affix),
+    MissingTarget(Affix),
+    UnwantedMods(Option<Affix>, u32),
+    TargetModFractured,
     Not(Box<CondC>),
     All(Vec<CondC>),
     Any(Vec<CondC>),
 }
 
 /// Compiles steps; `method` and `requirement` resolve names to indices.
-pub(crate) fn compile<E>(
+pub(crate) fn compile(
     steps: &[Step],
-    method: &mut impl FnMut(&str) -> Result<usize, E>,
-    requirement: &mut impl FnMut(&Requirement) -> Result<usize, E>,
-) -> Result<Vec<Instr>, E> {
+    method: &mut impl FnMut(&str) -> Result<usize, Error>,
+    requirement: &mut impl FnMut(&Requirement) -> Result<usize, Error>,
+) -> Result<Vec<Instr>, Error> {
     let mut out = Vec::new();
     emit(steps, &mut out, method, requirement)?;
     Ok(out)
 }
 
-fn emit<E>(
+fn emit(
     steps: &[Step],
     out: &mut Vec<Instr>,
-    method: &mut impl FnMut(&str) -> Result<usize, E>,
-    requirement: &mut impl FnMut(&Requirement) -> Result<usize, E>,
-) -> Result<(), E> {
+    method: &mut impl FnMut(&str) -> Result<usize, Error>,
+    requirement: &mut impl FnMut(&Requirement) -> Result<usize, Error>,
+) -> Result<(), Error> {
     for step in steps {
         match step {
             Step::Use { method: m } => out.push(Instr::Use(method(m)?)),
@@ -282,6 +342,62 @@ fn emit<E>(
                 }
                 out[jump_end] = Instr::Jump(end);
             }
+            Step::Repeat {
+                steps,
+                until,
+                max_times,
+            } => {
+                if *max_times > MAX_REPEAT {
+                    return Err(Error::InvalidStrategy(format!(
+                        "repeat max_times {max_times} (at most {MAX_REPEAT})"
+                    )));
+                }
+                let exit = CondC::Not(Box::new(cond(until, requirement)?));
+                let mut exits = Vec::new();
+                for _ in 0..*max_times {
+                    exits.push(out.len());
+                    out.push(Instr::JumpUnless {
+                        condition: exit.clone(),
+                        to: usize::MAX,
+                    });
+                    emit(steps, out, method, requirement)?;
+                }
+                let end = out.len();
+                for i in exits {
+                    if let Instr::JumpUnless { to, .. } = &mut out[i] {
+                        *to = end;
+                    }
+                }
+            }
+            Step::Foresee {
+                lock,
+                options,
+                accept,
+                otherwise,
+            } => {
+                if options.is_empty() {
+                    return Err(Error::InvalidStrategy("foresee without options".into()));
+                }
+                let at = out.len();
+                out.push(Instr::Foresee {
+                    lock: method(lock)?,
+                    options: options
+                        .iter()
+                        .map(|m| method(m))
+                        .collect::<Result<_, _>>()?,
+                    accept: cond(accept, requirement)?,
+                    otherwise: usize::MAX,
+                });
+                let jump_end = out.len();
+                out.push(Instr::Jump(usize::MAX));
+                let other = out.len();
+                emit(otherwise, out, method, requirement)?;
+                let end = out.len();
+                if let Instr::Foresee { otherwise, .. } = &mut out[at] {
+                    *otherwise = other;
+                }
+                out[jump_end] = Instr::Jump(end);
+            }
             Step::Restart => out.push(Instr::Restart),
             Step::Stop => out.push(Instr::Stop),
         }
@@ -289,15 +405,18 @@ fn emit<E>(
     Ok(())
 }
 
-fn cond<E>(
+fn cond(
     c: &Condition,
-    requirement: &mut impl FnMut(&Requirement) -> Result<usize, E>,
-) -> Result<CondC, E> {
+    requirement: &mut impl FnMut(&Requirement) -> Result<usize, Error>,
+) -> Result<CondC, Error> {
     Ok(match c {
         Condition::TargetHit => CondC::TargetHit,
         Condition::TargetMods { at_least } => CondC::TargetMods(*at_least),
         Condition::HasMod { requirement: r } => CondC::HasMod(requirement(r)?),
         Condition::FreeAffix { affix } => CondC::FreeAffix(*affix),
+        Condition::MissingTarget { affix } => CondC::MissingTarget(*affix),
+        Condition::UnwantedMods { affix, at_least } => CondC::UnwantedMods(*affix, *at_least),
+        Condition::TargetModFractured => CondC::TargetModFractured,
         Condition::Not { condition } => CondC::Not(Box::new(cond(condition, requirement)?)),
         Condition::All { of } => CondC::All(
             of.iter()

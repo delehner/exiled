@@ -216,12 +216,21 @@ impl<'a> Plan<'a> {
             Ok(n_target + extra.len() - 1)
         })?;
         reqs.extend(extra);
+        for instr in &program {
+            if let Instr::Foresee { lock, .. } = instr
+                && !engine.foresees(*lock)
+            {
+                return Err(Error::InvalidStrategy(format!(
+                    "`{}` is not a foresight method (its only effect must be `foresee`)",
+                    engine.methods()[*lock].id
+                )));
+            }
+        }
         let split = engine.roll_split(&ctx, &reqs);
 
         let mut missing = Vec::new();
         let use_price = engine
-            .data()
-            .methods
+            .methods()
             .iter()
             .map(|m| {
                 m.cost_items()
@@ -245,7 +254,7 @@ impl<'a> Plan<'a> {
             .iter()
             .map(|m| engine.method(m))
             .collect::<Result<_, _>>()?;
-        let mut local = vec![None; engine.data().methods.len()];
+        let mut local = vec![None; engine.methods().len()];
         for (j, &m) in used.iter().enumerate() {
             local[m] = Some(j);
         }
@@ -274,6 +283,10 @@ impl<'a> Plan<'a> {
         })
     }
 
+    fn goal(&self) -> &[ReqC] {
+        &self.reqs[..self.n_target]
+    }
+
     fn hit(&self, st: &State) -> bool {
         self.engine
             .all_met(&self.ctx, &self.reqs[..self.n_target], st)
@@ -290,7 +303,28 @@ impl<'a> Plan<'a> {
                     >= *k
             }
             CondC::HasMod(i) => self.engine.req_met(&self.ctx, &self.reqs[*i], st),
-            CondC::FreeAffix(a) => self.engine.has_free(st, *a),
+            CondC::FreeAffix(a) => self.engine.has_free(&self.ctx, st, *a),
+            CondC::MissingTarget(a) => self.reqs[..self.n_target]
+                .iter()
+                .any(|r| r.affix == Some(*a) && !self.engine.req_met(&self.ctx, r, st)),
+            CondC::UnwantedMods(a, k) => {
+                st.mods
+                    .iter()
+                    .filter(|i| !i.fractured && a.is_none_or(|a| self.engine.affix_of(i.m) == a))
+                    .filter(|i| {
+                        !self.reqs[..self.n_target]
+                            .iter()
+                            .any(|r| self.engine.req_met_by(&self.ctx, r, i))
+                    })
+                    .count() as u32
+                    >= *k
+            }
+            CondC::TargetModFractured => st.mods.iter().any(|i| {
+                i.fractured
+                    && self.reqs[..self.n_target]
+                        .iter()
+                        .any(|r| self.engine.req_met_by(&self.ctx, r, i))
+            }),
             CondC::Not(c) => !self.holds(c, st),
             CondC::All(cs) => cs.iter().all(|c| self.holds(c, st)),
             CondC::Any(cs) => cs.iter().any(|c| self.holds(c, st)),
@@ -303,6 +337,7 @@ impl<'a> Plan<'a> {
             .iter()
             .map(|i| match i {
                 Instr::UseUntil { max_uses, .. } => u64::from(*max_uses),
+                Instr::Foresee { .. } => 1,
                 _ => 1,
             })
             .sum()
@@ -345,8 +380,9 @@ impl Moments {
         m
     }
 
-    /// Adds `p ×` (this child after paying `c` for one use of the strategy's method `local`).
-    fn add(&mut self, p: f64, c: f64, local: usize, child: &Moments) {
+    /// Adds `p ×` (this child after paying `c` for one use of each of the strategy's methods
+    /// `locals`).
+    fn add(&mut self, p: f64, c: f64, locals: &[usize], child: &Moments) {
         self.ps += p * child.ps;
         self.s1 += p * (child.s1 + c * child.ps);
         self.s2 += p * (child.s2 + 2.0 * c * child.s1 + c * c * child.ps);
@@ -354,7 +390,7 @@ impl Moments {
         self.f1 += p * (child.f1 + c * child.pf);
         self.f2 += p * (child.f2 + 2.0 * c * child.f1 + c * c * child.pf);
         for j in 0..self.su.len() {
-            let own = if j == local { 1.0 } else { 0.0 };
+            let own = locals.iter().filter(|&&l| l == j).count() as f64;
             self.su[j] += p * (child.su[j] + own * child.ps);
             self.fu[j] += p * (child.fu[j] + own * child.pf);
         }
@@ -379,6 +415,15 @@ impl<M: Model> Exact<'_, '_, M> {
             CondC::TargetMods(k) => (self.model.sat(s) & self.target).count_ones() >= *k,
             CondC::HasMod(i) => self.model.sat(s) & (1 << i) != 0,
             CondC::FreeAffix(a) => self.model.has_free(s, *a),
+            CondC::MissingTarget(a) => {
+                let sat = self.model.sat(s);
+                self.plan.reqs[..self.plan.n_target]
+                    .iter()
+                    .enumerate()
+                    .any(|(i, r)| r.affix == Some(*a) && sat & (1 << i) == 0)
+            }
+            CondC::UnwantedMods(a, k) => self.model.unwanted(s, *a, self.target) >= *k,
+            CondC::TargetModFractured => self.model.fractured_sat(s) & self.target != 0,
             CondC::Not(c) => !self.holds(c, s),
             CondC::All(cs) => cs.iter().all(|c| self.holds(c, s)),
             CondC::Any(cs) => cs.iter().any(|c| self.holds(c, s)),
@@ -419,6 +464,44 @@ impl<M: Model> Exact<'_, '_, M> {
                 }
             }
             Instr::Jump(to) => self.eval(*to, 0, s)?,
+            Instr::Foresee {
+                lock,
+                options,
+                accept,
+                otherwise,
+            } => {
+                let lock_price = plan.use_price[*lock];
+                let lock_local = plan.local[*lock].unwrap_or(usize::MAX);
+                let mut out = Moments::zero(n);
+                let mut left = 1.0;
+                for &o in options {
+                    let dist = match self.model.apply(s, o) {
+                        Ok(d) => d,
+                        Err(ApplyError::Blocked(_)) => continue,
+                        Err(ApplyError::TooLarge) => return Err(Error::TooLarge),
+                    };
+                    let o_local = plan.local[o].unwrap_or(usize::MAX);
+                    let mut taken = 0.0;
+                    for (t, p) in &dist {
+                        if self.holds(accept, t) {
+                            let child = self.eval(pc + 1, 0, t)?;
+                            out.add(
+                                left * p,
+                                lock_price + plan.use_price[o],
+                                &[lock_local, o_local],
+                                &child,
+                            );
+                            taken += p;
+                        }
+                    }
+                    left *= 1.0 - taken;
+                }
+                if left > 0.0 {
+                    let child = self.eval(*otherwise, 0, s)?;
+                    out.add(left, lock_price, &[lock_local], &child);
+                }
+                out
+            }
             Instr::Restart => Moments::leaf(false, n),
             Instr::Stop => Moments::leaf(self.hit(s), n),
         };
@@ -448,7 +531,7 @@ impl<M: Model> Exact<'_, '_, M> {
         let mut out = Moments::zero(plan.used.len());
         for (t, p) in &dist {
             let child = self.eval(next.0, next.1, t)?;
-            out.add(*p, c, local, &child);
+            out.add(*p, c, &[local], &child);
         }
         Ok(out)
     }
@@ -484,7 +567,10 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
         }
         match instr {
             Instr::Use(m) => {
-                if let Ok(next) = plan.engine.apply_sample(&plan.ctx, &st, *m, rng) {
+                if let Ok(next) = plan
+                    .engine
+                    .apply_sample(&plan.ctx, &st, *m, plan.goal(), rng)
+                {
                     st = next;
                     cost += plan.use_price[*m];
                 }
@@ -498,7 +584,10 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
                 if k >= *max_uses || plan.holds(until, &st) {
                     pc += 1;
                     k = 0;
-                } else if let Ok(next) = plan.engine.apply_sample(&plan.ctx, &st, *method, rng) {
+                } else if let Ok(next) =
+                    plan.engine
+                        .apply_sample(&plan.ctx, &st, *method, plan.goal(), rng)
+                {
                     st = next;
                     cost += plan.use_price[*method];
                     k += 1;
@@ -515,6 +604,28 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
                 };
             }
             Instr::Jump(to) => pc = *to,
+            Instr::Foresee {
+                lock,
+                options,
+                accept,
+                otherwise,
+            } => {
+                cost += plan.use_price[*lock];
+                let mut taken = false;
+                for &o in options {
+                    if let Ok(next) = plan
+                        .engine
+                        .apply_sample(&plan.ctx, &st, o, plan.goal(), rng)
+                        && plan.holds(accept, &next)
+                    {
+                        st = next;
+                        cost += plan.use_price[o];
+                        taken = true;
+                        break;
+                    }
+                }
+                pc = if taken { pc + 1 } else { *otherwise };
+            }
             Instr::Restart => return Attempt::Miss(cost),
             Instr::Stop => {
                 return if plan.hit(&st) {
@@ -591,6 +702,46 @@ impl Engine {
     ) -> Result<Simulation, Error> {
         let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
         Ok(simulate(&plan, options))
+    }
+
+    /// For the optimizer: [`Engine::evaluate`] plus the share of simulated crafts within
+    /// `budget`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn evaluate_budget(
+        &self,
+        start: &Item,
+        strategy: &Strategy,
+        target: &Target,
+        prices: &dyn Prices,
+        base_price: Option<f64>,
+        options: &SimOptions,
+        budget: Option<f64>,
+    ) -> Result<(Evaluation, Option<f64>), Error> {
+        let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
+        let exact = match exact(&plan) {
+            Ok(e) => Some(e),
+            Err(Error::TooLarge) => None,
+            Err(e) => return Err(e),
+        };
+        let unreachable = self
+            .unreachable(&plan.ctx, &plan.reqs[..plan.n_target])
+            .into_iter()
+            .map(|i| self.label(&target.requirements[i]))
+            .collect::<Result<_, _>>()?;
+        let (simulated, within) = simulate_budget(&plan, options, budget);
+        Ok((
+            Evaluation {
+                strategy: strategy.name.clone(),
+                source: self.data().source.clone(),
+                league: self.data().league.clone(),
+                exact,
+                simulated,
+                missing_prices: plan.missing_prices.clone(),
+                unreachable,
+                weights: self.weights_origin(),
+            },
+            within,
+        ))
     }
 
     /// Exact figures when the strategy is small enough, plus the simulation (percentiles).
@@ -696,7 +847,7 @@ fn exact_with<M: Model>(plan: &Plan<'_>, model: &M, kind: ExactModel) -> Result<
             if uses <= 0.0 {
                 continue;
             }
-            for c in plan.engine.data().methods[i].cost_items() {
+            for c in plan.engine.methods()[i].cost_items() {
                 let count = uses * f64::from(c.count);
                 match usage.iter_mut().find(|u| u.item == c.item) {
                     Some(u) => u.count += count,
@@ -722,6 +873,16 @@ fn exact_with<M: Model>(plan: &Plan<'_>, model: &M, kind: ExactModel) -> Result<
 }
 
 fn simulate(plan: &Plan<'_>, options: &SimOptions) -> Simulation {
+    simulate_budget(plan, options, None).0
+}
+
+/// [`simulate`], plus the share of crafts that finished within `budget` (cut-off crafts
+/// count as over it).
+fn simulate_budget(
+    plan: &Plan<'_>,
+    options: &SimOptions,
+    budget: Option<f64>,
+) -> (Simulation, Option<f64>) {
     let started = Instant::now();
     let mut rng = Rng::new(options.seed);
     let mut totals = Vec::with_capacity(options.runs as usize);
@@ -782,6 +943,13 @@ fn simulate(plan: &Plan<'_>, options: &SimOptions) -> Simulation {
 
     let finished = finished_totals.len() as u32;
     let censored = finished < runs;
+    let within = budget.map(|b| {
+        if runs == 0 {
+            0.0
+        } else {
+            finished_totals.iter().filter(|&&c| c <= b).count() as f64 / f64::from(runs)
+        }
+    });
     let cost_std_dev = (!censored && !finished_totals.is_empty()).then(|| {
         let n = finished_totals.len() as f64;
         let m = finished_totals.iter().sum::<f64>() / n;
@@ -800,7 +968,7 @@ fn simulate(plan: &Plan<'_>, options: &SimOptions) -> Simulation {
             percentile(&totals, q)
         }
     };
-    Simulation {
+    let sim = Simulation {
         seed: options.seed,
         runs,
         finished,
@@ -819,7 +987,8 @@ fn simulate(plan: &Plan<'_>, options: &SimOptions) -> Simulation {
         p90_cost: pct(0.90),
         censored,
         stopped,
-    }
+    };
+    (sim, within)
 }
 
 /// Nearest-rank percentile of sorted values.

@@ -83,6 +83,41 @@ impl Engine {
                         self.steps(otherwise, &num, then.len(), depth + 1, out)?;
                     }
                 }
+                Step::Repeat {
+                    steps,
+                    until,
+                    max_times,
+                } => {
+                    let times = if *max_times == 1 { "time" } else { "times" };
+                    let _ = writeln!(
+                        out,
+                        "{indent}{num} Repeat until {} (at most {max_times} {times}):",
+                        self.condition(until)?
+                    );
+                    self.steps(steps, &num, 0, depth + 1, out)?;
+                }
+                Step::Foresee {
+                    lock,
+                    options,
+                    accept,
+                    otherwise,
+                } => {
+                    let names = options
+                        .iter()
+                        .map(|m| self.method_name(m))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let _ = writeln!(
+                        out,
+                        "{indent}{num} Use {}, then preview {}: apply the first whose result leaves {}.",
+                        self.method_name(lock)?,
+                        names.join(", then "),
+                        self.condition(accept)?
+                    );
+                    if !otherwise.is_empty() {
+                        let _ = writeln!(out, "{indent}   If no preview is good enough:");
+                        self.steps(otherwise, &num, 0, depth + 1, out)?;
+                    }
+                }
                 Step::Restart => {
                     let _ = writeln!(out, "{indent}{num} Start over with a new base.");
                 }
@@ -95,7 +130,7 @@ impl Engine {
     }
 
     fn method_name(&self, id: &str) -> Result<&str, Error> {
-        Ok(&self.data().methods[self.method(id)?].name)
+        Ok(&self.methods()[self.method(id)?].name)
     }
 
     fn condition(&self, c: &Condition) -> Result<String, Error> {
@@ -108,6 +143,15 @@ impl Engine {
                 format!("the item has {}", self.label(requirement)?)
             }
             Condition::FreeAffix { affix } => format!("the item has a free {}", affix_word(*affix)),
+            Condition::MissingTarget { affix } => {
+                format!("a target {} is still missing", affix_word(*affix))
+            }
+            Condition::UnwantedMods { affix, at_least } => {
+                let what = affix.map_or("mod", affix_word);
+                let s = if *at_least == 1 { "" } else { "s" };
+                format!("the item has at least {at_least} unwanted {what}{s}")
+            }
+            Condition::TargetModFractured => "a target mod is fractured".into(),
             Condition::Not { condition } => match condition.as_ref() {
                 Condition::TargetHit => "the item is missing a target mod".into(),
                 Condition::TargetMods { at_least } => {
@@ -119,6 +163,14 @@ impl Engine {
                 Condition::FreeAffix { affix } => {
                     format!("the item has no free {}", affix_word(*affix))
                 }
+                Condition::MissingTarget { affix } => {
+                    format!("every target {} is on the item", affix_word(*affix))
+                }
+                Condition::UnwantedMods { affix, at_least } => {
+                    let what = affix.map_or("mod", affix_word);
+                    format!("the item has fewer than {at_least} unwanted {what}s")
+                }
+                Condition::TargetModFractured => "no target mod is fractured".into(),
                 other => format!("not ({})", self.condition(other)?),
             },
             Condition::All { of } => self.join(of, " and ")?,

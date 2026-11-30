@@ -16,6 +16,16 @@ Código: `crates/crafting/src/data.rs` (`Limits`, `OmenDef`, `OmenModifier`, `Ef
 - **WHEN** o item já tem um mod desecrated e o limite é 1
 - **THEN** um método que adiciona outro mod desecrated fica bloqueado
 
+#### Scenario: Caps de joia
+
+- **WHEN** a classe declara 2 prefixos e 2 sufixos para raros
+- **THEN** o pool de um raro dessa classe com 2 prefixos só oferece sufixos, e um item com 3 prefixos é recusado como inválido
+
+#### Scenario: Operação que o modelo lumped não segue
+
+- **WHEN** uma estratégia usa desecration, fracturing, foresight ou um omen além de lado e quantidade
+- **THEN** a avaliação exata usa itens concretos ou cai na simulação, nunca o modelo lumped
+
 ### Requirement: Biblioteca de estratégias montada pelo efeito
 
 A biblioteca SHALL montar estratégias para o alvo a partir dos métodos que os dados oferecem, achando-os pelo que fazem e não pelo nome, cada uma com regras de parada, guia e notas de modelagem; o que não se aplica SHALL ser listado como pulado, com o motivo.
@@ -74,3 +84,8 @@ Código: `crates/crafting/src/mdp.rs`, `crates/crafting/src/strategies/policy.rs
 
 - **WHEN** o problema passa de `max_states`
 - **THEN** o solver para com `Error::TooLarge`, sem travar quem chamou
+
+#### Scenario: Pool grande
+
+- **WHEN** os itens concretos passam de `policy_max_states`
+- **THEN** o otimizador resolve a política no MDP lumped de `Engine::mdp`, com os métodos que esse modelo segue, e diz isso nas notas
