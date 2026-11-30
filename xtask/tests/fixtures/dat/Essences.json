@@ -16,5 +16,17 @@
   "BaseItemType": 2,
   "Perfect": true,
   "Tier": 5
+ },
+ {
+  "_index": 3,
+  "BaseItemType": 3,
+  "Perfect": false,
+  "Tier": 1
+ },
+ {
+  "_index": 4,
+  "BaseItemType": 4,
+  "Perfect": false,
+  "Tier": 1
  }
 ]

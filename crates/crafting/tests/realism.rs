@@ -54,6 +54,34 @@ fn rates() -> TestRates {
         ("Perfect Chaos Orb", 60.0),
         ("Orb of Annulment", 5.0),
         ("Divine Orb", 400.0),
+        ("Lesser Essence of Battle", 0.3),
+        ("Lesser Essence of Ice", 0.3),
+        ("Lesser Essence of Seeking", 0.3),
+        ("Lesser Essence of Flames", 0.3),
+        ("Lesser Essence of Electricity", 0.3),
+        ("Lesser Essence of Abrasion", 0.3),
+        ("Lesser Essence of Haste", 0.3),
+        ("Essence of Battle", 1.5),
+        ("Essence of Ice", 1.5),
+        ("Essence of Seeking", 1.5),
+        ("Essence of Flames", 1.5),
+        ("Essence of Electricity", 1.5),
+        ("Essence of Abrasion", 1.5),
+        ("Essence of Haste", 1.5),
+        ("Greater Essence of Battle", 6.0),
+        ("Greater Essence of Ice", 6.0),
+        ("Greater Essence of Seeking", 6.0),
+        ("Greater Essence of Flames", 6.0),
+        ("Greater Essence of Electricity", 6.0),
+        ("Greater Essence of Abrasion", 6.0),
+        ("Greater Essence of Haste", 6.0),
+        ("Perfect Essence of Battle", 60.0),
+        ("Perfect Essence of Ice", 60.0),
+        ("Perfect Essence of Seeking", 60.0),
+        ("Perfect Essence of Flames", 60.0),
+        ("Perfect Essence of Electricity", 60.0),
+        ("Perfect Essence of Abrasion", 60.0),
+        ("Perfect Essence of Haste", 60.0),
         ("Fracturing Orb", 150.0),
         ("Hinekora's Lock", 4000.0),
         ("Omen of Sinistral Exaltation", 30.0),
@@ -251,6 +279,11 @@ fn real_crossbow_from_the_item_is_planned_realistically() {
         eprintln!("skipped: no real league data (data/forbidden-rites/ or EXILED_CRAFTING_DATA)");
         return;
     };
+    let has_essences = league
+        .dataset
+        .methods
+        .iter()
+        .any(|m| m.id.starts_with("currencyperfectessence"));
     let planner = EnginePlanner::from_league(&league).unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../item_parser/tests/fixtures/rare_crossbow_fractured_corrupted_simple.txt");
@@ -279,6 +312,22 @@ fn real_crossbow_from_the_item_is_planned_realistically() {
     // stays under the 10,000 divine "not realistic" cap.
     let best = plans.best().and_then(|p| p.expected_cost).unwrap();
     assert!(best < 10_000.0 * 400.0, "best plan costs {best} exalts");
+    // With the essences of the game tables (`--essences fetch`), essence plans compete:
+    // ranked, or (a debug build's slower search) left for lack of time, never refused.
+    if has_essences {
+        let ranked = plans.options.iter().any(|o| o.id.contains("essence"));
+        let refused: Vec<_> = plans
+            .skipped
+            .iter()
+            .filter(|s| s.id.contains("essence") && s.reason.contains("no price"))
+            .collect();
+        let reached = plans
+            .skipped
+            .iter()
+            .any(|s| s.id.contains("essence") && s.reason == "time budget ran out");
+        assert!(ranked || reached, "no essence plan considered");
+        assert!(refused.is_empty(), "essences refused: {refused:?}");
+    }
 }
 
 /// `omens.json` reaches the engine as omen pairs; an omen for a currency the league lacks

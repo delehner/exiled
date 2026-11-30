@@ -115,6 +115,17 @@ fn text_of<'a>(rows: &'a [Value], i: usize, column: &str) -> Option<&'a str> {
     rows.get(i)?[column].as_str().filter(|s| !s.is_empty())
 }
 
+/// Essences kept, by id prefix: the plain kinds (Lesser, normal, Greater, Perfect). The table
+/// also lists the Verisium Alloys (the league's new currency) and the corrupted essences
+/// (Breach, Hysteria...), whose use on an item is not confirmed as an essence's: left out
+/// rather than planned with a guessed mechanic.
+const PLAIN_ESSENCE: [&str; 4] = [
+    "currencyessence",
+    "currencylesseressence",
+    "currencygreateressence",
+    "currencyperfectessence",
+];
+
 /// The essences of the exported tables in `dir`, for the kept bases (`(class, tags)`) and
 /// mods (`known` ids). Also returns the guaranteed mods, which the mod list must keep even
 /// though they never roll at random.
@@ -146,7 +157,6 @@ pub fn convert(
     }
 
     let mut by_essence: BTreeMap<usize, BTreeSet<GuaranteedOut>> = BTreeMap::new();
-    let mut needed = BTreeSet::new();
     for em in &essence_mods {
         let (Some(e), Some(cat), Some(m)) = (
             row(em, "Essence"),
@@ -180,7 +190,6 @@ pub fn convert(
                 tags: tags.iter().map(|t| t.to_string()).collect(),
                 mod_id: mod_id.to_string(),
             });
-            needed.insert(mod_id.to_string());
         }
     }
 
@@ -203,6 +212,9 @@ pub fn convert(
             .next()
             .unwrap_or(base_id)
             .to_ascii_lowercase();
+        if !PLAIN_ESSENCE.iter().any(|p| id.starts_with(p)) {
+            continue;
+        }
         let perfect = ess["Perfect"].as_bool().unwrap_or(false);
         let mut mods: Vec<GuaranteedOut> = list.into_iter().collect();
         // Most specific class first: the engine takes the first entry the base matches.
@@ -219,7 +231,19 @@ pub fn convert(
             mods,
         });
     }
+    // A table layout the export no longer matches yields nothing: fail the build rather
+    // than publish a league without essences.
+    if !out.iter().any(|e| e.op == "essence") || !out.iter().any(|e| e.op == "perfect_essence") {
+        return Err(format!(
+            "{}: no essence or no perfect essence for the kept bases (table layout changed?)",
+            dir.display()
+        ));
+    }
     out.sort_by(|a, b| a.id.cmp(&b.id));
+    let needed: BTreeSet<String> = out
+        .iter()
+        .flat_map(|e| e.mods.iter().map(|m| m.mod_id.clone()))
+        .collect();
     Ok((
         EssencesFile {
             source: format!(
@@ -239,7 +263,8 @@ mod tests {
 
     /// A made-up export (`xtask/tests/fixtures/dat/`): one normal essence for rings and
     /// crossbows, one perfect, one corrupted (random outcome), a row without a mod and one
-    /// with a mod the league doesn't keep.
+    /// with a mod the league doesn't keep, a Verisium Alloy and a corrupted essence with a
+    /// fixed mod (both left out).
     #[test]
     fn converts_the_tables_into_essence_methods() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dat");
@@ -279,6 +304,10 @@ mod tests {
     fn missing_tables_and_bad_patches_are_errors() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/no-such-dir");
         assert!(convert(&dir, &[], &|_| true, "0.5.5.10").is_err());
+        // Tables that yield no essence for the kept bases fail instead of publishing none.
+        let dat = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dat");
+        let bases = vec![("Ring".to_string(), vec!["ring".to_string()])];
+        assert!(convert(&dat, &bases, &|_| false, "0.5.5.10").is_err());
         assert!(export(&dir, "0.5;rm").is_err());
     }
 }

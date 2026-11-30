@@ -13,5 +13,15 @@
   "_index": 2,
   "Id": "Metadata/Items/Currency/CurrencyEssenceHysteria",
   "Name": "Essence of Hysteria"
+ },
+ {
+  "_index": 3,
+  "Id": "Metadata/Items/Currency/CurrencyVerisiumAlloy1",
+  "Name": "Runic Alloy"
+ },
+ {
+  "_index": 4,
+  "Id": "Metadata/Items/Currency/CurrencyCorruptedEssenceBreach",
+  "Name": "Essence of the Breach"
  }
 ]
