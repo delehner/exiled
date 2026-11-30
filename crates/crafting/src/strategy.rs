@@ -17,6 +17,16 @@ use crate::target::Requirement;
 /// Most iterations a [`Step::Repeat`] may ask for (it is unrolled for the evaluators).
 pub const MAX_REPEAT: u32 = 64;
 
+/// Most instructions a compiled strategy may have: nested `repeat`s multiply, so the limit
+/// is checked while unrolling, before memory grows.
+pub const MAX_INSTRUCTIONS: usize = 50_000;
+
+fn too_long() -> Error {
+    Error::InvalidStrategy(format!(
+        "more than {MAX_INSTRUCTIONS} steps once repeats are unrolled"
+    ))
+}
+
 /// Method ids the built-in strategies use. Data that wants them must use these ids.
 pub mod ids {
     pub const TRANSMUTE: &str = "transmute";
@@ -309,6 +319,9 @@ fn emit(
     requirement: &mut impl FnMut(&Requirement) -> Result<usize, Error>,
 ) -> Result<(), Error> {
     for step in steps {
+        if out.len() > MAX_INSTRUCTIONS {
+            return Err(too_long());
+        }
         match step {
             Step::Use { method: m } => out.push(Instr::Use(method(m)?)),
             Step::UseUntil {
@@ -355,6 +368,9 @@ fn emit(
                 let exit = CondC::Not(Box::new(cond(until, requirement)?));
                 let mut exits = Vec::new();
                 for _ in 0..*max_times {
+                    if out.len() > MAX_INSTRUCTIONS {
+                        return Err(too_long());
+                    }
                     exits.push(out.len());
                     out.push(Instr::JumpUnless {
                         condition: exit.clone(),

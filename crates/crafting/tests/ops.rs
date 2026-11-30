@@ -659,3 +659,34 @@ fn invalid_omens_and_methods_are_refused() {
         "changes none",
     );
 }
+
+#[test]
+fn nested_repeats_are_refused_before_they_grow() {
+    let e = engine();
+    let mut steps = vec![Step::Use {
+        method: "chaos".into(),
+    }];
+    // 64^4 instructions once unrolled: refused, not allocated.
+    for _ in 0..4 {
+        steps = vec![Step::Repeat {
+            steps,
+            until: Condition::TargetHit,
+            max_times: 64,
+        }];
+    }
+    let s = Strategy {
+        name: "nested".into(),
+        stop_on_hit: true,
+        steps,
+    };
+    let err = e
+        .evaluate_exact(
+            &ring(&["mana", "fire"]),
+            &s,
+            &target(&[("Life", None)]),
+            &HashMap::new(),
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::InvalidStrategy(_)), "{err}");
+}
