@@ -152,6 +152,11 @@
   });
 
 
+  /** The question "Ask the assistant" pre-fills for the checked item (never sent by itself). */
+  function askPrompt(name: string): string {
+    return `I just price-checked ${name} (the last checked item). What is it worth, and is it an upgrade for my build?`;
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") hide();
   }
@@ -313,29 +318,31 @@
       {/if}
     </section>
 
-    {#if compareSlots.length || CRAFTABLE.includes(item.rarity)}
-      <nav class="links" aria-label="Item actions">
-        {#if compareSlots.length === 1}
-          <button
-            class="link"
-            onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-            >Compare to my {compareSlots[0]}</button
+    <nav class="links" aria-label="Item actions">
+      {#if compareSlots.length === 1}
+        <button
+          class="link"
+          onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
+          >Compare to my {compareSlots[0]}</button
+        >
+      {:else if compareSlots.length}
+        <span class="muted">Compare to my</span>
+        {#each compareSlots as slot (slot)}
+          <button class="link" onclick={() => navigate({ view: "upgrades", slot, compare: { kind: "last_checked" } })}
+            >{slot}</button
           >
-        {:else if compareSlots.length}
-          <span class="muted">Compare to my</span>
-          {#each compareSlots as slot (slot)}
-            <button class="link" onclick={() => navigate({ view: "upgrades", slot, compare: { kind: "last_checked" } })}
-              >{slot}</button
-            >
-          {/each}
-        {/if}
-        {#if CRAFTABLE.includes(item.rarity)}
-          <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-            >Craft this</button
-          >
-        {/if}
-      </nav>
-    {/if}
+        {/each}
+      {/if}
+      {#if CRAFTABLE.includes(item.rarity)}
+        <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
+          >Craft this</button
+        >
+      {/if}
+      <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
+      <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt(item.name ?? item.base_type) })}
+        >Ask the assistant</button
+      >
+    </nav>
 
     {#if item.modifiers.length}
       <ul class="mods">
