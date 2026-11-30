@@ -97,6 +97,9 @@ pub struct InvestmentStep {
     pub cumulative_cost: f64,
     /// What to do: buy (which tier, where the price came from) or the craft plan's steps.
     pub guide: Vec<String>,
+    /// `guide` as codes for the overlay's language, one per line.
+    #[serde(default)]
+    pub guide_texts: Vec<crate::Text>,
 }
 
 /// The build-wide plan: one option per slot that maximizes the total gain within the

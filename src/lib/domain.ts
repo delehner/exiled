@@ -121,6 +121,7 @@ export type Figures = "exact" | "simulated";
 export interface CraftPlanSummary {
   target: CraftTarget;
   method: string;
+  method_text?: Text | null;
   base_unit: string;
   /** Excludes everything in `unpriced` (counted as free). */
   expected_cost: number | null;
@@ -132,6 +133,8 @@ export interface CraftPlanSummary {
   expected_attempts: number | null;
   figures: Figures;
   steps: string[];
+  /** `steps` as codes, one per step (empty when unknown). */
+  step_texts?: Text[];
   unpriced: string[];
   data_version: string;
   /** Where the probabilities came from. */
@@ -163,6 +166,7 @@ export interface CraftPlanOption {
   chance_within_budget: number | null;
   risk: CraftRisk;
   notes: string[];
+  note_texts?: Text[];
   plan: CraftPlanSummary;
 }
 
@@ -170,6 +174,7 @@ export interface CraftPlanOption {
 export interface CraftSkipped {
   id: string;
   reason: string;
+  reason_text?: Text | null;
 }
 
 /** `domain::CraftPlans`: cheapest expected cost first; every number is an estimate. */
@@ -227,6 +232,7 @@ export interface InvestmentStep {
   marginal_gain: number;
   cumulative_cost: number;
   guide: string[];
+  guide_texts?: Text[];
 }
 
 /** `domain::InvestmentPlan`: one option per slot within the budget, in the order to invest. */

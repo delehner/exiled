@@ -416,9 +416,13 @@ fn agent_tool_answers_from_the_planner() {
     else {
         panic!("expected a plan");
     };
-    let direct = p
+    let mut direct = p
         .plan(&CraftTarget::from_slot(&slot).unwrap(), &r, None)
         .unwrap();
+    // The overlay's codes are left out of what the model reads.
+    assert!(direct.method_text.is_some() && !direct.step_texts.is_empty());
+    direct.method_text = None;
+    direct.step_texts.clear();
     assert_eq!(*plan, direct);
 }
 

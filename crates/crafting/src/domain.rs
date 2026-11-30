@@ -442,6 +442,7 @@ impl CraftPlanner for EnginePlanner {
                     unpriced.push(FRACTURED_BASE.into());
                 }
                 CraftPlanOption {
+                    note_texts: crate::texts::coded_all("note", &r.notes),
                     id: r.id.clone(),
                     policy: r.policy,
                     chance_within_budget: r.p_within_budget,
@@ -459,6 +460,7 @@ impl CraftPlanner for EnginePlanner {
                 .skipped
                 .into_iter()
                 .map(|s| CraftSkipped {
+                    reason_text: Some(crate::texts::coded("skip", &s.reason)),
                     id: s.id,
                     reason: s.reason,
                 })
@@ -483,6 +485,8 @@ impl EnginePlanner {
         let finite = |v: Option<f64>| v.filter(|x| x.is_finite());
         let p_hit = finite(r.p_hit).filter(|p| *p > 0.0 && *p <= 1.0);
         CraftPlanSummary {
+            method_text: Some(crate::texts::coded("name", &r.name)),
+            step_texts: r.guide_texts.clone(),
             target: target.clone(),
             method: r.name.clone(),
             base_unit: rates.base_unit().to_string(),
@@ -539,7 +543,13 @@ pub fn craft_plan_tool(
         .options
         .into_iter()
         .next()
-        .map(|o| ToolOutput::CraftPlan(Box::new(o.plan)))
+        .map(|o| {
+            // The model reads the English; the codes are for the overlay only.
+            let mut plan = o.plan;
+            plan.method_text = None;
+            plan.step_texts.clear();
+            ToolOutput::CraftPlan(Box::new(plan))
+        })
         .ok_or_else(|| failed(CraftError::Unreachable))
 }
 

@@ -83,9 +83,24 @@ fn cost() -> BuildCostSummary {
     }
 }
 
+/// Every step's guide codes say exactly its English lines (plain lines pass as is).
+fn guides_render(plan: &domain::InvestmentPlan) {
+    let catalog = domain::catalog::english();
+    for step in &plan.steps {
+        let rendered: Vec<String> = step
+            .guide_texts
+            .iter()
+            .map(|t| domain::catalog::render(t, &catalog).expect("known code"))
+            .collect();
+        assert_eq!(rendered, step.guide);
+    }
+}
+
 fn boots_plan(expected: f64, p90: f64) -> CraftPlanSummary {
     let target = profile().slot("Boots").cloned().unwrap();
     CraftPlanSummary {
+        method_text: None,
+        step_texts: Vec::new(),
         target: CraftTarget::from_slot(&target).unwrap(),
         method: "Essence spam".into(),
         base_unit: "Exalted Orb".into(),
@@ -296,6 +311,7 @@ fn short_budget_picks_the_best_combination_that_fits() {
     assert!((gain - plan.total_gain).abs() < 1e-9);
     assert_eq!(plan.steps.last().unwrap().cumulative_cost, plan.total_cost);
     assert!(plan.steps.iter().all(|s| !s.guide.is_empty()));
+    guides_render(&plan);
     // A bigger budget never plans less gain.
     let more = upgrades::report(&inputs(&profile, Some(&cost), &[], Some(30.0)));
     assert!(more.expected.unwrap().total_gain >= plan.total_gain - 1e-9);
@@ -346,6 +362,8 @@ fn conservative_view_counts_crafts_at_p90() {
             .and_then(|s| s.suggestion.cost)
     };
     assert_eq!(crafted(&expected), Some(60.0));
+    guides_render(&expected);
+    guides_render(&conservative);
     // At p90 the craft (400) does not fit 2 divines: the conservative plan buys instead.
     assert_eq!(crafted(&conservative), None);
     let chance = expected.fit_chance.unwrap();

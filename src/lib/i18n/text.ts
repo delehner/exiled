@@ -34,6 +34,8 @@ export function render(text: RustText): string {
   if (text.code === "plain") return text.params.text ?? "";
   const list = LISTS[text.code];
   if (text.code === "list_slash") return (text.items ?? []).map(render).join(" / ");
+  // `join_and`, `join_or`...: the parts joined by the catalog's separator (" and ").
+  if (text.code.startsWith("join_")) return (text.items ?? []).map(render).join(t(keyOf(text.code) as MessageKey));
   if (list) {
     const parts = (text.items ?? []).map(render);
     return new Intl.ListFormat(i18n.locale, { style: "long", type: list }).format(parts);

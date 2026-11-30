@@ -72,6 +72,18 @@ pub fn render(text: &Text, catalog: &BTreeMap<String, Message>) -> Option<String
         "list_and" => return parts("and"),
         "list_or" => return parts("or"),
         "list_unit" => return parts(""),
+        code if code.starts_with("join_") => {
+            let sep = match catalog.get(&format!("rust.{code}"))? {
+                Message::Plain(sep) => sep.clone(),
+                Message::Plural(_) => return None,
+            };
+            let items = text
+                .items
+                .iter()
+                .map(|t| render(t, catalog))
+                .collect::<Option<Vec<_>>>()?;
+            return Some(items.join(&sep));
+        }
         "list_slash" => {
             let items = text
                 .items

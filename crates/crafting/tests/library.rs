@@ -84,10 +84,25 @@ fn the_library_builds_every_template_the_data_allows() {
     // No desecrated target mod: no desecration plan.
     assert!(!ids.iter().any(|i| i.starts_with("desecration_finish")));
     assert!(skipped.is_empty(), "{skipped:?}");
-    // Every guide renders.
+    // Every guide renders, and its codes say exactly its English lines; every name too.
+    let catalog = domain::catalog::english();
     for c in &cands {
         let g = e.guide(&c.strategy, &target(), &c.start).unwrap();
         assert!(g.contains("1."), "{}", c.id);
+        let name = crafting::texts::coded("name", &c.name);
+        assert_ne!(name.code, "plain", "{}", c.name);
+        let texts = e
+            .guide_texts(&c.strategy, name, &target(), &c.start)
+            .unwrap();
+        let lines: Vec<&str> = g.lines().filter(|l| !l.trim().is_empty()).collect();
+        let rendered: Vec<String> = texts
+            .iter()
+            .map(|t| domain::catalog::render(t, &catalog).expect("known code"))
+            .collect();
+        assert_eq!(rendered, lines, "{}", c.id);
+        for note in &c.notes {
+            assert_ne!(crafting::texts::coded("note", note).code, "plain", "{note}");
+        }
     }
 }
 
