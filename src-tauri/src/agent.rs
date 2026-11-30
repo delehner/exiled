@@ -12,7 +12,12 @@
 //!   value, so the search spends it, and goes through the pricer's rate limiter without
 //!   retries. `build_cost` returns the last result and never starts a run (ADR 0006).
 //! - **Read-only.** No tool sends input to the game, reads the clipboard or writes files.
-//!   Until the last checked item is kept (#63), `last_checked` answers `NoItem`.
+//!   `price_item` of the last checked item reads the shell's `last_check` (its price
+//!   check's quote when it has one, so no new search), `NoItem` before any check.
+//! - **Same answers as the views.** `suggest_upgrades` is the upgrades view's `report`
+//!   (truncated to `limit`), `craft_plan` the Craft view's planner
+//!   (`crafting::craft_plan_for_agent`), `guide_next_steps` the guide's
+//!   `guide::agent::next_steps` (`guide::agent_next_steps`).
 //! - **Game log only with its own opt-in.** Progress reaches a tool output only through
 //!   `ProgressPermit::share` (never the character name).
 //! - **BYOK.** The key lives in the Windows Credential Manager (`keyring-core` with the
@@ -28,7 +33,7 @@ use domain::{
     ToolError, ToolOutput, TradePermit, TurnLimits,
 };
 use serde::Serialize;
-use tauri::{Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::settings::Settings;
 use crate::{BusyGuard, State, game_log, rare_options};
@@ -37,8 +42,8 @@ use crate::{BusyGuard, State, game_log, rare_options};
 const MESSAGE_EVENT: &str = "agent-message";
 /// A tool ran: `agent::ToolReport` (name, network use, ok, error, price origins).
 const TOOL_EVENT: &str = "agent-tool";
-/// Answer of the tools whose feature is not built yet (#64, #65, #67).
-const NOT_AVAILABLE: &str = "not available yet";
+/// Suggestions `suggest_upgrades` returns when the call sets no `limit`.
+const DEFAULT_UPGRADE_LIMIT: usize = 5;
 /// Longest player message accepted.
 const MAX_MESSAGE_CHARS: usize = 4000;
 
@@ -123,6 +128,7 @@ pub async fn agent_send(
     let limits = TurnLimits::from_settings(settings.trade_enabled, settings.assistant_trade)
         .with_progress_sharing(settings.log_enabled, settings.assistant_share_progress);
     let backend = Backend {
+        app: window.app_handle().clone(),
         state: state.clone(),
         settings: settings.clone(),
     };
@@ -367,6 +373,7 @@ mod key_store {
 
 /// The tools over the app state, with the settings of the message.
 struct Backend {
+    app: AppHandle,
     state: Arc<State>,
     settings: Settings,
 }
@@ -407,12 +414,34 @@ impl ToolBackend for Backend {
                     }
                     Ok(ToolOutput::SlotTargets(targets))
                 }
-                // Wired in small follow-ups when #67, #65 and #64 land.
-                ToolCall::CraftPlan { .. }
-                | ToolCall::SuggestUpgrades { .. }
-                | ToolCall::GuideNextSteps { .. } => Err(ToolError::Failed {
-                    message: NOT_AVAILABLE.into(),
-                }),
+                ToolCall::CraftPlan { slot } => {
+                    crate::crafting::craft_plan_for_agent(&self.app, &self.state, slot.clone())
+                        .await
+                }
+                ToolCall::SuggestUpgrades {
+                    slot,
+                    budget_divines,
+                    limit,
+                } => {
+                    let mut report = crate::upgrades::report(
+                        &self.app,
+                        &self.state,
+                        *budget_divines,
+                        slot.clone(),
+                    )
+                    .await
+                    .map_err(upgrade_error)?;
+                    report
+                        .suggestions
+                        .truncate(limit.map_or(DEFAULT_UPGRADE_LIMIT, usize::from));
+                    Ok(ToolOutput::SuggestUpgrades(Box::new(report)))
+                }
+                ToolCall::GuideNextSteps { level, count } => {
+                    // The log's progress only through the message's `ProgressPermit`.
+                    let shared =
+                        progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
+                    crate::guide::agent_next_steps(&self.state, *level, *count, shared).await
+                }
             }
         })
     }
@@ -450,9 +479,18 @@ impl Backend {
         item: &ItemRef,
         trade: Option<TradePermit>,
     ) -> Result<PricedItem, ToolError> {
+        // `base_value` in the league's base currency, from the poe2scout snapshot.
+        let snapshot = self.state.pricer.rates_snapshot().await;
+        let rates = || snapshot.as_deref().map(|r| r as &dyn Rates);
         let item = match item {
-            // The last checked item is not kept yet (#63).
-            ItemRef::LastChecked => return Err(ToolError::NoItem),
+            ItemRef::LastChecked => {
+                let check = self.state.last_checked().ok_or(ToolError::NoItem)?;
+                // Already priced by the player's price check: no new request.
+                if let Some(price) = check.price(rates()) {
+                    return Ok(priced(&check.item, Some(price), None));
+                }
+                check.item
+            }
             ItemRef::Slot { slot } => self
                 .build()
                 .await?
@@ -467,9 +505,6 @@ impl Backend {
                     .into(),
             })?,
         };
-        // `base_value` in the league's base currency, from the poe2scout snapshot.
-        let snapshot = self.state.pricer.rates_snapshot().await;
-        let rates = || snapshot.as_deref().map(|r| r as &dyn Rates);
         use item_parser::Rarity;
         match item.rarity {
             Rarity::Normal | Rarity::Magic | Rarity::Rare => {
@@ -538,5 +573,14 @@ fn priced(
             .unwrap_or_default(),
         price,
         note,
+    }
+}
+
+/// The upgrades report's errors as tool errors the model can act on.
+fn upgrade_error(message: String) -> ToolError {
+    if message.starts_with("Import a build") {
+        ToolError::NoBuild
+    } else {
+        ToolError::Failed { message }
     }
 }

@@ -35,7 +35,7 @@ mod updater;
 mod upgrades;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
@@ -97,12 +97,17 @@ struct State {
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
     game_log: Arc<game_log::GameLog>,
-    /// The item of the last price check, already parsed (never the clipboard text). In
-    /// memory only: a restart clears it. `None` until the first check, and after a check
-    /// that found no item. The links from the price view ("Compare to my slot", "Craft
-    /// this") and the agent's `ItemRef::LastChecked` read it (`get_last_check`).
-    last_check: Mutex<Option<item_parser::Item>>,
-    /// Last checked item and craft options for upgrade suggestions (`upgrades.rs`).
+    /// The last price check, already parsed (never the clipboard text), with its quote once
+    /// priced. In memory only: a restart clears it. `None` until the first check, and after
+    /// a check that found no item. The single source every feature reads: the links from
+    /// the price view ("Compare to my slot", "Craft this", `get_last_check`), the upgrades
+    /// (`upgrades.rs`), the Craft view's buy price (`crafting.rs`) and the agent's
+    /// `ItemRef::LastChecked` (`agent.rs`).
+    last_check: Mutex<Option<LastCheck>>,
+    /// Id of the latest price check, so a quote that arrives late never lands on a newer
+    /// item.
+    check_seq: AtomicU64,
+    /// Craft options for the upgrades' build-wide plan (`upgrades.rs`).
     upgrades: upgrades::Upgrades,
     /// Build guide: steps, tree data, typed level (`guide.rs`).
     guide: guide::Guide,
@@ -120,18 +125,61 @@ impl State {
             .clone()
     }
 
-    fn set_last_check(&self, item: Option<item_parser::Item>) {
+    /// A new price check: keeps its item (no quote yet) and returns the check's id for
+    /// [`State::set_last_quote`]. `None` (no item found) clears it. Either way the Craft
+    /// view's searches for the old item no longer apply.
+    fn set_last_check(&self, item: Option<item_parser::Item>) -> u64 {
+        let id = self.check_seq.fetch_add(1, Ordering::SeqCst) + 1;
         *self
             .last_check
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = item;
+            .unwrap_or_else(PoisonError::into_inner) = item.map(|item| LastCheck {
+            id,
+            item,
+            quote: None,
+        });
+        self.crafting.on_check();
+        id
     }
 
+    /// The quote of check `id`, when that check is still the last one.
+    fn set_last_quote(&self, id: u64, quote: pricing::Quote) {
+        let mut last = self
+            .last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(check) = last.as_mut().filter(|c| c.id == id) {
+            check.quote = Some(quote);
+        }
+    }
+
+    /// The item of the last price check.
     fn last_check(&self) -> Option<item_parser::Item> {
+        self.last_checked().map(|c| c.item)
+    }
+
+    /// The last price check with its quote (when it was priced).
+    fn last_checked(&self) -> Option<LastCheck> {
         self.last_check
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+}
+
+/// The last price check: the parsed item and, once priced, its quote. Converted to a
+/// `domain::Price` by each reader with the current rates (`LastCheck::price`).
+#[derive(Clone)]
+struct LastCheck {
+    id: u64,
+    item: item_parser::Item,
+    quote: Option<pricing::Quote>,
+}
+
+impl LastCheck {
+    /// The quote as a `domain::Price` in the league's base currency.
+    fn price(&self, rates: Option<&dyn domain::Rates>) -> Option<domain::Price> {
+        self.quote.as_ref().map(|q| q.to_price(rates))
     }
 }
 
@@ -177,6 +225,7 @@ pub fn run() {
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
                 last_check: Mutex::new(None),
+                check_seq: AtomicU64::new(0),
                 upgrades: upgrades::Upgrades::default(),
                 guide: guide::Guide::new(app.path().app_cache_dir()?),
                 crafting: crate::crafting::Crafting::default(),
@@ -586,22 +635,19 @@ fn price_check(app: &AppHandle) {
         Ok(item) => item,
         Err(_) => {
             state.set_last_check(None);
-            state.crafting.on_check(None);
             let _ = window.emit("check", CheckEvent::NotAnItem);
             return;
         }
     };
 
     // Before the `check` event, so a view opened from it already reads this item.
-    state.set_last_check(Some(item.clone()));
-    state.crafting.on_check(None);
+    let check_id = state.set_last_check(Some(item.clone()));
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
 
     tauri::async_runtime::spawn(async move {
         let event = price_event(&state, item).await;
-        state.upgrades.remember_check(&event);
         if let CheckEvent::Priced { quote, .. } = &event {
-            crafting::remember_check(&state, Some(quote.as_ref())).await;
+            state.set_last_quote(check_id, (**quote).clone());
         }
         let _ = window.emit("check", event);
     });

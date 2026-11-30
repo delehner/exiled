@@ -10,7 +10,7 @@
     type Rarity,
     type Settings,
   } from "./lib/types";
-  import { back, canGoBack, nav, navigate, showPriceCheck, type ItemSource } from "./lib/nav.svelte";
+  import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
   import QuoteView from "./lib/QuoteView.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
@@ -150,9 +150,6 @@
     return equipped.length ? equipped : itemSlots;
   });
 
-  function describe(source: ItemSource): string {
-    return source.kind === "slot" ? `For your ${source.slot}.` : "For the last checked item.";
-  }
 
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") hide();

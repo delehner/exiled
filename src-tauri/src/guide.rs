@@ -194,10 +194,9 @@ impl Guide {
     }
 }
 
-/// The steps for the agent's `guide_next_steps` (#66 wires it into its `ToolBackend`).
+/// The steps for the agent's `guide_next_steps` (its `ToolBackend` in `agent.rs`).
 /// The log's progress is used only when the caller holds a `ProgressPermit` and passes
 /// the [`SharedProgress`] it made; otherwise the stated, typed or build level.
-#[allow(dead_code)]
 pub async fn agent_next_steps(
     state: &State,
     stated_level: Option<u32>,

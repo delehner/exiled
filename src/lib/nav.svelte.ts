@@ -6,7 +6,7 @@
  * slot" or "craft this", from a build slot to its craft plan or upgrades, from a guide
  * step to the gear it asks for. Views never import each other; they only navigate.
  *
- * App.svelte renders the view of `nav.route` (views not built yet show a placeholder) and
+ * App.svelte renders the panel of `nav.route` (every view has its own) and
  * offers back; a panel links to another feature by calling `navigate`, never by importing
  * it. The checked item itself stays on the Rust side (`get_last_check`).
  *

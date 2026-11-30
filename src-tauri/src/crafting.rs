@@ -56,8 +56,6 @@ pub struct Crafting {
     running: AtomicBool,
     /// The last plan (any source), for a view that opens in the middle of a run.
     last: Mutex<Option<CraftView>>,
-    /// Price of the last checked item (from its price check), in memory only.
-    checked_price: Mutex<Option<Price>>,
     /// "Search buy price" results, by source, until the build or the checked item changes.
     searched: Mutex<Vec<(CraftSource, Price)>>,
     /// A "Search buy price" in flight.
@@ -155,9 +153,9 @@ pub struct CraftState {
 }
 
 impl Crafting {
-    /// The checked item changed: its old price and searches no longer apply.
-    pub fn on_check(&self, price: Option<Price>) {
-        *lock(&self.checked_price) = price;
+    /// The checked item changed (`State::set_last_check`): its searches no longer apply.
+    /// Its price is read from the shared last check.
+    pub fn on_check(&self) {
         lock(&self.searched).retain(|(s, _)| *s != CraftSource::LastChecked);
     }
 
@@ -327,6 +325,56 @@ fn load_league(
     Ok((loaded.league, loaded.origin))
 }
 
+/// Loads the league data the first time (which also gives the upgrades their craft
+/// options), for features that only need it loaded.
+pub(crate) async fn ensure_planner(
+    app: &AppHandle,
+    state: &State,
+    league: &str,
+) -> Result<(), String> {
+    planner(app, state, league).await.map(|_| ())
+}
+
+/// Time budget of one slot's plan in the upgrades' build-wide plan: it plans every
+/// non-unique slot in one go, so each gets less than the Craft view's search.
+const UPGRADE_SLOT_BUDGET_MS: u64 = 1_500;
+
+/// The shared planner as the upgrades see it: the best plan per slot with a shorter
+/// search ([`UPGRADE_SLOT_BUDGET_MS`]), so a build-wide plan stays responsive.
+struct SlotPlanner(Arc<::crafting::EnginePlanner>);
+
+impl CraftPlanner for SlotPlanner {
+    fn plan(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+    ) -> Result<domain::CraftPlanSummary, CraftError> {
+        let request = CraftRequest {
+            top: 1,
+            time_budget_ms: Some(UPGRADE_SLOT_BUDGET_MS),
+            ..CraftRequest::default()
+        };
+        self.0
+            .plans(target, rates, base_price, &request)?
+            .options
+            .into_iter()
+            .next()
+            .map(|o| o.plan)
+            .ok_or(CraftError::Unreachable)
+    }
+
+    fn plans(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+        request: &CraftRequest,
+    ) -> Result<CraftPlans, CraftError> {
+        self.0.plans(target, rates, base_price, request)
+    }
+}
+
 /// The planner, loading the league data the first time (off the UI thread). A planner on
 /// fallback data is replaced after [`RETRY_FALLBACK`].
 async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded, String> {
@@ -367,6 +415,12 @@ async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded,
         loaded.origin
     );
     *lock(&state.crafting.planner) = Some(loaded.clone());
+    // The upgrades' build-wide plan weighs crafting each slot with the same planner.
+    state
+        .upgrades
+        .set_craft_source(Arc::new(upgrades::PlannerOptions(SlotPlanner(
+            loaded.planner.clone(),
+        ))));
     Ok(loaded)
 }
 
@@ -431,13 +485,18 @@ async fn start(state: &State, source: &CraftSource) -> Result<CraftStart, String
     }
 }
 
+/// The price of the last checked item (its price check's quote), in the rates' base unit.
+fn checked_price(state: &State, rates: Option<&dyn Rates>) -> Option<Price> {
+    state.last_checked().and_then(|c| c.price(rates))
+}
+
 /// Buy prices for a source: build price tiers or the checked item's price, plus a trade
 /// search the player clicked. All from memory.
-fn buy_options(state: &State, source: &CraftSource) -> Vec<BuyOption> {
+fn buy_options(state: &State, source: &CraftSource, rates: Option<&dyn Rates>) -> Vec<BuyOption> {
     let mut out = Vec::new();
     match source {
         CraftSource::LastChecked => {
-            if let Some(p) = lock(&state.crafting.checked_price).clone() {
+            if let Some(p) = checked_price(state, rates) {
                 out.push(BuyOption {
                     label: "Checked item".into(),
                     base_value: p.base_value,
@@ -578,9 +637,10 @@ async fn run_plan(
     request.cancel = Some(cancel);
     let base_price = match &source {
         // A normal checked item is the base itself: its price is the base's.
-        CraftSource::LastChecked => checked_item(state)
-            .filter(|i| i.rarity == item_parser::Rarity::Normal)
-            .and_then(|_| lock(&state.crafting.checked_price).clone())
+        CraftSource::LastChecked => state
+            .last_checked()
+            .filter(|c| c.item.rarity == item_parser::Rarity::Normal)
+            .and_then(|c| c.price(Some(rates.as_ref())))
             .and_then(|p| p.base_value),
         CraftSource::Slot { .. } => None,
     };
@@ -594,7 +654,7 @@ async fn run_plan(
     Ok(CraftView {
         id,
         name: start.name,
-        buy: buy_options(state, &source),
+        buy: buy_options(state, &source, Some(rates.as_ref())),
         divine_price: rates.divine_price(),
         league: rates.league().to_string(),
         data_origin: loaded.origin,
@@ -692,21 +752,8 @@ pub async fn craft_buy_price(
     Ok(price)
 }
 
-/// The price of a checked item as a domain [`Price`], kept for "buy vs craft".
-pub async fn remember_check(state: &State, quote: Option<&pricing::Quote>) {
-    let price = match quote {
-        Some(q) => {
-            let rates = state.pricer.rates_snapshot().await;
-            Some(q.to_price(rates.as_ref().map(|r| r.as_ref() as &dyn Rates)))
-        }
-        None => None,
-    };
-    state.crafting.on_check(price);
-}
-
 /// The agent's `craft_plan` tool for a build slot (`domain::ToolCall::CraftPlan`): the same
 /// planner as the Craft view, with its default request. poe2scout only.
-#[allow(dead_code)] // Called by the agent's `ToolBackend` (#66).
 pub async fn craft_plan_for_agent(
     app: &AppHandle,
     state: &Arc<State>,
