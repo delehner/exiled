@@ -14,9 +14,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ::domain::{
-    BuildProfile, CraftError, CraftOptionSource, CraftPlanOption, CraftPlanSummary, CraftPlanner,
-    CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, SlotTarget,
-    StatKind, StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
+    BuildProfile, CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
+    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, StatKind, StatTarget,
+    ToolError, ToolOutput, WeightsOrigin as DomainWeights,
 };
 
 use crate::data::{Affix, ModDef, ModKind};
@@ -408,19 +408,6 @@ pub fn craft_plan_tool(
         .map_err(|e| ToolError::Failed {
             message: format!("no craft plan for {slot}: {e}"),
         })
-}
-
-/// Craft options per build slot for the upgrades optimizer (#65), with one set of rates.
-pub struct SlotCrafts<'a> {
-    pub planner: &'a dyn CraftPlanner,
-    pub rates: &'a dyn Rates,
-}
-
-impl CraftOptionSource for SlotCrafts<'_> {
-    fn craft_option(&self, slot: &SlotTarget) -> Option<CraftPlanSummary> {
-        let target = CraftTarget::from_slot(slot)?;
-        self.planner.plan(&target, self.rates, None).ok()
-    }
 }
 
 fn label(stat: &StatTarget) -> String {

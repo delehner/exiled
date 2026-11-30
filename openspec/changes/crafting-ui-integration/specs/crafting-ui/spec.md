@@ -48,20 +48,20 @@ Código: `crates/crafting/src/domain.rs`, `src-tauri/src/crafting.rs` (`cancel_c
 - **WHEN** o jogador clica em Cancel durante o cálculo
 - **THEN** o cálculo para logo e o resultado parcial vem marcado como incompleto
 
-### Requirement: Opção de craft para upgrades
+### Requirement: Planner compartilhado com upgrades
 
-O adaptador SHALL implementar `domain::CraftOptionSource` (`SlotCrafts`) para o otimizador de upgrades (#65): o melhor plano para um slot do build, ou nada para únicos, bases sem dados e alvos inalcançáveis.
+O planner SHALL poder ser compartilhado (`Arc<EnginePlanner>` implementa `domain::CraftPlanner`), para o otimizador de upgrades (#65, `upgrades::PlannerOptions`) usar o mesmo planner da tela de craft: o melhor plano para cada slot não único, nada para únicos, bases sem dados e alvos inalcançáveis.
 
-Código: `crates/crafting/src/domain.rs` (`SlotCrafts`), `crates/domain/src/craft.rs`
+Código: `crates/domain/src/craft.rs` (`impl CraftPlanner for Arc<T>`), `crates/crafting/src/domain.rs`
 
 #### Scenario: Slot único
 
-- **WHEN** o otimizador de upgrades pede a opção de craft de um slot com único
-- **THEN** recebe `None`
+- **WHEN** o otimizador de upgrades planeja os slots de um build com um anel único
+- **THEN** o anel único não recebe plano
 
 ### Requirement: Plano de craft sem trade
 
-`craft_plan(target: ItemRef)` SHALL aceitar um slot do build ou o último item checado, carregar os dados da liga de `data/` (regras de crafting só em dados, nunca no código), usar só `Pricer::rates_snapshot` e rodar fora da thread da UI, emitindo `craft-plan`. O comando MUST NOT fazer requisição ao trade.
+`craft_plan` SHALL aceitar um slot do build ou o último item checado, carregar os dados da liga publicados (download verificado do nosso site, com fallback para o cache e para os dados sintéticos embutidos), usar só `Pricer::rates_snapshot` e rodar fora da thread da UI, emitindo `craft-plan`. O comando MUST NOT fazer requisição ao trade.
 
 Código: `src-tauri/src/crafting.rs` (`craft_plan`, `craft_start`, `cancel_craft_plan`)
 
@@ -69,6 +69,11 @@ Código: `src-tauri/src/crafting.rs` (`craft_plan`, `craft_start`, `cancel_craft
 
 - **WHEN** o jogador clica em "Craft" num slot raro do Build view
 - **THEN** o plano aparece sem nenhuma requisição ao trade
+
+#### Scenario: Sem os dados da liga
+
+- **WHEN** o download dos dados da liga falha e não há cache
+- **THEN** o plano usa os dados sintéticos embutidos e a UI avisa que não são números reais
 
 ### Requirement: Únicos nunca oferecem craft
 

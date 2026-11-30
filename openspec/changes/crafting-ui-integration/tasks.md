@@ -4,11 +4,11 @@
 - [x] 1.2 `expected_cost` sem o que está em `unpriced`; `figures` exato ou simulado; `weights` com `WeightsOrigin`; `max_tier` como requisito
 - [x] 1.3 Testes com dados sintéticos; plano impossível com `CraftError`
 
-- [x] 1.4 `CraftPlanner::plans` com as estratégias ranqueadas do otimizador, orçamento, currencies, tempo e cancelamento; `CraftOptionSource` para #65
+- [x] 1.4 `CraftPlanner::plans` com as estratégias ranqueadas do otimizador, orçamento, currencies, tempo e cancelamento; `Arc<EnginePlanner>` como `CraftPlanner` para o `PlannerOptions` de #65
 
 ## 2. Shell
 
-- [x] 2.1 `src-tauri/src/crafting.rs`: dados da liga de `data/`, planner no `State`
+- [x] 2.1 `src-tauri/src/crafting.rs`: dados da liga publicados (`LeagueStore`, cache, fallback sintético avisado na UI), planner no `State`
 - [x] 2.2 `craft_plan(target: ItemRef)` fora da thread da UI com `rates_snapshot`; evento `craft-plan`
 - [x] 2.3 "Search buy price": uma busca + um fetch por clique (ADR 0005)
 - [x] 2.4 Ferramenta `craft_plan` do agente atendida pelo planner (`crafting::craft_plan_tool`, `craft_plan_for_agent` no shell; o `ToolBackend` de #66 chama)

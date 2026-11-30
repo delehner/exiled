@@ -1,8 +1,10 @@
 //! Craft view and "buy vs craft" (issue #67; `docs/architecture.md`, 3.1 and 3.2).
 //!
-//! - The league's crafting data comes from `data/<league>/` (bundled as a resource;
-//!   rules live in data, never in code), loaded once off the UI thread into a
-//!   `crafting::EnginePlanner`.
+//! - The league's crafting data (rules live in data, never in code) is the published bundle
+//!   for the poe2scout league (`crafting::remote::LeagueStore`: downloaded from our site
+//!   `updates/crafting-data/`, verified by SHA-256, cached), else an older cache, else the
+//!   synthetic league bundled with the app; loaded off the UI thread into a
+//!   `crafting::EnginePlanner`, and the view says which one it used.
 //! - `craft_plan` plans for a build slot or the last checked item with the poe2scout
 //!   rates (`Pricer::rates_snapshot`: no trade request), on a blocking thread with a time
 //!   budget; a new plan or `cancel_craft_plan` stops the previous one. The result also
@@ -14,10 +16,12 @@
 //!   poe2scout).
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use ::crafting::remote::{DataOrigin, Fetch, LeagueStore};
 use domain::{
     CraftError, CraftPlanner, CraftPlans, CraftRequest, CraftTarget, Price, PriceOrigin, Rates,
 };
@@ -42,7 +46,7 @@ pub enum CraftSource {
 /// Crafting state of the shell.
 #[derive(Default)]
 pub struct Crafting {
-    planner: Mutex<Option<Arc<::crafting::EnginePlanner>>>,
+    planner: Mutex<Option<Loaded>>,
     /// Serializes the first load (2 MB of JSON) so two views don't load it twice.
     loading: tauri::async_runtime::Mutex<()>,
     /// Id of the latest plan request; older runs are stale.
@@ -86,6 +90,9 @@ pub struct CraftView {
     pub buy: Vec<BuyOption>,
     pub divine_price: Option<f64>,
     pub league: String,
+    /// Where the crafting data came from: published (downloaded or cached), an older cache,
+    /// or the bundled synthetic league (the view warns about the last two).
+    pub data_origin: DataOrigin,
 }
 
 /// Why no plan came out: a `CraftError` from the planner, or a message (no rates, no
@@ -173,70 +180,194 @@ impl Crafting {
     }
 }
 
-/// Where the league folders are: the bundled `data/` resource, or the repository's in a
+/// How long a planner built from fallback data (older cache, bundled synthetic league) is
+/// kept before the next plan tries the download again.
+const RETRY_FALLBACK: Duration = Duration::from_secs(10 * 60);
+/// Timeout of one data download request.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The loaded league data.
+#[derive(Clone)]
+struct Loaded {
+    planner: Arc<::crafting::EnginePlanner>,
+    origin: DataOrigin,
+    at: Instant,
+}
+
+/// HTTPS GET for the league data (`crafting::remote::Fetch`): our own site only
+/// (`updates/crafting-data/`), nothing about the player is sent. Runs on a blocking thread.
+struct HttpFetch(reqwest::Client);
+
+impl Fetch for HttpFetch {
+    fn get(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        tauri::async_runtime::block_on(async {
+            let mut response = self
+                .0
+                .get(url)
+                .timeout(FETCH_TIMEOUT)
+                .send()
+                .await
+                .map_err(|e| e.without_url().to_string())?;
+            if !response.status().is_success() {
+                return Err(format!("HTTP {}", response.status().as_u16()));
+            }
+            if response.content_length().is_some_and(|n| n > max_bytes) {
+                return Err("response too large".into());
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|e| e.without_url().to_string())?
+            {
+                body.extend_from_slice(&chunk);
+                if body.len() as u64 > max_bytes {
+                    return Err("response too large".into());
+                }
+            }
+            Ok(body)
+        })
+    }
+}
+
+/// The synthetic league bundled with the app (offline fallback), or the repository's in a
 /// debug build run from the source tree.
-fn data_roots(app: &AppHandle) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+fn bundled_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
     if let Ok(dir) = app.path().resource_dir() {
-        roots.push(dir.join("data"));
+        dirs.push(dir.join("data").join(BUNDLED_ID));
     }
     if cfg!(debug_assertions) {
-        roots.push(PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data"
-        )));
+        dirs.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../data")).join(BUNDLED_ID));
     }
-    roots
+    dirs
 }
 
-/// The league folder for `league` (case-insensitive match on the manifest), else the last
-/// one (newest by name).
-fn pick_league(roots: &[PathBuf], league: &str) -> Result<::crafting::League, String> {
-    let folders: Vec<PathBuf> = roots
-        .iter()
-        .find_map(|r| {
-            ::crafting::League::folders(r)
-                .ok()
-                .filter(|f| !f.is_empty())
-        })
-        .ok_or_else(|| "no crafting data was found in the app's data folder".to_string())?;
-    let mut fallback = None;
-    for folder in &folders {
-        match ::crafting::League::load(folder) {
-            Ok(l) if l.manifest.league.eq_ignore_ascii_case(league) => return Ok(l),
-            Ok(l) => fallback = Some(l),
-            Err(e) => log::warn!("crafting data in {} is invalid: {e}", folder.display()),
+const BUNDLED_ID: &str = "synthetic";
+
+fn load_bundled(dirs: &[PathBuf]) -> Result<::crafting::League, ::crafting::LoadError> {
+    let mut last = None;
+    for dir in dirs {
+        match ::crafting::League::load(dir) {
+            Ok(league) => return Ok(league),
+            Err(e) => last = Some(e),
         }
     }
-    fallback.ok_or_else(|| "the crafting data could not be read".to_string())
+    Err(last.unwrap_or(::crafting::LoadError {
+        file: "data".into(),
+        message: "the bundled crafting data is missing".into(),
+    }))
 }
 
-/// The planner, loading the league data the first time (off the UI thread).
-async fn planner(
-    app: &AppHandle,
-    state: &State,
+/// The published league id for the poe2scout league: the index entry with that league name
+/// (exact, else the one the name contains, e.g. "Hardcore Forbidden Rites"), else the
+/// first one. Offline: the cached league folder with that name, else any cached one.
+fn league_id(fetch: &dyn Fetch, cache: &Path, league: &str) -> Option<String> {
+    let index = fetch
+        .get(
+            ::crafting::remote::DEFAULT_INDEX_URL,
+            ::crafting::remote::MAX_INDEX_BYTES,
+        )
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<::crafting::remote::Index>(&bytes).ok());
+    if let Some(index) = index {
+        let wanted = league.to_lowercase();
+        return index
+            .leagues
+            .iter()
+            .find(|e| e.league.to_lowercase() == wanted)
+            .or_else(|| {
+                index
+                    .leagues
+                    .iter()
+                    .find(|e| !e.league.is_empty() && wanted.contains(&e.league.to_lowercase()))
+            })
+            .or_else(|| index.leagues.first())
+            .map(|e| e.id.clone());
+    }
+    let slug: String = league
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let cached: Vec<String> = std::fs::read_dir(cache)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    cached
+        .iter()
+        .find(|id| slug.ends_with(id.as_str()))
+        .or_else(|| cached.iter().max())
+        .cloned()
+}
+
+/// Loads the league for `league`: the published bundle (downloaded or cached, verified),
+/// else an older cache, else the bundled synthetic league. Blocking: run off the UI thread.
+fn load_league(
+    fetch: &dyn Fetch,
+    cache: &Path,
     league: &str,
-) -> Result<Arc<::crafting::EnginePlanner>, String> {
-    if let Some(p) = lock(&state.crafting.planner).clone() {
-        return Ok(p);
+    bundled: &[PathBuf],
+) -> Result<(::crafting::League, DataOrigin), String> {
+    let store = LeagueStore::new(cache);
+    let loaded = match league_id(fetch, cache, league) {
+        Some(id) => store.load(&id, Some(fetch), || load_bundled(bundled)),
+        None => Ok(::crafting::remote::Loaded {
+            league: load_bundled(bundled).map_err(|e| e.to_string())?,
+            origin: DataOrigin::Bundled {
+                reason: "no published crafting data could be reached".into(),
+            },
+            sha256: None,
+        }),
+    }
+    .map_err(|e| format!("the crafting data could not be read: {e}"))?;
+    Ok((loaded.league, loaded.origin))
+}
+
+/// The planner, loading the league data the first time (off the UI thread). A planner on
+/// fallback data is replaced after [`RETRY_FALLBACK`].
+async fn planner(app: &AppHandle, state: &State, league: &str) -> Result<Loaded, String> {
+    let fresh = |l: &Loaded| {
+        matches!(l.origin, DataOrigin::Downloaded | DataOrigin::Current)
+            || l.at.elapsed() < RETRY_FALLBACK
+    };
+    if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
+        return Ok(l);
     }
     let _guard = state.crafting.loading.lock().await;
-    if let Some(p) = lock(&state.crafting.planner).clone() {
-        return Ok(p);
+    if let Some(l) = lock(&state.crafting.planner).clone().filter(fresh) {
+        return Ok(l);
     }
-    let roots = data_roots(app);
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("no cache folder for the crafting data: {e}"))?
+        .join("crafting-data");
+    let bundled = bundled_dirs(app);
     let league = league.to_string();
-    let planner = tauri::async_runtime::spawn_blocking(move || {
-        let data = pick_league(&roots, &league)?;
-        ::crafting::EnginePlanner::from_league(&data)
-            .map_err(|e| format!("the crafting data could not be used: {e}"))
+    let loaded = tauri::async_runtime::spawn_blocking(move || {
+        let fetch = HttpFetch(reqwest::Client::new());
+        let (data, origin) = load_league(&fetch, &cache, &league, &bundled)?;
+        let planner = ::crafting::EnginePlanner::from_league(&data)
+            .map_err(|e| format!("the crafting data could not be used: {e}"))?;
+        Ok::<_, String>(Loaded {
+            planner: Arc::new(planner),
+            origin,
+            at: Instant::now(),
+        })
     })
     .await
     .map_err(|e| format!("loading the crafting data failed: {e}"))??;
-    log::info!("crafting data loaded: {}", planner.data_version());
-    let planner = Arc::new(planner);
-    *lock(&state.crafting.planner) = Some(planner.clone());
-    Ok(planner)
+    log::info!(
+        "crafting data loaded: {} ({:?})",
+        loaded.planner.data_version(),
+        loaded.origin
+    );
+    *lock(&state.crafting.planner) = Some(loaded.clone());
+    Ok(loaded)
 }
 
 /// The build's item and target for `slot`.
@@ -438,7 +569,8 @@ async fn run_plan(
             "currency prices are unavailable (poe2scout): try again in a minute",
         )
     })?;
-    let planner = planner(app, state, rates.league()).await.map_err(fail)?;
+    let loaded = planner(app, state, rates.league()).await.map_err(fail)?;
+    let planner = loaded.planner.clone();
 
     let cancel = Arc::new(AtomicBool::new(false));
     *lock(&state.crafting.cancel) = Some(cancel.clone());
@@ -465,6 +597,7 @@ async fn run_plan(
         buy: buy_options(state, &source),
         divine_price: rates.divine_price(),
         league: rates.league().to_string(),
+        data_origin: loaded.origin,
         source,
         plans,
     })
@@ -498,8 +631,9 @@ pub async fn craft_currencies(
         .as_ref()
         .map(|r| r.league().to_string())
         .unwrap_or_default();
-    let planner = planner(&app, &state, &league).await?;
-    let names: BTreeSet<String> = planner
+    let loaded = planner(&app, &state, &league).await?;
+    let names: BTreeSet<String> = loaded
+        .planner
         .engine()
         .methods()
         .iter()
@@ -590,7 +724,10 @@ pub async fn craft_plan_for_agent(
         .rates_snapshot()
         .await
         .ok_or_else(|| failed("currency prices are unavailable (poe2scout)".into()))?;
-    let planner = planner(app, state, rates.league()).await.map_err(failed)?;
+    let planner = planner(app, state, rates.league())
+        .await
+        .map_err(failed)?
+        .planner;
     let profile = build.profile();
     tauri::async_runtime::spawn_blocking(move || {
         ::crafting::craft_plan_tool(planner.as_ref(), Some(&profile), &slot, rates.as_ref())

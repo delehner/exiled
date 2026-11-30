@@ -161,13 +161,6 @@ impl CraftPlans {
     }
 }
 
-/// A craft option for one build slot, for the upgrades optimizer (#65): "keep, buy or
-/// craft" per slot. Implemented by the crafting engine adapter; `None` when the slot is a
-/// unique, has no crafting data, or no plan reaches it.
-pub trait CraftOptionSource {
-    fn craft_option(&self, slot: &SlotTarget) -> Option<CraftPlanSummary>;
-}
-
 /// How a plan's figures were computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -272,6 +265,29 @@ pub trait CraftPlanner: Send + Sync {
                 plan,
             }],
         })
+    }
+}
+
+/// A shared planner is a planner (the shell keeps one `Arc` and hands it to the Craft view,
+/// the agent and the upgrades optimizer, e.g. `upgrades::PlannerOptions`).
+impl<T: CraftPlanner + ?Sized> CraftPlanner for Arc<T> {
+    fn plan(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+    ) -> Result<CraftPlanSummary, CraftError> {
+        (**self).plan(target, rates, base_price)
+    }
+
+    fn plans(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+        request: &CraftRequest,
+    ) -> Result<CraftPlans, CraftError> {
+        (**self).plans(target, rates, base_price, request)
     }
 }
 

@@ -161,7 +161,7 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Search again / Search buy price (click) | — | — | 1 + 1 | — | filters |
 | Price this build (click) | — | — | N, sequential, rate-limited (ADR 0006) | snapshot | filters |
 | Navigate, compare, upgrades, guide | — | — | — | — | nothing |
-| Craft plan | — | — | — | snapshot | nothing |
+| Craft plan | — | — | — | snapshot | nothing (the league data bundle is downloaded from our site, `updates/crafting-data/`, with no player data) |
 | Log watcher (setting on) | — | — | — | — | nothing |
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
 | Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |

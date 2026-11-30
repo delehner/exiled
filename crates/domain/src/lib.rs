@@ -43,8 +43,8 @@ pub mod upgrade;
 
 pub use build::{BuildProfile, SlotTarget, StatKind, StatTarget};
 pub use craft::{
-    CraftError, CraftOptionSource, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
-    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures,
+    CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans, CraftRequest,
+    CraftRisk, CraftSkipped, CraftTarget, Figures,
 };
 pub use guide::{GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};

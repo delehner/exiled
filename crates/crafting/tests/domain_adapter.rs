@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use crafting::{Engine, EnginePlanner, SlotCrafts};
+use crafting::{Engine, EnginePlanner};
 use domain::{
-    CraftError, CraftOptionSource, CraftPlanner, CraftRequest, CraftTarget, Figures, Rates,
-    SlotTarget, StatKind, StatTarget, WeightsOrigin,
+    CraftError, CraftPlanner, CraftRequest, CraftTarget, Figures, Rates, SlotTarget, StatKind,
+    StatTarget, WeightsOrigin,
 };
 
 const SYNTHETIC: &str = include_str!("fixtures/synthetic.json");
@@ -307,15 +307,25 @@ fn cancel_returns_early_and_says_so() {
     assert!(plans.timed_out);
 }
 
+/// What the upgrades optimizer (#65, `upgrades::PlannerOptions<P: CraftPlanner>`) does with a
+/// shared planner: every non-unique slot planned, uniques never.
+fn plan_slots<P: CraftPlanner>(
+    planner: P,
+    slots: &[SlotTarget],
+    rates: &dyn domain::Rates,
+) -> Vec<String> {
+    slots
+        .iter()
+        .filter_map(CraftTarget::from_slot)
+        .filter_map(|t| planner.plan(&t, rates, None).ok())
+        .filter_map(|p| p.target.slot)
+        .collect()
+}
+
 #[test]
-fn slots_become_craft_options_except_uniques() {
-    let p = planner();
-    let r = rates();
-    let source = SlotCrafts {
-        planner: &p,
-        rates: &r,
-    };
-    let mut slot = SlotTarget {
+fn a_shared_planner_plans_build_slots_except_uniques() {
+    let p = Arc::new(planner());
+    let rare = SlotTarget {
         slots: vec!["Ring 1".into()],
         name: "Grim Loop".into(),
         item_class: Some("Rings".into()),
@@ -329,15 +339,29 @@ fn slots_become_craft_options_except_uniques() {
             None,
         )],
     };
-    let option = source.craft_option(&slot).unwrap();
-    assert_eq!(option.target.slot.as_deref(), Some("Ring 1"));
-    assert!(matches!(
-        option.figures,
-        Figures::Exact | Figures::Simulated
-    ));
-    slot.unique_name = Some("Some Unique".into());
-    slot.rarity = Some("unique".into());
-    assert!(source.craft_option(&slot).is_none());
+    let unique = SlotTarget {
+        slots: vec!["Ring 2".into()],
+        unique_name: Some("Some Unique".into()),
+        rarity: Some("unique".into()),
+        ..rare.clone()
+    };
+    assert_eq!(
+        plan_slots(p.clone(), &[rare, unique], &rates()),
+        vec!["Ring 1".to_string()]
+    );
+    let _figures: Figures = p
+        .plan(
+            &ring(vec![stat(
+                "+# to maximum Life",
+                StatKind::Prefix,
+                None,
+                None,
+            )]),
+            &rates(),
+            Some(1.0),
+        )
+        .unwrap()
+        .figures;
 }
 
 #[test]
@@ -382,8 +406,22 @@ fn agent_tool_answers_from_the_planner() {
 #[test]
 #[ignore]
 fn real_data_ring_plan() {
+    // A generated league (`cargo xtask crafting-data`, gitignored) or `EXILED_LEAGUE_DIR`.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-    let folder = crafting::League::folders(&root).unwrap().pop().unwrap();
+    let folder = match std::env::var_os("EXILED_LEAGUE_DIR") {
+        Some(dir) => dir.into(),
+        None => match crafting::League::folders(&root)
+            .unwrap_or_default()
+            .into_iter()
+            .rfind(|f| !f.ends_with("synthetic"))
+        {
+            Some(f) => f,
+            None => {
+                println!("skipped: no generated league in data/ (cargo xtask crafting-data)");
+                return;
+            }
+        },
+    };
     let league = crafting::League::load(&folder).unwrap();
     let p = EnginePlanner::from_league(&league).unwrap();
     let base = league

@@ -55,6 +55,12 @@
     buy: BuyOption[];
     divine_price: number | null;
     league: string;
+    /** `crafting::remote::DataOrigin`. */
+    data_origin:
+      | { kind: "downloaded" }
+      | { kind: "current" }
+      | { kind: "stale"; reason: string }
+      | { kind: "bundled"; reason: string };
   }
   interface CraftFailure {
     id: number;
@@ -334,6 +340,14 @@
     <p class="label">
       Estimates · weights {WEIGHTS[plans.weights]} · data {plans.data_version} · prices poe2scout ({view.league})
     </p>
+    {#if view.data_origin.kind === "bundled"}
+      <p class="error" role="alert">
+        The crafting data for this league could not be downloaded ({view.data_origin.reason}): these plans use the
+        made-up test data bundled with exiled and are not real figures.
+      </p>
+    {:else if view.data_origin.kind === "stale"}
+      <p class="note">Using older crafting data ({view.data_origin.reason}).</p>
+    {/if}
     {#if plans.unmatched.length}
       <p class="note">Not in the crafting data, left out: {plans.unmatched.join("; ")}</p>
     {/if}
