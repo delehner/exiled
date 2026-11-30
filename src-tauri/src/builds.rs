@@ -125,8 +125,12 @@ impl Builds {
         let Some(build) = self.active().await? else {
             return Ok(None);
         };
-        let cost = lock(&self.cost).as_ref().map(pricing::BuildCost::summary);
-        Ok(Some((build.profile(), cost)))
+        Ok(Some((build.profile(), self.cost_summary())))
+    }
+
+    /// The last build price reduced to what other features read (crafting's buy prices).
+    pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
+        lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
     }
 }
 
@@ -196,6 +200,7 @@ pub async fn import_build(
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
     *lock(&builds.cost) = None;
+    state.crafting.on_build_changed();
     Ok(summary)
 }
 
@@ -216,6 +221,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     *lock(&builds.stored_code) = None;
     *lock(&builds.current) = None;
     *lock(&builds.cost) = None;
+    state.crafting.on_build_changed();
     Ok(())
 }
 

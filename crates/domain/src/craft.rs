@@ -3,6 +3,9 @@
 //! methods, simulator, decision tree); it implements [`CraftPlanner`] by converting from
 //! these types, so upgrades, the UI and the agent never depend on its internals.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use serde::{Deserialize, Serialize};
 
 use crate::build::{SlotTarget, StatTarget};
@@ -51,6 +54,110 @@ impl CraftTarget {
             min_item_level: None,
             stats,
         })
+    }
+
+    /// The craft target for a checked item (the hotkey's parsed item): its rolled lines,
+    /// as [`CraftTarget::from_slot`] reads a build slot, on its base and at least its item
+    /// level. `None` for uniques and for items that are not crafted (currency, gems).
+    pub fn from_item(item: &item_parser::Item) -> Option<Self> {
+        use item_parser::Rarity;
+        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+            return None;
+        }
+        let slot = SlotTarget::from_item(Vec::new(), item);
+        let mut target = Self::from_slot(&slot)?;
+        target.min_item_level = item.item_level;
+        Some(target)
+    }
+}
+
+/// What the player asks of a craft plan beyond the target (Craft view: budget, the
+/// currencies they want to use, how many plans to compare). All money in
+/// [`Rates::base_unit`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CraftRequest {
+    /// Report each plan's chance to finish within this much (base unit).
+    pub budget: Option<f64>,
+    /// Only use these currencies (price names, e.g. "Exalted Orb"); empty = any with a
+    /// price.
+    pub currencies: Vec<String>,
+    /// How many plans to return (0 = the planner's default).
+    pub top: usize,
+    /// Wall-clock budget for the whole search in milliseconds (`None` = the planner's
+    /// default); what is not priced in time is listed in [`CraftPlans::skipped`].
+    pub time_budget_ms: Option<u64>,
+    /// Set from another thread to stop early (the Craft view's Cancel); never serialised.
+    #[serde(skip)]
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+impl PartialEq for CraftRequest {
+    fn eq(&self, other: &Self) -> bool {
+        self.budget == other.budget
+            && self.currencies == other.currencies
+            && self.top == other.top
+            && self.time_budget_ms == other.time_budget_ms
+    }
+}
+
+/// How much the total cost of a plan spreads around its mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CraftRisk {
+    /// Standard deviation under half the mean.
+    Low,
+    /// Up to once the mean.
+    Medium,
+    /// More than the mean: some crafts cost several times the average.
+    High,
+    #[default]
+    Unknown,
+}
+
+/// One of the ranked plans for a target.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CraftPlanOption {
+    /// Stable id of the strategy (`"essence_spam:<id>"`, `"policy"`...).
+    pub id: String,
+    /// The optimal policy (best action for every item state) rather than a fixed recipe.
+    pub policy: bool,
+    /// Chance the craft finishes within [`CraftRequest::budget`].
+    pub chance_within_budget: Option<f64>,
+    pub risk: CraftRisk,
+    /// Modelling notes the player should know (assumptions, unconfirmed mechanics).
+    pub notes: Vec<String>,
+    pub plan: CraftPlanSummary,
+}
+
+/// A strategy the planner did not rank, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CraftSkipped {
+    pub id: String,
+    pub reason: String,
+}
+
+/// The ranked plans for a target: cheapest expected cost first. All costs are estimates
+/// in `base_unit`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CraftPlans {
+    /// The target as planned (item level filled in when the planner chose it).
+    pub target: CraftTarget,
+    pub base_unit: String,
+    pub options: Vec<CraftPlanOption>,
+    pub skipped: Vec<CraftSkipped>,
+    /// Target stats the crafting data has no mod for: left out of the plans.
+    pub unmatched: Vec<String>,
+    /// The time budget or a cancel stopped the search before every strategy was priced.
+    pub timed_out: bool,
+    pub data_version: String,
+    pub weights: WeightsOrigin,
+}
+
+impl CraftPlans {
+    /// The cheapest plan, when there is one.
+    pub fn best(&self) -> Option<&CraftPlanSummary> {
+        self.options.first().map(|o| &o.plan)
     }
 }
 
@@ -129,6 +236,59 @@ pub trait CraftPlanner: Send + Sync {
         rates: &dyn Rates,
         base_price: Option<f64>,
     ) -> Result<CraftPlanSummary, CraftError>;
+
+    /// Every plan worth comparing for `target`, cheapest first, with the request's budget,
+    /// currencies and limits. The default wraps [`CraftPlanner::plan`] (one plan).
+    fn plans(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+        request: &CraftRequest,
+    ) -> Result<CraftPlans, CraftError> {
+        let _ = request;
+        let plan = self.plan(target, rates, base_price)?;
+        Ok(CraftPlans {
+            target: plan.target.clone(),
+            base_unit: plan.base_unit.clone(),
+            data_version: plan.data_version.clone(),
+            weights: plan.weights,
+            skipped: Vec::new(),
+            unmatched: Vec::new(),
+            timed_out: false,
+            options: vec![CraftPlanOption {
+                id: plan.method.clone(),
+                policy: false,
+                chance_within_budget: None,
+                risk: CraftRisk::Unknown,
+                notes: Vec::new(),
+                plan,
+            }],
+        })
+    }
+}
+
+/// A shared planner is a planner (the shell keeps one `Arc` and hands it to the Craft view,
+/// the agent and the upgrades optimizer, e.g. `upgrades::PlannerOptions`).
+impl<T: CraftPlanner + ?Sized> CraftPlanner for Arc<T> {
+    fn plan(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+    ) -> Result<CraftPlanSummary, CraftError> {
+        (**self).plan(target, rates, base_price)
+    }
+
+    fn plans(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+        request: &CraftRequest,
+    ) -> Result<CraftPlans, CraftError> {
+        (**self).plans(target, rates, base_price, request)
+    }
 }
 
 #[cfg(test)]
@@ -171,6 +331,28 @@ mod tests {
             unique_name: unique.then(|| "Some Unique".to_string()),
             stats: Vec::new(),
         }
+    }
+
+    #[test]
+    fn checked_item_becomes_a_target_at_its_item_level() {
+        let item = item_parser::parse(
+            "Item Class: Rings\nRarity: Rare\nGrim Loop\nGold Ring\n--------\nItem Level: 79\n--------\n+30% to Fire Resistance\n",
+        )
+        .unwrap();
+        let craft = CraftTarget::from_item(&item).unwrap();
+        assert_eq!(craft.min_item_level, Some(79));
+        assert_eq!(craft.base_type.as_deref(), Some("Gold Ring"));
+        assert_eq!(craft.slot, None);
+        assert_eq!(craft.stats.len(), 1);
+    }
+
+    #[test]
+    fn unique_checked_item_is_not_crafted() {
+        let item = item_parser::parse(
+            "Item Class: Rings\nRarity: Unique\nSome Unique\nGold Ring\n--------\nItem Level: 79\n--------\n+30% to Fire Resistance\n",
+        )
+        .unwrap();
+        assert!(CraftTarget::from_item(&item).is_none());
     }
 
     #[test]

@@ -507,6 +507,7 @@ dependencies = [
 name = "crafting"
 version = "0.1.0"
 dependencies = [
+ "domain",
  "item_parser",
  "serde",
  "serde_json",
@@ -882,6 +883,7 @@ name = "exiled"
 version = "0.2.0"
 dependencies = [
  "build",
+ "crafting",
  "domain",
  "file_log",
  "guide",

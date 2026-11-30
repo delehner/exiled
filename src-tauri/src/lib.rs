@@ -23,6 +23,7 @@
 
 mod builds;
 mod capture;
+mod crafting;
 mod game_log;
 mod guide;
 mod hotkeys;
@@ -104,6 +105,8 @@ struct State {
     upgrades: upgrades::Upgrades,
     /// Build guide: steps, tree data, typed level (`guide.rs`).
     guide: guide::Guide,
+    /// Craft plans, buy prices and the crafting data (`crafting.rs`).
+    crafting: crate::crafting::Crafting,
 }
 
 impl State {
@@ -119,6 +122,13 @@ impl State {
             .last_check
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = item;
+    }
+
+    fn last_check(&self) -> Option<item_parser::Item> {
+        self.last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -166,6 +176,7 @@ pub fn run() {
                 last_check: Mutex::new(None),
                 upgrades: upgrades::Upgrades::default(),
                 guide: guide::Guide::new(app.path().app_cache_dir()?),
+                crafting: crate::crafting::Crafting::default(),
             });
             app.manage(state.clone());
             guide::follow_log(app.handle());
@@ -227,6 +238,12 @@ pub fn run() {
             upgrades::suggest_upgrades,
             guide::get_guide,
             guide::set_guide_level,
+            crafting::craft_start,
+            crafting::craft_plan,
+            crafting::cancel_craft_plan,
+            crafting::get_craft_state,
+            crafting::craft_currencies,
+            crafting::craft_buy_price,
             updater::check_update,
             updater::pending_update,
             updater::install_update
@@ -303,11 +320,7 @@ async fn get_log_status(
 /// item). Reads memory only: no clipboard read, no request.
 #[tauri::command]
 fn get_last_check(state: tauri::State<'_, Arc<State>>) -> Option<item_parser::Item> {
-    state
-        .last_check
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    state.last_check()
 }
 
 /// Equipment slots an item of this `Item Class:` fits, in canonical order (rings: three,
@@ -561,6 +574,7 @@ fn price_check(app: &AppHandle) {
         Ok(item) => item,
         Err(_) => {
             state.set_last_check(None);
+            state.crafting.on_check(None);
             let _ = window.emit("check", CheckEvent::NotAnItem);
             return;
         }
@@ -568,11 +582,15 @@ fn price_check(app: &AppHandle) {
 
     // Before the `check` event, so a view opened from it already reads this item.
     state.set_last_check(Some(item.clone()));
+    state.crafting.on_check(None);
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
 
     tauri::async_runtime::spawn(async move {
         let event = price_event(&state, item).await;
         state.upgrades.remember_check(&event);
+        if let CheckEvent::Priced { quote, .. } = &event {
+            crafting::remember_check(&state, Some(quote.as_ref())).await;
+        }
         let _ = window.emit("check", event);
     });
 }

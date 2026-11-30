@@ -97,6 +97,19 @@ Click **Upgrades** in the overlay header (with a build imported). Everything her
 
 Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options appear once crafting plans are available.
 
+### Craft plans (buy vs craft)
+
+From a price check of a normal, magic or rare item click **Craft this**; from the Build view click **Craft** next to a slot (not for uniques: they are bought, never crafted). exiled finds the cheapest ways to craft that item from a new base with the currencies the crafting data knows, and shows up to five, cheapest first:
+
+- each with its mean cost, p50 and p90 (half and nine in ten of the crafts cost less), the chance per attempt, the chance to finish within your **Budget** (when you set one) and the risk (how much the cost spreads);
+- **best policy** is the optimal plan that decides at every step what to use next; the others are fixed recipes (transmute → augment → regal → exalt, essence spam, chaos spam, omens...). Click a plan for its steps; decision points ("If…", "Otherwise", "Start over") are highlighted.
+
+Uncheck stats you don't need, pick the worst tier you accept, set the item level, a budget, or under **Currencies** the ones you have (only those are used), then click **Plan** again. **Cancel** stops a long plan and shows what it priced so far. Stat lines the crafting data does not know are listed and left out.
+
+**Buy vs craft** compares the best plan with a buy price: the slot's prices from **Price this build**, or the price check's price for a checked item. **Search buy price** runs one trade search for that item, only when you click it and only with the trade site on.
+
+Every number is an estimate: the game files only say which mods can roll, not how often, so mods are taken as equally likely (the label says where the weights come from), and currencies are priced with poe2scout (currencies without a price are not used). Planning never sends a request to the trade site.
+
 ### Settings
 
 The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens the settings:

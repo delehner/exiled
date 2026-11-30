@@ -25,6 +25,7 @@ Early development. What exists today:
 - Upgrades view: compare the last checked item with your build's slot, rank upgrades by gain per divine and, for a budget, the slots to invest in first (buy or craft), with the chance the plan fits the budget. Uses only what the app already has: no new trade search.
 - `crates/upgrades`: slot comparison, ranking and the build-wide budget plan (knapsack with resistance and attribute caps), pure Rust.
 - `crates/guide`: the build guide: passives (in order, with Grinding Gear Games' official passive tree data), gems and gear by level from the imported build, and where you are in it.
+- Craft view: from a price check (**Craft this**) or a Build view slot (**Craft**), the cheapest ways to craft the item with mean, p50/p90, chance within a budget and the steps, and buy vs craft against the build or trade price; estimates from the game data, no trade request unless you click **Search buy price** ([`docs/install.md`](docs/install.md#craft-plans-buy-vs-craft)).
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config) and the summary the Build view shows.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases. What the app does, requirement by requirement, is specified with OpenSpec in [`openspec/specs/`](openspec/specs/); work in progress is in [`openspec/changes/`](openspec/changes/).

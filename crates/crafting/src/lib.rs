@@ -13,6 +13,9 @@
 //!   pairs, essences, alloys, bones, fracturing, foresight) and [`Engine::optimize`], which
 //!   prices them all and ranks them next to the best policy from [`mdp`] (stochastic
 //!   shortest path over item states, solved on concrete items or on the lumped [`Mdp`]).
+//! - [`domain`]: `domain::CraftPlanner` for the rest of the app (ADR 0009): a build slot or a
+//!   checked item as the engine's target, the optimizer's ranking as `CraftPlanSummary`s in
+//!   the base unit of the poe2scout rates ([`EnginePlanner`]).
 //! - [`weights`]: pluggable mod weights ([`Engine::with_weights`]) with a [`Confidence`] on
 //!   each chance; [`Engine::infer`]: which method explains an observed before/after change.
 //!
@@ -20,6 +23,7 @@
 //! weights; see `docs/research/crafting-data.md`): show them as such, with the data source.
 
 pub mod data;
+pub mod domain;
 mod engine;
 mod evaluate;
 mod from_parsed;
@@ -37,6 +41,7 @@ mod target;
 pub mod weights;
 
 pub use data::{Affix, Dataset, Rarity};
+pub use domain::{EnginePlanner, MappedTarget, RatesPrices, craft_plan_tool};
 pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
 pub use evaluate::{
     Estimate, Evaluation, ExactModel, FnPrices, Prices, SimOptions, SimStop, Simulation, Usage,

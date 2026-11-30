@@ -46,7 +46,7 @@ All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to 
 | Price | `Price` (display value + unit, **`base_value`** in the league's base currency, origin, range, listings, url) | `pricing::Quote::to_price` | upgrades, crafting, agent, UI |
 | Rates | trait `Rates` (base unit, divine price, currency values) | `pricing::Snapshot` via `Pricer::rates_snapshot()` | crafting, upgrades, agent |
 | Build cost | `BuildCostSummary`, `SlotCostSummary` (per tier, base unit, slots missing per tier; `partial` when any is missing or the run stopped) | `pricing::BuildCost::summary()` | upgrades, agent |
-| Craft target / plan | `CraftTarget` (from a `SlotTarget`: rolled lines only, `max_tier` preferred over the exact PoB roll), `CraftPlanSummary` (expected cost excluding what is listed in `unpriced`, std dev, p10/p50/p90, chance per attempt, exact or simulated, steps, data version, `WeightsOrigin`; mirrors the engine's `Evaluation`, #70), trait `CraftPlanner` (`plan(target, rates, base_price?)`) | crafting engine adapter | upgrades, UI, agent |
+| Craft target / plan | `CraftTarget` (from a `SlotTarget`: rolled lines only, `max_tier` preferred over the exact PoB roll), `CraftPlanSummary` (expected cost excluding what is listed in `unpriced`, std dev, p10/p50/p90, chance per attempt, exact or simulated, steps, data version, `WeightsOrigin`; mirrors the engine's `Evaluation`, #70), trait `CraftPlanner` (`plan(target, rates, base_price?)`; `plans(..., CraftRequest)` → `CraftPlans`: the ranked options with chance within budget, risk and notes, skipped strategies, unmatched stats), `CraftOptionSource` (best plan per build slot, for the upgrades optimizer) | crafting engine adapter (`crafting/src/domain.rs`) | upgrades, UI, agent |
 | Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine), `UpgradeReport` (suggestions + `InvestmentPlan` per `RiskView`: expected / conservative p90; steps in invest order, fit chance, `Solver`) | `upgrades` | UI, agent |
 | Guide | `GuideStep` (passives, ascendancy, gem, gear, note), `GuidePosition` | `guide` | UI, agent |
 | Agent tools | `ToolName`, `ToolSpec`, `ToolCall`, `ToolOutput`, `ToolError`, `TurnBudget`, `TradePermit`, `ProgressPermit`, trait `ToolBackend` | `domain::tools` | `agent`, shell |
@@ -163,7 +163,7 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Search again / Search buy price (click) | — | — | 1 + 1 | — | filters |
 | Price this build (click) | — | — | N, sequential, rate-limited (ADR 0006) | snapshot | filters |
 | Navigate, compare, upgrades, guide | — | — | — | — | nothing |
-| Craft plan | — | — | — | snapshot | nothing |
+| Craft plan | — | — | — | snapshot | nothing (the league data bundle is downloaded from our site, `updates/crafting-data/`, with no player data) |
 | Log watcher (setting on) | — | — | — | — | nothing |
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
 | Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |

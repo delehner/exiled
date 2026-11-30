@@ -19,6 +19,7 @@
   import UpdateBanner from "./lib/UpdateBanner.svelte";
   import Placeholder from "./lib/Placeholder.svelte";
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
+  import CraftPanel from "./lib/CraftPanel.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -243,7 +244,14 @@
       <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />
     {/key}
   {:else if nav.route.view === "craft"}
-    <Placeholder title="Craft plan" detail={describe(nav.route.target)} />
+    {#key nav.route}
+      <CraftPanel
+        source={nav.route.target}
+        {clickThrough}
+        tradeEnabled={settings.trade_enabled}
+        onopensettings={() => navigate({ view: "settings" })}
+      />
+    {/key}
   {:else if nav.route.view === "agent"}
     <Placeholder title="Assistant" />
   {:else if !check}

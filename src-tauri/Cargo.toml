@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 build = { path = "../crates/build" }
+crafting = { path = "../crates/crafting" }
 domain = { path = "../crates/domain" }
 file_log = { path = "../crates/file_log" }
 guide = { path = "../crates/guide" }
@@ -23,8 +24,9 @@ hotkey = { path = "../crates/hotkey" }
 item_parser = { path = "../crates/item_parser" }
 log_watcher = { path = "../crates/log_watcher" }
 pricing = { path = "../crates/pricing" }
-# Downloads the guide's passive tree data from our CDN (guide.rs); same version and
-# features as crates/pricing, so no new crate.
+# HTTPS to our site only: the build guide's passive tree data (guide.rs) and the crafting
+# league data bundles (crafting.rs); same version and features as crates/pricing, so no
+# new crate.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 upgrades = { path = "../crates/upgrades" }
 tauri = { version = "2", features = ["tray-icon"] }
