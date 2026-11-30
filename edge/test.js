@@ -21,6 +21,13 @@ const cases = [
   ["\\\\evil", "", ["301", "/evil/"]],
   ["///evil//x", "", ["301", "/evil/x/"]],
   ["//", "", "/"],
+  // Updater channel (release.yml): files pass through untouched.
+  ["/updates/latest.json", "", "/updates/latest.json"],
+  ["/updates/exiled_0.2.0_x64-setup.exe", "", "/updates/exiled_0.2.0_x64-setup.exe"],
+  ["/updates/exiled_0.2.0_x64-setup.exe.sig", "", "/updates/exiled_0.2.0_x64-setup.exe.sig"],
+  ["/updates/Exiled%200.2.0_x64-setup.exe", "", "/updates/Exiled%200.2.0_x64-setup.exe"],
+  ["/updates/latest.json", "t=1", "/updates/latest.json"],
+  ["/updates", "", ["301", "/updates/"]],
 ];
 
 (async () => {

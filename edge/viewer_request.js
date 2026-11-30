@@ -6,7 +6,8 @@
 //     this host, never a protocol-relative URL (open redirect).
 //   - "/docs" (no file extension, no trailing slash) → 301 to "/docs/".
 //   - "/docs/" → serves "/docs/index.html" from the S3 origin.
-//   - Files ("/assets/app.js", "/favicon.ico") pass through.
+//   - Files ("/assets/app.js", "/favicon.ico", the updater channel
+//     "/updates/latest.json" and "/updates/*.exe") pass through.
 // The root "/" is served by the distribution's default root object.
 
 const normalize = (uri) => `/${uri}`.replace(/[\/\\]+/g, "/");

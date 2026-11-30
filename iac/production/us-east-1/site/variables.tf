@@ -17,3 +17,7 @@ variable "site_hostname" {
 variable "github_oidc_subject" {
   type = string
 }
+
+variable "github_oidc_release_subject" {
+  type = string
+}

@@ -1,9 +1,19 @@
-# Role assumed by .github/workflows/site-deploy.yml through GitHub OIDC.
-# Dedicated to this site instead of the account-wide `github-oidc` role
-# (core-infra-aws), which still has AdministratorAccess: this one can only
-# sync the deployment bucket, invalidate and update this distribution, and
-# publish the two Lambda@Edge functions. The OIDC provider itself is shared
-# and managed by core-infra-aws.
+# Role assumed through GitHub OIDC by .github/workflows/site-deploy.yml
+# (main) and .github/workflows/release.yml (tags v*, uploads the updater
+# channel under updates/). Dedicated to this site instead of the
+# account-wide `github-oidc` role (core-infra-aws), which still has
+# AdministratorAccess: this one can only sync the deployment bucket,
+# invalidate and update this distribution, and publish the two Lambda@Edge
+# functions. The OIDC provider itself is shared and managed by
+# core-infra-aws.
+#
+# One role for both workflows (decided in issue #9) rather than a separate
+# release role: pushing a v* tag needs the same repository write access as
+# pushing to main (unprotected on GitHub Free), so a second role would not
+# add a trust boundary, only a second ARN and repository variable. To keep
+# third-party build code (crate build scripts, npm hooks) away from these
+# credentials, release.yml should grant `id-token: write` only to the job
+# that uploads, not to the job that builds.
 
 data "aws_caller_identity" "current" {}
 
@@ -28,7 +38,7 @@ locals {
 
 data "aws_iam_policy_document" "deploy_assume_role" {
   statement {
-    sid     = "GitHubActionsDefaultBranch"
+    sid     = "GitHubActionsMainAndReleaseTags"
     effect  = "Allow"
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
@@ -43,17 +53,23 @@ data "aws_iam_policy_document" "deploy_assume_role" {
       values   = ["sts.amazonaws.com"]
     }
 
+    # Both values are in the immutable subject format (owner and repository
+    # IDs), so a renamed or recreated repository cannot match. The main
+    # subject has no wildcard, so StringLike matches it exactly.
     condition {
-      test     = "StringEquals"
+      test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = [var.github_oidc_subject]
+      values = [
+        var.github_oidc_subject,
+        var.github_oidc_release_subject,
+      ]
     }
   }
 }
 
 resource "aws_iam_role" "deploy" {
   name                 = "${data.aws_region.current.region}-${var.application_name}-site-deploy-${var.environment}"
-  description          = "Deploys the ${var.site_hostname} site from GitHub Actions (main only)."
+  description          = "Deploys the ${var.site_hostname} site from GitHub Actions (main and v* release tags)."
   assume_role_policy   = data.aws_iam_policy_document.deploy_assume_role.json
   max_session_duration = 3600
 
@@ -69,6 +85,7 @@ data "aws_iam_policy_document" "deploy" {
     resources = [module.website.deployment_bucket_arn]
   }
 
+  # Also covers release.yml writing updates/ (installer, .sig, latest.json).
   statement {
     sid = "WriteDeploymentBucket"
     actions = [

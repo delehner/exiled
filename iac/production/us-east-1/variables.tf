@@ -22,3 +22,8 @@ variable "github_oidc_subject" {
   type        = string
   description = "GitHub OIDC `sub` claim allowed to assume the site deploy role."
 }
+
+variable "github_oidc_release_subject" {
+  type        = string
+  description = "GitHub OIDC `sub` pattern (release tags) also allowed to assume the site deploy role."
+}
