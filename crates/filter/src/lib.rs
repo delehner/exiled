@@ -1,0 +1,29 @@
+//! Loot filters for Path of Exile 2 (change `loot-filter`): a lossless parser for the
+//! filter syntax, the blocks exiled adds for a build and its prices, and the composer
+//! that puts them in front of a copy of the player's filter. Pure Rust: no Tauri, no
+//! network, no file access; the shell reads and saves the files (`src-tauri/src/filter`).
+//!
+//! - [`Document`]: every line of a filter kept as read (comments, blank lines, line
+//!   endings, unknown syntax), grouped in text, [`Block`]s and imports; `to_text` gives
+//!   back the same bytes.
+//! - [`generate`]: [`Generated`] blocks from a [`domain::BuildProfile`] and [`Prices`]
+//!   (the build's bases and classes, price tiers, an optional conservative hide block).
+//! - [`compose`]: header + generated blocks + a copy of the original (or an `Import` of
+//!   it), checked by reading the result back before it is offered.
+//!
+//! The original filter is never modified: the result is a new text.
+
+mod compose;
+mod document;
+mod generate;
+mod info;
+mod syntax;
+
+pub use compose::{ComposeError, Issue, Meta, Mode, compose, output_file_name, utc_date, validate};
+pub use document::{Block, Document, Item, MAX_BYTES, ParseError};
+pub use generate::{
+    EQUIPMENT_CLASSES, Generated, GeneratedBlock, Options, Prices, Reason, Thresholds, Warning,
+    WarningCode, generate,
+};
+pub use info::{FilterInfo, info};
+pub use syntax::{ACTIONS, BlockKind, CONDITIONS, Import, Line, Rule};
