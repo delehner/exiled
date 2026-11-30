@@ -22,7 +22,8 @@
 
   /** Result of "Search again"; the hotkey quote until the player searches with edits. */
   let edited = $state<Quote | null>(null);
-  /** The last "Search again" found no listings. */
+  /** The last "Search again" found no listings; cleared when the next one starts, so a
+   * later rate-limit or network error doesn't keep saying so. */
   let noListings = $state(false);
   const shown = $derived(noListings ? null : (edited ?? quote));
 
@@ -101,6 +102,7 @@
     open={quote === null}
     {onquote}
     onnolistings={() => (noListings = true)}
+    onsearch={() => (noListings = false)}
   />
 {/if}
 

@@ -318,10 +318,6 @@ impl Pricer {
         self.rare_quote(RareSearch::Item(item), options).await
     }
 
-    /// Searches again with filters the player edited, from a previous trade quote. One
-    /// search and one fetch at most, through the same rate limiter and cache as
-    /// [`Pricer::price_rare`]; `options.range_pct` is unused (the bounds are in the
-    /// filters).
     /// The item's default trade search as editable filters, without searching and
     /// without any request (only data already loaded). For a check that built a search
     /// but got no price (no listings, rate limit, a rejected search), so the player can
@@ -334,6 +330,10 @@ impl Pricer {
         self.rare.editable_search(item, options.clamped())
     }
 
+    /// Searches again with filters the player edited, from a previous trade quote. One
+    /// search and one fetch at most, through the same rate limiter and cache as
+    /// [`Pricer::price_rare`]; `options.range_pct` is unused (the bounds are in the
+    /// filters).
     pub async fn search_rare(
         &self,
         filters: &TradeFilters,
