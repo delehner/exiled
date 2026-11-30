@@ -8,6 +8,7 @@
  * most (refreshed when stale), never a trade search.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n/index.svelte";
 import { DEFAULT_SETTINGS, SETTINGS_EVENT, type CurrencyRates, type Settings, type UnitPrefs, type UnitView } from "./types";
 
 /** Units offered when poe2scout's rates are not loaded (amounts then stay in the base unit). */
@@ -90,7 +91,7 @@ export async function setUnit(view: UnitView, unit: string) {
   } catch (e) {
     // Back to what is saved, so the view never shows a unit it would not keep.
     money.prefs = previous;
-    money.unitError = `Could not save the unit: ${String(e)}`;
+    money.unitError = t("money.unitError", { error: String(e) });
   }
 }
 

@@ -32,6 +32,7 @@ mod crafting;
 mod game_log;
 mod guide;
 mod hotkeys;
+mod item_text;
 mod league;
 mod logging;
 mod money;
@@ -90,9 +91,19 @@ enum CheckEvent {
     NoPrice {
         item: item_parser::Item,
         reason: String,
+        /// `reason` as a code for the UI's language; `None` for `trade_disabled` and
+        /// "no price data".
+        code: Option<pricing::ErrorCode>,
         search: Option<Box<pricing::ItemSearch>>,
     },
     NotAnItem,
+    /// Item text from a client exiled cannot price (Tencent, mainland China).
+    UnsupportedLanguage {
+        language: item_parser::ClientLanguage,
+    },
+    /// Item text in another language whose dictionary could not be loaded (offline, or
+    /// a language without a dictionary).
+    UnknownLanguage,
 }
 
 struct State {
@@ -135,6 +146,8 @@ struct State {
     /// Window places waiting to be saved after a move or resize (`overlay.rs`).
     overlay_place: overlay::PendingPlace,
     launcher_place: overlay::PendingPlace,
+    /// Dictionaries for item text from other client languages (`item_text.rs`).
+    item_text: item_text::ItemText,
 }
 
 impl State {
@@ -263,6 +276,7 @@ pub fn run() {
                 overlay_placed: AtomicBool::new(false),
                 overlay_place: overlay::PendingPlace::default(),
                 launcher_place: overlay::PendingPlace::default(),
+                item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             app.manage(state.clone());
             if let Some(window) = app.get_webview_window(OVERLAY) {
@@ -289,11 +303,16 @@ pub fn run() {
                 if state.settings().trade_enabled {
                     warm_up_trade(&state).await;
                 }
+                state
+                    .item_text
+                    .refresh(state.settings().game_language)
+                    .await;
             });
 
             // One by one, so a hotkey owned by another app does not block the others or
             // the app itself.
             app.manage(hotkeys::Registry::default());
+            app.manage(TrayText::default());
             let issues = app
                 .state::<hotkeys::Registry>()
                 .apply(app.handle(), &state.settings().hotkeys);
@@ -325,6 +344,7 @@ pub fn run() {
             get_settings,
             set_settings,
             get_hotkey_issues,
+            set_tray_labels,
             check_hotkeys,
             pause_hotkeys,
             resume_hotkeys,
@@ -400,6 +420,38 @@ fn toggle_overlay(app: AppHandle) {
 #[tauri::command]
 fn get_hotkey_issues(registry: tauri::State<'_, hotkeys::Registry>) -> Vec<HotkeyIssue> {
     registry.issues()
+}
+
+/// Tray text in the overlay's language (`hotkeys::TrayLabels`), held for the menu rebuilds.
+#[derive(Default)]
+struct TrayText(RwLock<hotkeys::TrayLabels>);
+
+fn tray_labels<M: Manager<Wry>>(app: &M) -> hotkeys::TrayLabels {
+    app.try_state::<TrayText>()
+        .map(|t| t.0.read().unwrap_or_else(PoisonError::into_inner).clone())
+        .unwrap_or_default()
+}
+
+/// The overlay sends the tray text in its language (at start and when the language
+/// changes); the menu and tooltip are rebuilt with it.
+#[tauri::command]
+fn set_tray_labels(
+    app: AppHandle,
+    labels: hotkeys::TrayLabels,
+    text: tauri::State<'_, TrayText>,
+    registry: tauri::State<'_, hotkeys::Registry>,
+) {
+    let labels = labels.sanitized();
+    {
+        let mut current = text.0.write().unwrap_or_else(PoisonError::into_inner);
+        if *current == labels {
+            return;
+        }
+        *current = labels;
+    }
+    if let Err(e) = refresh_tray(&app, &registry.issues()) {
+        log::warn!("could not update the tray menu: {e}");
+    }
 }
 
 /// Checks hotkeys the player is about to save: canonical form, errors (saving would be
@@ -532,6 +584,11 @@ async fn set_settings(
     if previous.launcher_enabled != settings.launcher_enabled {
         overlay::apply_launcher(&app, &settings);
     }
+    if previous.game_language != settings.game_language {
+        let state = state.clone();
+        let language = settings.game_language;
+        tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
+    }
     if previous.hotkeys != settings.hotkeys {
         let state = state.clone();
         // Reads the settings when it runs, so the last of two quick saves wins.
@@ -551,6 +608,8 @@ async fn set_settings(
 #[derive(Serialize)]
 struct SearchError {
     message: String,
+    /// `message` as a code for the UI's language, when it came from the pricer.
+    code: Option<pricing::ErrorCode>,
     wait_secs: Option<u64>,
     /// The search ran and found nothing: the UI says so and keeps the edited filters.
     no_listings: bool,
@@ -560,6 +619,7 @@ impl SearchError {
     fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            code: None,
             wait_secs: None,
             no_listings: false,
         }
@@ -576,6 +636,7 @@ impl From<pricing::Error> for SearchError {
         };
         Self {
             no_listings: matches!(e, pricing::Error::NoListings),
+            code: Some(e.code()),
             message: e.to_string(),
             wait_secs,
         }
@@ -682,7 +743,7 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
         Rarity::Normal | Rarity::Magic | Rarity::Rare => {
             let settings = state.settings();
             if !settings.trade_enabled {
-                return no_price(item, TRADE_DISABLED.into(), None);
+                return no_price(item, TRADE_DISABLED.into(), None, None);
             }
             let options = rare_options(&settings);
             match state.pricer.price_rare(&item, options).await {
@@ -698,7 +759,7 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                         .then(|| state.pricer.editable_search(&item, options))
                         .flatten()
                         .map(Box::new);
-                    no_price(item, e.to_string(), search)
+                    no_price(item, e.to_string(), Some(e.code()), search)
                 }
             }
         }
@@ -707,10 +768,10 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                 item,
                 quote: Box::new(quote),
             },
-            Ok(None) => no_price(item, "No price data for this item yet".into(), None),
+            Ok(None) => no_price(item, "No price data for this item yet".into(), None, None),
             Err(e) => {
                 log::warn!("price lookup failed: {e}");
-                no_price(item, e.to_string(), None)
+                no_price(item, e.to_string(), Some(e.code()), None)
             }
         },
     }
@@ -719,11 +780,13 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
 fn no_price(
     item: item_parser::Item,
     reason: String,
+    code: Option<pricing::ErrorCode>,
     search: Option<Box<pricing::ItemSearch>>,
 ) -> CheckEvent {
     CheckEvent::NoPrice {
         item,
         reason,
+        code,
         search,
     }
 }
@@ -762,16 +825,31 @@ fn price_check(app: &AppHandle) {
     let Some(text) = capture::item_text(app, state.settings().copy_item) else {
         return;
     };
-    let item = item_parser::parse(&text);
+    let preferred = state.settings().game_language;
+    let mut item = state.item_text.parse(&text, preferred);
+    // Another language without its dictionary yet: download it (our site only) and read
+    // the same text again; no new key press or clipboard read.
+    if item == Err(item_parser::ParseError::UnknownLanguage)
+        && tauri::async_runtime::block_on(state.item_text.fetch_for(&text, preferred))
+    {
+        item = state.item_text.parse(&text, preferred);
+    }
     drop(text);
 
     overlay::show(&window, &state);
 
     let item = match item {
         Ok(item) => item,
-        Err(_) => {
+        Err(e) => {
             state.set_last_check(None);
-            let _ = window.emit("check", CheckEvent::NotAnItem);
+            let event = match e {
+                item_parser::ParseError::UnsupportedLanguage(language) => {
+                    CheckEvent::UnsupportedLanguage { language }
+                }
+                item_parser::ParseError::UnknownLanguage => CheckEvent::UnknownLanguage,
+                _ => CheckEvent::NotAnItem,
+            };
+            let _ = window.emit("check", event);
             return;
         }
     };
@@ -831,7 +909,7 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip(hotkeys::tooltip(issues))
+        .tooltip(hotkeys::tooltip(issues, &tray_labels(app)))
         .on_menu_event(on_tray_menu)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -854,32 +932,33 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
 /// Show overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
 /// (disabled) and Quit.
 fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
+    let labels = tray_labels(app);
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_SHOW,
-        "Show overlay",
+        &labels.show,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_SETTINGS,
-        "Settings",
+        &labels.settings,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_CHECK_UPDATES,
-        "Check for updates",
+        &labels.check_updates,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_LOG_FOLDER,
-        "Open log folder",
+        &labels.log_folder,
         true,
         None::<&str>,
     )?)?;
@@ -888,7 +967,7 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
         for issue in issues {
             menu.append(&MenuItem::new(
                 app,
-                issue.menu_label(),
+                issue.menu_label(&labels),
                 false,
                 None::<&str>,
             )?)?;
@@ -898,7 +977,7 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
     menu.append(&MenuItem::with_id(
         app,
         MENU_QUIT,
-        "Quit",
+        &labels.quit,
         true,
         None::<&str>,
     )?)?;
@@ -911,7 +990,7 @@ fn refresh_tray(app: &AppHandle, issues: &[HotkeyIssue]) -> tauri::Result<()> {
         return Ok(());
     };
     tray.set_menu(Some(tray_menu(app, issues)?))?;
-    tray.set_tooltip(Some(hotkeys::tooltip(issues)))
+    tray.set_tooltip(Some(hotkeys::tooltip(issues, &tray_labels(app))))
 }
 
 fn on_tray_menu(app: &AppHandle, event: MenuEvent) {

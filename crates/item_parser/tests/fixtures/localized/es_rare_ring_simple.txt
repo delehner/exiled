@@ -1,0 +1,15 @@
+Clase de objeto: Anillos
+Rareza: Raro
+Grim Coil
+Anillo de zafiro
+--------
+Requiere: Nivel 52
+--------
+Nivel de objeto: 81
+--------
++24% a la resistencia al hielo (implicit)
+--------
++68 a la vida máxima
++31% a la resistencia al fuego
++12% a la resistencia al rayo
++9 a la destreza

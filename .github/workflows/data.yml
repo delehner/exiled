@@ -10,9 +10,13 @@
 #      xtask/rules/ with `cargo run --locked -p xtask -- crafting-publish`
 #      (the game-derived data is never in git) and checks each bundle the way
 #      the app does,
+#      It also builds the item text dictionaries (`xtask item-text`, from the
+#      official trade sites' public data lists) for item text copied from a
+#      game client in another language,
 #   4. publish (Linux, environment `data`, OIDC role AWS_DATA_ROLE_ARN,
 #      nothing compiled): uploads the tree data under updates/data/ and the
-#      bundles under updates/crafting-data/ (content-addressed, immutable),
+#      bundles under updates/crafting-data/ and the dictionaries under
+#      updates/data/item-text/ (content-addressed, immutable),
 #      then index.json last (no-cache), and invalidates index.json.
 # Invariant (as in release.yml): no job that holds a secret or an OIDC token
 # compiles or runs project code; building happens in jobs without an
@@ -124,12 +128,34 @@ jobs:
                   cargo run --locked --package xtask -- crafting-publish --out crafting-data
                   cat crafting-data/index.json
 
+            - name: Build item text dictionaries
+              # The trade sites may refuse a CI runner: the crafting data is
+              # published anyway, and the app keeps the dictionaries it has.
+              continue-on-error: true
+              run: |
+                  # From the official trade sites' public data lists and the
+                  # game's own ClientStrings/ItemClasses tables (GGG's patch CDN,
+                  # via npx pathofexile-dat; Node is on the runner image). Game
+                  # text, never in git; one file per client language. Without the
+                  # tables, the trade sites' labels alone.
+                  cargo run --locked --package xtask -- item-text --out item-text --dat fetch \
+                      || cargo run --locked --package xtask -- item-text --out item-text
+                  cat item-text/index.json
+
             - name: Upload crafting data artifact
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: crafting-data
                   path: crafting-data/
                   if-no-files-found: error
+                  retention-days: 7
+
+            - name: Upload item text artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: item-text
+                  path: item-text/
+                  if-no-files-found: warn
                   retention-days: 7
 
     publish:
@@ -154,6 +180,13 @@ jobs:
               with:
                   name: crafting-data
                   path: crafting-data
+
+            - name: Download item text artifact
+              continue-on-error: true
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: item-text
+                  path: item-text
 
             - name: Check artifacts
               run: |
@@ -217,12 +250,24 @@ jobs:
                   aws s3 cp crafting-data/index.json "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data/index.json" \
                     --content-type "application/json" \
                     --cache-control "no-cache, max-age=0, must-revalidate"
+                  # Item text dictionaries: same layout (files by hash, index last).
+                  if ! jq -e '.languages | type == "array"' item-text/index.json > /dev/null 2>&1; then
+                    echo "::warning::No item text dictionaries in this run (the trade sites were not reachable); the published ones stay."
+                  else
+                  aws s3 cp item-text "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text" \
+                    --recursive --exclude "index.json" \
+                    --content-type "application/json" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp item-text/index.json "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text/index.json" \
+                    --content-type "application/json" \
+                    --cache-control "no-cache, max-age=0, must-revalidate"
+                  fi
 
             - name: Invalidate index.json
               run: |
                   aws cloudfront create-invalidation \
                     --distribution-id "${DISTRIBUTION_ID}" \
-                    --paths "/updates/crafting-data/index.json" \
+                    --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
                     --query 'Invalidation.Id' --output text
 
             - name: Summary

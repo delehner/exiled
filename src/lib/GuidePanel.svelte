@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { formatNumber, t } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { slotName } from "./i18n/names";
+  import { reasonText } from "./i18n/errors";
   // The build guide (crates/guide, src-tauri/src/guide.rs): the next passives, gems and
   // gear of the imported build at the character's level. The level is the one the player
   // types here, else the game log's (only with "Read game log" on; local), else the
@@ -52,7 +56,7 @@
     saveError = false;
     try {
       const saved = await invoke<string | null>("save_build_file");
-      saveNote = saved ? `Saved ${saved}. Open the Build Planner in game to load it.` : null;
+      saveNote = saved ? t("guide.saved", { file: saved }) : null;
     } catch (e: unknown) {
       saveNote = String(e);
       saveError = true;
@@ -153,18 +157,21 @@
       const err = e as Partial<SearchError>;
       const message =
         err?.message === "trade_disabled"
-          ? "The trade site is off in the settings."
+          ? t("trade.off")
           : err?.no_listings
-            ? "No listings at this level and these stats."
+            ? t("guide.noListings")
             : err?.wait_secs
-              ? `Rate limited: try again in ${err.wait_secs} s.`
-              : String(err?.message ?? e);
+              ? t("guide.rateLimited", { seconds: err.wait_secs })
+              : typeof err?.message === "string"
+                ? reasonText(err.message, err.code)
+                : String(e);
       prices = { ...prices, [slot]: { state: "error", message } };
     }
   }
 
   function money(value: number, unit: string | null): string {
-    const shown = value >= 10 ? Math.round(value).toString() : value.toFixed(1);
+    const digits = value >= 10 ? 0 : 1;
+    const shown = formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits });
     return unit ? `${shown} ${unit}` : shown;
   }
 
@@ -218,7 +225,7 @@
     if (!text) return setLevel(null);
     const level = Number(text);
     if (!Number.isInteger(level) || level < 1 || level > 100) {
-      error = "Type a level from 1 to 100.";
+      error = t("guide.levelRange");
       return;
     }
     setLevel(level);
@@ -233,13 +240,13 @@
     const level = guide.position.level;
     switch (guide.level_source) {
       case "typed":
-        return `Level ${level} (typed)`;
+        return t("guide.source.typed", { level: level ?? "?" });
       case "log":
-        return `Level ${level} (game log)${guide.position.area ? ` · ${guide.position.area}` : ""}`;
+        return t("guide.source.log", { level: level ?? "?" }) + (guide.position.area ? ` · ${guide.position.area}` : "");
       case "build":
-        return `Level ${level} (the build's level; type yours or turn on the game log)`;
+        return t("guide.source.build", { level: level ?? "?" });
       default:
-        return "From the start (type your level)";
+        return t("guide.source.none");
     }
   });
 
@@ -249,41 +256,41 @@
 </script>
 
 <section class="guide" aria-labelledby="guide-title">
-  <h2 id="guide-title">Build guide</h2>
+  <h2 id="guide-title">{t("guide.title")}</h2>
   {#if !loaded}
-    <p class="muted">Loading…</p>
+    <p class="muted">{t("common.loading")}</p>
   {:else if error && !guide}
     <p class="error" role="alert">{error}</p>
   {:else if !guide}
-    <p class="muted">Import a Path of Building code in the Build view to get a levelling guide.</p>
+    <p class="muted">{t("guide.noBuild")}</p>
   {:else}
     <p class="position">{source}</p>
     <form class="level" onsubmit={submitLevel}>
-      <label for="guide-level">My level</label>
+      <label for="guide-level">{t("guide.myLevel")}</label>
       <input id="guide-level" inputmode="numeric" maxlength="3" bind:value={levelText} placeholder="—" />
-      <button type="submit">Set</button>
+      <button type="submit">{t("guide.set")}</button>
       {#if guide.typed_level !== null}
-        <button type="button" onclick={() => setLevel(null)}>Follow game log / build</button>
+        <button type="button" onclick={() => setLevel(null)}>{t("guide.follow")}</button>
       {/if}
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    <aside class="import-tip" aria-label="See the passive tree in game">
-      <strong>See the whole tree in game:</strong> Path of Exile 2 has an in-game <em>Build Planner</em> that loads
-      <code>.build</code> files from <code>Documents\My Games\Path of Exile 2\BuildPlanner</code>.
-      <button class="save-build" onclick={saveBuildFile} disabled={saving || !guide.tree.loaded}
-        >{saving ? "Saving…" : "Save .build"}</button
+    <aside class="import-tip" aria-label={t("guide.tip.label")}>
+      <Rich text={t("guide.tip")}
+        >{#snippet title()}<strong>{t("guide.tip.title")}</strong>{/snippet}{#snippet planner()}<em
+            >{t("guide.tip.planner")}</em
+          >{/snippet}{#snippet ext()}<code>.build</code>{/snippet}{#snippet folder()}<code
+            >Documents\My Games\Path of Exile 2\BuildPlanner</code
+          >{/snippet}{#snippet save()}<button class="save-build" onclick={saveBuildFile} disabled={saving || !guide?.tree.loaded}
+            >{saving ? t("guide.saving") : t("guide.save")}</button
+          >{/snippet}{#snippet pobMenu()}<em>Import/Export Build</em> → <em>Export to in-game build planner</em>{/snippet}</Rich
       >
-      opens a Save dialog there (you pick the name; nothing is written unless you save). The file has the passive tree
-      only, no skills or items; Path of Building 2's <em>Import/Export Build</em> → <em>Export to in-game build planner</em>
-      writes a fuller one. Then open the Build Planner in game and follow the order below. (Format as Path of Building
-      2 writes it; the in-game steps may change with patches.)
-      {#if !guide.tree.loaded}<br />Needs the passive tree data (not loaded).{/if}
+      {#if !guide.tree.loaded}<br />{t("guide.tip.needsTree")}{/if}
       {#if saveNote}<br /><span class:error={saveError}>{saveNote}</span>{/if}
     </aside>
 
     {#if upcoming.length === 0}
-      <p class="muted">Nothing left at this level. {guide.position.done} earlier steps are behind you.</p>
+      <p class="muted">{t("guide.nothingLeft", { count: guide.position.done })}</p>
     {:else}
       <ol class="steps">
         {#each shown as step (step.id)}
@@ -296,10 +303,10 @@
             </label>
             {#if slot}
               <span class="links">
-                <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>Find an upgrade</button>
+                <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>{t("guide.findUpgrade")}</button>
                 {#if step.kind.kind === "gear" && !step.kind.target.unique_name}
                   <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })}
-                    >Craft it</button
+                    >{t("guide.craftIt")}</button
                   >
                 {/if}
               </span>
@@ -309,7 +316,7 @@
       </ol>
       {#if upcoming.length > SHOWN}
         <button class="link" onclick={() => (showAll = !showAll)}
-          >{showAll ? "Show only the next steps" : `Show all ${upcoming.length} remaining steps`}</button
+          >{showAll ? t("guide.showNext") : t("guide.showAll", { count: upcoming.length })}</button
         >
       {/if}
     {/if}
@@ -317,13 +324,13 @@
     {#if doneSteps.length > 0}
       <div class="done-bar">
         <button class="link" onclick={() => (showDone = !showDone)} aria-expanded={showDone}
-          >{showDone ? "Hide" : "Show"} {doneSteps.length} step{doneSteps.length === 1 ? "" : "s"} marked done</button
+          >{showDone ? t("guide.hideDone", { count: doneSteps.length }) : t("guide.showDone", { count: doneSteps.length })}</button
         >
         <button class="link" onclick={resetProgress}
-          >{confirmReset ? "Click again to clear every mark" : "Reset progress"}</button
+          >{confirmReset ? t("guide.resetConfirm") : t("guide.reset")}</button
         >
         {#if confirmReset}
-          <button class="link" onclick={() => (confirmReset = false)}>Keep them</button>
+          <button class="link" onclick={() => (confirmReset = false)}>{t("guide.keep")}</button>
         {/if}
       </div>
       {#if showDone}
@@ -342,29 +349,26 @@
     {/if}
 
     {#if guide.gear.length > 0}
-      <h3>Gear for level {gearLevel}</h3>
-      <p class="muted">
-        What to wear now on the way to the build's items: an item you can equip at your level with the slot's key stats,
-        then the build's item as the long-term goal. Prices only when you click "Price it" (one trade search).
-      </p>
+      <h3>{t("guide.gear.title", { level: gearLevel ?? "?" })}</h3>
+      <p class="muted">{t("guide.gear.intro")}</p>
       <ul class="gear">
         {#each guide.gear as g (g.slots[0])}
           {@const slot = g.slots[0]}
           {@const price = prices[slot]}
           <li>
-            <span class="slot">{g.slots.join(" / ")}</span>
+            <span class="slot">{g.slots.map(slotName).join(" / ")}</span>
             {#if g.goal_wearable}
-              <span class="now">You can wear the goal now (requires level {g.goal_level}).</span>
+              <span class="now">{t("guide.gear.wearable", { level: g.goal_level ?? "?" })}</span>
             {/if}
-            <span class="now">Now: {g.now_text}</span>
+            <span class="now">{t("guide.gear.now", { text: g.now_text })}</span>
             <span class="actions">
               <button class="link" disabled={price?.state === "busy"} onclick={() => priceGear(slot)}
-                >{price?.state === "busy" ? "Searching…" : price ? "Price again" : "Price it"}</button
+                >{price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}</button
               >
               {#if price?.state === "priced"}
                 <span class="price"
-                  >about {money(price.quote.value, price.quote.unit)}{price.quote.volume
-                    ? ` (${price.quote.volume} listings)`
+                  >{t("guide.gear.about", { price: money(price.quote.value, price.quote.unit) })}{price.quote.volume
+                    ? ` (${t("cost.listings", { count: price.quote.volume })})`
                     : ""}</span
                 >
               {:else if price?.state === "error"}
@@ -372,15 +376,15 @@
               {/if}
             </span>
             <span class="goal"
-              >Goal: {g.goal.unique_name ? `${g.goal.unique_name} (unique)` : g.goal.name}{g.goal_level
-                ? `, level ${g.goal_level}`
-                : ""}{g.goal_budget !== null ? ` · budget tier about ${money(g.goal_budget, g.goal_unit)}` : ""}</span
+              >{t("guide.gear.goal", { name: g.goal.unique_name ? t("guide.gear.unique", { name: g.goal.unique_name }) : g.goal.name })}{g.goal_level
+                ? `, ${t("build.level", { level: g.goal_level })}`
+                : ""}{g.goal_budget !== null ? ` · ${t("guide.gear.budget", { price: money(g.goal_budget, g.goal_unit) })}` : ""}</span
             >
             <span class="links">
-              <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>Find an upgrade</button>
+              <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>{t("guide.findUpgrade")}</button>
               {#if !g.goal.unique_name}
                 <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })}
-                  >Craft it</button
+                  >{t("guide.craftIt")}</button
                 >
               {/if}
             </span>
@@ -390,12 +394,11 @@
     {/if}
 
     <p class="muted">
-      Levels come from the PoB tree, skill and item set titles, the items' level requirements, or an estimate.
+      {t("guide.levelsFrom")}
       {#if guide.tree.loaded}
-        Passives ordered with the official passive tree data ({guide.tree.game_version}).
+        {t("guide.treeLoaded", { version: guide.tree.game_version ?? "?" })}
       {:else}
-        Passive tree data not loaded{guide.tree.note ? ` (${guide.tree.note})` : ""}: passives are listed per tree
-        without order or names.
+        {t("guide.treeMissing", { note: guide.tree.note ? ` (${guide.tree.note})` : "" })}
       {/if}
     </p>
   {/if}

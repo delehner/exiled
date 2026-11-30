@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
   // The assistant chat (plan, Phase 5; ADR 0009). Runs only when the player sends a
   // message: nothing here sends one on its own (a pre-filled prompt waits for Send).
   // Answers stream in (`agent-message`); each tool the assistant used is listed under the
@@ -103,8 +104,8 @@
       // The full answer (the streamed text also holds text written before tool calls).
       if (!answer.text.trim()) answer.text = reply.text;
       answer.tools = reply.tools;
-      if (reply.stop === "max_tokens") answer.note = "The answer was cut off (too long).";
-      if (reply.stop === "refusal") answer.note = "The model declined to answer this.";
+      if (reply.stop === "max_tokens") answer.note = t("agent.cutOff");
+      if (reply.stop === "refusal") answer.note = t("agent.refusal");
     } catch (e: unknown) {
       answer.text = String(e);
       answer.error = true;
@@ -134,31 +135,36 @@
     }
   }
 
-  const ORIGIN: Record<PriceOrigin, string> = {
-    poe2scout: "poe2scout",
-    trade: "trade site",
-    craft_estimate: "craft estimate",
+  const ORIGIN: Record<PriceOrigin, () => string> = {
+    poe2scout: () => "poe2scout",
+    trade: () => t("quote.tradeSite"),
+    craft_estimate: () => t("upgrades.craftEstimate"),
   };
-  const NETWORK: Record<string, string> = { local: "local", aggregated: "poe2scout", trade: "trade" };
+  const NETWORK: Record<string, () => string> = {
+    local: () => t("agent.local"),
+    aggregated: () => "poe2scout",
+    trade: () => t("quote.tradeSite"),
+  };
 
-  function toolLabel(t: ToolReport) {
-    const where = t.origins.length ? t.origins.map((o) => ORIGIN[o]).join(", ") : t.network ? NETWORK[t.network] : "";
-    return where ? `${t.name} · ${where}` : t.name;
+  function toolLabel(tool: ToolReport) {
+    const where = tool.origins.length
+      ? tool.origins.map((o) => ORIGIN[o]()).join(", ")
+      : tool.network
+        ? NETWORK[tool.network]()
+        : "";
+    return where ? `${tool.name} · ${where}` : tool.name;
   }
 
   const sharing = $derived(settings?.assistant_share_progress && settings?.log_enabled);
 </script>
 
-<section class="agent" aria-label="Assistant">
-  <p class="sent">
-    Sent to Anthropic with each question: your message, your build and the items and prices the assistant looks up{#if sharing}, and
-      your level, class and zone{/if}. Numbers come from exiled's tools; the source is listed under each answer.
-  </p>
+<section class="agent" aria-label={t("app.tab.agent")}>
+  <p class="sent">{sharing ? t("agent.sentWithProgress") : t("agent.sent")}</p>
 
   {#if hasKey === false}
     <p class="muted">
-      The assistant uses your own Anthropic API key.
-      <button class="link" onclick={onopensettings}>Add it in the settings</button>
+      {t("agent.ownKey")}
+      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
     </p>
   {/if}
 
@@ -166,12 +172,12 @@
     {#each lines as line, i (i)}
       <div class="line {line.role}" class:error={line.error}>
         {#if line.role === "assistant" && !line.text && running && i === lines.length - 1}
-          <span class="muted">Thinking…</span>
+          <span class="muted">{t("agent.thinking")}</span>
         {:else}
           <p>{line.text}</p>
         {/if}
         {#if line.tools.length}
-          <ul class="tools" aria-label="Tools used">
+          <ul class="tools" aria-label={t("agent.tools")}>
             {#each line.tools as tool}
               <li class:failed={!tool.ok} title={tool.error ?? ""}>{toolLabel(tool)}</li>
             {/each}
@@ -188,17 +194,17 @@
       onkeydown={onKey}
       rows="2"
       maxlength="4000"
-      placeholder="Ask about your build, prices or upgrades…"
+      placeholder={t("agent.placeholder")}
       disabled={hasKey === false}
     ></textarea>
     {#if running}
-      <button onclick={stop}>Stop</button>
+      <button onclick={stop}>{t("agent.stop")}</button>
     {:else}
-      <button class="primary" onclick={send} disabled={!input.trim() || hasKey === false}>Send</button>
+      <button class="primary" onclick={send} disabled={!input.trim() || hasKey === false}>{t("agent.send")}</button>
     {/if}
   </div>
   {#if lines.length && !running}
-    <button class="link" onclick={newChat}>New chat</button>
+    <button class="link" onclick={newChat}>{t("agent.newChat")}</button>
   {/if}
 </section>
 

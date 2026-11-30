@@ -1,0 +1,106 @@
+{
+ "language": "es",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Gema": "gem",
+  "Mágico": "magic",
+  "Normal": "normal",
+  "Objetos monetarios": "currency",
+  "Raro": "rare",
+  "Único": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Nivel de objeto"
+  ],
+  "quality": [
+   "Calidad",
+   "Calidad de objeto"
+  ],
+  "stack_size": [
+   "Tamaño de la pila"
+  ],
+  "corrupted": [
+   "Corrupto"
+  ],
+  "mirrored": [
+   "Reflejado"
+  ],
+  "unidentified": [
+   "Sin identificar"
+  ],
+  "fractured_item": [
+   "Objeto fracturado"
+  ],
+  "implicit": [
+   "Mod. implícito",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "de fabricación",
+   "(crafted)"
+  ],
+  "fractured": [
+   "fracturado",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "profanado",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Mod. de prefijo"
+  ],
+  "suffix": [
+   "Mod. de sufijo"
+  ],
+  "unique": [
+   "Mod. único"
+  ]
+ },
+ "classes": {
+  "anillo": "Rings",
+  "anillos": "Rings",
+  "arco": "Bows",
+  "arcos": "Bows",
+  "objetos monetarios apilables": "Stackable Currency"
+ },
+ "names": {
+  "Anillo de zafiro": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Arco de doble cuerda": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "Orbe exaltado": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "# a la vida máxima": "# to maximum Life",
+  "#% a la resistencia al fuego": "#% to Fire Resistance",
+  "#% a la resistencia al hielo": "#% to Cold Resistance",
+  "#% a la resistencia al rayo": "#% to Lightning Resistance",
+  "# a la destreza": "# to Dexterity",
+  "daño físico aumentado un #%": "#% increased Physical Damage",
+  "# a la precisión": "# to Accuracy Rating",
+  "agrega de # a # de daño de fuego": "Adds # to # Fire Damage",
+  "velocidad de ataque aumentada un #%": "#% increased Attack Speed"
+ }
+}

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { t, type MessageKey } from "./i18n/index.svelte";
+  import { textOf } from "./i18n/text";
+  import { slotName } from "./i18n/names";
   // Vendor helper: a search string made from the build that the player pastes in the
   // game's vendor search box, so the game highlights the matching items.
   //
@@ -8,9 +11,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import type { VendorPreset, VendorSearch } from "./domain";
 
-  const PRESETS: { id: VendorPreset; label: string }[] = [
-    { id: "upgrades", label: "Upgrades for my build" },
-    { id: "crafting_bases", label: "Good crafting bases" },
+  const PRESETS: { id: VendorPreset; label: MessageKey }[] = [
+    { id: "upgrades", label: "vendor.preset.upgrades" },
+    { id: "crafting_bases", label: "vendor.preset.bases" },
   ];
 
   let preset = $state<VendorPreset>("upgrades");
@@ -57,18 +60,16 @@
     }
   }
 
-  const STATUS: Record<string, string> = {
-    off: "off",
-    over_limit: "no room",
+  const STATUS: Record<string, MessageKey> = {
+    off: "vendor.status.off",
+    over_limit: "vendor.status.noRoom",
   };
 </script>
 
 <section class="vendor" aria-labelledby="vendor-title">
-  <h3 id="vendor-title">Vendor</h3>
-  <p class="muted">
-    Copy a search for the vendor window and paste it in its search box: the game highlights the matching items. exiled never types into the game.
-  </p>
-  <div class="presets" role="radiogroup" aria-label="Vendor search">
+  <h3 id="vendor-title">{t("vendor.title")}</h3>
+  <p class="muted">{t("vendor.intro")}</p>
+  <div class="presets" role="radiogroup" aria-label={t("vendor.search")}>
     {#each PRESETS as p (p.id)}
       <button
         role="radio"
@@ -77,7 +78,7 @@
         onclick={() => {
           preset = p.id;
           copied = false;
-        }}>{p.label}</button
+        }}>{t(p.label)}</button
       >
     {/each}
   </div>
@@ -86,21 +87,21 @@
     {#if search.text}
       <div class="result">
         <code>{search.text}</code>
-        <button class="primary" onclick={copy} disabled={busy}>{copied ? "Copied" : "Copy"}</button>
+        <button class="primary" onclick={copy} disabled={busy}>{copied ? t("vendor.copied") : t("vendor.copy")}</button>
       </div>
-      <p class="muted">{search.length} / {search.limit} characters</p>
+      <p class="muted">{t("vendor.characters", { length: search.length, limit: search.limit })}</p>
     {/if}
-    {#each search.notes as note}<p class="muted">{note}</p>{/each}
+    {#each search.notes as note, i (i)}<p class="muted">{textOf(search.note_texts?.[i], note)}</p>{/each}
     {#if search.terms.length}
-      <ul class="terms" aria-label="Search terms">
+      <ul class="terms" aria-label={t("vendor.terms")}>
         {#each search.terms as term (term.id)}
           <li class:dim={term.status !== "included"}>
             <label title={term.pattern}>
               <input type="checkbox" checked={term.status !== "off"} onchange={() => toggle(term.id)} />
               {term.label}
-              {#if term.role === "all"}<span class="tag">filter</span>{/if}
-              {#if term.slots.length && term.role === "any"}<span class="slots">{term.slots.join(", ")}</span>{/if}
-              {#if STATUS[term.status]}<span class="tag">{STATUS[term.status]}</span>{/if}
+              {#if term.role === "all"}<span class="tag">{t("vendor.filter")}</span>{/if}
+              {#if term.slots.length && term.role === "any"}<span class="slots">{term.slots.map(slotName).join(", ")}</span>{/if}
+              {#if STATUS[term.status]}<span class="tag">{t(STATUS[term.status])}</span>{/if}
             </label>
           </li>
         {/each}

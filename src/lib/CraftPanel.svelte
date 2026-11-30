@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { reasonText, type ErrorCode } from "./i18n/errors";
+  import { slotName as slotLabel } from "./i18n/names";
   // Craft view (issue #67): the best ways to craft a build slot or the last checked item,
   // and "buy vs craft".
   //
@@ -75,6 +79,8 @@
   }
   interface SearchError {
     message: string;
+    /** `message` as a code for the overlay's language (pricing::ErrorCode). */
+    code?: ErrorCode | null;
     wait_secs: number | null;
     no_listings: boolean;
   }
@@ -175,7 +181,7 @@
     clearWatchdog();
     watchdog = setTimeout(() => {
       cancel();
-      giveUp(seq, "the planner did not answer in time: try again");
+      giveUp(seq, t("craft.timeout"));
     }, PLAN_WATCHDOG_MS);
     const request: CraftRequest = {
       budget: budget && budget > 0 ? budget : null,
@@ -225,9 +231,9 @@
     }
   }
 
-  const ORIGIN_LABEL: Partial<Record<StatTarget["origin"], string>> = {
-    fractured: "fractured: from a fractured base",
-    desecrated: "desecrated: planned with bones",
+  const ORIGIN_LABEL: Partial<Record<StatTarget["origin"], [MessageKey, MessageKey]>> = {
+    fractured: ["craft.statOrigin.fractured", "craft.statOrigin.fracturedTitle"],
+    desecrated: ["craft.statOrigin.desecrated", "craft.statOrigin.desecratedTitle"],
   };
   const hasFractured = $derived(stats.some((s) => s.on && s.stat.origin === "fractured"));
 
@@ -243,7 +249,7 @@
     if (!running) return;
     const seq = requestSeq;
     clearWatchdog();
-    watchdog = setTimeout(() => giveUp(seq, "cancelled"), CANCEL_WATCHDOG_MS);
+    watchdog = setTimeout(() => giveUp(seq, t("craft.cancelled")), CANCEL_WATCHDOG_MS);
   }
 
   $effect(() => () => clearWatchdog());
@@ -262,10 +268,10 @@
       }
     } catch (e) {
       const err = e as SearchError;
-      if (err?.message === "trade_disabled") searchError = "The trade site is off in the settings.";
-      else if (err?.no_listings) searchError = "No listings found for this item.";
-      else if (err?.wait_secs) searchError = `Trade rate limit: try again in ${err.wait_secs}s.`;
-      else searchError = err?.message ?? String(e);
+      if (err?.message === "trade_disabled") searchError = t("craft.tradeOff");
+      else if (err?.no_listings) searchError = t("craft.noListings");
+      else if (err?.wait_secs) searchError = t("craft.rateLimit", { seconds: err.wait_secs });
+      else searchError = err?.message ? reasonText(err.message, err.code) : String(e);
     } finally {
       searching = false;
     }
@@ -285,14 +291,14 @@
         fracturedPrice = Math.round(price.base_value * 100) / 100;
         plan();
       } else {
-        fracturedError = "The listings have no price in the base currency.";
+        fracturedError = t("craft.noBasePrice");
       }
     } catch (e) {
       const err = e as SearchError;
-      if (err?.message === "trade_disabled") fracturedError = "The trade site is off in the settings.";
-      else if (err?.no_listings) fracturedError = "No fractured base listed.";
-      else if (err?.wait_secs) fracturedError = `Trade rate limit: try again in ${err.wait_secs}s.`;
-      else fracturedError = err?.message ?? String(e);
+      if (err?.message === "trade_disabled") fracturedError = t("craft.tradeOff");
+      else if (err?.no_listings) fracturedError = t("craft.noFractured");
+      else if (err?.wait_secs) fracturedError = t("craft.rateLimit", { seconds: err.wait_secs });
+      else fracturedError = err?.message ? reasonText(err.message, err.code) : String(e);
     } finally {
       searchingFractured = false;
     }
@@ -305,7 +311,8 @@
   const short = (unit: string) => (unit === "Exalted Orb" ? "ex" : unit === "Divine Orb" ? "div" : unit);
 
   function fmtNum(n: number): string {
-    return n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2);
+    const digits = n >= 100 ? 0 : n >= 1 ? 1 : 2;
+    return formatNumber(n, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   /** An amount in the base unit, in divines above one divine; capped past what is
@@ -315,34 +322,45 @@
     const unit = view?.plans.base_unit ?? "Exalted Orb";
     if (units.rates) return fmtIn(v, unitOf("craft"), unit);
     const div = view?.divine_price;
-    if (div && v / div > UNREALISTIC_DIV) return `> ${UNREALISTIC_DIV.toLocaleString("en")} div`;
+    if (div && v / div > UNREALISTIC_DIV) return `> ${formatNumber(UNREALISTIC_DIV)} div`;
     if (div && v >= div) return `${fmtNum(v / div)} div`;
     return `${fmtNum(v)} ${short(unit)}`;
   }
 
   function pct(p: number | null | undefined): string {
     if (p === null || p === undefined) return "—";
-    if (p > 0 && p < 0.001) return "<0.1%";
-    return `${(p * 100).toFixed(p < 0.1 ? 1 : 0)}%`;
+    if (p > 0 && p < 0.001) return `<${formatNumber(0.1)}%`;
+    const digits = p < 0.1 ? 1 : 0;
+    return `${formatNumber(p * 100, { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
   }
 
-  const WEIGHTS: Record<WeightsOrigin, string> = {
-    uniform: "estimate: every mod equally likely",
-    data: "estimate from the game data (no real spawn weights)",
-    local: "learned on this machine",
-    server: "from players' aggregated crafts",
+  const WEIGHTS: Record<WeightsOrigin, MessageKey> = {
+    uniform: "craft.weights.uniform",
+    data: "craft.weights.data",
+    local: "craft.weights.local",
+    server: "craft.weights.server",
   };
 
-  const ORIGIN: Record<PriceOrigin, string> = {
-    poe2scout: "poe2scout",
-    trade: "trade",
-    craft_estimate: "craft estimate",
+  const ORIGIN: Record<PriceOrigin, () => string> = {
+    poe2scout: () => "poe2scout",
+    trade: () => t("craft.origin.trade"),
+    craft_estimate: () => t("upgrades.craftEstimate"),
   };
+
+  /** Buy option labels the backend sends (`src-tauri/src/crafting.rs`). */
+  const BUY_LABELS: Record<string, MessageKey> = {
+    "Checked item": "craft.buy.checked",
+    "Build price: budget": "craft.buy.budget",
+    "Build price: recommended": "craft.buy.recommended",
+    "Build price: ideal": "craft.buy.ideal",
+    "Trade search": "craft.buy.trade",
+  };
+  const buyLabel = (label: string) => (BUY_LABELS[label] ? t(BUY_LABELS[label]) : label);
 
   function tierLabel(s: StatTarget): string {
     if (s.max_tier) return `T${s.max_tier}+`;
     if (s.min !== null) return `≥ ${s.min}`;
-    return "any";
+    return t("craft.anyTier");
   }
 
   /** The cheapest known buy price. */
@@ -355,18 +373,18 @@
 
   function verdict(): string | null {
     if (bestCraft && unrealistic(bestCraft.expected_cost)) {
-      return "Not realistic to craft: buy instead, or loosen the targets (untick mods, accept lower tiers).";
+      return t("craft.verdict.unrealistic");
     }
     if (!bestBuy || bestBuy.base_value === null || !bestCraft || bestCraft.expected_cost === null) return null;
     const buy = bestBuy.base_value;
     if (buy < bestCraft.expected_cost) {
       return bestCraft.p50 !== null && bestCraft.p50 < buy
-        ? "Buying is cheaper on average, but half of the crafts cost less than buying."
-        : "Buying is cheaper.";
+        ? t("craft.verdict.buyMostly")
+        : t("craft.verdict.buy");
     }
     return bestCraft.p90 !== null && bestCraft.p90 > buy
-      ? "Crafting is cheaper on average, but 1 craft in 10 costs more than buying."
-      : "Crafting is cheaper.";
+      ? t("craft.verdict.craftMostly")
+      : t("craft.verdict.craft");
   }
 
   /** Guide lines that are decision points ("2. If …:", "Otherwise:", "Stop here", "Start over"). */
@@ -378,19 +396,19 @@
 
 <section class="craft">
   <h3>
-    Craft{#if start}: {start.name}{/if}
-    {#if slotName}<span class="slot">{slotName}</span>{/if}
+    {#if start}{t("craft.titleOf", { name: start.name })}{:else}{t("craft.title")}{/if}
+    {#if slotName}<span class="slot">{slotLabel(slotName)}</span>{/if}
   </h3>
 
   {#if startError}
     <p class="error">{startError}</p>
   {:else if start && !start.target}
-    <p class="note">{start.reason ?? "This item is not crafted."}</p>
+    <p class="note">{start.reason ?? t("craft.notCrafted")}</p>
   {:else if start?.target}
     <p class="base">
-      {start.target.base_type ?? "Unknown base"}
+      {start.target.base_type ?? t("craft.unknownBase")}
       <label class="ilvl"
-        >ilvl <input type="number" min="1" max="100" bind:value={itemLevel} placeholder="auto" disabled={clickThrough} /></label
+        >{t("craft.ilvl")} <input type="number" min="1" max="100" bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
       >
     </p>
     <ul class="stats">
@@ -399,11 +417,11 @@
           <label>
             <input type="checkbox" bind:checked={s.on} disabled={clickThrough} />
             {s.stat.template}
-            {#if ORIGIN_LABEL[s.stat.origin]}<span class="origin" title={ORIGIN_LABEL[s.stat.origin]}>{s.stat.origin}</span>{/if}
+            {#if ORIGIN_LABEL[s.stat.origin]}{@const o = ORIGIN_LABEL[s.stat.origin]!}<span class="origin" title={t(o[1])}>{t(o[0])}</span>{/if}
           </label>
           {#if s.stat.max_tier !== null}
-            <select bind:value={s.stat.max_tier} disabled={clickThrough || !s.on} aria-label="Worst tier for {s.stat.template}">
-              {#each Array.from({ length: Math.max(12, s.stat.max_tier) }, (_, i) => i + 1) as t}<option value={t}>T{t}+</option>{/each}
+            <select bind:value={s.stat.max_tier} disabled={clickThrough || !s.on} aria-label={t("craft.worstTier", { stat: s.stat.template })}>
+              {#each Array.from({ length: Math.max(12, s.stat.max_tier) }, (_, i) => i + 1) as tier}<option value={tier}>T{tier}+</option>{/each}
             </select>
           {:else}
             <span class="tier">{tierLabel(s.stat)}</span>
@@ -418,103 +436,106 @@
     {/if}
     <div class="controls">
       <button class="text" onclick={loosenAll} disabled={clickThrough || !stats.some((s) => s.on && s.stat.max_tier !== null)}
-        >Accept one tier lower</button
+        >{t("craft.loosen")}</button
       >
       {#if hasFractured}
-        <label title="What a base with the fractured mod costs; empty = counted as a plain base"
-          >Fractured base <input type="number" min="0" bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
+        <label title={t("craft.fracturedBase.title")}
+          >{t("craft.fracturedBase")} <input type="number" min="0" bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
           {short(view?.plans.base_unit ?? "Exalted Orb")}</label
         >
         {#if tradeEnabled}
           <button class="text" onclick={searchFracturedBase} disabled={searchingFractured || clickThrough}
-            >{searchingFractured ? "Searching…" : "Search price"}</button
+            >{searchingFractured ? t("craft.searching") : t("craft.searchPrice")}</button
           >
         {/if}
       {/if}
     </div>
     {#if fracturedError}<p class="error">{fracturedError}</p>{/if}
     <div class="controls">
-      <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} /></label>
+      <label>{t("upgrades.budget")} <input type="number" min="0" bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
-        >Currencies{#if owned.length}{" "}({owned.length}){/if}</button
+        >{t("craft.currencies")}{#if owned.length}{" "}({owned.length}){/if}</button
       >
     </div>
     {#if ownedOpen}
       <div class="owned">
-        <p class="note">Only use the currencies checked here (none checked = any with a price).</p>
+        <p class="note">{t("craft.currencies.note")}</p>
         {#each currencies as c}
           <label class="cur">
             <input type="checkbox" checked={owned.includes(c.name)} onchange={() => toggleOwned(c.name)} disabled={clickThrough} />
             {c.name}
-            <span class="muted">{c.base_value !== null ? money(c.base_value) : "no price"}</span>
+            <span class="muted">{c.base_value !== null ? money(c.base_value) : t("upgrades.noPrice")}</span>
           </label>
         {/each}
       </div>
     {/if}
     <div class="actions">
-      <button class="primary" onclick={plan} disabled={running || clickThrough}>{running ? "Planning…" : "Plan"}</button>
-      {#if running}<button onclick={cancel}>Cancel</button>{/if}
+      <button class="primary" onclick={plan} disabled={running || clickThrough}>{running ? t("craft.planning") : t("craft.plan")}</button>
+      {#if running}<button onclick={cancel}>{t("craft.cancel")}</button>{/if}
       {#if isSlot && slotName}
-        <button class="link" onclick={() => navigate({ view: "upgrades", slot: slotName })}>Upgrades for this slot</button>
+        <button class="link" onclick={() => navigate({ view: "upgrades", slot: slotName })}>{t("craft.upgradesForSlot")}</button>
       {/if}
     </div>
   {:else}
-    <p class="note">Loading…</p>
+    <p class="note">{t("common.loading")}</p>
   {/if}
 
   {#if failure}
-    <p class="error">No plan: {failure}</p>
+    <p class="error">{t("craft.noPlan", { reason: failure })}</p>
   {/if}
 
   {#if view}
     {@const plans = view.plans}
     <p class="label">
-      Estimates · weights {WEIGHTS[plans.weights]} · data {plans.data_version} · prices poe2scout ({view.league})
+      {t("craft.sources", { weights: t(WEIGHTS[plans.weights]), data: plans.data_version, league: view.league })}
     </p>
     {#if view.data_origin.kind === "bundled"}
       <p class="error" role="alert">
-        The crafting data for this league could not be downloaded ({view.data_origin.reason}): these plans use the
-        made-up test data bundled with exiled and are not real figures.
+        {t("craft.bundledData", { reason: view.data_origin.reason })}
       </p>
     {:else if view.data_origin.kind === "stale"}
-      <p class="note">Using older crafting data ({view.data_origin.reason}).</p>
+      <p class="note">{t("craft.staleData", { reason: view.data_origin.reason })}</p>
     {/if}
     {#if plans.unmatched.length}
-      <p class="note">Not in the crafting data, left out: {plans.unmatched.join("; ")}</p>
+      <p class="note">{t("craft.unmatched", { stats: plans.unmatched.join("; ") })}</p>
     {/if}
     {#if plans.timed_out}
-      <p class="note">Stopped before every strategy was priced; the list may miss cheaper ones.</p>
+      <p class="note">{t("craft.timedOut")}</p>
     {/if}
 
     <div class="buy">
-      <h4>Buy vs craft</h4>
+      <h4>{t("craft.buyVsCraft")}</h4>
       {#if view.buy.length}
         <ul>
           {#each view.buy as b}
             <li>
-              {b.label}: <strong>{money(b.base_value)}</strong>
-              {#if b.origin}<span class="origin">{ORIGIN[b.origin]}</span>{/if}
+              {buyLabel(b.label)}: <strong>{money(b.base_value)}</strong>
+              {#if b.origin}<span class="origin">{ORIGIN[b.origin]()}</span>{/if}
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="note">No buy price yet{#if isSlot}{" "}(price the build or search){/if}.</p>
+        <p class="note">{isSlot ? t("craft.noBuyPriceSlot") : t("craft.noBuyPrice")}</p>
       {/if}
       {#if bestCraft}
         <p>
-          Craft ({bestCraft.method}): mean <strong>{money(bestCraft.expected_cost)}</strong>, p50 {money(bestCraft.p50)},
-          p90 {money(bestCraft.p90)} <span class="origin">craft estimate</span>
+          <Rich text={t("craft.bestCraft", { method: bestCraft.method, p50: money(bestCraft.p50), p90: money(bestCraft.p90) })}
+            >{#snippet mean()}<strong>{money(bestCraft.expected_cost)}</strong>{/snippet}</Rich
+          >
+          <span class="origin">{t("upgrades.craftEstimate")}</span>
         </p>
       {/if}
       {#if verdict()}<p class="verdict">{verdict()}</p>{/if}
       {#if tradeEnabled}
         <button onclick={searchBuyPrice} disabled={searching || clickThrough}
-          >{searching ? "Searching…" : "Search buy price"}</button
+          >{searching ? t("craft.searching") : t("craft.searchBuy")}</button
         >
       {:else}
         <p class="note">
-          The trade site is off: <button class="link" onclick={onopensettings}>open settings</button> to search a buy price.
+          <Rich text={t("craft.tradeOffLink")}
+            >{#snippet link()}<button class="link" onclick={onopensettings}>{t("craft.openSettings")}</button>{/snippet}</Rich
+          >
         </p>
       {/if}
       {#if searchError}<p class="error">{searchError}</p>{/if}
@@ -526,16 +547,16 @@
           {@const p = o.plan}
           <li>
             <button class="plan" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}>
-              <span class="name">{p.method}{#if o.policy}<span class="badge">best policy</span>{/if}</span>
+              <span class="name">{p.method}{#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}</span>
               <span class="cost">{money(p.expected_cost)}</span>
             </button>
             <p class="figures">
               p50 {money(p.p50)} · p90 {money(p.p90)}
-              {#if p.success_chance !== null} · {pct(p.success_chance)} per attempt{/if}
-              {#if o.chance_within_budget !== null} · {pct(o.chance_within_budget)} within budget{/if}
-              · risk {o.risk} · {p.figures}
+              {#if p.success_chance !== null} · {t("craft.perAttempt", { chance: pct(p.success_chance) })}{/if}
+              {#if o.chance_within_budget !== null} · {t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}{/if}
+              · {t("craft.risk", { risk: o.risk })} · {p.figures}
             </p>
-            {#if p.unpriced.length}<p class="note">Counted as free (no price): {p.unpriced.join(", ")}</p>{/if}
+            {#if p.unpriced.length}<p class="note">{t("craft.unpriced", { names: p.unpriced.join(", ") })}</p>{/if}
             {#if open === o.id}
               <ol class="steps">
                 {#each p.steps as step}
@@ -552,11 +573,11 @@
         {/each}
       </ol>
     {:else}
-      <p class="error">No strategy reaches this target with the available currencies.</p>
+      <p class="error">{t("craft.noStrategy")}</p>
     {/if}
     {#if plans.skipped.length}
       <button class="text" onclick={() => (skippedOpen = !skippedOpen)} aria-expanded={skippedOpen}
-        >{skippedOpen ? "Hide" : "Show"} {plans.skipped.length} strategies not used</button
+        >{t(skippedOpen ? "craft.hideSkipped" : "craft.showSkipped", { count: plans.skipped.length })}</button
       >
       {#if skippedOpen}
         <ul class="skipped">

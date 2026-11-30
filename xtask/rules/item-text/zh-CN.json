@@ -1,0 +1,11 @@
+{
+  "language": "zh-CN",
+  "site": "https://poe.game.qq.com",
+  "realm": "tencent",
+  "supported": false,
+  "labels": {},
+  "notes": [
+    "Tencent's trade site for the mainland China client: its own leagues (/api/trade2/data/leagues lists Chinese league ids) and a QQ login. Only used to recognise the language and say it is not supported in 1.0.",
+    "The international client has no Simplified Chinese strings (Data/ has no such folder at 0.5.5.10); the trade site's labels are enough to recognise the text."
+  ]
+}

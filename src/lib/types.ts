@@ -1,3 +1,5 @@
+import type { MessageKey } from "./i18n/locales/en";
+import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
 
 import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
@@ -28,7 +30,14 @@ export interface Item {
   unidentified: boolean;
   stack_size: { current: number; max: number } | null;
   modifiers: Modifier[];
+  /** Game client language of the copied text (item_parser::ClientLanguage); names are in English where known. */
+  language: ClientLanguage;
 }
+
+/** Mirrors `item_parser::ClientLanguage`: languages of the game client whose item text exiled reads. */
+export type ClientLanguage = "en" | "pt-BR" | "es" | "ru" | "ja" | "ko" | "zh-CN";
+/** Client languages offered in "Game client language" (zh-CN is Tencent's client, not supported). */
+export const GAME_LANGUAGES: ClientLanguage[] = ["en", "pt-BR", "es", "ru", "ja", "ko"];
 
 export type QuoteSource = "poe2scout" | "trade";
 
@@ -86,6 +95,8 @@ export interface TradeFilters {
 /** Error of the `search_again` command; `wait_secs` is set when rate-limited. */
 export interface SearchError {
   message: NoPriceReason;
+  /** `message` as a code for the overlay's language (pricing::ErrorCode). */
+  code: ErrorCode | null;
   wait_secs: number | null;
   /** The search ran and found nothing. */
   no_listings: boolean;
@@ -106,10 +117,10 @@ export interface Hotkeys {
 
 export type HotkeyAction = keyof Hotkeys;
 
-export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string }[] = [
-  { action: "price_check", label: "Price check" },
-  { action: "toggle_overlay", label: "Show/hide overlay" },
-  { action: "click_through", label: "Click-through" },
+export const HOTKEY_ACTIONS: { action: HotkeyAction; label: MessageKey }[] = [
+  { action: "price_check", label: "hotkey.label.priceCheck" },
+  { action: "toggle_overlay", label: "hotkey.label.toggleOverlay" },
+  { action: "click_through", label: "hotkey.label.clickThrough" },
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
@@ -167,6 +178,10 @@ export interface Settings {
   launcher_position: WindowGeometry | null;
   /** Currency units: the global default (here) and the last unit per view (saved by the views). */
   currency_units: UnitPrefs;
+  /** Overlay language (BCP 47); null = the system's, English when it is not translated. */
+  ui_language: string | null;
+  /** Game client language for item text; null = auto. */
+  game_language: ClientLanguage | null;
 }
 
 /** Mirrors `settings::AssistantProvider`. */
@@ -198,6 +213,8 @@ export const DEFAULT_SETTINGS: Settings = {
   launcher_enabled: true,
   launcher_position: null,
   currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
+  ui_language: null,
+  game_language: null,
 };
 
 /** Mirrors `settings::WindowGeometry` (src-tauri/src/settings.rs): physical pixels. */
@@ -254,8 +271,12 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 export type CheckEvent =
   | { status: "parsed"; item: Item }
   | { status: "priced"; item: Item; quote: Quote }
-  | { status: "no_price"; item: Item; reason: NoPriceReason; search: ItemSearch | null }
-  | { status: "not_an_item" };
+  | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null }
+  | { status: "not_an_item" }
+  /** Item text from Tencent's client (mainland China), which exiled cannot price. */
+  | { status: "unsupported_language"; language: ClientLanguage }
+  /** Item text in another language whose dictionary could not be loaded. */
+  | { status: "unknown_language" };
 
 // Mirrors `updater::UpdateStatus` (src-tauri/src/updater.rs).
 export type UpdateStatus =

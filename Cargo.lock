@@ -5484,6 +5484,8 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "crafting",
+ "item_parser",
+ "pricing",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

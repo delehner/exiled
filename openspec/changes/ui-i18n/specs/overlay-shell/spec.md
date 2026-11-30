@@ -1,0 +1,56 @@
+## ADDED Requirements
+
+### Requirement: Idioma da interface
+
+As configurações SHALL ter **Language** (`ui_language`) com inglês, português (Brasil), espanhol, russo, chinês simplificado, japonês e coreano. Vazio SHALL seguir o idioma do sistema, com inglês como reserva. A troca MUST valer na hora, sem reiniciar. Um valor desconhecido no arquivo MUST ser lido como vazio.
+
+Código: `src/lib/i18n/index.svelte.ts`, `src-tauri/src/settings.rs` (`ui_language`), `src/lib/SettingsPanel.svelte`
+
+#### Scenario: Troca de idioma
+
+- **WHEN** o jogador escolhe "Português (Brasil)" em **Language**
+- **THEN** abas, mensagens e o aviso de não afiliação com a GGG aparecem em português sem reiniciar o app
+
+### Requirement: Catálogos completos
+
+Todo idioma SHALL ter todas as chaves do catálogo em inglês, com os mesmos placeholders e as formas de plural que `Intl.PluralRules` pede para ele, e nenhum texto vazio. `npm test` MUST falhar se faltar algo. O aviso "Not affiliated with or endorsed by Grinding Gear Games" MUST existir em todos os idiomas.
+
+Código: `src/lib/i18n/locales/`, `src/lib/i18n/i18n.test.mjs`
+
+#### Scenario: Chave nova só em inglês
+
+- **WHEN** uma chave é adicionada só ao `en.ts`
+- **THEN** a verificação de tipos e o `npm test` falham
+
+### Requirement: Mensagens do backend traduzidas
+
+Vereditos de build, notas do vendedor e erros do pricing SHALL chegar à UI como código e parâmetros, além do texto em inglês, e a UI SHALL mostrá-los no idioma escolhido. Sem tradução para o código, a UI MUST mostrar o texto em inglês.
+
+Código: `crates/domain/src/text.rs`, `crates/pricing/src/lib.rs` (`ErrorCode`), `src/lib/i18n/text.ts`, `src/lib/i18n/errors.ts`
+
+#### Scenario: Limite do trade em russo
+
+- **WHEN** a UI está em russo e o trade responde com limite de requisições de 30 s
+- **THEN** a mensagem aparece em russo com "30"
+
+### Requirement: Bandeja no idioma da interface
+
+O menu e a dica da bandeja SHALL usar os rótulos que a UI envia no idioma dela, ao iniciar e a cada troca. Rótulo vazio, com mais de 120 caracteres ou sem `{keys}` onde ele é exigido MUST ser trocado pelo inglês.
+
+Código: `src-tauri/src/hotkeys.rs` (`TrayLabels`), `src-tauri/src/lib.rs` (`set_tray_labels`), `src/App.svelte`
+
+#### Scenario: Atalho indisponível em português
+
+- **WHEN** a UI está em português e F2 não pôde ser registrado
+- **THEN** o menu da bandeja mostra "F2 indisponível (usado por outro app)"
+
+### Requirement: Escritas sem fonte embutida
+
+Em russo, chinês, japonês e coreano o texto SHALL usar fontes do Windows que cobrem a escrita (Microsoft YaHei UI, Yu Gothic UI ou Meiryo UI, Malgun Gothic, Palatino Linotype para cirílico). Títulos MUST NOT misturar a Cinzel com glifos de outra fonte na mesma palavra.
+
+Código: `src/theme.css`
+
+#### Scenario: Título em japonês
+
+- **WHEN** a UI está em japonês
+- **THEN** o título "設定" usa a Yu Gothic UI, sem espaçamento de letras

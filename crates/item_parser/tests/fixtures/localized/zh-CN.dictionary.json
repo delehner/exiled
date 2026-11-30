@@ -1,0 +1,73 @@
+{
+ "language": "zh-CN",
+ "realm": "tencent",
+ "supported": false,
+ "rarities": {
+  "一般": "normal",
+  "传奇": "unique",
+  "稀有": "rare",
+  "魔法": "magic"
+ },
+ "labels": {
+  "item_level": [
+   "物品等级"
+  ],
+  "quality": [
+   "物品品质"
+  ],
+  "stack_size": [
+   "堆叠数量"
+  ],
+  "corrupted": [
+   "已腐化"
+  ],
+  "mirrored": [
+   "已复制"
+  ],
+  "implicit": [
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "(crafted)"
+  ],
+  "fractured": [
+   "(fractured)"
+  ],
+  "desecrated": [
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ]
+ },
+ "classes": {
+  "弓": "Bows",
+  "戒指": "Rings"
+ },
+ "names": {
+  "蓝玉戒指": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  }
+ },
+ "stats": {
+  "# 生命上限": "# to maximum Life",
+  "火焰抗性 #%": "#% to Fire Resistance",
+  "冰霜抗性 #%": "#% to Cold Resistance",
+  "闪电抗性 #%": "#% to Lightning Resistance",
+  "# 敏捷": "# to Dexterity",
+  "物理伤害提高 #%": "#% increased Physical Damage",
+  "# 命中值": "# to Accuracy Rating",
+  "附加 # - # 火焰伤害": "Adds # to # Fire Damage",
+  "攻击速度提高 #%": "#% increased Attack Speed"
+ }
+}

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { slotName } from "./i18n/names";
   // Upgrade suggestions (issue #65): the ways to improve each slot ranked by gain per
   // divine, and the build-wide plan for a budget ("invest here first"), in the expected
   // and the conservative (p90 crafts) view.
@@ -75,13 +78,14 @@
   }
 
   function money(base: number | null | undefined, divine: number | null, unit: string): string {
-    if (base === null || base === undefined) return "no price";
+    if (base === null || base === undefined) return t("upgrades.noPrice");
     if (units.rates) return fmtIn(base, unitOf("upgrades"), unit);
     if (divine && divine > 0) {
       const d = base / divine;
-      return `${d >= 10 ? d.toFixed(0) : d.toFixed(2)} div`;
+      const digits = d >= 10 ? 0 : 2;
+      return `${formatNumber(d, { minimumFractionDigits: digits, maximumFractionDigits: digits })} div`;
     }
-    return `${base.toFixed(0)} ${unit}`;
+    return `${formatNumber(base, { maximumFractionDigits: 0 })} ${unit}`;
   }
 
   function divinePrice(): number | null {
@@ -94,17 +98,17 @@
 
   /** " · 7.30/div" (leading space kept: Svelte trims it inside {#if}). */
   function perDivine(s: UpgradeSuggestion): string {
-    return s.gain_per_divine !== null ? ` · ${s.gain_per_divine.toFixed(2)}/div` : "";
+    return s.gain_per_divine !== null ? ` · ${formatNumber(s.gain_per_divine, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/div` : "";
   }
 
   function sourceLabel(s: UpgradeSuggestion): string {
     switch (s.source.kind) {
       case "buy":
-        return s.source.tier === "unique" ? "Buy the unique" : `Buy (${s.source.tier})`;
+        return s.source.tier === "unique" ? t("upgrades.buyUnique") : t("upgrades.buy", { tier: tierName(s.source.tier) });
       case "craft":
-        return `Craft: ${s.source.plan.method}`;
+        return t("upgrades.craft", { method: s.source.plan.method });
       case "checked":
-        return "The checked item";
+        return t("upgrades.checked");
     }
   }
 
@@ -113,9 +117,9 @@
       case "buy":
         return s.source.price.origin === "poe2scout" ? "poe2scout" : "trade";
       case "craft":
-        return "craft estimate";
+        return t("upgrades.craftEstimate");
       case "checked":
-        return s.source.price ? (s.source.price.origin === "poe2scout" ? "poe2scout" : "trade") : "no price";
+        return s.source.price ? (s.source.price.origin === "poe2scout" ? "poe2scout" : "trade") : t("upgrades.noPrice");
     }
   }
 
@@ -126,8 +130,11 @@
       .filter((x) => x.change !== 0)
       .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
       .slice(0, 3)
-      .map(({ d }) => `${short(d.template)} ${fmt(d.current ?? 0)} → ${fmt(d.candidate ?? 0)}${d.target !== null ? ` (wants ${fmt(d.target)})` : ""}`);
-    return moved.join(" · ") || "no stat change";
+      .map(
+        ({ d }) =>
+          `${short(d.template)} ${fmt(d.current ?? 0)} → ${fmt(d.candidate ?? 0)}${d.target !== null ? ` (${t("upgrades.wants", { value: fmt(d.target) })})` : ""}`,
+      );
+    return moved.join(" · ") || t("upgrades.noChange");
   }
 
   function short(template: string): string {
@@ -135,39 +142,45 @@
   }
 
   function fmt(v: number): string {
-    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+    return formatNumber(v, { maximumFractionDigits: Number.isInteger(v) ? 0 : 1 });
   }
 
-  const SOLVER: Record<InvestmentPlan["solver"], string> = {
-    unbounded: "no budget: the best option of every slot",
-    exact_dp: "optimal for this budget",
-    dp_tabu: "best found (resistance and attribute needs overlap)",
+  const SOLVER: Record<InvestmentPlan["solver"], MessageKey> = {
+    unbounded: "upgrades.solver.unbounded",
+    exact_dp: "upgrades.solver.exact",
+    dp_tabu: "upgrades.solver.tabu",
   };
+
+  const TIERS: Record<string, MessageKey> = {
+    budget: "cost.tier.budget",
+    recommended: "cost.tier.recommended",
+    ideal: "cost.tier.ideal",
+  };
+  const tierName = (tier: string) => (TIERS[tier] ? t(TIERS[tier]) : tier);
 </script>
 
 <section class="upgrades" aria-labelledby="upgrades-title">
-  <h2 id="upgrades-title">Upgrades</h2>
+  <h2 id="upgrades-title">{t("upgrades.title")}</h2>
 
   {#if !context}
-    <p class="muted">Loading…</p>
+    <p class="muted">{t("common.loading")}</p>
   {:else if !context.has_build}
-    <p class="muted">Import a Path of Building build to see upgrades for it.</p>
-    <div class="actions"><button onclick={onopenbuild}>Open Build</button></div>
+    <p class="muted">{t("upgrades.noBuild")}</p>
+    <div class="actions"><button onclick={onopenbuild}>{t("upgrades.openBuild")}</button></div>
   {:else}
     {#if context.checked && context.checked.slots.length && (compare?.kind === "last_checked" || !slot)}
       <SlotCompare slots={context.checked.slots} initial={slot} />
     {:else if compare?.kind === "last_checked"}
       <p class="muted">
-        {context.checked ? `${context.checked.name} has no slot in this build.` : "Price-check an item first to compare it."}
+        {context.checked ? t("upgrades.noSlot", { name: context.checked.name }) : t("upgrades.checkFirst")}
       </p>
     {/if}
 
     {#if !context.has_cost}
       <p class="notice">
-        No build price yet. Buy options need one: open the Build view and click <strong>Price this build</strong> (trade
-        searches only on that click).
+        <Rich text={t("upgrades.noCost")}>{#snippet button()}<strong>{t("cost.priceBuild")}</strong>{/snippet}</Rich>
       </p>
-      <div class="actions"><button onclick={onopenbuild}>Open Build</button></div>
+      <div class="actions"><button onclick={onopenbuild}>{t("upgrades.openBuild")}</button></div>
     {/if}
 
     <form
@@ -178,98 +191,98 @@
       }}
     >
       <label>
-        Budget
-        <input type="text" inputmode="decimal" placeholder="no limit" bind:value={budgetText} size="6" aria-invalid={Number.isNaN(budget)} />
+        {t("upgrades.budget")}
+        <input type="text" inputmode="decimal" placeholder={t("upgrades.noLimit")} bind:value={budgetText} size="6" aria-invalid={Number.isNaN(budget)} />
       </label>
       <UnitSelect view="upgrades" label="" />
       <label>
-        Slot
+        {t("cost.slot")}
         <select bind:value={slotFilter}>
-          <option value="">All</option>
-          {#each context.slots as s}<option value={s}>{s}</option>{/each}
+          <option value="">{t("upgrades.all")}</option>
+          {#each context.slots as s}<option value={s}>{slotName(s)}</option>{/each}
         </select>
       </label>
-      <button class="primary" type="submit" disabled={loading || Number.isNaN(budget)}>{loading ? "…" : "Update"}</button>
+      <button class="primary" type="submit" disabled={loading || Number.isNaN(budget)}>{loading ? "…" : t("upgrades.update")}</button>
     </form>
-    {#if Number.isNaN(budget)}<p class="error">The budget is a number of {shortUnit(unitOf("upgrades"))} (0 or more).</p>{/if}
+    {#if Number.isNaN(budget)}<p class="error">{t("upgrades.budgetError", { unit: shortUnit(unitOf("upgrades")) })}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
     {#if report}
       {#each report.notes as note}<p class="muted">{note}</p>{/each}
 
       {#if plan}
-        <h3>Invest here first</h3>
-        <div class="views" role="radiogroup" aria-label="Craft cost view">
+        <h3>{t("upgrades.investFirst")}</h3>
+        <div class="views" role="radiogroup" aria-label={t("upgrades.costView")}>
           <button role="radio" aria-checked={view === "expected"} class:active={view === "expected"} onclick={() => (view = "expected")}
-            >Expected</button
+            >{t("upgrades.expected")}</button
           >
           <button
             role="radio"
             aria-checked={view === "conservative"}
             class:active={view === "conservative"}
-            onclick={() => (view = "conservative")}>Conservative (p90)</button
+            onclick={() => (view = "conservative")}>{t("upgrades.conservative")}</button
           >
         </div>
         <p class="summary">
           {money(plan.total_cost, plan.divine_price, plan.base_unit)}{plan.budget !== null
-            ? ` of ${money(plan.budget, plan.divine_price, plan.base_unit)}`
-            : ""} · gain +{plan.total_gain.toFixed(2)}
-          {#if plan.fit_chance !== null}· {Math.round(plan.fit_chance * 100)}% chance it fits the budget{/if}
+            ? ` ${t("upgrades.ofBudget", { budget: money(plan.budget, plan.divine_price, plan.base_unit) })}`
+            : ""} · {t("upgrades.gain", { gain: formatNumber(plan.total_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
+          {#if plan.fit_chance !== null}· {t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}{/if}
         </p>
-        <p class="muted">{SOLVER[plan.solver]}{view === "conservative" ? "; crafts counted at their p90 cost" : "; crafts counted at their mean cost"}.</p>
+        <p class="muted">{t(view === "conservative" ? "upgrades.solverP90" : "upgrades.solverMean", { solver: t(SOLVER[plan.solver]) })}</p>
         {#if plan.steps.length === 0}
-          <p class="muted">Nothing worth buying within this budget.</p>
+          <p class="muted">{t("upgrades.nothing")}</p>
         {:else}
           <ol class="steps">
             {#each plan.steps as step}
               {@const s = step.suggestion}
               <li>
                 <div class="row">
-                  <span class="slot">{s.comparison.slot}</span>
+                  <span class="slot">{slotName(s.comparison.slot)}</span>
                   <span class="what">{sourceLabel(s)}</span>
                   <span class="cost">{money(s.cost, plan.divine_price, plan.base_unit)} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
-                  <span>+{step.marginal_gain.toFixed(2)}{perDivine(s)}</span>
-                  <span>total {money(step.cumulative_cost, plan.divine_price, plan.base_unit)}</span>
+                  <span>+{formatNumber(step.marginal_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
+                  <span>{t("upgrades.total", { cost: money(step.cumulative_cost, plan.divine_price, plan.base_unit) })}</span>
                 </div>
                 <details>
-                  <summary>How</summary>
+                  <summary>{t("upgrades.how")}</summary>
                   <ul class="guide">
                     {#each step.guide as line}<li>{line}</li>{/each}
                   </ul>
                   {#if s.source.kind === "craft"}
-                    <button onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: s.comparison.slot } })}>Open plan</button>
+                    <button onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: s.comparison.slot } })}>{t("upgrades.openPlan")}</button>
                   {/if}
                 </details>
               </li>
             {/each}
           </ol>
         {/if}
-        {#if plan.unpriced.length}<p class="muted">Left out (no price): {plan.unpriced.join(", ")}.</p>{/if}
+        {#if plan.unpriced.length}<p class="muted">{t("upgrades.unpriced", { slots: plan.unpriced.map(slotName).join(", ") })}</p>{/if}
       {/if}
 
-      <h3>By slot, ranked by gain per divine</h3>
+      <h3>{t("upgrades.bySlot")}</h3>
       {#if report.suggestions.length === 0}
-        <p class="muted">No suggestions{budget !== null ? " within this budget" : ""}.</p>
+        <p class="muted">{budget !== null ? t("upgrades.noneInBudget") : t("upgrades.none")}</p>
       {:else}
         <ul class="list">
           {#each report.suggestions as s}
             <li class:negative={s.comparison.score <= 0}>
               <div class="row">
-                <span class="slot">{s.comparison.slot}</span>
+                <span class="slot">{slotName(s.comparison.slot)}</span>
                 <span class="what">{sourceLabel(s)}</span>
                 <span class="cost">{money(s.cost, divinePrice(), unit())} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
-                <span>{s.comparison.score >= 0 ? "+" : ""}{s.comparison.score.toFixed(2)}{perDivine(s)}</span>
+                <span>{s.comparison.score >= 0 ? "+" : ""}{formatNumber(s.comparison.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
               </div>
               <p class="reason">{reason(s)}</p>
             </li>
           {/each}
         </ul>
       {/if}
-      <p class="muted">Gain is a weighted stat score against what the build wants (estimate; never simulated damage). Craft costs are estimates from our data.</p>
+      <p class="muted">{t("upgrades.gainNote")}</p>
     {/if}
 
     <VendorSearch />
@@ -333,9 +346,10 @@
     flex: 1;
   }
   .cost {
-    white-space: nowrap;
+    text-align: end;
   }
   .origin {
+    display: inline-block;
     font-size: var(--fs-2xs);
     color: var(--text-muted);
   }

@@ -1,0 +1,14 @@
+Classe do Item: Arcos
+Raridade: Raro
+Gale Song
+Arco de Corda Dupla
+--------
+Nível do Item: 78
+--------
+{ Modificador de Prefixo "Heated"(Nível: 6) }
+Adiciona de 18(15-22) a 31(26-37) de dano de fogo
+{ Modificador de Prefixo "Robust"(Nível: 3) }
+Dano físico aumentado em 42(40-49)%
++88(77-95) de precisão
+{ Modificador de Sufixo "of the Falcon"(Nível: 2) }
+Velocidade de ataque aumentada em 14(11-14)%

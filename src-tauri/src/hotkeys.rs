@@ -14,7 +14,7 @@
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use hotkey::Action;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
@@ -29,18 +29,78 @@ pub struct HotkeyIssue {
 
 impl HotkeyIssue {
     /// Text of the disabled tray menu item.
-    pub fn menu_label(&self) -> String {
-        format!("{} unavailable (used by another app)", self.keys)
+    pub fn menu_label(&self, labels: &TrayLabels) -> String {
+        labels.unavailable.replace("{keys}", &self.keys)
+    }
+}
+
+/// Tray menu and tooltip text in the overlay's language, sent by the overlay
+/// (`set_tray_labels`); English until it does. `{keys}` stands for the hotkeys.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TrayLabels {
+    pub show: String,
+    pub settings: String,
+    pub check_updates: String,
+    pub log_folder: String,
+    pub quit: String,
+    pub unavailable: String,
+    pub tooltip_unavailable: String,
+}
+
+impl Default for TrayLabels {
+    fn default() -> Self {
+        Self {
+            show: "Show overlay".into(),
+            settings: "Settings".into(),
+            check_updates: "Check for updates".into(),
+            log_folder: "Open log folder".into(),
+            quit: "Quit".into(),
+            unavailable: "{keys} unavailable (used by another app)".into(),
+            tooltip_unavailable: "exiled - {keys} unavailable".into(),
+        }
+    }
+}
+
+impl TrayLabels {
+    /// Each label trimmed to a menu-sized length; an empty one or one that lost `{keys}`
+    /// keeps the English text.
+    pub fn sanitized(self) -> Self {
+        const MAX: usize = 120;
+        let english = Self::default();
+        let pick = |value: String, fallback: String, keys: bool| {
+            let value: String = value
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(MAX)
+                .collect();
+            let value = value.trim().to_string();
+            if value.is_empty() || (keys && !value.contains("{keys}")) {
+                fallback
+            } else {
+                value
+            }
+        };
+        Self {
+            show: pick(self.show, english.show, false),
+            settings: pick(self.settings, english.settings, false),
+            check_updates: pick(self.check_updates, english.check_updates, false),
+            log_folder: pick(self.log_folder, english.log_folder, false),
+            quit: pick(self.quit, english.quit, false),
+            unavailable: pick(self.unavailable, english.unavailable, true),
+            tooltip_unavailable: pick(self.tooltip_unavailable, english.tooltip_unavailable, true),
+        }
     }
 }
 
 /// Tray tooltip: the app name, plus the unavailable keys when there are any.
-pub fn tooltip(issues: &[HotkeyIssue]) -> String {
+pub fn tooltip(issues: &[HotkeyIssue], labels: &TrayLabels) -> String {
     if issues.is_empty() {
         return "exiled".into();
     }
     let keys: Vec<&str> = issues.iter().map(|i| i.keys.as_str()).collect();
-    format!("exiled - {} unavailable", keys.join(", "))
+    labels
+        .tooltip_unavailable
+        .replace("{keys}", &keys.join(", "))
 }
 
 /// The registered hotkeys and the ones that failed. Managed by Tauri.
@@ -148,26 +208,52 @@ mod tests {
 
     #[test]
     fn tooltip_is_the_app_name_without_issues() {
-        assert_eq!(tooltip(&[]), "exiled");
+        assert_eq!(tooltip(&[], &TrayLabels::default()), "exiled");
     }
 
     #[test]
     fn tooltip_lists_unavailable_keys() {
         let price = issue("F2", "price check");
         let click = issue("F4", "click-through");
+        let en = TrayLabels::default();
         assert_eq!(
-            tooltip(std::slice::from_ref(&price)),
+            tooltip(std::slice::from_ref(&price), &en),
             "exiled - F2 unavailable"
         );
-        assert_eq!(tooltip(&[price, click]), "exiled - F2, F4 unavailable");
+        assert_eq!(tooltip(&[price, click], &en), "exiled - F2, F4 unavailable");
     }
 
     #[test]
     fn menu_label_names_the_keys() {
         assert_eq!(
-            issue("F2", "price check").menu_label(),
+            issue("F2", "price check").menu_label(&TrayLabels::default()),
             "F2 unavailable (used by another app)"
         );
+    }
+
+    #[test]
+    fn translated_labels_keep_the_keys_or_fall_back() {
+        let pt = TrayLabels {
+            show: "Mostrar overlay".into(),
+            settings: "  ".into(),
+            unavailable: "{keys} indisponível (em uso por outro app)".into(),
+            tooltip_unavailable: "exiled - indisponível".into(),
+            ..TrayLabels::default()
+        }
+        .sanitized();
+        assert_eq!(pt.show, "Mostrar overlay");
+        assert_eq!(pt.settings, "Settings");
+        assert_eq!(
+            issue("F2", "price check").menu_label(&pt),
+            "F2 indisponível (em uso por outro app)"
+        );
+        assert_eq!(pt.tooltip_unavailable, "exiled - {keys} unavailable");
+        let long = TrayLabels {
+            quit: "x\n".repeat(200),
+            ..TrayLabels::default()
+        }
+        .sanitized();
+        assert_eq!(long.quit.chars().count(), 120);
     }
 
     /// Every key `crates/hotkey` accepts is one the plugin parses to the same shortcut.

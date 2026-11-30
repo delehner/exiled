@@ -1,0 +1,108 @@
+{
+ "language": "ru",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Валюта": "currency",
+  "Волшебный": "magic",
+  "Камень": "gem",
+  "Обычный": "normal",
+  "Редкий": "rare",
+  "Уникальный": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Уровень предмета"
+  ],
+  "quality": [
+   "Качество",
+   "Качество предмета"
+  ],
+  "stack_size": [
+   "Размер стопки"
+  ],
+  "corrupted": [
+   "Осквернено",
+   "Осквернённый"
+  ],
+  "mirrored": [
+   "Отражено",
+   "Отзеркаленный"
+  ],
+  "unidentified": [
+   "Неопознано"
+  ],
+  "fractured_item": [
+   "Расколотый предмет"
+  ],
+  "implicit": [
+   "Собственное свойство",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "Ремесленное",
+   "(crafted)"
+  ],
+  "fractured": [
+   "Расколотое",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "Очернённое",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Префикс"
+  ],
+  "suffix": [
+   "Суффикс"
+  ],
+  "unique": [
+   "Уникальное свойство"
+  ]
+ },
+ "classes": {
+  "валюта": "Stackable Currency",
+  "кольца": "Rings",
+  "кольцо": "Rings",
+  "лук": "Bows",
+  "луки": "Bows"
+ },
+ "names": {
+  "Кольцо с сапфиром": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Спаренный лук": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "Сфера возвышения": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "# к максимуму здоровья": "# to maximum Life",
+  "#% к сопротивлению огню": "#% to Fire Resistance",
+  "#% к сопротивлению холоду": "#% to Cold Resistance",
+  "#% к сопротивлению молнии": "#% to Lightning Resistance",
+  "# к ловкости": "# to Dexterity",
+  "#% увеличение физического урона": "#% increased Physical Damage",
+  "# к меткости": "# to Accuracy Rating",
+  "добавляет от # до # урона от огня": "Adds # to # Fire Damage",
+  "#% повышение скорости атаки": "#% increased Attack Speed"
+ }
+}

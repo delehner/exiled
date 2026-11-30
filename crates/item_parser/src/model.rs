@@ -35,6 +35,10 @@ pub struct Item {
     pub granted_skills: Vec<GrantedSkill>,
     /// True when the text came from Ctrl+Alt+C (has `{ ... Modifier ... }` headers with tiers).
     pub advanced: bool,
+    /// Client language of the copied text. Other languages are translated to English
+    /// before parsing (`lang`), so every other field is in English where the dictionary
+    /// knew the words.
+    pub language: crate::ClientLanguage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]

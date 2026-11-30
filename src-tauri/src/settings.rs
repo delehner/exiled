@@ -71,7 +71,18 @@ pub struct Settings {
     /// Files from before units get the defaults (divines; the Craft budget in exalted, as
     /// it was).
     pub currency_units: pricing::UnitPrefs,
+    /// Language of the overlay (a BCP 47 tag from [`UI_LANGUAGES`]); `None` = the system's,
+    /// English when the system's is not one of them. Read by the UI.
+    pub ui_language: Option<String>,
+    /// Language of the game client whose item text the price check reads; `None` = auto
+    /// (English, or the language the text is in). Picks the dictionary to download at start.
+    /// An unknown value (a newer version's) reads as auto.
+    #[serde(deserialize_with = "language_or_auto")]
+    pub game_language: Option<item_parser::ClientLanguage>,
 }
+
+/// Languages the overlay is translated to (`src/lib/i18n/`).
+pub const UI_LANGUAGES: [&str; 7] = ["en", "pt-BR", "es", "ru", "zh-CN", "ja", "ko"];
 
 /// A window's outer position and size, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +128,16 @@ where
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+fn language_or_auto<'de, D>(
+    deserializer: D,
+) -> Result<Option<item_parser::ClientLanguage>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok().flatten())
+}
+
 /// Model used until the player picks another: Claude Sonnet 5.5, the best mix of speed
 /// and reasoning in Anthropic's model list (the settings also suggest Haiku 5.5 and
 /// Opus 5.5).
@@ -155,6 +176,8 @@ impl Default for Settings {
             launcher_enabled: true,
             launcher_position: None,
             currency_units: pricing::UnitPrefs::default(),
+            ui_language: None,
+            game_language: None,
         }
     }
 }
@@ -178,6 +201,9 @@ impl Settings {
                 .map(|l| l.trim().to_owned())
                 .filter(|l| !l.is_empty()),
             currency_units: self.currency_units.sanitized(),
+            ui_language: self
+                .ui_language
+                .filter(|l| UI_LANGUAGES.contains(&l.as_str())),
             assistant_model: Some(self.assistant_model.trim())
                 .filter(|m| valid_model(m))
                 .unwrap_or(DEFAULT_ASSISTANT_MODEL)
@@ -597,12 +623,27 @@ mod tests {
                 default_unit: "Chaos Orb".into(),
                 views: [(pricing::UnitView::Wealth, "Exalted Orb".to_string())].into(),
             },
+            ui_language: Some("pt-BR".into()),
+            game_language: Some(item_parser::ClientLanguage::Russian),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
         std::fs::write(&file, "not json").unwrap();
         assert_eq!(load(&file), Settings::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_ui_language_falls_back_to_the_system() {
+        let s: Settings =
+            serde_json::from_str(r#"{"ui_language":"xx","game_language":"ko"}"#).unwrap();
+        let s = s.validated();
+        assert_eq!(s.ui_language, None);
+        assert_eq!(s.game_language, Some(item_parser::ClientLanguage::Korean));
+        let s: Settings =
+            serde_json::from_str(r#"{"game_language":"de","trade_enabled":true}"#).unwrap();
+        assert_eq!(s.game_language, None);
+        assert!(s.trade_enabled);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import type { HotkeyAction, HotkeyCheck, HotkeyProblem, Hotkeys } from "./types";
 
@@ -63,7 +64,7 @@
       }
       recording = true;
     } catch (e: unknown) {
-      problem = { action, level: "error", message: `Could not record: ${errorText(e)}` };
+      problem = { action, level: "error", message: t("hotkey.recordFailed", { reason: errorText(e) }) };
     } finally {
       starting = false;
     }
@@ -173,15 +174,15 @@
     aria-pressed={recording}
   >
     {#if recording}
-      {partial ? `${partial}+…` : "Press keys… (Esc cancels)"}
+      {partial ? `${partial}+…` : t("hotkey.pressKeys")}
     {:else if current}
       <kbd>{current}</kbd>
     {:else}
-      Off
+      {t("hotkey.off")}
     {/if}
   </button>
   {#if current && !recording}
-    <button class="clear" disabled={disabled || busy} onclick={() => finish(null)} aria-label="Turn off the {label} hotkey"
+    <button class="clear" disabled={disabled || busy} onclick={() => finish(null)} aria-label={t("hotkey.turnOff", { label })}
       >×</button
     >
   {/if}

@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "node --test src/lib/i18n/i18n.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2"

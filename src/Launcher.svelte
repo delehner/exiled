@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./lib/i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -66,8 +67,8 @@
   class="launcher"
   class:open={overlayVisible}
   class:pulse
-  title="exiled: show or hide the overlay (drag to move)"
-  aria-label={overlayVisible ? "Hide the exiled overlay" : "Show the exiled overlay"}
+  title={t("launcher.title")}
+  aria-label={overlayVisible ? t("launcher.hide") : t("launcher.show")}
   aria-pressed={overlayVisible}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}

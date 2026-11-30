@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
   // "Check for updates" row of the settings panel (ADR 0003). A found update shows up in the
   // banner, which is where it is installed.
   import { invoke } from "@tauri-apps/api/core";
@@ -22,12 +23,12 @@
       const status = await invoke<UpdateStatus>("check_update");
       result =
         status.status === "available"
-          ? `Update ${status.version} available.`
+          ? t("update.availableCheck", { version: status.version })
           : status.status === "up_to_date"
-            ? "Up to date."
-            : `Check failed: ${status.message}`;
+            ? t("update.upToDateShort")
+            : t("update.checkFailed", { message: status.message });
     } catch (e: unknown) {
-      result = `Check failed: ${e instanceof Error ? e.message : String(e)}`;
+      result = t("update.checkFailed", { message: e instanceof Error ? e.message : String(e) });
     } finally {
       checking = false;
     }
@@ -35,9 +36,9 @@
 </script>
 
 <div class="row">
-  <span>Version {current ?? "…"}</span>
+  <span>{t("update.version", { version: current ?? "…" })}</span>
   <button class="link" onclick={check} disabled={checking}>
-    {checking ? "Checking…" : "Check for updates"}
+    {checking ? t("update.checking") : t("update.check")}
   </button>
 </div>
 {#if result}<p class="note" role="status">{result}</p>{/if}

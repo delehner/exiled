@@ -1,18 +1,21 @@
 //! Parser for Path of Exile 2 item text, as the game puts it on the clipboard with
 //! Ctrl+C (simple) or Ctrl+Alt+C (advanced, with affix names, tiers and roll ranges).
 //!
-//! Only the English client text is supported for now.
+//! The parser reads the English client's text; [`lang`] translates the text of the other
+//! supported clients to it first, with dictionaries built from the official trade site.
 
+pub mod lang;
 mod model;
 mod mods;
 
+pub use lang::{ClientLanguage, Dictionary, parse_localized};
 pub use model::*;
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-const SEPARATOR: &str = "--------";
+pub(crate) const SEPARATOR: &str = "--------";
 const GRANTS_SKILL: &str = "Grants Skill: ";
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -23,6 +26,12 @@ pub enum ParseError {
     MissingRarity,
     #[error("item header has no name or base type")]
     MissingBaseType,
+    /// Looks like an item, but in a client language no loaded dictionary recognises.
+    #[error("item text in a language without a loaded dictionary")]
+    UnknownLanguage,
+    /// Recognised language whose realm is not supported (Tencent).
+    #[error("item text from an unsupported client: {0:?}")]
+    UnsupportedLanguage(ClientLanguage),
 }
 
 /// Parses item text copied from the game.
@@ -200,6 +209,7 @@ fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
         modifiers: Vec::new(),
         granted_skills: Vec::new(),
         advanced: false,
+        language: ClientLanguage::English,
     })
 }
 

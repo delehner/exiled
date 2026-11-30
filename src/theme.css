@@ -111,6 +111,44 @@
   --dur: 0.2s;
 }
 
+/*
+ * Languages the bundled Cinzel subset cannot draw (Basic Latin only: no accents, Cyrillic or
+ * CJK). Headings switch to the UI serif as a whole instead of mixing Cinzel with fallback
+ * glyphs letter by letter; CJK uses the Windows UI fonts of each script first (Microsoft
+ * YaHei UI, Yu Gothic UI / Meiryo UI, Malgun Gothic), which every supported Windows has.
+ * `lang` is set on <html> by src/lib/i18n.
+ */
+:root:lang(pt-BR),
+:root:lang(es),
+:root:lang(ru) {
+  --font-display: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-ui: "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", Georgia, serif;
+}
+:root:lang(zh-CN) {
+  --font-display: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+:root:lang(ja) {
+  --font-display: "Yu Gothic UI", "Meiryo UI", Meiryo, "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
+  --font-ui: "Yu Gothic UI", "Meiryo UI", Meiryo, "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
+}
+:root:lang(ko) {
+  --font-display: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
+  --font-ui: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
+}
+/* Wide letter spacing is a Latin small-caps look; CJK text reads better without it. */
+:root:lang(zh-CN) h1,
+:root:lang(zh-CN) h2,
+:root:lang(zh-CN) h3,
+:root:lang(ja) h1,
+:root:lang(ja) h2,
+:root:lang(ja) h3,
+:root:lang(ko) h1,
+:root:lang(ko) h2,
+:root:lang(ko) h3 {
+  letter-spacing: 0;
+}
+
 /* Global base in a layer: any component rule wins over it, whatever its specificity. */
 @layer base {
 *,
@@ -246,6 +284,12 @@ textarea {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   padding: 2px 6px;
+}
+/* Long translated options must not push the panel wider than the window. */
+select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 input::placeholder,
 textarea::placeholder {

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { detectLocale, LOCALE_NAMES, LOCALES, setLocale, t } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { GAME_LANGUAGE_NAMES } from "./i18n/names";
   import { invoke } from "@tauri-apps/api/core";
   import {
     DEFAULT_HOTKEYS,
@@ -11,6 +14,8 @@
     type Hotkeys,
     type LeagueInfo,
     type Settings,
+    GAME_LANGUAGES,
+    type ClientLanguage,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
@@ -45,7 +50,7 @@
         leagueInput = s.league ?? "";
         onchange?.(s);
       })
-      .catch((e: unknown) => (error = `Could not load settings: ${errorText(e)}`))
+      .catch((e: unknown) => (error = t("settings.loadFailed", { reason: errorText(e) })))
       .finally(() => (loaded = true));
   });
 
@@ -96,7 +101,7 @@
       rangeInput = previous.trade_range_pct;
       logPathInput = previous.log_path ?? "";
       leagueInput = previous.league ?? "";
-      error = `Could not save settings: ${errorText(e)}`;
+      error = t("settings.saveFailed", { reason: errorText(e) });
       return false;
     }
   }
@@ -113,6 +118,19 @@
 
   function onScale(e: Event & { currentTarget: HTMLSelectElement }) {
     save({ ...settings, ui_scale_pct: Number(e.currentTarget.value) });
+  }
+
+  function onUiLanguage(e: Event & { currentTarget: HTMLSelectElement }) {
+    const value = e.currentTarget.value;
+    const next = value === "" ? null : value;
+    // Shown at once; saved with the rest (App and the launcher read it on load and on save).
+    setLocale(next);
+    save({ ...settings, ui_language: next });
+  }
+
+  function onGameLanguage(e: Event & { currentTarget: HTMLSelectElement }) {
+    const value = e.currentTarget.value;
+    save({ ...settings, game_language: value === "" ? null : (value as ClientLanguage) });
   }
 
   function onLauncherToggle(e: Event & { currentTarget: HTMLInputElement }) {
@@ -149,7 +167,30 @@
 </script>
 
 <section id="settings" class="settings" aria-labelledby="settings-title">
-  <h2 id="settings-title">Settings</h2>
+  <h2 id="settings-title">{t("settings.title")}</h2>
+
+  <label class="row">
+    {t("settings.language")}
+    <select value={settings.ui_language ?? ""} disabled={!loaded} onchange={onUiLanguage} aria-describedby="language-note">
+      <option value="">{t("settings.language.system", { language: LOCALE_NAMES[detectLocale()] })}</option>
+      {#each LOCALES as code (code)}<option value={code} lang={code}>{LOCALE_NAMES[code]}</option>{/each}
+    </select>
+  </label>
+  <p id="language-note" class="note">{t("settings.language.note")}</p>
+
+  <label class="row">
+    {t("settings.gameLanguage")}
+    <select
+      value={settings.game_language ?? ""}
+      disabled={!loaded}
+      onchange={onGameLanguage}
+      aria-describedby="game-language-note"
+    >
+      <option value="">{t("settings.gameLanguage.auto")}</option>
+      {#each GAME_LANGUAGES as code (code)}<option value={code} lang={code}>{GAME_LANGUAGE_NAMES[code]}</option>{/each}
+    </select>
+  </label>
+  <p id="game-language-note" class="note">{t("settings.gameLanguage.note")}</p>
 
   <label class="row">
     <input
@@ -160,16 +201,16 @@
       onchange={onToggle}
       aria-describedby="trade-note"
     />
-    Price rares with the trade site
+    {t("settings.trade")}
   </label>
   <p id="trade-note" class="note">
-    The trade site API is unofficial and may be rate-limited. Item searches only happen when you press the
-    price-check hotkey{#if settings.hotkeys.price_check}{" "}(<kbd>{settings.hotkeys.price_check}</kbd>){/if} or click
-    Search again; the stat list is downloaded once when trade is turned on.
+    <Rich text={t("settings.trade.note")}
+      >{#snippet key()}{#if settings.hotkeys.price_check}(<kbd>{settings.hotkeys.price_check}</kbd>){/if}{/snippet}</Rich
+    >
   </p>
 
   <label class="row">
-    Value range ±
+    {t("settings.range")}
     <input
       type="number"
       min={TRADE_RANGE_MIN}
@@ -184,14 +225,14 @@
   </label>
 
   <label class="row path">
-    League
+    {t("settings.league")}
     <input
       type="text"
       list="league-options"
       bind:value={leagueInput}
       disabled={!loaded}
       onchange={onLeague}
-      placeholder={currentLeague ? `Current (${currentLeague})` : "Current league (from poe2scout)"}
+      placeholder={currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}
       spellcheck="false"
       aria-describedby="league-note"
     />
@@ -199,10 +240,7 @@
   <datalist id="league-options">
     {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
   </datalist>
-  <p id="league-note" class="note">
-    Leave empty to follow poe2scout's current league. On a league start, before poe2scout lists the new league,
-    type its name as the trade site shows it.
-  </p>
+  <p id="league-note" class="note">{t("settings.league.note")}</p>
 
   <label class="row">
     <input
@@ -212,40 +250,35 @@
       onchange={onLogToggle}
       aria-describedby="log-note"
     />
-    Read game log (Client.txt)
+    {t("settings.log")}
   </label>
-  <p id="log-note" class="note">
-    Off by default. When on, exiled reads the game's log file once a second, read-only, to show your
-    character's level and the current zone. Only those lines are used; the file is never changed and nothing
-    is sent anywhere.
-  </p>
+  <p id="log-note" class="note">{t("settings.log.note")}</p>
 
   <label class="row path">
-    Client.txt path
+    {t("settings.logPath")}
     <input
       type="text"
       bind:value={logPathInput}
       disabled={!loaded || !settings.log_enabled}
       onchange={onLogPath}
-      placeholder="Auto (Steam or standalone)"
+      placeholder={t("settings.logPath.auto")}
       spellcheck="false"
       aria-describedby="log-path-note"
     />
   </label>
   <p id="log-path-note" class="note">
-    Leave empty to look in the default Steam and standalone folders, or paste the full path to
-    <code>logs\Client.txt</code> in the game folder.
+    <Rich text={t("settings.logPath.note")}>{#snippet path()}<code>logs\Client.txt</code>{/snippet}</Rich>
   </p>
 
-  <h3 id="hotkeys-title">Hotkeys</h3>
+  <h3 id="hotkeys-title">{t("settings.hotkeys")}</h3>
   <div role="group" aria-labelledby="hotkeys-title">
     {#each HOTKEY_ACTIONS as { action, label } (action)}
-      <HotkeyField {action} {label} hotkeys={settings.hotkeys} disabled={!loaded} onsave={saveHotkeys} />
+      <HotkeyField {action} label={t(label)} hotkeys={settings.hotkeys} disabled={!loaded} onsave={saveHotkeys} />
     {/each}
   </div>
   <p class="note flush">
-    Click a hotkey and press the new keys. × turns a hotkey off.
-    <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>Reset to defaults</button>
+    {t("settings.hotkeys.note")}
+    <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>{t("settings.hotkeys.reset")}</button>
   </p>
 
   <label class="row">
@@ -256,37 +289,27 @@
       onchange={onCopyToggle}
       aria-describedby="copy-note"
     />
-    Copy the item for me
+    {t("settings.copyItem")}
   </label>
-  <p id="copy-note" class="note">
-    On: with the mouse over an item in Path of Exile 2, the price-check hotkey makes exiled press Ctrl+C once
-    in the game, then read the clipboard once. Only when the game window is in front, only on your key press,
-    and nothing else is sent. Off: copy the item with Ctrl+C yourself, then press the hotkey. Windows only.
-  </p>
+  <p id="copy-note" class="note">{t("settings.copyItem.note")}</p>
 
-  <h3>Currency</h3>
+  <h3>{t("settings.currency")}</h3>
   <label class="row">
-    Default unit
+    {t("settings.currency.unit")}
     <select value={settings.currency_units.default_unit} disabled={!loaded} onchange={onDefaultUnit} aria-describedby="unit-note">
       {#each unitChoices as name (name)}<option value={name}>{short(name) === name ? name : `${name} (${short(name)})`}</option>{/each}
     </select>
   </label>
-  <p id="unit-note" class="note">
-    Money and budgets in the Build, Craft, Upgrades and Wealth views use this unit until you pick another one there
-    (each view remembers its own). Amounts are converted with poe2scout's current prices.
-  </p>
+  <p id="unit-note" class="note">{t("settings.currency.note")}</p>
 
-  <h3>Window</h3>
+  <h3>{t("settings.window")}</h3>
   <label class="row">
-    UI scale
+    {t("settings.scale")}
     <select value={settings.ui_scale_pct} disabled={!loaded} onchange={onScale} aria-describedby="scale-note">
       {#each UI_SCALES as pct (pct)}<option value={pct}>{pct}%</option>{/each}
     </select>
   </label>
-  <p id="scale-note" class="note">
-    Makes the overlay's text and controls bigger or smaller (larger helps on 1440p and 4K screens). Drag an edge or
-    the bottom-right corner to resize the window; its size and place are remembered.
-  </p>
+  <p id="scale-note" class="note">{t("settings.scale.note")}</p>
 
   <label class="row">
     <input
@@ -296,16 +319,13 @@
       onchange={onLauncherToggle}
       aria-describedby="launcher-note"
     />
-    Show the launcher button
+    {t("settings.launcher")}
   </label>
-  <p id="launcher-note" class="note">
-    A small exiled button that stays on top of the game: click it to show or hide the overlay, drag it to move it.
-    It glows when a price check result arrives. Clicking it sends nothing to the game.
-  </p>
+  <p id="launcher-note" class="note">{t("settings.launcher.note")}</p>
 
   <AssistantSettings {settings} {loaded} {save} />
 
-  <h3>Telemetry</h3>
+  <h3>{t("settings.telemetry")}</h3>
   <TelemetryToggle detailed />
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}

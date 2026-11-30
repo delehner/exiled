@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { slotName } from "./i18n/names";
   import { currentHotkeys } from "./hotkeys.svelte";
   // The imported Path of Building (PoE 2) build: paste the export code, see the class,
   // skills and items per slot, and price it (BuildCostPanel). The code is pasted by the
@@ -59,19 +62,18 @@
   }
 
   const header = $derived(
-    build ? [build.class_name, build.ascendancy, build.level ? `level ${build.level}` : null].filter(Boolean).join(" · ") : "",
+    build ? [build.class_name, build.ascendancy, build.level ? t("build.level", { level: build.level }) : null].filter(Boolean).join(" · ") : "",
   );
 </script>
 
 <section class="build" aria-labelledby="build-title">
-  <h2 id="build-title">Build</h2>
+  <h2 id="build-title">{t("build.title")}</h2>
 
   {#if !loaded}
-    <p class="muted">Loading…</p>
+    <p class="muted">{t("common.loading")}</p>
   {:else if !build || changing}
     <label for="pob-code" class="muted">
-      Paste a Path of Building (PoE 2) export code (Import/Export Build → Copy). Links such as pobb.in or poe.ninja are not
-      opened: paste the code itself.
+      {t("build.paste")}
     </label>
     <textarea
       id="pob-code"
@@ -84,32 +86,38 @@
     ></textarea>
     <div class="actions">
       <button class="primary" onclick={importCode} disabled={clickThrough || importing || !code.trim()}>
-        {importing ? "Importing…" : "Import"}
+        {importing ? t("build.importing") : t("build.import")}
       </button>
-      {#if build}<button onclick={() => (changing = false)}>Back</button>{/if}
+      {#if build}<button onclick={() => (changing = false)}>{t("app.back")}</button>{/if}
     </div>
     {#if clickThrough}
-      <p class="muted">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to paste{:else}open the overlay from the tray to paste{/if}.</p>
+      <p class="muted">
+        {#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}
+            >{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich
+          >{:else}{t("build.clickThroughTray")}{/if}
+      </p>
     {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if build && !changing}
-    <p class="head">{header || "Unknown class"}</p>
-    {#if build.main_skill}<p class="muted">Main skill: <span class="skill">{build.main_skill}</span></p>{/if}
+    <p class="head">{header || t("build.unknownClass")}</p>
+    {#if build.main_skill}<p class="muted">
+        <Rich text={t("build.mainSkill")}>{#snippet skill()}<span class="skill">{build?.main_skill}</span>{/snippet}</Rich>
+      </p>{/if}
     <div class="actions">
-      <button onclick={() => (changing = true)}>Change build</button>
-      <button onclick={clear}>Remove</button>
+      <button onclick={() => (changing = true)}>{t("build.change")}</button>
+      <button onclick={clear}>{t("build.remove")}</button>
     </div>
 
     <details>
-      <summary>Skills ({build.skill_groups.length} groups)</summary>
+      <summary>{t("build.skills", { count: build.skill_groups.length })}</summary>
       <ul class="groups">
         {#each build.skill_groups as group}
           <li class:main={group.main} class:off={!group.enabled}>
             <span class="skill">{group.skills.join(", ") || group.label || "—"}</span>
-            {#if group.main}<span class="tag">main</span>{/if}
-            {#if group.slot}<span class="tag">{group.slot}</span>{/if}
+            {#if group.main}<span class="tag">{t("build.main")}</span>{/if}
+            {#if group.slot}<span class="tag">{slotName(group.slot)}</span>{/if}
             {#if group.supports.length}<span class="supports">{group.supports.join(", ")}</span>{/if}
           </li>
         {/each}
@@ -117,18 +125,18 @@
     </details>
 
     <details open>
-      <summary>Items ({build.equipment.length})</summary>
+      <summary>{t("build.items", { count: build.equipment.length })}</summary>
       <ul class="items">
         {#each build.equipment as eq (eq.item_id)}
           <li>
-            <span class="slot">{eq.slots.join(" / ")}</span>
+            <span class="slot">{eq.slots.map(slotName).join(" / ")}</span>
             <span class="name {eq.item?.rarity ?? ''}">{eq.name}</span>
             {#if eq.item?.name && eq.item.base_type}<span class="base">{eq.item.base_type}</span>{/if}
             <span class="links">
-              <button class="link" onclick={() => navigate({ view: "upgrades", slot: eq.slots[0] })}>Upgrades</button>
+              <button class="link" onclick={() => navigate({ view: "upgrades", slot: eq.slots[0] })}>{t("app.tab.upgrades")}</button>
               {#if eq.item && eq.item.rarity !== "unique"}
                 <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: eq.slots[0] } })}
-                  >Craft</button
+                  >{t("build.craft")}</button
                 >
               {/if}
             </span>

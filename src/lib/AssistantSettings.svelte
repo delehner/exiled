@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type MessageKey } from "./i18n/index.svelte";
   // The assistant's section of the settings: the player's own API key (BYOK, kept in the
   // Windows Credential Manager by the Rust side; this view never reads it back), the
   // model, and the two opt-ins, both off by default (ADR 0009).
@@ -14,10 +15,10 @@
   let { settings, loaded, save }: Props = $props();
 
   // Suggestions only; any id Anthropic accepts can be typed.
-  const MODELS = [
-    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5: fast, good reasoning (default)" },
-    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5: fastest, cheapest" },
-    { id: "claude-opus-5-5", label: "Claude Opus 5.5: strongest, slower" },
+  const MODELS: { id: string; label: MessageKey }[] = [
+    { id: "claude-sonnet-5-5", label: "assistant.model.sonnet" },
+    { id: "claude-haiku-5-5", label: "assistant.model.haiku" },
+    { id: "claude-opus-5-5", label: "assistant.model.opus" },
   ];
 
   let hasKey = $state<boolean | null>(null);
@@ -76,44 +77,39 @@
   }
 </script>
 
-<h3 id="assistant-title">Assistant (AI)</h3>
+<h3 id="assistant-title">{t("assistant.title")}</h3>
 <div role="group" aria-labelledby="assistant-title">
-  <p class="note flush">
-    Ask about your build, prices, upgrades and levelling. It uses your own Anthropic API key: you pay Anthropic for
-    what you use, exiled charges nothing. The key is kept in the Windows Credential Manager and sent only to
-    Anthropic. Each question sends your message, your build and the items and prices the assistant looks up to
-    Anthropic.
-  </p>
+  <p class="note flush">{t("assistant.intro")}</p>
 
   <div class="row">
     {#if hasKey === null}
-      <span class="muted">Checking for a saved key…</span>
+      <span class="muted">{t("assistant.checkingKey")}</span>
     {:else if hasKey}
-      <span>Anthropic key saved.</span>
-      <button class="link" disabled={busy} onclick={removeKey}>Remove key</button>
+      <span>{t("assistant.keySaved")}</span>
+      <button class="link" disabled={busy} onclick={removeKey}>{t("assistant.removeKey")}</button>
     {:else}
-      <span class="muted">No key saved.</span>
-      <button class="link" onclick={openKeysPage}>Get a key</button>
+      <span class="muted">{t("assistant.noKey")}</span>
+      <button class="link" onclick={openKeysPage}>{t("assistant.getKey")}</button>
     {/if}
   </div>
   {#if hasKey === false}
     <label class="row path">
-      API key
+      {t("assistant.apiKey")}
       <input
         type="password"
         bind:value={keyInput}
         disabled={busy}
         autocomplete="off"
         spellcheck="false"
-        placeholder="Paste your key"
+        placeholder={t("assistant.pasteKey")}
         onkeydown={(e) => e.key === "Enter" && saveKey()}
       />
-      <button class="small" disabled={busy || !keyInput.trim()} onclick={saveKey}>Save</button>
+      <button class="small" disabled={busy || !keyInput.trim()} onclick={saveKey}>{t("assistant.save")}</button>
     </label>
   {/if}
 
   <label class="row path">
-    Model
+    {t("assistant.model")}
     <input
       type="text"
       list="assistant-models"
@@ -125,7 +121,7 @@
     />
   </label>
   <datalist id="assistant-models">
-    {#each MODELS as model (model.id)}<option value={model.id}>{model.label}</option>{/each}
+    {#each MODELS as model (model.id)}<option value={model.id}>{t(model.label)}</option>{/each}
   </datalist>
 
   <label class="row">
@@ -136,12 +132,10 @@
       onchange={(e) => save({ ...settings, assistant_trade: e.currentTarget.checked })}
       aria-describedby="assistant-trade-note"
     />
-    Let the assistant search trade
+    {t("assistant.trade")}
   </label>
   <p id="assistant-trade-note" class="note">
-    Off by default. When on, the assistant may run one trade search per question (the first item it prices), through
-    the same rate limit, never retried. Only works while "Price rares with the trade site" is on{#if !settings.trade_enabled}
-      (it is off){/if}.
+    {t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}
   </p>
 
   <label class="row">
@@ -152,13 +146,10 @@
       onchange={(e) => save({ ...settings, assistant_share_progress: e.currentTarget.checked })}
       aria-describedby="assistant-progress-note"
     />
-    Share level and zone with the AI provider
+    {t("assistant.progress")}
   </label>
   <p id="assistant-progress-note" class="note">
-    Off by default. When on, your character's level, class or ascendancy and current zone (with its area level), read
-    from the game log, are sent to Anthropic when the assistant looks at your build or guide. Nothing else from the
-    log, and never your character's name. Only works while "Read game log" is on{#if !settings.log_enabled}
-      (it is off){/if}.
+    {t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}
   </p>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}

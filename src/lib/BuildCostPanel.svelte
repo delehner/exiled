@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { t, type MessageKey } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { slotName } from "./i18n/names";
   import { currentHotkeys } from "./hotkeys.svelte";
   // Price of the imported build: per slot and in total, in three tiers.
   //
@@ -42,7 +45,7 @@
   /** Cancelled before any search (while the build was loading): not an error. */
   let cancelledEarly = $state(false);
 
-  const TIER_LABEL: Record<Tier, string> = { budget: "Budget", recommended: "Recommended", ideal: "Ideal" };
+  const TIER_LABEL: Record<Tier, MessageKey> = { budget: "cost.tier.budget", recommended: "cost.tier.recommended", ideal: "cost.tier.ideal" };
   /** Same rule as the backend's search cache (ADR 0006). */
   const STALE_SECS = 30 * 60;
 
@@ -86,10 +89,10 @@
   const stale = $derived(cost !== null && (oldest === null || now - oldest >= STALE_SECS));
 
   function age(secs: number): string {
-    if (secs < 60) return "just now";
-    if (secs < 3600) return `${Math.floor(secs / 60)} min ago`;
-    if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
-    return `${Math.floor(secs / 86400)} d ago`;
+    if (secs < 60) return t("time.justNow");
+    if (secs < 3600) return t("time.minutesAgo", { count: Math.floor(secs / 60) });
+    if (secs < 86400) return t("time.hoursAgo", { count: Math.floor(secs / 3600) });
+    return t("time.daysAgo", { count: Math.floor(secs / 86400) });
   }
 
   $effect(() => {
@@ -166,7 +169,7 @@
       case "failed":
         return "—";
       case "trade_disabled":
-        return "off";
+        return t("cost.off");
       case "pending":
         return "…";
     }
@@ -175,94 +178,95 @@
   function title(o: TierOutcome): string {
     switch (o.status) {
       case "priced":
-        return o.listings !== null ? `${o.listings} listings` : "";
+        return o.listings !== null ? t("cost.listings", { count: o.listings }) : "";
       case "failed":
         return o.reason;
       case "trade_disabled":
-        return "The trade site is off in the settings";
+        return t("trade.off");
       case "pending":
-        return "Not priced: the run stopped first";
+        return t("cost.notPriced");
     }
   }
 </script>
 
 <section class="cost" aria-labelledby="cost-title">
-  <h3 id="cost-title">Build cost</h3>
+  <h3 id="cost-title">{t("cost.title")}</h3>
   {#if !tradeEnabled}
     <p class="note">
-      The trade site is off: only uniques are priced (poe2scout).
-      <button class="link" onclick={onopensettings}>Open settings</button>
+      {t("cost.tradeOff")}
+      <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
     </p>
   {:else}
-    <p class="note">
-      Each rare or magic item takes up to 3 trade searches (budget, recommended, ideal), sent one at a time within the
-      trade site's rate limit. A build can take a few minutes; nothing is searched until you click.
-    </p>
+    <p class="note">{t("cost.intro")}</p>
   {/if}
 
   <div class="actions">
     {#if cost && missing > 0}
-      <button class="primary" onclick={() => price("missing")} disabled={busy || clickThrough} title="Keeps what is priced and searches only the {missing} missing tiers">
-        Price missing only ({missing})
+      <button class="primary" onclick={() => price("missing")} disabled={busy || clickThrough} title={t("cost.missingTitle", { count: missing })}>
+        {t("cost.priceMissing", { count: missing })}
       </button>
-      <button onclick={() => price("all")} disabled={busy || clickThrough}>Re-price all</button>
+      <button onclick={() => price("all")} disabled={busy || clickThrough}>{t("cost.repriceAll")}</button>
     {:else}
       <button class="primary" onclick={() => price("all")} disabled={busy || clickThrough}>
-        {cost ? "Re-price all" : "Price this build"}
+        {cost ? t("cost.repriceAll") : t("cost.priceBuild")}
       </button>
     {/if}
     <UnitSelect view="build_cost" />
     {#if busy}
-      <button onclick={cancel} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel"}</button>
+      <button onclick={cancel} disabled={cancelling}>{cancelling ? t("common.cancelling") : t("common.cancel")}</button>
     {/if}
   </div>
   {#if clickThrough}
-    <p class="note">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to use the overlay{:else}open the overlay from the tray to use the overlay{/if}.</p>
+    <p class="note">
+      {#if currentHotkeys.click_through}<Rich text={t("common.clickThroughKey")}
+          >{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich
+        >{:else}{t("common.clickThroughTray")}{/if}
+    </p>
   {/if}
 
   {#if busy}
     <p class="progress" role="status">
       {#if progress?.kind === "waiting"}
-        Waiting for the trade rate limit: {progress.wait_secs} s · {progress.done}/{progress.total}
+        {t("cost.waiting", { seconds: progress.wait_secs, done: progress.done, total: progress.total })}
       {:else if progress?.kind === "searching"}
-        Searching {progress.slot} ({progress.tier}) · {progress.done}/{progress.total}
+        {t("cost.searching", { slot: slotName(progress.slot), tier: t(TIER_LABEL[progress.tier as Tier] ?? "cost.tier.recommended"), done: progress.done, total: progress.total })}
       {:else}
-        Preparing…
+        {t("cost.preparing")}
       {/if}
     </p>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if cancelledEarly && !busy}<p class="note">Cancelled before any search.</p>{/if}
+  {#if cancelledEarly && !busy}<p class="note">{t("cost.cancelledEarly")}</p>{/if}
 
   {#if cost}
     {#if oldest !== null}
       <p class="note" class:stale>
-        Priced {age(now - oldest)}{#if cost.reused}{" "}· {cost.reused} tiers kept from the last run{/if}{#if stale}{" "}· stale: prices may have moved; Re-price all to refresh{/if}
+        {t("cost.priced", { age: age(now - oldest) })}{#if cost.reused}{" "}· {t("cost.reused", { count: cost.reused })}{/if}{#if stale}{" "}· {t("cost.stale")}{/if}
       </p>
     {/if}
     {#if cost.stopped === "cancelled"}
-      <p class="note">Cancelled. Price missing only to finish; nothing priced is searched again.</p>
+      <p class="note">{t("cost.cancelled")}</p>
     {:else if cost.stopped}
-      <p class="error">Stopped: {cost.stopped}. Price missing only to resume later.</p>
+      <p class="error">{t("cost.stopped", { reason: cost.stopped })}</p>
     {/if}
     <table>
       <thead>
         <tr>
-          <th scope="col">Slot</th>
-          {#each TIERS as tier}<th scope="col" class="num">{TIER_LABEL[tier]}</th>{/each}
+          <th scope="col">{t("cost.slot")}</th>
+          {#each TIERS as tier}<th scope="col" class="num">{t(TIER_LABEL[tier])}</th>{/each}
         </tr>
       </thead>
       <tbody>
         {#each cost.slots as slot}
           <tr>
-            <th scope="row" class={slot.rarity} title={slot.skipped_mods.length ? `Not searched: ${slot.skipped_mods.join("; ")}` : ""}>
-              <span class="slot">{slot.slots[0]}</span>
+            <th scope="row" class={slot.rarity} title={slot.skipped_mods.length ? t("quote.notSearched", { mods: slot.skipped_mods.join("; ") }) : ""}>
+              <span class="slot">{slotName(slot.slots[0])}</span>
               {slot.name}
               {#if slot.rarity !== "unique"}
                 <button
                   class="link craft"
                   onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: slot.slots[0] } })}
-                  aria-label="Craft vs buy: {slot.slots[0]}">Craft vs buy</button
+                  aria-label={t("cost.craftVsBuyFor", { slot: slotName(slot.slots[0]) })}>{t("cost.craftVsBuy")}</button
                 >
               {/if}
             </th>
@@ -274,19 +278,19 @@
       </tbody>
       <tfoot>
         <tr>
-          <th scope="row">Total</th>
+          <th scope="row">{t("cost.total")}</th>
           {#each TIERS as tier}
             <td class="num">
               {cost.unit ? fmtBase(cost.totals[tier].value, cost) : "—"}
-              {#if cost.totals[tier].missing}<span class="missing" title="slots without a price">+{cost.totals[tier].missing}?</span>{/if}
+              {#if cost.totals[tier].missing}<span class="missing" title={t("cost.missingSlots")}>+{cost.totals[tier].missing}?</span>{/if}
             </td>
           {/each}
         </tr>
       </tfoot>
     </table>
     <p class="source">
-      Median of the 10 cheapest listings per tier (uniques: poe2scout){#if cost.league}{" "}· {cost.league}{/if}
-      · {cost.searches} trade {cost.searches === 1 ? "search" : "searches"}
+      {t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if}
+      · {t("cost.searches", { count: cost.searches })}
     </p>
   {/if}
 </section>

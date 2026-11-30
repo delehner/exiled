@@ -30,6 +30,12 @@ pub use units::{CurrencyRates, UnitPrefs, UnitView};
 pub use wealth::{WealthLog, WealthSnapshot, wealth_currencies};
 
 use std::collections::HashMap;
+
+/// English `Item Class:` values and the trade category each one searches (e.g. "Bows" →
+/// "weapon.bow"). Also read by `cargo xtask item-text` to map localized category names.
+pub fn trade_categories() -> &'static [(&'static str, &'static str)] {
+    trade::CATEGORIES
+}
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -80,6 +86,43 @@ pub enum Error {
     /// A budget or amount that can't be converted between currencies.
     #[error("{0}")]
     Unit(String),
+}
+
+/// An [`Error`] as a stable code plus its values, for the UI to show in the player's
+/// language (`src/lib/i18n`, keys `error.<code>`); the English `Display` stays for logs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ErrorCode {
+    pub code: &'static str,
+    pub params: std::collections::BTreeMap<&'static str, String>,
+}
+
+impl Error {
+    pub fn code(&self) -> ErrorCode {
+        let (code, params): (&'static str, Vec<(&'static str, String)>) = match self {
+            Self::NoLeague => ("no_league", vec![]),
+            Self::LeagueNotFound(l) => ("league_not_found", vec![("league", l.clone())]),
+            Self::ScoutUnavailable(d) => ("scout_unavailable", vec![("detail", d.clone())]),
+            Self::TradeUnavailable(d) => ("trade_unavailable", vec![("detail", d.clone())]),
+            Self::TradeUnknownLeague(l) => ("trade_unknown_league", vec![("league", l.clone())]),
+            Self::NotTradeable => ("not_tradeable", vec![]),
+            Self::NoMatchingMods { .. } => ("no_matching_mods", vec![]),
+            Self::NoListings => ("no_listings", vec![]),
+            Self::NoConvertibleListings => ("no_convertible_listings", vec![]),
+            Self::RateLimited { wait_secs } => {
+                ("rate_limited", vec![("wait", wait_secs.to_string())])
+            }
+            Self::Cooldown { wait_secs } => ("cooldown", vec![("wait", wait_secs.to_string())]),
+            Self::LoginRequired => ("login_required", vec![]),
+            Self::Refused(status) => ("refused", vec![("status", status.to_string())]),
+            Self::Rejected(d) => ("rejected", vec![("detail", d.clone())]),
+            Self::InvalidFilters(d) => ("invalid_filters", vec![("detail", d.clone())]),
+            Self::Unit(d) => ("unit", vec![("detail", d.clone())]),
+        };
+        ErrorCode {
+            code,
+            params: params.into_iter().collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

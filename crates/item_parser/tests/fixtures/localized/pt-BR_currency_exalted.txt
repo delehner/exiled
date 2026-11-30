@@ -1,0 +1,5 @@
+Classe do Item: Moedas Empilháveis
+Raridade: Moeda
+Orbe Exaltado
+--------
+Tamanho da Pilha: 3/5000

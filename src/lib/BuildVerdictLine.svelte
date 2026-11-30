@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t, type MessageKey } from "./i18n/index.svelte";
+  import { textOf } from "./i18n/text";
   // "For your build" on the price view: is the checked item (often a vendor item) an
   // upgrade, a good crafting base or not useful for the imported build.
   //
@@ -24,18 +26,18 @@
     return () => (stale = true);
   });
 
-  const LABEL: Record<BuildVerdict["kind"], string> = {
-    upgrade: "Upgrade",
-    useful: "Useful",
-    crafting_base: "Crafting base",
-    not_useful: "Not useful",
+  const LABEL: Record<BuildVerdict["kind"], MessageKey> = {
+    upgrade: "verdict.upgrade",
+    useful: "verdict.useful",
+    crafting_base: "verdict.craftingBase",
+    not_useful: "verdict.notUseful",
   };
 </script>
 
 {#if verdict}
   <p class="verdict {verdict.kind}" role="status">
-    <span class="label">For your build: {LABEL[verdict.kind]}</span>
-    {verdict.reason}
+    <span class="label">{t("verdict.label", { verdict: t(LABEL[verdict.kind]) })}</span>
+    {textOf(verdict.reason_text, verdict.reason)}
   </p>
 {/if}
 
