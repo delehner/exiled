@@ -104,11 +104,22 @@ Variant filtering follows `ItemClass:CheckModLineVariant` ([`Item.lua#L2323-L235
 
 ## Fixtures
 
-No real exported build codes were found in the PoB-PoE2 repository: its specs (`spec/System/*_spec.lua`) build state in Lua instead of importing codes. `crates/build/tests/fixtures/synthetic_witch.xml` is **synthetic**: hand-written from the save code above, with made-up node ids and items, encoded in the test the way PoB does.
+- `crates/build/tests/fixtures/real_0_5_0.code`: **real** code exported from PoB-PoE2 by the maintainer for game version 0.5.0 (league "Runes of Aldur"): level 97 Mercenary / Witchhunter, one tree spec (130 nodes, tree version `0_5`), 15 skill groups with 55 gems, 25 items, all of which convert and parse. Identifiers were neutralised before committing: `<Import lastCharacterHash>` and the 23 item `Unique ID:` values are zeros, and the XML was re-encoded with the same scheme. No account or character name, notes or other personal data were present.
+- `crates/build/tests/fixtures/synthetic_witch.xml`: **synthetic**, hand-written from the save code above, for the cases the real build lacks (several specs and skill sets, variants, weapon sets, a non-PoB item, legacy `<ModRange>`).
+
+The PoB-PoE2 repository itself has no exported codes: its specs (`spec/System/*_spec.lua`) build state in Lua.
+
+Observations from the real export:
+
+- `targetVersion="0_1"` on a 0.5 build: it is PoB's game family, not the patch; the patch is the spec's `treeVersion`.
+- Rune and idol lines are written `{enchant}{rune}...` and counted in `Implicits: N`. PoB also lists the conditional `Bonded: ...` rune effects, which the game's Ctrl+C text of the same item does not show.
+- Gem `gemId` uses both `Metadata/Items/Gem/...` and `Metadata/Items/Gems/...`.
+- A config pseudo-skill (`skillId="EnemyExplode"`, label "On Kill Monster Explosion") is saved as a `<Gem>` with an empty `nameSpec`; we use the skill id as its name.
+- `LevelReq: 0` is written for items without a requirement; the converter drops it.
 
 ## Open questions
 
-1. **Real fixture.** We need one or two real codes exported from PoB-PoE2 (ideally a levelling guide with several specs and skill sets) from a source whose terms allow redistribution, or exported by the maintainer.
+1. **More real fixtures.** One real endgame build is covered. A levelling guide with several specs and skill sets, and a build with versioned or variant uniques, would cover what is still synthetic.
 2. **Build-site URLs.** Fetching from pobb.in / poe.ninja / Maxroll is a network call per user action; decide whether it belongs in exiled and under which terms of each site.
 3. **Node ids → meaning.** The tree only gives node ids. Showing "next passive to take" needs the passive tree data (GGG publishes it for PoE 1; for PoE 2 PoB ships `src/TreeData/<version>/tree.lua`, extracted from the game). Source and license of tree data for exiled is undecided.
 4. **Unique roll ranges.** `+(60-80) to maximum Life` is kept as text. Resolving `{range:r}` to a value needs PoB's per-stat rounding; for build costing the range itself is probably more useful. Decide when Phase 2 costing starts.

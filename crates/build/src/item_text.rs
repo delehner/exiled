@@ -130,7 +130,8 @@ pub(crate) fn to_game_text(raw: &str, attrs: &VariantAttrs) -> Option<Converted>
         let value = value.trim();
         match key {
             "Item Level" => item_level = Some(value.parse::<u32>().ok()?),
-            "LevelReq" => level_req = Some(value.parse::<u32>().ok()?),
+            // The game omits the requirement line when there is none.
+            "LevelReq" => level_req = Some(value.parse::<u32>().ok()?).filter(|l| *l > 0),
             "Quality" => properties.push(format!("Quality: +{value}%")),
             "Sockets" => sockets = Some(value.to_string()),
             "Selected Variant" => selection.variant = value.parse().ok().or(selection.variant),

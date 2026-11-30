@@ -147,7 +147,10 @@ fn parse_group(group: Node) -> Result<SkillGroup, DecodeError> {
                 .as_deref()
                 .is_some_and(|id| id.starts_with("Support"));
             Ok(Gem {
-                name: str_attr(gem, "nameSpec").unwrap_or_default(),
+                // Non-gem skills (e.g. "EnemyExplode" from the config) have an empty name.
+                name: str_attr(gem, "nameSpec")
+                    .or_else(|| skill_id.clone())
+                    .unwrap_or_default(),
                 skill_id,
                 gem_id,
                 level: lenient_num_attr(gem, "level"),

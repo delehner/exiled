@@ -113,7 +113,8 @@ pub struct SkillGroup {
 /// `<Gem>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Gem {
-    /// Display name (`nameSpec`), e.g. "Fireball".
+    /// Display name (`nameSpec`), e.g. "Fireball"; the skill id when PoB saved no name
+    /// (non-gem skills such as "EnemyExplode").
     pub name: String,
     /// Granted effect id (`skillId`), e.g. "FireballPlayer".
     pub skill_id: Option<String>,
