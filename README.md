@@ -54,4 +54,6 @@ The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the lib
 
 ## License
 
-Not yet licensed (all rights reserved) while the repository is private. Third-party notices are in [`NOTICE`](NOTICE).
+exiled is released under the [MIT License](LICENSE). Third-party notices are in [`NOTICE`](NOTICE).
+
+The MIT License covers this repository's code only. Path of Exile and Path of Exile 2, their game data and trademarks belong to Grinding Gear Games, and exiled is not affiliated with or endorsed by Grinding Gear Games; the game data the app uses is not stored here (see [`data/NOTICE`](data/NOTICE)).
