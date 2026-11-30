@@ -9,7 +9,8 @@
 //! with filters the player edited: one search and one fetch per click, through the same
 //! rate limiter, and no clipboard read.
 //!
-//! The hotkeys (price check, show/hide overlay, click-through) are set in the settings and
+//! The hotkeys (price check, show/hide overlay, click-through and the opt-in vendor search)
+//! are set in the settings and
 //! registered one by one ([`hotkeys`]). The tray icon is the way to reach the overlay
 //! without a hotkey and to quit. A hotkey another app already owns does not stop the app:
 //! it is logged, shown in the tray and reported to the UI (`get_hotkey_issues`, and the
@@ -18,26 +19,42 @@
 //! The game log (`Client.txt`) is read only when the player turned it on in the settings
 //! (off by default), read-only, for the level and zone line in the overlay (`game_log`).
 //!
+//! Crafting telemetry is opt-in and off by default ([`telemetry`], issue #68): it only
+//! turns on through the terms screen, reuses the item each price check already parsed,
+//! and sends from its own thread.
+//!
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod agent;
 mod builds;
 mod capture;
+mod crafting;
 mod game_log;
+mod guide;
 mod hotkeys;
+mod item_text;
 mod league;
 mod logging;
+mod money;
+mod overlay;
 mod settings;
+mod telemetry;
 mod updater;
+mod upgrades;
+mod vendor;
+mod vendor_hotkey;
+mod wealth;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, Wry};
+use tauri::webview::PageLoadEvent;
+use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 use hotkeys::HotkeyIssue;
@@ -76,9 +93,19 @@ enum CheckEvent {
     NoPrice {
         item: item_parser::Item,
         reason: String,
+        /// `reason` as a code for the UI's language; `None` for `trade_disabled` and
+        /// "no price data".
+        code: Option<pricing::ErrorCode>,
         search: Option<Box<pricing::ItemSearch>>,
     },
     NotAnItem,
+    /// Item text from a client exiled cannot price (Tencent, mainland China).
+    UnsupportedLanguage {
+        language: item_parser::ClientLanguage,
+    },
+    /// Item text in another language whose dictionary could not be loaded (offline, or
+    /// a language without a dictionary).
+    UnknownLanguage,
 }
 
 struct State {
@@ -92,12 +119,39 @@ struct State {
     search_busy: AtomicBool,
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
+    /// Wealth snapshots for the chart (`wealth.rs`).
+    wealth: wealth::Wealth,
     game_log: Arc<game_log::GameLog>,
-    /// The item of the last price check, already parsed (never the clipboard text). In
-    /// memory only: a restart clears it. `None` until the first check, and after a check
-    /// that found no item. The links from the price view ("Compare to my slot", "Craft
-    /// this") and the agent's `ItemRef::LastChecked` read it (`get_last_check`).
-    last_check: Mutex<Option<item_parser::Item>>,
+    /// The last price check, already parsed (never the clipboard text), with its quote once
+    /// priced. In memory only: a restart clears it. `None` until the first check, and after
+    /// a check that found no item. The single source every feature reads: the links from
+    /// the price view ("Compare to my slot", "Craft this", `get_last_check`), the upgrades
+    /// (`upgrades.rs`), the Craft view's buy price (`crafting.rs`) and the agent's
+    /// `ItemRef::LastChecked` (`agent.rs`).
+    last_check: Mutex<Option<LastCheck>>,
+    /// What the Vendor section has selected, for the vendor search hotkey (`vendor.rs`).
+    vendor_selection: Mutex<vendor::Selection>,
+    /// Id of the latest price check, so a quote that arrives late never lands on a newer
+    /// item.
+    check_seq: AtomicU64,
+    /// Craft options for the upgrades' build-wide plan (`upgrades.rs`).
+    upgrades: upgrades::Upgrades,
+    /// Build guide: steps, tree data, typed level (`guide.rs`).
+    guide: guide::Guide,
+    /// Craft plans, buy prices and the crafting data (`crafting.rs`).
+    crafting: crate::crafting::Crafting,
+    /// The assistant's conversation and run state (`agent.rs`).
+    agent: agent::Agent,
+    /// Opt-in crafting telemetry and local learning (`telemetry.rs`).
+    telemetry: telemetry::Telemetry,
+    /// The overlay is at a saved or default place; until then the first show places it
+    /// (`overlay.rs`).
+    overlay_placed: AtomicBool,
+    /// Window places waiting to be saved after a move or resize (`overlay.rs`).
+    overlay_place: overlay::PendingPlace,
+    launcher_place: overlay::PendingPlace,
+    /// Dictionaries for item text from other client languages (`item_text.rs`).
+    item_text: item_text::ItemText,
 }
 
 impl State {
@@ -108,11 +162,67 @@ impl State {
             .clone()
     }
 
-    fn set_last_check(&self, item: Option<item_parser::Item>) {
+    /// A new price check: keeps its item (no quote yet) and returns the check's id for
+    /// [`State::set_last_quote`]. `None` (no item found) clears it. Either way the Craft
+    /// view's searches for the old item no longer apply.
+    fn set_last_check(&self, item: Option<item_parser::Item>) -> u64 {
+        let id = self.check_seq.fetch_add(1, Ordering::SeqCst) + 1;
         *self
             .last_check
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = item;
+            .unwrap_or_else(PoisonError::into_inner) = item.map(|item| LastCheck {
+            id,
+            item,
+            quote: None,
+        });
+        self.crafting.on_check();
+        id
+    }
+
+    /// The quote of check `id`, when that check is still the last one.
+    fn set_last_quote(&self, id: u64, quote: pricing::Quote) {
+        let mut last = self
+            .last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(check) = last.as_mut().filter(|c| c.id == id) {
+            check.quote = Some(quote);
+        }
+    }
+
+    /// The item of the last price check.
+    fn last_check(&self) -> Option<item_parser::Item> {
+        self.last_checked().map(|c| c.item)
+    }
+
+    /// Id of the latest price check (changes with every check, found item or not): a
+    /// result computed from an older `LastCheck` is stale when this differs from its id.
+    fn check_id(&self) -> u64 {
+        self.check_seq.load(Ordering::SeqCst)
+    }
+
+    /// The last price check with its quote (when it was priced).
+    fn last_checked(&self) -> Option<LastCheck> {
+        self.last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// The last price check: the parsed item and, once priced, its quote. Converted to a
+/// `domain::Price` by each reader with the current rates (`LastCheck::price`).
+#[derive(Clone)]
+struct LastCheck {
+    id: u64,
+    item: item_parser::Item,
+    quote: Option<pricing::Quote>,
+}
+
+impl LastCheck {
+    /// The quote as a `domain::Price` in the league's base currency.
+    fn price(&self, rates: Option<&dyn domain::Rates>) -> Option<domain::Price> {
+        self.quote.as_ref().map(|q| q.to_price(rates))
     }
 }
 
@@ -134,6 +244,7 @@ pub fn run() {
                         Some(hotkey::Action::PriceCheck) => on_price_check(app),
                         Some(hotkey::Action::ToggleOverlay) => on_toggle_overlay(app),
                         Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
+                        Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
                         None => {}
                     }
                 })
@@ -143,8 +254,10 @@ pub fn run() {
             // First, so every later warning (settings, hotkeys, tray) lands in the file.
             logging::init(app.handle());
             let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
+            let builds = builds::Builds::load(&config_dir, loaded.league.as_deref());
             let state = Arc::new(State {
                 pricer: pricing::Pricer::new(pricing::Config {
                     league: loaded.league.clone(),
@@ -155,11 +268,31 @@ pub fn run() {
                 settings_file,
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 search_busy: AtomicBool::new(false),
-                builds: builds::Builds::load(&config_dir),
+                builds,
+                wealth: wealth::Wealth::load(&config_dir),
                 game_log: Arc::default(),
+                telemetry: telemetry::Telemetry::load(&data_dir),
                 last_check: Mutex::new(None),
+                vendor_selection: Mutex::new(vendor::Selection::default()),
+                check_seq: AtomicU64::new(0),
+                upgrades: upgrades::Upgrades::default(),
+                guide: guide::Guide::new(app.path().app_cache_dir()?),
+                crafting: crate::crafting::Crafting::default(),
+                agent: agent::Agent::default(),
+                overlay_placed: AtomicBool::new(false),
+                overlay_place: overlay::PendingPlace::default(),
+                launcher_place: overlay::PendingPlace::default(),
+                item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             app.manage(state.clone());
+            if let Some(window) = app.get_webview_window(OVERLAY) {
+                let placed = overlay::restore(&window, state.settings().window);
+                state.overlay_placed.store(placed, Ordering::SeqCst);
+            }
+            overlay::apply_launcher(app.handle(), &state.settings());
+            overlay::track(app.handle());
+            guide::follow_log(app.handle());
+            telemetry::start(app.handle(), state.clone());
             // Looking for the default Client.txt locations touches the disk: off the main
             // thread.
             let log_state = state.clone();
@@ -176,14 +309,19 @@ pub fn run() {
                 if state.settings().trade_enabled {
                     warm_up_trade(&state).await;
                 }
+                state
+                    .item_text
+                    .refresh(state.settings().game_language)
+                    .await;
             });
 
             // One by one, so a hotkey owned by another app does not block the others or
             // the app itself.
             app.manage(hotkeys::Registry::default());
+            app.manage(TrayText::default());
             let issues = app
                 .state::<hotkeys::Registry>()
-                .apply(app.handle(), &state.settings().hotkeys);
+                .apply(app.handle(), &state.settings().registered_hotkeys());
 
             // Without a tray the overlay still works by hotkey; don't abort over it.
             if let Err(e) = build_tray(app, &issues) {
@@ -193,11 +331,27 @@ pub fn run() {
             updater::init(app.handle());
             Ok(())
         })
+        // The UI scale is the overlay's webview zoom; set again on each load.
+        .on_page_load(|webview, payload| {
+            if webview.label() != OVERLAY || payload.event() != PageLoadEvent::Finished {
+                return;
+            }
+            let app = webview.app_handle();
+            if let (Some(state), Some(window)) = (
+                app.try_state::<Arc<State>>(),
+                app.get_webview_window(OVERLAY),
+            ) {
+                overlay::apply_scale(&window, state.settings().ui_scale_pct);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
+            toggle_overlay,
             get_settings,
             set_settings,
             get_hotkey_issues,
+            set_tray_labels,
+            get_game_names,
             check_hotkeys,
             pause_hotkeys,
             resume_hotkeys,
@@ -206,6 +360,7 @@ pub fn run() {
             item_slots,
             league::get_leagues,
             search_again,
+            price_guide_gear,
             builds::get_build,
             builds::import_build,
             builds::clear_build,
@@ -213,9 +368,46 @@ pub fn run() {
             builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
+            money::get_currency_rates,
+            money::get_unit_prefs,
+            money::set_view_unit,
+            wealth::get_wealth,
+            wealth::add_wealth_snapshot,
+            wealth::delete_wealth_snapshot,
+            upgrades::get_upgrade_context,
+            upgrades::compare_with_slot,
+            upgrades::suggest_upgrades,
+            vendor::vendor_search,
+            vendor::copy_vendor_search,
+            vendor::get_build_verdict,
+            vendor::set_vendor_selection,
+            guide::get_guide,
+            guide::set_guide_level,
+            guide::save_build_file,
+            crafting::craft_start,
+            crafting::craft_plan,
+            crafting::cancel_craft_plan,
+            crafting::get_craft_state,
+            crafting::craft_currencies,
+            crafting::craft_buy_price,
+            crafting::craft_fractured_base_price,
+            agent::agent_send,
+            agent::agent_cancel,
+            agent::agent_reset,
+            agent::get_agent_history,
+            agent::set_api_key,
+            agent::clear_api_key,
+            agent::has_api_key,
+            agent::open_api_key_page,
+            agent::open_support_page,
             updater::check_update,
             updater::pending_update,
-            updater::install_update
+            updater::install_update,
+            telemetry::get_telemetry,
+            telemetry::accept_telemetry_terms,
+            telemetry::turn_off_telemetry,
+            telemetry::request_telemetry_deletion,
+            telemetry::get_crafting_weights
         ])
         .run(tauri::generate_context!())
         .expect("error while running exiled");
@@ -223,13 +415,65 @@ pub fn run() {
 
 #[tauri::command]
 fn hide_overlay(window: WebviewWindow) -> Result<(), String> {
-    window.hide().map_err(|e| e.to_string())
+    overlay::hide(&window).map_err(|e| e.to_string())
+}
+
+/// The launcher button: shows or hides the overlay like the show/hide hotkey (no focus
+/// taken, click-through left as it is). Sends nothing to the game.
+#[tauri::command]
+fn toggle_overlay(app: AppHandle) {
+    on_toggle_overlay(&app);
 }
 
 /// Hotkeys that could not be registered; empty when all work.
 #[tauri::command]
 fn get_hotkey_issues(registry: tauri::State<'_, hotkeys::Registry>) -> Vec<HotkeyIssue> {
     registry.issues()
+}
+
+/// Tray text in the overlay's language (`hotkeys::TrayLabels`), held for the menu rebuilds.
+#[derive(Default)]
+struct TrayText(RwLock<hotkeys::TrayLabels>);
+
+fn tray_labels<M: Manager<Wry>>(app: &M) -> hotkeys::TrayLabels {
+    app.try_state::<TrayText>()
+        .map(|t| t.0.read().unwrap_or_else(PoisonError::into_inner).clone())
+        .unwrap_or_default()
+}
+
+/// English game name → its name in the overlay's language (`language` is a UI locale
+/// code), when that language's item text dictionary is loaded; empty otherwise.
+#[tauri::command]
+fn get_game_names(
+    language: String,
+    state: tauri::State<'_, Arc<State>>,
+) -> std::collections::BTreeMap<String, String> {
+    item_parser::ClientLanguage::from_code(&language)
+        .filter(|l| *l != item_parser::ClientLanguage::English)
+        .map(|l| state.item_text.localized_names(l))
+        .unwrap_or_default()
+}
+
+/// The overlay sends the tray text in its language (at start and when the language
+/// changes); the menu and tooltip are rebuilt with it.
+#[tauri::command]
+fn set_tray_labels(
+    app: AppHandle,
+    labels: hotkeys::TrayLabels,
+    text: tauri::State<'_, TrayText>,
+    registry: tauri::State<'_, hotkeys::Registry>,
+) {
+    let labels = labels.sanitized();
+    {
+        let mut current = text.0.write().unwrap_or_else(PoisonError::into_inner);
+        if *current == labels {
+            return;
+        }
+        *current = labels;
+    }
+    if let Err(e) = refresh_tray(&app, &registry.issues()) {
+        log::warn!("could not update the tray menu: {e}");
+    }
 }
 
 /// Checks hotkeys the player is about to save: canonical form, errors (saving would be
@@ -257,7 +501,7 @@ async fn resume_hotkeys(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Vec<HotkeyIssue>, String> {
-    let hotkeys = state.settings().hotkeys;
+    let hotkeys = state.settings().registered_hotkeys();
     tauri::async_runtime::spawn_blocking(move || apply_hotkeys(&app, &hotkeys))
         .await
         .map_err(|e| format!("could not register the hotkeys: {e}"))
@@ -289,11 +533,7 @@ async fn get_log_status(
 /// item). Reads memory only: no clipboard read, no request.
 #[tauri::command]
 fn get_last_check(state: tauri::State<'_, Arc<State>>) -> Option<item_parser::Item> {
-    state
-        .last_check
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    state.last_check()
 }
 
 /// Equipment slots an item of this `Item Class:` fits, in canonical order (rings: three,
@@ -324,6 +564,14 @@ async fn set_settings(
     // Once dismissed, the copy notice stays dismissed, even if a stale copy of the settings
     // (the open settings panel) is saved later.
     settings.copy_item_notice_seen |= state.settings().copy_item_notice_seen;
+    // Telemetry consent only changes through its own commands (terms screen, turn off,
+    // deletion), never through a settings save.
+    settings.telemetry = state.settings().telemetry;
+    // Window places only change when the player moves or resizes a window (`overlay.rs`).
+    settings.window = state.settings().window;
+    settings.launcher_position = state.settings().launcher_position;
+    // Per-view units only change through `set_view_unit`; the default comes from the UI.
+    settings.currency_units.views = state.settings().currency_units.views;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -350,11 +598,24 @@ async fn set_settings(
             state.game_log.apply(&app, &state.settings());
         });
     }
-    if previous.hotkeys != settings.hotkeys {
+    if previous.ui_scale_pct != settings.ui_scale_pct
+        && let Some(window) = app.get_webview_window(OVERLAY)
+    {
+        overlay::apply_scale(&window, settings.ui_scale_pct);
+    }
+    if previous.launcher_enabled != settings.launcher_enabled {
+        overlay::apply_launcher(&app, &settings);
+    }
+    if previous.game_language != settings.game_language {
+        let state = state.clone();
+        let language = settings.game_language;
+        tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
+    }
+    if previous.hotkeys != settings.hotkeys || previous.vendor_hotkey != settings.vendor_hotkey {
         let state = state.clone();
         // Reads the settings when it runs, so the last of two quick saves wins.
         tauri::async_runtime::spawn_blocking(move || {
-            apply_hotkeys(&app, &state.settings().hotkeys);
+            apply_hotkeys(&app, &state.settings().registered_hotkeys());
         });
     }
     if settings.trade_enabled && !previous.trade_enabled {
@@ -369,6 +630,8 @@ async fn set_settings(
 #[derive(Serialize)]
 struct SearchError {
     message: String,
+    /// `message` as a code for the UI's language, when it came from the pricer.
+    code: Option<pricing::ErrorCode>,
     wait_secs: Option<u64>,
     /// The search ran and found nothing: the UI says so and keeps the edited filters.
     no_listings: bool,
@@ -378,6 +641,7 @@ impl SearchError {
     fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            code: None,
             wait_secs: None,
             no_listings: false,
         }
@@ -394,6 +658,7 @@ impl From<pricing::Error> for SearchError {
         };
         Self {
             no_listings: matches!(e, pricing::Error::NoListings),
+            code: Some(e.code()),
             message: e.to_string(),
             wait_secs,
         }
@@ -437,6 +702,48 @@ async fn search_again(
         })
 }
 
+/// Prices the build guide's gear progression for one slot at `level`
+/// (`Pricer::price_progression`): only the guide's "Price it" button calls it, one search
+/// and one fetch at most per click, through the trade rate limiter and cache. Reads no
+/// clipboard and sends nothing to the game.
+#[tauri::command]
+async fn price_guide_gear(
+    state: tauri::State<'_, Arc<State>>,
+    slot: String,
+    level: u32,
+) -> Result<pricing::Quote, SearchError> {
+    if !(1..=100).contains(&level) {
+        return Err(SearchError::new("The level must be between 1 and 100"));
+    }
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let search = guide::progression_item(&state, &slot, level)
+        .await
+        .map_err(SearchError::new)?;
+    if state.search_busy.swap(true, Ordering::SeqCst) {
+        return Err(SearchError::new("A search is already running"));
+    }
+    let _busy = BusyGuard(&state.search_busy);
+    state
+        .pricer
+        .price_progression(
+            &slot,
+            &search.item,
+            level,
+            search.fraction,
+            &search.wanted,
+            rare_options(&settings),
+        )
+        .await
+        .map_err(|e| {
+            log::warn!("guide gear search failed: {e}");
+            SearchError::from(e)
+        })
+}
+
 fn rare_options(settings: &Settings) -> pricing::RareOptions {
     pricing::RareOptions {
         range_pct: settings.trade_range_pct,
@@ -458,7 +765,7 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
         Rarity::Normal | Rarity::Magic | Rarity::Rare => {
             let settings = state.settings();
             if !settings.trade_enabled {
-                return no_price(item, TRADE_DISABLED.into(), None);
+                return no_price(item, TRADE_DISABLED.into(), None, None);
             }
             let options = rare_options(&settings);
             match state.pricer.price_rare(&item, options).await {
@@ -474,7 +781,7 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                         .then(|| state.pricer.editable_search(&item, options))
                         .flatten()
                         .map(Box::new);
-                    no_price(item, e.to_string(), search)
+                    no_price(item, e.to_string(), Some(e.code()), search)
                 }
             }
         }
@@ -483,10 +790,10 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                 item,
                 quote: Box::new(quote),
             },
-            Ok(None) => no_price(item, "No price data for this item yet".into(), None),
+            Ok(None) => no_price(item, "No price data for this item yet".into(), None, None),
             Err(e) => {
                 log::warn!("price lookup failed: {e}");
-                no_price(item, e.to_string(), None)
+                no_price(item, e.to_string(), Some(e.code()), None)
             }
         },
     }
@@ -495,11 +802,13 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
 fn no_price(
     item: item_parser::Item,
     reason: String,
+    code: Option<pricing::ErrorCode>,
     search: Option<Box<pricing::ItemSearch>>,
 ) -> CheckEvent {
     CheckEvent::NoPrice {
         item,
         reason,
+        code,
         search,
     }
 }
@@ -538,28 +847,58 @@ fn price_check(app: &AppHandle) {
     let Some(text) = capture::item_text(app, state.settings().copy_item) else {
         return;
     };
-    let item = item_parser::parse(&text);
+    let preferred = state.settings().game_language;
+    let mut item = state.item_text.parse(&text, preferred);
+    // Another language without its dictionary yet: download it (our site only) and read
+    // the same text again; no new key press or clipboard read.
+    if item == Err(item_parser::ParseError::UnknownLanguage)
+        && tauri::async_runtime::block_on(state.item_text.fetch_for(&text, preferred))
+    {
+        item = state.item_text.parse(&text, preferred);
+    }
     drop(text);
 
-    show_near_right_edge(&window);
+    overlay::show(&window, &state);
 
     let item = match item {
         Ok(item) => item,
-        Err(_) => {
+        Err(e) => {
             state.set_last_check(None);
-            let _ = window.emit("check", CheckEvent::NotAnItem);
+            let event = match e {
+                item_parser::ParseError::UnsupportedLanguage(language) => {
+                    CheckEvent::UnsupportedLanguage { language }
+                }
+                item_parser::ParseError::UnknownLanguage => CheckEvent::UnknownLanguage,
+                _ => CheckEvent::NotAnItem,
+            };
+            let _ = window.emit("check", event);
             return;
         }
     };
 
     // Before the `check` event, so a view opened from it already reads this item.
-    state.set_last_check(Some(item.clone()));
+    let check_id = state.set_last_check(Some(item.clone()));
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
 
+    // The price lookup starts first: telemetry (which may ask the crafting engine to
+    // explain a craft) never delays the price.
+    let telemetry_item = item.clone();
+    let price_state = state.clone();
     tauri::async_runtime::spawn(async move {
-        let event = price_event(&state, item).await;
+        let event = price_event(&price_state, item).await;
+        if let CheckEvent::Priced { quote, .. } = &event {
+            price_state.set_last_quote(check_id, (**quote).clone());
+        }
         let _ = window.emit("check", event);
     });
+
+    // Same parsed item, no new read: local learning, and records only with telemetry on.
+    // This runs on the hotkey's blocking thread, off the async runtime.
+    state.telemetry.on_check(
+        &telemetry_item,
+        state.pricer.current_league().as_deref(),
+        &state.settings().telemetry,
+    );
 }
 
 /// Show/hide hotkey: shows the overlay without taking focus from the game, or hides it.
@@ -568,9 +907,9 @@ fn on_toggle_overlay(app: &AppHandle) {
         return;
     };
     if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
+        let _ = overlay::hide(&window);
     } else {
-        show_near_right_edge(&window);
+        overlay::show(&window, &app.state::<Arc<State>>());
     }
 }
 
@@ -592,7 +931,7 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip(hotkeys::tooltip(issues))
+        .tooltip(hotkeys::tooltip(issues, &tray_labels(app)))
         .on_menu_event(on_tray_menu)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -615,32 +954,33 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
 /// Show overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
 /// (disabled) and Quit.
 fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
+    let labels = tray_labels(app);
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_SHOW,
-        "Show overlay",
+        &labels.show,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_SETTINGS,
-        "Settings",
+        &labels.settings,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_CHECK_UPDATES,
-        "Check for updates",
+        &labels.check_updates,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_LOG_FOLDER,
-        "Open log folder",
+        &labels.log_folder,
         true,
         None::<&str>,
     )?)?;
@@ -649,7 +989,7 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
         for issue in issues {
             menu.append(&MenuItem::new(
                 app,
-                issue.menu_label(),
+                issue.menu_label(&labels),
                 false,
                 None::<&str>,
             )?)?;
@@ -659,7 +999,7 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
     menu.append(&MenuItem::with_id(
         app,
         MENU_QUIT,
-        "Quit",
+        &labels.quit,
         true,
         None::<&str>,
     )?)?;
@@ -672,7 +1012,7 @@ fn refresh_tray(app: &AppHandle, issues: &[HotkeyIssue]) -> tauri::Result<()> {
         return Ok(());
     };
     tray.set_menu(Some(tray_menu(app, issues)?))?;
-    tray.set_tooltip(Some(hotkeys::tooltip(issues)))
+    tray.set_tooltip(Some(hotkeys::tooltip(issues, &tray_labels(app))))
 }
 
 fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
@@ -706,18 +1046,7 @@ fn show_from_tray(app: &AppHandle) -> Option<WebviewWindow> {
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.emit("click-through", false);
     }
-    show_near_right_edge(&window);
+    overlay::show(&window, &state);
     let _ = window.set_focus();
     Some(window)
-}
-
-fn show_near_right_edge(window: &WebviewWindow) {
-    if let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
-        let area = monitor.size();
-        let origin = monitor.position();
-        let x = origin.x + area.width as i32 - size.width as i32 - 24;
-        let y = origin.y + (area.height as i32 - size.height as i32) / 3;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
-    }
-    let _ = window.show();
 }

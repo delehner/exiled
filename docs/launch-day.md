@@ -17,7 +17,7 @@ Path of Exile 2 1.0 launches on **2026-12-11**. Item text, leagues and the trade
 
 ## First hour: captures
 
-Hover each item and press the price-check hotkey (**F2** by default; with **Copy the item for me** off, press **Ctrl+C** first); note what the overlay shows (parsed fields, price, message). The item text stays on the clipboard after the check: save the text of every item, whether or not exiled got it right, into a file per item. Use the English client.
+Hover each item and press the price-check hotkey (**F2** by default; with **Copy the item for me** off, press **Ctrl+C** first); note what the overlay shows (parsed fields, price, message). The item text stays on the clipboard after the check: save the text of every item, whether or not exiled got it right, into a file per item. Use the English client first; then, if possible, capture a rare (Ctrl+C and Ctrl+Alt+C), a currency stack and a unique in each other client language (pt-BR, es, ru, ja, ko): they replace the synthetic fixtures in `crates/item_parser/tests/fixtures/localized/` and give the header words and markers for `xtask/rules/item-text/<code>.json`. Run **App: Data** once the trade sites show 1.0's stats.
 
 | # | Item | What to check |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ Hover each item and press the price-check hotkey (**F2** by default; with **Copy
 | 8 | Item with a granted skill | The granted skill line |
 | 9 | Corrupted item | Corrupted flag, implicit/enchant lines |
 | 10 | Anything new in 1.0 (new currency, new item class, Reforging results) | Parsed at all? |
+| 11 | A vendor item (any NPC) | The **For your build** line; then paste each **Vendor** search (Upgrades view, both presets) in the vendor's search box and check the highlights and that the 250-character limit still holds ([vendor search](research/vendor-search.md)); then turn on **Vendor search hotkey** and press F6 with the vendor open: the box opens, its old text is replaced, the items highlight without Enter, and the clipboard comes back |
 
 Also from the game folder, `logs\Client.txt`: copy one real line of each kind and check that the overlay's level and zone line follows (setting **Read game log** on):
 

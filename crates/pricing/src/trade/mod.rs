@@ -26,6 +26,7 @@ use crate::{
 };
 use item_parser::Item;
 use listings::{FetchResponse, SearchResponse};
+pub(crate) use query::CATEGORIES;
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
 
@@ -143,6 +144,11 @@ impl TradeSource {
             RareSearch::Item(item) => {
                 let search = self.stat_index().await?.filters(item, req.options)?;
                 // Built from the stat list: not held to the edit rules, never fails.
+                let body = query::default_body(&search.filters);
+                (search.filters, search.skipped, body)
+            }
+            RareSearch::FracturedBase(item) => {
+                let search = self.stat_index().await?.fractured_base(item, req.options)?;
                 let body = query::default_body(&search.filters);
                 (search.filters, search.skipped, body)
             }
@@ -551,6 +557,7 @@ mod tests {
             }],
             item_level: off,
             quality: off,
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,

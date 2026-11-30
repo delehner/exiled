@@ -1,0 +1,106 @@
+{
+ "language": "ko",
+ "realm": "kakao",
+ "supported": true,
+ "rarities": {
+  "찄챍": "unique",
+  "럻짰": "magic",
+  "쩄럏": "normal",
+  "앉": "gem",
+  "궨쵾": "currency",
+  "뺶럥": "rare"
+ },
+ "labels": {
+  "item_level": [
+   "쵘놂쀮 톈펫"
+  ],
+  "quality": [
+   "뜊튾훢",
+   "쵘놂쀮 뜊튾훢"
+  ],
+  "stack_size": [
+   "냻혥 틋푟",
+   "릉쫇 뺍틛"
+  ],
+  "corrupted": [
+   "쵲튍"
+  ],
+  "mirrored": [
+   "뺹냽",
+   "챓꾔쪊"
+  ],
+  "unidentified": [
+   "훉퉴챳"
+  ],
+  "fractured_item": [
+   "쌘멗챭 쵘놂쀮"
+  ],
+  "implicit": [
+   "챳폪 횲쀠 뭙쉐",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "죧샩풎",
+   "(crafted)"
+  ],
+  "fractured": [
+   "쌘멗챭",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "붳칟륈",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "샩붑쟛 횲쀠 뭙쉐"
+  ],
+  "suffix": [
+   "횜꾶뗡 횲쀠 뭙쉐"
+  ],
+  "unique": [
+   "찄챍 횲쀠 뭙쉐"
+  ]
+ },
+ "classes": {
+  "텕뇄": "Rings",
+  "냻혥 턬쪷 궨쵾": "Stackable Currency",
+  "텭": "Bows"
+ },
+ "names": {
+  "핥폥턗륎 텕뇄": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "횢묌쨽쑲 텭": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "뵑왉쥙섣 땞땇": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "꾯니늫 췸닷곊 #": "# to maximum Life",
+  "곃갢 쁋퉢 #%": "#% to Fire Resistance",
+  "쮄섪 쁋퉢 #%": "#% to Cold Resistance",
+  "붃밇 쁋퉢 #%": "#% to Lightning Resistance",
+  "봑럥 #": "# to Dexterity",
+  "샌턎 턑뱚 #% 슲밍": "#% increased Physical Damage",
+  "갵췟혥 #": "# to Accuracy Rating",
+  "곃갢 턑뱚 #~# 톋죱": "Adds # to # Fire Damage",
+  "뽑쯞 섗퍜 #% 슲밍": "#% increased Attack Speed"
+ }
+}

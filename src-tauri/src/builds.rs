@@ -10,6 +10,12 @@
 //! settings only uniques are priced (poe2scout). One run at a time. The run's state lives
 //! here, not in the webview, so progress and Cancel survive switching views
 //! (`get_build_price_state`, and `build-price-done` with the result when it ends).
+//!
+//! The last result of each build and league is saved in `build-price.json` (keyed by a
+//! hash of the code, never the code itself; `pricing::SavedBuildPrices`), restored at
+//! start and on a new import of the same build, so reopening the overlay shows it with
+//! its age instead of asking to price again. "Price missing only" (`PriceMode::Missing`)
+//! resumes a run stopped by the rate limit or Cancel from that result.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +27,7 @@ use tauri::{Emitter, WebviewWindow};
 use crate::{BusyGuard, State};
 
 const FILE: &str = "build.json";
+const PRICE_FILE: &str = "build-price.json";
 /// Event with a `pricing::BuildProgress` payload while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
 /// Event when a run ends: the `pricing::BuildCost`, or `null` when it ended without one.
@@ -41,6 +48,9 @@ pub struct Builds {
     current: Mutex<Option<Arc<build::Build>>>,
     /// Last build price result (also partial ones), until the build changes.
     cost: Mutex<Option<pricing::BuildCost>>,
+    /// `build-price.json`: the last result per build and league.
+    price_file: PathBuf,
+    saved: Mutex<pricing::SavedBuildPrices>,
     /// Import, removal or a price run in progress: they exclude each other.
     busy: AtomicBool,
     /// A price run in progress (subset of `busy`), and its last progress event.
@@ -58,8 +68,12 @@ pub struct PriceState {
 }
 
 impl Builds {
-    /// Reads the saved code (not decoded yet). A missing or invalid file means no build.
-    pub fn load(config_dir: &Path) -> Self {
+    /// Reads the saved code (not decoded yet) and the saved prices; with the league set
+    /// (`league`), the build's last price in it is shown again. With the league on auto it
+    /// is restored once poe2scout names the current league (`current_cost`), never a
+    /// result of another league. A missing or invalid file means no build, or no saved
+    /// price.
+    pub fn load(config_dir: &Path, league: Option<&str>) -> Self {
         let file = config_dir.join(FILE);
         let stored_code = match std::fs::read_to_string(&file) {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
@@ -80,11 +94,17 @@ impl Builds {
                 None
             }
         };
+        let price_file = config_dir.join(PRICE_FILE);
+        let saved = load_prices(&price_file);
+        let hash = stored_code.as_deref().map(pricing::code_hash);
+        let cost = saved.current(None, hash.as_deref(), league);
         Self {
             file,
             stored_code: Mutex::new(stored_code),
             current: Mutex::new(None),
-            cost: Mutex::new(None),
+            cost: Mutex::new(cost),
+            price_file,
+            saved: Mutex::new(saved),
             busy: AtomicBool::new(false),
             running: AtomicBool::new(false),
             progress: Mutex::new(None),
@@ -92,8 +112,27 @@ impl Builds {
         }
     }
 
+    /// The last build price of the active build, as other features read it (the agent's
+    /// `build_cost` tool, crafting's buy prices, the upgrades). Never starts a run
+    /// (ADR 0006).
+    pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
+        lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
+    }
+
+    /// The build price of the current league (also partial): this session's result when it
+    /// is of that league, else the saved one (`SavedBuildPrices::current`); kept in memory
+    /// so every reader (upgrades, agent, wealth) sees the same one. `league` = `None` (not
+    /// known yet) never restores a saved result.
+    pub(crate) fn current_cost(&self, league: Option<&str>) -> Option<pricing::BuildCost> {
+        let hash = lock(&self.stored_code).as_deref().map(pricing::code_hash);
+        let mut cost = lock(&self.cost);
+        let current = lock(&self.saved).current(cost.as_ref(), hash.as_deref(), league);
+        cost.clone_from(&current);
+        current
+    }
+
     /// The active build, decoding the saved code the first time.
-    async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+    pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();
         if current.is_some() {
             return Ok(current);
@@ -116,6 +155,47 @@ impl Builds {
     }
 }
 
+impl Builds {
+    /// The active build's profile and the summary of its last price, for the upgrades
+    /// (`upgrades.rs`): data in memory only, never a request. `None` without a build.
+    pub(crate) async fn profile_and_cost(
+        &self,
+    ) -> Result<Option<(domain::BuildProfile, Option<domain::BuildCostSummary>)>, String> {
+        let Some(build) = self.active().await? else {
+            return Ok(None);
+        };
+        Ok(Some((build.profile(), self.cost_summary())))
+    }
+}
+
+/// Reads `build-price.json`; empty when missing or unusable (logged without its content).
+fn load_prices(file: &Path) -> pricing::SavedBuildPrices {
+    match std::fs::read_to_string(file) {
+        Ok(text) => {
+            let (saved, note) = pricing::SavedBuildPrices::from_json(&text);
+            if let Some(note) = note {
+                log::warn!("build price file: {note:?}");
+            }
+            saved
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => pricing::SavedBuildPrices::default(),
+        Err(e) => {
+            log::warn!("build price file unreadable, ignoring it: {e}");
+            pricing::SavedBuildPrices::default()
+        }
+    }
+}
+
+/// Writes a file atomically (temp file + rename).
+pub(crate) fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, file)
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -130,16 +210,11 @@ async fn decode(code: String) -> Result<Arc<build::Build>, String> {
 
 /// Writes `build.json` atomically (temp file + rename).
 fn save(file: &Path, code: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let json = serde_json::to_string(&Stored {
         code: code.to_string(),
     })
     .map_err(std::io::Error::other)?;
-    let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, file)
+    write_atomic(file, &json)
 }
 
 fn remove(file: &Path) -> std::io::Result<()> {
@@ -158,20 +233,45 @@ pub async fn get_build(
     Ok(state.builds.active().await?.map(|b| b.summary()))
 }
 
+/// Why an import failed: the English message, and the same as a code for the overlay's
+/// language (`rust.<code>`), when there is one.
+#[derive(Debug, Serialize)]
+pub struct ImportError {
+    pub message: String,
+    pub text: Option<domain::Text>,
+}
+
+impl From<String> for ImportError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            text: None,
+        }
+    }
+}
+
 /// Decodes a pasted PoB export code, makes it the active build and saves the code.
 #[tauri::command]
 pub async fn import_build(
     state: tauri::State<'_, Arc<State>>,
     code: String,
-) -> Result<build::BuildSummary, String> {
+) -> Result<build::BuildSummary, ImportError> {
     let state = state.inner().clone();
     let builds = &state.builds;
     if builds.busy.swap(true, Ordering::SeqCst) {
-        return Err(busy_message(builds));
+        return Err(busy_error(builds));
     }
     let _busy = BusyGuard(&builds.busy);
     let code = code.trim().to_string();
-    let decoded = decode(code.clone()).await?;
+    let to_decode = code.clone();
+    let decoded = tauri::async_runtime::spawn_blocking(move || build::decode(&to_decode))
+        .await
+        .map_err(|e| format!("could not decode the build: {e}"))?
+        .map(Arc::new)
+        .map_err(|e| ImportError {
+            message: format!("could not read the build code: {e}"),
+            text: Some(e.text()),
+        })?;
     let file = builds.file.clone();
     let to_save = code.clone();
     tauri::async_runtime::spawn_blocking(move || save(&file, &to_save))
@@ -179,9 +279,14 @@ pub async fn import_build(
         .map_err(|e| format!("could not save the build: {e}"))?
         .map_err(|e| format!("could not save the build: {e}"))?;
     let summary = decoded.summary();
+    // The same build imported again gets its saved price of the current league back.
+    let league = state.pricer.current_league();
+    let restored =
+        lock(&builds.saved).current(None, Some(&pricing::code_hash(&code)), league.as_deref());
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
-    *lock(&builds.cost) = None;
+    *lock(&builds.cost) = restored;
+    state.crafting.on_build_changed();
     Ok(summary)
 }
 
@@ -202,7 +307,20 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     *lock(&builds.stored_code) = None;
     *lock(&builds.current) = None;
     *lock(&builds.cost) = None;
+    state.crafting.on_build_changed();
     Ok(())
+}
+
+fn busy_error(builds: &Builds) -> ImportError {
+    let code = if builds.running.load(Ordering::SeqCst) {
+        "build_busy_pricing"
+    } else {
+        "build_busy_changing"
+    };
+    ImportError {
+        message: busy_message(builds),
+        text: Some(domain::Text::new(code, &[])),
+    }
 }
 
 fn busy_message(builds: &Builds) -> String {
@@ -229,20 +347,41 @@ pub fn get_build_price_state(state: tauri::State<'_, Arc<State>>) -> PriceState 
     }
 }
 
-/// The last build price result for the active build, if any.
+/// The last build price result for the active build in the current league, if any: the
+/// one "Price missing only" resumes from. Asks poe2scout for the current league when it is
+/// not known yet (refreshed when stale; never a trade request).
 #[tauri::command]
-pub fn get_build_cost(state: tauri::State<'_, Arc<State>>) -> Option<pricing::BuildCost> {
-    lock(&state.builds.cost).clone()
+pub async fn get_build_cost(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<Option<pricing::BuildCost>, String> {
+    let state = state.inner().clone();
+    let league = current_league(&state).await;
+    Ok(state.builds.current_cost(league.as_deref()))
 }
 
-/// Prices the active build. Only the "Price this build" button calls it: trade searches
-/// one at a time through the rate limiter (progress as `build-price` events), only with
-/// trade pricing on (otherwise uniques only), stopped by `cancel_build_price`. Reads no
-/// clipboard and sends nothing to the game.
+/// The league prices are for: the one set, else poe2scout's current one (asking it when
+/// not known yet). `None` when poe2scout is down and no league is set.
+pub(crate) async fn current_league(state: &State) -> Option<String> {
+    if let Some(league) = state.pricer.current_league() {
+        return Some(league);
+    }
+    let rates = state.pricer.rates_snapshot().await;
+    state
+        .pricer
+        .current_league()
+        .or_else(|| rates.map(|r| r.league.clone()))
+}
+
+/// Prices the active build. Only the "Price this build" (`mode` all, the default) and
+/// "Price missing only" (`mode` missing: only the tiers the last result left pending or
+/// off) buttons call it: trade searches one at a time through the rate limiter (progress
+/// as `build-price` events), only with trade pricing on (otherwise uniques only), stopped
+/// by `cancel_build_price`. Reads no clipboard and sends nothing to the game.
 #[tauri::command]
 pub async fn price_build(
     window: WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
+    mode: Option<pricing::PriceMode>,
 ) -> Result<pricing::BuildCost, String> {
     let state = state.inner().clone();
     let builds = &state.builds;
@@ -261,7 +400,7 @@ pub async fn price_build(
     builds.running.store(true, Ordering::SeqCst);
     let running = BusyGuard(&builds.running);
 
-    let result = run_price(&window, &state).await;
+    let result = run_price(&window, &state, mode.unwrap_or_default()).await;
     drop(running);
     drop(busy);
     // For views that opened during the run and have no pending call; `null` without a
@@ -273,6 +412,7 @@ pub async fn price_build(
 async fn run_price(
     window: &WebviewWindow,
     state: &Arc<State>,
+    mode: pricing::PriceMode,
 ) -> Result<pricing::BuildCost, String> {
     let builds = &state.builds;
     let build = builds
@@ -302,14 +442,29 @@ async fn run_price(
         *lock(&progress_state.builds.progress) = Some(p.clone());
         let _ = emitter.emit(PROGRESS_EVENT, p);
     };
+    // The same result the view counted "missing" tiers from (`get_build_cost`).
+    let previous = match mode {
+        pricing::PriceMode::Missing => {
+            let league = current_league(state).await;
+            builds.current_cost(league.as_deref())
+        }
+        pricing::PriceMode::All => None,
+    };
     let cost = state
         .pricer
-        .price_build(&slots, options, &builds.cancel, &progress)
+        .price_build_resuming(
+            &slots,
+            options,
+            previous.as_ref(),
+            &builds.cancel,
+            &progress,
+        )
         .await;
     log::info!(
-        "build priced: {} slots, {} trade searches{}",
+        "build priced: {} slots, {} trade searches, {} tiers kept{}",
         cost.slots.len(),
         cost.searches,
+        cost.reused,
         cost.stopped
             .as_deref()
             .map(|s| format!(", stopped: {s}"))
@@ -322,6 +477,21 @@ async fn run_price(
         .is_some_and(|current| Arc::ptr_eq(current, &build));
     if same {
         *lock(&builds.cost) = Some(cost.clone());
+        let code = lock(&builds.stored_code).clone();
+        if let Some(code) = code {
+            let text = {
+                let mut saved = lock(&builds.saved);
+                saved.put(&pricing::code_hash(&code), cost.clone());
+                saved.to_json()
+            };
+            let file = builds.price_file.clone();
+            // A failed save keeps the result in memory; only a restart loses it.
+            match tauri::async_runtime::spawn_blocking(move || write_atomic(&file, &text)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => log::warn!("could not save the build price: {e}"),
+                Err(e) => log::warn!("could not save the build price: {e}"),
+            }
+        }
     }
     Ok(cost)
 }

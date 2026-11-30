@@ -13,6 +13,7 @@ on:
       - "src/**"
       - "src-tauri/**"
       - "crates/**"
+      - "data/**/*.json"
       - "index.html"
       - "package.json"
       - "package-lock.json"
@@ -33,6 +34,7 @@ on:
       - "src/**"
       - "src-tauri/**"
       - "crates/**"
+      - "data/**/*.json"
       - "index.html"
       - "package.json"
       - "package-lock.json"
@@ -71,6 +73,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
       - run: npm run check
+      # Every UI language has every key, placeholder and plural form.
+      - run: npm test
       # generate_context! needs the built frontend (frontendDist) to exist.
       - run: npm run build
       - run: cargo clippy -p exiled --all-targets -- -D warnings

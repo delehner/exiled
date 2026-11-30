@@ -46,9 +46,10 @@ All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to 
 | Price | `Price` (display value + unit, **`base_value`** in the league's base currency, origin, range, listings, url) | `pricing::Quote::to_price` | upgrades, crafting, agent, UI |
 | Rates | trait `Rates` (base unit, divine price, currency values) | `pricing::Snapshot` via `Pricer::rates_snapshot()` | crafting, upgrades, agent |
 | Build cost | `BuildCostSummary`, `SlotCostSummary` (per tier, base unit, slots missing per tier; `partial` when any is missing or the run stopped) | `pricing::BuildCost::summary()` | upgrades, agent |
-| Craft target / plan | `CraftTarget` (from a `SlotTarget`: rolled lines only, `max_tier` preferred over the exact PoB roll), `CraftPlanSummary` (expected cost excluding what is listed in `unpriced`, std dev, p10/p50/p90, chance per attempt, exact or simulated, steps, data version, `WeightsOrigin`; mirrors the engine's `Evaluation`, #70), trait `CraftPlanner` (`plan(target, rates, base_price?)`) | crafting engine adapter | upgrades, UI, agent |
-| Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine) | `upgrades` | UI, agent |
+| Craft target / plan | `CraftTarget` (from a `SlotTarget`: rolled lines only, `max_tier` preferred over the exact PoB roll), `CraftPlanSummary` (expected cost excluding what is listed in `unpriced`, std dev, p10/p50/p90, chance per attempt, exact or simulated, steps, data version, `WeightsOrigin`; mirrors the engine's `Evaluation`, #70), trait `CraftPlanner` (`plan(target, rates, base_price?)`; `plans(..., CraftRequest)` → `CraftPlans`: the ranked options with chance within budget, risk and notes, skipped strategies, unmatched stats), `CraftOptionSource` (best plan per build slot, for the upgrades optimizer) | crafting engine adapter (`crafting/src/domain.rs`) | upgrades, UI, agent |
+| Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine), `UpgradeReport` (suggestions + `InvestmentPlan` per `RiskView`: expected / conservative p90; steps in invest order, fit chance, `Solver`) | `upgrades` | UI, agent |
 | Guide | `GuideStep` (passives, ascendancy, gem, gear, note), `GuidePosition` | `guide` | UI, agent |
+| Gear for your level | `GearProgression`, `GearStat` (now target + goal per slot) | `upgrades::progression` | guide view (priced on click via `pricing`) |
 | Agent tools | `ToolName`, `ToolSpec`, `ToolCall`, `ToolOutput`, `ToolError`, `TurnBudget`, `TradePermit`, `ProgressPermit`, trait `ToolBackend` | `domain::tools` | `agent`, shell |
 | Telemetry | `TelemetryConsent` (off by default, accepted terms version and data types, install id), `TelemetryState`, `TelemetryDataType`, `WeightsOrigin` (uniform / local / server) | settings (#68) | crafting (which weights), UI (toggle and terms), every collector |
 
@@ -67,10 +68,10 @@ Server actions are marked **[trade]** (one search + one fetch through the trade 
 ### 3.2 Build import → guide + cost + targets → craft plan → upgrades
 
 1. Paste a PoB code → `build::decode` → `Build` (kept in the shell) → `Build::profile()` → `BuildProfile` with one `SlotTarget` per equipped item.
-2. **Guide:** `guide` turns the `Build` (tree specs as levelling stages, skill sets, item sets) into `GuideStep`s; gear steps carry their `SlotTarget`.
+2. **Guide:** `guide` turns the `Build` (tree specs as levelling stages, skill sets, item sets) into `GuideStep`s; gear steps carry their `SlotTarget`, and the last item set is the long-term goal. The shell adds the gear for the player's level: `upgrades::progression::plan(profile, …, level, pricing::progression_fraction(level, build level), last BuildCostSummary)`; "Price it" runs `Pricer::price_progression` (one trade search per click).
 3. **Cost:** "Price this build" (click only, ADR 0006) → N × **[trade]** in sequence + **[scout]** → `BuildCost` → `summary()` → `BuildCostSummary` kept in the shell.
 4. **Craft plan for a slot:** Build view → slot → **Craft** → `CraftTarget::from_slot` (none for uniques) → `CraftPlanner::plan(target, rates, None)` with **[scout]** rates.
-5. **Upgrades:** `upgrades::suggest(profile, build cost summary, last check, craft plans, rates, budget)` → `UpgradeSuggestion`s ranked by `gain_per_divine` (score per divine spent). Only cached data: without a build cost the view asks for the "Price this build" click.
+5. **Upgrades:** `upgrades::report(profile, build cost summary, last check, craft plans, rates, budget)` → `UpgradeSuggestion`s ranked by `gain_per_divine` (score per divine spent) and the build-wide `InvestmentPlan` (one option per slot within the budget, knapsack with resistance/attribute caps; `crates/upgrades/src/optimize.rs`). Only cached data: without a build cost the view asks for the "Price this build" click.
 
 ### 3.3 Log progress → guide position
 
@@ -91,8 +92,9 @@ Every feature is one typed, read-only tool (`domain::tools`; names, descriptions
 | `build_cost` | — | last `BuildCostSummary` or `null` | Local (never starts a run) | `pricing` (cached) |
 | `slot_targets` | `slot?` | `SlotTarget[]` | Local | `build` |
 | `craft_plan` | `slot` | `CraftPlanSummary` | Scout | `crafting` |
-| `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeSuggestion[]` | Scout | `upgrades` |
+| `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeReport` (same as the upgrades view) | Scout | `upgrades` |
 | `guide_next_steps` | `level?`, `count?` | `GuideStep[]` + `progress` (only with a `ProgressPermit`; otherwise the level comes from the player or the build) | Local | `guide` |
+| `vendor_search_string` | `preset?` (`upgrades` / `crafting_bases`) | `VendorSearch` (same string as the Upgrades view's Vendor section; item levels only from a planner already loaded) | Local | `upgrades::vendor` |
 
 Policy, enforced in code where possible:
 
@@ -114,12 +116,14 @@ One `State` in `src-tauri/src/lib.rs` (`app.manage(Arc<State>)`) holds everythin
 |---|---|---|
 | `pricer` | `lib.rs` | `pricing::Pricer` (poe2scout cache, trade source, rate limiter, build cost cache) |
 | `settings` | `settings.rs` | `Settings`, including `TelemetryConsent` (#68) and the agent's opt-ins (#66) |
-| `last_check` | `lib.rs` (issue #63) | last parsed `Item` from the hotkey, in memory only |
+| `last_check` | `lib.rs` (issue #63) | `LastCheck`: last parsed `Item` from the hotkey and, once priced, its `Quote` (a check id keeps a late quote off a newer item); in memory only. The single source of the checked item for the price links, upgrades, crafting's buy price and the agent's `ItemRef::LastChecked` |
+| `check_seq` | `lib.rs` | id of the latest price check |
 | `builds` | `builds.rs` | `Build`, `BuildCost`, run state |
 | `game_log` | `game_log.rs` | watcher and `LogStatus` |
 | `guide` | `guide.rs` (#64) | steps for the current build, manual level |
-| `upgrades` | `upgrades.rs` (#65) | last suggestions (cheap to recompute) |
-| `crafting` | `crafting.rs` (#67) | `Box<dyn CraftPlanner>` with the league data, last plans |
+| `upgrades` | `upgrades.rs` (#65) | the craft option source (`PlannerOptions` over crafting's planner once the data loads; `NoCraftOptions` before) |
+| `crafting` | `crafting.rs` (#67) | the shared `Arc<EnginePlanner>` (league data + the telemetry weights in use), last plans, "Search buy price" results |
+| `telemetry` | `telemetry.rs` (#68) | collector (craft detector with `RuleInference`, or `EngineInference` once real league data is loaded), local counts, upload queue, server aggregates |
 | `agent` | `agent.rs` (#66) | conversation, provider, cancel flag |
 
 Events (Rust → UI):
@@ -153,17 +157,24 @@ Rules: commands return data; events only notify. A view opened in the middle of 
 
 Navigating never sends a request to the trade API or reads the clipboard: a view opened by a link shows cached results and waits for a click.
 
-`App.svelte` renders the view of `nav.route` (a tab row for price, build, guide, upgrades and agent; craft opens only from a link, since it needs a target) and a back button; views whose panel is not built yet show `Placeholder.svelte`, which each feature issue replaces with its panel. The price view reads the build (`get_build`) and the item's slots (`item_slots`, a wrapper over `domain::slot::slots_for_item_class`) to decide which links to show: "Compare to my slot" offers the item's slots the build has (all of them when it has none), one button per slot when there are several. A view opened with `last_checked` reads the item with `get_last_check` (memory only; `None` before the first check, after a check that found no item, and after a restart).
+`App.svelte` renders the view of `nav.route` (a tab row for price, build, guide, upgrades and agent; craft opens only from a link, since it needs a target) and a back button; every route renders its feature's panel (`BuildPanel`, `GuidePanel`, `UpgradesPanel`, `CraftPanel`, `AgentPanel`, `SettingsPanel` with `AssistantSettings` and `TelemetryToggle`) with the route's context. The price view reads the build (`get_build`) and the item's slots (`item_slots`, a wrapper over `domain::slot::slots_for_item_class`) to decide which links to show: "Compare to my slot" offers the item's slots the build has (all of them when it has none), one button per slot when there are several. A view opened with `last_checked` reads the item with `get_last_check`, and the Rust side of upgrades, crafting and the agent read the same `last_check` (memory only; `None` before the first check, after a check that found no item, and after a restart).
+
+### How the features feed each other (1.0 integration)
+
+- **Crafting → upgrades.** When crafting's league data loads (and each time its weights change), `crafting.rs` hands `upgrades::PlannerOptions` over the shared planner to the upgrades (`SlotPlanner`: best plan per slot with a 1.5 s search), so the build-wide plan weighs crafting each non-unique slot. The upgrades report loads the data the first time.
+- **Telemetry ↔ crafting.** The planner uses `get_crafting_weights`' weights (server aggregates only with telemetry on, else this machine's own counts) through `crafting::TemplateWeights` (keyed by stat template, a factor over the data weight), re-weighted when they change; without weights, the data's own. With real league data (published or cached, not the bundled synthetic league), telemetry's craft detector explains crafts with `EngineInference` (`Engine::from_parsed` + `Engine::infer`, grouped into the record's currencies), falling back to the rules for items the data can't map. Consent rules are unchanged: nothing is sent without telemetry on.
+- **Agent → everything.** `suggest_upgrades` is the upgrades `report` (truncated to `limit`), `craft_plan` is crafting's `craft_plan_for_agent`, `guide_next_steps` is `guide::agent::next_steps` (progress only through the message's `ProgressPermit`), `price_item` of `last_checked` reuses the check's quote (no new search), `build_cost` returns the last build price.
 
 ## 7. Policy matrix
 
 | Action | Game input | Clipboard | Trade | poe2scout | Leaves the machine |
 |---|---|---|---|---|---|
 | Price-check hotkey | one Ctrl+C (ADR 0007) | one read | 1 search + 1 fetch if trade on | snapshot | item to GGG trade (as search filters) |
+| Vendor search hotkey (opt-in, off by default, ADR 0010) | Ctrl+F, Ctrl+A, Ctrl+V once each | one read (to restore it) + our text written, then the old text | — | — | nothing |
 | Search again / Search buy price (click) | — | — | 1 + 1 | — | filters |
 | Price this build (click) | — | — | N, sequential, rate-limited (ADR 0006) | snapshot | filters |
 | Navigate, compare, upgrades, guide | — | — | — | — | nothing |
-| Craft plan | — | — | — | snapshot | nothing |
+| Craft plan | — | — | — | snapshot | nothing (the league data bundle is downloaded from our site, `updates/crafting-data/`, with no player data) |
 | Log watcher (setting on) | — | — | — | — | nothing |
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
 | Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |
@@ -175,7 +186,7 @@ The feature issues are split so up to four agents can work at once with little f
 
 | Issue | Owns (new files unless noted) | Touches (only these lines) |
 |---|---|---|
-| #63 Navigation + last check | `src/App.svelte`, `src/lib/nav.svelte.ts`, `src/lib/Placeholder.svelte`; link buttons in `QuoteView.svelte`, `BuildPanel.svelte`, `BuildCostPanel.svelte` | `lib.rs`: `last_check`, `get_last_check` |
+| #63 Navigation + last check | `src/App.svelte`, `src/lib/nav.svelte.ts`; link buttons in `QuoteView.svelte`, `BuildPanel.svelte`, `BuildCostPanel.svelte` | `lib.rs`: `last_check`, `get_last_check` |
 | #64 Build guide | `crates/guide/**`, `docs/research/passive-tree-data.md`, `data/passive-tree/**`, `src-tauri/src/guide.rs`, `src/lib/GuidePanel.svelte` | shared touch points |
 | #65 Upgrades | `crates/upgrades/**`, `src-tauri/src/upgrades.rs`, `src/lib/UpgradesPanel.svelte`, `src/lib/SlotCompare.svelte` | shared touch points |
 | #66 Agent | `crates/agent/**`, `src-tauri/src/agent.rs`, `src/lib/AgentPanel.svelte`; `settings.rs`, `SettingsPanel.svelte` and `types.ts` (`Settings`) this round | shared touch points, `docs/dependencies.md` (`keyring`) |
@@ -184,7 +195,7 @@ The feature issues are split so up to four agents can work at once with little f
 
 Shared touch points: `Cargo.toml` (`members`), `src-tauri/Cargo.toml` (one dependency line), `src-tauri/src/lib.rs` (`mod`, one `State` field, the `generate_handler!` entries), `src/App.svelte` (one view branch), `CLAUDE.md`/`README.md` (one Layout line), `docs/install.md` (one section per feature). Changing a `domain` type is allowed in the PR that needs it, with `src/lib/domain.ts` updated in the same PR and called out in the description.
 
-Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. #68 (telemetry) follows #66 for `settings.rs`/`SettingsPanel.svelte`, and meets #57/#67 at the crafting `WeightSource`. The agent's guide, upgrades and craft tools answer "not available yet" until those land, and are wired in small follow-ups.
+Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. #68 (telemetry) follows #66 for `settings.rs`/`SettingsPanel.svelte`, and meets #57/#67 at the crafting `WeightSource`. The 1.0 integration PR merged them all and wired the agent's guide, upgrades and craft tools, the shared `last_check`, crafting as the upgrades' craft source, and telemetry's weights and inference into the crafting planner (section 6).
 
 ## 9. Telemetry
 
@@ -196,9 +207,10 @@ Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
 - **Local without telemetry.** Without consent the player uses only local data: `WeightsOrigin::Uniform` or `WeightsOrigin::Local` (learned from their own checks and crafts). Every craft estimate shows its `WeightsOrigin`.
 - **Never sent:** item names, account, character, clipboard text, `Client.txt` data. Records are built from parsed fields (base, item level, rarity, mod ids and tiers), never raw text.
 - Collection piggybacks on what the player already does (the price-check hotkey); telemetry never adds a clipboard read, a game input or a trade request.
+- Implementation: `crates/telemetry` (records, craft detection, local counts, queue, client), `src-tauri/src/telemetry.rs` (consent commands, background sending, `get_crafting_weights` for the craft view), the backend in `exiled-site` (`api/`, `iac/`). Details and the terms text: [`telemetry.md`](telemetry.md).
 
 ## 10. Open questions
 
-- **Passive tree data source** (#64): research first; PoB's data is not copied.
-- **Stat weights** for upgrades start at 1.0 (resistances to the cap, life weighted higher); a data file if they grow.
+- ~~**Passive tree data source** (#64)~~: decided: GGG's official `poe2-skilltree-export`, reduced by a generator, published on our CDN and verified by hash ([`research/passive-tree-data.md`](research/passive-tree-data.md)). PoB's data is not copied.
+- **Stat weights** for upgrades: v1 in `crates/upgrades/src/stats.rs` (1.0; life 1.5; 125% cap; resistances and attributes up to the build's total); a data file if they grow.
 - **Equipped gear**: the "current" item of a slot is the PoB item until the player can register their own gear (Ctrl+C per piece, plan Phase 3); the OAuth API is still closed.

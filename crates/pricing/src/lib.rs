@@ -14,16 +14,28 @@ mod scout;
 #[cfg(test)]
 mod test_server;
 mod trade;
+mod units;
+mod wealth;
 // Conversions to the shared domain types (ADR 0009).
 mod to_domain;
 
+pub use build_cost::saved::{SavedBuildPrice, SavedBuildPrices, code_hash};
 pub use build_cost::{
-    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PerTier, PriceSource, SlotCost, Tier,
-    TierOutcome, TierTotal,
+    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PROGRESSION_MIN_FRACTION, PerTier,
+    PriceMode, PriceSource, ProgressionStat, SlotCost, Tier, TierOutcome, TierTotal, now_secs,
+    progression_fraction,
 };
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
+pub use units::{CurrencyRates, UnitPrefs, UnitView};
+pub use wealth::{WealthLog, WealthSnapshot, wealth_currencies};
 
 use std::collections::HashMap;
+
+/// English `Item Class:` values and the trade category each one searches (e.g. "Bows" →
+/// "weapon.bow"). Also read by `cargo xtask item-text` to map localized category names.
+pub fn trade_categories() -> &'static [(&'static str, &'static str)] {
+    trade::CATEGORIES
+}
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -71,6 +83,46 @@ pub enum Error {
     Rejected(String),
     #[error("invalid search filters: {0}")]
     InvalidFilters(String),
+    /// A budget or amount that can't be converted between currencies.
+    #[error("{0}")]
+    Unit(String),
+}
+
+/// An [`Error`] as a stable code plus its values, for the UI to show in the player's
+/// language (`src/lib/i18n`, keys `error.<code>`); the English `Display` stays for logs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ErrorCode {
+    pub code: &'static str,
+    pub params: std::collections::BTreeMap<&'static str, String>,
+}
+
+impl Error {
+    pub fn code(&self) -> ErrorCode {
+        let (code, params): (&'static str, Vec<(&'static str, String)>) = match self {
+            Self::NoLeague => ("no_league", vec![]),
+            Self::LeagueNotFound(l) => ("league_not_found", vec![("league", l.clone())]),
+            Self::ScoutUnavailable(d) => ("scout_unavailable", vec![("detail", d.clone())]),
+            Self::TradeUnavailable(d) => ("trade_unavailable", vec![("detail", d.clone())]),
+            Self::TradeUnknownLeague(l) => ("trade_unknown_league", vec![("league", l.clone())]),
+            Self::NotTradeable => ("not_tradeable", vec![]),
+            Self::NoMatchingMods { .. } => ("no_matching_mods", vec![]),
+            Self::NoListings => ("no_listings", vec![]),
+            Self::NoConvertibleListings => ("no_convertible_listings", vec![]),
+            Self::RateLimited { wait_secs } => {
+                ("rate_limited", vec![("wait", wait_secs.to_string())])
+            }
+            Self::Cooldown { wait_secs } => ("cooldown", vec![("wait", wait_secs.to_string())]),
+            Self::LoginRequired => ("login_required", vec![]),
+            Self::Refused(status) => ("refused", vec![("status", status.to_string())]),
+            Self::Rejected(d) => ("rejected", vec![("detail", d.clone())]),
+            Self::InvalidFilters(d) => ("invalid_filters", vec![("detail", d.clone())]),
+            Self::Unit(d) => ("unit", vec![("detail", d.clone())]),
+        };
+        ErrorCode {
+            code,
+            params: params.into_iter().collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -244,6 +296,9 @@ pub enum RareSearch<'a> {
     Item(&'a Item),
     /// Filters the player edited (the "Search again" button).
     Filters(&'a TradeFilters),
+    /// A base with the item's fractured mod (crafting): base type, fractured stat, item
+    /// level, not corrupted.
+    FracturedBase(&'a Item),
 }
 
 /// One rare price lookup handed to a [`RarePriceSource`].
@@ -392,6 +447,12 @@ impl Pricer {
             .clone()
     }
 
+    /// The league prices are for now: the one set, else poe2scout's current league as last
+    /// seen; `None` before poe2scout answered once. Makes no request.
+    pub fn current_league(&self) -> Option<String> {
+        self.target_league()
+    }
+
     /// The leagues poe2scout knows, for the league picker (one request). A new league
     /// may be missing here in its first hours; the player can still type its name.
     pub async fn leagues(&self) -> Result<Vec<LeagueInfo>, Error> {
@@ -444,6 +505,24 @@ impl Pricer {
             return Err(Error::NotTradeable);
         }
         self.rare_quote(RareSearch::Item(item), options).await
+    }
+
+    /// Price of a base with `item`'s fractured mod (base type, the mod in the trade
+    /// list's fractured group, at least its item level, not corrupted): one search and one
+    /// fetch at most, through the same rate limiter, only on the player's click (crafting's
+    /// "Search fractured base price").
+    pub async fn price_fractured_base(
+        &self,
+        item: &Item,
+        options: RareOptions,
+    ) -> Result<Quote, Error> {
+        if !item.modifiers.iter().any(|m| m.fractured) {
+            return Err(Error::NoMatchingMods {
+                skipped: Vec::new(),
+            });
+        }
+        self.rare_quote(RareSearch::FracturedBase(item), options)
+            .await
     }
 
     /// The item's default trade search as editable filters, without searching and
@@ -978,8 +1057,10 @@ mod tests {
         );
         assert_eq!(chaos_league(&pricer).await.unwrap(), "Old");
 
+        assert_eq!(pricer.current_league().as_deref(), Some("Old"), "detected");
         assert!(pricer.set_league(Some(" New ".into())));
         assert_eq!(pricer.league_setting().as_deref(), Some("New"));
+        assert_eq!(pricer.current_league().as_deref(), Some("New"));
         assert!(!pricer.set_league(Some("New".into())), "unchanged");
         assert_eq!(chaos_league(&pricer).await.unwrap(), "New");
 
@@ -1157,6 +1238,7 @@ mod tests {
                 min: None,
                 max: None,
             },
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,

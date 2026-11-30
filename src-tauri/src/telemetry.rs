@@ -1,0 +1,598 @@
+//! Opt-in crafting telemetry (issue #68): consent commands, the local files, and the
+//! background thread that sends batches and downloads the league's aggregates.
+//!
+//! Policy (CLAUDE.md; `docs/architecture.md`, section 9; `docs/telemetry.md`):
+//! - Off by default. Only `accept_telemetry_terms` turns it on, for the terms version the
+//!   UI showed; `set_settings` can never change the consent. Turning it off stops sending
+//!   at once and drops what was not sent yet; turning it back on shows the terms again.
+//! - Collection rides on the price check ([`Telemetry::on_check`], called with the item
+//!   the hotkey already parsed): no clipboard read, game input or trade request of its
+//!   own. Records hold parsed fields only (`telemetry::record`).
+//! - Without telemetry only local data is used: the counts learned from the player's own
+//!   checks (`telemetry-local.json`, never sent) or uniform weights. The server aggregates
+//!   are downloaded and used only while telemetry is on.
+//! - Sending never blocks the overlay: a dedicated thread, short HTTP timeouts, batches
+//!   put back and retried later with a growing wait when the backend can't be reached.
+//! - Logs never hold the installation id or a record.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use ::telemetry::queue::{SEND_AFTER, SEND_AT};
+use ::telemetry::{Backoff, Client, Collector, Fetched, LocalStore, Queue, SendError, WeightsFile};
+use domain::telemetry::{CURRENT_DATA_TYPES, TERMS_VERSION};
+use domain::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::State;
+
+const QUEUE_FILE: &str = "telemetry-queue.json";
+const LOCAL_FILE: &str = "telemetry-local.json";
+/// Event with a [`TelemetryStatus`] when the state changes (sent, failed, turned off).
+const EVENT: &str = "telemetry-status";
+/// How often the background thread wakes up.
+const TICK: Duration = Duration::from_secs(30);
+/// Batches sent per wake-up at most.
+const BATCHES_PER_TICK: usize = 5;
+/// How often the league's aggregates are checked again (the backend updates them daily; an
+/// unchanged file is a `304` without a body).
+const WEIGHTS_REFRESH: Duration = Duration::from_secs(12 * 3600);
+/// Wait after a failed aggregates download.
+const WEIGHTS_RETRY: Duration = Duration::from_secs(15 * 60);
+
+pub struct Telemetry {
+    dir: PathBuf,
+    client: Client,
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    collector: Collector,
+    /// Queue or local counts changed since the files were written.
+    dirty: bool,
+    /// When the oldest record now in the queue was queued (this session).
+    first_queued: Option<Instant>,
+    /// More records wait than one wake-up sends: send at the next one.
+    flush: bool,
+    backoff: Backoff,
+    retry_at: Option<Instant>,
+    last_sent_at: Option<String>,
+    last_error: Option<String>,
+    /// The league's downloaded aggregates, only while telemetry is on.
+    server: Option<ServerWeights>,
+    /// Last aggregates download try (league, when), success or not.
+    weights_tried: Option<(String, Instant)>,
+}
+
+struct ServerWeights {
+    league: String,
+    file: WeightsFile,
+    etag: Option<String>,
+}
+
+/// What the UI shows next to the toggle and in the settings.
+#[derive(Debug, Clone, Serialize)]
+pub struct TelemetryStatus {
+    state: TelemetryState,
+    /// Terms version this app ships (the one the terms screen shows).
+    terms_version: u32,
+    data_types: Vec<TelemetryDataType>,
+    accepted_at: Option<String>,
+    /// An installation id exists, so a deletion can be requested.
+    has_install_id: bool,
+    queued: usize,
+    last_sent_at: Option<String>,
+    last_error: Option<String>,
+    /// Where crafting weights come from now (league of the last price check).
+    weights_origin: WeightsOrigin,
+}
+
+/// The weights the crafting engine should use for a league, with their origin
+/// (`crafting::weights::FileWeights::from_json(...).with_origin(...)`).
+#[derive(Debug, Clone, Serialize)]
+pub struct CraftingWeights {
+    pub origin: WeightsOrigin,
+    pub league: Option<String>,
+    /// `None` = uniform.
+    pub weights: Option<WeightsFile>,
+}
+
+fn read(path: &Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            log::warn!("telemetry: could not read {}: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// Temp file + rename, so a crash never leaves half a file.
+fn write_atomic(path: &Path, json: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(&tmp, path)
+}
+
+impl Telemetry {
+    /// Reads the queue and the local counts from `data_dir` (small files; missing or
+    /// invalid = empty).
+    pub fn load(data_dir: &Path) -> Self {
+        let queue = read(&data_dir.join(QUEUE_FILE))
+            .map(|t| Queue::from_json(&t))
+            .unwrap_or_default();
+        let local = read(&data_dir.join(LOCAL_FILE))
+            .map(|t| LocalStore::from_json(&t))
+            .unwrap_or_default();
+        let first_queued = (!queue.is_empty()).then(Instant::now);
+        Self {
+            dir: data_dir.to_path_buf(),
+            client: Client::production(),
+            inner: Mutex::new(Inner {
+                collector: Collector::new(local, queue),
+                dirty: false,
+                first_queued,
+                flush: false,
+                backoff: Backoff::default(),
+                retry_at: None,
+                last_sent_at: None,
+                last_error: None,
+                server: None,
+                weights_tried: None,
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A price check's parsed item: local learning, and records queued when telemetry is
+    /// on. Cheap (no I/O); the files are written by the background thread.
+    pub fn on_check(
+        &self,
+        item: &item_parser::Item,
+        league: Option<&str>,
+        consent: &TelemetryConsent,
+    ) {
+        let mut inner = self.lock();
+        let was_empty = inner.collector.queue.is_empty();
+        inner.collector.on_check(item, league, consent);
+        inner.dirty = true;
+        if was_empty && !inner.collector.queue.is_empty() {
+            inner.first_queued = Some(Instant::now());
+        }
+    }
+
+    /// Explains crafts with `inference` from now on (`crafting.rs` plugs the crafting
+    /// engine's once real league data is loaded, and the rules back for the bundled
+    /// synthetic league).
+    pub fn set_inference(&self, inference: Box<dyn ::telemetry::Inference>) {
+        self.lock().collector.set_inference(inference);
+    }
+
+    /// Weights for the crafting engine: server aggregates only with telemetry on,
+    /// otherwise this machine's own counts, otherwise uniform.
+    pub fn crafting_weights(&self, state: TelemetryState, league: Option<&str>) -> CraftingWeights {
+        let inner = self.lock();
+        let Some(league) = league else {
+            return CraftingWeights {
+                origin: WeightsOrigin::Uniform,
+                league: None,
+                weights: None,
+            };
+        };
+        let server = inner
+            .server
+            .as_ref()
+            .filter(|s| state == TelemetryState::On && s.league == league)
+            .map(|s| s.file.clone());
+        let local = inner.collector.local.weights(league);
+        let origin = ::telemetry::origin_for(state, server.is_some(), local.is_some());
+        let weights = match origin {
+            WeightsOrigin::Server => server,
+            WeightsOrigin::Local => local,
+            WeightsOrigin::Uniform | WeightsOrigin::Data => None,
+        };
+        CraftingWeights {
+            origin,
+            league: Some(league.to_owned()),
+            weights,
+        }
+    }
+
+    fn status(&self, consent: &TelemetryConsent, league: Option<&str>) -> TelemetryStatus {
+        let origin = self.crafting_weights(consent.state(), league).origin;
+        let inner = self.lock();
+        TelemetryStatus {
+            state: consent.state(),
+            terms_version: TERMS_VERSION,
+            data_types: CURRENT_DATA_TYPES.to_vec(),
+            accepted_at: consent.accepted_at.clone(),
+            has_install_id: consent.install_id.is_some(),
+            queued: inner.collector.queue.len(),
+            last_sent_at: inner.last_sent_at.clone(),
+            last_error: inner.last_error.clone(),
+            weights_origin: origin,
+        }
+    }
+
+    /// Off: unsent records and the downloaded aggregates are dropped at once, and the
+    /// emptied queue is written.
+    fn stop(&self) {
+        let mut inner = self.lock();
+        inner.collector.turn_off();
+        inner.first_queued = None;
+        inner.flush = false;
+        inner.server = None;
+        inner.weights_tried = None;
+        inner.retry_at = None;
+        inner.backoff = Backoff::default();
+        inner.last_error = None;
+        inner.dirty = true;
+        drop(inner);
+        self.save();
+    }
+
+    /// Writes the queue and the local counts when they changed. Blocking.
+    fn save(&self) {
+        let (queue, local) = {
+            let mut inner = self.lock();
+            if !inner.dirty {
+                return;
+            }
+            inner.dirty = false;
+            (
+                serde_json::to_string(&inner.collector.queue),
+                serde_json::to_string(&inner.collector.local),
+            )
+        };
+        for (file, json) in [(QUEUE_FILE, queue), (LOCAL_FILE, local)] {
+            let result = json
+                .map_err(std::io::Error::other)
+                .and_then(|j| write_atomic(&self.dir.join(file), &j));
+            if let Err(e) = result {
+                log::warn!("telemetry: could not write {file}: {e}");
+            }
+        }
+    }
+
+    /// One wake-up of the background thread. Blocking (runs the HTTP on the async
+    /// runtime with `block_on`): only from that thread.
+    fn tick(&self, state: &State) -> bool {
+        let consent = state.settings().telemetry;
+        let mut changed = false;
+        if consent.state() != TelemetryState::On {
+            // Records queued under terms that no longer hold (an update changed them)
+            // are not sent.
+            let mut inner = self.lock();
+            if !inner.collector.queue.is_empty() || inner.server.is_some() {
+                inner.collector.queue.clear();
+                inner.first_queued = None;
+                inner.server = None;
+                inner.dirty = true;
+                changed = true;
+            }
+        }
+        self.save();
+        if consent.state() != TelemetryState::On {
+            return changed;
+        }
+        changed |= self.send_due(state);
+        self.refresh_weights(state);
+        self.save();
+        changed
+    }
+
+    fn send_due(&self, state: &State) -> bool {
+        let now = Instant::now();
+        {
+            let inner = self.lock();
+            let due = inner.flush
+                || inner.collector.queue.len() >= SEND_AT
+                || inner
+                    .first_queued
+                    .is_some_and(|t| now.duration_since(t) >= SEND_AFTER);
+            if !due || inner.retry_at.is_some_and(|t| now < t) {
+                return false;
+            }
+        }
+        let app_version = env!("CARGO_PKG_VERSION");
+        let mut changed = false;
+        for _ in 0..BATCHES_PER_TICK {
+            let consent = state.settings().telemetry;
+            let Some(batch) = self.lock().collector.next_batch(&consent, app_version) else {
+                break;
+            };
+            let result = tauri::async_runtime::block_on(self.client.send(&batch));
+            changed = true;
+            let mut inner = self.lock();
+            match result {
+                Ok(()) => {
+                    inner.backoff.succeeded();
+                    inner.retry_at = None;
+                    inner.last_error = None;
+                    inner.last_sent_at = Some(::telemetry::now_rfc3339());
+                    inner.dirty = true;
+                }
+                Err(SendError::Rejected { status }) => {
+                    // Sending it again would be refused again: dropped.
+                    log::warn!(
+                        "telemetry: the server refused a batch of {} records ({status}), dropped",
+                        batch.records.len()
+                    );
+                    inner.last_error = Some(SendError::Rejected { status }.to_string());
+                    inner.dirty = true;
+                }
+                Err(e) => {
+                    let retry_after = match &e {
+                        SendError::RateLimited { retry_after } => *retry_after,
+                        _ => None,
+                    };
+                    // Turned off while the request ran: nothing goes back in the queue.
+                    if state.settings().telemetry.state() == TelemetryState::On {
+                        inner.collector.queue.put_back(&batch.league, batch.records);
+                    }
+                    let wait = inner.backoff.failed(retry_after);
+                    inner.retry_at = Some(Instant::now() + wait);
+                    log::warn!(
+                        "telemetry: send failed ({e}); trying again in {} s",
+                        wait.as_secs()
+                    );
+                    inner.last_error = Some(e.to_string());
+                    break;
+                }
+            }
+        }
+        let mut inner = self.lock();
+        if inner.collector.queue.is_empty() {
+            inner.first_queued = None;
+        }
+        // What is left (more than a wake-up's worth) goes at the next one.
+        inner.flush = !inner.collector.queue.is_empty() && inner.retry_at.is_none();
+        changed
+    }
+
+    fn refresh_weights(&self, state: &State) {
+        let Some(league) = state.pricer.current_league() else {
+            return;
+        };
+        {
+            let inner = self.lock();
+            let have = inner.server.as_ref().is_some_and(|s| s.league == league);
+            let wait = if have { WEIGHTS_REFRESH } else { WEIGHTS_RETRY };
+            if let Some((tried, at)) = &inner.weights_tried
+                && *tried == league
+                && at.elapsed() < wait
+            {
+                return;
+            }
+        }
+        let etag = {
+            let inner = self.lock();
+            inner
+                .server
+                .as_ref()
+                .filter(|s| s.league == league)
+                .and_then(|s| s.etag.clone())
+        };
+        let result = tauri::async_runtime::block_on(self.client.weights(&league, etag.as_deref()));
+        let mut inner = self.lock();
+        inner.weights_tried = Some((league.clone(), Instant::now()));
+        // Turned off meanwhile: keep nothing.
+        if state.settings().telemetry.state() != TelemetryState::On {
+            return;
+        }
+        match result {
+            Ok(Fetched::Fresh { file, etag }) => {
+                log::info!(
+                    "telemetry: crafting aggregates for {league}: {} mods",
+                    file.weights.len()
+                );
+                inner.server = Some(ServerWeights { league, file, etag });
+            }
+            Ok(Fetched::NotModified) => {}
+            Ok(Fetched::Missing) => inner.server = None,
+            Err(e) => log::warn!("telemetry: aggregates download failed: {e}"),
+        }
+    }
+}
+
+/// Starts the background thread (send and download). It holds the state until the app
+/// exits.
+pub fn start(app: &AppHandle, state: Arc<State>) {
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("telemetry".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(TICK);
+                if state.telemetry.tick(&state) {
+                    emit_status(&app, &state);
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("telemetry: could not start the background thread: {e}");
+    }
+}
+
+fn emit_status(app: &AppHandle, state: &State) {
+    let status = current_status(state);
+    if let Some(window) = app.get_webview_window(crate::OVERLAY) {
+        let _ = window.emit(EVENT, &status);
+    }
+}
+
+fn current_status(state: &State) -> TelemetryStatus {
+    let consent = state.settings().telemetry;
+    state
+        .telemetry
+        .status(&consent, state.pricer.current_league().as_deref())
+}
+
+/// Saves a consent change to `settings.json` and memory, under the settings save lock.
+async fn update_consent(
+    state: &Arc<State>,
+    change: impl FnOnce(&mut TelemetryConsent) + Send,
+) -> Result<(), String> {
+    let _guard = state.save_lock.lock().await;
+    let mut settings = state.settings();
+    change(&mut settings.telemetry);
+    let file = state.settings_file.clone();
+    let to_save = settings.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::settings::save(&file, &to_save))
+        .await
+        .map_err(|e| format!("could not save settings: {e}"))?
+        .map_err(|e| format!("could not save settings: {e}"))?;
+    *state
+        .settings
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = settings;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_telemetry(state: tauri::State<'_, Arc<State>>) -> TelemetryStatus {
+    current_status(&state)
+}
+
+/// The player accepted the terms screen for `version`. Refused when the app ships other
+/// terms (the screen was stale): the UI shows the current ones again.
+#[tauri::command]
+pub async fn accept_telemetry_terms(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    version: u32,
+) -> Result<TelemetryStatus, String> {
+    if version != TERMS_VERSION {
+        return Err("The terms changed; read the current terms and accept them again.".into());
+    }
+    let state = state.inner().clone();
+    // The id of an earlier acceptance is kept, so one deletion request covers all of it.
+    let install_id = match state.settings().telemetry.install_id {
+        Some(id) if ::telemetry::valid_install_id(&id) => id,
+        _ => ::telemetry::new_install_id()?,
+    };
+    let accepted_at = ::telemetry::now_rfc3339();
+    update_consent(&state, move |c| {
+        *c = TelemetryConsent::accept(accepted_at, install_id);
+    })
+    .await?;
+    log::info!("telemetry: turned on (terms version {TERMS_VERSION})");
+    emit_status(&app, &state);
+    Ok(current_status(&state))
+}
+
+/// Off at once: nothing more is sent, unsent records are dropped, and the acceptance is
+/// cleared (turning it back on shows the terms again). The installation id stays for a
+/// later deletion request.
+#[tauri::command]
+pub async fn turn_off_telemetry(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<TelemetryStatus, String> {
+    let state = state.inner().clone();
+    update_consent(&state, |c| c.turn_off()).await?;
+    let stopper = state.clone();
+    tauri::async_runtime::spawn_blocking(move || stopper.telemetry.stop())
+        .await
+        .map_err(|e| format!("could not clear the telemetry queue: {e}"))?;
+    log::info!("telemetry: turned off");
+    emit_status(&app, &state);
+    Ok(current_status(&state))
+}
+
+/// Asks the backend to delete everything stored for this installation, then turns
+/// telemetry off and forgets the id. On failure nothing is forgotten, so the player can
+/// try again.
+#[tauri::command]
+pub async fn request_telemetry_deletion(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<TelemetryStatus, String> {
+    let state = state.inner().clone();
+    let Some(id) = state.settings().telemetry.install_id else {
+        return Err("Nothing to delete: this installation never sent data.".into());
+    };
+    update_consent(&state, |c| c.turn_off()).await?;
+    let stopper = state.clone();
+    tauri::async_runtime::spawn_blocking(move || stopper.telemetry.stop())
+        .await
+        .map_err(|e| format!("could not clear the telemetry queue: {e}"))?;
+    state
+        .telemetry
+        .client
+        .delete(&id)
+        .await
+        .map_err(|e| format!("The deletion request failed ({e}). Try again later."))?;
+    update_consent(&state, |c| c.forget()).await?;
+    log::info!("telemetry: deletion requested; installation id forgotten");
+    emit_status(&app, &state);
+    Ok(current_status(&state))
+}
+
+/// Crafting weights for the current league, with their origin (for the craft view and
+/// the crafting engine, #67).
+#[tauri::command]
+pub fn get_crafting_weights(state: tauri::State<'_, Arc<State>>) -> CraftingWeights {
+    let consent = state.settings().telemetry;
+    state
+        .telemetry
+        .crafting_weights(consent.state(), state.pricer.current_league().as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RING: &str = "Item Class: Rings\nRarity: Rare\nDoom Loop\nRuby Ring\n--------\nItem Level: 75\n--------\n+52 to maximum Life\n";
+
+    #[test]
+    fn local_learning_without_telemetry_and_files_round_trip() {
+        let dir = std::env::temp_dir().join(format!("exiled-telemetry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let t = Telemetry::load(&dir);
+        let off = TelemetryConsent::default();
+        assert_eq!(
+            t.crafting_weights(off.state(), Some("Standard")).origin,
+            WeightsOrigin::Uniform
+        );
+        let item = item_parser::parse(RING).unwrap();
+        t.on_check(&item, Some("Standard"), &off);
+        let w = t.crafting_weights(off.state(), Some("Standard"));
+        assert_eq!(w.origin, WeightsOrigin::Local);
+        assert!(w.weights.is_some());
+        let status = t.status(&off, Some("Standard"));
+        assert_eq!(status.queued, 0, "nothing queued while off");
+        t.save();
+        // Read back: the local counts stay, the queue is empty.
+        let again = Telemetry::load(&dir);
+        assert_eq!(
+            again.crafting_weights(off.state(), Some("Standard")).origin,
+            WeightsOrigin::Local
+        );
+        assert!(again.lock().collector.queue.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turning_off_drops_the_queue() {
+        let dir = std::env::temp_dir().join(format!("exiled-telemetry-off-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let t = Telemetry::load(&dir);
+        let on = TelemetryConsent::accept("t".into(), "0123456789abcdef0123456789abcdef".into());
+        t.on_check(&item_parser::parse(RING).unwrap(), Some("Standard"), &on);
+        assert_eq!(t.status(&on, Some("Standard")).queued, 1);
+        t.stop();
+        assert_eq!(t.status(&on, Some("Standard")).queued, 0);
+        assert!(Telemetry::load(&dir).lock().collector.queue.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -41,7 +41,7 @@ Set Path of Exile 2 to **Windowed Fullscreen** (or **Windowed**) in Options → 
 
 ## 4. Use it
 
-Start exiled from the Start menu. Nothing appears: the overlay starts hidden and has no taskbar button.
+Start exiled from the Start menu. A small exiled button (the launcher) appears at the left edge of the main screen; the overlay itself starts hidden and has no taskbar button.
 
 | Key (default) | What it does |
 | --- | --- |
@@ -49,6 +49,9 @@ Start exiled from the Start menu. Nothing appears: the overlay starts hidden and
 | F3 | Shows the overlay, or hides it. |
 | F4 | Toggles click-through, so mouse clicks pass through the overlay to the game. |
 | Esc or × | Hides the overlay. |
+| Launcher button (click) | Shows the overlay, or hides it, like F3. Drag it to move it. It glows when a price check result arrives. Clicking it sends nothing to the game. |
+
+The overlay first opens next to the launcher. Drag its header to move it and an edge or the bottom-right corner to resize it; exiled remembers its size and place, and the launcher's place, across restarts.
 
 You can change or turn off each hotkey in the settings; see [Hotkeys](#hotkeys).
 
@@ -64,7 +67,7 @@ Editing needs the overlay to take clicks: if click-through is on, press the clic
 
 ### Build and build cost
 
-Click **Build** in the overlay header. In Path of Building (PoE 2), open **Import/Export Build** and copy the build code, then paste it in the box (Ctrl+V) and click **Import**. Paste the code itself: links such as pobb.in or poe.ninja are not opened. exiled shows the class, ascendancy and level, the main skill, the skill groups and the items per slot. The code is saved to `%APPDATA%\com.delehner.exiled\build.json` and loaded again next time; **Change build** replaces it, **Remove** deletes it. A new price check (F2 by default) switches back to the price view; click **Build** to return.
+Click the **Build** tab under the overlay header. In Path of Building (PoE 2), open **Import/Export Build** and copy the build code, then paste it in the box (Ctrl+V) and click **Import**. Paste the code itself: links such as pobb.in or poe.ninja are not opened. exiled shows the class, ascendancy and level, the main skill, the skill groups and the items per slot. The code is saved to `%APPDATA%\com.delehner.exiled\build.json` and loaded again next time; **Change build** replaces it, **Remove** deletes it. A new price check (F2 by default) switches back to the price view; click **Build** to return.
 
 **Price this build** prices every equipped item (a weapon also used as the swap weapon counts once):
 
@@ -77,7 +80,55 @@ Click **Build** in the overlay header. In Path of Building (PoE 2), open **Impor
 
 The table shows each slot's three prices and the totals (in divines above one divine); a "+N?" next to a total counts slots without a price (hover a cell for the reason). Searches run one at a time within the trade site's rate limit, so a build can take a few minutes: the overlay shows which slot it is searching and how long it waits. **Cancel** stops before the next search. Results are reused for 30 minutes, so **Price again** after a cancel only searches what is missing. If the trade site refuses a search (rate limit, error), the run stops and the rest stays "…"; try again later ([ADR 0006](adr/0006-build-cost-searches-on-click.md)). Jewels socketed in the passive tree are not priced yet.
 
+### Build guide
+
+With a build imported, click the **Guide** tab. It shows the next steps of the build at your level: passives to allocate, gems to add, swap or remove, and gear to look for. Tick a step when it is done (the marks stay on this computer); ticked steps move to **Show N steps marked done**, where you can untick them, and **Reset progress** (click twice) clears every mark. Gear steps have **Find an upgrade** and **Craft it** links; following them never searches the trade site.
+
+- **Your level:** type it in **My level** and click **Set**, or leave it empty: with **Read game log** on, the guide follows your level and zone from `Client.txt` by itself (nothing from the log leaves your computer); otherwise it uses the build's level. **Follow game log / build** clears a typed level.
+- **Stages and levels:** the guide uses Path of Building's passive tree specs, skill sets and item sets as levelling stages, in order. Name them with a level or act ("Level 1-12", "Act 2") to place each stage; without one, passive points are spread between level 1 and the build's level (an estimate), gear uses the item's level requirement, and the first skill set starts at level 1.
+- **Passive order:** the first time the guide opens, exiled downloads the passive tree data (about 600 KB, Grinding Gear Games' official export, from `exiled.denilsonlehner.com`) and checks it against a hash built into the app. With it, each stage's passives are listed in order as connected paths from your class start, one notable, keystone or jewel socket at a time: life and defence notables and the ones for your main skill's damage (from the skill's name, your main weapon and the damage types the build's notables repeat) come before the rest, keystones when they are close; without the data (offline, or before it is published), each stage lists its passives without order or names, and the guide says so.
+- **See the tree in game:** Path of Exile 2 has an in-game **Build Planner** that loads `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`. **Save .build** in the guide opens a Save dialog in that folder (in Documents when it does not exist; exiled creates no folder) with the build's name; nothing is written unless you click Save, and Windows asks before replacing a file. The file has the passive tree only (no skills or items, which need data from Path of Building); Path of Building 2's **Import/Export Build** → **Export to in-game build planner** writes a fuller one. The format follows Path of Building 2's exporter; the in-game steps may change with patches.
+- **Gear for your level:** the build's items (the last item set in Path of Building) are the long-term **Goal**. For your level (typed, from the game log, or the build's), **Gear for level N** suggests per slot an item you can wear now: rare or magic, same item class, with the slot's main stats (life and resistances first, at most three) at a share of the goal's values that grows with your level (20% early, 70% at the build's level, the budget tier). **Price it** runs one trade search for it (trade pricing on, nothing searched without the click); the goal shows its budget price from the last **Price this build**.
+
 exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit**.
+
+### Upgrades
+
+Click the **Upgrades** tab (with a build imported), or **Compare to my …** on a price check, or **Upgrades** next to a slot in the Build view. Everything here comes from what the app already has: the build, your last **Price this build**, the last item you price-checked and the poe2scout currency prices. Nothing on this page searches the trade site or reads the clipboard.
+
+- **Compare to my slot**: the last item you price-checked side by side with the build's item in its slot (rings: pick Ring 1 or Ring 2), stat by stat: now, the item, what the build wants. Resistances, life, mana, energy shield and attributes are compared as totals (implicit and rune lines included).
+- **Invest here first**: type a budget in divines and click **Update**. exiled picks one option per slot (keep, buy at a build price tier, craft, or the item you checked) that gives the build the most within the budget, and lists the steps in the order to buy, each with its cost, where the price came from, and how (which tier to search, or the craft steps). **Expected** counts crafts at their average cost; **Conservative** at the cost 9 crafts in 10 stay under. The chance the whole plan fits your budget is shown too.
+- **By slot**: every option ranked by gain per divine, with the stats that change most.
+
+Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options come from the same planner as the Craft view (the first time, exiled loads the crafting data, which can take a few seconds; each slot gets a shorter search than the Craft view, so its plan may differ slightly from **Craft** for that slot).
+
+### Vendor search and "For your build"
+
+At the bottom of **Upgrades**, **Vendor** makes a search for a vendor window from your build:
+
+- **Upgrades for my build**: movement speed, the resistances, life and other stats your build's items have, and their base types, most valuable first.
+- **Good crafting bases**: your build's base types (not uniques), normal or magic only, at the item level the crafting planner needs for the build's tiers (the first time, exiled loads the crafting data).
+
+Turn terms on or off with the checkboxes; terms that don't fit the game's 250-character search limit are marked **no room**. Click **Copy**, open the vendor in the game, click its search box and paste (Ctrl+V): the game highlights the matching items. exiled only puts the text on your clipboard when you click **Copy**; it does not type into the game unless you turn on the **Vendor search hotkey** (see [Hotkeys](#hotkeys)).
+
+With **Vendor search hotkey** on in the settings (off by default), you skip the copy and paste: open the vendor window in the game, press the hotkey (default **F6**) and exiled fills the game's search box with the search of the last preset and terms you picked here (or **Upgrades for my build**, every term on, if you picked nothing since exiled started). Without an imported build it only shows a message and sends nothing.
+
+When you price-check an item (a vendor item too, with the same single key press), the price view adds a **For your build** line: **Upgrade** (better than the build's item in a slot, by the same stat score as Upgrades), **Crafting base** (the build's base, normal or magic, at a high enough item level), **Useful** (most of the stats the build wants in a slot) or **Not useful**, with the reason. It uses the item you just checked and the build in memory: no new search.
+
+The assistant can give you the same search (`vendor_search_string`); copy it from the chat or with **Copy** here.
+
+### Craft plans (buy vs craft)
+
+From a price check of a normal, magic or rare item click **Craft this**; from the Build view click **Craft** next to a slot (not for uniques: they are bought, never crafted). exiled finds the cheapest ways to craft that item from a new base with the currencies the crafting data knows, and shows up to five, cheapest first:
+
+- each with its mean cost, p50 and p90 (half and nine in ten of the crafts cost less), the chance per attempt, the chance to finish within your **Budget** (when you set one) and the risk (how much the cost spreads);
+- **best policy** is the optimal plan that decides at every step what to use next; the others are fixed recipes (transmute → augment → regal → exalt, essence spam, chaos spam, omens...). Click a plan for its steps; decision points ("If…", "Otherwise", "Start over") are highlighted.
+
+Uncheck stats you don't need, pick the worst tier you accept, set the item level, a budget, or under **Currencies** the ones you have (only those are used), then click **Plan** again. **Cancel** stops a long plan and shows what it priced so far. Stat lines the crafting data does not know are listed and left out.
+
+**Buy vs craft** compares the best plan with a buy price: the slot's prices from **Price this build**, or the price check's price for a checked item. **Search buy price** runs one trade search for that item, only when you click it and only with the trade site on.
+
+Every number is an estimate: the game files only say which mods can roll, not how often, so mods are taken as equally likely (the label says where the weights come from), and currencies are priced with poe2scout (currencies without a price are not used). Planning never sends a request to the trade site.
 
 ### Settings
 
@@ -88,8 +139,12 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 - **League**: the league prices come from. Leave it empty (default) to follow poe2scout's current league: when a new league starts, exiled switches by itself within about 10 minutes of poe2scout listing it, without a restart. In the first hours of a league, before poe2scout lists it, type the league's name as the trade site shows it (suggestions come from poe2scout): rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them. Clear the field afterwards.
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
-- **Hotkeys**: the price-check, show/hide overlay and click-through keys. See [Hotkeys](#hotkeys).
+- **Hotkeys**: the price-check, show/hide overlay, click-through and vendor search keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
+- **Vendor search hotkey**: off by default. See [Hotkeys](#hotkeys).
+- **UI scale**: makes the overlay's text and controls bigger (90% to 150%, default 100%). Try 125% on 1440p and 150% on 4K.
+- **Show the launcher button**: on by default. Turn it off to hide the launcher; F3 and the tray still show the overlay.
+- **Assistant (AI)**: your Anthropic API key, the model and two options, both off by default. See [Assistant](#assistant).
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
@@ -100,12 +155,13 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 | Price check | F2 | One key, away from the keys you move and cast with; Path of Exile 2 does not bind it. Easy to reach with the left hand while the right hand keeps the mouse on the item. |
 | Show/hide overlay | F3 | Next to the price check; not bound in the game. |
 | Click-through | F4 | Next to it; not bound in the game. |
+| Vendor search (opt-in) | F6 | Off until you turn on **Vendor search hotkey**. A free F-row key: Path of Exile 2 binds only F1 and F8, and Awakened PoE Trade and Exiled Exchange 2 use F5 and F9. |
 
 The defaults never use keys players move or cast with ([ADR 0008](adr/0008-default-hotkeys-off-gameplay-keys.md)): not the left-hand cluster (Q W E R T, A S D F G, Z X C V B), WASD, the number row 1–5, Space, Tab or \`, nor any key Path of Exile 2 binds by default (it binds F1 and F8 in the F row). F5 and F9 are left free because Awakened PoE Trade and Exiled Exchange 2 use them for chat commands.
 
 Earlier versions used Alt+D and Alt+Shift+T, then Ctrl+D, Ctrl+Shift+D and Ctrl+Shift+Y. D is a movement key (WASD) and those clashed with the game. When you update, each hotkey still on one of those old defaults moves to the new default; a hotkey you changed yourself is kept.
 
-To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the three defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. You can pick any key; the settings only refuse what would break something:
+To change a hotkey, open the settings, click the hotkey and press the new keys (Esc cancels). Letters and digits are taken as printed on your keyboard layout (QWERTZ, AZERTY); × turns it off and **Reset to defaults** puts back the defaults. While you press the new keys the hotkeys are paused, so pressing the current key records it instead of running it. You can pick any key; the settings only refuse what would break something:
 
 - keys without Ctrl or Alt (they would fire while you type in chat); F1–F12 alone are fine;
 - the Windows key, Enter, Esc and Backspace;
@@ -118,6 +174,8 @@ They warn, and still let you save, when the key is one you move with (WASD, the 
 Global hotkeys work in every app while exiled runs (F2 renames files in Explorer, F3 searches in browsers, for example). Change or turn off any you need elsewhere.
 
 **Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (a Ctrl+… hotkey you set), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
+
+**Vendor search hotkey** (off by default, [ADR 0010](adr/0010-vendor-search-hotkey.md)): when you press its key (F6 unless you changed it) with the setting on and Path of Exile 2 as the window in front, exiled saves your clipboard text, writes the vendor search of the **Vendor** section (see [Vendor search](#vendor-search-and-for-your-build)), sends **Ctrl+F, Ctrl+A and Ctrl+V once each** to the game (open the search box, select what is in it, paste over it) and puts your clipboard back after a moment. The game highlights the matching items on your screen only: nothing goes to the game's servers. It does nothing else: no Enter, no click, no repeat, no timer, and a press with the game not in front or the setting off does nothing. Without an imported build, or with every term turned off, the overlay shows a short message and nothing is sent. If your clipboard held something other than text (an image), it is not put back, and if you copy something yourself during the press, yours is kept. A press while another one (a price check) is running, or within a moment of the last one (a held key), is ignored. If F6 was already one of your other hotkeys in an older settings file, the vendor search takes F7 (or F10, F11) instead. The key itself cannot be Ctrl+F, Ctrl+A or Ctrl+V. As with the price check, the game running as administrator blocks the keys (Windows). Windows only.
 
 ### Game log
 
@@ -140,6 +198,29 @@ Where it looks when **Client.txt path** is empty:
 For any other folder, paste the full path in **Client.txt path**.
 
 Limits: only the English game client's messages are recognised. The log has no character id, so a party member's level up would show too. The line formats come from community tools and have not been checked against every patch yet.
+
+### Assistant
+
+The **Assistant** tab opens the assistant (or **Ask the assistant** on a price check, which fills in a question about that item; nothing is sent until you click Send): ask about your build, item prices, upgrades or levelling in your own words. It answers with numbers from exiled's own tools (poe2scout prices, the trade site, your build and its last price) and lists the tools it used under each answer, with where the numbers came from. It never guesses a price.
+
+Set it up once:
+
+1. Open the settings (⚙), section **Assistant (AI)**, and click **Get a key**: Anthropic's key page opens in your browser. Create a key there (you need an Anthropic account with credit; you pay Anthropic for what you use, exiled charges nothing and hosts no AI).
+2. Paste the key in **API key** and click **Save**. It is kept in the Windows Credential Manager (as `anthropic-api-key.exiled`), never in `settings.json` or the log, and sent only to Anthropic. **Remove key** deletes it.
+3. **Model**: `claude-sonnet-5-5` by default; `claude-haiku-5-5` is faster and cheaper, `claude-opus-5-5` stronger and slower. Any model id Anthropic accepts can be typed.
+
+What it does and doesn't do:
+
+- It runs only when you send a question. Nothing else (a hotkey, the game log, a timer) starts it. **Stop** cancels an answer; **New chat** forgets the conversation (it is kept in memory only, never saved).
+- Each question sends Anthropic your message, your imported build, and the items and prices the assistant looks up. It never reads the clipboard or the screen and never sends anything to the game.
+- **Let the assistant search trade** (off by default): with it on, and **Price rares with the trade site** on too, the assistant may run one trade search per question, for the first item it prices, within the trade site's rate limit and without retries. Off, it prices rares only when you price-check them.
+- **Share level and zone with the AI provider** (off by default): with it on, and **Read game log** on too, your level, class or ascendancy and current zone with its area level are sent to Anthropic when the assistant looks at your build or guide. Nothing else from the log, and never your character's name. Off, it asks you for your level.
+- It never starts **Price this build**: it uses the last build price, or asks you to click the button.
+- Guide, upgrade and crafting answers come from the same features as their views: the guide's next steps, the upgrades plan for a budget and the Craft view's planner.
+
+### Crafting telemetry (optional)
+
+Off by default. The box **Share anonymous item data to improve crafting odds** at the bottom of the overlay opens the terms; nothing is sent until you accept them. Once on, the items you price-check are sent as parsed data (class, base, item level, rarity, modifier stat text without numbers; never names, values, account, character, clipboard text or the game log), and a craft is recognized when you check the same item before and after using a currency. Uncheck the box to stop at once; **Delete my shared data** in the settings removes what your installation sent. Without it, crafting odds use only data on your computer. Details: [`telemetry.md`](telemetry.md).
 
 ### Updates
 

@@ -1,4 +1,9 @@
+import type { RustText } from "./i18n/text";
+import type { MessageKey } from "./i18n/locales/en";
+import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
+
+import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
 
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
 
@@ -26,7 +31,14 @@ export interface Item {
   unidentified: boolean;
   stack_size: { current: number; max: number } | null;
   modifiers: Modifier[];
+  /** Game client language of the copied text (item_parser::ClientLanguage); names are in English where known. */
+  language: ClientLanguage;
 }
+
+/** Mirrors `item_parser::ClientLanguage`: languages of the game client whose item text exiled reads. */
+export type ClientLanguage = "en" | "pt-BR" | "es" | "ru" | "ja" | "ko" | "zh-CN";
+/** Client languages offered in "Game client language" (zh-CN is Tencent's client, not supported). */
+export const GAME_LANGUAGES: ClientLanguage[] = ["en", "pt-BR", "es", "ru", "ja", "ko"];
 
 export type QuoteSource = "poe2scout" | "trade";
 
@@ -72,6 +84,8 @@ export interface TradeFilters {
   stats: StatFilter[];
   item_level: RangeFilter;
   quality: RangeFilter;
+  /** Character level requirement; set (max) only by the guide's gear progression search. */
+  required_level?: RangeFilter;
   corrupted: ToggleFilter;
   /** Fixed by the item; not editable. */
   category: string | null;
@@ -82,6 +96,8 @@ export interface TradeFilters {
 /** Error of the `search_again` command; `wait_secs` is set when rate-limited. */
 export interface SearchError {
   message: NoPriceReason;
+  /** `message` as a code for the overlay's language (pricing::ErrorCode). */
+  code: ErrorCode | null;
   wait_secs: number | null;
   /** The search ran and found nothing. */
   no_listings: boolean;
@@ -98,20 +114,23 @@ export interface Hotkeys {
   price_check: string | null;
   toggle_overlay: string | null;
   click_through: string | null;
+  /** Only registered while `Settings.vendor_hotkey` is on. */
+  vendor_search: string | null;
 }
 
 export type HotkeyAction = keyof Hotkeys;
 
-export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string }[] = [
-  { action: "price_check", label: "Price check" },
-  { action: "toggle_overlay", label: "Show/hide overlay" },
-  { action: "click_through", label: "Click-through" },
+export const HOTKEY_ACTIONS: { action: HotkeyAction; label: MessageKey }[] = [
+  { action: "price_check", label: "hotkey.label.priceCheck" },
+  { action: "toggle_overlay", label: "hotkey.label.toggleOverlay" },
+  { action: "click_through", label: "hotkey.label.clickThrough" },
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
   price_check: "F2",
   toggle_overlay: "F3",
   click_through: "F4",
+  vendor_search: "F6",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -138,12 +157,41 @@ export interface Settings {
   copy_item: boolean;
   /** The one-time "Copy the item for me is on" notice was dismissed. */
   copy_item_notice_seen: boolean;
+  /** "Vendor search hotkey": one press fills the game's search box (Ctrl+F, Ctrl+A, Ctrl+V once). Off by default. */
+  vendor_hotkey: boolean;
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
   /** League to price in; null = poe2scout's current league. */
   league: string | null;
+  /** The assistant's AI provider (BYOK; the key is in the OS keyring, never here). */
+  assistant_provider: AssistantProvider;
+  /** Model id sent to the provider. */
+  assistant_model: string;
+  /** "Let the assistant search trade": one search per message, only with trade on. Off by default. */
+  assistant_trade: boolean;
+  /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
+  assistant_share_progress: boolean;
+  /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
+  telemetry: TelemetryConsent;
+  /** UI scale of the overlay in percent (UI_SCALE_MIN..=UI_SCALE_MAX). */
+  ui_scale_pct: number;
+  /** Where the overlay was left (physical px); saved by the app, never by the settings panel. */
+  window: WindowGeometry | null;
+  /** Show the launcher button. On by default. */
+  launcher_enabled: boolean;
+  /** Where the launcher was left; saved by the app. */
+  launcher_position: WindowGeometry | null;
+  /** Currency units: the global default (here) and the last unit per view (saved by the views). */
+  currency_units: UnitPrefs;
+  /** Overlay language (BCP 47); null = the system's, English when it is not translated. */
+  ui_language: string | null;
+  /** Game client language for item text; null = auto. */
+  game_language: ClientLanguage | null;
 }
+
+/** Mirrors `settings::AssistantProvider`. */
+export type AssistantProvider = "anthropic";
 
 /** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
 export interface LeagueInfo {
@@ -159,9 +207,48 @@ export const DEFAULT_SETTINGS: Settings = {
   league: null,
   copy_item: true,
   copy_item_notice_seen: false,
+  vendor_hotkey: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
+  assistant_provider: "anthropic",
+  assistant_model: "claude-sonnet-5-5",
+  assistant_trade: false,
+  assistant_share_progress: false,
+  telemetry: { enabled: false, accepted_version: null, data_types: [], accepted_at: null, install_id: null },
+  ui_scale_pct: 100,
+  window: null,
+  launcher_enabled: true,
+  launcher_position: null,
+  currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
+  ui_language: null,
+  game_language: null,
 };
+
+/** Mirrors `settings::WindowGeometry` (src-tauri/src/settings.rs): physical pixels. */
+export interface WindowGeometry {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** UI scale choices in the settings (percent), within settings::UI_SCALE_MIN..=UI_SCALE_MAX. */
+export const UI_SCALES = [90, 100, 110, 125, 135, 150] as const;
+
+/** `get_telemetry` and the `telemetry-status` event (`src-tauri/src/telemetry.rs`). */
+export interface TelemetryStatus {
+  state: TelemetryState;
+  /** Terms version this app ships: the one the terms screen shows and accepts. */
+  terms_version: number;
+  data_types: TelemetryDataType[];
+  accepted_at: string | null;
+  /** A deletion can be requested. */
+  has_install_id: boolean;
+  queued: number;
+  last_sent_at: string | null;
+  last_error: string | null;
+  weights_origin: WeightsOrigin;
+}
 
 /** What the game log says (`log_watcher::Progress`). */
 export interface LogProgress {
@@ -191,8 +278,12 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 export type CheckEvent =
   | { status: "parsed"; item: Item }
   | { status: "priced"; item: Item; quote: Quote }
-  | { status: "no_price"; item: Item; reason: NoPriceReason; search: ItemSearch | null }
-  | { status: "not_an_item" };
+  | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null }
+  | { status: "not_an_item" }
+  /** Item text from Tencent's client (mainland China), which exiled cannot price. */
+  | { status: "unsupported_language"; language: ClientLanguage }
+  /** Item text in another language whose dictionary could not be loaded. */
+  | { status: "unknown_language" };
 
 // Mirrors `updater::UpdateStatus` (src-tauri/src/updater.rs).
 export type UpdateStatus =
@@ -263,8 +354,11 @@ export type TierOutcome =
       base: number | null;
       listings: number | null;
       url: string | null;
+      /** When the price was fetched (Unix seconds); null in results saved before timestamps. */
+      at: number | null;
     }
-  | { status: "failed"; reason: string }
+  /** `transient`: may go away by itself; "Price missing only" tries it again. */
+  | { status: "failed"; reason: string; transient?: boolean }
   | { status: "trade_disabled" }
   | { status: "pending" };
 
@@ -292,6 +386,57 @@ export interface BuildCost {
   searches: number;
   /** "cancelled", or the error that stopped the run early. */
   stopped: string | null;
+  /** `stopped` as a code for the overlay's language (absent in prices saved before it). */
+  stopped_text?: RustText | null;
+  /** When the run ended (Unix seconds); 0 when unknown. */
+  priced_at: number;
+  /** Tiers kept from the last result by a "Price missing only" run. */
+  reused: number;
+}
+
+/** `pricing::PriceMode`: what a build price click prices. */
+export type PriceMode = "all" | "missing";
+
+/** `pricing::UnitView`: views with their own currency unit. */
+export type UnitView = "craft" | "upgrades" | "build_cost" | "wealth";
+
+/** `pricing::UnitPrefs`, in `Settings.currency_units`. */
+export interface UnitPrefs {
+  /** Unit of a view the player never changed. */
+  default_unit: string;
+  /** Last unit picked per view (saved by `set_view_unit`, never by a settings save). */
+  views: Partial<Record<UnitView, string>>;
+}
+
+/** `pricing::CurrencyRates`: units to offer and their poe2scout prices. */
+export interface CurrencyRates {
+  league: string;
+  /** poe2scout base currency every amount is in. */
+  unit: string;
+  divine_price: number | null;
+  units: { name: string; value: number }[];
+}
+
+/** `pricing::WealthSnapshot`: one point of the wealth chart, values in `unit`. */
+export interface WealthSnapshot {
+  at: number;
+  league: string | null;
+  unit: string;
+  divine_price: number | null;
+  counts: Record<string, number>;
+  currency: number;
+  unpriced: string[];
+  /** Recommended total of the last build price; null without one. */
+  gear: number | null;
+  gear_missing: number;
+  gear_priced_at: number | null;
+}
+
+/** `wealth::WealthView`. */
+export interface WealthView {
+  snapshots: WealthSnapshot[];
+  currencies: string[];
+  last_counts: Record<string, number>;
 }
 
 /** Payload of the `build-price` event. */

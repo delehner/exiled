@@ -1,0 +1,107 @@
+{
+ "language": "pt-BR",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Rini": "gem",
+  "Madun": "currency",
+  "Rulufu": "magic",
+  "Nirume": "normal",
+  "Buta": "rare",
+  "Runeg": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Famob ben Tobi"
+  ],
+  "quality": [
+   "Gubepamab",
+   "Gubepamab laz Tobi"
+  ],
+  "stack_size": [
+   "Kusufep nok Tizil",
+   "Kusufep ben Pevagemosum"
+  ],
+  "corrupted": [
+   "Didilagobo"
+  ],
+  "mirrored": [
+   "Resupidos"
+  ],
+  "unidentified": [
+   "Sop Vumogelimedet"
+  ],
+  "fractured_item": [
+   "Tobi Dosezup"
+  ],
+  "implicit": [
+   "Pifusuvogid Nozevonar",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "Zusil",
+   "(crafted)"
+  ],
+  "fractured": [
+   "Dosezup",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "Ruririnad",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Pifusuvogid laz Gefolaz"
+  ],
+  "suffix": [
+   "Pifusuvogid laz Zibero"
+  ],
+  "unique": [
+   "Pifusuvogid Runeg"
+  ]
+ },
+ "classes": {
+  "pego": "Rings",
+  "zafen": "Rings",
+  "pabo": "Bows",
+  "lufop": "Bows",
+  "pakapu terunegeteg": "Stackable Currency"
+ },
+ "names": {
+  "Pego laz Netibe": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Pabo laz Pozob Kovob": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "Bela Zofakezi": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "# laz nube dorizi": "# to maximum Life",
+  "#% map fuvovomemig lus nefi laz nido": "#% to Fire Resistance",
+  "#% map fuvovomemig lus nefi laz puse": "#% to Cold Resistance",
+  "#% map fuvovomemig lus nefi kukativi": "#% to Lightning Resistance",
+  "# map rumumama": "# to Dexterity",
+  "nefi fatufa paropamud tab #%": "#% increased Physical Damage",
+  "# laz mevufula": "# to Accuracy Rating",
+  "tasanoza laz # lus # laz nefi laz nido": "Adds # to # Fire Damage",
+  "ziruvoguni laz tevemo sizokanet tab #%": "#% increased Attack Speed"
+ }
+}

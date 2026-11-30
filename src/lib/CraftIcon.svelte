@@ -1,0 +1,68 @@
+<script lang="ts">
+  import type { FlowKind, FlowMethodKind } from "./domain";
+  // The glyph of a flow step: what kind of currency it uses, or what the step is.
+  let { kind, method }: { kind: FlowKind; method: FlowMethodKind | null } = $props();
+  const glyph = $derived(method ?? kind);
+</script>
+
+<svg class="icon {glyph}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+  {#if glyph === "currency"}
+    <circle cx="8" cy="8" r="6" />
+    <circle cx="8" cy="8" r="2.4" />
+  {:else if glyph === "essence"}
+    <path d="M8 1.8 C8 1.8 3.6 6.4 3.6 9.6 a4.4 4.4 0 0 0 8.8 0 C12.4 6.4 8 1.8 8 1.8 Z" />
+  {:else if glyph === "omen"}
+    <path d="M1.4 8 C3.2 4.6 5.4 3.4 8 3.4 s4.8 1.2 6.6 4.6 C12.8 11.4 10.6 12.6 8 12.6 S3.2 11.4 1.4 8 Z" />
+    <circle cx="8" cy="8" r="1.9" />
+  {:else if glyph === "bones"}
+    <path d="M3.2 12.8 L12.8 3.2" />
+    <circle cx="2.8" cy="10.6" r="1.5" />
+    <circle cx="5.4" cy="13.2" r="1.5" />
+    <circle cx="10.6" cy="2.8" r="1.5" />
+    <circle cx="13.2" cy="5.4" r="1.5" />
+  {:else if glyph === "decision" || glyph === "foresee"}
+    <path d="M8 1.8 L14.2 8 L8 14.2 L1.8 8 Z" />
+  {:else if glyph === "repeat" || glyph === "use_until"}
+    <path d="M12.6 5.6 A5 5 0 1 0 13 9.4" />
+    <path d="M12.8 2.4 V5.8 H9.4" />
+  {:else if glyph === "restart"}
+    <path d="M3.4 3.4 L12.6 12.6 M12.6 3.4 L3.4 12.6" />
+  {:else}
+    <path d="M3 8.6 L6.6 12 L13 4.4" />
+  {/if}
+</svg>
+
+<style>
+  .icon {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .currency {
+    color: var(--r-currency);
+  }
+  .essence {
+    color: var(--r-magic);
+  }
+  .omen {
+    color: var(--info);
+  }
+  .bones {
+    color: var(--r-unique);
+  }
+  .restart {
+    color: var(--danger);
+  }
+  .stop {
+    color: var(--success);
+  }
+  .decision,
+  .foresee,
+  .repeat,
+  .use_until {
+    color: var(--r-rare);
+  }
+</style>

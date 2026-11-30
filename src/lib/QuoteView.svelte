@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatNumber, t } from "./i18n/index.svelte";
   import type { Quote, TradeFilters } from "./types";
   import TradeFilterEditor from "./TradeFilterEditor.svelte";
 
@@ -34,22 +35,10 @@
 
   const INLINE_SKIPPED_MAX = 2;
 
-  const fmt = (n: number) => (n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2));
-
-  function ordinal(n: number): string {
-    const rem100 = n % 100;
-    if (rem100 >= 11 && rem100 <= 13) return `${n}th`;
-    switch (n % 10) {
-      case 1:
-        return `${n}st`;
-      case 2:
-        return `${n}nd`;
-      case 3:
-        return `${n}rd`;
-      default:
-        return `${n}th`;
-    }
-  }
+  const fmt = (n: number) => {
+    const digits = n >= 100 ? 0 : n >= 1 ? 1 : 2;
+    return formatNumber(n, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  };
 
   const isTrade = $derived(shown?.source === "trade");
   const listings = $derived(shown?.volume ?? 0);
@@ -60,38 +49,38 @@
 
   {#if isTrade}
     <p class="muted">
-      median of {listings} {listings === 1 ? "listing" : "listings"}{#if edited}
-        <span class="edited">· edited search</span>{/if}
+      {t("quote.median", { count: listings })}{#if edited}
+        <span class="edited">· {t("quote.edited")}</span>{/if}
     </p>
     {#if shown.low !== null && shown.high !== null}
       <p class="muted">
-        cheapest–{ordinal(listings)}: {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}
+        {t("quote.spread", { count: listings, low: fmt(shown.low), high: fmt(shown.high), unit: shown.unit })}
       </p>
     {/if}
   {:else if shown.low !== null && shown.high !== null}
-    <p class="muted">range {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}</p>
+    <p class="muted">{t("quote.range", { low: fmt(shown.low), high: fmt(shown.high), unit: shown.unit })}</p>
   {/if}
 {:else if noListings}
-  <p class="muted" role="status">No listings for this search.</p>
+  <p class="muted" role="status">{t("quote.noListings")}</p>
 {:else if reason}
   <p class="muted">{reason}</p>
 {/if}
 
 {#if skippedMods.length > INLINE_SKIPPED_MAX}
   <details class="skipped">
-    <summary>Not searched: {skippedMods.length} mods</summary>
+    <summary>{t("quote.notSearchedCount", { count: skippedMods.length })}</summary>
     <ul>
       {#each skippedMods as mod}<li>{mod}</li>{/each}
     </ul>
   </details>
 {:else if skippedMods.length}
-  <p class="skipped">Not searched: {skippedMods.join("; ")}</p>
+  <p class="skipped">{t("quote.notSearched", { mods: skippedMods.join("; ") })}</p>
 {/if}
 
 {#if shown}
   <p class="source">
-    {isTrade ? "trade site" : shown.source} · {shown.league}{#if !isTrade && shown.volume !== null}
-      · vol {shown.volume}{/if}
+    {isTrade ? t("quote.tradeSite") : shown.source} · {shown.league}{#if !isTrade && shown.volume !== null}
+      · {t("quote.volume", { volume: shown.volume })}{/if}
   </p>
 {/if}
 
@@ -108,36 +97,53 @@
 
 <style>
   .value {
-    font-size: 22px;
-    font-weight: 600;
-    margin: 0;
+    margin: 2px 0 4px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: var(--fs-price);
+    font-weight: 700;
+    font-variant-numeric: lining-nums tabular-nums;
+    line-height: 1.1;
+    letter-spacing: 0.02em;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: var(--text-shadow-deep);
   }
   .unit {
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
     font-weight: 400;
-    color: #c8a46a;
+    letter-spacing: 0;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    background: none;
+    color: var(--text-2);
   }
   .muted,
   .source {
-    color: #9a9080;
-    margin: 4px 0;
+    margin: 2px 0;
+    text-align: center;
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
   }
   .source {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .edited {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .skipped {
     margin: 4px 0;
-    font-size: 11px;
-    color: #7d7466;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
   }
   .skipped summary {
     cursor: pointer;
   }
   .skipped summary:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .skipped ul {

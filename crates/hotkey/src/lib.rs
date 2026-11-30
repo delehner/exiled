@@ -5,11 +5,15 @@
 //!   settings UI typed, with [`Shortcut::rejection`] (unusable: fires while typing, or a
 //!   Windows, clipboard or game-critical key) and [`Shortcut::warning`] (clashes with a Path
 //!   of Exile 2 default binding or AltGr, but allowed).
-//! - [`Hotkeys`]: the three configurable hotkeys, with [`Hotkeys::check`] for the settings UI
+//! - [`Hotkeys`]: the four configurable hotkeys, with [`Hotkeys::check`] for the settings UI
 //!   and [`Hotkeys::sanitized`] for files written by older versions or by hand.
+//!
+//! - [`press`]: what one press of the vendor search hotkey does (the key sequence, the gating
+//!   and the clipboard order), against a small I/O trait the app implements.
 //!
 //! Pure Rust, no Tauri: registering the hotkeys is the app's job.
 
+pub mod press;
 mod shortcut;
 
 use serde::{Deserialize, Serialize};
@@ -26,14 +30,17 @@ pub enum Action {
     ToggleOverlay,
     /// Let mouse clicks pass through the overlay, or stop.
     ClickThrough,
+    /// Fill the game's search box with the vendor search (opt-in, see [`press`]).
+    VendorSearch,
 }
 
 impl Action {
     /// In the order the settings show them; earlier ones win a duplicate.
-    pub const ALL: [Action; 3] = [
+    pub const ALL: [Action; 4] = [
         Action::PriceCheck,
         Action::ToggleOverlay,
         Action::ClickThrough,
+        Action::VendorSearch,
     ];
 
     /// Shown to the player (tray, overlay warning, settings).
@@ -42,27 +49,41 @@ impl Action {
             Action::PriceCheck => "price check",
             Action::ToggleOverlay => "show/hide overlay",
             Action::ClickThrough => "click-through",
+            Action::VendorSearch => "vendor search",
         }
     }
 
     /// The default key combination (ADR 0008): F-row keys Path of Exile 2 does not bind
     /// (it binds F1 and F8), away from the left-hand movement and skill keys, one press each
     /// while the right hand stays on the mouse. F5 and F9 are left free: Awakened PoE Trade
-    /// and Exiled Exchange 2 use them for chat commands.
+    /// and Exiled Exchange 2 use them for chat commands. The vendor search takes F6 (free in
+    /// both, and next to F2-F4); it only registers while its own setting is on.
     pub fn default_keys(self) -> &'static str {
         match self {
             Action::PriceCheck => "F2",
             Action::ToggleOverlay => "F3",
             Action::ClickThrough => "F4",
+            Action::VendorSearch => "F6",
         }
     }
 
-    /// The defaults of ADR 0007, replaced by ADR 0008 (D is a movement key).
-    pub fn old_default_keys(self) -> &'static str {
+    /// Keys tried, in order, when the default is taken by another hotkey the player set
+    /// (an old file with the click-through on F6, say). Free F-row keys without warnings.
+    pub fn fallback_keys(self) -> &'static [&'static str] {
         match self {
-            Action::PriceCheck => "Ctrl+D",
-            Action::ToggleOverlay => "Ctrl+Shift+D",
-            Action::ClickThrough => "Ctrl+Shift+Y",
+            Action::VendorSearch => &["F7", "F10", "F11"],
+            _ => &[],
+        }
+    }
+
+    /// The defaults of ADR 0007, replaced by ADR 0008 (D is a movement key). The vendor
+    /// search came after, so it has none.
+    pub fn old_default_keys(self) -> Option<&'static str> {
+        match self {
+            Action::PriceCheck => Some("Ctrl+D"),
+            Action::ToggleOverlay => Some("Ctrl+Shift+D"),
+            Action::ClickThrough => Some("Ctrl+Shift+Y"),
+            Action::VendorSearch => None,
         }
     }
 }
@@ -79,6 +100,9 @@ pub struct Hotkeys {
     pub price_check: Option<String>,
     pub toggle_overlay: Option<String>,
     pub click_through: Option<String>,
+    /// Only registered while the "Vendor search hotkey" setting is on
+    /// ([`Hotkeys::registered`]).
+    pub vendor_search: Option<String>,
 }
 
 impl Default for Hotkeys {
@@ -87,6 +111,7 @@ impl Default for Hotkeys {
             price_check: Some(Action::PriceCheck.default_keys().into()),
             toggle_overlay: Some(Action::ToggleOverlay.default_keys().into()),
             click_through: Some(Action::ClickThrough.default_keys().into()),
+            vendor_search: Some(Action::VendorSearch.default_keys().into()),
         }
     }
 }
@@ -130,6 +155,7 @@ impl Hotkeys {
             Action::PriceCheck => self.price_check.as_deref(),
             Action::ToggleOverlay => self.toggle_overlay.as_deref(),
             Action::ClickThrough => self.click_through.as_deref(),
+            Action::VendorSearch => self.vendor_search.as_deref(),
         }
     }
 
@@ -138,8 +164,19 @@ impl Hotkeys {
             Action::PriceCheck => &mut self.price_check,
             Action::ToggleOverlay => &mut self.toggle_overlay,
             Action::ClickThrough => &mut self.click_through,
+            Action::VendorSearch => &mut self.vendor_search,
         };
         *slot = keys;
+    }
+
+    /// The hotkeys to register: these, without the vendor search unless the player turned
+    /// it on. Its keys stay reserved in [`Hotkeys::check`] either way.
+    pub fn registered(&self, vendor_search_on: bool) -> Hotkeys {
+        let mut out = self.clone();
+        if !vendor_search_on {
+            out.vendor_search = None;
+        }
+        out
     }
 
     /// Parses and checks every hotkey: unreadable or rejected keys and duplicates (the later
@@ -222,10 +259,11 @@ impl Hotkeys {
         }
         let canonical = |keys: &str| keys.parse::<Shortcut>().ok();
         for action in Action::ALL {
-            let on_old_default = self
-                .get(action)
-                .and_then(canonical)
-                .is_some_and(|s| Some(s) == canonical(action.old_default_keys()));
+            let on_old_default = action.old_default_keys().is_some_and(|old| {
+                self.get(action)
+                    .and_then(canonical)
+                    .is_some_and(|s| Some(s) == canonical(old))
+            });
             if !on_old_default {
                 continue;
             }
@@ -255,12 +293,17 @@ impl Hotkeys {
             }
             let action = problem.action;
             let default = action.default_keys();
-            let default_free = Action::ALL
-                .iter()
-                .filter(|other| **other != action)
-                .filter_map(|other| out.get(*other))
-                .all(|keys| keys != default);
-            let replacement = default_free.then(|| default.to_owned());
+            let free = |keys: &str| {
+                Action::ALL
+                    .iter()
+                    .filter(|other| **other != action)
+                    .filter_map(|other| out.get(*other))
+                    .all(|taken| taken != keys)
+            };
+            let replacement = std::iter::once(default)
+                .chain(action.fallback_keys().iter().copied())
+                .find(|keys| free(keys))
+                .map(str::to_owned);
             notes.push(format!(
                 "{} hotkey {:?} not usable ({}); {}",
                 action.label(),
@@ -307,6 +350,7 @@ mod tests {
             price_check: opt(p),
             toggle_overlay: opt(o),
             click_through: opt(c),
+            vendor_search: Some("F6".into()),
         }
     }
 
@@ -321,8 +365,49 @@ mod tests {
                 (Action::PriceCheck, "F2".parse().unwrap()),
                 (Action::ToggleOverlay, "F3".parse().unwrap()),
                 (Action::ClickThrough, "F4".parse().unwrap()),
+                (Action::VendorSearch, "F6".parse().unwrap()),
             ]
         );
+    }
+
+    #[test]
+    fn the_vendor_search_registers_only_when_on() {
+        let hotkeys = Hotkeys::default();
+        assert_eq!(hotkeys.registered(true), hotkeys);
+        let off = hotkeys.registered(false);
+        assert_eq!(off.vendor_search, None);
+        assert_eq!(off.bindings().len(), 3);
+        assert!(
+            off.bindings()
+                .iter()
+                .all(|(action, _)| *action != Action::VendorSearch)
+        );
+        // Its key stays reserved while it is off: another hotkey cannot take F6.
+        let taken = Hotkeys {
+            click_through: Some("F6".into()),
+            ..Hotkeys::default()
+        };
+        assert_eq!(taken.check().problems[0].action, Action::VendorSearch);
+    }
+
+    #[test]
+    fn the_vendor_search_default_is_not_a_game_key() {
+        let shortcut: Shortcut = Action::VendorSearch.default_keys().parse().unwrap();
+        assert_eq!(shortcut.rejection(), None);
+        assert_eq!(shortcut.warning(), None);
+    }
+
+    #[test]
+    fn the_vendor_search_cannot_be_the_keys_it_sends() {
+        for text in ["Ctrl+F", "Ctrl+A", "Ctrl+V"] {
+            let mut hotkeys = Hotkeys::default();
+            hotkeys.set(Action::VendorSearch, Some(text.into()));
+            assert_eq!(
+                hotkeys.check().first_error().map(|p| p.action),
+                Some(Action::VendorSearch),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -332,13 +417,16 @@ mod tests {
             serde_json::json!({
                 "price_check": "F2",
                 "toggle_overlay": "F3",
-                "click_through": "F4"
+                "click_through": "F4",
+                "vendor_search": "F6"
             })
         );
         // Missing = default; null = off.
         let partial: Hotkeys =
             serde_json::from_str(r#"{"price_check":"Alt+S","click_through":null}"#).unwrap();
         assert_eq!(partial, keys("Alt+S", "F3", "-"));
+        // A file from before the vendor search has no field for it: the default.
+        assert_eq!(partial.vendor_search.as_deref(), Some("F6"));
         assert_eq!(
             serde_json::to_value(Action::ToggleOverlay).unwrap(),
             "toggle_overlay"
@@ -445,10 +533,13 @@ mod tests {
 
     #[test]
     fn bindings_skip_off_and_invalid_hotkeys() {
-        let bindings = keys("Ctrl+C", "-", "F6").bindings();
+        let bindings = keys("Ctrl+C", "-", "F7").bindings();
         assert_eq!(
             bindings,
-            vec![(Action::ClickThrough, "F6".parse().unwrap())]
+            vec![
+                (Action::ClickThrough, "F7".parse().unwrap()),
+                (Action::VendorSearch, "F6".parse().unwrap()),
+            ]
         );
     }
 
@@ -472,8 +563,34 @@ mod tests {
     }
 
     #[test]
+    fn the_vendor_search_takes_a_fallback_when_f6_is_taken() {
+        // An old file that put the click-through on F6: the vendor search is not lost.
+        let (fixed, notes) = keys("F2", "F3", "F6").sanitized();
+        assert_eq!(fixed.vendor_search.as_deref(), Some("F7"));
+        assert_eq!(fixed.click_through.as_deref(), Some("F6"));
+        assert!(notes[0].ends_with("using F7"), "{notes:?}");
+        assert_eq!(fixed.check().problems, vec![]);
+        // And the next one when that is taken too.
+        let (fixed, _) = Hotkeys {
+            toggle_overlay: Some("F7".into()),
+            ..keys("F2", "F3", "F6")
+        }
+        .sanitized();
+        assert_eq!(fixed.vendor_search.as_deref(), Some("F10"));
+    }
+
+    #[test]
+    fn the_fallback_keys_are_free_of_errors_and_warnings() {
+        for text in Action::VendorSearch.fallback_keys() {
+            let shortcut: Shortcut = text.parse().unwrap();
+            assert_eq!(shortcut.rejection(), None, "{text}");
+            assert_eq!(shortcut.warning(), None, "{text}");
+        }
+    }
+
+    #[test]
     fn sanitized_keeps_valid_choices_and_warnings() {
-        let mine = keys("Alt+Q", "F6", "-");
+        let mine = keys("Alt+Q", "F7", "-");
         let (fixed, notes) = mine.sanitized();
         assert_eq!(fixed, mine, "a warning is the player's call");
         assert!(notes.is_empty());

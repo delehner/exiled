@@ -1,0 +1,504 @@
+// Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
+import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Settings, type WealthView } from "../../../src/lib/types";
+import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
+
+const LEAGUE = "Standard";
+
+const ring = {
+  item_class: "Rings",
+  rarity: "rare" as const,
+  name: "Storm Loop",
+  base_type: "Sapphire Ring",
+  item_level: 81,
+  corrupted: false,
+  unidentified: false,
+  stack_size: null,
+    language: "en" as const,
+  modifiers: [
+    { kind: "implicit" as const, name: null, tier: null, fractured: false, desecrated: false, lines: [{ text: "+24% to Cold Resistance", template: "+#% to Cold Resistance" }] },
+    { kind: "prefix" as const, name: "Glinting", tier: 2, fractured: false, desecrated: false, lines: [{ text: "Adds 9 to 17 Physical Damage to Attacks", template: "Adds # to # Physical Damage to Attacks" }] },
+    { kind: "prefix" as const, name: "Hale", tier: 3, fractured: false, desecrated: false, lines: [{ text: "+87 to maximum Life", template: "+# to maximum Life" }] },
+    { kind: "suffix" as const, name: "of the Thunderhead", tier: 1, fractured: false, desecrated: false, lines: [{ text: "+41% to Lightning Resistance", template: "+#% to Lightning Resistance" }] },
+    { kind: "suffix" as const, name: "of Skill", tier: 4, fractured: false, desecrated: false, lines: [{ text: "12% increased Attack Speed", template: "#% increased Attack Speed" }] },
+    { kind: "suffix" as const, name: "of the Wind", tier: 5, fractured: false, desecrated: false, lines: [{ text: "+18 to Dexterity", template: "+# to Dexterity" }] },
+  ],
+};
+
+const filters = {
+  stats: [
+    { id: "explicit.phys", label: "Adds # to # Physical Damage to Attacks", enabled: true, value: 13, min: 11.7, max: null },
+    { id: "pseudo.life", label: "+# total maximum Life", enabled: true, value: 87, min: 78, max: null },
+    { id: "pseudo.res", label: "+#% total Elemental Resistance", enabled: true, value: 65, min: 58, max: null },
+    { id: "explicit.aspd", label: "#% increased Attack Speed", enabled: false, value: 12, min: 10.8, max: null },
+  ],
+  item_level: { enabled: false, min: 81, max: null },
+  quality: { enabled: false, min: null, max: null },
+  corrupted: { enabled: false, value: false },
+  category: "accessory.ring",
+  rarity: "nonunique" as const,
+  base_type: "Sapphire Ring",
+};
+
+export const CHECK: CheckEvent = {
+  status: "priced",
+  item: ring,
+  quote: {
+    source: "trade",
+    source_url: null,
+    league: LEAGUE,
+    value: 3.5,
+    unit: "Divine Orb",
+    low: 2.8,
+    high: 4.2,
+    volume: 10,
+    skipped_mods: ["+18 to Dexterity"],
+    filters,
+  },
+};
+
+const eq = (slot: string, id: number, name: string, base: string, rarity: "rare" | "unique" | "magic") => ({
+  slots: [slot],
+  item_id: id,
+  name,
+  item: { ...ring, rarity, name: rarity === "magic" ? null : name, base_type: base, item_class: null, modifiers: [] },
+});
+
+export const BUILD: BuildSummary = {
+  class_name: "Ranger",
+  ascendancy: "Deadeye",
+  level: 87,
+  main_skill: "Lightning Arrow",
+  skill_groups: [
+    { label: null, slot: "Weapon 1", enabled: true, main: true, skills: ["Lightning Arrow"], supports: ["Chain", "Primal Armament", "Lightning Penetration"] },
+    { label: null, slot: null, enabled: true, main: false, skills: ["Wind Dancer"], supports: [] },
+  ],
+  equipment: [
+    eq("Weapon 1", 1, "Gale Thirst", "Gemini Bow", "rare"),
+    eq("Helmet", 2, "Corpse Visor", "Trapper Hood", "rare"),
+    eq("Body Armour", 3, "Dusk Shell", "Hunter Hood Coat", "rare"),
+    eq("Gloves", 4, "Grip of Hollow Wind", "Firm Bracers", "rare"),
+    eq("Boots", 5, "Wanderlust", "Lattice Sandals", "unique"),
+    eq("Ring 1", 6, "Storm Loop", "Sapphire Ring", "rare"),
+    eq("Amulet", 7, "Beast Charm", "Jade Amulet", "rare"),
+  ],
+};
+
+const NOW = Math.floor(Date.now() / 1000);
+const priced = (value: number, unit: string, base: number) => ({ status: "priced" as const, value, unit, base, listings: 10, url: null, at: NOW - 600 });
+const slotCost = (slot: string, name: string, rarity: "rare" | "unique", b: number, r: number, i: number) => ({
+  slots: [slot],
+  name,
+  rarity,
+  source: rarity === "unique" ? ("poe2scout" as const) : ("trade" as const),
+  tiers: {
+    budget: priced(b, "Exalted Orb", b),
+    recommended: priced(r, "Exalted Orb", r),
+    ideal: priced(i, "Exalted Orb", i),
+  },
+  skipped_mods: [],
+});
+
+export const BUILD_COST: BuildCost = {
+  league: LEAGUE,
+  unit: "Exalted Orb",
+  divine_price: 260,
+  slots: [
+    slotCost("Weapon 1", "Gale Thirst", "rare", 180, 620, 2400),
+    slotCost("Helmet", "Corpse Visor", "rare", 12, 45, 210),
+    slotCost("Body Armour", "Dusk Shell", "rare", 25, 90, 480),
+    slotCost("Gloves", "Grip of Hollow Wind", "rare", 8, 30, 140),
+    slotCost("Boots", "Wanderlust", "unique", 3, 3, 3),
+    {
+      ...slotCost("Ring 1", "Storm Loop", "rare", 40, 160, 900),
+      tiers: { budget: priced(40, "Exalted Orb", 40), recommended: priced(160, "Exalted Orb", 160), ideal: { status: "failed", reason: "no listings" } },
+    },
+  ],
+  totals: {
+    budget: { value: 268, missing: 0 },
+    recommended: { value: 948, missing: 0 },
+    ideal: { value: 3233, missing: 1 },
+  },
+  trade_enabled: true,
+  searches: 15,
+  stopped: null,
+  priced_at: NOW - 600,
+  reused: 0,
+};
+
+const craftPlan = (method: string, mean: number, p50: number, p90: number, chance: number, steps: string[]): CraftPlanSummary => ({
+  target: { slot: "Body Armour", item_class: "Body Armours", base_type: "Hunter Hood Coat", min_item_level: 80, stats: [], notes: [] },
+  method,
+  base_unit: "Exalted Orb",
+  expected_cost: mean,
+  cost_std_dev: mean / 2,
+  p10: mean / 4,
+  p50,
+  p90,
+  success_chance: chance,
+  expected_attempts: 1 / chance,
+  figures: "simulated",
+  steps,
+  unpriced: [],
+  data_version: "0.4.1",
+  weights: "data",
+});
+
+const CRAFT_TARGET = {
+  slot: "Weapon 1",
+  item_class: "Crossbows",
+  base_type: "Siege Crossbow",
+  min_item_level: 80,
+  stats: [
+    { template: "#% increased Physical Damage", min: null, max_tier: 2, kind: "prefix" as const, values: [], origin: "fractured" as const, weight: 1 },
+    { template: "#% increased Attack Speed", min: 14, max_tier: 1, kind: "suffix" as const, values: [14], origin: "crafted" as const, weight: 1 },
+    { template: "Adds # to # Physical Damage", min: null, max_tier: 3, kind: "prefix" as const, values: [], origin: "rolled" as const, weight: 0.8 },
+    { template: "+#% to Critical Hit Chance", min: null, max_tier: 3, kind: "suffix" as const, values: [], origin: "desecrated" as const, weight: 0.6 },
+  ],
+  notes: ["Runes, enchants and implicits are not crafted: socket the runes separately."],
+};
+
+const plain = (text: string) => ({ code: "plain", params: { text } });
+const FLOW_BASE = {
+  otherwise: false,
+  method: null,
+  method_kind: null,
+  effects: [],
+  condition: null,
+  max_uses: null,
+  unit_cost: null,
+  guaranteed: [],
+  pool: [],
+};
+const crossbowFlow: FlowStep[] = [
+  {
+    ...FLOW_BASE,
+    id: 0,
+    depth: 0,
+    kind: "use",
+    method: "Orb of Alchemy",
+    method_kind: "currency",
+    effects: ["set_rarity", "add_random"],
+    unit_cost: 3,
+    pool: [
+      { label: "Adds # to # Physical Damage", probability: 0.17, wanted: true },
+      { label: "+#% to Critical Hit Chance", probability: 0.09, wanted: true },
+      { label: "+# to Level of all Projectile Skills", probability: 0.06, wanted: false },
+      { label: "#% increased Accuracy Rating", probability: 0.12, wanted: false },
+      { label: "+# to Accuracy Rating", probability: 0.1, wanted: false },
+    ],
+    reach: 1,
+    uses: 1,
+    progress: 0.38,
+    cost: 3,
+    ends_hit: 0,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 1,
+    depth: 0,
+    kind: "decision",
+    condition: plain("the item has Adds Physical Damage, tier 3 or better"),
+    reach: 1,
+    uses: null,
+    progress: null,
+    cost: null,
+    ends_hit: 0,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 2,
+    depth: 1,
+    kind: "use",
+    method: "Perfect Essence of Haste",
+    method_kind: "essence",
+    effects: ["remove_random", "add_guaranteed"],
+    guaranteed: ["#% increased Attack Speed"],
+    unit_cost: 12,
+    reach: 0.4,
+    uses: 1,
+    progress: 0.92,
+    cost: 4.8,
+    ends_hit: 0,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 3,
+    depth: 1,
+    kind: "use_until",
+    method: "Orb of Annulment + Omen of Sinistral Annulment",
+    method_kind: "omen",
+    effects: ["remove_random"],
+    condition: plain("the item has no unwanted suffix"),
+    max_uses: 3,
+    unit_cost: 7,
+    reach: 0.4,
+    uses: 1.6,
+    progress: 0.31,
+    cost: 4.5,
+    ends_hit: 0.03,
+    ends_miss: 0,
+  },
+  {
+    ...FLOW_BASE,
+    id: 4,
+    depth: 1,
+    kind: "use",
+    method: "Gnawed Jawbone",
+    method_kind: "bones",
+    effects: ["add_desecrated"],
+    unit_cost: 5,
+    reach: 0.37,
+    uses: 1,
+    progress: 0.3,
+    cost: 1.9,
+    ends_hit: 0.09,
+    ends_miss: 0,
+  },
+  { ...FLOW_BASE, id: 5, depth: 1, otherwise: true, kind: "restart", reach: 0.6, uses: null, progress: null, cost: null, ends_hit: 0, ends_miss: 0.6 },
+  { ...FLOW_BASE, id: 6, depth: 0, kind: "stop", reach: 0.28, uses: null, progress: null, cost: null, ends_hit: 0.04, ends_miss: 0.24 },
+];
+
+const geometricQuantiles = (p: number, each: number) =>
+  Array.from({ length: 19 }, (_, i) => Math.max(1, Math.ceil(Math.log(1 - (i + 1) * 0.05) / Math.log(1 - p))) * each);
+
+const crossbowPlan = (): CraftPlanSummary => {
+  const q = geometricQuantiles(0.12, 54);
+  return {
+    ...craftPlan("Fractured base, Perfect Essence of Haste, desecrate", 452, q[9], q[17], 0.12, [
+      "1. Buy a Siege Crossbow, item level 80 or more, with Physical Damage fractured.",
+      "2. Orb of Alchemy.",
+      "3. If the item has Adds Physical Damage, tier 3 or better:",
+      "   Use Perfect Essence of Haste.",
+      "   Use Orb of Annulment + Omen of Sinistral Annulment until the item has no unwanted suffix (at most 3 times).",
+      "   Use Gnawed Jawbone.",
+      "   Otherwise: start over with a new base.",
+      "4. Stop here.",
+    ]),
+    target: { slot: "Weapon 1", item_class: "Crossbows", base_type: "Siege Crossbow", min_item_level: 80, stats: CRAFT_TARGET.stats, notes: [] },
+    p10: q[1],
+    flow: crossbowFlow,
+    cost_quantiles: q,
+  };
+};
+
+const CRAFT_VIEW = {
+  id: 1,
+  source: { kind: "slot", slot: "Weapon 1" },
+  name: "Gale Thrower",
+  divine_price: 260,
+  league: LEAGUE,
+  data_origin: { kind: "downloaded" },
+  buy: [
+    { label: "Recommended tier", base_value: 900, price: null, origin: "trade" },
+    { label: "Ideal tier", base_value: 3200, price: null, origin: "trade" },
+  ],
+  plans: {
+    target: CRAFT_TARGET,
+    base_unit: "Exalted Orb",
+    timed_out: false,
+    data_version: "0.4.1",
+    weights: "data",
+    unmatched: [],
+    skipped: [{ id: "essence_spam", reason: "no essence gives Critical Hit Chance at this tier" }],
+    options: [
+      {
+        id: "fractured_haste",
+        policy: false,
+        chance_within_budget: null,
+        risk: "medium",
+        notes: ["Buy the fractured base once and craft on it: the fractured mod is never removed."],
+        plan: crossbowPlan(),
+      },
+      {
+        id: "chaos_spam",
+        policy: true,
+        chance_within_budget: null,
+        risk: "high",
+        notes: [],
+        plan: craftPlan("Best policy", 1180, 720, 2900, 0.03, ["- If the item is a normal Siege Crossbow: use Orb of Alchemy.", "- Any other item: start over with a new base."]),
+      },
+    ],
+  },
+};
+
+const step = (id: string, level: number, act: number, text: string, kind: GuideStep["kind"]): GuideStep => ({ id, level, act, text, kind });
+
+const GUIDE_STEPS: GuideStep[] = [
+  step("s1", 86, 4, "Allocate 2 passives toward Lightning Damage (tree: Thunderstruck cluster).", { kind: "passives", nodes: [1, 2] }),
+  step("s2", 87, 4, "Swap Lightning Penetration for Elemental Focus on Lightning Arrow.", { kind: "gem", name: "Elemental Focus", action: "swap" }),
+  step("s3", 88, 4, "Body Armour: +80 Life, Evasion, both elemental resistances capped.", {
+    kind: "gear",
+    target: { slots: ["Body Armour"], name: "Dusk Shell", item_class: "Body Armours", base_type: "Hunter Hood Coat", rarity: "rare", unique_name: null, stats: [], item_level: 82, corrupted: false },
+  }),
+  step("s4", 89, 4, "Allocate the Deadeye notable Far Shot.", { kind: "ascendancy", nodes: [3] }),
+  step("s5", 90, 4, "Note: past level 90 the build caps Lightning resistance with the ring.", { kind: "note" }),
+];
+
+const upgrade = (slot: string, kind: "buy" | "craft", score: number, cost: number, gpd: number) => ({
+  comparison: {
+    slot,
+    meets_target: score > 0,
+    score,
+    deltas: [
+      { template: "+# to maximum Life", current: 54, candidate: 92, target: 80 },
+      { template: "+#% to Lightning Resistance", current: 12, candidate: 38, target: 30 },
+    ],
+  },
+  source:
+    kind === "buy"
+      ? { kind: "buy" as const, tier: "recommended", price: { origin: "trade" as const, league: LEAGUE, value: cost, unit: "Exalted Orb", low: null, high: null, base_value: cost, listings: 10, url: null } }
+      : { kind: "craft" as const, plan: CRAFT_VIEW.plans.options[0].plan as CraftPlanSummary },
+  cost,
+  gain_per_divine: gpd,
+});
+
+const UPGRADES: UpgradeReport = {
+  suggestions: [upgrade("Body Armour", "craft", 1.8, 64, 7.3), upgrade("Gloves", "buy", 0.9, 30, 7.8), upgrade("Helmet", "buy", 0.6, 45, 3.5)],
+  notes: [],
+  expected: {
+    view: "expected",
+    budget: 520,
+    base_unit: "Exalted Orb",
+    divine_price: 260,
+    total_cost: 139,
+    total_gain: 3.3,
+    fit_chance: 0.82,
+    solver: "exact_dp",
+    unpriced: [],
+    steps: [
+      { suggestion: upgrade("Body Armour", "craft", 1.8, 64, 7.3), marginal_gain: 1.8, cumulative_cost: 64, guide: ["Craft it (plan in Craft)."] },
+      { suggestion: upgrade("Gloves", "buy", 0.9, 30, 7.8), marginal_gain: 0.9, cumulative_cost: 94, guide: ["Buy the recommended tier on trade."] },
+    ],
+  },
+  conservative: null,
+};
+
+const VENDOR: VendorSearch = {
+  preset: "upgrades",
+  text: '"\\+(8|9)\\d to max.*l|ghtn.*res"',
+  length: 34,
+  limit: 250,
+  terms: [
+    { id: "life", label: "+80 maximum Life", pattern: "\\+(8|9)\\d to max.*l", priority: 1, role: "any", slots: ["Body Armour"], status: "included" },
+    { id: "light", label: "Lightning Resistance", pattern: "ghtn.*res", priority: 2, role: "any", slots: ["Gloves"], status: "included" },
+  ],
+  notes: [],
+  note_texts: [],
+};
+
+const VERDICT: BuildVerdict = { kind: "upgrade", slot: "Ring 1", reason: "Upgrade for Ring 1: better than the build's Grim Coil by stats (+0.42).",
+  reason_text: { code: "verdict_upgrade", params: { slot: "Ring 1", item: "Grim Coil", score: "0.42" } },
+};
+
+const SETTINGS: Settings = { ...DEFAULT_SETTINGS, trade_enabled: true, copy_item_notice_seen: true, log_enabled: true };
+
+const day = 86400;
+const snap = (ago: number, currency: number, gear: number, counts: Record<string, number>) => ({
+  at: NOW - ago * day,
+  league: LEAGUE,
+  unit: "Exalted Orb",
+  divine_price: 260,
+  counts,
+  currency,
+  unpriced: [],
+  gear,
+  gear_missing: 0,
+  gear_priced_at: NOW - ago * day,
+});
+const WEALTH: WealthView = {
+  snapshots: [
+    snap(6, 410, 520, { "Divine Orb": 1, "Exalted Orb": 150 }),
+    snap(4, 690, 610, { "Divine Orb": 2, "Exalted Orb": 170 }),
+    snap(2, 980, 820, { "Divine Orb": 3, "Exalted Orb": 200 }),
+    snap(0, 1240, 948, { "Divine Orb": 4, "Exalted Orb": 200 }),
+  ],
+  currencies: ["Divine Orb", "Exalted Orb", "Chaos Orb", "Regal Orb"],
+  last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
+};
+
+export const COMMANDS: Record<string, unknown> = {
+  get_settings: SETTINGS,
+  set_settings: (a: unknown) => (a as { settings: Settings }).settings,
+  get_hotkey_issues: [],
+  get_log_status: {
+    kind: "watching",
+    path: "C:\\Games\\Path of Exile 2\\logs\\Client.txt",
+    status: { state: "reading" },
+    progress: { character: null, class: "Deadeye", level: 87, area: "Kingsmarch", area_level: 79 },
+  },
+  get_build: BUILD,
+  item_slots: ["Ring 1", "Ring 2"],
+  get_build_verdict: VERDICT,
+  get_build_cost: BUILD_COST,
+  get_build_price_state: { running: false, cancelling: false, progress: null },
+  get_game_names: { "Orb of Alchemy": "Orbe de Alquimia" },
+  craft_start: { source: { kind: "slot", slot: "Weapon 1" }, name: "Gale Thrower", target: CRAFT_TARGET, reason: null },
+  craft_currencies: [
+    { name: "Orb of Transmutation", base_value: 0.1 },
+    { name: "Regal Orb", base_value: 0.6 },
+    { name: "Exalted Orb", base_value: 1 },
+  ],
+  craft_plan: CRAFT_VIEW,
+  get_guide: {
+    steps: GUIDE_STEPS,
+    position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },
+    level_source: "log",
+    typed_level: null,
+    tree: { loaded: true, game_version: "0.4", note: null },
+    gear: [
+      {
+        slots: ["Body Armour"],
+        level: 87,
+        fraction: 0.8,
+        now_text: "+70 Life, Evasion, Lightning and Cold Resistance",
+        now_stats: [{ stat: "life", min: 70, label: "+70 to maximum Life" }],
+        goal: GUIDE_STEPS[2].kind.kind === "gear" ? GUIDE_STEPS[2].kind.target : (null as never),
+        goal_level: 80,
+        goal_wearable: true,
+        goal_budget: 90,
+        goal_unit: "Exalted Orb",
+      },
+    ],
+  },
+  get_upgrade_context: { has_build: true, has_cost: true, slots: ["Weapon 1", "Helmet", "Body Armour", "Gloves", "Boots", "Ring 1", "Amulet"], checked: null },
+  suggest_upgrades: UPGRADES,
+  vendor_search: VENDOR,
+  get_leagues: [
+    { name: LEAGUE, current: true },
+    { name: "Hardcore", current: false },
+  ],
+  has_api_key: false,
+  get_agent_history: [],
+  get_telemetry: {
+    state: "off",
+    terms_version: 1,
+    data_types: [],
+    accepted_at: null,
+    has_install_id: false,
+    queued: 0,
+    last_sent_at: null,
+    last_error: null,
+    weights_origin: "data",
+  },
+  pending_update: null,
+  get_wealth: WEALTH,
+  get_currency_rates: {
+    league: LEAGUE,
+    unit: "Exalted Orb",
+    divine_price: 260,
+    units: [
+      { name: "Exalted Orb", value: 1 },
+      { name: "Chaos Orb", value: 0.08 },
+      { name: "Divine Orb", value: 260 },
+    ],
+  },
+  get_unit_prefs: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
+  check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),
+};
+
+export const EVENTS: Record<string, unknown> = {
+  check: CHECK,
+};

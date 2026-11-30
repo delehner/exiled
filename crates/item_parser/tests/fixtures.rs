@@ -102,6 +102,42 @@ fn simple_text_splits_implicit_and_explicit() {
     assert_eq!(explicit[0].lines[0].values[0].value, 68.0);
 }
 
+/// Denilson's Onslaught Core as simple text (Ctrl+C without Alt), the same lines his PoB
+/// export gives: markers instead of headers, no tiers. Written from the real capture
+/// `rare_crossbow_fractured_corrupted` (same item, same values).
+#[test]
+fn crossbow_simple_text_keeps_origins_and_both_values() {
+    let item = parse(&fixture("rare_crossbow_fractured_corrupted_simple")).unwrap();
+    assert!(!item.advanced);
+    assert_eq!(item.base_type, "Gemini Crossbow");
+    assert_eq!(item.item_level, Some(86));
+    assert!(item.corrupted);
+    assert!(item.fractured);
+    let find = |text: &str| {
+        item.modifiers
+            .iter()
+            .find(|m| m.lines[0].text.starts_with(text))
+            .unwrap_or_else(|| panic!("{text}"))
+    };
+    let elemental = find("135% increased Elemental Damage with Attacks");
+    assert!(elemental.fractured);
+    assert_eq!(elemental.tier, None);
+    let lightning = find("Adds 9 to 313 Lightning Damage");
+    assert!(lightning.desecrated);
+    assert_eq!(lightning.lines[0].template, "Adds # to # Lightning Damage");
+    let values: Vec<f64> = lightning.lines[0].values.iter().map(|r| r.value).collect();
+    assert_eq!(values, [9.0, 313.0]);
+    assert!(find("24% chance to gain Onslaught").crafted);
+    assert_eq!(
+        item.modifiers
+            .iter()
+            .filter(|m| m.kind == ModKind::Rune)
+            .count(),
+        2
+    );
+    assert_eq!(find("Loads an additional bolt").kind, ModKind::Implicit);
+}
+
 #[test]
 fn rune_desecrated_and_fractured_markers() {
     let item = parse(&fixture("crossbow_marked_advanced")).unwrap();

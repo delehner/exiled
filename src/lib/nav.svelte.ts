@@ -6,7 +6,7 @@
  * slot" or "craft this", from a build slot to its craft plan or upgrades, from a guide
  * step to the gear it asks for. Views never import each other; they only navigate.
  *
- * App.svelte renders the view of `nav.route` (views not built yet show a placeholder) and
+ * App.svelte renders the panel of `nav.route` (every view has its own) and
  * offers back; a panel links to another feature by calling `navigate`, never by importing
  * it. The checked item itself stays on the Rust side (`get_last_check`).
  *
@@ -34,6 +34,8 @@ export type Route =
   | { view: "craft"; target: ItemSource }
   /** The assistant chat; `prompt` pre-fills (never sends) a question. */
   | { view: "agent"; prompt?: string }
+  /** Wealth over time: gear (last build price) and the currency the player typed in. */
+  | { view: "wealth" }
   | { view: "settings" };
 
 export type View = Route["view"];

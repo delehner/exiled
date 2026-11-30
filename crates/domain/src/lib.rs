@@ -25,33 +25,51 @@
 //! - [`build`]: [`BuildProfile`] and the per-slot targets ([`SlotTarget`], [`StatTarget`]).
 //! - [`price`]: [`Price`], [`Rates`], [`BuildCostSummary`].
 //! - [`craft`]: [`CraftTarget`], [`CraftPlanSummary`], [`CraftPlanner`].
-//! - [`upgrade`]: [`SlotComparison`], [`UpgradeSuggestion`].
+//! - [`upgrade`]: [`SlotComparison`], [`UpgradeSuggestion`], [`UpgradeReport`] (with the
+//!   build-wide [`InvestmentPlan`]).
 //! - [`guide`]: [`GuideStep`], [`GuidePosition`].
 //! - [`tools`]: the agent's typed tools, their network use and the per-message budget.
+//! - [`vendor`]: the vendor search string and the "for your build" verdict
+//!   ([`VendorSearch`], [`BuildVerdict`]).
 //! - [`telemetry`]: opt-in consent (off by default, terms version) and where crafting
 //!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
+#[doc(hidden)]
+pub mod catalog;
 pub mod craft;
 pub mod guide;
 pub mod price;
 pub mod progress;
 pub mod slot;
 pub mod telemetry;
+pub mod text;
 pub mod tools;
 pub mod upgrade;
+pub mod vendor;
 
-pub use build::{BuildProfile, SlotTarget, StatKind, StatTarget};
-pub use craft::{CraftError, CraftPlanSummary, CraftPlanner, CraftTarget, Figures};
-pub use guide::{GemAction, GuidePosition, GuideStep, GuideStepKind};
+pub use build::{BuildProfile, SlotTarget, StatKind, StatOrigin, StatTarget};
+pub use craft::{
+    CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans, CraftRequest,
+    CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind, FlowMethodKind, FlowMod, FlowStep,
+};
+pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 pub use progress::CharacterProgress;
 pub use telemetry::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};
+pub use text::Text;
 pub use tools::{
     Admission, ItemRef, NetworkUse, PricedItem, ToolBackend, ToolCall, ToolError, ToolName,
     ToolOutput, ToolSpec, TradePermit, TurnBudget, TurnLimits,
 };
-pub use upgrade::{SlotComparison, StatDelta, UpgradeSource, UpgradeSuggestion};
+pub use upgrade::{
+    InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver, StatDelta, UpgradeReport,
+    UpgradeSource, UpgradeSuggestion,
+};
+pub use vendor::{
+    BuildVerdict, CraftBase, TermRole, TermStatus, VendorPreset, VendorSearch, VendorTerm,
+    VerdictKind,
+};
 
 use std::future::Future;
 use std::pin::Pin;
@@ -74,6 +92,7 @@ mod json_shape {
             act: Some(1),
             kind: GuideStepKind::Passives { nodes: vec![1, 2] },
             text: "Allocate".into(),
+            message: None,
         };
         let json = serde_json::to_value(&step).unwrap();
         assert_eq!(
@@ -142,10 +161,14 @@ mod json_shape {
                 stats: vec![StatTarget {
                     template: "+#% to Fire Resistance".into(),
                     min: Some(30.0),
+                    values: vec![30.0],
                     max_tier: None,
                     kind: StatKind::Suffix,
+                    origin: Default::default(),
                     weight: 1.0,
                 }],
+                item_level: None,
+                corrupted: false,
             }],
         };
         let json = serde_json::to_value(&profile).unwrap();
@@ -174,6 +197,27 @@ mod json_shape {
         assert_eq!(
             serde_json::to_value(Figures::Simulated).unwrap(),
             "simulated"
+        );
+    }
+
+    #[test]
+    fn upgrade_plan_enums_are_snake_case() {
+        assert_eq!(
+            serde_json::to_value(RiskView::Conservative).unwrap(),
+            "conservative"
+        );
+        assert_eq!(serde_json::to_value(Solver::DpTabu).unwrap(), "dp_tabu");
+        let report = UpgradeReport {
+            suggestions: Vec::new(),
+            expected: None,
+            conservative: None,
+            notes: vec!["n".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(ToolOutput::SuggestUpgrades(Box::new(report))).unwrap(),
+            serde_json::json!({"tool": "suggest_upgrades", "result": {
+                "suggestions": [], "expected": null, "conservative": null, "notes": ["n"]
+            }})
         );
     }
 

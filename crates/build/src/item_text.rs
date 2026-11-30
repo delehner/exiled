@@ -298,6 +298,34 @@ mod tests {
         assert_eq!(item.modifiers[1].lines[0].text, "+70 to maximum Life");
     }
 
+    /// Denilson's crossbow as PoB exports it (`tests/fixtures/pob_item_*`): item level,
+    /// fractured, desecrated and crafted markers and corruption survive the conversion.
+    #[test]
+    fn crossbow_with_fractured_desecrated_and_crafted_mods() {
+        let raw = include_str!("../tests/fixtures/pob_item_crossbow_fractured_desecrated.txt");
+        let converted = to_game_text(raw, &VariantAttrs::default()).expect("PoB item text");
+        let item = item_parser::parse(&converted.text).expect("converted text parses");
+        assert_eq!(item.item_level, Some(86));
+        assert!(item.corrupted);
+        let find = |start: &str| {
+            item.modifiers
+                .iter()
+                .find(|m| m.lines[0].text.starts_with(start))
+                .unwrap_or_else(|| panic!("{start}"))
+        };
+        assert!(find("135% increased Elemental Damage").fractured);
+        assert!(find("Adds 9 to 313 Lightning Damage").desecrated);
+        assert!(find("24% chance to gain Onslaught").crafted);
+        assert_eq!(find("Loads an additional bolt").kind, ModKind::Implicit);
+        assert_eq!(
+            item.modifiers
+                .iter()
+                .filter(|m| m.kind == ModKind::Rune)
+                .count(),
+            4
+        );
+    }
+
     #[test]
     fn filters_unique_variants() {
         let raw = "Rarity: UNIQUE\nSome Unique\nIron Ring\nVariant: Old\nVariant: New\n\

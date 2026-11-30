@@ -1,0 +1,108 @@
+{
+  "source": "Hand-written from the official patch notes and in-game item texts; see docs/research/crafting-data.md (section 2). Each operation cites its source.",
+  "since": "0.5.5",
+  "rarities": {
+    "normal": { "prefixes": 0, "suffixes": 0 },
+    "magic": { "prefixes": 1, "suffixes": 1 },
+    "rare": { "prefixes": 3, "suffixes": 3 }
+  },
+  "class_limits": {
+    "Jewel": {
+      "normal": { "prefixes": 0, "suffixes": 0 },
+      "magic": { "prefixes": 1, "suffixes": 1 },
+      "rare": { "prefixes": 2, "suffixes": 2 }
+    }
+  },
+  "limits": { "crafted": 1, "desecrated": 1 },
+  "operations": {
+    "normal_to_magic": {
+      "source": "Orb of Transmutation: \"Upgrades a Normal item to a Magic item with 1 modifier\"",
+      "requires": { "rarity": ["normal"] },
+      "effects": [{ "op": "set_rarity", "rarity": "magic" }, { "op": "add_random" }]
+    },
+    "magic_add": {
+      "source": "Orb of Augmentation: \"Augments a Magic item with a new random modifier\"",
+      "requires": { "rarity": ["magic"], "free_affix": true },
+      "effects": [{ "op": "add_random" }]
+    },
+    "magic_to_rare": {
+      "source": "Regal Orb: \"Upgrades a Magic item to a Rare item, adding 1 modifier\"",
+      "requires": { "rarity": ["magic"] },
+      "effects": [{ "op": "set_rarity", "rarity": "rare" }, { "op": "add_random" }]
+    },
+    "rare_add": {
+      "source": "Exalted Orb: \"Augments a Rare item with a new random modifier\"",
+      "requires": { "rarity": ["rare"], "free_affix": true },
+      "effects": [{ "op": "add_random" }]
+    },
+    "rare_swap": {
+      "source": "Chaos Orb: \"Removes a random modifier and augments a Rare item with a new random modifier\"",
+      "requires": { "rarity": ["rare"], "min_mods": 1 },
+      "effects": [{ "op": "remove_random" }, { "op": "add_random" }]
+    },
+    "normal_to_rare_four": {
+      "source": "Orb of Alchemy: \"Upgrades a Normal or Magic item to a Rare item with 4 random modifiers\" (modelled for Normal items only: what happens to a Magic item's mods is unconfirmed)",
+      "requires": { "rarity": ["normal"] },
+      "effects": [{ "op": "set_rarity", "rarity": "rare" }, { "op": "add_random", "count": 4 }]
+    },
+    "remove_one": {
+      "source": "Orb of Annulment: \"Removes a random modifier from an item\" (never fractured mods)",
+      "requires": { "rarity": ["magic", "rare"], "min_mods": 1 },
+      "effects": [{ "op": "remove_random" }]
+    },
+    "reroll_values": {
+      "source": "Divine Orb: \"Randomises the numeric values of modifiers on an item\"",
+      "requires": { "rarity": ["magic", "rare"], "min_mods": 1 },
+      "effects": [{ "op": "reroll_values" }]
+    },
+    "essence": {
+      "source": "Lesser, normal and Greater Essences: \"Upgrades a Magic item to a Rare item, adding a guaranteed modifier\"",
+      "requires": { "rarity": ["magic"] },
+      "effects": [{ "op": "set_rarity", "rarity": "rare" }, { "op": "add_guaranteed", "mods": [] }]
+    },
+    "perfect_essence": {
+      "source": "Perfect Essences: \"Removes a random modifier and augments a Rare item with a new guaranteed modifier\"",
+      "requires": { "rarity": ["rare"], "min_mods": 1 },
+      "effects": [{ "op": "remove_random" }, { "op": "add_guaranteed", "mods": [] }]
+    },
+    "fracture": {
+      "source": "Fracturing Orb: \"Fracture a random modifier on a rare item with at least 4 modifiers, locking it in place.\" (gated behind Atlas passives since 0.5.0; docs/research/crafting-data.md 2.4)",
+      "requires": { "rarity": ["rare"], "min_total_mods": 4, "max_fractured": 0 },
+      "effects": [{ "op": "fracture" }]
+    },
+    "foresee": {
+      "source": "Hinekora's Lock: \"Allows an item to foresee the result of the next Currency item used on it.\" \"Modifying the item in any way removes the ability to foresee.\"",
+      "effects": [{ "op": "foresee" }]
+    },
+    "desecrate_weapon": {
+      "source": "Jawbone: \"Desecrates a Rare Weapon or Quiver\"; the revealed options come from the item's pool and the Abyssal (Ulaman, Amanamu, Kurgal) mods, the best one kept; the reveal shows 3 options (checked in game; Omen of Abyssal Echoes rerolls them once); regular mods among them: seen in game (a Desecrated Prefix \"Vapourising\" Tier 1, the regular lightning mod, item_parser fixture rare_crossbow_fractured_corrupted) and in PoE2DB's community note, not in the official notes, so modelled as an assumption; \"Items with Desecrated Modifiers cannot be Desecrated again\"; a full item loses a random mod (docs/research/crafting-data.md 2.7)",
+      "requires": { "rarity": ["rare"], "any_tag": ["weapon", "quiver", "wand", "staff", "sceptre"] },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_weapon_low": {
+      "source": "Gnawed Jawbone: as desecrate_weapon, \"Maximum Item Level 64\"",
+      "requires": { "rarity": ["rare"], "any_tag": ["weapon", "quiver", "wand", "staff", "sceptre"], "max_item_level": 64 },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_armour": {
+      "source": "Rib: \"Desecrates a Rare Armour\"; as desecrate_weapon (docs/research/crafting-data.md 2.7)",
+      "requires": { "rarity": ["rare"], "any_tag": ["armour"] },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_armour_low": {
+      "source": "Gnawed Rib: as desecrate_armour, \"Maximum Item Level 64\"",
+      "requires": { "rarity": ["rare"], "any_tag": ["armour"], "max_item_level": 64 },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_jewellery": {
+      "source": "Collarbone: \"Desecrates a Rare Amulet, Ring or Belt\"; as desecrate_weapon (docs/research/crafting-data.md 2.7)",
+      "requires": { "rarity": ["rare"], "any_tag": ["ring", "amulet", "belt"] },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    },
+    "desecrate_jewellery_low": {
+      "source": "Gnawed Collarbone: as desecrate_jewellery, \"Maximum Item Level 64\"",
+      "requires": { "rarity": ["rare"], "any_tag": ["ring", "amulet", "belt"], "max_item_level": 64 },
+      "effects": [{ "op": "add_random", "pool": "desecrated", "with_regular": true, "choose_from": 3, "make_room": true }]
+    }
+  }
+}

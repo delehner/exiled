@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import type { HotkeyAction, HotkeyCheck, HotkeyProblem, Hotkeys } from "./types";
 
@@ -63,7 +64,7 @@
       }
       recording = true;
     } catch (e: unknown) {
-      problem = { action, level: "error", message: `Could not record: ${errorText(e)}` };
+      problem = { action, level: "error", message: t("hotkey.recordFailed", { reason: errorText(e) }) };
     } finally {
       starting = false;
     }
@@ -173,15 +174,15 @@
     aria-pressed={recording}
   >
     {#if recording}
-      {partial ? `${partial}+…` : "Press keys… (Esc cancels)"}
+      {partial ? `${partial}+…` : t("hotkey.pressKeys")}
     {:else if current}
       <kbd>{current}</kbd>
     {:else}
-      Off
+      {t("hotkey.off")}
     {/if}
   </button>
   {#if current && !recording}
-    <button class="clear" disabled={disabled || busy} onclick={() => finish(null)} aria-label="Turn off the {label} hotkey"
+    <button class="clear" disabled={disabled || busy} onclick={() => finish(null)} aria-label={t("hotkey.turnOff", { label })}
       >×</button
     >
   {/if}
@@ -206,45 +207,34 @@
     min-width: 9em;
     padding: 1px 6px;
     font: inherit;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: inherit;
     text-align: center;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
     cursor: pointer;
   }
   .keys.recording {
-    border-color: #c8a46a;
-    color: #c8a46a;
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .clear {
     padding: 0 4px;
     font: inherit;
-    color: #9a9080;
+    color: var(--text-muted);
     background: none;
     border: none;
     cursor: pointer;
   }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
-  kbd {
-    font: inherit;
-  }
   .problem {
     margin: 0 0 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .problem.error {
-    color: #e07a6a;
+    color: var(--danger);
   }
   .problem.warning {
-    color: #d9b45a;
+    color: var(--accent);
   }
 </style>

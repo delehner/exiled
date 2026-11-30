@@ -201,6 +201,9 @@ mod tests {
             trade_enabled: true,
             searches: 3,
             stopped: None,
+            stopped_text: None,
+            priced_at: 0,
+            reused: 0,
         };
         let summary = cost.summary();
         assert!(summary.partial);
@@ -232,6 +235,7 @@ mod tests {
             base: Some(200.0),
             listings: Some(10),
             url: None,
+            at: None,
         };
         let cost = BuildCost {
             league: Some("Standard".into()),
@@ -259,6 +263,9 @@ mod tests {
             trade_enabled: true,
             searches: 1,
             stopped: Some("cancelled".into()),
+            stopped_text: None,
+            priced_at: 0,
+            reused: 0,
         };
         let summary = cost.summary();
         assert!(summary.partial);

@@ -1,0 +1,18 @@
+[
+ {
+  "_index": 0,
+  "Id": "Jewellery",
+  "ItemClasses": [
+   0
+  ],
+  "Text": "Jewellery"
+ },
+ {
+  "_index": 1,
+  "Id": "Weapon",
+  "ItemClasses": [
+   1
+  ],
+  "Text": "Weapon"
+ }
+]

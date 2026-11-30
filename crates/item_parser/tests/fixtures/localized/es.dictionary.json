@@ -1,0 +1,106 @@
+{
+ "language": "es",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Rini": "gem",
+  "Rulufu": "magic",
+  "Nirume": "normal",
+  "Risorez manudugefo": "currency",
+  "Buta": "rare",
+  "Runeg": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Medup laz tinigi"
+  ],
+  "quality": [
+   "Gutasuz",
+   "Gutasuz laz tinigi"
+  ],
+  "stack_size": [
+   "Babodu laz mof zagu"
+  ],
+  "corrupted": [
+   "Kavunola"
+  ],
+  "mirrored": [
+   "Lakolurer"
+  ],
+  "unidentified": [
+   "Mit tenupalobur"
+  ],
+  "fractured_item": [
+   "Tinigi zobabulata"
+  ],
+  "implicit": [
+   "Pag. nozevonar",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "laz fakeduganiv",
+   "(crafted)"
+  ],
+  "fractured": [
+   "zobabulata",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "ruririnad",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Pag. laz vizubas"
+  ],
+  "suffix": [
+   "Pag. laz genage"
+  ],
+  "unique": [
+   "Pag. runeg"
+  ]
+ },
+ "classes": {
+  "gomesi": "Rings",
+  "durovok": "Rings",
+  "pabo": "Bows",
+  "lufop": "Bows",
+  "risorez manudugefo tapumekil": "Stackable Currency"
+ },
+ "names": {
+  "Gomesi laz gudeda": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Pabo laz sufot galipo": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "Bela zofakezi": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "# lus mof nube dorizi": "# to maximum Life",
+  "#% lus mof ludakuvafes nib masos": "#% to Fire Resistance",
+  "#% lus mof ludakuvafes nib bokos": "#% to Cold Resistance",
+  "#% lus mof ludakuvafes nib bage": "#% to Lightning Resistance",
+  "# lus mof rumumama": "# to Dexterity",
+  "kozi fatufa paropamud tan #%": "#% increased Physical Damage",
+  "# lus mof dalodideb": "# to Accuracy Rating",
+  "fikodo laz # lus # laz kozi laz masos": "Adds # to # Fire Damage",
+  "ridararuv laz tevemo sizokanet tan #%": "#% increased Attack Speed"
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "language": "zh-CN",
+ "realm": "tencent",
+ "supported": false,
+ "rarities": {
+  "乙巳": "normal",
+  "癸壬": "unique",
+  "午卯": "rare",
+  "丁己": "magic"
+ },
+ "labels": {
+  "item_level": [
+   "午戊午申"
+  ],
+  "quality": [
+   "乙午庚酉"
+  ],
+  "stack_size": [
+   "酉戌未亥"
+  ],
+  "corrupted": [
+   "巳壬己"
+  ],
+  "mirrored": [
+   "巳未亥"
+  ],
+  "implicit": [
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "(crafted)"
+  ],
+  "fractured": [
+   "(fractured)"
+  ],
+  "desecrated": [
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ]
+ },
+ "classes": {
+  "丁": "Bows",
+  "午酉": "Rings"
+ },
+ "names": {
+  "巳酉戌丑": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  }
+ },
+ "stats": {
+  "# 卯丑申丁": "# to maximum Life",
+  "乙辰寅丙 #%": "#% to Fire Resistance",
+  "辰丑辰癸 #%": "#% to Cold Resistance",
+  "丁巳巳午 #%": "#% to Lightning Resistance",
+  "# 巳子": "# to Dexterity",
+  "丁戊亥未甲丁 #%": "#% increased Physical Damage",
+  "# 丙癸庚": "# to Accuracy Rating",
+  "巳癸 # - # 丑丙丑壬": "Adds # to # Fire Damage",
+  "丑戌癸乙酉癸 #%": "#% increased Attack Speed"
+ }
+}

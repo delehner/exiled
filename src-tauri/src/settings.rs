@@ -30,6 +30,10 @@ pub struct Settings {
     /// The overlay told the player once that "Copy the item for me" is on (shown after an
     /// update or a first install, until dismissed), so they know exiled presses Ctrl+C.
     pub copy_item_notice_seen: bool,
+    /// "Vendor search hotkey": one press, with Path of Exile 2 in front, fills the game's
+    /// search box with the vendor search (Ctrl+F, Ctrl+A, Ctrl+V once, clipboard restored;
+    /// `vendor_hotkey.rs`). Off by default; its key is `hotkeys.vendor_search`.
+    pub vendor_hotkey: bool,
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
@@ -38,10 +42,120 @@ pub struct Settings {
     /// defaults when loaded, unless the player changed them.
     #[serde(default = "legacy_defaults_version")]
     pub hotkey_defaults_version: u32,
+    /// The assistant's AI provider. The player's own key (BYOK) is kept in the OS keyring,
+    /// never here.
+    #[serde(deserialize_with = "provider_or_default")]
+    pub assistant_provider: AssistantProvider,
+    /// Model id sent to the provider. The default lives here, in the settings, not in the
+    /// agent code; the player can pick another one.
+    pub assistant_model: String,
+    /// "Let the assistant search trade": one trade search per message, only while trade
+    /// pricing is on too. Off by default (ADR 0009).
+    pub assistant_trade: bool,
+    /// "Share level and zone with the AI provider": level, class/ascendancy and zone from
+    /// the game log, only while the log is on too. Off by default (CLAUDE.md, ADR 0009).
+    pub assistant_share_progress: bool,
+    /// Crafting telemetry consent: off by default; changed only by the terms screen, turning
+    /// it off and the deletion request (`telemetry.rs`), never by a settings save.
+    pub telemetry: domain::TelemetryConsent,
+    /// UI scale of the overlay, in percent ([`UI_SCALE_MIN`]..=[`UI_SCALE_MAX`]), for
+    /// readable text on 1440p and 4K screens.
+    pub ui_scale_pct: u16,
+    /// Where the player left the overlay window (`None` = the default place). Saved by the
+    /// app when the window is moved or resized (`overlay.rs`), never by a settings save.
+    pub window: Option<WindowGeometry>,
+    /// Show the launcher button (a small always-on-top button that shows or hides the
+    /// overlay). On by default.
+    pub launcher_enabled: bool,
+    /// Where the player left the launcher (`None` = the default place); only its position
+    /// is used. Saved by the app, like `window`.
+    pub launcher_position: Option<WindowGeometry>,
+    /// Currency units for money and budgets: the global default (Settings) and the last
+    /// unit picked in each view (saved by `set_view_unit`, never by a settings save).
+    /// Files from before units get the defaults (divines; the Craft budget in exalted, as
+    /// it was).
+    pub currency_units: pricing::UnitPrefs,
+    /// Language of the overlay (a BCP 47 tag from [`UI_LANGUAGES`]); `None` = the system's,
+    /// English when the system's is not one of them. Read by the UI.
+    pub ui_language: Option<String>,
+    /// Language of the game client whose item text the price check reads; `None` = auto
+    /// (English, or the language the text is in). Picks the dictionary to download at start.
+    /// An unknown value (a newer version's) reads as auto.
+    #[serde(deserialize_with = "language_or_auto")]
+    pub game_language: Option<item_parser::ClientLanguage>,
 }
+
+/// Languages the overlay is translated to (`src/lib/i18n/`).
+pub const UI_LANGUAGES: [&str; 7] = ["en", "pt-BR", "es", "ru", "zh-CN", "ja", "ko"];
+
+/// A window's outer position and size, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Largest window side kept from the file; bigger values are treated as corrupt.
+const MAX_WINDOW_SIDE: u32 = 16_384;
+
+impl WindowGeometry {
+    fn usable(&self) -> bool {
+        (1..=MAX_WINDOW_SIDE).contains(&self.width) && (1..=MAX_WINDOW_SIDE).contains(&self.height)
+    }
+}
+
+pub const UI_SCALE_MIN: u16 = 90;
+pub const UI_SCALE_MAX: u16 = 150;
 
 fn legacy_defaults_version() -> u32 {
     1
+}
+
+/// AI providers the assistant can use. Anthropic first; others come later behind the
+/// same `agent::LlmProvider` trait.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantProvider {
+    #[default]
+    Anthropic,
+}
+
+/// An unknown provider in the file (e.g. written by a newer version) falls back to the
+/// default instead of making the whole file invalid.
+fn provider_or_default<'de, D>(deserializer: D) -> Result<AssistantProvider, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn language_or_auto<'de, D>(
+    deserializer: D,
+) -> Result<Option<item_parser::ClientLanguage>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok().flatten())
+}
+
+/// Model used until the player picks another: Claude Sonnet 5.5, the best mix of speed
+/// and reasoning in Anthropic's model list (the settings also suggest Haiku 5.5 and
+/// Opus 5.5).
+pub const DEFAULT_ASSISTANT_MODEL: &str = "claude-sonnet-5-5";
+const MAX_MODEL_LEN: usize = 100;
+
+/// A model id as the provider names it: ASCII letters, digits and `-._:@/`, at most
+/// [`MAX_MODEL_LEN`] characters.
+fn valid_model(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= MAX_MODEL_LEN
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:@/".contains(c))
 }
 
 impl Default for Settings {
@@ -54,18 +168,40 @@ impl Default for Settings {
             league: None,
             copy_item: true,
             copy_item_notice_seen: false,
+            vendor_hotkey: false,
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            assistant_provider: AssistantProvider::Anthropic,
+            assistant_model: DEFAULT_ASSISTANT_MODEL.to_string(),
+            assistant_trade: false,
+            assistant_share_progress: false,
+            telemetry: domain::TelemetryConsent::default(),
+            ui_scale_pct: 100,
+            window: None,
+            launcher_enabled: true,
+            launcher_position: None,
+            currency_units: pricing::UnitPrefs::default(),
+            ui_language: None,
+            game_language: None,
         }
     }
 }
 
 impl Settings {
-    /// Range clamped, blank log path = auto, blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
+    /// The hotkeys to register: the vendor search only while its setting is on.
+    pub fn registered_hotkeys(&self) -> hotkey::Hotkeys {
+        self.hotkeys.registered(self.vendor_hotkey)
+    }
+
+    /// Range and UI scale clamped, unusable window places dropped, blank log path = auto,
+    /// blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
     /// them with [`hotkey::Hotkeys::check`] and the file path with [`Settings::loaded`].
     pub fn validated(self) -> Self {
         Self {
             trade_range_pct: self.trade_range_pct.clamp(1, 50),
+            ui_scale_pct: self.ui_scale_pct.clamp(UI_SCALE_MIN, UI_SCALE_MAX),
+            window: self.window.filter(WindowGeometry::usable),
+            launcher_position: self.launcher_position.filter(WindowGeometry::usable),
             log_path: self
                 .log_path
                 .map(|p| p.trim().trim_matches('"').trim().to_owned())
@@ -74,6 +210,14 @@ impl Settings {
                 .league
                 .map(|l| l.trim().to_owned())
                 .filter(|l| !l.is_empty()),
+            currency_units: self.currency_units.sanitized(),
+            ui_language: self
+                .ui_language
+                .filter(|l| UI_LANGUAGES.contains(&l.as_str())),
+            assistant_model: Some(self.assistant_model.trim())
+                .filter(|m| valid_model(m))
+                .unwrap_or(DEFAULT_ASSISTANT_MODEL)
+                .to_owned(),
             ..self
         }
     }
@@ -82,6 +226,13 @@ impl Settings {
     /// form. A hotkey that fails [`hotkey::Hotkeys::check`] refuses the whole save, with the
     /// message the settings show.
     pub fn validated_from_ui(self) -> Result<Self, String> {
+        let model = self.assistant_model.trim();
+        if !model.is_empty() && !valid_model(model) {
+            return Err(format!(
+                "assistant model: use the id the provider gives (letters, digits and -._:@/, \
+                 at most {MAX_MODEL_LEN} characters)"
+            ));
+        }
         let checked = self.hotkeys.check();
         if let Some(problem) = checked.first_error() {
             return Err(format!(
@@ -178,12 +329,33 @@ mod tests {
                 "league": null,
                 "copy_item": true,
                 "copy_item_notice_seen": false,
+                "vendor_hotkey": false,
                 "hotkeys": {
                     "price_check": "F2",
                     "toggle_overlay": "F3",
-                    "click_through": "F4"
+                    "click_through": "F4",
+                    "vendor_search": "F6"
                 },
-                "hotkey_defaults_version": 2
+                "hotkey_defaults_version": 2,
+                "assistant_provider": "anthropic",
+                "assistant_model": "claude-sonnet-5-5",
+                "assistant_trade": false,
+                "assistant_share_progress": false,
+                "telemetry": {
+                    "enabled": false,
+                    "accepted_version": null,
+                    "data_types": [],
+                    "accepted_at": null,
+                    "install_id": null
+                },
+                "ui_scale_pct": 100,
+                "window": null,
+                "launcher_enabled": true,
+                "launcher_position": null,
+                "currency_units": {
+                    "default_unit": "Divine Orb",
+                    "views": { "craft": "Exalted Orb" }
+                }
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -205,10 +377,16 @@ mod tests {
         assert_eq!(s.trade_range_pct, 15);
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
+        assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         assert_eq!(
             s.league, None,
             "no league field = poe2scout's current league"
+        );
+        assert_eq!(
+            s.telemetry.state(),
+            domain::TelemetryState::Off,
+            "no telemetry field = off"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -305,6 +483,28 @@ mod tests {
     }
 
     #[test]
+    fn ui_scale_is_clamped_and_bad_window_places_dropped() {
+        let s: Settings = serde_json::from_str(
+            r#"{"ui_scale_pct":400,"window":{"x":10,"y":10,"width":0,"height":600},"launcher_position":{"x":5,"y":5,"width":44,"height":44}}"#,
+        )
+        .unwrap();
+        let s = s.validated();
+        assert_eq!(s.ui_scale_pct, UI_SCALE_MAX);
+        assert_eq!(s.window, None);
+        assert_eq!(s.launcher_position.map(|g| (g.x, g.y)), Some((5, 5)));
+        let s = Settings {
+            ui_scale_pct: 50,
+            ..Settings::default()
+        }
+        .validated();
+        assert_eq!(s.ui_scale_pct, UI_SCALE_MIN);
+        // Files from before these fields: default scale, launcher on, default places.
+        let s: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
+        assert_eq!((s.ui_scale_pct, s.launcher_enabled), (100, true));
+        assert_eq!((s.window, s.launcher_position), (None, None));
+    }
+
+    #[test]
     fn log_path_is_trimmed_and_blank_means_auto() {
         let with = |p: &str| {
             Settings {
@@ -350,6 +550,48 @@ mod tests {
     }
 
     #[test]
+    fn assistant_opt_ins_are_off_and_old_files_get_them_off() {
+        let s: Settings =
+            serde_json::from_str(r#"{"trade_enabled":true,"log_enabled":true}"#).unwrap();
+        assert!(!s.assistant_trade);
+        assert!(!s.assistant_share_progress);
+        assert_eq!(s.assistant_model, DEFAULT_ASSISTANT_MODEL);
+        assert_eq!(s.assistant_provider, AssistantProvider::Anthropic);
+        // An unknown provider (a newer version) keeps the rest of the file.
+        let s: Settings =
+            serde_json::from_str(r#"{"trade_enabled":true,"assistant_provider":"other"}"#).unwrap();
+        assert!(s.trade_enabled);
+        assert_eq!(s.assistant_provider, AssistantProvider::Anthropic);
+    }
+
+    #[test]
+    fn assistant_model_is_checked() {
+        let with = |m: &str| Settings {
+            assistant_model: m.into(),
+            ..Settings::default()
+        };
+        assert_eq!(
+            with("  claude-opus-5-5 ")
+                .validated_from_ui()
+                .unwrap()
+                .assistant_model,
+            "claude-opus-5-5"
+        );
+        assert_eq!(
+            with("   ").validated_from_ui().unwrap().assistant_model,
+            DEFAULT_ASSISTANT_MODEL,
+            "blank = the default"
+        );
+        assert!(with("claude sonnet").validated_from_ui().is_err());
+        assert!(with(&"x".repeat(101)).validated_from_ui().is_err());
+        // From the file: a bad id falls back to the default instead of failing.
+        assert_eq!(
+            with("<script>").validated().assistant_model,
+            DEFAULT_ASSISTANT_MODEL
+        );
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -362,17 +604,77 @@ mod tests {
             league: Some("Dawn of the Hunt".into()),
             copy_item: false,
             copy_item_notice_seen: true,
+            vendor_hotkey: true,
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),
                 toggle_overlay: None,
-                click_through: Some("F6".into()),
+                click_through: Some("F7".into()),
+                vendor_search: Some("Alt+V".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            assistant_provider: AssistantProvider::Anthropic,
+            assistant_model: "claude-haiku-5-5".into(),
+            assistant_trade: true,
+            assistant_share_progress: true,
+            telemetry: domain::TelemetryConsent::accept(
+                "2026-12-11T00:00:00Z".into(),
+                "0123456789abcdef0123456789abcdef".into(),
+            ),
+            ui_scale_pct: 125,
+            window: Some(WindowGeometry {
+                x: -1200,
+                y: 80,
+                width: 720,
+                height: 1080,
+            }),
+            launcher_enabled: false,
+            launcher_position: Some(WindowGeometry {
+                x: 24,
+                y: 540,
+                width: 66,
+                height: 66,
+            }),
+            currency_units: pricing::UnitPrefs {
+                default_unit: "Chaos Orb".into(),
+                views: [(pricing::UnitView::Wealth, "Exalted Orb".to_string())].into(),
+            },
+            ui_language: Some("pt-BR".into()),
+            game_language: Some(item_parser::ClientLanguage::Russian),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
         std::fs::write(&file, "not json").unwrap();
         assert_eq!(load(&file), Settings::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_ui_language_falls_back_to_the_system() {
+        let s: Settings =
+            serde_json::from_str(r#"{"ui_language":"xx","game_language":"ko"}"#).unwrap();
+        let s = s.validated();
+        assert_eq!(s.ui_language, None);
+        assert_eq!(s.game_language, Some(item_parser::ClientLanguage::Korean));
+        let s: Settings =
+            serde_json::from_str(r#"{"game_language":"de","trade_enabled":true}"#).unwrap();
+        assert_eq!(s.game_language, None);
+        assert!(s.trade_enabled);
+    }
+
+    #[test]
+    fn currency_units_migrate_and_are_cleaned() {
+        // A file from before currency units.
+        let old: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
+        assert_eq!(old.currency_units, pricing::UnitPrefs::default());
+        let edited: Settings = serde_json::from_str(
+            r#"{"currency_units":{"default_unit":" ","views":{"wealth":" Chaos Orb ","nope":"x"}}}"#,
+        )
+        .unwrap();
+        let edited = edited.validated();
+        assert_eq!(edited.currency_units.default_unit, "Divine Orb");
+        assert_eq!(
+            edited.currency_units.unit(pricing::UnitView::Wealth),
+            "Chaos Orb"
+        );
     }
 }

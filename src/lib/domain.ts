@@ -22,11 +22,19 @@ export interface StatTarget {
   template: string;
   /** The exact PoB roll. */
   min: number | null;
-  /** Worst acceptable tier (1 = best), when the item text shows tiers. */
+  /** Worst acceptable tier (1 = best), when the item text shows tiers or the planner
+   * mapped the rolled values to one. */
   max_tier: number | null;
   kind: StatKind;
+  /** Every number on the line (`min` is the first). */
+  values: number[];
+  /** How the line got on the item. */
+  origin: StatOrigin;
   weight: number;
 }
+
+/** `domain::StatOrigin`. */
+export type StatOrigin = "rolled" | "fractured" | "desecrated" | "crafted";
 
 /** `domain::SlotTarget`. */
 export interface SlotTarget {
@@ -38,6 +46,8 @@ export interface SlotTarget {
   rarity: string | null;
   unique_name: string | null;
   stats: StatTarget[];
+  item_level: number | null;
+  corrupted: boolean;
 }
 
 /** `domain::BuildProfile`. */
@@ -100,6 +110,8 @@ export interface CraftTarget {
   base_type: string | null;
   min_item_level: number | null;
   stats: StatTarget[];
+  /** What the target leaves out and why (runes, corruption) and what the planner did with a line marked crafted. */
+  notes: string[];
 }
 
 /** `domain::Figures`. */
@@ -109,6 +121,7 @@ export type Figures = "exact" | "simulated";
 export interface CraftPlanSummary {
   target: CraftTarget;
   method: string;
+  method_text?: Text | null;
   base_unit: string;
   /** Excludes everything in `unpriced` (counted as free). */
   expected_cost: number | null;
@@ -120,9 +133,97 @@ export interface CraftPlanSummary {
   expected_attempts: number | null;
   figures: Figures;
   steps: string[];
+  /** `steps` as codes, one per step (empty when unknown). */
+  step_texts?: Text[];
   unpriced: string[];
   data_version: string;
   /** Where the probabilities came from. */
+  weights: WeightsOrigin;
+  /** The plan as a flow chart (empty for the optimal policy). */
+  flow?: FlowStep[];
+  /** Simulated total cost at the 5th, 10th ... 95th percentile (19 values); may be empty. */
+  cost_quantiles?: number[];
+}
+
+export type FlowKind = "use" | "use_until" | "decision" | "repeat" | "foresee" | "restart" | "stop";
+export type FlowMethodKind = "currency" | "essence" | "omen" | "bones";
+
+/** `domain::FlowMod`: a mod a random addition can pick, with its chance. */
+export interface FlowMod {
+  label: string;
+  probability: number;
+  wanted: boolean;
+}
+
+/** `domain::FlowStep`: one node of the flow chart, with the simulation's figures per attempt. */
+export interface FlowStep {
+  id: number;
+  depth: number;
+  otherwise: boolean;
+  kind: FlowKind;
+  method: string | null;
+  method_kind: FlowMethodKind | null;
+  /** `add_random`, `add_prefix`, `add_suffix`, `add_desecrated`, `add_guaranteed`, `remove_random`, `fracture`, `reroll`, `set_rarity`, `foresee`. */
+  effects: string[];
+  condition?: Text | null;
+  max_uses: number | null;
+  unit_cost: number | null;
+  guaranteed: string[];
+  pool: FlowMod[];
+  reach: number | null;
+  uses: number | null;
+  progress: number | null;
+  cost: number | null;
+  ends_hit: number | null;
+  ends_miss: number | null;
+}
+
+/** `domain::CraftRequest`. Money in the base unit; `cancel` stays on the Rust side. */
+export interface CraftRequest {
+  budget: number | null;
+  /** Only these currencies (price names); empty = any with a price. */
+  currencies: string[];
+  /** Plans to return; 0 = the planner's default. */
+  top: number;
+  time_budget_ms: number | null;
+  /** Tiers below a rolled value's own tier also accepted (0 = that tier or better). */
+  tier_tolerance: number;
+  /** Price of a base with the fractured target mod, when known (base unit). */
+  fractured_base_price: number | null;
+}
+
+/** `domain::CraftRisk`. */
+export type CraftRisk = "low" | "medium" | "high" | "unknown";
+
+/** `domain::CraftPlanOption`. */
+export interface CraftPlanOption {
+  id: string;
+  /** The optimal policy (decides at every step) rather than a fixed recipe. */
+  policy: boolean;
+  chance_within_budget: number | null;
+  risk: CraftRisk;
+  notes: string[];
+  note_texts?: Text[];
+  plan: CraftPlanSummary;
+}
+
+/** `domain::CraftSkipped`. */
+export interface CraftSkipped {
+  id: string;
+  reason: string;
+  reason_text?: Text | null;
+}
+
+/** `domain::CraftPlans`: cheapest expected cost first; every number is an estimate. */
+export interface CraftPlans {
+  target: CraftTarget;
+  base_unit: string;
+  options: CraftPlanOption[];
+  skipped: CraftSkipped[];
+  /** Target stats the crafting data has no mod for (left out). */
+  unmatched: string[];
+  timed_out: boolean;
+  data_version: string;
   weights: WeightsOrigin;
 }
 
@@ -156,6 +257,45 @@ export interface UpgradeSuggestion {
   gain_per_divine: number | null;
 }
 
+/** `domain::RiskView`: crafts at their mean or at their p90. */
+export type RiskView = "expected" | "conservative";
+
+/** `domain::Solver`. */
+export type Solver = "unbounded" | "exact_dp" | "dp_tabu";
+
+/** `domain::InvestmentStep`. `suggestion.gain_per_divine` is the marginal one. */
+export interface InvestmentStep {
+  suggestion: UpgradeSuggestion;
+  marginal_gain: number;
+  cumulative_cost: number;
+  guide: string[];
+  guide_texts?: Text[];
+}
+
+/** `domain::InvestmentPlan`: one option per slot within the budget, in the order to invest. */
+export interface InvestmentPlan {
+  view: RiskView;
+  /** In the base unit. */
+  budget: number | null;
+  base_unit: string;
+  divine_price: number | null;
+  steps: InvestmentStep[];
+  total_cost: number;
+  total_gain: number;
+  /** Chance the whole plan costs at most the budget. */
+  fit_chance: number | null;
+  solver: Solver;
+  unpriced: string[];
+}
+
+/** `domain::UpgradeReport`: what the upgrades view and the agent's `suggest_upgrades` show. */
+export interface UpgradeReport {
+  suggestions: UpgradeSuggestion[];
+  expected: InvestmentPlan | null;
+  conservative: InvestmentPlan | null;
+  notes: string[];
+}
+
 /** `domain::GuideStepKind` (nested under `GuideStep.kind`, tagged by its own `kind`). */
 export type GuideStepKind =
   | { kind: "passives"; nodes: number[] }
@@ -171,6 +311,8 @@ export interface GuideStep {
   act: number | null;
   kind: GuideStepKind;
   text: string;
+  /** `text` as a code for the overlay's language. */
+  message?: Text | null;
 }
 
 /** `domain::GuidePosition`. */
@@ -179,6 +321,28 @@ export interface GuidePosition {
   area: string | null;
   done: number;
   next: GuideStep[];
+}
+
+/** `domain::GearStat`: one key stat of a gear progression "now" target. */
+export interface GearStat {
+  stat: string;
+  min: number | null;
+  label: string;
+}
+
+/** `domain::GearProgression`: what to wear in a slot now, on the way to the build's item. */
+export interface GearProgression {
+  slots: string[];
+  level: number;
+  fraction: number;
+  now_text: string;
+  now_message?: Text | null;
+  now_stats: GearStat[];
+  goal: SlotTarget;
+  goal_level: number | null;
+  goal_wearable: boolean;
+  goal_budget: number | null;
+  goal_unit: string | null;
 }
 
 /** `domain::WeightsOrigin`: uniform and local are on this machine; server = opt-in aggregates. */
@@ -214,4 +378,52 @@ export interface TelemetryConsent {
   data_types: TelemetryDataType[];
   accepted_at: string | null;
   install_id: string | null;
+}
+
+/** `domain::VendorPreset`. */
+export type VendorPreset = "upgrades" | "crafting_bases";
+
+/** `domain::VendorTerm`: one toggleable term of the vendor search. */
+export interface VendorTerm {
+  id: string;
+  label: string;
+  /** The fragment as the game reads it (case-insensitive regex, no quotes). */
+  pattern: string;
+  /** `any`: one of the alternatives; `all`: a filter every item must match. */
+  role: "any" | "all";
+  priority: number;
+  slots: string[];
+  status: "included" | "off" | "over_limit";
+}
+
+/** `domain::VendorSearch`: what the player pastes in the vendor's search box. */
+export interface VendorSearch {
+  preset: VendorPreset;
+  text: string;
+  length: number;
+  limit: number;
+  terms: VendorTerm[];
+  notes: string[];
+  /** `notes` as codes for the overlay's language, same order. */
+  note_texts: Text[];
+}
+
+/** `domain::VerdictKind`. */
+export type VerdictKind = "upgrade" | "useful" | "crafting_base" | "not_useful";
+
+/** `domain::BuildVerdict`: the price view's "For your build" line. */
+export interface BuildVerdict {
+  kind: VerdictKind;
+  slot: string | null;
+  reason: string;
+  /** `reason` as a code for the overlay's language. */
+  reason_text: Text | null;
+}
+
+/** `domain::Text`: a message as a code and its values (shown with `textOf`, src/lib/i18n/text.ts). */
+export interface Text {
+  code: string;
+  params: Record<string, string>;
+  nested?: Record<string, Text>;
+  items?: Text[];
 }

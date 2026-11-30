@@ -48,6 +48,13 @@ pub struct SlotTarget {
     pub unique_name: Option<String>,
     /// The stats the build wants, from the PoB item's mod lines.
     pub stats: Vec<StatTarget>,
+    /// Item level of the PoB item, when it has one (crafting starts from a base of this
+    /// level).
+    #[serde(default)]
+    pub item_level: Option<u32>,
+    /// The PoB item is corrupted (a crafted copy never is).
+    #[serde(default)]
+    pub corrupted: bool,
 }
 
 impl SlotTarget {
@@ -70,8 +77,10 @@ impl SlotTarget {
             .map(|(m, line)| StatTarget {
                 template: line.template.clone(),
                 min: line.values.first().map(|r| r.value),
+                values: line.values.iter().map(|r| r.value).collect(),
                 max_tier: m.tier,
                 kind: StatKind::from(m.kind),
+                origin: StatOrigin::of(m),
                 weight: 1.0,
             })
             .collect();
@@ -83,6 +92,8 @@ impl SlotTarget {
             rarity: Some(rarity_name(item.rarity).to_string()),
             unique_name: if unique { item.name.clone() } else { None },
             stats,
+            item_level: item.item_level,
+            corrupted: item.corrupted,
         }
     }
 
@@ -110,6 +121,15 @@ pub struct StatTarget {
     /// is usually too strict to craft for (see [`crate::CraftTarget::from_slot`]).
     pub max_tier: Option<u32>,
     pub kind: StatKind,
+    /// Every number on the line, in order (`min` is the first): both ends of "Adds 9 to
+    /// 313 Lightning Damage". Crafting maps a roll to its tier with all of them. Empty when
+    /// unknown.
+    #[serde(default)]
+    pub values: Vec<f64>,
+    /// How the line got on the item: crafting plans a fractured or desecrated mod in its
+    /// own way and never targets a crafted one.
+    #[serde(default)]
+    pub origin: StatOrigin,
     /// Relative importance for comparisons and ranking; 1.0 until the upgrades feature
     /// derives weights (e.g. from PoB's stat sort or the build's main skill).
     pub weight: f64,
@@ -136,6 +156,36 @@ impl StatKind {
             self,
             StatKind::Prefix | StatKind::Suffix | StatKind::Explicit
         )
+    }
+}
+
+/// How a stat line got on the item (`item_parser::Modifier` flags).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatOrigin {
+    /// Rolled by currency (or a line without a marker).
+    #[default]
+    Rolled,
+    /// Fractured: locked on the item; a craft starts from a base that already has it.
+    Fractured,
+    /// Added by desecration (bones), revealed at the Well of Souls.
+    Desecrated,
+    /// Marked crafted (PoB marks essence and alloy mods so): planned through the essence
+    /// that gives it when the crafting data has one.
+    Crafted,
+}
+
+impl StatOrigin {
+    pub fn of(m: &item_parser::Modifier) -> Self {
+        if m.fractured {
+            StatOrigin::Fractured
+        } else if m.desecrated {
+            StatOrigin::Desecrated
+        } else if m.crafted {
+            StatOrigin::Crafted
+        } else {
+            StatOrigin::Rolled
+        }
     }
 }
 
