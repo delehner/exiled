@@ -153,6 +153,8 @@ Rules: commands return data; events only notify. A view opened in the middle of 
 
 Navigating never sends a request to the trade API or reads the clipboard: a view opened by a link shows cached results and waits for a click.
 
+`App.svelte` renders the view of `nav.route` (a tab row for price, build, guide, upgrades and agent; craft opens only from a link, since it needs a target) and a back button; views whose panel is not built yet show `Placeholder.svelte`, which each feature issue replaces with its panel. The price view reads the build (`get_build`) and the item's slots (`item_slots`, a wrapper over `domain::slot::slots_for_item_class`) to decide which links to show: "Compare to my slot" offers the item's slots the build has (all of them when it has none), one button per slot when there are several. A view opened with `last_checked` reads the item with `get_last_check` (memory only; `None` before the first check, after a check that found no item, and after a restart).
+
 ## 7. Policy matrix
 
 | Action | Game input | Clipboard | Trade | poe2scout | Leaves the machine |
