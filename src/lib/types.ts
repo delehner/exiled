@@ -59,3 +59,9 @@ export type CheckEvent =
   | { status: "priced"; item: Item; quote: Quote }
   | { status: "no_price"; item: Item; reason: NoPriceReason }
   | { status: "not_an_item" };
+
+/** A global hotkey that could not be registered at startup (get_hotkey_issues). */
+export interface HotkeyIssue {
+  keys: string;
+  action: string;
+}
