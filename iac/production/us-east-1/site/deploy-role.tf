@@ -1,0 +1,131 @@
+# Role assumed by .github/workflows/site-deploy.yml through GitHub OIDC.
+# Dedicated to this site instead of the account-wide `github-oidc` role
+# (core-infra-aws), which still has AdministratorAccess: this one can only
+# sync the deployment bucket, invalidate and update this distribution, and
+# publish the two Lambda@Edge functions. The OIDC provider itself is shared
+# and managed by core-infra-aws.
+
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
+}
+
+locals {
+  edge_function_arns = [
+    for name in values(module.website.edge_function_names) :
+    "arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:${name}"
+  ]
+}
+
+data "aws_iam_policy_document" "deploy_assume_role" {
+  statement {
+    sid     = "GitHubActionsDefaultBranch"
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [data.aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = [var.github_oidc_subject]
+    }
+  }
+}
+
+resource "aws_iam_role" "deploy" {
+  name                 = "${data.aws_region.current.region}-${var.application_name}-site-deploy-${var.environment}"
+  description          = "Deploys the ${var.site_hostname} site from GitHub Actions (main only)."
+  assume_role_policy   = data.aws_iam_policy_document.deploy_assume_role.json
+  max_session_duration = 3600
+
+  lifecycle {
+    ignore_changes = [tags]
+  }
+}
+
+data "aws_iam_policy_document" "deploy" {
+  statement {
+    sid       = "ListDeploymentBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [module.website.deployment_bucket_arn]
+  }
+
+  statement {
+    sid = "WriteDeploymentBucket"
+    actions = [
+      "s3:PutObject",
+      "s3:DeleteObject",
+    ]
+    resources = ["${module.website.deployment_bucket_arn}/*"]
+  }
+
+  statement {
+    sid = "Distribution"
+    actions = [
+      "cloudfront:CreateInvalidation",
+      "cloudfront:GetInvalidation",
+      "cloudfront:GetDistributionConfig",
+      "cloudfront:UpdateDistribution",
+    ]
+    resources = [module.website.cloudfront_distribution_arn]
+  }
+
+  # ListDistributions has no resource-level permissions (it only accepts "*"):
+  # the workflow uses it, read-only, to find the distribution by its alias.
+  statement {
+    sid       = "FindDistribution"
+    actions   = ["cloudfront:ListDistributions"]
+    resources = ["*"]
+  }
+
+  # Publishing the edge handlers and associating the new versions with the
+  # distribution (CloudFront checks GetFunction and EnableReplication* on the
+  # version being associated).
+  statement {
+    sid = "EdgeFunctions"
+    actions = [
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+      "lambda:UpdateFunctionCode",
+      "lambda:PublishVersion",
+      "lambda:EnableReplication*",
+    ]
+    resources = concat(
+      local.edge_function_arns,
+      [for arn in local.edge_function_arns : "${arn}:*"],
+    )
+  }
+
+  # The Lambda@Edge replicator service-linked role normally exists already
+  # (household created it); allowed only for that service in case it does not.
+  statement {
+    sid       = "EdgeReplicatorRole"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/replicator.lambda.amazonaws.com/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["replicator.lambda.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "deploy" {
+  name   = "${var.application_name}-site-deploy-${var.environment}"
+  role   = aws_iam_role.deploy.id
+  policy = data.aws_iam_policy_document.deploy.json
+}

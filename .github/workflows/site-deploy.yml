@@ -1,0 +1,211 @@
+# Builds site/ (Vite, output site/dist) and deploys it to
+# https://exiled.denilsonlehner.com (iac/production):
+#   1. publishes the Lambda@Edge handlers in edge/ and associates the new
+#      versions with the distribution (no-op when nothing changed; the
+#      functions Terraform creates only hold placeholder code),
+#   2. syncs site/dist to the deployment bucket,
+#   3. invalidates the CloudFront cache.
+# Bucket and distribution follow terraform-aws-website naming:
+#   bucket       = us-east-1-<hostname>
+#   distribution = the one whose alias is <hostname>
+# Runs on push to main touching the site, the edge handlers or this file, and
+# manually (workflow_dispatch, main only: the deploy role trusts main only).
+# Needs iac/production applied, or the run fails at "Configure AWS credentials".
+name: "Site: Deploy"
+
+on:
+    push:
+        branches:
+            - main
+        paths:
+            - "site/**"
+            - "edge/**"
+            - ".github/workflows/site-deploy.yml"
+    workflow_dispatch:
+
+env:
+    APPLICATION_NAME: exiled
+    ENVIRONMENT: production
+    SITE_HOSTNAME: exiled.denilsonlehner.com
+    AWS_ACCOUNT_ID: "REDACTED"
+    AWS_REGION: us-east-1
+
+permissions:
+    id-token: write
+    contents: read
+
+# Updating a distribution needs its current ETag: never run two at once.
+concurrency:
+    group: site-deploy
+    cancel-in-progress: false
+
+jobs:
+    deploy:
+        name: Build and deploy
+        runs-on: ubuntu-latest
+        if: github.ref == 'refs/heads/main'
+        steps:
+            - name: Checkout
+              uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+            - name: Set up Node
+              uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+              with:
+                  node-version: 22
+                  cache: npm
+                  cache-dependency-path: site/package-lock.json
+
+            - name: Build
+              working-directory: site
+              run: |
+                  npm ci
+                  npm run build
+                  test -f dist/index.html || { echo "index.html missing from site/dist"; exit 1; }
+
+            - name: Package edge handlers
+              working-directory: edge
+              run: |
+                  node --check viewer_request.js
+                  node --check viewer_response.js
+                  zip -9 -X viewer_request.zip viewer_request.js
+                  zip -9 -X viewer_response.zip viewer_response.js
+
+            - name: Configure AWS credentials
+              uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+              with:
+                  role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/${{ env.AWS_REGION }}-${{ env.APPLICATION_NAME }}-site-deploy-${{ env.ENVIRONMENT }}
+                  aws-region: ${{ env.AWS_REGION }}
+
+            - name: Resolve targets
+              run: |
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
+                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
+                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
+                    --output text)
+                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
+                    echo "No CloudFront distribution with alias ${SITE_HOSTNAME}. Apply iac/production first."
+                    exit 1
+                  fi
+                  {
+                    echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
+                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                    echo "REQUEST_FUNCTION=${APPLICATION_NAME}-edge-request-${ENVIRONMENT}"
+                    echo "RESPONSE_FUNCTION=${APPLICATION_NAME}-edge-response-${ENVIRONMENT}"
+                  } >> "$GITHUB_ENV"
+                  echo "Target: bucket ${DEPLOYMENT_BUCKET}, distribution ${DISTRIBUTION_ID}"
+
+            - name: Publish edge versions
+              working-directory: edge
+              run: |
+                  publish() {
+                    local function_name="$1" zip_file="$2" version
+                    aws lambda wait function-updated-v2 --function-name "${function_name}"
+                    # Publishing unchanged code returns the latest version again.
+                    version=$(aws lambda update-function-code \
+                      --function-name "${function_name}" \
+                      --zip-file "fileb://${zip_file}" \
+                      --publish \
+                      --query 'Version' --output text)
+                    aws lambda wait published-version-active \
+                      --function-name "${function_name}" --qualifier "${version}"
+                    echo "arn:aws:lambda:${AWS_REGION}:${AWS_ACCOUNT_ID}:function:${function_name}:${version}"
+                  }
+
+                  REQUEST_ARN=$(publish "${REQUEST_FUNCTION}" viewer_request.zip)
+                  RESPONSE_ARN=$(publish "${RESPONSE_FUNCTION}" viewer_response.zip)
+                  {
+                    echo "REQUEST_ARN=${REQUEST_ARN}"
+                    echo "RESPONSE_ARN=${RESPONSE_ARN}"
+                  } >> "$GITHUB_ENV"
+                  echo "viewer-request: ${REQUEST_ARN}"
+                  echo "viewer-response: ${RESPONSE_ARN}"
+
+            - name: Associate edge versions
+              run: |
+                  aws cloudfront get-distribution-config --id "${DISTRIBUTION_ID}" > current.json
+                  ETAG=$(jq -r '.ETag' current.json)
+
+                  # Match associations by event type, not by position.
+                  jq --arg req "${REQUEST_ARN}" --arg res "${RESPONSE_ARN}" '
+                    .DistributionConfig
+                    | .DefaultCacheBehavior.LambdaFunctionAssociations.Items |= map(
+                        if .EventType == "viewer-request" then .LambdaFunctionARN = $req
+                        elif .EventType == "viewer-response" then .LambdaFunctionARN = $res
+                        else . end)
+                  ' current.json > new.json
+
+                  for event_type in viewer-request viewer-response; do
+                    if ! jq -e --arg t "${event_type}" \
+                      '.DefaultCacheBehavior.LambdaFunctionAssociations.Items | any(.EventType == $t)' new.json > /dev/null; then
+                      echo "Distribution ${DISTRIBUTION_ID} has no ${event_type} association to update"
+                      exit 1
+                    fi
+                  done
+
+                  if jq -e --slurpfile new new.json '.DistributionConfig == $new[0]' current.json > /dev/null; then
+                    echo "${DISTRIBUTION_ID} already uses these versions; nothing to update"
+                    exit 0
+                  fi
+
+                  aws cloudfront update-distribution \
+                    --id "${DISTRIBUTION_ID}" \
+                    --distribution-config "file://new.json" \
+                    --if-match "${ETAG}" \
+                    --query 'Distribution.Status' --output text
+                  echo "${DISTRIBUTION_ID} updated; CloudFront takes a few minutes to propagate"
+
+            - name: Sync to S3
+              working-directory: site
+              run: |
+                  # 1. Hashed Vite assets first, cached forever, so the new
+                  #    index.html never points at a file that is not there yet.
+                  if [ -d dist/assets ]; then
+                    aws s3 sync dist/assets "s3://${DEPLOYMENT_BUCKET}/assets" \
+                      --cache-control "public, max-age=31536000, immutable"
+                  fi
+
+                  # 2. Everything else (HTML, icons) must revalidate.
+                  aws s3 sync dist "s3://${DEPLOYMENT_BUCKET}" \
+                    --exclude "assets/*" \
+                    --cache-control "public, max-age=0, must-revalidate" \
+                    --delete
+
+                  # 3. Prune assets no longer referenced by this build.
+                  if [ -d dist/assets ]; then
+                    aws s3 sync dist/assets "s3://${DEPLOYMENT_BUCKET}/assets" \
+                      --cache-control "public, max-age=31536000, immutable" \
+                      --delete
+                  fi
+                  echo "Synced to s3://${DEPLOYMENT_BUCKET}"
+
+            - name: Invalidate CloudFront
+              run: |
+                  INVALIDATION_ID=$(aws cloudfront create-invalidation \
+                    --distribution-id "${DISTRIBUTION_ID}" \
+                    --paths "/*" \
+                    --query 'Invalidation.Id' --output text)
+                  echo "Invalidation ${INVALIDATION_ID} on ${DISTRIBUTION_ID}"
+
+            - name: Smoke test
+              run: |
+                  # Warning only: the invalidation and an edge association
+                  # update take a few minutes to finish.
+                  CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://${SITE_HOSTNAME}/" || true)
+                  if [ "${CODE}" = "200" ]; then
+                    echo "https://${SITE_HOSTNAME}/ answered 200"
+                  else
+                    echo "::warning::https://${SITE_HOSTNAME}/ answered ${CODE}; retry in a few minutes (invalidation or edge propagation)."
+                  fi
+
+            - name: Summary
+              run: |
+                  {
+                    echo "### Site deployed"
+                    echo ""
+                    echo "| Field | Value |"
+                    echo "| ----- | ----- |"
+                    echo "| Commit | \`${GITHUB_SHA}\` |"
+                    echo "| Bucket | \`${DEPLOYMENT_BUCKET}\` |"
+                    echo "| Distribution | \`${DISTRIBUTION_ID}\` |"
+                    echo "| URL | https://${SITE_HOSTNAME} |"
+                  } >> "$GITHUB_STEP_SUMMARY"
