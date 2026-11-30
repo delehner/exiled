@@ -37,7 +37,7 @@ mod updater;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -100,6 +100,11 @@ struct State {
     game_log: Arc<game_log::GameLog>,
     /// Opt-in crafting telemetry and local learning (`telemetry.rs`).
     telemetry: telemetry::Telemetry,
+    /// The item of the last price check, already parsed (never the clipboard text). In
+    /// memory only: a restart clears it. `None` until the first check, and after a check
+    /// that found no item. The links from the price view ("Compare to my slot", "Craft
+    /// this") and the agent's `ItemRef::LastChecked` read it (`get_last_check`).
+    last_check: Mutex<Option<item_parser::Item>>,
 }
 
 impl State {
@@ -108,6 +113,13 @@ impl State {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    fn set_last_check(&self, item: Option<item_parser::Item>) {
+        *self
+            .last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = item;
     }
 }
 
@@ -154,6 +166,7 @@ pub fn run() {
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
                 telemetry: telemetry::Telemetry::load(&data_dir),
+                last_check: Mutex::new(None),
             });
             app.manage(state.clone());
             telemetry::start(app.handle(), state.clone());
@@ -199,6 +212,8 @@ pub fn run() {
             pause_hotkeys,
             resume_hotkeys,
             get_log_status,
+            get_last_check,
+            item_slots,
             league::get_leagues,
             search_again,
             builds::get_build,
@@ -283,6 +298,25 @@ async fn get_log_status(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<game_log::LogStatus, String> {
     Ok(state.game_log.status())
+}
+
+/// The item of the last price check, or `None` (no check yet, or the last one found no
+/// item). Reads memory only: no clipboard read, no request.
+#[tauri::command]
+fn get_last_check(state: tauri::State<'_, Arc<State>>) -> Option<item_parser::Item> {
+    state
+        .last_check
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Equipment slots an item of this `Item Class:` fits, in canonical order (rings: three,
+/// weapons and off-hands: both weapon slots, unknown classes: none). For the price view's
+/// "Compare to my slot".
+#[tauri::command]
+fn item_slots(item_class: String) -> Vec<&'static str> {
+    domain::slot::slots_for_item_class(&item_class)
 }
 
 #[tauri::command]
@@ -530,11 +564,14 @@ fn price_check(app: &AppHandle) {
     let item = match item {
         Ok(item) => item,
         Err(_) => {
+            state.set_last_check(None);
             let _ = window.emit("check", CheckEvent::NotAnItem);
             return;
         }
     };
 
+    // Before the `check` event, so a view opened from it already reads this item.
+    state.set_last_check(Some(item.clone()));
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
     // Same parsed item, no new read: local learning, and records only with telemetry on.
     state.telemetry.on_check(

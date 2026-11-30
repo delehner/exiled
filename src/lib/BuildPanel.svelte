@@ -6,6 +6,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
+  import { navigate } from "./nav.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
 
@@ -123,6 +124,14 @@
             <span class="slot">{eq.slots.join(" / ")}</span>
             <span class="name {eq.item?.rarity ?? ''}">{eq.name}</span>
             {#if eq.item?.name && eq.item.base_type}<span class="base">{eq.item.base_type}</span>{/if}
+            <span class="links">
+              <button class="link" onclick={() => navigate({ view: "upgrades", slot: eq.slots[0] })}>Upgrades</button>
+              {#if eq.item && eq.item.rarity !== "unique"}
+                <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: eq.slots[0] } })}
+                  >Craft</button
+                >
+              {/if}
+            </span>
           </li>
         {/each}
       </ul>
@@ -248,6 +257,16 @@
     display: block;
     font-size: 9px;
     color: #7d7466;
+  }
+  .links {
+    display: flex;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  button.link {
+    padding: 0 6px;
+    font-size: 10px;
+    color: #c8a46a;
   }
   .name.rare { color: #e6d46a; }
   .name.unique { color: #c9783a; }

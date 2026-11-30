@@ -1,19 +1,26 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
-  import { DEFAULT_SETTINGS, type CheckEvent, type HotkeyIssue, type LogStatus, type Settings } from "./lib/types";
+  import {
+    DEFAULT_SETTINGS,
+    type BuildSummary,
+    type CheckEvent,
+    type HotkeyIssue,
+    type LogStatus,
+    type Rarity,
+    type Settings,
+  } from "./lib/types";
+  import { back, canGoBack, nav, navigate, showPriceCheck, type ItemSource } from "./lib/nav.svelte";
   import QuoteView from "./lib/QuoteView.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
+  import Placeholder from "./lib/Placeholder.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
-  let settingsOpen = $state(false);
-  // The Build view replaces the price check until closed; a new price check shows it again.
-  let buildOpen = $state(false);
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
   // For the hints (price-check keys, copy on or off); kept current by the settings panel.
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
@@ -27,11 +34,12 @@
     const unlisten = [
       listen<CheckEvent>("check", (e) => {
         check = e.payload;
-        buildOpen = false;
+        // A new check (its first event) shows the price view, whatever view was open.
+        if (e.payload.status === "parsed" || e.payload.status === "not_an_item") showPriceCheck();
       }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
-      listen("open-settings", () => (settingsOpen = true)),
+      listen("open-settings", () => navigate({ view: "settings" })),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;
@@ -82,6 +90,68 @@
 
   const hide = () => invoke("hide_overlay");
 
+  /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
+  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "agent"; label: string }[] = [
+    { view: "price", label: "Price" },
+    { view: "build", label: "Build" },
+    { view: "guide", label: "Guide" },
+    { view: "upgrades", label: "Upgrades" },
+    { view: "agent", label: "Assistant" },
+  ];
+
+  function toggleSettings() {
+    if (nav.route.view === "settings") back();
+    else navigate({ view: "settings" });
+  }
+
+  // Links from the checked item (docs/architecture.md, "UI navigation"). Local data only:
+  // the build from `get_build` and the slot list from `item_slots`; no trade search, no
+  // clipboard read.
+  const CRAFTABLE: Rarity[] = ["normal", "magic", "rare"];
+  /** Every slot name of the imported build (swaps included), or null without a build. */
+  let buildSlots = $state<string[] | null>(null);
+  /** Slots the checked item's class fits. */
+  let itemSlots = $state<string[]>([]);
+
+  // Read again each time the price view shows, so a build imported meanwhile counts.
+  $effect(() => {
+    if (nav.route.view !== "price") return;
+    let stale = false;
+    invoke<BuildSummary | null>("get_build")
+      .then((b) => {
+        if (!stale) buildSlots = b ? b.equipment.flatMap((eq) => eq.slots) : null;
+      })
+      .catch((e) => console.warn("could not read the build", e));
+    return () => (stale = true);
+  });
+
+  const checkedClass = $derived(check && check.status !== "not_an_item" ? check.item.item_class : null);
+  $effect(() => {
+    const itemClass = checkedClass;
+    itemSlots = [];
+    if (!itemClass) return;
+    let stale = false;
+    invoke<string[]>("item_slots", { itemClass })
+      .then((slots) => {
+        if (!stale) itemSlots = slots;
+      })
+      .catch((e) => console.warn("could not read the item's slots", e));
+    return () => (stale = true);
+  });
+
+  /** "Compare to my slot" choices: the item's slots the build has (all of them when it
+   * has none, e.g. no ring equipped); empty without a build. */
+  const compareSlots = $derived.by(() => {
+    if (!buildSlots || !itemSlots.length) return [];
+    const have = buildSlots;
+    const equipped = itemSlots.filter((s) => have.includes(s));
+    return equipped.length ? equipped : itemSlots;
+  });
+
+  function describe(source: ItemSource): string {
+    return source.kind === "slot" ? `For your ${source.slot}.` : "For the last checked item.";
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") hide();
   }
@@ -93,21 +163,25 @@
   <header data-tauri-drag-region>
     <span class="brand">exiled</span>
     {#if clickThrough}<span class="badge">click-through</span>{/if}
+    {#if canGoBack()}<button class="text" onclick={back}>← Back</button>{/if}
     <button
-      class="text"
-      onclick={() => (buildOpen = !buildOpen)}
-      aria-pressed={buildOpen}
-      class:active={buildOpen}>Build</button
-    >
-    <button
-      onclick={() => (settingsOpen = !settingsOpen)}
+      onclick={toggleSettings}
       aria-label="Settings"
-      aria-expanded={settingsOpen}
-      aria-controls="settings"
-      class:active={settingsOpen}>⚙︎</button
+      aria-pressed={nav.route.view === "settings"}
+      class:active={nav.route.view === "settings"}>⚙︎</button
     >
     <button onclick={hide} aria-label="Hide">×</button>
   </header>
+
+  <nav class="tabs" aria-label="Views">
+    {#each TABS as tab (tab.view)}
+      <button
+        onclick={() => navigate({ view: tab.view })}
+        aria-current={nav.route.view === tab.view ? "page" : undefined}
+        class:active={nav.route.view === tab.view}>{tab.label}</button
+      >
+    {/each}
+  </nav>
 
   {#if hotkeyIssues.length && !hotkeyWarningDismissed}
     <div class="warning" role="alert">
@@ -152,15 +226,27 @@
     {/if}
   {/if}
 
-  {#if settingsOpen}<SettingsPanel
+  {#if nav.route.view === "settings"}
+    <SettingsPanel
       onchange={(s) => {
         settings = s;
         setCurrentHotkeys(s.hotkeys);
       }}
-    />{/if}
-
-  {#if buildOpen}
-    <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
+    />
+  {:else if nav.route.view === "build"}
+    <BuildPanel {clickThrough} onopensettings={() => navigate({ view: "settings" })} />
+  {:else if nav.route.view === "guide"}
+    <Placeholder title="Build guide" />
+  {:else if nav.route.view === "upgrades"}
+    {@const r = nav.route}
+    <Placeholder
+      title="Upgrades"
+      detail={r.compare ? `${describe(r.compare)} Compared with your ${r.slot ?? "slot"}.` : r.slot ? `For your ${r.slot}.` : null}
+    />
+  {:else if nav.route.view === "craft"}
+    <Placeholder title="Craft plan" detail={describe(nav.route.target)} />
+  {:else if nav.route.view === "agent"}
+    <Placeholder title="Assistant" />
   {:else if !check}
     {#if !priceKey}
       <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
@@ -204,9 +290,7 @@
         {/key}
       {:else if check.reason === "trade_disabled"}
         <p class="muted">Rare, magic and normal items are priced with the trade site, which is off.</p>
-        {#if !settingsOpen}
-          <button class="link" onclick={() => (settingsOpen = true)}>Open settings</button>
-        {/if}
+        <button class="link" onclick={() => navigate({ view: "settings" })}>Open settings</button>
       {:else if check.search}
         <!-- A trade search was built but found no price: offer it for editing. -->
         {#key check}
@@ -222,6 +306,30 @@
       {/if}
     </section>
 
+    {#if compareSlots.length || CRAFTABLE.includes(item.rarity)}
+      <nav class="links" aria-label="Item actions">
+        {#if compareSlots.length === 1}
+          <button
+            class="link"
+            onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
+            >Compare to my {compareSlots[0]}</button
+          >
+        {:else if compareSlots.length}
+          <span class="muted">Compare to my</span>
+          {#each compareSlots as slot (slot)}
+            <button class="link" onclick={() => navigate({ view: "upgrades", slot, compare: { kind: "last_checked" } })}
+              >{slot}</button
+            >
+          {/each}
+        {/if}
+        {#if CRAFTABLE.includes(item.rarity)}
+          <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
+            >Craft this</button
+          >
+        {/if}
+      </nav>
+    {/if}
+
     {#if item.modifiers.length}
       <ul class="mods">
         {#each item.modifiers as mod}
@@ -236,7 +344,7 @@
     {/if}
   {/if}
 
-  {#if !settingsOpen}<TelemetryToggle />{/if}
+  {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
 
   <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
 </main>
@@ -292,6 +400,38 @@
   }
   header button.active {
     color: #c8a46a;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0 0 8px;
+  }
+  .tabs button {
+    padding: 1px 6px;
+    font: inherit;
+    font-size: 12px;
+    color: #9a9080;
+    background: none;
+    border: 1px solid #3b2f1f;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .tabs button.active {
+    color: #c8a46a;
+    border-color: #5c4a32;
+    background: #2a231a;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+  }
+  .links .muted {
+    margin: 0;
+    font-size: 12px;
   }
   button:focus-visible {
     outline: 2px solid #c8a46a;
