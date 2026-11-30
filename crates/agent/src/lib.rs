@@ -187,6 +187,7 @@ async fn turn(
         usage: Usage::default(),
         requests: 0,
     };
+    let start = conversation.messages.len();
     conversation.messages.push(Message::user_text(user_text));
 
     loop {
@@ -215,6 +216,14 @@ async fn turn(
         let response = provider.complete(request, &mut on_text, cancel).await?;
         outcome.usage.add(response.usage);
         outcome.stop = response.stop.clone();
+        // An answer with no content (a refusal, or a stop before any block) can't be
+        // stored: the provider refuses an empty assistant message on the next request.
+        // The whole exchange is dropped from the history and the stop reason says why.
+        if response.content.is_empty() {
+            conversation.messages.truncate(start);
+            outcome.text.clear();
+            return Ok(outcome);
+        }
         let message = Message {
             role: Role::Assistant,
             content: response.content,

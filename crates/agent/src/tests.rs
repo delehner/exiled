@@ -497,6 +497,59 @@ async fn provider_error_rolls_the_message_back() {
 }
 
 #[tokio::test]
+async fn an_empty_refusal_is_not_stored() {
+    let provider = Scripted::new(vec![
+        Ok(answer("first")),
+        Ok(Response {
+            content: Vec::new(),
+            stop: StopReason::Refusal,
+            usage: Usage::default(),
+        }),
+        Ok(answer("third")),
+    ]);
+    let backend = FakeBackend::default();
+    let mut conversation = Conversation::default();
+    let cancel = AtomicBool::new(false);
+    for question in ["one", "two"] {
+        run_turn(
+            &provider,
+            &backend,
+            &mut conversation,
+            question,
+            config(trade_on()),
+            &mut |_| {},
+            &cancel,
+        )
+        .await
+        .unwrap();
+    }
+    // The refused exchange left nothing behind: no empty assistant message, and the
+    // refused question is not sent again.
+    assert_eq!(conversation.messages().len(), 2);
+    assert!(
+        conversation
+            .messages()
+            .iter()
+            .all(|m| !m.content.is_empty())
+    );
+    let outcome = run_turn(
+        &provider,
+        &backend,
+        &mut conversation,
+        "three",
+        config(trade_on()),
+        &mut |_| {},
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.text, "third");
+    let last_request = provider.requests().pop().unwrap().0;
+    assert_eq!(last_request.len(), 3);
+    assert!(last_request.iter().all(|m| !m.content.is_empty()));
+}
+
+#[tokio::test]
 async fn cancel_stops_before_the_next_request() {
     let provider = Scripted::new(vec![Ok(answer("never"))]);
     let backend = FakeBackend::default();
