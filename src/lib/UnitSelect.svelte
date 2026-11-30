@@ -34,7 +34,4 @@
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
-  .error {
-    color: var(--danger);
-  }
 </style>

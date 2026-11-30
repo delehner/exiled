@@ -94,7 +94,7 @@
     background: linear-gradient(180deg, var(--surface-2), var(--surface));
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
-    box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 3px rgb(255 230 180 / 0.06);
+    box-shadow: var(--frame-sm);
     cursor: pointer;
     opacity: 0.85;
     transition: opacity var(--dur), border-color var(--dur), box-shadow var(--dur);

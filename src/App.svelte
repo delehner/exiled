@@ -306,6 +306,7 @@
         <h2 class="name">{item.name ?? item.base_type}</h2>
         <p class="meta">
           {#if item.name}<span>{item.base_type}</span>{/if}
+          {#if item.item_class}<span>{item.item_class}</span>{/if}
           {#if item.item_level}<span>ilvl {item.item_level}</span>{/if}
           {#if item.stack_size}<span>stack {item.stack_size.current}/{item.stack_size.max}</span>{/if}
           {#if item.corrupted}<span class="corrupted">corrupted</span>{/if}
@@ -398,8 +399,8 @@
     flex-direction: column;
     height: calc(100vh - 16px);
     margin: 8px;
-    background: radial-gradient(120% 50% at 50% 0%, rgb(201 162 90 / 0.08), transparent 70%),
-      radial-gradient(90% 40% at 50% 105%, rgb(150 50 24 / 0.18), transparent 70%),
+    background: radial-gradient(120% 50% at 50% 0%, var(--gold-haze), transparent 70%),
+      radial-gradient(90% 40% at 50% 105%, var(--ember-haze), transparent 70%),
       var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
@@ -429,7 +430,7 @@
     gap: var(--space-2);
     min-height: 44px;
     padding: 6px var(--pad-x);
-    background: rgb(12 10 8 / 0.9);
+    background: var(--header-bg);
     border-bottom: 1px solid var(--line);
     cursor: move;
   }
@@ -494,7 +495,7 @@
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     padding: 0 6px;
-    background: linear-gradient(180deg, rgb(12 10 8 / 0.6), transparent);
+    background: linear-gradient(180deg, var(--tabs-bg), transparent);
     border-bottom: 1px solid var(--line);
   }
   .tabs button {
@@ -671,7 +672,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding: 3px 0;
-    border-bottom: 1px solid rgb(58 48 38 / 0.6);
+    border-bottom: 1px solid var(--line-soft);
   }
   .mods .implicit,
   .mods .rune,
