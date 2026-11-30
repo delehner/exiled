@@ -1,16 +1,19 @@
 //! Overlay shell: a hidden, always-on-top panel shown by a global hotkey.
 //!
 //! Policy (see CLAUDE.md): the price-check hotkey reads the clipboard exactly once per
-//! key press, after the player copied the item with Ctrl+C. Nothing here sends input to
-//! the game. Normal/magic/rare items are priced by the trade API only when the player
-//! turned it on in the settings (off by default, ADR 0002). The only other trade call is
-//! `search_again`, run by an explicit click on "Search again" with filters the player
-//! edited: one search and one fetch per click, through the same rate limiter, and no
-//! clipboard read.
+//! key press. With "Copy the item for me" on (the default) and Path of Exile 2 in front, it
+//! first sends the game one Ctrl+C, and nothing else ever ([`capture`], ADR 0007); otherwise
+//! the player copies the item with Ctrl+C first. Normal/magic/rare items are priced by the
+//! trade API only when the player turned it on in the settings (off by default, ADR 0002).
+//! The only other trade call is `search_again`, run by an explicit click on "Search again"
+//! with filters the player edited: one search and one fetch per click, through the same
+//! rate limiter, and no clipboard read.
 //!
-//! The tray icon is the way to reach the overlay without a hotkey and to quit. A hotkey
-//! another app already owns does not stop the app: it is logged, shown in the tray and
-//! reported to the UI (`get_hotkey_issues`).
+//! The hotkeys (price check, show/hide overlay, click-through) are set in the settings and
+//! registered one by one ([`hotkeys`]). The tray icon is the way to reach the overlay
+//! without a hotkey and to quit. A hotkey another app already owns does not stop the app:
+//! it is logged, shown in the tray and reported to the UI (`get_hotkey_issues`, and the
+//! `hotkey-issues` event when the hotkeys change).
 //!
 //! The game log (`Client.txt`) is read only when the player turned it on in the settings
 //! (off by default), read-only, for the level and zone line in the overlay (`game_log`).
@@ -19,6 +22,7 @@
 //! tray opens it.
 
 mod builds;
+mod capture;
 mod game_log;
 mod hotkeys;
 mod logging;
@@ -32,9 +36,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
-use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, Wry};
+use tauri_plugin_global_shortcut::ShortcutState;
 
 use hotkeys::HotkeyIssue;
 use settings::Settings;
@@ -84,8 +87,6 @@ struct State {
     settings_file: PathBuf,
     /// Serializes `set_settings` so the file on disk and `settings` never diverge.
     save_lock: tauri::async_runtime::Mutex<()>,
-    /// Hotkeys that failed to register at startup.
-    hotkey_issues: RwLock<Vec<HotkeyIssue>>,
     /// A `search_again` is in flight; a second one is refused instead of queued.
     search_busy: AtomicBool,
     /// Imported PoB build and its price (`builds.rs`).
@@ -104,22 +105,23 @@ impl State {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let price_check = Shortcut::new(Some(Modifiers::ALT), Code::KeyD);
-    let toggle_click_through = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyT);
-
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(updater::plugin())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, shortcut, event| {
+                .with_handler(|app, shortcut, event| {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    if shortcut == &price_check {
-                        on_price_check(app);
-                    } else if shortcut == &toggle_click_through {
-                        on_toggle_click_through(app);
+                    let Some(registry) = app.try_state::<hotkeys::Registry>() else {
+                        return;
+                    };
+                    match registry.action(shortcut) {
+                        Some(hotkey::Action::PriceCheck) => on_price_check(app),
+                        Some(hotkey::Action::ToggleOverlay) => on_toggle_overlay(app),
+                        Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
+                        None => {}
                     }
                 })
                 .build(),
@@ -136,7 +138,6 @@ pub fn run() {
                 settings: RwLock::new(loaded),
                 settings_file,
                 save_lock: tauri::async_runtime::Mutex::new(()),
-                hotkey_issues: RwLock::new(Vec::new()),
                 search_busy: AtomicBool::new(false),
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
@@ -162,20 +163,10 @@ pub fn run() {
 
             // One by one, so a hotkey owned by another app does not block the others or
             // the app itself.
-            let mut issues = Vec::new();
-            for (shortcut, keys, action) in [
-                (price_check, "Alt+D", "price check"),
-                (toggle_click_through, "Alt+Shift+T", "click-through"),
-            ] {
-                if let Err(e) = app.global_shortcut().register(shortcut) {
-                    log::warn!("could not register {keys} ({action}): {e}");
-                    issues.push(HotkeyIssue { keys, action });
-                }
-            }
-            *state
-                .hotkey_issues
-                .write()
-                .unwrap_or_else(PoisonError::into_inner) = issues.clone();
+            app.manage(hotkeys::Registry::default());
+            let issues = app
+                .state::<hotkeys::Registry>()
+                .apply(app.handle(), &state.settings().hotkeys);
 
             // Without a tray the overlay still works by hotkey; don't abort over it.
             if let Err(e) = build_tray(app, &issues) {
@@ -190,6 +181,9 @@ pub fn run() {
             get_settings,
             set_settings,
             get_hotkey_issues,
+            check_hotkeys,
+            pause_hotkeys,
+            resume_hotkeys,
             get_log_status,
             search_again,
             builds::get_build,
@@ -212,14 +206,54 @@ fn hide_overlay(window: WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
 }
 
-/// Hotkeys that could not be registered at startup; empty when all work.
+/// Hotkeys that could not be registered; empty when all work.
 #[tauri::command]
-fn get_hotkey_issues(state: tauri::State<'_, Arc<State>>) -> Vec<HotkeyIssue> {
-    state
-        .hotkey_issues
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+fn get_hotkey_issues(registry: tauri::State<'_, hotkeys::Registry>) -> Vec<HotkeyIssue> {
+    registry.issues()
+}
+
+/// Checks hotkeys the player is about to save: canonical form, errors (saving would be
+/// refused) and warnings (clashes with Path of Exile 2 defaults or AltGr). `edited` is the
+/// hotkey just recorded: it is the one that loses a duplicate.
+#[tauri::command]
+fn check_hotkeys(hotkeys: hotkey::Hotkeys, edited: Option<hotkey::Action>) -> hotkey::Checked {
+    hotkeys.check_edited(edited)
+}
+
+/// Unregisters the hotkeys while the settings record a new key combination, so pressing
+/// the current one records it instead of running it. `resume_hotkeys` puts them back.
+#[tauri::command]
+async fn pause_hotkeys(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<hotkeys::Registry>().pause(&app);
+    })
+    .await
+    .map_err(|e| format!("could not pause the hotkeys: {e}"))
+}
+
+/// Registers the saved hotkeys again (after `pause_hotkeys`); returns the ones that failed.
+#[tauri::command]
+async fn resume_hotkeys(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<Vec<HotkeyIssue>, String> {
+    let hotkeys = state.settings().hotkeys;
+    tauri::async_runtime::spawn_blocking(move || apply_hotkeys(&app, &hotkeys))
+        .await
+        .map_err(|e| format!("could not register the hotkeys: {e}"))
+}
+
+/// Registers `hotkeys`, then updates the tray and tells the overlay which ones failed.
+/// Blocking (waits for the main thread): call it from `spawn_blocking`.
+fn apply_hotkeys(app: &AppHandle, hotkeys: &hotkey::Hotkeys) -> Vec<HotkeyIssue> {
+    let issues = app.state::<hotkeys::Registry>().apply(app, hotkeys);
+    if let Err(e) = refresh_tray(app, &issues) {
+        log::warn!("could not update the tray menu: {e}");
+    }
+    if let Some(window) = app.get_webview_window(OVERLAY) {
+        let _ = window.emit("hotkey-issues", &issues);
+    }
+    issues
 }
 
 /// Game log watcher state, for the overlay's level and zone line. Async so it never runs
@@ -236,8 +270,8 @@ fn get_settings(state: tauri::State<'_, Arc<State>>) -> Settings {
     state.settings()
 }
 
-/// Validates (range clamped to 1..=50, blank log path = auto), saves and applies the
-/// settings; returns what was saved.
+/// Validates (range clamped to 1..=50, blank log path = auto, hotkeys checked and in
+/// canonical form), saves and applies the settings; returns what was saved.
 #[tauri::command]
 async fn set_settings(
     app: AppHandle,
@@ -245,9 +279,12 @@ async fn set_settings(
     settings: Settings,
 ) -> Result<Settings, String> {
     let state = state.inner().clone();
-    let settings = settings.validated();
+    let mut settings = settings.validated_from_ui()?;
     // Held across the save and the in-memory update.
     let guard = state.save_lock.lock().await;
+    // Once dismissed, the copy notice stays dismissed, even if a stale copy of the settings
+    // (the open settings panel) is saved later.
+    settings.copy_item_notice_seen |= state.settings().copy_item_notice_seen;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -264,11 +301,19 @@ async fn set_settings(
     );
     drop(guard);
     if (previous.log_enabled, &previous.log_path) != (settings.log_enabled, &settings.log_path) {
+        let app = app.clone();
         let state = state.clone();
         // Looking for the default Client.txt locations touches the disk. Reads the
         // settings when it runs, so the last of two quick saves wins.
         tauri::async_runtime::spawn_blocking(move || {
             state.game_log.apply(&app, &state.settings());
+        });
+    }
+    if previous.hotkeys != settings.hotkeys {
+        let state = state.clone();
+        // Reads the settings when it runs, so the last of two quick saves wins.
+        tauri::async_runtime::spawn_blocking(move || {
+            apply_hotkeys(&app, &state.settings().hotkeys);
         });
     }
     if settings.trade_enabled && !previous.trade_enabled {
@@ -431,13 +476,22 @@ fn search_was_built(e: &pricing::Error) -> bool {
     )
 }
 
+/// Price-check hotkey. The capture (one Ctrl+C to the game when allowed, a short wait for
+/// the clipboard, one read) runs off the main thread.
 fn on_price_check(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || price_check(&app));
+}
+
+fn price_check(app: &AppHandle) {
     let Some(window) = app.get_webview_window(OVERLAY) else {
         return;
     };
+    let state = app.state::<Arc<State>>().inner().clone();
 
-    // Exactly one clipboard read per key press.
-    let text = app.clipboard().read_text().unwrap_or_default();
+    let Some(text) = capture::item_text(app, state.settings().copy_item) else {
+        return;
+    };
     let item = item_parser::parse(&text);
     drop(text);
 
@@ -453,11 +507,22 @@ fn on_price_check(app: &AppHandle) {
 
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
 
-    let state = app.state::<Arc<State>>().inner().clone();
     tauri::async_runtime::spawn(async move {
         let event = price_event(&state, item).await;
         let _ = window.emit("check", event);
     });
+}
+
+/// Show/hide hotkey: shows the overlay without taking focus from the game, or hides it.
+fn on_toggle_overlay(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(OVERLAY) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        let _ = window.hide();
+    } else {
+        show_near_right_edge(&window);
+    }
 }
 
 fn on_toggle_click_through(app: &AppHandle) {
@@ -470,10 +535,37 @@ fn on_toggle_click_through(app: &AppHandle) {
     let _ = window.emit("click-through", enabled);
 }
 
-/// Tray icon with Show overlay, Settings, Check for updates, Open log folder, the
-/// unavailable hotkeys (disabled) and Quit.
-/// Left click shows the overlay; right click opens the menu.
+/// Tray icon with the [`tray_menu`]. Left click shows the overlay; right click opens the
+/// menu.
 fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
+    let menu = tray_menu(app, issues)?;
+
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .tooltip(hotkeys::tooltip(issues))
+        .on_menu_event(on_tray_menu)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_from_tray(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    // The tray keeps itself alive in the app's resource table.
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Show overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
+/// (disabled) and Quit.
+fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -522,28 +614,16 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?)?;
+    Ok(menu)
+}
 
-    let mut tray = TrayIconBuilder::with_id(TRAY)
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .tooltip(hotkeys::tooltip(issues))
-        .on_menu_event(on_tray_menu)
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_from_tray(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    // The tray keeps itself alive in the app's resource table.
-    tray.build(app)?;
-    Ok(())
+/// Rebuilds the tray menu and tooltip after the hotkeys changed.
+fn refresh_tray(app: &AppHandle, issues: &[HotkeyIssue]) -> tauri::Result<()> {
+    let Some(tray) = app.tray_by_id(TRAY) else {
+        return Ok(());
+    };
+    tray.set_menu(Some(tray_menu(app, issues)?))?;
+    tray.set_tooltip(Some(hotkeys::tooltip(issues)))
 }
 
 fn on_tray_menu(app: &AppHandle, event: MenuEvent) {

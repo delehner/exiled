@@ -1,8 +1,9 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
-  import type { CheckEvent, HotkeyIssue, LogStatus } from "./lib/types";
+  import { DEFAULT_SETTINGS, type CheckEvent, type HotkeyIssue, type LogStatus, type Settings } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
+  import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
@@ -13,6 +14,8 @@
   // The Build view replaces the price check until closed; a new price check shows it again.
   let buildOpen = $state(false);
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
+  // For the hints (price-check keys, copy on or off); kept current by the settings panel.
+  let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   // Dismissed for this session only; the tray menu still lists the issues.
   let hotkeyWarningDismissed = $state(false);
   let logStatus = $state<LogStatus>({ kind: "off" });
@@ -28,6 +31,11 @@
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => (settingsOpen = true)),
+      // The hotkeys were registered again (settings saved or recording finished).
+      listen<HotkeyIssue[]>("hotkey-issues", (e) => {
+        hotkeyIssues = e.payload;
+        hotkeyWarningDismissed = false;
+      }),
       listen<LogStatus>("log-status", (e) => {
         logStatus = e.payload;
         logEventSeen = true;
@@ -42,12 +50,34 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
-  // Hotkeys are registered once at startup, so one read is enough.
+  // Registered at startup; later changes come with the `hotkey-issues` event.
   $effect(() => {
     invoke<HotkeyIssue[]>("get_hotkey_issues")
       .then((issues) => (hotkeyIssues = issues))
       .catch((e) => console.warn("could not read hotkey issues", e));
+    invoke<Settings>("get_settings")
+      .then((s) => {
+        settings = s;
+        setCurrentHotkeys(s.hotkeys);
+        settingsLoaded = true;
+      })
+      .catch((e) => console.warn("could not read the settings", e));
   });
+
+  const priceKey = $derived(settings.hotkeys.price_check);
+  // Settings loaded from the backend (not the defaults placeholder) before showing the notice.
+  let settingsLoaded = $state(false);
+
+  /** Hides the one-time "Copy the item for me is on" notice for good. */
+  async function dismissCopyNotice() {
+    const next = { ...settings, copy_item_notice_seen: true };
+    settings = next;
+    try {
+      settings = await invoke<Settings>("set_settings", { settings: next });
+    } catch (e) {
+      console.warn("could not save the notice as seen", e);
+    }
+  }
 
   const hide = () => invoke("hide_overlay");
 
@@ -82,7 +112,10 @@
     <div class="warning" role="alert">
       <ul>
         {#each hotkeyIssues as issue}
-          <li><kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Close that app and restart exiled.</li>
+          <li>
+            <kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Pick another key in the settings,
+            or close that app and restart exiled.
+          </li>
         {/each}
       </ul>
       <button onclick={() => (hotkeyWarningDismissed = true)} aria-label="Dismiss hotkey warning">×</button>
@@ -90,6 +123,17 @@
   {/if}
 
   <UpdateBanner />
+
+  {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
+    <div class="notice" role="status">
+      <p>
+        New: with the mouse over an item in the game, {#if priceKey}<kbd>{priceKey}</kbd>{:else}the price-check hotkey{/if}
+        now copies it for you. exiled presses Ctrl+C once in the game, only when you press the hotkey and the game is in
+        front. Turn off "Copy the item for me" in the settings to copy items yourself.
+      </p>
+      <button onclick={dismissCopyNotice} aria-label="Dismiss the copy notice">×</button>
+    </div>
+  {/if}
 
   {#if logStatus.kind === "not_found"}
     <p class="log missing">Game log not found. Set the path to Client.txt in the settings.</p>
@@ -107,14 +151,31 @@
     {/if}
   {/if}
 
-  {#if settingsOpen}<SettingsPanel />{/if}
+  {#if settingsOpen}<SettingsPanel
+      onchange={(s) => {
+        settings = s;
+        setCurrentHotkeys(s.hotkeys);
+      }}
+    />{/if}
 
   {#if buildOpen}
     <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
   {:else if !check}
-    <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>Alt</kbd>+<kbd>D</kbd>.</p>
+    {#if !priceKey}
+      <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
+    {:else if settings.copy_item}
+      <p class="muted">Hover an item in game and press <kbd>{priceKey}</kbd>.</p>
+    {:else}
+      <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>{priceKey}</kbd>.</p>
+    {/if}
   {:else if check.status === "not_an_item"}
-    <p class="muted">The clipboard does not hold a Path of Exile item. Copy one with Ctrl+C first.</p>
+    {#if settings.copy_item}
+      <p class="muted">
+        No Path of Exile item found. Hover an item in the game window and press the price-check hotkey again.
+      </p>
+    {:else}
+      <p class="muted">The clipboard does not hold a Path of Exile item. Copy one with Ctrl+C first.</p>
+    {/if}
   {:else}
     {@const item = check.item}
     <section class="item {item.rarity}">
@@ -233,6 +294,21 @@
     outline: 2px solid #c8a46a;
     outline-offset: 1px;
   }
+  .notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 6px 8px;
+    color: #d8cfbf;
+    background: #2a2418;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
+  }
+  .notice p {
+    flex: 1;
+    margin: 0;
+  }
   .warning {
     display: flex;
     align-items: flex-start;
@@ -250,7 +326,8 @@
     margin: 0;
     padding: 0;
   }
-  .warning button {
+  .warning button,
+  .notice button {
     background: none;
     border: none;
     color: inherit;

@@ -20,6 +20,7 @@ O diferencial é a integração: o price check conhece o build, e o build conhec
 O overlay é estritamente **read-only**. Qualquer feature que viole os pontos abaixo está fora do escopo.
 
 - **Uma ação por tecla pressionada.** Nenhuma hotkey pode disparar mais de uma ação no servidor do jogo.
+- **Um único Ctrl+C como input sintético.** O único input que o overlay envia ao jogo é um Ctrl+C, só quando o jogador aperta a hotkey de price check, só com a opção "Copy the item for me" ligada (padrão) e a janela do Path of Exile 2 em primeiro plano, seguido de uma leitura do clipboard. Nada de repetição, timers, outras teclas, cliques ou movimento do mouse ([ADR 0007](adr/0007-one-key-price-check.md); regras de macro da GGG: invocação manual, uma função fixa, uma ação no jogo).
 - **Não mover o cursor** nem clicar pelo jogador.
 - **Não ler a memória** do processo do jogo.
 - **Não modificar arquivos** do cliente.
@@ -64,7 +65,7 @@ Notas:
 ```
 src-tauri/
   overlay/        janela, hotkeys globais, click-through, foco
-  clipboard/      captura do texto do item após Ctrl+C
+  clipboard/      captura do texto do item (um Ctrl+C enviado pela hotkey, ADR 0007)
   item_parser/    texto do item -> estrutura tipada (base, raridade, ilvl, mods, tiers)
   log_watcher/    tail do Client.txt -> eventos (zona, level, morte)
   pricing/        clientes de trade e agregadores, cache, rate limiter
@@ -84,6 +85,7 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 ### Fase 1 — Price check (MVP)
 - Janela transparente + hotkey global.
 - Hotkey → captura do clipboard → `item_parser` → consulta de preço.
+  - *Feito: price check com uma tecla (Ctrl+D por padrão): com o mouse sobre o item e o jogo em primeiro plano, o overlay envia um Ctrl+C e lê o clipboard uma vez ([ADR 0007](adr/0007-one-key-price-check.md)). Hotkeys configuráveis nas configurações (price check, mostrar/esconder overlay, click-through), validadas em `crates/hotkey` contra os controles padrão do PoE 2.*
 - Currency e únicos: preço agregado (poe2scout, fonte única).
 - Raros: query no trade por mods, com faixa de ±% configurável.
 - Rate limiter que respeita os headers da API + cache local.
@@ -193,7 +195,7 @@ O motor de craft é nosso. O **pyoe2-craftpath** (Rust) pode servir de referênc
 
 ## 10. Pontos a verificar no início
 
-- [x] Texto original da política da GGG sobre leitura de clipboard: "Reading from the screen or clipboard may only be performed once per manual key press". Para logs, a única regra é "You may only read this information as long as the user is aware of what you are doing with that data": `log_watcher` contínuo permitido, só leitura, sem disparar entrada no jogo, com opção de ligar/desligar ([pesquisa](research/policies-and-data-sources.md#1-ggg-third-party-policy-reading-clienttxt)).
+- [x] Texto original da política da GGG sobre leitura de clipboard: "Reading from the screen or clipboard may only be performed once per manual key press". O Ctrl+C enviado pela hotkey de price check segue as regras de macro (invocação manual, uma função fixa, uma ação no jogo; [ADR 0007](adr/0007-one-key-price-check.md)). Para logs, a única regra é "You may only read this information as long as the user is aware of what you are doing with that data": `log_watcher` contínuo permitido, só leitura, sem disparar entrada no jogo, com opção de ligar/desligar ([pesquisa](research/policies-and-data-sources.md#1-ggg-third-party-policy-reading-clienttxt)).
 - [x] Termos de uso do poe2scout e do poe.ninja para consumo por apps: poe2scout tem API pública, sem termos nem rate limit publicados, e pede `User-Agent` com contato; poe.ninja só tolera os endpoints de economia documentados, bloqueia abuso e não tem SLA (página não lida direto); o poe.ninja não é usado, poe2scout é a fonte única ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
 - [x] Decidir se a API de trade entra, e sob quais limites: entra opcional, desligada por padrão e isolada atrás de uma interface; uma busca + um fetch por tecla, rate limit pelos headers, sem credenciais nem cookies ([ADR 0002](adr/0002-trade-api-optional.md)).
 - [x] Status do registro de apps OAuth na GGG: continua fechado em 29/11/2026 ("We are currently unable to process new applications."); reavaliar depois do 1.0 ([pesquisa](research/policies-and-data-sources.md#3-ggg-oauth-app-registration)).

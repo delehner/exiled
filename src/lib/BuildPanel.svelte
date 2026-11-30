@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentHotkeys } from "./hotkeys.svelte";
   // The imported Path of Building (PoE 2) build: paste the export code, see the class,
   // skills and items per slot, and price it (BuildCostPanel). The code is pasted by the
   // player (Ctrl+V in the text box); build site links are not opened.
@@ -87,7 +88,7 @@
       {#if build}<button onclick={() => (changing = false)}>Back</button>{/if}
     </div>
     {#if clickThrough}
-      <p class="muted">Click-through is on: press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> to paste.</p>
+      <p class="muted">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to paste{:else}open the overlay from the tray to paste{/if}.</p>
     {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
