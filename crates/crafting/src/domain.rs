@@ -24,7 +24,7 @@ use crate::engine::{Engine, Error};
 use crate::evaluate::Prices;
 use crate::from_parsed::normalize;
 use crate::loader::League;
-use crate::strategies::{OptimizeRequest, Optimized, Ranked, Risk, meets, rollable};
+use crate::strategies::{OptimizeRequest, Optimized, Ranked, Risk, Tiers, meets, rollable};
 use crate::target::{Requirement, Target};
 use crate::weights::WeightsOrigin;
 
@@ -112,11 +112,13 @@ impl EnginePlanner {
             .find(|b| b.name == base_name)
             .ok_or(CraftError::UnknownBase)?;
         let tags = self.engine.base_tags(&base.id).map_err(to_craft_error)?;
+        // Tiers are re-ranked per base, as the optimizer compares them.
+        let tiers = self.engine.base_tiers(&base.id).map_err(to_craft_error)?;
 
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut unmatched = Vec::new();
         for stat in &target.stats {
-            match self.requirement(tags, stat)? {
+            match self.requirement(tags, &tiers, stat)? {
                 Some(r) => {
                     // Two lines of one hybrid mod are one requirement.
                     if !requirements.iter().any(|x| x.group == r.group) {
@@ -141,7 +143,9 @@ impl EnginePlanner {
                 .map(|r| {
                     data.mods
                         .iter()
-                        .filter(|d| meets(d, r) && rollable(d, tags, u32::MAX, ModKind::Regular))
+                        .filter(|d| {
+                            meets(&tiers, d, r) && rollable(d, tags, u32::MAX, ModKind::Regular)
+                        })
                         .map(|d| d.level)
                         .min()
                         .unwrap_or(MAX_ITEM_LEVEL)
@@ -166,6 +170,7 @@ impl EnginePlanner {
     fn requirement(
         &self,
         tags: &[String],
+        tiers: &Tiers,
         stat: &StatTarget,
     ) -> Result<Option<Requirement>, CraftError> {
         let want = normalize(&stat.template);
@@ -230,7 +235,7 @@ impl EnginePlanner {
             label: Some(label(stat)),
         };
         // A minimum above every roll of the group on this base can't be met.
-        let reachable = on_base.iter().any(|(d, _)| meets(d, &requirement));
+        let reachable = on_base.iter().any(|(d, _)| meets(tiers, d, &requirement));
         if !reachable {
             return Err(CraftError::Unreachable);
         }

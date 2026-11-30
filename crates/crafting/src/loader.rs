@@ -467,13 +467,28 @@ impl League {
         })
     }
 
-    /// The league folders under `data_root` (every directory with a `manifest.json`), sorted.
+    /// The league folders under `data_root`, sorted: every directory whose `manifest.json`
+    /// names a league. Other game data shares `data/` (the build guide's
+    /// `data/passive-tree/` has a manifest of its own, without a league) and is skipped.
     pub fn folders(data_root: &Path) -> std::io::Result<Vec<PathBuf>> {
         let mut out: Vec<PathBuf> = std::fs::read_dir(data_root)?
             .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.join("manifest.json").is_file())
+            .filter(|p| is_league_folder(p))
             .collect();
         out.sort();
         Ok(out)
+    }
+}
+
+/// Whether `dir` holds a league: its `manifest.json` is a JSON object with a `league`
+/// field. A manifest that does not parse still counts, so a broken league folder fails
+/// loudly in `League::load` instead of being skipped.
+fn is_league_folder(dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("manifest.json")) else {
+        return false;
+    };
+    match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(value) => value.get("league").is_some(),
+        Err(_) => true,
     }
 }

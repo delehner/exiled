@@ -483,3 +483,28 @@ fn real_pool_timings_and_validation() {
         e.data().mods.len()
     );
 }
+
+/// Other game data under `data/` (the build guide's passive tree manifest has no league) is
+/// not taken for a league folder; a league folder whose manifest is broken still is, so it
+/// fails loudly.
+#[test]
+fn folders_skip_non_league_data() {
+    let root = std::env::temp_dir().join(format!("exiled-folders-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for (dir, manifest) in [
+        ("league", r#"{"schema_version":1,"league":"Synthetic"}"#),
+        ("passive-tree", r#"{"schema":1,"file":"tree.json"}"#),
+        ("broken", "{ not json"),
+    ] {
+        std::fs::create_dir_all(root.join(dir)).expect("temp dir");
+        std::fs::write(root.join(dir).join("manifest.json"), manifest).expect("manifest");
+    }
+    std::fs::create_dir_all(root.join("empty")).expect("temp dir");
+    let found: Vec<String> = League::folders(&root)
+        .expect("readable")
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str().map(str::to_string))
+        .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(found, ["broken", "league"]);
+}
