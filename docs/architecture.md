@@ -47,7 +47,7 @@ All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to 
 | Rates | trait `Rates` (base unit, divine price, currency values) | `pricing::Snapshot` via `Pricer::rates_snapshot()` | crafting, upgrades, agent |
 | Build cost | `BuildCostSummary`, `SlotCostSummary` (per tier, base unit, slots missing per tier; `partial` when any is missing or the run stopped) | `pricing::BuildCost::summary()` | upgrades, agent |
 | Craft target / plan | `CraftTarget` (from a `SlotTarget`: rolled lines only, `max_tier` preferred over the exact PoB roll), `CraftPlanSummary` (expected cost excluding what is listed in `unpriced`, std dev, p10/p50/p90, chance per attempt, exact or simulated, steps, data version, `WeightsOrigin`; mirrors the engine's `Evaluation`, #70), trait `CraftPlanner` (`plan(target, rates, base_price?)`) | crafting engine adapter | upgrades, UI, agent |
-| Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine) | `upgrades` | UI, agent |
+| Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine), `UpgradeReport` (suggestions + `InvestmentPlan` per `RiskView`: expected / conservative p90; steps in invest order, fit chance, `Solver`) | `upgrades` | UI, agent |
 | Guide | `GuideStep` (passives, ascendancy, gem, gear, note), `GuidePosition` | `guide` | UI, agent |
 | Agent tools | `ToolName`, `ToolSpec`, `ToolCall`, `ToolOutput`, `ToolError`, `TurnBudget`, `TradePermit`, `ProgressPermit`, trait `ToolBackend` | `domain::tools` | `agent`, shell |
 | Telemetry | `TelemetryConsent` (off by default, accepted terms version and data types, install id), `TelemetryState`, `TelemetryDataType`, `WeightsOrigin` (uniform / local / server) | settings (#68) | crafting (which weights), UI (toggle and terms), every collector |
@@ -70,7 +70,7 @@ Server actions are marked **[trade]** (one search + one fetch through the trade 
 2. **Guide:** `guide` turns the `Build` (tree specs as levelling stages, skill sets, item sets) into `GuideStep`s; gear steps carry their `SlotTarget`.
 3. **Cost:** "Price this build" (click only, ADR 0006) → N × **[trade]** in sequence + **[scout]** → `BuildCost` → `summary()` → `BuildCostSummary` kept in the shell.
 4. **Craft plan for a slot:** Build view → slot → **Craft** → `CraftTarget::from_slot` (none for uniques) → `CraftPlanner::plan(target, rates, None)` with **[scout]** rates.
-5. **Upgrades:** `upgrades::suggest(profile, build cost summary, last check, craft plans, rates, budget)` → `UpgradeSuggestion`s ranked by `gain_per_divine` (score per divine spent). Only cached data: without a build cost the view asks for the "Price this build" click.
+5. **Upgrades:** `upgrades::report(profile, build cost summary, last check, craft plans, rates, budget)` → `UpgradeSuggestion`s ranked by `gain_per_divine` (score per divine spent) and the build-wide `InvestmentPlan` (one option per slot within the budget, knapsack with resistance/attribute caps; `crates/upgrades/src/optimize.rs`). Only cached data: without a build cost the view asks for the "Price this build" click.
 
 ### 3.3 Log progress → guide position
 
@@ -91,7 +91,7 @@ Every feature is one typed, read-only tool (`domain::tools`; names, descriptions
 | `build_cost` | — | last `BuildCostSummary` or `null` | Local (never starts a run) | `pricing` (cached) |
 | `slot_targets` | `slot?` | `SlotTarget[]` | Local | `build` |
 | `craft_plan` | `slot` | `CraftPlanSummary` | Scout | `crafting` |
-| `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeSuggestion[]` | Scout | `upgrades` |
+| `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeReport` (same as the upgrades view) | Scout | `upgrades` |
 | `guide_next_steps` | `level?`, `count?` | `GuideStep[]` + `progress` (only with a `ProgressPermit`; otherwise the level comes from the player or the build) | Local | `guide` |
 
 Policy, enforced in code where possible:
@@ -198,5 +198,5 @@ Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
 ## 10. Open questions
 
 - **Passive tree data source** (#64): research first; PoB's data is not copied.
-- **Stat weights** for upgrades start at 1.0 (resistances to the cap, life weighted higher); a data file if they grow.
+- **Stat weights** for upgrades: v1 in `crates/upgrades/src/stats.rs` (1.0; life 1.5; 125% cap; resistances and attributes up to the build's total); a data file if they grow.
 - **Equipped gear**: the "current" item of a slot is the PoB item until the player can register their own gear (Ctrl+C per piece, plan Phase 3); the OAuth API is still closed.

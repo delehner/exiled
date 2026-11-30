@@ -156,6 +156,44 @@ export interface UpgradeSuggestion {
   gain_per_divine: number | null;
 }
 
+/** `domain::RiskView`: crafts at their mean or at their p90. */
+export type RiskView = "expected" | "conservative";
+
+/** `domain::Solver`. */
+export type Solver = "unbounded" | "exact_dp" | "dp_tabu";
+
+/** `domain::InvestmentStep`. `suggestion.gain_per_divine` is the marginal one. */
+export interface InvestmentStep {
+  suggestion: UpgradeSuggestion;
+  marginal_gain: number;
+  cumulative_cost: number;
+  guide: string[];
+}
+
+/** `domain::InvestmentPlan`: one option per slot within the budget, in the order to invest. */
+export interface InvestmentPlan {
+  view: RiskView;
+  /** In the base unit. */
+  budget: number | null;
+  base_unit: string;
+  divine_price: number | null;
+  steps: InvestmentStep[];
+  total_cost: number;
+  total_gain: number;
+  /** Chance the whole plan costs at most the budget. */
+  fit_chance: number | null;
+  solver: Solver;
+  unpriced: string[];
+}
+
+/** `domain::UpgradeReport`: what the upgrades view and the agent's `suggest_upgrades` show. */
+export interface UpgradeReport {
+  suggestions: UpgradeSuggestion[];
+  expected: InvestmentPlan | null;
+  conservative: InvestmentPlan | null;
+  notes: string[];
+}
+
 /** `domain::GuideStepKind` (nested under `GuideStep.kind`, tagged by its own `kind`). */
 export type GuideStepKind =
   | { kind: "passives"; nodes: number[] }

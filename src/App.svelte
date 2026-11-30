@@ -7,6 +7,8 @@
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
+  import UpgradesPanel from "./lib/UpgradesPanel.svelte";
+  import { back, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -27,6 +29,7 @@
       listen<CheckEvent>("check", (e) => {
         check = e.payload;
         buildOpen = false;
+        showPriceCheck();
       }),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
@@ -99,6 +102,16 @@
       class:active={buildOpen}>Build</button
     >
     <button
+      class="text"
+      onclick={() => {
+        buildOpen = false;
+        if (nav.route.view === "upgrades") back();
+        else navigate({ view: "upgrades" });
+      }}
+      aria-pressed={!buildOpen && nav.route.view === "upgrades"}
+      class:active={!buildOpen && nav.route.view === "upgrades"}>Upgrades</button
+    >
+    <button
       onclick={() => (settingsOpen = !settingsOpen)}
       aria-label="Settings"
       aria-expanded={settingsOpen}
@@ -160,6 +173,10 @@
 
   {#if buildOpen}
     <BuildPanel {clickThrough} onopensettings={() => (settingsOpen = true)} />
+  {:else if nav.route.view === "upgrades"}
+    {#key nav.route}
+      <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => (buildOpen = true)} />
+    {/key}
   {:else if !check}
     {#if !priceKey}
       <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
