@@ -297,4 +297,4 @@ Each `rules.json` entry carries `"source": "<url>"` and `"since": "<patch>"`, so
 - After 1.0 launches: run the pipeline against the 1.0 export, check that weights are still all 1 and whether the Recombinator returns.
 - Confirm in game: desecration reveal option count, Vaal outcome list, whether crafting omens stack, Chaos re-adding the removed group, jewel affix caps.
 - Correct [policies-and-data-sources.md](policies-and-data-sources.md#5-crafting-mechanics-current-patch-for-phase-4): the Recombinator is disabled since 0.5.0 (done in this PR).
-- Decide whether `data/` folders are keyed by league (as `data/README.md` says) or by game version; this doc assumes league with the version in `manifest.json`.
+- `data/` folders are keyed by league, with the game version in `manifest.json` (decided 2026-11-30).

@@ -121,7 +121,11 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 
 Ordem de implementação dos métodos:
 - Primeiro os simples: essências, exalt, regal.
-- Depois os complexos: omens, desecration, recombinator.
+- Depois os complexos: omens, desecration (o recombinator está desativado desde o 0.5.0; entra só se voltar).
+
+**Início:** 30/11/2026, por decisão do Denilson ("as formas de crafting não mudam, o jogo só adiciona"). O motor é construído sobre as mecânicas atuais (0.5.5); as mudanças do 1.0 (Reforging etc.) entram como dados depois das notas do patch.
+
+**Pesos dos mods:** não estão nos arquivos do jogo (todos 1 ou 0). As probabilidades usam peso uniforme dentro do conjunto de mods elegíveis (base, item level, nível mínimo da currency, grupo), sempre rotuladas como estimativa; um `weights.json` opcional, com dados observados por nós, pode refinar depois. Fontes, licença, mecânicas e esquema de dados: [pesquisa](research/crafting-data.md).
 
 **Pronto quando:** para um item-alvo, o overlay mostra "comprar por ~X" vs. "craftar por ~Y (faixa A–B)" e um roteiro de craft.
 
@@ -204,7 +208,7 @@ O motor de craft é nosso. O **pyoe2-craftpath** (Rust) pode servir de referênc
 - [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures.
 - [ ] Formato do `Client.txt` do PoE 2: o `log_watcher` reconhece `: <nome> (<classe>) is now level N`, `: You have entered <área>.`, `[SCENE] Set Source [<área>]` e `Generating level N area "<id>" with seed S` (cliente em inglês), a partir de ferramentas da comunidade e com fixture sintética. Falta uma captura real (nomes trocados) para confirmar.
 - [x] Licença e estado do pyoe2-craftpath: MIT, última versão 0.5.1 (dez/2025), testado no patch 0.4.0, parado na linha publicada; serve de referência de algoritmo, não como dependência. O Craft of Exile não é usado ([ADR 0004](adr/0004-minimal-external-dependencies.md)) ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
-- [x] Mecânicas de crafting do patch/liga atual: 0.5.5 (Forbidden Rites) sem mudanças de crafting; o 1.0 sai em 11/12/2026 com Reforging. Fase 4 só depois das notas do 1.0 ([pesquisa](research/policies-and-data-sources.md#5-crafting-mechanics-current-patch-for-phase-4)).
+- [x] Mecânicas de crafting do patch/liga atual: 0.5.5 (Forbidden Rites) sem mudanças de crafting; o 1.0 sai em 11/12/2026 com Reforging. A Fase 4 começou em 30/11/2026 por decisão do Denilson, sobre as mecânicas atuais; o 1.0 entra como dados depois das notas ([pesquisa](research/policies-and-data-sources.md#5-crafting-mechanics-current-patch-for-phase-4), [dados e mecânicas](research/crafting-data.md)).
 
 ## 11. Primeiro passo no Claude Code
 
