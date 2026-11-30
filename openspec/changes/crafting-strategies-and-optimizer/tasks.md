@@ -21,4 +21,5 @@
 
 - [x] 4.1 Resolver o merge com o motor revisado do PR #70: operações novas como variantes à parte (`AddSpecial`, `RemoveSpecial`, `Fracture`, `Foresee`), que o modelo lumped recusa (`TooLarge` → itens concretos ou simulação)
 - [x] 4.2 Verificações (`cargo fmt`, `clippy`, `test`) e PR em draft
-- [ ] 4.3 Arquivar esta change
+- [x] 4.3 Correções da revisão do PR #75: limite de instruções ao desenrolar `repeat`, alvo inalcançável no MDP sem custo finito enorme, ações grátis e convergência, tiers por base nos templates, salvamento validado, contagens limitadas a 16 e sorteio simples sem alvo
+- [ ] 4.4 Arquivar esta change

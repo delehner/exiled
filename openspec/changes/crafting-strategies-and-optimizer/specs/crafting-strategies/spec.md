@@ -37,6 +37,11 @@ Código: `crates/crafting/src/strategies/mod.rs`
 - **WHEN** os dados ganham uma essência que garante um mod pedido pelo alvo
 - **THEN** a biblioteca gera estratégias `essence_spam:<id>` com ela, sem código novo
 
+#### Scenario: Estratégia grande demais
+
+- **WHEN** `repeat`s aninhados passariam de `MAX_INSTRUCTIONS` instruções desenroladas
+- **THEN** a estratégia é recusada com `InvalidStrategy` antes de alocar a memória
+
 #### Scenario: Suposição incerta
 
 - **WHEN** uma estratégia usa omens
@@ -52,6 +57,11 @@ Código: `crates/crafting/src/strategies/optimize.rs`
 
 - **WHEN** o otimizador roda duas vezes com a mesma entrada
 - **THEN** o ranking e os números são iguais (semente fixa)
+
+#### Scenario: Valor de salvamento inválido
+
+- **WHEN** o salvamento é negativo, não finito ou maior que o preço da base
+- **THEN** o otimizador recusa a requisição, porque recomeçar não pode dar lucro
 
 #### Scenario: Orçamento de tempo curto
 
@@ -84,6 +94,16 @@ Código: `crates/crafting/src/mdp.rs`, `crates/crafting/src/strategies/policy.rs
 
 - **WHEN** o problema passa de `max_states`
 - **THEN** o solver para com `Error::TooLarge`, sem travar quem chamou
+
+#### Scenario: Alvo inalcançável
+
+- **WHEN** nenhuma sequência de ações a partir da base leva ao alvo, mesmo podendo recomeçar
+- **THEN** o solver devolve custo esperado vazio, e a política não entra no ranking
+
+#### Scenario: Ações grátis em ciclo
+
+- **WHEN** uma ação de custo 0 leva de um estado a outro e volta
+- **THEN** o solver não trata o ciclo como craft terminado de graça e escolhe a ação que chega ao alvo
 
 #### Scenario: Pool grande
 
