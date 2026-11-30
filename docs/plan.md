@@ -41,7 +41,7 @@ Referências:
 |---|---|---|
 | Clipboard (Ctrl+C sobre o item) | Texto completo do item | Base de todo o price check |
 | `Client.txt` (log do jogo) | Zona atual, level up, mortes, whispers | Modo de leitura depende da regra de logs (seção 2) |
-| poe2scout / poe.ninja | Preços agregados de currency e únicos | **Fonte principal de preços.** Verificar termos de uso de cada um |
+| poe2scout | Preços agregados de currency e únicos | **Fonte única de preços agregados** ([ADR 0004](adr/0004-minimal-external-dependencies.md)). O poe.ninja não é usado |
 | API de trade do PoE 2 | Listagens e preços de itens raros | Não documentada oficialmente; a política proíbe engenharia reversa de endpoints. Ferramentas existentes a usam, mas é risco. Tratar como **opcional e isolada** atrás de uma interface, com rate limit rigoroso |
 | API oficial com OAuth | Personagens e equipamento | **Indisponível por ora:** a GGG não está aceitando novos registros de aplicação. Reavaliar periodicamente |
 | RePoE / PoE2DB | Bases, mods, tiers, grupos de mods | Dados extraídos do jogo |
@@ -84,7 +84,7 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 ### Fase 1 — Price check (MVP)
 - Janela transparente + hotkey global.
 - Hotkey → captura do clipboard → `item_parser` → consulta de preço.
-- Currency e únicos: preço agregado (poe2scout/poe.ninja).
+- Currency e únicos: preço agregado (poe2scout, fonte única).
 - Raros: query no trade por mods, com faixa de ±% configurável.
 - Rate limiter que respeita os headers da API + cache local.
 
@@ -167,7 +167,6 @@ O cliente do PoE 2 não expõe os pesos dos modificadores, ao contrário do PoE 
 - Alguns sistemas (ex.: desecration) não têm pesos conhecidos.
 - A UI deve mostrar **faixas** e deixar claro que são estimativas.
 - Os pesos ficam em `data/`, versionados por liga, fáceis de atualizar.
-
 - Passos determinísticos sempre que o resultado não depender de sorteio.
 
 O motor de craft é nosso. O **pyoe2-craftpath** (Rust) pode servir de referência de algoritmo, mas não entra como dependência ([ADR 0004](adr/0004-minimal-external-dependencies.md)).

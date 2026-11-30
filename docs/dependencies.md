@@ -47,7 +47,7 @@ Tree size: 49 packages installed (dev included); 1 in production (`@tauri-apps/a
 
 | Service | Used for | Verdict |
 |---|---|---|
-| poe2scout (`api.poe2scout.com`) | Aggregated prices of currency and uniques | **Single price source** (PR #16, ADR 0004) |
+| poe2scout (`api.poe2scout.com`) | Aggregated prices of currency and uniques | **Single price source** (ADR 0004) |
 | PoE 2 trade API (`/api/trade2`) | Rare prices | Optional, off by default (ADR 0002) |
 | `exiled.denilsonlehner.com/updates/` | Auto-update manifest and installers | Ours (ADR 0003) |
 | Craft of Exile | — | **Not used** (ADR 0004) |

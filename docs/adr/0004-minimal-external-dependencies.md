@@ -13,7 +13,7 @@ Every crate, npm package and external service is code or data we don't control: 
 2. **Craft of Exile is not used at all:** no data, no weights, no scraping, no links as a source, not even as a fallback.
 3. **Crafting probabilities come from our own data.** Game data (bases, mods, tiers, mod groups, from the game files as published by RePoE/PoE2DB) plus a uniform weight within each mod group, always labelled as an estimate in the UI, and deterministic steps wherever the outcome doesn't depend on a roll. Data lives in `data/`, versioned by league (ADR 0001).
 4. **pyoe2-craftpath is not a dependency.** It may be read as a reference for algorithms; the engine is ours.
-5. **poe2scout is the single source of aggregated prices** (currency and uniques), as decided in PR #16. The trade API for rares stays optional and off by default (ADR 0002).
+5. **poe2scout is the single source of aggregated prices** (currency and uniques): public API, identifiable `User-Agent` with contact (ADR 0002). poe.ninja and other aggregators are not used; one source is one integration to maintain and one set of terms to follow. The trade API for rares stays optional and off by default (ADR 0002).
 6. **Every new dependency is justified in its PR:** what it does, why our own code or an existing dependency isn't enough, its license, maintenance state and how much it adds to the tree. Removing one needs no justification beyond keeping the checks green.
 7. **The current list and its audit live in [`docs/dependencies.md`](../dependencies.md),** updated in the same PR that adds, removes or replaces a dependency.
 
