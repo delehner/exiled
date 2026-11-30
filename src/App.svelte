@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
+  import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { reasonText } from "./lib/i18n/errors";
   import { GAME_LANGUAGE_NAMES, hotkeyActionName, slotName } from "./lib/i18n/names";
@@ -84,6 +84,22 @@
         settingsLoaded = true;
       })
       .catch((e) => console.warn("could not read the settings", e));
+  });
+
+  // The tray menu and tooltip in the overlay's language (English until this runs).
+  $effect(() => {
+    void i18n.locale;
+    invoke("set_tray_labels", {
+      labels: {
+        show: t("tray.show"),
+        settings: t("tray.settings"),
+        check_updates: t("tray.checkUpdates"),
+        log_folder: t("tray.logFolder"),
+        quit: t("tray.quit"),
+        unavailable: t("tray.unavailable", { keys: "{keys}" }),
+        tooltip_unavailable: t("tray.tooltipUnavailable", { keys: "{keys}" }),
+      },
+    }).catch((e) => console.warn("could not translate the tray menu", e));
   });
 
   const priceKey = $derived(settings.hotkeys.price_check);

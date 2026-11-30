@@ -312,6 +312,7 @@ pub fn run() {
             // One by one, so a hotkey owned by another app does not block the others or
             // the app itself.
             app.manage(hotkeys::Registry::default());
+            app.manage(TrayText::default());
             let issues = app
                 .state::<hotkeys::Registry>()
                 .apply(app.handle(), &state.settings().hotkeys);
@@ -343,6 +344,7 @@ pub fn run() {
             get_settings,
             set_settings,
             get_hotkey_issues,
+            set_tray_labels,
             check_hotkeys,
             pause_hotkeys,
             resume_hotkeys,
@@ -418,6 +420,38 @@ fn toggle_overlay(app: AppHandle) {
 #[tauri::command]
 fn get_hotkey_issues(registry: tauri::State<'_, hotkeys::Registry>) -> Vec<HotkeyIssue> {
     registry.issues()
+}
+
+/// Tray text in the overlay's language (`hotkeys::TrayLabels`), held for the menu rebuilds.
+#[derive(Default)]
+struct TrayText(RwLock<hotkeys::TrayLabels>);
+
+fn tray_labels<M: Manager<Wry>>(app: &M) -> hotkeys::TrayLabels {
+    app.try_state::<TrayText>()
+        .map(|t| t.0.read().unwrap_or_else(PoisonError::into_inner).clone())
+        .unwrap_or_default()
+}
+
+/// The overlay sends the tray text in its language (at start and when the language
+/// changes); the menu and tooltip are rebuilt with it.
+#[tauri::command]
+fn set_tray_labels(
+    app: AppHandle,
+    labels: hotkeys::TrayLabels,
+    text: tauri::State<'_, TrayText>,
+    registry: tauri::State<'_, hotkeys::Registry>,
+) {
+    let labels = labels.sanitized();
+    {
+        let mut current = text.0.write().unwrap_or_else(PoisonError::into_inner);
+        if *current == labels {
+            return;
+        }
+        *current = labels;
+    }
+    if let Err(e) = refresh_tray(&app, &registry.issues()) {
+        log::warn!("could not update the tray menu: {e}");
+    }
 }
 
 /// Checks hotkeys the player is about to save: canonical form, errors (saving would be
@@ -875,7 +909,7 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip(hotkeys::tooltip(issues))
+        .tooltip(hotkeys::tooltip(issues, &tray_labels(app)))
         .on_menu_event(on_tray_menu)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -898,32 +932,33 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
 /// Show overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
 /// (disabled) and Quit.
 fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
+    let labels = tray_labels(app);
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_SHOW,
-        "Show overlay",
+        &labels.show,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_SETTINGS,
-        "Settings",
+        &labels.settings,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_CHECK_UPDATES,
-        "Check for updates",
+        &labels.check_updates,
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         MENU_LOG_FOLDER,
-        "Open log folder",
+        &labels.log_folder,
         true,
         None::<&str>,
     )?)?;
@@ -932,7 +967,7 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
         for issue in issues {
             menu.append(&MenuItem::new(
                 app,
-                issue.menu_label(),
+                issue.menu_label(&labels),
                 false,
                 None::<&str>,
             )?)?;
@@ -942,7 +977,7 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
     menu.append(&MenuItem::with_id(
         app,
         MENU_QUIT,
-        "Quit",
+        &labels.quit,
         true,
         None::<&str>,
     )?)?;
@@ -955,7 +990,7 @@ fn refresh_tray(app: &AppHandle, issues: &[HotkeyIssue]) -> tauri::Result<()> {
         return Ok(());
     };
     tray.set_menu(Some(tray_menu(app, issues)?))?;
-    tray.set_tooltip(Some(hotkeys::tooltip(issues)))
+    tray.set_tooltip(Some(hotkeys::tooltip(issues, &tray_labels(app))))
 }
 
 fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
