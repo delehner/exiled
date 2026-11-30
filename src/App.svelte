@@ -21,6 +21,7 @@
   import CraftPanel from "./lib/CraftPanel.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
+  import BuildVerdictLine from "./lib/BuildVerdictLine.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -287,6 +288,9 @@
         {#if item.corrupted} · <span class="corrupted">corrupted</span>{/if}
       </p>
     </section>
+
+    <!-- Memory only: the build and this check; no request, no clipboard read. -->
+    <BuildVerdictLine {check} />
 
     <section class="price">
       {#if check.status === "parsed"}

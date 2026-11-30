@@ -1,0 +1,14 @@
+Item Class: Boots
+Rarity: Rare
+Gale Stride
+Sandsworn Sandals
+--------
+Evasion Rating: 62
+--------
+Requires: Level 33
+--------
+Item Level: 40
+--------
++18% to Fire Resistance
+20% increased Movement Speed
++40 to maximum Life

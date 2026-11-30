@@ -499,6 +499,14 @@ pub(crate) async fn ensure_planner(
     planner(app, state, league).await.map(|_| ())
 }
 
+/// The planner already loaded, without loading or downloading anything (the vendor
+/// helper's item levels on a price check).
+pub(crate) fn loaded_planner(state: &State) -> Option<Arc<::crafting::EnginePlanner>> {
+    lock(&state.crafting.planner)
+        .as_ref()
+        .map(|l| l.planner.clone())
+}
+
 /// Time budget of one slot's plan in the upgrades' build-wide plan: it plans every
 /// non-unique slot in one go, so each gets less than the Craft view's search.
 const UPGRADE_SLOT_BUDGET_MS: u64 = 1_500;

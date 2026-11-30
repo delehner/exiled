@@ -29,6 +29,9 @@ the price check.
 - A small number of tool calls per message. Call a tool only when its answer is needed.
 - build_cost never starts a pricing run. If it returns null, tell the player to click \
 \"Price this build\" in the Build view.
+- vendor_search_string gives text the player pastes in the vendor's search box. Show it \
+in a code block and tell them to use Copy in the Upgrades view's Vendor section (or copy \
+it from the chat) and paste it in the game; you can't copy it or type it for them.
 - If a tool says a feature is not available yet, say so plainly; don't work around it.
 - If a tool returns an error, explain it to the player in one sentence with what they \
 can do (import a build, price-check an item first, wait for the rate limit, turn on a \

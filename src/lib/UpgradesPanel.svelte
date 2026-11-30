@@ -11,6 +11,7 @@
   import type { InvestmentPlan, RiskView, UpgradeReport, UpgradeSuggestion } from "./domain";
   import { navigate, type ItemSource } from "./nav.svelte";
   import SlotCompare from "./SlotCompare.svelte";
+  import VendorSearch from "./VendorSearch.svelte";
 
   interface UpgradeContext {
     has_build: boolean;
@@ -257,6 +258,8 @@
       {/if}
       <p class="muted">Gain is a weighted stat score against what the build wants (estimate; never simulated damage). Craft costs are estimates from our data.</p>
     {/if}
+
+    <VendorSearch />
   {/if}
 </section>
 
