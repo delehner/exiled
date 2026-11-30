@@ -371,18 +371,12 @@ fn desecration_reveal_keeps_the_best_of_three() {
         p_hit(&e, &it, "gnawed_collarbone+abyssal_echoes", &ward),
         1.0 - (8.0f64 / 27.0).powi(2),
     );
-    // Without a target, the first in data order wins: leech 19/27, ward 7/27, regen 1/27.
+    // Without a target there is nothing to choose for: the plain draw, 1/3 each.
     let step = e.step(&it, "gnawed_collarbone", None).unwrap();
-    let got: Vec<(&str, f64)> = step
-        .added
-        .iter()
-        .map(|m| (m.id.as_str(), m.probability))
-        .collect();
-    assert_eq!(got.len(), 3);
-    close(got[0].1, 19.0 / 27.0);
-    assert_eq!(got[0].0, "des_leech");
-    close(got[1].1, 7.0 / 27.0);
-    close(got[2].1, 1.0 / 27.0);
+    assert_eq!(step.added.len(), 3);
+    for m in &step.added {
+        close(m.probability, 1.0 / 3.0);
+    }
     // Faction and side omens narrow the pool.
     close(p_hit(&e, &it, "gnawed_collarbone+liege", &ward), 1.0);
     close(
@@ -658,4 +652,52 @@ fn invalid_omens_and_methods_are_refused() {
         },
         "changes none",
     );
+    // Counts are bounded.
+    check(
+        &|v| v["omens"][2]["modifiers"][0]["count"] = serde_json::json!(17),
+        "set_count must be 1 to 16",
+    );
+    check(
+        &|v| v["omens"][21]["modifiers"][0]["times"] = serde_json::json!(1_000_000),
+        "reroll_choices must be at most 16",
+    );
+    check(
+        &|v| v["methods"][15]["effects"][0]["choose_from"] = serde_json::json!(100),
+        "choose_from must be at most 16",
+    );
+    check(
+        &|v| v["methods"][5]["effects"][1]["count"] = serde_json::json!(4_000_000_000u32),
+        "add_random count must be 1 to 16",
+    );
+}
+
+#[test]
+fn nested_repeats_are_refused_before_they_grow() {
+    let e = engine();
+    let mut steps = vec![Step::Use {
+        method: "chaos".into(),
+    }];
+    // 64^4 instructions once unrolled: refused, not allocated.
+    for _ in 0..4 {
+        steps = vec![Step::Repeat {
+            steps,
+            until: Condition::TargetHit,
+            max_times: 64,
+        }];
+    }
+    let s = Strategy {
+        name: "nested".into(),
+        stop_on_hit: true,
+        steps,
+    };
+    let err = e
+        .evaluate_exact(
+            &ring(&["mana", "fire"]),
+            &s,
+            &target(&[("Life", None)]),
+            &HashMap::new(),
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::InvalidStrategy(_)), "{err}");
 }

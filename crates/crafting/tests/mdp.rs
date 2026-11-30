@@ -169,3 +169,97 @@ fn unreachable_and_too_large() {
         Err(crafting::Error::TooLarge)
     ));
 }
+
+/// From the start only a dead end is reachable; restarting is allowed everywhere.
+struct DeadEnd {
+    free_spin: bool,
+}
+
+impl Process for DeadEnd {
+    type State = u8;
+    fn start(&self) -> u8 {
+        0
+    }
+    fn entry_cost(&self) -> f64 {
+        2.0
+    }
+    fn is_goal(&self, s: &u8) -> bool {
+        *s == 9
+    }
+    fn actions(&self, s: &u8) -> Vec<Action<u8>> {
+        let a = |id: &str, cost: f64, outcomes: Vec<(u8, f64)>| Action {
+            id: id.into(),
+            name: id.into(),
+            cost,
+            outcomes,
+        };
+        match s {
+            0 => vec![a("go", 1.0, vec![(1, 1.0)])],
+            1 if self.free_spin => vec![a("spin", 0.0, vec![(1, 0.5), (2, 0.5)])],
+            2 if self.free_spin => vec![a("spin", 0.0, vec![(1, 1.0)])],
+            _ => vec![],
+        }
+    }
+    fn restart_cost(&self, s: &u8) -> Option<f64> {
+        (*s != 0).then_some(0.0)
+    }
+    fn describe(&self, s: &u8) -> String {
+        format!("state {s}")
+    }
+}
+
+#[test]
+fn unreachable_goal_with_restarts_is_none() {
+    for free_spin in [false, true] {
+        let sol = solve(&DeadEnd { free_spin }, &SolveOptions::default(), None).unwrap();
+        assert_eq!(sol.expected_cost, None, "free_spin {free_spin}");
+    }
+}
+
+/// A free action loops between two states; the goal costs 5 from either.
+struct FreeLoop;
+
+impl Process for FreeLoop {
+    type State = u8;
+    fn start(&self) -> u8 {
+        0
+    }
+    fn entry_cost(&self) -> f64 {
+        0.0
+    }
+    fn is_goal(&self, s: &u8) -> bool {
+        *s == 2
+    }
+    fn actions(&self, s: &u8) -> Vec<Action<u8>> {
+        let a = |id: &str, cost: f64, outcomes: Vec<(u8, f64)>| Action {
+            id: id.into(),
+            name: id.into(),
+            cost,
+            outcomes,
+        };
+        match s {
+            0 => vec![
+                a("free", 0.0, vec![(1, 1.0)]),
+                a("pay", 5.0, vec![(2, 1.0)]),
+            ],
+            1 => vec![
+                a("free", 0.0, vec![(0, 1.0)]),
+                a("pay", 5.0, vec![(2, 1.0)]),
+            ],
+            _ => vec![],
+        }
+    }
+    fn restart_cost(&self, _: &u8) -> Option<f64> {
+        None
+    }
+    fn describe(&self, s: &u8) -> String {
+        format!("state {s}")
+    }
+}
+
+#[test]
+fn free_loops_never_look_finished() {
+    let sol = solve(&FreeLoop, &SolveOptions::default(), None).unwrap();
+    close(sol.expected_cost.unwrap(), 5.0);
+    assert_eq!(sol.finished, sol.runs);
+}

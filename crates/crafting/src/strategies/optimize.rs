@@ -40,7 +40,7 @@ pub struct OptimizeRequest {
     pub policy: bool,
     /// States the MDP may enumerate before giving up.
     pub policy_max_states: usize,
-    /// What a failed item sells for when the policy starts over.
+    /// What a failed item sells for when the policy starts over: 0 to `base_price`.
     pub salvage: f64,
 }
 
@@ -159,6 +159,25 @@ impl Engine {
         request: &OptimizeRequest,
         prices: &dyn Prices,
     ) -> Result<Optimized, Error> {
+        if !(request.base_price.is_finite() && request.base_price >= 0.0) {
+            return Err(Error::InvalidStrategy(
+                "the base price must be a finite amount, at least 0".into(),
+            ));
+        }
+        // Selling a failed item for more than a new base would make starting over earn money.
+        if !(request.salvage.is_finite()
+            && request.salvage >= 0.0
+            && request.salvage <= request.base_price)
+        {
+            return Err(Error::InvalidStrategy(
+                "salvage must be between 0 and the base price".into(),
+            ));
+        }
+        if request.budget.is_some_and(|b| !b.is_finite() || b < 0.0) {
+            return Err(Error::InvalidStrategy(
+                "the budget must be a finite amount, at least 0".into(),
+            ));
+        }
         let deadline = request.time_budget.map(|d| Instant::now() + d);
         let late = || deadline.is_some_and(|d| Instant::now() >= d);
         let t = &request.target;
@@ -263,6 +282,7 @@ impl Engine {
     /// Whether every requirement can come from one of the candidate's methods.
     fn reachable(&self, c: &Candidate, t: &Target) -> Result<(), String> {
         let tags = self.base_tags(&t.base).map_err(|e| e.to_string())?;
+        let tiers = self.base_tiers(&t.base).map_err(|e| e.to_string())?;
         let ilvl = c.start.item_level;
         let methods = c.strategy.methods();
         let defs: Vec<_> = self
@@ -280,19 +300,18 @@ impl Engine {
             .collect();
         let on_item: Vec<&str> = c.start.mods.iter().map(|m| m.id.as_str()).collect();
         for r in &t.requirements {
-            let from_pool = self
-                .data()
-                .mods
-                .iter()
-                .any(|d| meets(d, r) && pools.iter().any(|&k| rollable(d, tags, ilvl, k)));
+            let from_pool =
+                self.data().mods.iter().any(|d| {
+                    meets(&tiers, d, r) && pools.iter().any(|&k| rollable(d, tags, ilvl, k))
+                });
             let from_guaranteed = defs
                 .iter()
-                .any(|m| guaranteed(self, m, tags).is_some_and(|d| meets(d, r)));
+                .any(|m| guaranteed(self, m, tags).is_some_and(|d| meets(&tiers, d, r)));
             let already = self
                 .data()
                 .mods
                 .iter()
-                .any(|d| on_item.contains(&d.id.as_str()) && meets(d, r));
+                .any(|d| on_item.contains(&d.id.as_str()) && meets(&tiers, d, r));
             if !(from_pool || from_guaranteed || already) {
                 return Err(format!(
                     "nothing in it can give {}",
@@ -455,14 +474,20 @@ impl Engine {
         };
         match solved {
             Ok(sol) => {
-                if let Some(cost) = sol.expected_cost {
+                if !sol.converged {
+                    out.skipped.push(Skipped {
+                        id: "policy".into(),
+                        reason: "the policy's values did not settle; the templates still rank"
+                            .into(),
+                    });
+                } else if let Some(cost) = sol.expected_cost {
                     let complete = sol.runs > 0 && sol.finished == sol.runs;
                     out.ranked.push(Ranked {
                         id: "policy".into(),
                         name: "Best policy (decides at every step)".into(),
                         policy: true,
                         expected_cost: Some(cost),
-                        exact: sol.converged,
+                        exact: true,
                         p_hit: None,
                         cost_std_dev: None,
                         p50_cost: if complete { sol.p50_cost } else { None },
