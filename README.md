@@ -25,6 +25,7 @@ Early development. What exists today:
 - Build view: paste a Path of Building (PoE 2) export code to see the class, ascendancy, level, skill groups (main skill) and the items per slot. **Price this build** prices every equipped item in three tiers (budget, recommended, ideal) with a total: uniques with poe2scout, the rest with the trade site when it is on, one search at a time within its rate limit, only when you click ([ADR 0006](docs/adr/0006-build-cost-searches-on-click.md)).
 - Upgrades view: compare the last checked item with your build's slot, rank upgrades by gain per divine and, for a budget, the slots to invest in first (buy or craft), with the chance the plan fits the budget. Uses only what the app already has: no new trade search.
 - `crates/upgrades`: slot comparison, ranking and the build-wide budget plan (knapsack with resistance and attribute caps), pure Rust.
+- Vendor helper: in the Upgrades view, **Copy** a search made from your build (**Upgrades for my build** or **Good crafting bases**, terms you can turn off, within the game's 250-character limit) and paste it in a vendor's search box: the game highlights the matching items. A price check on any item (vendor items included) adds a **For your build** line: upgrade for a slot, good crafting base, useful or not useful, with the reason. exiled never types into the game.
 - `crates/guide`: the build guide: passives (in order, with Grinding Gear Games' official passive tree data), gems and gear by level from the imported build, and where you are in it.
 - Craft view: from a price check (**Craft this**) or a Build view slot (**Craft**), the cheapest ways to craft the item with mean, p50/p90, chance within a budget and the steps, and buy vs craft against the build or trade price; estimates from the game data, no trade request unless you click **Search buy price** ([`docs/install.md`](docs/install.md#craft-plans-buy-vs-craft)).
 - `crates/agent`: the assistant: Anthropic's Messages API with your own key (BYOK), streaming, and the tool loop over the shared agent tools (at most one trade search per question), tested offline with a fake provider.
@@ -62,4 +63,6 @@ The overlay app (Tauri 2 + Svelte) targets Windows, where the game runs; the lib
 
 ## License
 
-Not yet licensed (all rights reserved) while the repository is private. Third-party notices are in [`NOTICE`](NOTICE).
+exiled is released under the [MIT License](LICENSE). Third-party notices are in [`NOTICE`](NOTICE).
+
+The MIT License covers this repository's code only. Path of Exile and Path of Exile 2, their game data and trademarks belong to Grinding Gear Games, and exiled is not affiliated with or endorsed by Grinding Gear Games; the game data the app uses is not stored here (see [`data/NOTICE`](data/NOTICE)).

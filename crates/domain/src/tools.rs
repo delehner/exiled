@@ -36,6 +36,7 @@ use crate::guide::GuideStep;
 use crate::price::{BuildCostSummary, Price};
 use crate::progress::CharacterProgress;
 use crate::upgrade::UpgradeReport;
+use crate::vendor::{VendorPreset, VendorSearch};
 
 /// What a tool may reach beyond the app's memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,10 +61,11 @@ pub enum ToolName {
     CraftPlan,
     SuggestUpgrades,
     GuideNextSteps,
+    VendorSearchString,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 7] = [
+    pub const ALL: [ToolName; 8] = [
         ToolName::PriceItem,
         ToolName::BuildSummary,
         ToolName::BuildCost,
@@ -71,6 +73,7 @@ impl ToolName {
         ToolName::CraftPlan,
         ToolName::SuggestUpgrades,
         ToolName::GuideNextSteps,
+        ToolName::VendorSearchString,
     ];
 
     /// Name, description, JSON schema and network use, as sent to the LLM provider.
@@ -142,6 +145,19 @@ impl ToolName {
                 network: NetworkUse::Local,
                 uses_progress: true,
             },
+            ToolName::VendorSearchString => ToolSpec {
+                name: "vendor_search_string",
+                description: "A search string for the game's vendor window, built from the \
+                    build: preset \"upgrades\" (stats the build wants, movement speed, \
+                    resistances, its base types) or \"crafting_bases\" (the build's bases, \
+                    normal or magic, at the item level the crafting planner needs). The \
+                    player copies it with the Copy button in the Upgrades view and pastes \
+                    it in the vendor's search box; the game highlights the matches. You \
+                    can't copy or type it for them.",
+                input_schema: r#"{"type":"object","properties":{"preset":{"enum":["upgrades","crafting_bases"]}}}"#,
+                network: NetworkUse::Local,
+                uses_progress: false,
+            },
         }
     }
 }
@@ -202,6 +218,11 @@ pub enum ToolCall {
         #[serde(default)]
         count: Option<u8>,
     },
+    /// Without a preset: [`VendorPreset::Upgrades`].
+    VendorSearchString {
+        #[serde(default)]
+        preset: Option<VendorPreset>,
+    },
 }
 
 impl ToolCall {
@@ -214,6 +235,7 @@ impl ToolCall {
             ToolCall::CraftPlan { .. } => ToolName::CraftPlan,
             ToolCall::SuggestUpgrades { .. } => ToolName::SuggestUpgrades,
             ToolCall::GuideNextSteps { .. } => ToolName::GuideNextSteps,
+            ToolCall::VendorSearchString { .. } => ToolName::VendorSearchString,
         }
     }
 }
@@ -252,6 +274,8 @@ pub enum ToolOutput {
         /// Only with a [`ProgressPermit`].
         progress: Option<SharedProgress>,
     },
+    /// The same string the Upgrades view's "Vendor" section copies.
+    VendorSearchString(Box<VendorSearch>),
 }
 
 /// Why a tool call gave no result. Sent back to the model as the tool's error, so it can
@@ -487,12 +511,31 @@ mod tests {
                 limit: None
             }
         );
+        let call: ToolCall = serde_json::from_str(
+            r#"{"name":"vendor_search_string","input":{"preset":"crafting_bases"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            call,
+            ToolCall::VendorSearchString {
+                preset: Some(VendorPreset::CraftingBases)
+            }
+        );
+        let call: ToolCall =
+            serde_json::from_str(r#"{"name":"vendor_search_string","input":{}}"#).unwrap();
+        assert_eq!(call, ToolCall::VendorSearchString { preset: None });
     }
 
     #[test]
     fn rejects_unknown_tools_and_bad_inputs() {
         assert!(serde_json::from_str::<ToolCall>(r#"{"name":"send_input","input":{}}"#).is_err());
         assert!(serde_json::from_str::<ToolCall>(r#"{"name":"craft_plan","input":{}}"#).is_err());
+        assert!(
+            serde_json::from_str::<ToolCall>(
+                r#"{"name":"vendor_search_string","input":{"preset":"type_it"}}"#
+            )
+            .is_err()
+        );
         assert!(
             serde_json::from_str::<ToolCall>(
                 r#"{"name":"price_item","input":{"item":{"kind":"clipboard"}}}"#

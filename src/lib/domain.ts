@@ -296,3 +296,39 @@ export interface TelemetryConsent {
   accepted_at: string | null;
   install_id: string | null;
 }
+
+/** `domain::VendorPreset`. */
+export type VendorPreset = "upgrades" | "crafting_bases";
+
+/** `domain::VendorTerm`: one toggleable term of the vendor search. */
+export interface VendorTerm {
+  id: string;
+  label: string;
+  /** The fragment as the game reads it (case-insensitive regex, no quotes). */
+  pattern: string;
+  /** `any`: one of the alternatives; `all`: a filter every item must match. */
+  role: "any" | "all";
+  priority: number;
+  slots: string[];
+  status: "included" | "off" | "over_limit";
+}
+
+/** `domain::VendorSearch`: what the player pastes in the vendor's search box. */
+export interface VendorSearch {
+  preset: VendorPreset;
+  text: string;
+  length: number;
+  limit: number;
+  terms: VendorTerm[];
+  notes: string[];
+}
+
+/** `domain::VerdictKind`. */
+export type VerdictKind = "upgrade" | "useful" | "crafting_base" | "not_useful";
+
+/** `domain::BuildVerdict`: the price view's "For your build" line. */
+export interface BuildVerdict {
+  kind: VerdictKind;
+  slot: string | null;
+  reason: string;
+}

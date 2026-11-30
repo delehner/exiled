@@ -41,7 +41,7 @@ Set Path of Exile 2 to **Windowed Fullscreen** (or **Windowed**) in Options → 
 
 ## 4. Use it
 
-Start exiled from the Start menu. Nothing appears: the overlay starts hidden and has no taskbar button.
+Start exiled from the Start menu. A small exiled button (the launcher) appears at the left edge of the main screen; the overlay itself starts hidden and has no taskbar button.
 
 | Key (default) | What it does |
 | --- | --- |
@@ -49,6 +49,9 @@ Start exiled from the Start menu. Nothing appears: the overlay starts hidden and
 | F3 | Shows the overlay, or hides it. |
 | F4 | Toggles click-through, so mouse clicks pass through the overlay to the game. |
 | Esc or × | Hides the overlay. |
+| Launcher button (click) | Shows the overlay, or hides it, like F3. Drag it to move it. It glows when a price check result arrives. Clicking it sends nothing to the game. |
+
+The overlay first opens next to the launcher. Drag its header to move it and an edge or the bottom-right corner to resize it; exiled remembers its size and place, and the launcher's place, across restarts.
 
 You can change or turn off each hotkey in the settings; see [Hotkeys](#hotkeys).
 
@@ -97,6 +100,19 @@ Click the **Upgrades** tab (with a build imported), or **Compare to my …** on 
 
 Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options come from the same planner as the Craft view (the first time, exiled loads the crafting data, which can take a few seconds; each slot gets a shorter search than the Craft view, so its plan may differ slightly from **Craft** for that slot).
 
+### Vendor search and "For your build"
+
+At the bottom of **Upgrades**, **Vendor** makes a search for a vendor window from your build:
+
+- **Upgrades for my build**: movement speed, the resistances, life and other stats your build's items have, and their base types, most valuable first.
+- **Good crafting bases**: your build's base types (not uniques), normal or magic only, at the item level the crafting planner needs for the build's tiers (the first time, exiled loads the crafting data).
+
+Turn terms on or off with the checkboxes; terms that don't fit the game's 250-character search limit are marked **no room**. Click **Copy**, open the vendor in the game, click its search box and paste (Ctrl+V): the game highlights the matching items. exiled only puts the text on your clipboard when you click **Copy**; it never types into the game.
+
+When you price-check an item (a vendor item too, with the same single key press), the price view adds a **For your build** line: **Upgrade** (better than the build's item in a slot, by the same stat score as Upgrades), **Crafting base** (the build's base, normal or magic, at a high enough item level), **Useful** (most of the stats the build wants in a slot) or **Not useful**, with the reason. It uses the item you just checked and the build in memory: no new search.
+
+The assistant can give you the same search (`vendor_search_string`); copy it from the chat or with **Copy** here.
+
 ### Craft plans (buy vs craft)
 
 From a price check of a normal, magic or rare item click **Craft this**; from the Build view click **Craft** next to a slot (not for uniques: they are bought, never crafted). exiled finds the cheapest ways to craft that item from a new base with the currencies the crafting data knows, and shows up to five, cheapest first:
@@ -121,6 +137,8 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 - **Hotkeys**: the price-check, show/hide overlay and click-through keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
+- **UI scale**: makes the overlay's text and controls bigger (90% to 150%, default 100%). Try 125% on 1440p and 150% on 4K.
+- **Show the launcher button**: on by default. Turn it off to hide the launcher; F3 and the tray still show the overlay.
 - **Assistant (AI)**: your Anthropic API key, the model and two options, both off by default. See [Assistant](#assistant).
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.

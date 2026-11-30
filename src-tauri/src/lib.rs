@@ -34,10 +34,12 @@ mod guide;
 mod hotkeys;
 mod league;
 mod logging;
+mod overlay;
 mod settings;
 mod telemetry;
 mod updater;
 mod upgrades;
+mod vendor;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -46,7 +48,8 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, Wry};
+use tauri::webview::PageLoadEvent;
+use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 use hotkeys::HotkeyIssue;
@@ -122,6 +125,12 @@ struct State {
     agent: agent::Agent,
     /// Opt-in crafting telemetry and local learning (`telemetry.rs`).
     telemetry: telemetry::Telemetry,
+    /// The overlay is at a saved or default place; until then the first show places it
+    /// (`overlay.rs`).
+    overlay_placed: AtomicBool,
+    /// Window places waiting to be saved after a move or resize (`overlay.rs`).
+    overlay_place: overlay::PendingPlace,
+    launcher_place: overlay::PendingPlace,
 }
 
 impl State {
@@ -245,8 +254,17 @@ pub fn run() {
                 guide: guide::Guide::new(app.path().app_cache_dir()?),
                 crafting: crate::crafting::Crafting::default(),
                 agent: agent::Agent::default(),
+                overlay_placed: AtomicBool::new(false),
+                overlay_place: overlay::PendingPlace::default(),
+                launcher_place: overlay::PendingPlace::default(),
             });
             app.manage(state.clone());
+            if let Some(window) = app.get_webview_window(OVERLAY) {
+                let placed = overlay::restore(&window, state.settings().window);
+                state.overlay_placed.store(placed, Ordering::SeqCst);
+            }
+            overlay::apply_launcher(app.handle(), &state.settings());
+            overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
             // Looking for the default Client.txt locations touches the disk: off the main
@@ -282,8 +300,22 @@ pub fn run() {
             updater::init(app.handle());
             Ok(())
         })
+        // The UI scale is the overlay's webview zoom; set again on each load.
+        .on_page_load(|webview, payload| {
+            if webview.label() != OVERLAY || payload.event() != PageLoadEvent::Finished {
+                return;
+            }
+            let app = webview.app_handle();
+            if let (Some(state), Some(window)) = (
+                app.try_state::<Arc<State>>(),
+                app.get_webview_window(OVERLAY),
+            ) {
+                overlay::apply_scale(&window, state.settings().ui_scale_pct);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
+            toggle_overlay,
             get_settings,
             set_settings,
             get_hotkey_issues,
@@ -305,6 +337,9 @@ pub fn run() {
             upgrades::get_upgrade_context,
             upgrades::compare_with_slot,
             upgrades::suggest_upgrades,
+            vendor::vendor_search,
+            vendor::copy_vendor_search,
+            vendor::get_build_verdict,
             guide::get_guide,
             guide::set_guide_level,
             crafting::craft_start,
@@ -336,7 +371,14 @@ pub fn run() {
 
 #[tauri::command]
 fn hide_overlay(window: WebviewWindow) -> Result<(), String> {
-    window.hide().map_err(|e| e.to_string())
+    overlay::hide(&window).map_err(|e| e.to_string())
+}
+
+/// The launcher button: shows or hides the overlay like the show/hide hotkey (no focus
+/// taken, click-through left as it is). Sends nothing to the game.
+#[tauri::command]
+fn toggle_overlay(app: AppHandle) {
+    on_toggle_overlay(&app);
 }
 
 /// Hotkeys that could not be registered; empty when all work.
@@ -436,6 +478,9 @@ async fn set_settings(
     // Telemetry consent only changes through its own commands (terms screen, turn off,
     // deletion), never through a settings save.
     settings.telemetry = state.settings().telemetry;
+    // Window places only change when the player moves or resizes a window (`overlay.rs`).
+    settings.window = state.settings().window;
+    settings.launcher_position = state.settings().launcher_position;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -461,6 +506,14 @@ async fn set_settings(
         tauri::async_runtime::spawn_blocking(move || {
             state.game_log.apply(&app, &state.settings());
         });
+    }
+    if previous.ui_scale_pct != settings.ui_scale_pct
+        && let Some(window) = app.get_webview_window(OVERLAY)
+    {
+        overlay::apply_scale(&window, settings.ui_scale_pct);
+    }
+    if previous.launcher_enabled != settings.launcher_enabled {
+        overlay::apply_launcher(&app, &settings);
     }
     if previous.hotkeys != settings.hotkeys {
         let state = state.clone();
@@ -653,7 +706,7 @@ fn price_check(app: &AppHandle) {
     let item = item_parser::parse(&text);
     drop(text);
 
-    show_near_right_edge(&window);
+    overlay::show(&window, &state);
 
     let item = match item {
         Ok(item) => item,
@@ -695,9 +748,9 @@ fn on_toggle_overlay(app: &AppHandle) {
         return;
     };
     if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
+        let _ = overlay::hide(&window);
     } else {
-        show_near_right_edge(&window);
+        overlay::show(&window, &app.state::<Arc<State>>());
     }
 }
 
@@ -833,18 +886,7 @@ fn show_from_tray(app: &AppHandle) -> Option<WebviewWindow> {
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.emit("click-through", false);
     }
-    show_near_right_edge(&window);
+    overlay::show(&window, &state);
     let _ = window.set_focus();
     Some(window)
-}
-
-fn show_near_right_edge(window: &WebviewWindow) {
-    if let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
-        let area = monitor.size();
-        let origin = monitor.position();
-        let x = origin.x + area.width as i32 - size.width as i32 - 24;
-        let y = origin.y + (area.height as i32 - size.height as i32) / 3;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
-    }
-    let _ = window.show();
 }

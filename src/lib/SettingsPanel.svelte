@@ -7,6 +7,7 @@
     SETTINGS_EVENT,
     TRADE_RANGE_MAX,
     TRADE_RANGE_MIN,
+    UI_SCALES,
     type Hotkeys,
     type LeagueInfo,
     type Settings,
@@ -91,6 +92,14 @@
 
   function onToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, trade_enabled: e.currentTarget.checked });
+  }
+
+  function onScale(e: Event & { currentTarget: HTMLSelectElement }) {
+    save({ ...settings, ui_scale_pct: Number(e.currentTarget.value) });
+  }
+
+  function onLauncherToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, launcher_enabled: e.currentTarget.checked });
   }
 
   function onLogToggle(e: Event & { currentTarget: HTMLInputElement }) {
@@ -238,6 +247,33 @@
     and nothing else is sent. Off: copy the item with Ctrl+C yourself, then press the hotkey. Windows only.
   </p>
 
+  <h3>Window</h3>
+  <label class="row">
+    UI scale
+    <select value={settings.ui_scale_pct} disabled={!loaded} onchange={onScale} aria-describedby="scale-note">
+      {#each UI_SCALES as pct (pct)}<option value={pct}>{pct}%</option>{/each}
+    </select>
+  </label>
+  <p id="scale-note" class="note">
+    Makes the overlay's text and controls bigger or smaller (larger helps on 1440p and 4K screens). Drag an edge or
+    the bottom-right corner to resize the window; its size and place are remembered.
+  </p>
+
+  <label class="row">
+    <input
+      type="checkbox"
+      checked={settings.launcher_enabled}
+      disabled={!loaded}
+      onchange={onLauncherToggle}
+      aria-describedby="launcher-note"
+    />
+    Show the launcher button
+  </label>
+  <p id="launcher-note" class="note">
+    A small exiled button that stays on top of the game: click it to show or hide the overlay, drag it to move it.
+    It glows when a price check result arrives. Clicking it sends nothing to the game.
+  </p>
+
   <AssistantSettings {settings} {loaded} {save} />
 
   <h3>Telemetry</h3>
@@ -305,6 +341,18 @@
     background: #12100e;
     border: 1px solid #5c4a32;
     border-radius: 3px;
+  }
+  select {
+    padding: 1px 4px;
+    font: inherit;
+    color: inherit;
+    background: #12100e;
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
+  }
+  select:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
   }
   input[type="number"] {
     width: 3.5em;

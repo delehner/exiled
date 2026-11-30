@@ -93,6 +93,7 @@ Every feature is one typed, read-only tool (`domain::tools`; names, descriptions
 | `craft_plan` | `slot` | `CraftPlanSummary` | Scout | `crafting` |
 | `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeReport` (same as the upgrades view) | Scout | `upgrades` |
 | `guide_next_steps` | `level?`, `count?` | `GuideStep[]` + `progress` (only with a `ProgressPermit`; otherwise the level comes from the player or the build) | Local | `guide` |
+| `vendor_search_string` | `preset?` (`upgrades` / `crafting_bases`) | `VendorSearch` (same string as the Upgrades view's Vendor section; item levels only from a planner already loaded) | Local | `upgrades::vendor` |
 
 Policy, enforced in code where possible:
 
