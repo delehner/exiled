@@ -11,6 +11,9 @@
 //! - A double-quoted group is one regular expression; inside it `|` means "or".
 //! - Groups separated by a space must all match ("and").
 //! - The whole box takes at most [`SEARCH_LIMIT`] characters.
+//! - The `Item Class:` line is part of the text (`Item Class: Crossbows`), so `class: crossbow`
+//!   matches that class only (never `bows` or `wands`): the "Upgrades" preset adds one such
+//!   filter group, ANDed with the alternatives, so only the build's item classes light up.
 //!
 //! So a preset is one quoted group with the alternatives (`"movement speed|to fire.*resi"`)
 //! followed by quoted filters every item must match (`"m level: (8[2-9]|9\d)"`). Terms
@@ -188,8 +191,15 @@ fn any(label: impl Into<String>, pattern: impl Into<String>, priority: f64, slot
 /// the base types of its non-unique items.
 fn upgrade_terms(profile: &BuildProfile) -> Vec<VendorTerm> {
     let mut drafts = Drafts::default();
+    let mut classes: Vec<String> = Vec::new();
     for target in &profile.slots {
         let Some(slot) = target.slot() else { continue };
+        if let Some(class) = target.item_class.as_deref().map(str::trim)
+            && !class.is_empty()
+            && !classes.iter().any(|c| c.eq_ignore_ascii_case(class))
+        {
+            classes.push(class.to_string());
+        }
         for stat in target.stats.iter().filter(|s| s.kind.is_craftable()) {
             for (id, draft) in stat_drafts(&stat.template, stat.weight, slot) {
                 drafts.add(id, draft);
@@ -204,7 +214,31 @@ fn upgrade_terms(profile: &BuildProfile) -> Vec<VendorTerm> {
             );
         }
     }
+    if let Some(filter) = class_filter(&classes) {
+        drafts.add("class".into(), filter);
+    }
     sorted(drafts.into_terms(true))
+}
+
+/// The filter that keeps the highlights to the item classes the build uses (a crossbow
+/// build lights no wand or spear): `class: (crossbows|rings|...)`, matched against the
+/// `Item Class:` line. `None` when no slot knows its class.
+fn class_filter(classes: &[String]) -> Option<Draft> {
+    if classes.is_empty() {
+        return None;
+    }
+    let alternatives: Vec<String> = classes.iter().map(|c| escape(c)).collect();
+    let pattern = match alternatives.as_slice() {
+        [one] => format!("class: {one}"),
+        many => format!("class: ({})", many.join("|")),
+    };
+    Some(Draft {
+        label: format!("Only your item classes: {}", classes.join(", ")),
+        pattern,
+        role: TermRole::All,
+        priority: FILTER_PRIORITY,
+        slots: Vec::new(),
+    })
 }
 
 /// The terms one stat line adds: the pseudo stats it counts for (resistances, life,
@@ -422,7 +456,13 @@ fn assemble(
     let mut notes = notes;
     // Filters alone would highlight every normal or magic item: no search at all instead.
     let text = if any_parts.is_empty() && !all_parts.is_empty() {
-        notes.push(note("vendor_all_bases_off", &[]));
+        notes.push(note(
+            match preset {
+                VendorPreset::Upgrades => "vendor_all_terms_off",
+                VendorPreset::CraftingBases => "vendor_all_bases_off",
+            },
+            &[],
+        ));
         String::new()
     } else {
         render(&any_parts, &all_parts)
@@ -801,6 +841,9 @@ fn note(code: &str, params: &[(&str, String)]) -> (String, Text) {
             .to_string(),
         "vendor_all_bases_off" => {
             "Every base is turned off or left out: turn one on to get a search.".to_string()
+        }
+        "vendor_all_terms_off" => {
+            "Every search term is turned off or left out: turn one on to get a search.".to_string()
         }
         "vendor_over_limit" => format!(
             "Some terms are left out to stay within the game's {}-character limit; turn others \
