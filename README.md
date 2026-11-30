@@ -4,11 +4,18 @@ Desktop overlay for Path of Exile 2: price check, build guide with build cost, b
 
 > **exiled is not affiliated with or endorsed by Grinding Gear Games.** Path of Exile is a trademark of Grinding Gear Games.
 
+## Install
+
+Windows 10 or 11. No releases yet; CI builds an unsigned test installer. See [`docs/install.md`](docs/install.md) for download, setup and usage.
+
 ## Status
 
 Early development. What exists today:
 
+- Overlay app (Windows): copy an item in game with Ctrl+C, press Alt+D, and the overlay shows the item and its price. Currency and uniques are priced with [poe2scout](https://poe2scout.com).
+- Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
+- `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases.
 
