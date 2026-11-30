@@ -1,0 +1,442 @@
+<script lang="ts">
+  import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
+  import { gameName } from "./i18n/gameNames.svelte";
+  import { textOf } from "./i18n/text";
+  import { rows } from "./craftFlow";
+  import CraftIcon from "./CraftIcon.svelte";
+  import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
+  // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
+  // the target. The main line is the happy path; branches the plan only takes after a miss are
+  // dashed. Opening a node explains why the step is there, its odds, which mods it can add and
+  // what a miss means. Numbers are the simulation's, per attempt from a fresh base.
+  let {
+    plan,
+    target,
+    baseName,
+    money,
+    pct,
+    selected = $bindable(null),
+  }: {
+    plan: CraftPlanSummary;
+    target: CraftTarget;
+    baseName: string;
+    money: (v: number | null | undefined) => string;
+    pct: (p: number | null | undefined) => string;
+    selected: number | null;
+  } = $props();
+
+  const list = $derived(rows(plan.flow ?? []));
+  const attemptCost = $derived((plan.flow ?? []).reduce((sum, s) => sum + (s.cost ?? 0), 0));
+  const fractured = $derived(target.stats.filter((s) => s.origin === "fractured").map((s) => s.template));
+  let root = $state<HTMLElement | null>(null);
+
+  const method = (s: FlowStep) => (s.method ?? "").split(" + ").map(gameName).join(" + ");
+  const condition = (s: FlowStep) => (s.condition ? textOf(s.condition, "") : "");
+  const num = (n: number) => formatNumber(n, { maximumFractionDigits: n >= 10 ? 0 : 1 });
+
+  const KIND: Record<string, MessageKey> = {
+    currency: "craft.flow.kind.currency",
+    essence: "craft.flow.kind.essence",
+    omen: "craft.flow.kind.omen",
+    bones: "craft.flow.kind.bones",
+    decision: "craft.flow.kind.decision",
+    repeat: "craft.flow.kind.repeat",
+    foresee: "craft.flow.kind.foresee",
+    restart: "craft.flow.kind.restart",
+    stop: "craft.flow.kind.stop",
+  };
+  const kindLabel = (s: FlowStep) => t(KIND[s.method_kind ?? (s.kind === "use" || s.kind === "use_until" ? "currency" : s.kind)]);
+
+  const WHY: Record<string, MessageKey> = {
+    set_rarity: "craft.flow.why.setRarity",
+    add_random: "craft.flow.why.addRandom",
+    add_prefix: "craft.flow.why.addPrefix",
+    add_suffix: "craft.flow.why.addSuffix",
+    add_desecrated: "craft.flow.why.addDesecrated",
+    remove_random: "craft.flow.why.removeRandom",
+    fracture: "craft.flow.why.fracture",
+    reroll: "craft.flow.why.reroll",
+    foresee: "craft.flow.why.foresee",
+  };
+
+  /** What the step does, in plain words. */
+  function why(s: FlowStep): string[] {
+    const out: string[] = [];
+    const cond = condition(s);
+    if (s.kind === "decision") out.push(t("craft.flow.why.decision", { condition: cond }));
+    else if (s.kind === "repeat") out.push(t("craft.flow.why.repeat", { condition: cond, count: s.max_uses ?? 1 }));
+    else if (s.kind === "restart") out.push(t("craft.flow.why.restart"));
+    else if (s.kind === "stop") out.push(t("craft.flow.why.stop"));
+    else {
+      for (const e of s.effects) {
+        if (e === "add_guaranteed") {
+          if (s.guaranteed.length) out.push(t("craft.flow.why.guaranteed", { mods: s.guaranteed.join("; ") }));
+        } else if (WHY[e]) out.push(t(WHY[e]));
+      }
+      if (s.kind === "use_until") out.push(t("craft.flow.why.until", { condition: cond, count: s.max_uses ?? 1 }));
+      if (s.kind === "foresee") out.push(t("craft.flow.why.previewUntil", { condition: cond }));
+    }
+    return out;
+  }
+
+  /** What a miss means at this step. */
+  function miss(s: FlowStep): string {
+    switch (s.kind) {
+      case "use":
+        return t("craft.flow.miss.use");
+      case "use_until":
+        return t("craft.flow.miss.useUntil", { count: s.max_uses ?? 1 });
+      case "repeat":
+        return t("craft.flow.miss.repeat", { count: s.max_uses ?? 1 });
+      case "decision":
+        return t("craft.flow.miss.decision");
+      case "foresee":
+        return t("craft.flow.miss.foresee");
+      case "restart":
+        return t("craft.flow.miss.restart");
+      default:
+        return t("craft.flow.miss.stop");
+    }
+  }
+
+  const detail = $derived(list.find((r) => r.step.id === selected) ?? null);
+
+  function toggle(id: number) {
+    selected = selected === id ? null : id;
+  }
+
+  /** Up and Down move between the nodes, as Tab does. */
+  function arrows(e: KeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const nodes = [...(root?.querySelectorAll<HTMLButtonElement>("button.node") ?? [])];
+    const i = nodes.indexOf(e.target as HTMLButtonElement);
+    if (i < 0) return;
+    e.preventDefault();
+    nodes[Math.min(Math.max(i + (e.key === "ArrowDown" ? 1 : -1), 0), nodes.length - 1)]?.focus();
+  }
+</script>
+
+<div class="flow" bind:this={root} role="group" aria-label={t("craft.flow.label")}>
+  <div class="end base">
+    <strong>{t("craft.flow.start")}</strong>
+    <span>{baseName}</span>
+    {#if fractured.length}<span class="sub">{t("craft.flow.startFractured", { mods: fractured.join("; ") })}</span>{/if}
+  </div>
+  <div class="edge" aria-hidden="true"></div>
+
+  {#each list as r (r.step.id)}
+    {@const s = r.step}
+    <div class="row" class:miss={r.miss} style:--depth={Math.min(s.depth, 3)}>
+      {#if r.branch}
+        <span class="branch">{r.branch === "then" ? t("craft.flow.branch.then") : t("craft.flow.branch.otherwise")}</span>
+      {/if}
+      <button
+        class="node {s.kind}"
+        class:open={selected === s.id}
+        aria-expanded={selected === s.id}
+        aria-controls="flow-detail-{s.id}"
+        onclick={() => toggle(s.id)}
+        onkeydown={arrows}
+      >
+        <span class="head">
+          <CraftIcon kind={s.kind} method={s.method_kind} />
+          <span class="name">
+            {#if r.number}<span class="num">{r.number}.</span>{/if}
+            {#if s.method}{method(s)}{:else}{kindLabel(s)}{#if condition(s)}: <span class="cond">{condition(s)}</span>{/if}{/if}
+          </span>
+          {#if s.method}<span class="tag">{kindLabel(s)}</span>{/if}
+        </span>
+        {#if s.method || s.kind === "restart" || s.kind === "stop"}
+          <span class="chips">
+            {#if s.progress !== null && s.method}<span class="chip">{t("craft.flow.chip.progress", { chance: pct(s.progress) })}</span>{/if}
+            {#if s.uses !== null && s.method}<span class="chip">{t("craft.flow.chip.uses", { count: num(s.uses) })}</span>{/if}
+            {#if s.cost !== null}<span class="chip">{t("craft.flow.chip.cost", { cost: money(s.cost) })}</span>{/if}
+            {#if s.kind === "restart" && s.ends_miss}<span class="chip bad">{t("craft.flow.chip.ends", { chance: pct(s.ends_miss) })}</span>{/if}
+            {#if s.kind === "stop" && s.ends_hit}<span class="chip good">{t("craft.flow.chip.ends", { chance: pct(s.ends_hit) })}</span>{/if}
+          </span>
+        {/if}
+        {#if s.kind === "use_until" || s.kind === "foresee"}
+          <span class="loop">
+            {#if s.kind === "use_until"}{t("craft.flow.loop", { count: s.max_uses ?? 1 })}{#if condition(s)}{" · "}{t("craft.flow.until", { condition: condition(s) })}{/if}
+            {:else}{t("craft.flow.previewLoop", { condition: condition(s) })}{/if}
+          </span>
+        {/if}
+      </button>
+
+      {#if selected === s.id && detail}
+        <section class="detail" id="flow-detail-{s.id}" aria-label={t("craft.flow.detailOf", { name: s.method ? method(s) : kindLabel(s) })}>
+          {#each why(s) as line}<p>{line}</p>{/each}
+          {#if r.miss}<p class="aside">{t("craft.flow.offPath")}</p>{/if}
+          {#if s.method}
+            <dl>
+              {#if s.reach !== null}<dt>{t("craft.flow.d.reach")}</dt><dd>{pct(s.reach)}</dd>{/if}
+              {#if s.uses !== null}<dt>{t("craft.flow.d.uses")}</dt><dd>{num(s.uses)}</dd>{/if}
+              {#if s.progress !== null}<dt>{t("craft.flow.d.progress")}</dt><dd>{pct(s.progress)}</dd>{/if}
+              {#if s.unit_cost !== null}<dt>{t("craft.flow.d.unit")}</dt><dd>{money(s.unit_cost)}</dd>{/if}
+              {#if s.cost !== null}
+                <dt>{t("craft.flow.d.cost")}</dt>
+                <dd>{money(s.cost)}{#if attemptCost > 0}{" "}({pct(s.cost / attemptCost)}){/if}</dd>
+              {/if}
+            </dl>
+          {/if}
+          {#if s.pool.length}
+            <h5>{t("craft.flow.pool")}</h5>
+            <ul class="pool">
+              {#each s.pool as m}
+                <li class:wanted={m.wanted}>
+                  <span class="label">{m.label}{#if m.wanted} <span class="star" title={t("craft.flow.wanted")}>★<span class="sr">{t("craft.flow.wanted")}</span></span>{/if}</span>
+                  <span class="bar" aria-hidden="true"><span style:width="{Math.max(m.probability * 100, 2)}%"></span></span>
+                  <span class="p">{pct(m.probability)}</span>
+                </li>
+              {/each}
+            </ul>
+            <p class="aside">{t("craft.flow.poolNote")}</p>
+          {/if}
+          <h5>{t("craft.flow.miss")}</h5>
+          <p>{miss(s)}</p>
+          {#if s.kind !== "restart" && s.ends_miss !== null && s.ends_miss > 0}<p class="aside">{t("craft.flow.endsMiss", { chance: pct(s.ends_miss) })}</p>{/if}
+          {#if s.kind !== "stop" && s.ends_hit !== null && s.ends_hit > 0}<p class="aside">{t("craft.flow.endsHit", { chance: pct(s.ends_hit) })}</p>{/if}
+        </section>
+      {/if}
+      <div class="edge" aria-hidden="true"></div>
+    </div>
+  {/each}
+
+  <div class="end goal">
+    <strong>{t("craft.flow.target")}</strong>
+    <ul>
+      {#each target.stats as m}<li>{m.template}</li>{/each}
+    </ul>
+    {#if plan.success_chance !== null}
+      <span class="sub"
+        >{t("craft.flow.targetOdds", {
+          chance: pct(plan.success_chance),
+          tries: num(plan.expected_attempts ?? 1 / plan.success_chance),
+        })}</span
+      >
+    {/if}
+  </div>
+</div>
+
+<style>
+  .flow {
+    --rail: var(--primary);
+    display: flex;
+    flex-direction: column;
+    margin: 6px 0;
+    font-size: var(--fs-xs);
+  }
+  .end {
+    padding: 6px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .end.goal {
+    border-color: var(--success);
+  }
+  .end strong {
+    margin-right: 6px;
+    color: var(--heading-fg);
+  }
+  .end ul {
+    margin: 2px 0 0;
+    padding-left: 16px;
+    color: var(--r-magic);
+  }
+  .sub {
+    display: block;
+    color: var(--text-muted);
+  }
+  .edge {
+    align-self: flex-start;
+    width: 0;
+    height: 12px;
+    margin-left: 14px;
+    border-left: 2px solid var(--rail);
+  }
+  .row {
+    display: flex;
+    flex-direction: column;
+    padding-left: calc(var(--depth, 0) * 14px);
+  }
+  .row.miss {
+    --rail: var(--line-strong);
+  }
+  .row.miss .edge {
+    border-left-style: dashed;
+  }
+  .row.miss .node {
+    border-style: dashed;
+    background: var(--surface);
+  }
+  .branch {
+    margin: 0 0 2px 4px;
+    font-size: var(--fs-2xs);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .node {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+    width: 100%;
+    padding: 6px 8px;
+    text-align: left;
+    color: var(--text);
+    background: var(--chip-bg);
+    border: 1px solid var(--chip-line);
+    border-radius: var(--radius);
+    border-left: 3px solid var(--rail);
+  }
+  .node:hover,
+  .node.open {
+    background: var(--surface-active);
+    border-color: var(--primary);
+  }
+  .node:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .node.restart {
+    border-left-color: var(--danger);
+  }
+  .node.stop {
+    border-left-color: var(--success);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .name {
+    flex: 1 1 8em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--fs-sm);
+  }
+  .num {
+    margin-right: 2px;
+    color: var(--text-muted);
+  }
+  .cond {
+    color: var(--r-rare);
+  }
+  .tag {
+    padding: 0 4px;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  .chip {
+    padding: 0 5px;
+    color: var(--text-2);
+    background: var(--surface-sunken);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .chip.bad {
+    color: var(--danger);
+    border-color: var(--warn-line);
+  }
+  .chip.good {
+    color: var(--success);
+  }
+  .loop {
+    color: var(--r-rare);
+  }
+  .detail {
+    margin: 2px 0 0 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-sunken);
+    box-shadow: var(--frame-sm);
+  }
+  .detail p {
+    margin: 0 0 4px;
+    color: var(--text);
+  }
+  .detail .aside {
+    color: var(--text-muted);
+    font-size: var(--fs-2xs);
+  }
+  .detail h5 {
+    margin: 6px 0 2px;
+    font-size: var(--fs-xs);
+    color: var(--heading-fg);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1px 10px;
+    margin: 4px 0;
+    color: var(--text-2);
+  }
+  dt {
+    color: var(--text-muted);
+  }
+  dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .pool {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pool li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 56px 44px;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 0;
+    color: var(--r-magic);
+  }
+  .pool li:not(.wanted) {
+    color: var(--text-muted);
+  }
+  .label {
+    overflow-wrap: anywhere;
+  }
+  .star {
+    margin-left: 2px;
+    color: var(--r-rare);
+  }
+  .bar {
+    height: 6px;
+    background: var(--surface);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--primary);
+  }
+  .p {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+</style>

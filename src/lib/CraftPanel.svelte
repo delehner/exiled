@@ -18,6 +18,7 @@
   import { navigate } from "./nav.svelte";
   import { fmtIn, money as units, unitOf } from "./money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
+  import CraftPlanView from "./CraftPlanView.svelte";
   import type {
     CraftError,
     CraftPlanOption,
@@ -109,6 +110,8 @@
   let running = $state(false);
   let open = $state<string | null>(null);
   let skippedOpen = $state(false);
+  /** The written steps instead of the diagram. */
+  let writtenSteps = $state(false);
 
   let searching = $state(false);
   let searchError = $state<string | null>(null);
@@ -561,11 +564,19 @@
             </p>
             {#if p.unpriced.length}<p class="note">{t("craft.unpriced", { names: p.unpriced.join(", ") })}</p>{/if}
             {#if open === o.id}
-              <ol class="steps">
-                {#each textsOf(p.step_texts, p.steps) as step, i}
-                  <li class:decision={DECISION.test(p.steps[i])}>{step}</li>
-                {/each}
-              </ol>
+              <div class="tabs" role="group" aria-label={t("craft.flow.show")}>
+                <button class="text" aria-pressed={!writtenSteps} onclick={() => (writtenSteps = false)}>{t("craft.flow.tab.diagram")}</button>
+                <button class="text" aria-pressed={writtenSteps} onclick={() => (writtenSteps = true)}>{t("craft.flow.tab.text")}</button>
+              </div>
+              {#if writtenSteps}
+                <ol class="steps">
+                  {#each textsOf(p.step_texts, p.steps) as step, i}
+                    <li class:decision={DECISION.test(p.steps[i])}>{step}</li>
+                  {/each}
+                </ol>
+              {:else}
+                <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view.name} {money} {pct} />
+              {/if}
               {#if o.notes.length}
                 <ul class="notes">
                   {#each textsOf(o.note_texts, o.notes) as n}<li>{n}</li>{/each}
@@ -700,6 +711,15 @@
     color: var(--on-accent);
     background: var(--accent);
     border-radius: var(--radius-sm);
+  }
+  .tabs {
+    display: flex;
+    gap: 6px;
+    margin: 4px 0;
+  }
+  .tabs button[aria-pressed="true"] {
+    color: var(--accent);
+    border-bottom: 2px solid var(--accent);
   }
   .figures {
     margin: 2px 0;

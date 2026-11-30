@@ -124,8 +124,13 @@ pub struct Ranked {
     /// Chance one attempt hits (templates).
     pub p_hit: Option<f64>,
     pub cost_std_dev: Option<f64>,
+    pub p10_cost: Option<f64>,
     pub p50_cost: Option<f64>,
     pub p90_cost: Option<f64>,
+    /// 5th, 10th ... 95th percentile of the total cost (templates).
+    pub quantiles: Vec<f64>,
+    /// The strategy as flow steps (templates).
+    pub flow: Vec<domain::FlowStep>,
     pub p_within_budget: Option<f64>,
     pub risk: Risk,
     pub start: Item,
@@ -460,13 +465,22 @@ impl Engine {
                 ));
             }
         };
-        let (p50, p90) = match (&ev.exact, sim_complete) {
-            (_, true) => (sim.p50_cost, sim.p90_cost),
+        let (p10, p50, p90) = match (&ev.exact, sim_complete) {
+            (_, true) => (sim.p10_cost, sim.p50_cost, sim.p90_cost),
             (Some(e), false) => (
+                geometric_quantile(e.p_hit, e.cost_per_attempt, 0.1),
                 geometric_quantile(e.p_hit, e.cost_per_attempt, 0.5),
                 geometric_quantile(e.p_hit, e.cost_per_attempt, 0.9),
             ),
-            (None, false) => (None, None),
+            (None, false) => (None, None, None),
+        };
+        let quantiles = match (&ev.exact, sim_complete) {
+            (_, true) => sim.quantiles.clone(),
+            (Some(e), false) => (1..20)
+                .map(|i| geometric_quantile(e.p_hit, e.cost_per_attempt, f64::from(i) * 0.05))
+                .collect::<Option<Vec<_>>>()
+                .unwrap_or_default(),
+            (None, false) => Vec::new(),
         };
         let mut guide = self.guide(&c.strategy, &request.target, &c.start)?;
         let mut guide_texts = self.guide_texts(
@@ -489,8 +503,11 @@ impl Engine {
             exact,
             p_hit,
             cost_std_dev: std_dev,
+            p10_cost: p10,
             p50_cost: p50,
             p90_cost: p90,
+            quantiles,
+            flow: ev.flow.clone(),
             p_within_budget: within,
             risk: Risk::of(expected, std_dev),
             start: c.start.clone(),
@@ -599,8 +616,11 @@ impl Engine {
                         exact: true,
                         p_hit: None,
                         cost_std_dev: None,
+                        p10_cost: None,
                         p50_cost: if complete { sol.p50_cost } else { None },
                         p90_cost: if complete { sol.p90_cost } else { None },
+                        quantiles: Vec::new(),
+                        flow: Vec::new(),
                         p_within_budget: sol.p_within_budget,
                         risk: Risk::Unknown,
                         start,

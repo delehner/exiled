@@ -350,3 +350,65 @@ If the steps run out before the item has every target mod, start over with a new
 ";
     assert_eq!(guide, expected);
 }
+
+#[test]
+fn flow_follows_the_guide_and_the_simulation() {
+    let e = engine();
+    let strategy = Strategy {
+        name: "Transmute, then branch".into(),
+        stop_on_hit: true,
+        steps: vec![
+            Step::Use {
+                method: "transmute".into(),
+            },
+            Step::If {
+                condition: Condition::TargetMods { at_least: 1 },
+                then: vec![Step::Use {
+                    method: "augment".into(),
+                }],
+                otherwise: vec![Step::Restart],
+            },
+        ],
+    };
+    let options = SimOptions {
+        runs: 300,
+        ..SimOptions::default()
+    };
+    let ev = e
+        .evaluate(
+            &start(),
+            &strategy,
+            &life_and_fire(),
+            &prices(),
+            Some(3.0),
+            &options,
+        )
+        .unwrap();
+    let ids: Vec<(u32, u32, bool)> = ev
+        .flow
+        .iter()
+        .map(|s| (s.id, s.depth, s.otherwise))
+        .collect();
+    assert_eq!(
+        ids,
+        [(0, 0, false), (1, 0, false), (2, 1, false), (3, 1, true)]
+    );
+    assert_eq!(ev.flow[0].method.as_deref(), Some("Orb of Transmutation"));
+    assert_eq!(ev.flow[0].unit_cost, Some(1.0));
+    assert_eq!(ev.flow[0].reach, Some(1.0));
+    assert_eq!(ev.flow[0].uses, Some(1.0));
+    assert!(
+        !ev.flow[0].pool.is_empty(),
+        "the first random addition lists its mods"
+    );
+    let p: f64 = ev.flow[0].pool.iter().map(|m| m.probability).sum();
+    assert!(p > 0.0 && p <= 1.0 + 1e-9);
+    // Every attempt ends somewhere: at the augment, or at the restart.
+    let ends: f64 = ev
+        .flow
+        .iter()
+        .map(|s| s.ends_hit.unwrap_or(0.0) + s.ends_miss.unwrap_or(0.0))
+        .sum();
+    close(ends, 1.0, 1e-9);
+    assert!(ev.simulated.quantiles.windows(2).all(|w| w[0] <= w[1]));
+}

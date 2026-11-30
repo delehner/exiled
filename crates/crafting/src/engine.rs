@@ -601,6 +601,10 @@ impl Engine {
             })
     }
 
+    pub(crate) fn mod_pos(&self, id: &str) -> Option<usize> {
+        self.mod_index.get(id).copied()
+    }
+
     pub(crate) fn base(&self, id: &str) -> Result<usize, Error> {
         self.base_index
             .get(id)

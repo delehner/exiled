@@ -304,20 +304,58 @@ pub(crate) enum CondC {
     Any(Vec<CondC>),
 }
 
-/// Compiles steps; `method` and `requirement` resolve names to indices.
-pub(crate) fn compile(
+/// Compiles steps; `method` and `requirement` resolve names to indices. Also, for every
+/// instruction, the number of the step it came from: steps are
+/// numbered in pre-order (a step, then what is under it), the numbering `flow` uses.
+pub(crate) fn compile_with_nodes(
     steps: &[Step],
     method: &mut impl FnMut(&str) -> Result<usize, Error>,
     requirement: &mut impl FnMut(&Requirement) -> Result<usize, Error>,
-) -> Result<Vec<Instr>, Error> {
-    let mut out = Vec::new();
-    emit(steps, &mut out, method, requirement)?;
-    Ok(out)
+) -> Result<(Vec<Instr>, Vec<u32>), Error> {
+    let mut out = Out::default();
+    let mut counter = 0;
+    emit(steps, &mut out, &mut counter, method, requirement)?;
+    Ok((out.instrs, out.nodes))
+}
+
+#[derive(Default)]
+struct Out {
+    instrs: Vec<Instr>,
+    nodes: Vec<u32>,
+}
+
+impl Out {
+    fn len(&self) -> usize {
+        self.instrs.len()
+    }
+
+    fn push(&mut self, node: u32, instr: Instr) {
+        self.instrs.push(instr);
+        self.nodes.push(node);
+    }
+}
+
+/// How many steps `steps` holds, nested ones included.
+pub(crate) fn node_count(steps: &[Step]) -> u32 {
+    steps
+        .iter()
+        .map(|s| {
+            1 + match s {
+                Step::If {
+                    then, otherwise, ..
+                } => node_count(then) + node_count(otherwise),
+                Step::Repeat { steps, .. } => node_count(steps),
+                Step::Foresee { otherwise, .. } => node_count(otherwise),
+                _ => 0,
+            }
+        })
+        .sum()
 }
 
 fn emit(
     steps: &[Step],
-    out: &mut Vec<Instr>,
+    out: &mut Out,
+    counter: &mut u32,
     method: &mut impl FnMut(&str) -> Result<usize, Error>,
     requirement: &mut impl FnMut(&Requirement) -> Result<usize, Error>,
 ) -> Result<(), Error> {
@@ -325,17 +363,22 @@ fn emit(
         if out.len() > MAX_INSTRUCTIONS {
             return Err(too_long());
         }
+        let id = *counter;
+        *counter += 1;
         match step {
-            Step::Use { method: m } => out.push(Instr::Use(method(m)?)),
+            Step::Use { method: m } => out.push(id, Instr::Use(method(m)?)),
             Step::UseUntil {
                 method: m,
                 until,
                 max_uses,
-            } => out.push(Instr::UseUntil {
-                method: method(m)?,
-                until: cond(until, requirement)?,
-                max_uses: *max_uses,
-            }),
+            } => out.push(
+                id,
+                Instr::UseUntil {
+                    method: method(m)?,
+                    until: cond(until, requirement)?,
+                    max_uses: *max_uses,
+                },
+            ),
             Step::If {
                 condition,
                 then,
@@ -343,20 +386,23 @@ fn emit(
             } => {
                 let c = cond(condition, requirement)?;
                 let jump_unless = out.len();
-                out.push(Instr::JumpUnless {
-                    condition: c,
-                    to: usize::MAX,
-                });
-                emit(then, out, method, requirement)?;
+                out.push(
+                    id,
+                    Instr::JumpUnless {
+                        condition: c,
+                        to: usize::MAX,
+                    },
+                );
+                emit(then, out, counter, method, requirement)?;
                 let jump_end = out.len();
-                out.push(Instr::Jump(usize::MAX));
+                out.push(id, Instr::Jump(usize::MAX));
                 let else_start = out.len();
-                emit(otherwise, out, method, requirement)?;
+                emit(otherwise, out, counter, method, requirement)?;
                 let end = out.len();
-                if let Instr::JumpUnless { to, .. } = &mut out[jump_unless] {
+                if let Instr::JumpUnless { to, .. } = &mut out.instrs[jump_unless] {
                     *to = else_start;
                 }
-                out[jump_end] = Instr::Jump(end);
+                out.instrs[jump_end] = Instr::Jump(end);
             }
             Step::Repeat {
                 steps,
@@ -370,20 +416,26 @@ fn emit(
                 }
                 let exit = CondC::Not(Box::new(cond(until, requirement)?));
                 let mut exits = Vec::new();
+                let inner = *counter;
                 for _ in 0..*max_times {
                     if out.len() > MAX_INSTRUCTIONS {
                         return Err(too_long());
                     }
                     exits.push(out.len());
-                    out.push(Instr::JumpUnless {
-                        condition: exit.clone(),
-                        to: usize::MAX,
-                    });
-                    emit(steps, out, method, requirement)?;
+                    out.push(
+                        id,
+                        Instr::JumpUnless {
+                            condition: exit.clone(),
+                            to: usize::MAX,
+                        },
+                    );
+                    *counter = inner;
+                    emit(steps, out, counter, method, requirement)?;
                 }
+                *counter = inner + node_count(steps);
                 let end = out.len();
                 for i in exits {
-                    if let Instr::JumpUnless { to, .. } = &mut out[i] {
+                    if let Instr::JumpUnless { to, .. } = &mut out.instrs[i] {
                         *to = end;
                     }
                 }
@@ -398,27 +450,30 @@ fn emit(
                     return Err(Error::InvalidStrategy("foresee without options".into()));
                 }
                 let at = out.len();
-                out.push(Instr::Foresee {
-                    lock: method(lock)?,
-                    options: options
-                        .iter()
-                        .map(|m| method(m))
-                        .collect::<Result<_, _>>()?,
-                    accept: cond(accept, requirement)?,
-                    otherwise: usize::MAX,
-                });
+                out.push(
+                    id,
+                    Instr::Foresee {
+                        lock: method(lock)?,
+                        options: options
+                            .iter()
+                            .map(|m| method(m))
+                            .collect::<Result<_, _>>()?,
+                        accept: cond(accept, requirement)?,
+                        otherwise: usize::MAX,
+                    },
+                );
                 let jump_end = out.len();
-                out.push(Instr::Jump(usize::MAX));
+                out.push(id, Instr::Jump(usize::MAX));
                 let other = out.len();
-                emit(otherwise, out, method, requirement)?;
+                emit(otherwise, out, counter, method, requirement)?;
                 let end = out.len();
-                if let Instr::Foresee { otherwise, .. } = &mut out[at] {
+                if let Instr::Foresee { otherwise, .. } = &mut out.instrs[at] {
                     *otherwise = other;
                 }
-                out[jump_end] = Instr::Jump(end);
+                out.instrs[jump_end] = Instr::Jump(end);
             }
-            Step::Restart => out.push(Instr::Restart),
-            Step::Stop => out.push(Instr::Stop),
+            Step::Restart => out.push(id, Instr::Restart),
+            Step::Stop => out.push(id, Instr::Stop),
         }
     }
     Ok(())

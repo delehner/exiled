@@ -388,7 +388,7 @@ impl Engine {
         Ok(())
     }
 
-    fn condition_text(&self, c: &Condition) -> Result<Text, Error> {
+    pub(crate) fn condition_text(&self, c: &Condition) -> Result<Text, Error> {
         let count = |n: &dyn ToString| n.to_string();
         Ok(match c {
             Condition::TargetHit => Text::new("cond_target_hit", &[]),

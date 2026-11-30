@@ -615,7 +615,7 @@ impl EnginePlanner {
             base_unit: rates.base_unit().to_string(),
             expected_cost: finite(r.expected_cost),
             cost_std_dev: finite(r.cost_std_dev),
-            p10: None,
+            p10: finite(r.p10_cost),
             p50: finite(r.p50_cost),
             p90: finite(r.p90_cost),
             success_chance: p_hit,
@@ -634,6 +634,12 @@ impl EnginePlanner {
             unpriced: unpriced.to_vec(),
             data_version: self.data_version.clone(),
             weights,
+            flow: r.flow.clone(),
+            cost_quantiles: if r.quantiles.iter().all(|q| q.is_finite()) {
+                r.quantiles.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 }

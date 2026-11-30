@@ -16,7 +16,7 @@ use crate::engine::{ApplyError, Ctx, Engine, Error, ReqC, RollSplit, State};
 use crate::lumped::Lumped;
 use crate::model::{Concrete, Model};
 use crate::rng::Rng;
-use crate::strategy::{CondC, Instr, Strategy, compile};
+use crate::strategy::{CondC, Instr, Strategy, compile_with_nodes};
 use crate::target::{Item, Target};
 use crate::weights::WeightsOrigin;
 
@@ -115,6 +115,8 @@ pub struct Simulation {
     pub p10_cost: Option<f64>,
     pub p50_cost: Option<f64>,
     pub p90_cost: Option<f64>,
+    /// 5th, 10th ... 95th percentile of the total cost (19 values), when some craft hit.
+    pub quantiles: Vec<f64>,
     /// Some crafts were cut off (by `max_attempts` or a budget): their cost so far is used,
     /// so the percentiles are lower bounds.
     pub censored: bool,
@@ -165,6 +167,9 @@ pub struct Evaluation {
     pub unreachable: Vec<String>,
     /// Where the probabilities' weights come from.
     pub weights: WeightsOrigin,
+    /// The strategy as flow steps with the simulation's per-step figures (budgeted
+    /// evaluation only).
+    pub flow: Vec<domain::FlowStep>,
 }
 
 /// Crafts after which a simulation with no hit at all gives up.
@@ -183,6 +188,8 @@ struct Plan<'a> {
     ctx: Ctx,
     start: State,
     program: Vec<Instr>,
+    /// The strategy step (pre-order number) each instruction came from.
+    node_of: Vec<u32>,
     /// Target requirements first (`..n_target`), then those of the strategy's conditions.
     reqs: Vec<ReqC>,
     n_target: usize,
@@ -211,10 +218,11 @@ impl<'a> Plan<'a> {
         let mut reqs = engine.target_reqs(start, target)?;
         let n_target = reqs.len();
         let mut extra: Vec<ReqC> = Vec::new();
-        let program = compile(&strategy.steps, &mut |m| engine.method(m), &mut |r| {
-            extra.push(engine.requirement(r)?);
-            Ok(n_target + extra.len() - 1)
-        })?;
+        let (program, node_of) =
+            compile_with_nodes(&strategy.steps, &mut |m| engine.method(m), &mut |r| {
+                extra.push(engine.requirement(r)?);
+                Ok(n_target + extra.len() - 1)
+            })?;
         reqs.extend(extra);
         for instr in &program {
             if let Instr::Foresee { lock, .. } = instr
@@ -271,6 +279,7 @@ impl<'a> Plan<'a> {
             ctx,
             start: st,
             program,
+            node_of,
             reqs,
             n_target,
             stop_on_hit: strategy.stop_on_hit,
@@ -547,17 +556,87 @@ enum Attempt {
     OutOfSteps(f64),
 }
 
-fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> Attempt {
+/// What simulated attempts did at each strategy step, for the flow chart.
+pub(crate) struct Trace {
+    /// Attempts that reached the step.
+    pub(crate) reach: Vec<u64>,
+    /// Methods applied at the step.
+    pub(crate) uses: Vec<u64>,
+    /// Applications that raised the number of target mods on the item.
+    pub(crate) progress: Vec<u64>,
+    /// Attempts that ended at the step, with and without the target.
+    pub(crate) ends_hit: Vec<u64>,
+    pub(crate) ends_miss: Vec<u64>,
+    pub(crate) attempts: u64,
+    seen: Vec<u64>,
+}
+
+impl Trace {
+    pub(crate) fn new(nodes: u32) -> Self {
+        let n = nodes as usize;
+        Self {
+            reach: vec![0; n],
+            uses: vec![0; n],
+            progress: vec![0; n],
+            ends_hit: vec![0; n],
+            ends_miss: vec![0; n],
+            attempts: 0,
+            seen: vec![0; n],
+        }
+    }
+
+    fn arrive(&mut self, node: usize) {
+        if self.seen[node] != self.attempts {
+            self.seen[node] = self.attempts;
+            self.reach[node] += 1;
+        }
+    }
+
+    fn end(&mut self, node: Option<usize>, hit: bool) {
+        if let Some(n) = node {
+            if hit {
+                self.ends_hit[n] += 1;
+            } else {
+                self.ends_miss[n] += 1;
+            }
+        }
+    }
+}
+
+fn attempt(
+    plan: &Plan<'_>,
+    rng: &mut Rng,
+    steps: &mut u64,
+    max_steps: u64,
+    mut trace: Option<&mut Trace>,
+) -> Attempt {
     let mut st = plan.start.clone();
     let mut cost = 0.0;
     let mut pc = 0;
     let mut k = 0u32;
+    let mut last: Option<usize> = None;
+    if let Some(t) = trace.as_deref_mut() {
+        t.attempts += 1;
+    }
+    let met = |st: &State| {
+        plan.goal()
+            .iter()
+            .filter(|r| plan.engine.req_met(&plan.ctx, r, st))
+            .count()
+    };
     loop {
         if plan.stop_on_hit && plan.hit(&st) {
+            if let Some(t) = trace.as_deref_mut() {
+                t.end(last, true);
+            }
             return Attempt::Hit(cost);
         }
         let Some(instr) = plan.program.get(pc) else {
-            return if plan.hit(&st) {
+            let hit = plan.hit(&st);
+            if let Some(t) = trace.as_deref_mut() {
+                t.end(last, hit);
+            }
+            return if hit {
                 Attempt::Hit(cost)
             } else {
                 Attempt::Miss(cost)
@@ -567,6 +646,12 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
         if *steps > max_steps {
             return Attempt::OutOfSteps(cost);
         }
+        let node = plan.node_of[pc] as usize;
+        if let Some(t) = trace.as_deref_mut() {
+            t.arrive(node);
+        }
+        last = Some(node);
+        let before = trace.is_some().then(|| met(&st));
         match instr {
             Instr::Use(m) => {
                 if let Ok(next) = plan
@@ -575,6 +660,10 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
                 {
                     st = next;
                     cost += plan.use_price[*m];
+                    if let (Some(t), Some(b)) = (trace.as_deref_mut(), before) {
+                        t.uses[node] += 1;
+                        t.progress[node] += u64::from(met(&st) > b);
+                    }
                 }
                 pc += 1;
             }
@@ -593,6 +682,10 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
                     st = next;
                     cost += plan.use_price[*method];
                     k += 1;
+                    if let (Some(t), Some(b)) = (trace.as_deref_mut(), before) {
+                        t.uses[node] += 1;
+                        t.progress[node] += u64::from(met(&st) > b);
+                    }
                 } else {
                     pc += 1;
                     k = 0;
@@ -623,14 +716,27 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> A
                         st = next;
                         cost += plan.use_price[o];
                         taken = true;
+                        if let (Some(t), Some(b)) = (trace.as_deref_mut(), before) {
+                            t.uses[node] += 1;
+                            t.progress[node] += u64::from(met(&st) > b);
+                        }
                         break;
                     }
                 }
                 pc = if taken { pc + 1 } else { *otherwise };
             }
-            Instr::Restart => return Attempt::Miss(cost),
+            Instr::Restart => {
+                if let Some(t) = trace.as_deref_mut() {
+                    t.end(last, false);
+                }
+                return Attempt::Miss(cost);
+            }
             Instr::Stop => {
-                return if plan.hit(&st) {
+                let hit = plan.hit(&st);
+                if let Some(t) = trace.as_deref_mut() {
+                    t.end(last, hit);
+                }
+                return if hit {
                     Attempt::Hit(cost)
                 } else {
                     Attempt::Miss(cost)
@@ -730,7 +836,16 @@ impl Engine {
             .into_iter()
             .map(|i| self.label(&target.requirements[i]))
             .collect::<Result<_, _>>()?;
-        let (simulated, within) = simulate_budget(&plan, options, budget);
+        let mut trace = Trace::new(crate::strategy::node_count(&strategy.steps));
+        let (simulated, within) = simulate_budget(&plan, options, budget, Some(&mut trace));
+        let flow = crate::flow::build(
+            self,
+            start,
+            strategy,
+            target,
+            (&plan.ctx, &plan.reqs[..plan.n_target], &plan.use_price),
+            &trace,
+        );
         Ok((
             Evaluation {
                 strategy: strategy.name.clone(),
@@ -741,6 +856,7 @@ impl Engine {
                 missing_prices: plan.missing_prices.clone(),
                 unreachable,
                 weights: self.weights_origin(),
+                flow,
             },
             within,
         ))
@@ -767,15 +883,26 @@ impl Engine {
             .into_iter()
             .map(|i| self.label(&target.requirements[i]))
             .collect::<Result<_, _>>()?;
+        let mut trace = Trace::new(crate::strategy::node_count(&strategy.steps));
+        let simulated = simulate_budget(&plan, options, None, Some(&mut trace)).0;
+        let flow = crate::flow::build(
+            self,
+            start,
+            strategy,
+            target,
+            (&plan.ctx, &plan.reqs[..plan.n_target], &plan.use_price),
+            &trace,
+        );
         Ok(Evaluation {
             strategy: strategy.name.clone(),
             source: self.data().source.clone(),
             league: self.data().league.clone(),
             exact,
-            simulated: simulate(&plan, options),
+            simulated,
             missing_prices: plan.missing_prices.clone(),
             unreachable,
             weights: self.weights_origin(),
+            flow,
         })
     }
 }
@@ -875,7 +1002,7 @@ fn exact_with<M: Model>(plan: &Plan<'_>, model: &M, kind: ExactModel) -> Result<
 }
 
 fn simulate(plan: &Plan<'_>, options: &SimOptions) -> Simulation {
-    simulate_budget(plan, options, None).0
+    simulate_budget(plan, options, None, None).0
 }
 
 /// [`simulate`], plus the share of crafts that finished within `budget` (cut-off crafts
@@ -884,6 +1011,7 @@ fn simulate_budget(
     plan: &Plan<'_>,
     options: &SimOptions,
     budget: Option<f64>,
+    mut trace: Option<&mut Trace>,
 ) -> (Simulation, Option<f64>) {
     let started = Instant::now();
     let mut rng = Rng::new(options.seed);
@@ -912,7 +1040,13 @@ fn simulate_budget(
                     break 'runs;
                 }
             }
-            let outcome = attempt(plan, &mut rng, &mut steps, options.max_steps);
+            let outcome = attempt(
+                plan,
+                &mut rng,
+                &mut steps,
+                options.max_steps,
+                trace.as_deref_mut(),
+            );
             let (hit, cost) = match outcome {
                 Attempt::Hit(c) => (true, c),
                 Attempt::Miss(c) => (false, c),
@@ -987,6 +1121,7 @@ fn simulate_budget(
         p10_cost: pct(0.10),
         p50_cost: pct(0.50),
         p90_cost: pct(0.90),
+        quantiles: (1..20).filter_map(|i| pct(f64::from(i) * 0.05)).collect(),
         censored,
         stopped,
     };
