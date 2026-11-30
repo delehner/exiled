@@ -1,0 +1,25 @@
+{
+  "source": "Hand-written from the in-game omen texts (docs/research/crafting-data.md section 2.6; the Omen of Light and the necromancy, Sovereign, Liege, Blackblooded and Abyssal Echoes omens from section 2.6/2.7). One omen per currency use (whether crafting omens stack is unconfirmed). Omens that change only weights (Catalysing Exaltation) or values (Sanctification, Blessed), Homogenising (not obtainable), Crystallisation (no Perfect Essence modelled yet) and Putrefaction are left out. Names are the ones poe2scout prices use.",
+  "omens": [
+    { "id": "sinistral_exaltation", "name": "Omen of Sinistral Exaltation", "applies_to": ["exalt", "greater_exalt", "perfect_exalt"], "modifiers": [{"op": "only_affix", "on": "add", "affix": "prefix"}] },
+    { "id": "dextral_exaltation", "name": "Omen of Dextral Exaltation", "applies_to": ["exalt", "greater_exalt", "perfect_exalt"], "modifiers": [{"op": "only_affix", "on": "add", "affix": "suffix"}] },
+    { "id": "greater_exaltation", "name": "Omen of Greater Exaltation", "applies_to": ["exalt", "greater_exalt", "perfect_exalt"], "modifiers": [{"op": "set_count", "on": "add", "count": 2}] },
+    { "id": "sinistral_coronation", "name": "Omen of Sinistral Coronation", "applies_to": ["regal", "greater_regal", "perfect_regal"], "modifiers": [{"op": "only_affix", "on": "add", "affix": "prefix"}] },
+    { "id": "dextral_coronation", "name": "Omen of Dextral Coronation", "applies_to": ["regal", "greater_regal", "perfect_regal"], "modifiers": [{"op": "only_affix", "on": "add", "affix": "suffix"}] },
+    { "id": "sinistral_alchemy", "name": "Omen of Sinistral Alchemy", "applies_to": ["alchemy"], "modifiers": [{"op": "fill_first", "affix": "prefix"}] },
+    { "id": "dextral_alchemy", "name": "Omen of Dextral Alchemy", "applies_to": ["alchemy"], "modifiers": [{"op": "fill_first", "affix": "suffix"}] },
+    { "id": "whittling", "name": "Omen of Whittling", "applies_to": ["chaos", "greater_chaos", "perfect_chaos"], "modifiers": [{"op": "remove_lowest_level"}] },
+    { "id": "sinistral_erasure", "name": "Omen of Sinistral Erasure", "applies_to": ["chaos", "greater_chaos", "perfect_chaos"], "modifiers": [{"op": "only_affix", "on": "remove", "affix": "prefix"}] },
+    { "id": "dextral_erasure", "name": "Omen of Dextral Erasure", "applies_to": ["chaos", "greater_chaos", "perfect_chaos"], "modifiers": [{"op": "only_affix", "on": "remove", "affix": "suffix"}] },
+    { "id": "greater_annulment", "name": "Omen of Greater Annulment", "applies_to": ["annul"], "modifiers": [{"op": "set_count", "on": "remove", "count": 2}] },
+    { "id": "sinistral_annulment", "name": "Omen of Sinistral Annulment", "applies_to": ["annul"], "modifiers": [{"op": "only_affix", "on": "remove", "affix": "prefix"}] },
+    { "id": "dextral_annulment", "name": "Omen of Dextral Annulment", "applies_to": ["annul"], "modifiers": [{"op": "only_affix", "on": "remove", "affix": "suffix"}] },
+    { "id": "light", "name": "Omen of Light", "applies_to": ["annul"], "modifiers": [{"op": "remove_only_kind", "kind": "desecrated"}] },
+    { "id": "sinistral_necromancy", "name": "Omen of Sinistral Necromancy", "applies_to": ["gnawed_jawbone", "preserved_jawbone", "ancient_jawbone", "gnawed_rib", "preserved_rib", "ancient_rib", "gnawed_collarbone", "preserved_collarbone", "ancient_collarbone"], "modifiers": [{"op": "only_affix", "on": "add", "affix": "prefix"}] },
+    { "id": "dextral_necromancy", "name": "Omen of Dextral Necromancy", "applies_to": ["gnawed_jawbone", "preserved_jawbone", "ancient_jawbone", "gnawed_rib", "preserved_rib", "ancient_rib", "gnawed_collarbone", "preserved_collarbone", "ancient_collarbone"], "modifiers": [{"op": "only_affix", "on": "add", "affix": "suffix"}] },
+    { "id": "sovereign", "name": "Omen of the Sovereign", "applies_to": ["gnawed_jawbone", "preserved_jawbone", "ancient_jawbone", "gnawed_collarbone", "preserved_collarbone", "ancient_collarbone"], "modifiers": [{"op": "require_tag", "tag": "ulaman"}] },
+    { "id": "liege", "name": "Omen of the Liege", "applies_to": ["gnawed_jawbone", "preserved_jawbone", "ancient_jawbone", "gnawed_collarbone", "preserved_collarbone", "ancient_collarbone"], "modifiers": [{"op": "require_tag", "tag": "amanamu"}] },
+    { "id": "blackblooded", "name": "Omen of the Blackblooded", "applies_to": ["gnawed_jawbone", "preserved_jawbone", "ancient_jawbone", "gnawed_collarbone", "preserved_collarbone", "ancient_collarbone"], "modifiers": [{"op": "require_tag", "tag": "kurgal"}] },
+    { "id": "abyssal_echoes", "name": "Omen of Abyssal Echoes", "applies_to": ["gnawed_jawbone", "preserved_jawbone", "ancient_jawbone", "gnawed_rib", "preserved_rib", "ancient_rib", "gnawed_collarbone", "preserved_collarbone", "ancient_collarbone"], "modifiers": [{"op": "reroll_choices", "times": 1}] }
+  ]
+}

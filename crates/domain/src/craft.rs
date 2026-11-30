@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
-use crate::build::{SlotTarget, StatTarget};
+use crate::build::{SlotTarget, StatOrigin, StatTarget};
 use crate::price::Rates;
 use crate::telemetry::WeightsOrigin;
 
@@ -19,55 +19,85 @@ pub struct CraftTarget {
     pub slot: Option<String>,
     pub item_class: Option<String>,
     pub base_type: Option<String>,
-    /// Lowest item level that can roll every wanted tier; `None` lets the engine decide.
+    /// Item level of the bases the craft starts from: the source item's own level when it
+    /// has one, else `None` and the engine picks the lowest that rolls every wanted tier.
     pub min_item_level: Option<u32>,
-    /// Stats to reach: only lines a craft rolls ([`crate::StatKind::is_craftable`]). A stat
-    /// with `max_tier` is reached by any roll of that tier or better; one without it by a
-    /// roll of at least `min`.
+    /// Stats to reach: only lines a craft rolls ([`crate::StatKind::is_craftable`]), never
+    /// the item's crafted mod. A stat with `max_tier` is reached by any roll of that tier or
+    /// better; one without it is mapped by the planner from its rolled `values` to the tier
+    /// they fall in (never an exact value). `origin` says how the planner gets it: a
+    /// fractured mod comes from a base that has it fractured, a desecrated one from
+    /// desecration.
     pub stats: Vec<StatTarget>,
+    /// What the target leaves out and why (crafted mod, runes, enchants, implicits,
+    /// corruption), for the view to say so.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 impl CraftTarget {
     /// The craft target for a slot of the build, or `None` for a unique (bought, never
-    /// crafted). Implicit, rune and enchant lines are dropped. When a stat has a
-    /// `max_tier`, the tier is the requirement and the exact PoB roll (`min`) is dropped:
-    /// any roll of that tier serves the build, and asking for the exact roll would make
-    /// most crafts look impossible. Without a tier, `min` stays (the engine maps it to the
-    /// tiers that can reach it).
+    /// crafted), on a base of the PoB item's level when it has one. Implicit, rune and
+    /// enchant lines and the crafted mod are dropped (each said in `notes`), as is
+    /// corruption. When a stat has a `max_tier`, the tier is the requirement and the exact
+    /// roll (`min`) is dropped: any roll of that tier serves the build, and asking for the
+    /// exact roll would make most crafts look impossible. Without a tier, `min` and
+    /// `values` stay for the planner to map onto the tier they fall in.
     pub fn from_slot(target: &SlotTarget) -> Option<Self> {
         if target.is_unique() {
             return None;
         }
-        let stats = target
-            .stats
-            .iter()
-            .filter(|s| s.kind.is_craftable())
-            .map(|s| StatTarget {
+        let mut notes = Vec::new();
+        let mut stats = Vec::new();
+        let mut fixed = 0;
+        for s in &target.stats {
+            if !s.kind.is_craftable() {
+                fixed += 1;
+                continue;
+            }
+            if s.origin == StatOrigin::Crafted {
+                notes.push(format!(
+                    "Crafted mod left out: {} (add it at the end with its essence or alloy).",
+                    s.template
+                ));
+                continue;
+            }
+            stats.push(StatTarget {
                 min: if s.max_tier.is_some() { None } else { s.min },
                 ..s.clone()
-            })
-            .collect();
+            });
+        }
+        if fixed > 0 {
+            notes.push(
+                "Runes, enchants and implicits are not crafted: socket the runes separately."
+                    .into(),
+            );
+        }
+        if target.corrupted {
+            notes.push(
+                "The source item is corrupted: the crafted item won't be (corruption can't be planned)."
+                    .into(),
+            );
+        }
         Some(Self {
             slot: target.slot().map(str::to_string),
             item_class: target.item_class.clone(),
             base_type: target.base_type.clone(),
-            min_item_level: None,
+            min_item_level: target.item_level,
             stats,
+            notes,
         })
     }
 
     /// The craft target for a checked item (the hotkey's parsed item): its rolled lines,
-    /// as [`CraftTarget::from_slot`] reads a build slot, on its base and at least its item
-    /// level. `None` for uniques and for items that are not crafted (currency, gems).
+    /// as [`CraftTarget::from_slot`] reads a build slot, on its base and item level. `None`
+    /// for uniques and for items that are not crafted (currency, gems).
     pub fn from_item(item: &item_parser::Item) -> Option<Self> {
         use item_parser::Rarity;
         if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
             return None;
         }
-        let slot = SlotTarget::from_item(Vec::new(), item);
-        let mut target = Self::from_slot(&slot)?;
-        target.min_item_level = item.item_level;
-        Some(target)
+        Self::from_slot(&SlotTarget::from_item(Vec::new(), item))
     }
 }
 
@@ -87,6 +117,12 @@ pub struct CraftRequest {
     /// Wall-clock budget for the whole search in milliseconds (`None` = the planner's
     /// default); what is not priced in time is listed in [`CraftPlans::skipped`].
     pub time_budget_ms: Option<u64>,
+    /// When a stat's tier comes from its rolled value (no tier in the item text), also
+    /// accept this many tiers below it (0 = that tier or better).
+    pub tier_tolerance: u32,
+    /// What a base with the target's fractured mod costs (base unit), when the player knows
+    /// it; `None` = unknown (the plan counts a plain base and lists it as unpriced).
+    pub fractured_base_price: Option<f64>,
     /// Set from another thread to stop early (the Craft view's Cancel); never serialised.
     #[serde(skip)]
     pub cancel: Option<Arc<AtomicBool>>,
@@ -98,6 +134,8 @@ impl PartialEq for CraftRequest {
             && self.currencies == other.currencies
             && self.top == other.top
             && self.time_budget_ms == other.time_budget_ms
+            && self.tier_tolerance == other.tier_tolerance
+            && self.fractured_base_price == other.fractured_base_price
     }
 }
 
@@ -300,8 +338,10 @@ mod tests {
         StatTarget {
             template: "+# to maximum Life".into(),
             min: Some(min),
+            values: vec![min],
             max_tier,
             kind,
+            origin: StatOrigin::Rolled,
             weight: 1.0,
         }
     }
@@ -330,6 +370,8 @@ mod tests {
             rarity: Some(if unique { "unique" } else { "rare" }.into()),
             unique_name: unique.then(|| "Some Unique".to_string()),
             stats: Vec::new(),
+            item_level: None,
+            corrupted: false,
         }
     }
 
@@ -361,5 +403,47 @@ mod tests {
         let craft = CraftTarget::from_slot(&target(false)).unwrap();
         assert_eq!(craft.slot.as_deref(), Some("Ring 1"));
         assert_eq!(craft.base_type.as_deref(), Some("Gold Ring"));
+    }
+
+    #[test]
+    fn crossbow_keeps_origins_and_item_level_and_drops_what_is_not_crafted() {
+        let text = include_str!(
+            "../../item_parser/tests/fixtures/rare_crossbow_fractured_corrupted_simple.txt"
+        );
+        let item = item_parser::parse(text).unwrap();
+        let craft = CraftTarget::from_item(&item).unwrap();
+        assert_eq!(craft.min_item_level, Some(86));
+        let origin = |t: &str| {
+            craft
+                .stats
+                .iter()
+                .find(|s| s.template == t)
+                .map(|s| s.origin)
+        };
+        assert_eq!(
+            origin("#% increased Elemental Damage with Attacks"),
+            Some(StatOrigin::Fractured)
+        );
+        assert_eq!(
+            origin("Adds # to # Lightning Damage"),
+            Some(StatOrigin::Desecrated)
+        );
+        assert_eq!(
+            origin("Adds # to # Physical Damage"),
+            Some(StatOrigin::Rolled)
+        );
+        // The crafted mod, the runes and the implicit are not targets.
+        assert_eq!(craft.stats.len(), 5);
+        assert!(craft.stats.iter().all(|s| s.kind.is_craftable()));
+        let lightning = craft
+            .stats
+            .iter()
+            .find(|s| s.template == "Adds # to # Lightning Damage")
+            .unwrap();
+        assert_eq!(lightning.values, [9.0, 313.0]);
+        let notes = craft.notes.join(" ");
+        assert!(notes.contains("Crafted mod left out"), "{notes}");
+        assert!(notes.contains("socket the runes"), "{notes}");
+        assert!(notes.contains("corrupted"), "{notes}");
     }
 }

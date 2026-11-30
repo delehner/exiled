@@ -25,6 +25,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
   import BuildVerdictLine from "./lib/BuildVerdictLine.svelte";
+  import Icon, { type IconName } from "./lib/Icon.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -108,13 +109,13 @@
   const hide = () => invoke("hide_overlay");
 
   /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "wealth" | "agent"; label: string }[] = [
-    { view: "price", label: "Price" },
-    { view: "build", label: "Build" },
-    { view: "guide", label: "Guide" },
-    { view: "upgrades", label: "Upgrades" },
-    { view: "wealth", label: "Wealth" },
-    { view: "agent", label: "Assistant" },
+  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "wealth" | "agent"; label: string; icon: IconName }[] = [
+    { view: "price", label: "Price", icon: "price" },
+    { view: "build", label: "Build", icon: "build" },
+    { view: "guide", label: "Guide", icon: "guide" },
+    { view: "upgrades", label: "Upgrades", icon: "upgrades" },
+    { view: "wealth", label: "Wealth", icon: "wealth" },
+    { view: "agent", label: "Assistant", icon: "agent" },
   ];
 
   function toggleSettings() {
@@ -181,18 +182,20 @@
 
 <main data-tauri-drag-region>
   <header data-tauri-drag-region>
-    <img class="logo" src={APP_ICON} alt="" width="22" height="22" draggable="false" data-tauri-drag-region />
+    <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
     <h1 class="brand" data-tauri-drag-region>exiled</h1>
     {#if toggleKey}<span class="hint" data-tauri-drag-region><kbd>{toggleKey}</kbd> show/hide</span>{/if}
-    {#if clickThrough}<span class="badge">click-through</span>{/if}
-    {#if canGoBack()}<button class="text" onclick={back}>← Back</button>{/if}
+    {#if clickThrough}<span class="badge"><Icon name="pointer" size={12} />click-through</span>{/if}
+    {#if canGoBack()}<button class="icon-btn" onclick={back} aria-label="Back" title="Back"><Icon name="back" /></button>{/if}
     <button
+      class="icon-btn"
       onclick={toggleSettings}
       aria-label="Settings"
+      title="Settings"
       aria-pressed={nav.route.view === "settings"}
-      class:active={nav.route.view === "settings"}>⚙︎</button
+      class:active={nav.route.view === "settings"}><Icon name="settings" /></button
     >
-    <button onclick={hide} aria-label="Hide">×</button>
+    <button class="icon-btn" onclick={hide} aria-label="Hide" title="Hide"><Icon name="close" /></button>
   </header>
 
   <nav class="tabs" aria-label="Views">
@@ -200,10 +203,12 @@
       <button
         onclick={() => navigate({ view: tab.view })}
         aria-current={nav.route.view === tab.view ? "page" : undefined}
-        class:active={nav.route.view === tab.view}>{tab.label}</button
+        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={15} /><span>{tab.label}</span></button
       >
     {/each}
   </nav>
+
+  <div class="content">
 
   {#if hotkeyIssues.length && !hotkeyWarningDismissed}
     <div class="warning" role="alert">
@@ -242,8 +247,8 @@
       <p class="log missing" title={logStatus.path}>Cannot read the game log: {logStatus.status.message}</p>
     {:else}
       <p class="log" title={logStatus.path}>
-        {#if p.level}Level {p.level}{#if p.class} {p.class}{/if}{:else}Level ?{/if}
-        · {p.area ?? "zone ?"}{#if p.area_level} (area level {p.area_level}){/if}
+        <span class="lvl">{p.level ? `Level ${p.level}` : "Level ?"}</span>{#if p.class}<span>{p.class}</span>{/if}
+        <span>{p.area ?? "zone ?"}{#if p.area_level}&nbsp;(area level {p.area_level}){/if}</span>
       </p>
     {/if}
   {/if}
@@ -296,21 +301,17 @@
     {/if}
   {:else}
     {@const item = check.item}
-    <section class="item {item.rarity}">
-      {#if item.name}<h1>{item.name}</h1>{/if}
-      <h2>{item.base_type}</h2>
-      <p class="meta">
-        {item.item_class ?? ""}
-        {#if item.item_level} · ilvl {item.item_level}{/if}
-        {#if item.stack_size} · stack {item.stack_size.current}/{item.stack_size.max}{/if}
-        {#if item.corrupted} · <span class="corrupted">corrupted</span>{/if}
-      </p>
-    </section>
-
-    <!-- Memory only: the build and this check; no request, no clipboard read. -->
-    <BuildVerdictLine {check} />
-
-    <section class="price">
+    <section class="result {item.rarity}" aria-label="Price check">
+      <header class="item">
+        <h2 class="name">{item.name ?? item.base_type}</h2>
+        <p class="meta">
+          {#if item.name}<span>{item.base_type}</span>{/if}
+          {#if item.item_class}<span>{item.item_class}</span>{/if}
+          {#if item.item_level}<span>ilvl {item.item_level}</span>{/if}
+          {#if item.stack_size}<span>stack {item.stack_size.current}/{item.stack_size.max}</span>{/if}
+          {#if item.corrupted}<span class="corrupted">corrupted</span>{/if}
+        </p>
+      </header>
       {#if check.status === "parsed"}
         <p class="muted">Looking up price…</p>
       {:else if check.status === "priced"}
@@ -340,12 +341,15 @@
       {/if}
     </section>
 
+    <!-- Memory only: the build and this check; no request, no clipboard read. -->
+    <BuildVerdictLine {check} />
+
     <nav class="links" aria-label="Item actions">
       {#if compareSlots.length === 1}
         <button
           class="link"
           onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-          >Compare to my {compareSlots[0]}</button
+          ><Icon name="compare" size={14} />Compare to my {compareSlots[0]}</button
         >
       {:else if compareSlots.length}
         <span class="muted">Compare to my</span>
@@ -357,17 +361,17 @@
       {/if}
       {#if CRAFTABLE.includes(item.rarity)}
         <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-          >Craft this</button
+          ><Icon name="craft" size={14} />Craft this</button
         >
       {/if}
       <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
       <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt(item.name ?? item.base_type) })}
-        >Ask the assistant</button
+        ><Icon name="agent" size={14} />Ask the assistant</button
       >
     </nav>
 
     {#if item.modifiers.length}
-      <ul class="mods">
+      <ul class="mods" aria-label="Modifiers">
         {#each item.modifiers as mod}
           {#each mod.lines as line}
             <li class={mod.kind}>
@@ -382,149 +386,186 @@
 
   {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
 
-  <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
+    <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
+  </div>
 </main>
 <div class="grip" aria-hidden="true" title="Drag to resize" onpointerdown={startResize}></div>
 
 <style>
-  :global(html, body) {
-    margin: 0;
-    background: transparent;
-    font: 13px/1.4 system-ui, sans-serif;
-    color: #e8e2d6;
-    user-select: none;
-  }
+  /* The panel: site frame (double rule, gold corner marks); header and tabs stay, the content scrolls. */
   main {
     position: relative;
-    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
     height: calc(100vh - 16px);
     margin: 8px;
-    padding: 10px 12px;
-    background: rgba(18, 16, 14, 0.94);
-    border: 1px solid #5c4a32;
-    border-radius: 8px;
-    overflow-y: auto;
+    background: radial-gradient(120% 50% at 50% 0%, var(--gold-haze), transparent 70%),
+      radial-gradient(90% 40% at 50% 105%, var(--ember-haze), transparent 70%),
+      var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame), var(--shadow), 0 0 40px -24px var(--glow);
+    overflow: hidden;
   }
-  header {
+  main::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    pointer-events: none;
+    --c: var(--primary);
+    background: linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 1px 14px no-repeat;
+  }
+  main > header {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: -2px 0 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid #3b2f1f;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: 6px var(--pad-x);
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--line);
     cursor: move;
+  }
+  main > header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    opacity: 0.5;
   }
   .logo {
     flex: none;
-    border-radius: 5px;
-  }
-  .hint {
-    font-size: 11px;
-    color: #9a9080;
-    white-space: nowrap;
-  }
-  .grip {
-    position: fixed;
-    right: 9px;
-    bottom: 9px;
-    width: 14px;
-    height: 14px;
-    cursor: se-resize;
-    background: linear-gradient(135deg, transparent 50%, #5c4a32 50%, #5c4a32 60%, transparent 60%, transparent 70%, #5c4a32 70%, #5c4a32 80%, transparent 80%);
   }
   .brand {
-    margin: 0;
-    font-size: 15px;
-    letter-spacing: 0.04em;
-    font-weight: 600;
-    color: #c8a46a;
     flex: 1;
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary-strong);
+  }
+  .hint {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
   .badge {
-    font-size: 11px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: #3b2f1f;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: var(--fs-2xs);
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--radius-sm);
   }
-  header button {
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--text-2);
     background: none;
-    border: none;
-    color: inherit;
-    font-size: 18px;
-    line-height: 1;
-    padding: 0 2px;
-    cursor: pointer;
+    border-color: transparent;
   }
-  header button.text {
-    font-size: 12px;
-    padding: 1px 6px;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+  .icon-btn:hover:not(:disabled) {
+    color: var(--primary-strong);
+    border-color: var(--line-strong);
+    box-shadow: none;
   }
-  header button.active {
-    color: #c8a46a;
+  .icon-btn.active {
+    color: var(--primary-strong);
+    border-color: var(--primary);
+    background: var(--primary-faint);
   }
   .tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 0 0 8px;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    padding: 0 6px;
+    background: linear-gradient(180deg, var(--tabs-bg), transparent);
+    border-bottom: 1px solid var(--line);
   }
   .tabs button {
-    padding: 1px 6px;
-    font: inherit;
-    font-size: 12px;
-    color: #9a9080;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 44px;
+    padding: 5px 2px 4px;
+    font-family: var(--font-display);
+    font-size: var(--fs-2xs);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
     background: none;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
-    cursor: pointer;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+  .tabs button:hover:not(:disabled) {
+    color: var(--primary-strong);
+    box-shadow: none;
   }
   .tabs button.active {
-    color: #c8a46a;
-    border-color: #5c4a32;
-    background: #2a231a;
+    color: var(--primary-strong);
+    border-bottom-color: var(--primary);
+    background: radial-gradient(80% 90% at 50% 100%, var(--primary-faint), transparent);
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-3) var(--pad-x) var(--space-3);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
   }
   .links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin: 0 0 10px;
+    margin: 0 0 var(--space-3);
   }
   .links .muted {
     margin: 0;
-    font-size: 12px;
   }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+  .links button {
+    font-size: var(--fs-xs);
   }
-  .notice {
+  .notice,
+  .warning {
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    margin: 0 0 8px;
+    margin: 0 0 var(--space-2);
     padding: 6px 8px;
-    color: #d8cfbf;
-    background: #2a2418;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-sm);
+    border-radius: var(--radius-sm);
+  }
+  .notice {
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
   }
   .notice p {
     flex: 1;
     margin: 0;
   }
   .warning {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    color: #e8b36a;
-    background: #3b2a12;
-    border: 1px solid #7a5520;
-    border-radius: 4px;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
   }
   .warning ul {
     flex: 1;
@@ -534,77 +575,137 @@
   }
   .warning button,
   .notice button {
-    background: none;
-    border: none;
+    padding: 0 4px;
     color: inherit;
-    font-size: 16px;
-    line-height: 1;
-    padding: 0 2px;
-    cursor: pointer;
+    background: none;
+    border-color: transparent;
   }
   .log {
-    margin: 0 0 8px;
-    font-size: 11px;
-    color: #9a9080;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .log span + span::before {
+    content: "◆";
+    margin-right: var(--space-2);
+    font-size: 0.6em;
+    vertical-align: 0.2em;
+    color: var(--primary);
+  }
+  .log .lvl {
+    color: var(--text-2);
   }
   .log.missing {
-    color: #c8a46a;
+    color: var(--warn);
   }
-  .link {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
+  /* The price check: framed like the site's panels (item-tooltip frame). */
+  .result {
+    position: relative;
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3) var(--space-3) 10px;
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame);
   }
-  h1,
-  h2 {
+  .result::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    --c: var(--rarity, var(--primary));
+    background: linear-gradient(var(--c), var(--c)) top left / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 1px 12px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 1px 12px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 1px 12px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 12px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 1px 12px no-repeat;
+  }
+  .result.rare { --rarity: var(--r-rare); }
+  .result.unique { --rarity: var(--r-unique); }
+  .result.magic { --rarity: var(--r-magic); }
+  .result.currency { --rarity: var(--r-currency); }
+  .item {
+    margin: 0 0 var(--space-2);
+    padding-bottom: var(--space-2);
+    text-align: center;
+    background: linear-gradient(90deg, transparent, var(--line-strong), transparent) bottom / 100% 1px no-repeat;
+  }
+  .item .name {
     margin: 0;
-    font-size: 15px;
+    padding: 0;
+    font-size: var(--fs-lg);
+    letter-spacing: 0.05em;
+    color: var(--rarity, var(--text));
+    background: none;
   }
-  h2 {
-    font-weight: 400;
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 var(--space-2);
+    margin: 0;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
-  .item.rare h1 { color: #e6d46a; }
-  .item.unique h1, .item.unique h2 { color: #c9783a; }
-  .item.magic h2 { color: #8888ff; }
-  .item.currency h2 { color: #bba77a; }
-  .meta,
-  .muted {
-    color: #9a9080;
-    margin: 4px 0;
+  .meta span + span::before {
+    content: "·";
+    margin-right: var(--space-2);
   }
-  .corrupted { color: #d24545; }
-  .price {
-    margin: 10px 0;
-    padding: 8px 0;
-    border-top: 1px solid #3b2f1f;
-    border-bottom: 1px solid #3b2f1f;
+  .corrupted {
+    color: var(--danger);
   }
   .mods {
     list-style: none;
-    padding: 0;
     margin: 0;
-    color: #8f8fff;
+    padding: 0;
+    font-size: var(--fs-sm);
+    color: var(--r-magic);
   }
-  .mods li { margin: 2px 0; }
-  .mods .implicit, .mods .rune, .mods .enchant { color: #b0b0b0; }
+  .mods li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 3px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .mods .implicit,
+  .mods .rune,
+  .mods .enchant {
+    color: var(--text-2);
+  }
   .tier {
-    font-size: 10px;
-    color: #9a9080;
-    margin-left: 4px;
-  }
-  kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    padding: 0 4px;
+    flex: none;
+    min-width: 24px;
+    font-family: var(--font-display);
+    font-size: var(--fs-2xs);
+    font-weight: 700;
+    text-align: center;
+    color: var(--text-muted);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
   footer {
-    margin-top: 10px;
-    font-size: 10px;
-    color: #6f675b;
+    margin-top: var(--space-3);
+    padding-top: var(--space-2);
+    font-size: var(--fs-2xs);
+    font-style: italic;
+    color: var(--text-faint);
+    border-top: 1px solid var(--line);
+  }
+  .grip {
+    position: fixed;
+    right: 10px;
+    bottom: 10px;
+    z-index: 3;
+    width: 14px;
+    height: 14px;
+    cursor: se-resize;
+    background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 70%, var(--line-strong) 70%, var(--line-strong) 80%, transparent 80%);
   }
 </style>

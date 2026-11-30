@@ -167,6 +167,8 @@ pub(crate) struct AddC {
     pub(crate) rerolls: u32,
     pub(crate) make_room: bool,
     pub(crate) fill_first: Option<Affix>,
+    /// Draw from the regular pool too (desecration revealing regular mods).
+    pub(crate) with_regular: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -205,6 +207,8 @@ pub(crate) struct Inst {
     pub(crate) m: usize,
     pub(crate) vals: Vec<i32>,
     pub(crate) fractured: bool,
+    /// Added by desecration: counts as a desecrated mod whatever pool it came from.
+    pub(crate) desecrated: bool,
 }
 
 /// A requirement with its group resolved.
@@ -757,6 +761,7 @@ impl Engine {
             m,
             vals,
             fractured: im.fractured,
+            desecrated: im.desecrated,
         })
     }
 
@@ -861,10 +866,18 @@ impl Engine {
     }
 
     fn count_kind(&self, st: &State, kind: ModKind) -> u32 {
-        st.mods
-            .iter()
-            .filter(|i| self.mods[i.m].kind == kind)
-            .count() as u32
+        st.mods.iter().filter(|i| self.is_kind(i, kind)).count() as u32
+    }
+
+    /// The item has a desecrated mod (from the desecrated pool or added by desecration).
+    pub(crate) fn has_desecrated(&self, st: &State) -> bool {
+        self.count_kind(st, ModKind::Desecrated) > 0
+    }
+
+    /// A mod on the item is of `kind`, a regular mod added by desecration counting as
+    /// desecrated.
+    fn is_kind(&self, inst: &Inst, kind: ModKind) -> bool {
+        self.mods[inst.m].kind == kind || (kind == ModKind::Desecrated && inst.desecrated)
     }
 
     pub(crate) fn at_limit(&self, st: &State, kind: ModKind) -> bool {
@@ -979,8 +992,13 @@ impl Engine {
         if self.at_limit(st, a.pool) {
             return Vec::new();
         }
+        let both: Vec<(usize, Weight)>;
         let list = match a.pool {
             ModKind::Regular => &ctx.rollable,
+            _ if a.with_regular => {
+                both = ctx.special.iter().chain(&ctx.rollable).copied().collect();
+                &both
+            }
             _ => &ctx.special,
         };
         let pick = |only: Option<Affix>| -> Vec<(usize, Weight)> {
@@ -1023,7 +1041,7 @@ impl Engine {
                 let d = &self.mods[inst.m];
                 !inst.fractured
                     && r.affix.is_none_or(|a| d.affix == a)
-                    && r.kind.is_none_or(|k| d.kind == k)
+                    && r.kind.is_none_or(|k| self.is_kind(inst, k))
             })
             .collect();
         if !r.lowest_level {
@@ -1499,7 +1517,8 @@ impl Engine {
                                     continue;
                                 }
                                 for (vals, r) in split.of(m) {
-                                    step.push((with(&s, m, vals.clone()), p * q * r));
+                                    let t = with_origin(&s, m, vals.clone(), a.pool);
+                                    step.push((t, p * q * r));
                                 }
                             }
                             over(step.len())?;
@@ -1629,7 +1648,7 @@ impl Engine {
                         let chosen =
                             self.choice_sample(ctx, &pool, a.choose, a.rerolls, goal, &s, rng);
                         let vals = self.roll(chosen, rng);
-                        s = with(&s, chosen, vals);
+                        s = with_origin(&s, chosen, vals, a.pool);
                     }
                 }
                 CEffect::RemoveSpecial(r) => {
@@ -1698,11 +1717,17 @@ fn index<'a>(
 }
 
 fn with(s: &State, m: usize, vals: Vec<i32>) -> State {
+    with_origin(s, m, vals, ModKind::Regular)
+}
+
+/// `s` plus mod `m`, flagged desecrated when the addition came from the desecrated pool.
+fn with_origin(s: &State, m: usize, vals: Vec<i32>, pool: ModKind) -> State {
     let mut t = s.clone();
     let inst = Inst {
         m,
         vals,
         fractured: false,
+        desecrated: pool == ModKind::Desecrated,
     };
     let at = t.mods.partition_point(|i| *i < inst);
     t.mods.insert(at, inst);
@@ -1794,6 +1819,7 @@ fn compile_method(
                 pool,
                 choose_from,
                 make_room,
+                with_regular,
             } => {
                 if *count == 0 {
                     return bad("add_random count 0".into());
@@ -1806,6 +1832,9 @@ fn compile_method(
                 }
                 if *pool == ModKind::Crafted {
                     return bad("crafted mods are only added by add_guaranteed".into());
+                }
+                if *with_regular && *pool == ModKind::Regular {
+                    return bad("with_regular only adds to another pool".into());
                 }
                 if *pool == ModKind::Regular && *choose_from <= 1 && !make_room {
                     CEffect::AddRandom {
@@ -1824,6 +1853,7 @@ fn compile_method(
                         rerolls: 0,
                         make_room: *make_room,
                         fill_first: None,
+                        with_regular: *with_regular,
                     })
                 }
             }
@@ -1875,6 +1905,7 @@ fn special(count: u32, min_level: u32, affix: Option<Affix>) -> AddC {
         rerolls: 0,
         make_room: false,
         fill_first: None,
+        with_regular: false,
     }
 }
 

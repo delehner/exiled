@@ -13,9 +13,10 @@ League-versioned crafting data, one folder per league (`data/<league>/`), read b
 | `rules.json` | copied from `xtask/rules/<league>/`, by hand | affix caps (per class too: jewels 2+2), one crafted / one desecrated mod, the operations each currency runs; every entry cites its source |
 | `currencies.json` | same | each currency: name (as poe2scout prices it), operation, minimum modifier level of Greater/Perfect orbs |
 | `essences.json` | same | each essence: operation and guaranteed mod per item kind |
+| `omens.json` | same (optional) | each crafting omen: the currencies it alters (`applies_to`) and how (`modifiers`: side only, count, lowest level, desecrated only, fill a side first, Abyssal tag, reroll the reveal) |
 | `weights.json` | optional | our own observed weights (`WeightsFile` in `crates/crafting/src/weights.rs`); absent = estimate |
 
-The loader turns a folder into the engine's `Dataset`: every mod with its kind (regular, crafted, desecrated), `limits` from `rules.json` (one crafted, one desecrated) and per-class caps into `classes[].rarities`.
+The loader turns a folder into the engine's `Dataset`: every mod with its kind (regular, crafted, desecrated), `limits` from `rules.json` (one crafted, one desecrated), per-class caps into `classes[].rarities` and the omens of `omens.json` (each `applies_to` must name a currency of the league).
 
 ## Generating a league
 
@@ -26,7 +27,7 @@ cargo xtask crafting-data --id forbidden-rites [--out data/forbidden-rites] [--r
 cargo test -p crafting --test league_data
 ```
 
-The xtask downloads the pinned [RePoE PoE 2 export](https://github.com/repoe-fork/poe2) (commit in `league.json`; Forbidden Rites: `4eb0262760c83dde068921479bfa689bb9d576cd`, game 0.5.5.10) into `~/.cache/exiled-xtask/`, or reads `--repoe-dir`, writes the four generated files (pretty-printed, stable order) and copies the hand-written ones. With the folder present, the `league_data` tests check it too; without it, the real-data tests say they were skipped. Release timings on the real pool: `cargo test -p crafting --release --test league_data -- --ignored --nocapture`.
+The xtask downloads the pinned [RePoE PoE 2 export](https://github.com/repoe-fork/poe2) (commit in `league.json`; Forbidden Rites: `4eb0262760c83dde068921479bfa689bb9d576cd`, game 0.5.5.10) into `~/.cache/exiled-xtask/`, or reads `--repoe-dir`, writes the four generated files (pretty-printed, stable order) and copies the hand-written ones (`rules.json`, `currencies.json`, `essences.json`, `omens.json`). Forbidden Rites models the basic orbs and their Greater/Perfect versions, the Fracturing Orb, Hinekora's Lock, the Abyssal bones (desecration reveals regular and Abyssal mods: `with_regular`) and the crafting omens; its essences are still pending (`essences.json` says why). With the folder present, the `league_data` tests check it too; without it, the real-data tests say they were skipped. Release timings on the real pool: `cargo test -p crafting --release --test league_data -- --ignored --nocapture`.
 
 A new league or patch: add or edit `xtask/rules/<league>/` (new pin, new `extracted` date, rules from the patch notes) in a PR; the data itself is never committed. Source evaluation, license and the planned extraction of essences and omens: [`docs/research/crafting-data.md`](../docs/research/crafting-data.md).
 
@@ -34,7 +35,7 @@ A new league or patch: add or edit `xtask/rules/<league>/` (new pin, new `extrac
 
 `cargo xtask crafting-publish --out <dir>` generates every league of `xtask/rules/`, packs each into one JSON bundle (`{"format":1,"id":…,"files":{"manifest.json":…,…}}`), checks it the way the app will (hash, loader, engine) and writes:
 
-- `<dir>/<league>/<sha256>.json`: the bundle, named by its SHA-256 (same inputs, same bytes, same name);
+- `<dir>/<league>/<sha256>.json`: the bundle (`essences.json` and `omens.json` optional), named by its SHA-256 (same inputs, same bytes, same name);
 - `<dir>/index.json`: `{"format":1,"leagues":[{"id","league","game_version","path","sha256","size"}]}`.
 
 On every release tag, the **Build crafting league data** job of the release workflow (`.github/workflows/release.yml`, [`docs/release.md`](../docs/release.md); no environment, no credentials) runs it with `--locked`, and the **Publish crafting league data** job (release role, nothing compiled) only downloads the result and uploads it to `s3://<site bucket>/updates/crafting-data/`: bundles first (immutable, cached a year), `index.json` last (`no-cache`), then invalidates `/updates/crafting-data/index.json`. Same bucket and distribution as `updates/latest.json`; static files only.

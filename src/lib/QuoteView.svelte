@@ -108,36 +108,53 @@
 
 <style>
   .value {
-    font-size: 22px;
-    font-weight: 600;
-    margin: 0;
+    margin: 2px 0 4px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: var(--fs-price);
+    font-weight: 700;
+    font-variant-numeric: lining-nums tabular-nums;
+    line-height: 1.1;
+    letter-spacing: 0.02em;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: var(--text-shadow-deep);
   }
   .unit {
-    font-size: 13px;
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
     font-weight: 400;
-    color: #c8a46a;
+    letter-spacing: 0;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    background: none;
+    color: var(--text-2);
   }
   .muted,
   .source {
-    color: #9a9080;
-    margin: 4px 0;
+    margin: 2px 0;
+    text-align: center;
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
   }
   .source {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .edited {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .skipped {
     margin: 4px 0;
-    font-size: 11px;
-    color: #7d7466;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
   }
   .skipped summary {
     cursor: pointer;
   }
   .skipped summary:focus-visible {
-    outline: 2px solid #c8a46a;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .skipped ul {

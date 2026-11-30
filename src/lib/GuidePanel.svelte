@@ -8,6 +8,8 @@
   // Gear for your level (upgrades::progression): per slot, an item the character can wear
   // now with the slot's key stats, and the build's item as the long-term goal. "Price it"
   // is the only thing that searches trade: one search per click (price_guide_gear).
+  // "Save .build" (save_build_file) writes the in-game Build Planner file only where the
+  // player confirms the native Save dialog.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import type { GearProgression, GuidePosition, GuideStep } from "./domain";
@@ -38,12 +40,38 @@
   let confirmReset = $state(false);
   let done = $state<Set<string>>(new Set());
   let prices = $state<Record<string, GearPrice>>({});
+  let saving = $state(false);
+  let saveNote = $state<string | null>(null);
+  let saveError = $state(false);
 
-  /** Small stable hash of the step ids, so marks belong to one build. */
+  /** "Save .build": the only write to a game folder, through the native Save dialog. */
+  async function saveBuildFile() {
+    if (saving) return;
+    saving = true;
+    saveNote = null;
+    saveError = false;
+    try {
+      const saved = await invoke<string | null>("save_build_file");
+      saveNote = saved ? `Saved ${saved}. Open the Build Planner in game to load it.` : null;
+    } catch (e: unknown) {
+      saveNote = String(e);
+      saveError = true;
+    } finally {
+      saving = false;
+    }
+  }
+
+  /**
+   * Small stable hash of the build's step ids, so marks belong to one build. The ids are
+   * sorted: passive ids name the node a step heads for (crates/guide), so a new passive
+   * order keeps the marks. Marks saved before ids were node-based (positional) are not
+   * carried over.
+   */
   function buildKey(steps: GuideStep[]): string {
     let h = 5381;
-    for (const s of steps) for (const c of s.id + "|") h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
-    return `exiled.guide.done.${h.toString(36)}`;
+    const ids = steps.map((s) => s.id).sort();
+    for (const id of ids) for (const c of id + "|") h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+    return `exiled.guide.done.v2.${h.toString(36)}`;
   }
 
   function loadDone(steps: GuideStep[]) {
@@ -133,8 +161,11 @@
       if (!guide) return;
       const levelChanged = guide.position.level !== e.payload.level;
       guide = { ...guide, position: e.payload };
-      // The gear for your level follows the level.
-      if (levelChanged) refresh();
+      // The gear for your level follows the level; prices for the old level go.
+      if (levelChanged) {
+        prices = {};
+        refresh();
+      }
     });
     return () => {
       unlisten.then((f) => f());
@@ -208,12 +239,18 @@
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    <aside class="import-tip" aria-label="Import the passive tree in game">
+    <aside class="import-tip" aria-label="See the passive tree in game">
       <strong>See the whole tree in game:</strong> Path of Exile 2 has an in-game <em>Build Planner</em> that loads
-      <code>.build</code> files from <code>Documents\My Games\Path of Exile 2\BuildPlanner</code>. Path of Building 2
-      writes one: <em>Import/Export Build</em> → <em>Export to in-game build planner</em>, then open the Build Planner in
-      game. It is a file, not a code to paste, so there is nothing to copy from here. Follow the order below to allocate
-      the points. (From Path of Building 2's exporter; the in-game steps may change with patches.)
+      <code>.build</code> files from <code>Documents\My Games\Path of Exile 2\BuildPlanner</code>.
+      <button class="save-build" onclick={saveBuildFile} disabled={saving || !guide.tree.loaded}
+        >{saving ? "Saving…" : "Save .build"}</button
+      >
+      opens a Save dialog there (you pick the name; nothing is written unless you save). The file has the passive tree
+      only, no skills or items; Path of Building 2's <em>Import/Export Build</em> → <em>Export to in-game build planner</em>
+      writes a fuller one. Then open the Build Planner in game and follow the order below. (Format as Path of Building
+      2 writes it; the in-game steps may change with patches.)
+      {#if !guide.tree.loaded}<br />Needs the passive tree data (not loaded).{/if}
+      {#if saveNote}<br /><span class:error={saveError}>{saveNote}</span>{/if}
     </aside>
 
     {#if upcoming.length === 0}
@@ -339,40 +376,25 @@
   .guide {
     margin-bottom: 8px;
   }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
-  }
   .position {
     margin: 2px 0;
-    font-size: 12px;
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a5f;
+    font-size: var(--fs-sm);
   }
   .level {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .level input {
     width: 3.5em;
     padding: 1px 4px;
     font: inherit;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
   .steps {
     margin: 6px 0;
@@ -381,7 +403,7 @@
   }
   .steps li {
     margin: 3px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .steps label {
     display: flex;
@@ -391,36 +413,36 @@
   }
   .lvl {
     min-width: 2em;
-    color: #9a9080;
+    color: var(--text-muted);
     text-align: right;
   }
   li.gem .text {
-    color: #7fb3d5;
+    color: var(--info);
   }
   li.gear .text {
-    color: #e8e2d6;
+    color: var(--text);
   }
   li.ascendancy .text {
-    color: #c8a46a;
-  }
-  h3 {
-    margin: 10px 0 2px;
-    font-size: 12px;
-    color: #c8a46a;
+    color: var(--accent);
   }
   .import-tip {
     margin: 6px 0;
     padding: 6px 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     line-height: 1.4;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #c8a46a;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+  }
+  .import-tip .save-build {
+    margin: 0 2px;
+    padding: 0 6px;
+    font-size: 11px;
   }
   .import-tip code {
-    font-size: 10px;
-    color: #c8a46a;
+    font-size: var(--fs-2xs);
+    color: var(--accent);
   }
   .done-bar {
     display: flex;
@@ -429,7 +451,7 @@
     margin: 4px 0;
   }
   .done-list .text {
-    color: #9a9080;
+    color: var(--text-muted);
     text-decoration: line-through;
   }
   .gear {
@@ -442,20 +464,20 @@
     flex-direction: column;
     gap: 1px;
     margin: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .gear .slot {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .gear .goal {
-    color: #9a9080;
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
   .gear .actions {
     display: flex;
     gap: 8px;
     align-items: baseline;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .gear .links {
     margin-left: 0;
@@ -464,28 +486,5 @@
     display: flex;
     gap: 8px;
     margin-left: calc(2em + 24px);
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.link {
-    padding: 0;
-    font-size: 11px;
-    color: #c8a46a;
-    background: none;
-    border: none;
-    text-decoration: underline;
-  }
-  button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 0;
   }
 </style>

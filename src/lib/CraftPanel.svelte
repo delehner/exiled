@@ -89,6 +89,8 @@
   let stats = $state<EditStat[]>([]);
   let itemLevel = $state<number | null>(null);
   let budget = $state<number | null>(null);
+  /** Price of a base with the fractured target mod (base unit), when the player knows it. */
+  let fracturedPrice = $state<number | null>(null);
   let currencies = $state<CurrencyOption[]>([]);
   let owned = $state<string[]>([]);
   let ownedOpen = $state(false);
@@ -142,6 +144,7 @@
       start = s;
       stats = (s.target?.stats ?? []).map((stat) => ({ stat: { ...stat }, on: true }));
       itemLevel = s.target?.min_item_level ?? null;
+      fracturedPrice = null;
       if (s.target) plan();
     } catch (e) {
       startError = String(e);
@@ -178,6 +181,8 @@
       currencies: owned,
       top: 5,
       time_budget_ms: null,
+      tier_tolerance: 0,
+      fractured_base_price: fracturedPrice !== null && fracturedPrice >= 0 ? fracturedPrice : null,
     };
     try {
       // The budget is typed in the view's unit; the backend converts it once to the
@@ -185,6 +190,7 @@
       const v = await invoke<CraftView>("craft_plan", { source, target, request, budgetUnit: unitOf("craft") });
       if (seq !== requestSeq) return;
       view = v;
+      adoptTiers(v.plans.target.stats);
       open = v.plans.options[0]?.id ?? null;
     } catch (e) {
       if (seq !== requestSeq) return;
@@ -197,6 +203,38 @@
         clearWatchdog();
       }
     }
+  }
+
+  /** The planner maps a rolled value to its tier: show that tier so the player can loosen it. */
+  function adoptTiers(planned: StatTarget[]) {
+    for (const s of stats) {
+      if (s.stat.max_tier !== null) continue;
+      const p = planned.find((x) => x.template === s.stat.template && x.max_tier !== null);
+      if (p) {
+        s.stat.max_tier = p.max_tier;
+        s.stat.min = null;
+      }
+    }
+  }
+
+  /** Accepts one tier worse on every checked stat that has a tier. */
+  function loosenAll() {
+    for (const s of stats) {
+      if (s.on && s.stat.max_tier !== null) s.stat.max_tier += 1;
+    }
+  }
+
+  const ORIGIN_LABEL: Partial<Record<StatTarget["origin"], string>> = {
+    fractured: "fractured: from a fractured base",
+    desecrated: "desecrated: planned with bones",
+  };
+  const hasFractured = $derived(stats.some((s) => s.on && s.stat.origin === "fractured"));
+
+  /** Above this many divines a craft is not realistic: buy, or loosen the target. */
+  const UNREALISTIC_DIV = 10_000;
+  function unrealistic(v: number | null | undefined): boolean {
+    const div = view?.divine_price;
+    return v !== null && v !== undefined && !!div && v / div > UNREALISTIC_DIV;
   }
 
   function cancel() {
@@ -242,12 +280,14 @@
     return n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2);
   }
 
-  /** An amount in the base unit, in divines above one divine. */
+  /** An amount in the base unit, in divines above one divine; capped past what is
+   * realistic to craft. */
   function money(v: number | null | undefined): string {
     if (v === null || v === undefined || !Number.isFinite(v)) return "—";
     const unit = view?.plans.base_unit ?? "Exalted Orb";
     if (units.rates) return fmtIn(v, unitOf("craft"), unit);
     const div = view?.divine_price;
+    if (div && v / div > UNREALISTIC_DIV) return `> ${UNREALISTIC_DIV.toLocaleString("en")} div`;
     if (div && v >= div) return `${fmtNum(v / div)} div`;
     return `${fmtNum(v)} ${short(unit)}`;
   }
@@ -286,6 +326,9 @@
   const bestCraft = $derived(view?.plans.options[0]?.plan ?? null);
 
   function verdict(): string | null {
+    if (bestCraft && unrealistic(bestCraft.expected_cost)) {
+      return "Not realistic to craft: buy instead, or loosen the targets (untick mods, accept lower tiers).";
+    }
     if (!bestBuy || bestBuy.base_value === null || !bestCraft || bestCraft.expected_cost === null) return null;
     const buy = bestBuy.base_value;
     if (buy < bestCraft.expected_cost) {
@@ -328,10 +371,11 @@
           <label>
             <input type="checkbox" bind:checked={s.on} disabled={clickThrough} />
             {s.stat.template}
+            {#if ORIGIN_LABEL[s.stat.origin]}<span class="origin" title={ORIGIN_LABEL[s.stat.origin]}>{s.stat.origin}</span>{/if}
           </label>
           {#if s.stat.max_tier !== null}
             <select bind:value={s.stat.max_tier} disabled={clickThrough || !s.on} aria-label="Worst tier for {s.stat.template}">
-              {#each [1, 2, 3, 4, 5, 6, 7, 8] as t}<option value={t}>T{t}+</option>{/each}
+              {#each Array.from({ length: Math.max(12, s.stat.max_tier) }, (_, i) => i + 1) as t}<option value={t}>T{t}+</option>{/each}
             </select>
           {:else}
             <span class="tier">{tierLabel(s.stat)}</span>
@@ -339,11 +383,27 @@
         </li>
       {/each}
     </ul>
+    {#if start.target.notes.length}
+      <ul class="notes">
+        {#each start.target.notes as n}<li>{n}</li>{/each}
+      </ul>
+    {/if}
+    <div class="controls">
+      <button class="text" onclick={loosenAll} disabled={clickThrough || !stats.some((s) => s.on && s.stat.max_tier !== null)}
+        >Accept one tier lower</button
+      >
+      {#if hasFractured}
+        <label title="What a base with the fractured mod costs; empty = counted as a plain base"
+          >Fractured base <input type="number" min="0" bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
+          {short(view?.plans.base_unit ?? "Exalted Orb")}</label
+        >
+      {/if}
+    </div>
     <div class="controls">
       <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
-        >Currencies{#if owned.length} ({owned.length}){/if}</button
+        >Currencies{#if owned.length}{" "}({owned.length}){/if}</button
       >
     </div>
     {#if ownedOpen}
@@ -405,7 +465,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="note">No buy price yet{#if isSlot} (price the build or search){/if}.</p>
+        <p class="note">No buy price yet{#if isSlot}{" "}(price the build or search){/if}.</p>
       {/if}
       {#if bestCraft}
         <p>
@@ -476,28 +536,18 @@
 <style>
   .craft {
     margin-top: 8px;
-    font-size: 12px;
-  }
-  h3 {
-    margin: 0 0 4px;
-    font-size: 13px;
-    color: #c8a46a;
-  }
-  h4 {
-    margin: 0 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
+    font-size: var(--fs-sm);
   }
   .slot {
     margin-left: 6px;
-    font-size: 10px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
   }
   .base {
     display: flex;
     justify-content: space-between;
     margin: 2px 0 4px;
-    color: #e6d46a;
+    color: var(--r-rare);
   }
   .ilvl input {
     width: 44px;
@@ -512,14 +562,14 @@
     justify-content: space-between;
     gap: 6px;
     padding: 1px 0;
-    color: #8888ff;
+    color: var(--r-magic);
   }
   .stats li.off {
     opacity: 0.5;
   }
   .tier {
-    color: #9a9080;
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
   .controls,
   .actions {
@@ -531,83 +581,28 @@
   .controls input {
     width: 60px;
   }
-  input,
-  select {
-    font: inherit;
-    font-size: 11px;
-    color: #e8e2d6;
-    background: #1d1812;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-  }
-  input[type="checkbox"] {
-    width: auto;
-  }
   .owned {
     max-height: 140px;
     overflow-y: auto;
     padding: 4px;
-    border: 1px solid #3b2f1f;
+    border: 1px solid var(--line);
   }
   .cur {
     display: flex;
     gap: 4px;
-    font-size: 11px;
-  }
-  .muted {
-    margin-left: auto;
-    color: #7d7466;
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  .link {
-    padding: 0 6px;
-    font-size: 11px;
-  }
-  button.text {
-    background: none;
-    border: none;
-    color: #c8a46a;
-    padding: 0;
-    font-size: 11px;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+    font-size: var(--fs-xs);
   }
   .label,
   .note {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .buy {
     margin: 6px 0;
     padding: 6px;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
   .buy ul {
     margin: 0 0 4px;
@@ -619,13 +614,13 @@
   .origin {
     margin-left: 4px;
     padding: 0 4px;
-    font-size: 9px;
-    color: #9a9080;
-    border: 1px solid #3b2f1f;
-    border-radius: 3px;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
   .verdict {
-    color: #e8e2d6;
+    color: var(--text);
   }
   .plans {
     margin: 6px 0;
@@ -643,33 +638,33 @@
   .badge {
     margin-left: 6px;
     padding: 0 4px;
-    font-size: 9px;
-    color: #1d1812;
-    background: #c8a46a;
-    border-radius: 3px;
+    font-size: var(--fs-2xs);
+    color: var(--on-accent);
+    background: var(--accent);
+    border-radius: var(--radius-sm);
   }
   .figures {
     margin: 2px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .steps {
     margin: 4px 0;
     padding-left: 16px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     white-space: pre-wrap;
   }
   .steps li {
     list-style: none;
   }
   .steps li.decision {
-    color: #e6d46a;
+    color: var(--r-rare);
   }
   .notes,
   .skipped {
     margin: 4px 0;
     padding-left: 16px;
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
 </style>

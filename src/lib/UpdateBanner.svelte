@@ -77,45 +77,19 @@
     gap: 6px;
     margin-bottom: 8px;
     padding: 4px 8px;
-    font-size: 12px;
-    border: 1px solid #5c4a32;
-    border-radius: 6px;
-    background: rgba(59, 47, 31, 0.6);
-  }
-  .text {
-    color: #c8a46a;
-  }
-  .note {
-    flex-basis: 100%;
-    order: 1;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .link {
-    padding: 1px 6px;
-    font: inherit;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
+    font-size: var(--fs-sm);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--chip-bg);
   }
   .close {
     margin-left: auto;
     background: none;
     border: none;
     color: inherit;
-    font-size: 14px;
+    font-size: var(--fs-lg);
     line-height: 1;
     padding: 0 2px;
     cursor: pointer;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
   }
 </style>

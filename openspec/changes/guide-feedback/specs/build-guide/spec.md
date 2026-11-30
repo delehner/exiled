@@ -59,16 +59,32 @@ Código: `crates/guide/src/tree.rs` (`tags_of`, `SCHEMA_VERSION`), `data/passive
 - **WHEN** um nó tem só "+10% to Fire Resistance"
 - **THEN** a tag dele é `defence`, sem `fire` nem `damage`
 
+#### Scenario: Linha que enfraquece o inimigo
+
+- **WHEN** um nó tem "Damage Penetrates 15% Fire Resistance", uma resistência ou armadura reduzida de inimigos, exposure, curse ou armour break
+- **THEN** a linha conta como `damage` (com os tipos que nomeia), nunca como `defence`
+
 ### Requirement: Árvore no Build Planner do jogo
 
-O painel do guia SHALL dizer em destaque que o Path of Exile 2 tem um Build Planner no jogo que carrega arquivos `.build` da pasta `Documents\My Games\Path of Exile 2\BuildPlanner`, gerados pelo Path of Building 2 (*Export to in-game build planner*), e que os passos no jogo podem mudar com patches. O exiled MUST NOT escrever na pasta do jogo nem no clipboard por causa disso.
+O painel do guia SHALL dizer em destaque que o Path of Exile 2 tem um Build Planner no jogo que carrega arquivos `.build` da pasta `Documents\My Games\Path of Exile 2\BuildPlanner`, e que os passos no jogo podem mudar com patches. Salvar o arquivo é a change `build-planner-save`.
 
 Código: `src/lib/GuidePanel.svelte`
 
 #### Scenario: Painel aberto
 
 - **WHEN** o jogador abre o guia com um build importado
-- **THEN** o aviso do Build Planner aparece acima dos próximos passos, sem botão de copiar
+- **THEN** o aviso do Build Planner aparece acima dos próximos passos
+
+### Requirement: Ids dos passos de passivas estáveis
+
+O id de um passo de passivas SHALL nomear o estágio e o nó a que o passo leva (`p<estágio>-n<nó>`; só travessia: `p<estágio>-t<primeiro nó>`; resto sem ordem: `p<estágio>-u`), e as marcas de feito SHALL ser guardadas por um hash dos ids ordenados, para que uma ordem nova não perca as marcas. Marcas salvas com os ids antigos (por posição) não são migradas.
+
+Código: `crates/guide/src/passives.rs` (`chunk_id`), `src/lib/GuidePanel.svelte` (`buildKey`)
+
+#### Scenario: Ordem nova
+
+- **WHEN** a ordem das passivas muda e os nós de destino continuam os mesmos
+- **THEN** os passos marcados continuam marcados
 
 ### Requirement: Itens do build final como objetivo
 
@@ -95,4 +111,9 @@ Código: `upgrades/src/progression.rs`, `src-tauri/src/guide.rs`, `price_guide_g
 #### Scenario: Sem clique
 
 - **WHEN** o jogador abre o guia ou muda o nível
-- **THEN** nenhuma busca de trade é feita
+- **THEN** nenhuma busca de trade é feita, e preços de outro nível somem
+
+#### Scenario: Texto e busca iguais
+
+- **WHEN** o jogador clica em "Price it" num slot
+- **THEN** a busca usa exatamente os stats do texto "Now:" (mesma ordem, no máximo 3, mesmos mínimos)

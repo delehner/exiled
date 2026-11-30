@@ -33,6 +33,9 @@ pub(crate) trait Model {
     /// Requirements (bits) met by a fractured mod.
     fn fractured_sat(&self, s: &Self::S) -> u64;
 
+    /// The item has a desecrated mod.
+    fn has_desecrated(&self, s: &Self::S) -> bool;
+
     /// True when the model approximates (see [`crate::lumped`]).
     fn approximate(&self) -> bool;
 }
@@ -94,6 +97,10 @@ impl Model for Concrete<'_> {
                     .any(|i| i.fractured && self.engine.req_met_by(self.ctx, r, i))
             })
             .fold(0, |acc, (k, _)| acc | (1 << k))
+    }
+
+    fn has_desecrated(&self, s: &State) -> bool {
+        self.engine.has_desecrated(s)
     }
 
     fn approximate(&self) -> bool {

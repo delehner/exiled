@@ -165,72 +165,34 @@
 </div>
 
 <style>
-  h3 {
-    margin: 8px 0 2px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #c8a46a;
-  }
   .row {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 4px 0;
   }
-  .note {
-    margin: 0 0 6px 22px;
-    font-size: 11px;
-    color: #9a9080;
-  }
   .note.flush {
     margin-left: 0;
-  }
-  .muted {
-    color: #9a9080;
   }
   .path input {
     flex: 1;
     min-width: 0;
     padding: 1px 4px;
     font: inherit;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-  }
-  .link {
-    padding: 0;
-    font: inherit;
-    color: #c8a46a;
-    background: none;
-    border: none;
-    text-decoration: underline;
-    cursor: pointer;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
   }
   .small {
     padding: 1px 8px;
     font: inherit;
-    font-size: 11px;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    font-size: var(--fs-xs);
+    color: var(--accent);
+    background: var(--chip-bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     cursor: pointer;
-  }
-  button:disabled,
-  input:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  input:focus-visible,
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
-  .error {
-    margin: 4px 0 0;
-    font-size: 11px;
-    color: #e07a6a;
   }
 </style>

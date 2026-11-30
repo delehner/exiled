@@ -152,6 +152,7 @@ impl Engine {
                 format!("the item has at least {at_least} unwanted {what}{s}")
             }
             Condition::TargetModFractured => "a target mod is fractured".into(),
+            Condition::HasDesecrated => "the item has a desecrated mod".into(),
             Condition::Not { condition } => match condition.as_ref() {
                 Condition::TargetHit => "the item is missing a target mod".into(),
                 Condition::TargetMods { at_least } => {
@@ -171,6 +172,7 @@ impl Engine {
                     format!("the item has fewer than {at_least} unwanted {what}s")
                 }
                 Condition::TargetModFractured => "no target mod is fractured".into(),
+                Condition::HasDesecrated => "the item has no desecrated mod".into(),
                 other => format!("not ({})", self.condition(other)?),
             },
             Condition::All { of } => self.join(of, " and ")?,

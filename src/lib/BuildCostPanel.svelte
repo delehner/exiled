@@ -52,14 +52,21 @@
     return () => clearInterval(t);
   });
 
-  /** Tiers "Price missing only" would price: not reached, or skipped while trade was off. */
+  /** Tiers "Price missing only" would price: not reached, skipped while trade was off, or
+   * failed for a reason that can go away (outage, rates). Same rule as the backend. */
   const missing = $derived(
     cost
       ? cost.slots.reduce(
           (n, s) =>
             n +
-            TIERS.filter((t) => s.tiers[t].status === "pending" || (tradeEnabled && s.tiers[t].status === "trade_disabled"))
-              .length,
+            TIERS.filter((t) => {
+              const o = s.tiers[t];
+              return (
+                o.status === "pending" ||
+                (tradeEnabled && o.status === "trade_disabled") ||
+                (o.status === "failed" && o.transient === true)
+              );
+            }).length,
           0,
         )
       : 0,
@@ -230,8 +237,7 @@
   {#if cost}
     {#if oldest !== null}
       <p class="note" class:stale>
-        Priced {age(now - oldest)}{#if cost.reused} · {cost.reused} tiers kept from the last run{/if}{#if stale}
-          · stale: prices may have moved; Re-price all to refresh{/if}
+        Priced {age(now - oldest)}{#if cost.reused}{" "}· {cost.reused} tiers kept from the last run{/if}{#if stale}{" "}· stale: prices may have moved; Re-price all to refresh{/if}
       </p>
     {/if}
     {#if cost.stopped === "cancelled"}
@@ -279,7 +285,7 @@
       </tfoot>
     </table>
     <p class="source">
-      Median of the 10 cheapest listings per tier (uniques: poe2scout){#if cost.league} · {cost.league}{/if}
+      Median of the 10 cheapest listings per tier (uniques: poe2scout){#if cost.league}{" "}· {cost.league}{/if}
       · {cost.searches} trade {cost.searches === 1 ? "search" : "searches"}
     </p>
   {/if}
@@ -289,84 +295,47 @@
   .cost {
     margin-top: 10px;
     padding-top: 8px;
-    border-top: 1px solid #3b2f1f;
-  }
-  h3 {
-    margin: 0 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
+    border-top: 1px solid var(--line);
   }
   .note,
   .source {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .actions {
     display: flex;
     gap: 6px;
     margin: 6px 0;
   }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  .link {
-    padding: 0 6px;
-    font-size: 11px;
-  }
   .link.craft {
     display: block;
     margin-top: 2px;
-    font-size: 9px;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+    font-size: var(--fs-2xs);
   }
   .note.stale {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .progress {
     margin: 4px 0;
-    font-size: 11px;
-    color: #c8a46a;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--accent);
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   th,
   td {
     padding: 2px 3px;
     text-align: left;
     font-weight: 400;
-    border-bottom: 1px solid #2a231a;
+    border-bottom: 1px solid var(--line);
   }
   thead th {
-    color: #7d7466;
-    font-size: 10px;
+    color: var(--text-faint);
+    font-size: var(--fs-2xs);
   }
   tfoot th,
   tfoot td {
@@ -379,25 +348,23 @@
   }
   .slot {
     display: block;
-    font-size: 9px;
-    color: #7d7466;
+    font-family: var(--font-display);
+    font-size: var(--fs-2xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
   }
-  th.rare { color: #e6d46a; }
-  th.unique { color: #c9783a; }
-  th.magic { color: #8888ff; }
+  th.rare { color: var(--r-rare); }
+  th.unique { color: var(--r-unique); }
+  th.magic { color: var(--r-magic); }
   td.failed,
   td.trade_disabled,
   td.pending {
-    color: #7d7466;
+    color: var(--text-faint);
   }
   .missing {
-    font-size: 9px;
+    font-size: var(--fs-2xs);
     font-weight: 400;
-    color: #7d7466;
-  }
-  kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    padding: 0 3px;
+    color: var(--text-faint);
   }
 </style>

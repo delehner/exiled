@@ -11,11 +11,13 @@
 //! | `rules.json` | by hand | affix caps (per class too), crafted/desecrated limits, operations |
 //! | `currencies.json` | by hand | each currency: the operation it runs and its minimum mod level |
 //! | `essences.json` | by hand / extraction | each essence: the operation and its mod per item kind |
+//! | `omens.json` | by hand (optional) | each crafting omen: the currencies it alters and how |
 //! | `weights.json` | optional | our own observed weights (`crate::weights::WeightsFile`) |
 //!
 //! The engine gets every mod with its kind (regular, crafted, desecrated), the
 //! crafted/desecrated limits (`Dataset::limits`) and the per-class caps
-//! (`ItemClass::rarities`). Omens are not in the league data yet (`Dataset::omens` is empty).
+//! (`ItemClass::rarities`), and the crafting omens of `omens.json` (`Dataset::omens`; none
+//! when the file is missing).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,7 +27,7 @@ use serde::Deserialize;
 
 use crate::data::{
     Affix, Base, CostItem, Dataset, Effect, GuaranteedMod, ItemClass, Limits, MethodDef, ModDef,
-    ModKind, RarityLimits, Requires, SCHEMA_VERSION, SpawnWeight, StatRange,
+    ModKind, OmenDef, RarityLimits, Requires, SCHEMA_VERSION, SpawnWeight, StatRange,
 };
 
 /// Why a league folder could not be loaded: which file and what is wrong.
@@ -201,6 +203,14 @@ struct FileEssence {
 }
 
 /// One league folder, loaded.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OmensFile {
+    #[allow(dead_code)]
+    source: String,
+    omens: Vec<OmenDef>,
+}
+
 #[derive(Debug, Clone)]
 pub struct League {
     pub manifest: Manifest,
@@ -214,7 +224,8 @@ pub struct League {
     pub mod_types: BTreeMap<String, String>,
 }
 
-/// The contents of a league folder, file by file (`essences` and `weights` optional).
+/// The contents of a league folder, file by file (`essences`, `omens` and `weights`
+/// optional).
 pub struct LeagueFiles<'a> {
     pub manifest: &'a str,
     pub bases: &'a str,
@@ -223,6 +234,7 @@ pub struct LeagueFiles<'a> {
     pub rules: &'a str,
     pub currencies: &'a str,
     pub essences: Option<&'a str>,
+    pub omens: Option<&'a str>,
 }
 
 fn parse<'de, T: Deserialize<'de>>(file: &str, text: &'de str) -> Result<T, LoadError> {
@@ -264,6 +276,10 @@ impl League {
                 source: String::new(),
                 essences: Vec::new(),
             },
+        };
+        let omens: Vec<OmenDef> = match files.omens {
+            Some(text) => parse::<OmensFile>("omens.json", text)?.omens,
+            None => Vec::new(),
         };
 
         for class in rules.class_limits.keys() {
@@ -386,6 +402,19 @@ impl League {
             });
         }
 
+        for o in &omens {
+            if let Some(m) = o
+                .applies_to
+                .iter()
+                .find(|m| !methods.iter().any(|x| &x.id == *m))
+            {
+                return Err(err(
+                    "omens.json",
+                    format!("`{}`: unknown currency `{m}`", o.id),
+                ));
+            }
+        }
+
         let dataset = Dataset {
             schema_version: SCHEMA_VERSION,
             source: format!(
@@ -425,7 +454,7 @@ impl League {
                 .collect(),
             mods: all_mods,
             methods,
-            omens: Vec::new(),
+            omens,
             limits: rules.limits,
         };
         Ok(Self {
@@ -443,11 +472,13 @@ impl League {
             std::fs::read_to_string(dir.join(name))
                 .map_err(|e| err(name, format!("reading {}: {e}", dir.join(name).display())))
         };
-        let essences = match std::fs::read_to_string(dir.join("essences.json")) {
-            Ok(text) => Some(text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(err("essences.json", e.to_string())),
+        let optional = |name: &str| match std::fs::read_to_string(dir.join(name)) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(err(name, e.to_string())),
         };
+        let essences = optional("essences.json")?;
+        let omens = optional("omens.json")?;
         let (manifest, bases, mods, pools, rules, currencies) = (
             read("manifest.json")?,
             read("bases.json")?,
@@ -464,6 +495,7 @@ impl League {
             rules: &rules,
             currencies: &currencies,
             essences: essences.as_deref(),
+            omens: omens.as_deref(),
         })
     }
 

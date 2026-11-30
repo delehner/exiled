@@ -1,5 +1,5 @@
 {
-  "source": "Hand-written. Effects from the in-game texts (operations in rules.json); minimum modifier levels of Greater/Perfect orbs from docs/research/crafting-data.md section 2.4 (0.5.0 patch notes: Greater Transmutation/Augmentation 55 -> 44). Names are the ones poe2scout prices use.",
+  "source": "Hand-written. Effects from the in-game texts (operations in rules.json); minimum modifier levels of Greater/Perfect orbs from docs/research/crafting-data.md section 2.4 (0.5.0 patch notes: Greater Transmutation/Augmentation 55 -> 44). Names are the ones poe2scout prices use. Fracturing Orb, Hinekora's Lock and the Abyssal bones (Gnawed: Maximum Item Level 64; Ancient: Minimum Modifier Level 40) from section 2.4 and 2.7.",
   "currencies": [
     { "id": "transmute", "name": "Orb of Transmutation", "op": "normal_to_magic" },
     { "id": "greater_transmute", "name": "Greater Orb of Transmutation", "op": "normal_to_magic", "min_mod_level": 44 },
@@ -18,6 +18,17 @@
     { "id": "perfect_chaos", "name": "Perfect Chaos Orb", "op": "rare_swap", "min_mod_level": 50 },
     { "id": "alchemy", "name": "Orb of Alchemy", "op": "normal_to_rare_four" },
     { "id": "annul", "name": "Orb of Annulment", "op": "remove_one" },
-    { "id": "divine", "name": "Divine Orb", "op": "reroll_values" }
+    { "id": "divine", "name": "Divine Orb", "op": "reroll_values" },
+    { "id": "fracturing", "name": "Fracturing Orb", "op": "fracture" },
+    { "id": "hinekora", "name": "Hinekora's Lock", "op": "foresee" },
+    { "id": "gnawed_jawbone", "name": "Gnawed Jawbone", "op": "desecrate_weapon_low" },
+    { "id": "preserved_jawbone", "name": "Preserved Jawbone", "op": "desecrate_weapon" },
+    { "id": "ancient_jawbone", "name": "Ancient Jawbone", "op": "desecrate_weapon", "min_mod_level": 40 },
+    { "id": "gnawed_rib", "name": "Gnawed Rib", "op": "desecrate_armour_low" },
+    { "id": "preserved_rib", "name": "Preserved Rib", "op": "desecrate_armour" },
+    { "id": "ancient_rib", "name": "Ancient Rib", "op": "desecrate_armour", "min_mod_level": 40 },
+    { "id": "gnawed_collarbone", "name": "Gnawed Collarbone", "op": "desecrate_jewellery_low" },
+    { "id": "preserved_collarbone", "name": "Preserved Collarbone", "op": "desecrate_jewellery" },
+    { "id": "ancient_collarbone", "name": "Ancient Collarbone", "op": "desecrate_jewellery", "min_mod_level": 40 }
   ]
 }

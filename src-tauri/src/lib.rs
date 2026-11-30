@@ -370,6 +370,7 @@ pub fn run() {
             vendor::get_build_verdict,
             guide::get_guide,
             guide::set_guide_level,
+            guide::save_build_file,
             crafting::craft_start,
             crafting::craft_plan,
             crafting::cancel_craft_plan,
@@ -655,7 +656,7 @@ async fn price_guide_gear(
     if !settings.trade_enabled {
         return Err(SearchError::new(TRADE_DISABLED));
     }
-    let (item, fraction) = guide::progression_item(&state, &slot, level)
+    let search = guide::progression_item(&state, &slot, level)
         .await
         .map_err(SearchError::new)?;
     if state.search_busy.swap(true, Ordering::SeqCst) {
@@ -664,7 +665,14 @@ async fn price_guide_gear(
     let _busy = BusyGuard(&state.search_busy);
     state
         .pricer
-        .price_progression(&slot, &item, level, fraction, rare_options(&settings))
+        .price_progression(
+            &slot,
+            &search.item,
+            level,
+            search.fraction,
+            &search.wanted,
+            rare_options(&settings),
+        )
         .await
         .map_err(|e| {
             log::warn!("guide gear search failed: {e}");

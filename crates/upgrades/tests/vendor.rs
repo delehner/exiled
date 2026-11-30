@@ -172,6 +172,8 @@ fn a_large_build_stays_within_the_game_limit_by_priority() {
             rarity: Some("rare".into()),
             unique_name: None,
             stats,
+            item_level: None,
+            corrupted: false,
         });
     }
     let profile = BuildProfile {
@@ -226,8 +228,10 @@ fn stat(template: &str, min: f64) -> StatTarget {
     StatTarget {
         template: template.into(),
         min: Some(min),
+        values: vec![min],
         max_tier: None,
         kind: StatKind::Explicit,
+        origin: Default::default(),
         weight: 1.0,
     }
 }

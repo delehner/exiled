@@ -230,6 +230,7 @@ fn a_partial_base_is_priced_with_its_price() {
             id: "life_t1".into(),
             values: vec![],
             fractured: false,
+            desecrated: false,
         }],
     };
     req.partial_bases = vec![PartialBase {

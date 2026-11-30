@@ -92,6 +92,11 @@
     return report?.expected?.base_unit ?? report?.conservative?.base_unit ?? "";
   }
 
+  /** " · 7.30/div" (leading space kept: Svelte trims it inside {#if}). */
+  function perDivine(s: UpgradeSuggestion): string {
+    return s.gain_per_divine !== null ? ` · ${s.gain_per_divine.toFixed(2)}/div` : "";
+  }
+
   function sourceLabel(s: UpgradeSuggestion): string {
     switch (s.source.kind) {
       case "buy":
@@ -206,8 +211,9 @@
           >
         </div>
         <p class="summary">
-          {money(plan.total_cost, plan.divine_price, plan.base_unit)}{#if plan.budget !== null}
-            of {money(plan.budget, plan.divine_price, plan.base_unit)}{/if} · gain +{plan.total_gain.toFixed(2)}
+          {money(plan.total_cost, plan.divine_price, plan.base_unit)}{plan.budget !== null
+            ? ` of ${money(plan.budget, plan.divine_price, plan.base_unit)}`
+            : ""} · gain +{plan.total_gain.toFixed(2)}
           {#if plan.fit_chance !== null}· {Math.round(plan.fit_chance * 100)}% chance it fits the budget{/if}
         </p>
         <p class="muted">{SOLVER[plan.solver]}{view === "conservative" ? "; crafts counted at their p90 cost" : "; crafts counted at their mean cost"}.</p>
@@ -224,7 +230,7 @@
                   <span class="cost">{money(s.cost, plan.divine_price, plan.base_unit)} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
-                  <span>+{step.marginal_gain.toFixed(2)}{#if s.gain_per_divine !== null} · {s.gain_per_divine.toFixed(2)}/div{/if}</span>
+                  <span>+{step.marginal_gain.toFixed(2)}{perDivine(s)}</span>
                   <span>total {money(step.cumulative_cost, plan.divine_price, plan.base_unit)}</span>
                 </div>
                 <details>
@@ -256,7 +262,7 @@
                 <span class="cost">{money(s.cost, divinePrice(), unit())} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
-                <span>{s.comparison.score >= 0 ? "+" : ""}{s.comparison.score.toFixed(2)}{#if s.gain_per_divine !== null} · {s.gain_per_divine.toFixed(2)}/div{/if}</span>
+                <span>{s.comparison.score >= 0 ? "+" : ""}{s.comparison.score.toFixed(2)}{perDivine(s)}</span>
               </div>
               <p class="reason">{reason(s)}</p>
             </li>
@@ -274,30 +280,10 @@
   .upgrades {
     margin-bottom: 8px;
   }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
-  }
-  h3 {
-    margin: 10px 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
-  }
   .notice {
     margin: 4px 0;
-    font-size: 11px;
-    color: #e0c27a;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--accent-2);
   }
   .actions,
   .views,
@@ -307,56 +293,17 @@
     align-items: center;
     gap: 6px;
     margin: 6px 0;
-    font-size: 12px;
-  }
-  input,
-  select {
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    padding: 1px 4px;
-  }
-  input[aria-invalid="true"] {
-    border-color: #e07a6a;
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary,
-  button.active {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  summary:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+    font-size: var(--fs-sm);
   }
   .summary {
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   ol,
   ul {
     margin: 4px 0;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .list {
     list-style: none;
@@ -374,12 +321,12 @@
     align-items: baseline;
   }
   .row.sub {
-    font-size: 11px;
-    color: #b8b0a0;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
     justify-content: space-between;
   }
   .slot {
-    color: #c8a46a;
+    color: var(--accent);
     min-width: 64px;
   }
   .what {
@@ -389,23 +336,19 @@
     white-space: nowrap;
   }
   .origin {
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
   .reason {
     margin: 1px 0 0;
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
   details {
-    font-size: 11px;
-  }
-  summary {
-    cursor: pointer;
-    color: #9a9080;
+    font-size: var(--fs-xs);
   }
   .guide {
     padding-left: 14px;
-    color: #b8b0a0;
+    color: var(--text-2);
   }
 </style>

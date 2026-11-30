@@ -126,6 +126,8 @@ pub enum Condition {
     },
     /// A fractured mod meets a target requirement.
     TargetModFractured,
+    /// The item has a desecrated mod (so it can't be desecrated again).
+    HasDesecrated,
     Not {
         condition: Box<Condition>,
     },
@@ -296,6 +298,7 @@ pub(crate) enum CondC {
     MissingTarget(Affix),
     UnwantedMods(Option<Affix>, u32),
     TargetModFractured,
+    HasDesecrated,
     Not(Box<CondC>),
     All(Vec<CondC>),
     Any(Vec<CondC>),
@@ -433,6 +436,7 @@ fn cond(
         Condition::MissingTarget { affix } => CondC::MissingTarget(*affix),
         Condition::UnwantedMods { affix, at_least } => CondC::UnwantedMods(*affix, *at_least),
         Condition::TargetModFractured => CondC::TargetModFractured,
+        Condition::HasDesecrated => CondC::HasDesecrated,
         Condition::Not { condition } => CondC::Not(Box::new(cond(condition, requirement)?)),
         Condition::All { of } => CondC::All(
             of.iter()

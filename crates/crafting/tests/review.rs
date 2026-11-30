@@ -202,6 +202,7 @@ fn generated_pool_stays_bounded() {
             id: "prefix_5_t1".into(),
             values: vec![],
             fractured: false,
+            desecrated: false,
         }],
         ..start.clone()
     };
@@ -254,6 +255,7 @@ fn generated_pool_stays_bounded() {
                 id: (*id).into(),
                 values: vec![],
                 fractured: false,
+                desecrated: false,
             })
             .collect(),
         ..start.clone()
@@ -441,6 +443,7 @@ fn rejects_overflowing_ranges_and_out_of_range_values() {
             id: "life_t1".into(),
             values: vec![99],
             fractured: false,
+            desecrated: false,
         }],
         ..Item::normal("iron_ring", 50)
     };
@@ -471,6 +474,7 @@ fn tiers_are_per_base() {
             id: "life_t1".into(),
             values: vec![],
             fractured: false,
+            desecrated: false,
         }],
         ..Item::normal("iron_ring", 50)
     };
@@ -509,6 +513,7 @@ fn unreachable_targets_pool_for_and_guide_base() {
             id: "life_t2".into(),
             values: vec![],
             fractured: false,
+            desecrated: false,
         }],
         ..start.clone()
     };
@@ -535,6 +540,7 @@ fn infer_with_a_prior() {
                 id: (*id).into(),
                 values: vec![],
                 fractured: false,
+                desecrated: false,
             })
             .collect(),
         ..Item::normal("iron_ring", 50)

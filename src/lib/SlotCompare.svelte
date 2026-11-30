@@ -74,7 +74,7 @@
             <td class="stat">{d.template}</td>
             <td>{num(d.current)}</td>
             <td class:up={delta !== null && delta > 0} class:down={delta !== null && delta < 0}>
-              {num(d.candidate)}{#if delta !== null && delta !== 0} ({delta > 0 ? "+" : ""}{num(delta)}){/if}
+              {num(d.candidate)}{#if delta !== null && delta !== 0}{" "}({delta > 0 ? "+" : ""}{num(delta)}){/if}
             </td>
             <td>{num(d.target)}</td>
           </tr>
@@ -91,75 +91,42 @@
   .compare {
     margin: 6px 0 10px;
   }
-  h3 {
-    margin: 0 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
-  }
   .slots {
     display: flex;
     gap: 4px;
     margin-bottom: 4px;
   }
-  button {
-    padding: 1px 6px;
-    font: inherit;
-    font-size: 11px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.active {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
   .verdict {
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .better {
-    color: #8fc77a;
+    color: var(--success);
   }
   .worse {
-    color: #e07a6a;
+    color: var(--danger);
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   th {
     text-align: left;
     font-weight: normal;
-    color: #9a9080;
+    color: var(--text-muted);
   }
   td,
   th {
     padding: 1px 3px;
   }
   td.stat {
-    color: #b8b0a0;
+    color: var(--text-2);
   }
   td.up {
-    color: #8fc77a;
+    color: var(--success);
   }
   td.down {
-    color: #e07a6a;
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    color: var(--danger);
   }
 </style>

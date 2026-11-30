@@ -31,6 +31,14 @@
 
   const unit = $derived(unitOf("wealth"));
 
+  // One chart per league (prices and stashes don't carry over): the current league by
+  // default (poe2scout's, else the latest snapshot's), others from the selector.
+  let leagueChoice = $state<string | null>(null);
+  const leagues = $derived([...new Set((data?.snapshots ?? []).map((s) => s.league ?? ""))]);
+  const league = $derived(leagueChoice ?? money.rates?.league ?? data?.snapshots.at(-1)?.league ?? "");
+  const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
+  const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
+
   /** Parsed counts; null when one is not a whole number ≥ 0. */
   const parsed = $derived.by(() => {
     const out: Record<string, number> = {};
@@ -75,7 +83,7 @@
   }
 
   const shownUnit = $derived(
-    data?.snapshots.length && data.snapshots.every((s) => inUnit(1, s) !== null) ? unit : (data?.snapshots[0]?.unit ?? unit),
+    snapshots.length && snapshots.every((s) => inUnit(1, s) !== null) ? unit : (snapshots[0]?.unit ?? unit),
   );
 
   function val(v: number | null, s: WealthSnapshot): number | null {
@@ -91,7 +99,7 @@
   const PAD = { l: 34, r: 6, t: 6, b: 16 };
 
   const series = $derived.by(() => {
-    const snaps = data?.snapshots ?? [];
+    const snaps = snapshots;
     if (!snaps.length) return null;
     const pts = snaps.map((s) => ({
       at: s.at,
@@ -136,6 +144,14 @@
 
   <div class="bar">
     <UnitSelect view="wealth" />
+    {#if leagues.length > 1 || (leagues.length === 1 && !sameLeague(leagues[0], league))}
+      <label class="league">
+        League
+        <select value={league} onchange={(e) => (leagueChoice = e.currentTarget.value)}>
+          {#each leagues.some((l) => sameLeague(l, league)) ? leagues : [league, ...leagues] as l (l)}<option value={l}>{l || "unknown"}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if shownUnit !== unit}<span class="note">No {short(unit)} price for every snapshot: shown in {short(shownUnit)}.</span>{/if}
   </div>
 
@@ -157,7 +173,9 @@
       · {short(shownUnit)}
     </p>
   {:else if data}
-    <p class="note">No snapshots yet. Type your currency and add one; add more over time to see the chart.</p>
+    <p class="note">
+      No snapshots in {league || "this league"} yet. Type your currency and add one; add more over time to see the chart.
+    </p>
   {/if}
 
   <form
@@ -181,13 +199,13 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </form>
 
-  {#if data?.snapshots.length}
+  {#if snapshots.length}
     <table>
       <thead>
         <tr><th scope="col">When</th><th scope="col" class="num">Currency</th><th scope="col" class="num">Gear</th><th scope="col" class="num">Total</th><th></th></tr>
       </thead>
       <tbody>
-        {#each [...data.snapshots].reverse().slice(0, 20) as s (s.at)}
+        {#each [...snapshots].reverse().slice(0, 20) as s (s.at)}
           <tr>
             <td title={s.league ?? ""}>{dateTime(s.at)}</td>
             <td class="num" title={s.unpriced.length ? `No price: ${s.unpriced.join(", ")}` : ""}>
@@ -206,16 +224,22 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 4px;
-    font-size: 14px;
-    color: #c8a46a;
-  }
   .note,
   .legend {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .league {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .league select {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
   .bar {
     display: flex;
@@ -226,44 +250,44 @@
   svg {
     width: 100%;
     height: auto;
-    background: #1a1510;
-    border: 1px solid #2a231a;
-    border-radius: 4px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
   .axis {
-    stroke: #3b2f1f;
+    stroke: var(--chip-bg);
   }
   .label {
     font-size: 8px;
-    fill: #7d7466;
+    fill: var(--text-faint);
   }
   polyline {
     fill: none;
     stroke-width: 1.5;
   }
   polyline.total {
-    stroke: #c8a46a;
+    stroke: var(--accent);
   }
   polyline.currency {
-    stroke: #6aa8e0;
+    stroke: var(--info);
   }
   polyline.gear {
-    stroke: #8fc46a;
+    stroke: var(--success);
   }
   .dot {
-    fill: #c8a46a;
+    fill: var(--accent);
   }
   .k::before {
     content: "■ ";
   }
   .k.total::before {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .k.currency::before {
-    color: #6aa8e0;
+    color: var(--info);
   }
   .k.gear::before {
-    color: #8fc46a;
+    color: var(--success);
   }
   .counts {
     display: grid;
@@ -275,16 +299,16 @@
     display: flex;
     justify-content: space-between;
     gap: 4px;
-    font-size: 11px;
-    color: #e8e2d6;
+    font-size: var(--fs-xs);
+    color: var(--text);
   }
   .counts input {
     width: 60px;
     font: inherit;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     text-align: right;
   }
   .actions {
@@ -293,57 +317,28 @@
     gap: 6px;
     margin-top: 4px;
   }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  .link {
-    padding: 0 6px;
-    font-size: 11px;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .error {
-    grid-column: 1 / -1;
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
-  }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   th,
   td {
     padding: 2px 3px;
     text-align: left;
     font-weight: 400;
-    border-bottom: 1px solid #2a231a;
+    border-bottom: 1px solid var(--line);
   }
   thead th {
-    color: #7d7466;
-    font-size: 10px;
+    color: var(--text-faint);
+    font-size: var(--fs-2xs);
   }
   .num {
     text-align: right;
     white-space: nowrap;
   }
   .missing {
-    font-size: 9px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
   }
 </style>

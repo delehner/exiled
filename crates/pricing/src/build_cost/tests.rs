@@ -392,7 +392,7 @@ async fn prices_the_real_build_in_three_tiers() {
     for name in ["Flask 1", "Charm 3"] {
         assert!(matches!(
             &slot(&cost, name).tiers.recommended,
-            TierOutcome::Failed { reason } if reason.contains("match")
+            TierOutcome::Failed { reason, .. } if reason.contains("match")
         ));
     }
     let searching = seen
@@ -701,7 +701,7 @@ async fn a_magic_weapon_of_unknown_class_is_not_searched() {
     assert_eq!(cost.stopped, None);
     assert!(matches!(
         &cost.slots[0].tiers.recommended,
-        TierOutcome::Failed { reason } if reason.contains("not priced")
+        TierOutcome::Failed { reason, .. } if reason.contains("not priced")
     ));
 }
 
@@ -857,7 +857,7 @@ fn progression_fraction_follows_the_level() {
 #[test]
 fn progression_filters_scale_the_budget_stats_and_cap_the_level() {
     let default = default_filters();
-    let f = progression_filters(&default, 30, 0.4);
+    let f = progression_filters(&default, 30, 0.4, &[]);
     let budget = tier_filters(&default, Tier::Budget);
     // Same stats as the budget tier, lower minimums.
     let enabled = |f: &TradeFilters| {
@@ -902,10 +902,36 @@ async fn progression_prices_a_slot_with_one_search() {
         .find(|s| s.slots[0] == "Ring 1")
         .unwrap();
     let quote = pricer
-        .price_progression("Ring 1", &ring.item, 20, 0.3, RareOptions::default())
+        .price_progression("Ring 1", &ring.item, 20, 0.3, &[], RareOptions::default())
         .await
         .unwrap();
-    assert_eq!(fake.calls(), 1);
+    // With the guide's selection: exactly those stats, in that order, with those minimums.
+    let wanted: Vec<ProgressionStat> = vec![
+        ("+#% total to Lightning Resistance".into(), Some(11.0)),
+        ("+#% total to Cold Resistance".into(), Some(5.0)),
+        // Not matched by the stat list fixture: left out, never replaced by another stat.
+        ("#% increased Lightning Damage".into(), Some(8.0)),
+    ];
+    pricer
+        .price_progression(
+            "Ring 1",
+            &ring.item,
+            20,
+            0.3,
+            &wanted,
+            RareOptions::default(),
+        )
+        .await
+        .unwrap();
+    let body = fake.bodies.lock().unwrap()[1].clone();
+    assert_eq!(
+        body["query"]["stats"][0]["filters"],
+        serde_json::json!([
+            { "id": "pseudo.pseudo_total_lightning_resistance", "value": { "min": 11.0 } },
+            { "id": "pseudo.pseudo_total_cold_resistance", "value": { "min": 5.0 } },
+        ]),
+        "{body}"
+    );
     assert!(quote.value > 0.0);
     let body = fake.bodies.lock().unwrap()[0].clone();
     assert_eq!(
@@ -921,4 +947,113 @@ fn filters_without_required_level_still_deserialize() {
     value.as_object_mut().unwrap().remove("required_level");
     let back: TradeFilters = serde_json::from_value(value).unwrap();
     assert!(!back.required_level.enabled);
+}
+
+#[tokio::test]
+async fn price_missing_only_retries_transient_failures_and_keeps_definitive_ones() {
+    let mut previous = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    let full = previous.searches;
+    let trade_slots: Vec<usize> = previous
+        .slots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            s.source == PriceSource::Trade && matches!(s.tiers.budget, TierOutcome::Priced { .. })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let (retry, keep) = (trade_slots[0], trade_slots[1]);
+    previous.slots[retry].tiers = PerTier::from_fn(|_| TierOutcome::Failed {
+        reason: "poe2scout is unavailable".into(),
+        transient: true,
+    });
+    previous.slots[keep].tiers = PerTier::from_fn(|_| TierOutcome::Failed {
+        reason: "no listings".into(),
+        transient: false,
+    });
+    assert!(previous.has_missing(true));
+
+    let fake = Arc::new(FakeTrade::new());
+    let resumed = pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert!(fake.calls() >= 1 && fake.calls() < full, "{}", fake.calls());
+    assert!(matches!(
+        resumed.slots[retry].tiers.budget,
+        TierOutcome::Priced { .. }
+    ));
+    assert!(matches!(
+        &resumed.slots[keep].tiers.budget,
+        TierOutcome::Failed {
+            transient: false,
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn a_league_spelled_differently_is_the_same_league() {
+    let mut previous = pricer(Arc::new(FakeTrade::new()))
+        .await
+        .price_build(&slots(), TRADE_ON, &AtomicBool::new(false), &no_progress)
+        .await;
+    previous.league = previous.league.map(|l| l.to_uppercase());
+    let fake = Arc::new(FakeTrade::new());
+    pricer(fake.clone())
+        .await
+        .price_build_resuming(
+            &slots(),
+            TRADE_ON,
+            Some(&previous),
+            &AtomicBool::new(false),
+            &no_progress,
+        )
+        .await;
+    assert_eq!(fake.calls(), 0);
+}
+
+#[test]
+fn progression_searches_exactly_the_wanted_stats_in_order() {
+    let mut default = default_filters();
+    default.stats[0].label = "+# total maximum Life".into();
+    default.stats[1].label = "+#% total to Fire Resistance".into();
+    let wanted: Vec<ProgressionStat> = vec![
+        ("+#% total to Fire Resistance".into(), Some(12.0)),
+        ("+# total maximum Life".into(), Some(27.0)),
+        ("#% increased Nothing".into(), Some(1.0)), // no such filter: left out
+    ];
+    let f = progression_filters(&default, 30, 0.4, &wanted);
+    let enabled: Vec<(&str, Option<f64>)> = f
+        .stats
+        .iter()
+        .filter(|s| s.enabled)
+        .map(|s| (s.id.as_str(), s.min))
+        .collect();
+    assert_eq!(
+        enabled,
+        [
+            ("pseudo.pseudo_total_fire_resistance", Some(12.0)),
+            ("pseudo.pseudo_total_life", Some(27.0)),
+        ]
+    );
+    // The rest stay in the filters, off.
+    assert_eq!(f.stats.len(), default.stats.len());
+    assert_eq!(
+        stat_key("+20% increased Rarity of Items found"),
+        stat_key("#% increased Rarity of Items found")
+    );
+    assert_eq!(
+        stat_key("Adds 3 to 7.5 Fire Damage"),
+        "adds # to # fire damage"
+    );
 }

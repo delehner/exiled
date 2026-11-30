@@ -795,7 +795,7 @@ pub async fn craft_start(
 }
 
 /// Time budget of a Craft view plan when the request has none (as `EnginePlanner`'s).
-const DEFAULT_PLAN_BUDGET: Duration = Duration::from_secs(8);
+const DEFAULT_PLAN_BUDGET: Duration = Duration::from_secs(20);
 /// The longest time budget a request may ask for (as `EnginePlanner`'s cap).
 const MAX_PLAN_BUDGET: Duration = Duration::from_secs(60);
 /// Before planning (prices, loading the league data): rates and the data load have their
@@ -849,15 +849,7 @@ pub async fn craft_plan(
     let crafting = &state.crafting;
     let id = crafting.generation.fetch_add(1, Ordering::SeqCst) + 1;
     crafting.stop_running();
-    let mut request = request.unwrap_or_default();
-    if let (Some(budget), Some(unit)) = (request.budget, budget_unit.as_deref()) {
-        let base = state
-            .pricer
-            .to_base(budget, unit)
-            .await
-            .map_err(|e| CraftFailure::new(id, e.to_string()))?;
-        request.budget = Some(base);
-    }
+    let request = request.unwrap_or_default();
     let limits = plan_limits(&request);
     let watch = ::crafting::bounded::Watch::new(Arc::new(AtomicBool::new(false)));
     {
@@ -879,7 +871,17 @@ pub async fn craft_plan(
         let (app, state, watch) = (app.clone(), state.clone(), watch.clone());
         async move {
             let _end = ::crafting::bounded::Finished(watch.clone());
-            run_plan(&app, &state, id, source, target, request, &watch).await
+            run_plan(
+                &app,
+                &state,
+                id,
+                source,
+                target,
+                request,
+                budget_unit,
+                &watch,
+            )
+            .await
         }
     });
     let ended = {
@@ -986,6 +988,24 @@ fn no_data_failure(id: u64, error: CraftError, origin: &DataOrigin) -> CraftFail
 const RATES_UNAVAILABLE: &str =
     "currency prices are unavailable (poe2scout): try again in a minute";
 
+/// Converts `request.budget`, typed in `unit`, to `rates`' base currency (the planner's
+/// unit). `None` = already in the base currency. Refused when the unit has no price.
+fn budget_in_base(
+    request: &mut CraftRequest,
+    unit: Option<&str>,
+    rates: &pricing::Snapshot,
+) -> Result<(), String> {
+    if let (Some(budget), Some(unit)) = (request.budget, unit) {
+        request.budget = Some(
+            rates
+                .budget_to_base(budget, unit)
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_plan(
     app: &AppHandle,
     state: &Arc<State>,
@@ -993,6 +1013,7 @@ async fn run_plan(
     source: CraftSource,
     target: Option<CraftTarget>,
     mut request: CraftRequest,
+    budget_unit: Option<String>,
     watch: &::crafting::bounded::Watch,
 ) -> Result<CraftView, CraftFailure> {
     let fail = |m: String| CraftFailure::new(id, m);
@@ -1017,6 +1038,7 @@ async fn run_plan(
             slot: own.slot.clone(),
             item_class: own.item_class.clone(),
             base_type: own.base_type.clone(),
+            notes: own.notes.clone(),
             ..t
         },
         None => own,
@@ -1026,6 +1048,9 @@ async fn run_plan(
         .rates_snapshot()
         .await
         .ok_or_else(|| CraftFailure::new(id, RATES_UNAVAILABLE))?;
+    // Inside the run (Cancel and the wall-clock limit apply), with the snapshot the
+    // planner prices with: the budget and the costs are in the same unit at the same rates.
+    budget_in_base(&mut request, budget_unit.as_deref(), &rates).map_err(fail)?;
     let loaded = planner(app, state, rates.league()).await.map_err(fail)?;
     let planner = loaded.planner.clone();
     if watch.cancelled() {
@@ -1197,6 +1222,36 @@ pub async fn craft_plan_for_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_budget_is_converted_to_the_planner_unit_or_refused() {
+        let rates = pricing::Snapshot::with_currency_prices(
+            "Standard",
+            "Exalted Orb",
+            Some(200.0),
+            [("Chaos Orb".to_string(), 8.0)],
+        );
+        let mut request = CraftRequest {
+            budget: Some(25.0),
+            ..CraftRequest::default()
+        };
+        budget_in_base(&mut request, Some("Chaos Orb"), &rates).unwrap();
+        assert_eq!(request.budget, Some(200.0));
+        budget_in_base(&mut request, None, &rates).unwrap();
+        assert_eq!(request.budget, Some(200.0), "no unit: already base");
+        let mut divines = CraftRequest {
+            budget: Some(1.5),
+            ..CraftRequest::default()
+        };
+        budget_in_base(&mut divines, Some("Divine Orb"), &rates).unwrap();
+        assert_eq!(divines.budget, Some(300.0));
+        let mut unknown = CraftRequest {
+            budget: Some(1.0),
+            ..CraftRequest::default()
+        };
+        let err = budget_in_base(&mut unknown, Some("Odd Orb"), &rates).unwrap_err();
+        assert!(err.contains("Odd Orb"), "{err}");
+    }
 
     fn loaded(league: &str, origin: DataOrigin) -> Loaded {
         let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../data")).join(BUNDLED_ID);

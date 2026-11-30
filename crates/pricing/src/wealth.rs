@@ -165,7 +165,11 @@ impl Snapshot {
         at: u64,
     ) -> WealthSnapshot {
         let (currency, unpriced) = self.value_currency(&counts);
-        let gear = gear.filter(|c| c.unit.as_deref() == Some(self.unit.as_str()));
+        // Same unit and same league only: never another league's gear in this snapshot.
+        let gear = gear.filter(|c| {
+            c.unit.as_deref() == Some(self.unit.as_str())
+                && crate::build_cost::same_league(c.league.as_deref(), Some(&self.league))
+        });
         WealthSnapshot {
             at,
             league: Some(self.league.clone()),
@@ -190,8 +194,13 @@ pub fn clean_counts(counts: BTreeMap<String, u64>) -> Result<BTreeMap<String, u6
         if count == 0 {
             continue;
         }
-        if name.is_empty() || name.len() > 64 {
+        if name.is_empty() {
             return Err(Error::Unit("a currency name is missing".into()));
+        }
+        if name.len() > 64 {
+            return Err(Error::Unit(
+                "a currency name is too long (at most 64 characters)".into(),
+            ));
         }
         if count > MAX_COUNT {
             return Err(Error::Unit(format!(
@@ -288,6 +297,14 @@ mod tests {
 
         let other_unit = snap().wealth_snapshot(BTreeMap::new(), Some(&gear("Chaos Orb")), 100);
         assert_eq!(other_unit.gear, None, "never mixes units");
+
+        let mut other_league = gear("Exalted Orb");
+        other_league.league = Some("Hardcore".into());
+        let s = snap().wealth_snapshot(BTreeMap::new(), Some(&other_league), 100);
+        assert_eq!(s.gear, None, "never another league's gear");
+        other_league.league = Some("STANDARD".into());
+        let s = snap().wealth_snapshot(BTreeMap::new(), Some(&other_league), 100);
+        assert_eq!(s.gear, Some(1_000.0), "league letter case does not matter");
     }
 
     #[test]
@@ -296,6 +313,9 @@ mod tests {
         assert_eq!(c, counts(&[("Divine Orb", 2)]));
         assert!(clean_counts(counts(&[("Divine Orb", MAX_COUNT + 1)])).is_err());
         assert!(clean_counts(counts(&[(" ", 1)])).is_err());
+        let long = "x".repeat(65);
+        let err = clean_counts(counts(&[(long.as_str(), 1)])).unwrap_err();
+        assert!(err.to_string().contains("too long"), "{err}");
     }
 
     #[test]
