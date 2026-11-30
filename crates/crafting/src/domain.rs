@@ -310,10 +310,21 @@ impl EnginePlanner {
                 let same_line: Vec<&ModDef> = on_base
                     .iter()
                     .filter(|(d, l)| d.groups.first() == Some(group) && l == line)
-                    .filter(|(d, _)| item_level.is_none_or(|lvl| on_base_kind(d, lvl)))
                     .map(|(d, _)| *d)
                     .collect();
-                tier_of_roll(tiers, &same_line, *line, &values, tolerance)
+                // The tiers of the target's item level, else every tier of the base (an
+                // item level below the roll still maps to a tier, never an exact value).
+                let at_level: Vec<&ModDef> = same_line
+                    .iter()
+                    .copied()
+                    .filter(|d| item_level.is_none_or(|lvl| on_base_kind(d, lvl)))
+                    .collect();
+                let pool = if at_level.is_empty() {
+                    &same_line
+                } else {
+                    &at_level
+                };
+                tier_of_roll(tiers, pool, *line, &values, tolerance)
             }
             None => None,
         };
@@ -501,13 +512,15 @@ impl EnginePlanner {
 }
 
 /// The agent's `craft_plan` tool (`domain::tools`): the best plan for a build slot, the
-/// same planner and numbers as the Craft view with its default request. Local apart from
-/// the poe2scout rates the caller passes; never a trade search.
+/// same planner as the Craft view, with the caller's request (the shell gives the agent a
+/// shorter time budget and a cancel flag). Local apart from the poe2scout rates the caller
+/// passes; never a trade search.
 pub fn craft_plan_tool(
     planner: &dyn CraftPlanner,
     profile: Option<&BuildProfile>,
     slot: &str,
     rates: &dyn Rates,
+    request: &CraftRequest,
 ) -> Result<ToolOutput, ToolError> {
     let profile = profile.ok_or(ToolError::NoBuild)?;
     let target = profile.slot(slot).ok_or_else(|| ToolError::UnknownSlot {
@@ -516,12 +529,18 @@ pub fn craft_plan_tool(
     let craft = CraftTarget::from_slot(target).ok_or_else(|| ToolError::Failed {
         message: format!("{slot} holds a unique: it is bought, never crafted"),
     })?;
-    planner
-        .plan(&craft, rates, None)
-        .map(|plan| ToolOutput::CraftPlan(Box::new(plan)))
-        .map_err(|e| ToolError::Failed {
-            message: format!("no craft plan for {slot}: {e}"),
-        })
+    let failed = |e: CraftError| ToolError::Failed {
+        message: format!("no craft plan for {slot}: {e}"),
+    };
+    let plans = planner
+        .plans(&craft, rates, None, request)
+        .map_err(failed)?;
+    plans
+        .options
+        .into_iter()
+        .next()
+        .map(|o| ToolOutput::CraftPlan(Box::new(o.plan)))
+        .ok_or_else(|| failed(CraftError::Unreachable))
 }
 
 fn label(stat: &StatTarget, max_tier: Option<u32>, min: Option<i32>) -> String {
@@ -541,8 +560,8 @@ fn label(stat: &StatTarget, max_tier: Option<u32>, min: Option<i32>) -> String {
 /// The tier (1 = best) a roll of `values` on this line falls in, plus `tolerance` tiers,
 /// among `mods` (one group, on the base). A mod whose ranges hold every value is the one
 /// rolled; when several do (overlapping ranges), the worst of them. When none does (a value
-/// changed by something else), the worst tier whose top reaches the first value; `None` when
-/// no tier reaches it (the value stays a minimum, which no roll meets).
+/// changed by something else), the worst tier whose top reaches every value; above every
+/// roll (sanctified, legacy), the best tier. `None` only without mods.
 fn tier_of_roll(
     tiers: &Tiers,
     mods: &[&ModDef],
@@ -572,18 +591,22 @@ fn tier_of_roll(
                 .all(|(v, (lo, hi))| v.round() >= *lo && v.round() <= *hi)
     };
     let worst = mods.iter().map(|d| tier(d)).max()?;
+    let best = mods.iter().map(|d| tier(d)).min()?;
+    // Every value of the line counts ("Adds 9 to 313": the 313 tells the tier apart).
+    let reaches = |d: &ModDef| {
+        let r = ranges(d);
+        !r.is_empty() && values.iter().zip(&r).all(|(v, (_, hi))| *hi >= v.round())
+    };
     let rolled = mods
         .iter()
         .filter(|d| holds(d))
         .map(|d| tier(d))
         .max()
-        .or_else(|| {
-            let first = values.first()?.round();
-            mods.iter()
-                .filter(|d| ranges(d).first().is_some_and(|(_, hi)| *hi >= first))
-                .map(|d| tier(d))
-                .max()
-        })?;
+        // A value changed by something else: the worst tier whose top reaches every value.
+        .or_else(|| mods.iter().filter(|d| reaches(d)).map(|d| tier(d)).max())
+        // Above every roll (sanctified, legacy, corrupted): the best tier, never the exact
+        // value.
+        .unwrap_or(best);
     Some(rolled.saturating_add(tolerance).min(worst))
 }
 
@@ -611,5 +634,42 @@ fn to_craft_error(e: Error) -> CraftError {
         Error::InvalidData(_) => CraftError::NoData,
         Error::TooLarge => CraftError::Unsupported("too many item states to plan".into()),
         other => CraftError::Unsupported(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn adds(id: &str, tier: u32, lo: (i32, i32), hi: (i32, i32)) -> ModDef {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "text": "Adds # to # Lightning Damage", "affix": "prefix",
+            "groups": ["LightningDamage"], "tier": tier, "level": 1,
+            "stats": [{"id": "min", "min": lo.0, "max": lo.1}, {"id": "max", "min": hi.0, "max": hi.1}]
+        }))
+        .unwrap()
+    }
+
+    /// "Adds X to Y": the minimums overlap across tiers, so the tier comes from both values.
+    #[test]
+    fn two_value_lines_use_every_value_and_rolls_above_every_tier_are_tier_1() {
+        let mods = [
+            adds("t1", 1, (1, 19), (310, 358)),
+            adds("t2", 2, (1, 16), (239, 300)),
+            adds("t3", 3, (1, 13), (168, 231)),
+        ];
+        let refs: Vec<&ModDef> = mods.iter().collect();
+        let tiers = Tiers::new();
+        let tier = |v: &[f64]| tier_of_roll(&tiers, &refs, 0, v, 0);
+        assert_eq!(tier(&[9.0, 313.0]), Some(1), "the 313 is tier 1");
+        assert_eq!(tier(&[5.0, 250.0]), Some(2));
+        // Between two tiers: the worst tier whose top reaches both values.
+        assert_eq!(tier(&[1.0, 235.0]), Some(2));
+        // Above every roll (sanctified, legacy): tier 1, never an exact value.
+        assert_eq!(tier(&[25.0, 400.0]), Some(1));
+        assert_eq!(tier(&[9.0, 400.0]), Some(1));
+        // Tolerance accepts lower tiers, up to the worst.
+        assert_eq!(tier_of_roll(&tiers, &refs, 0, &[9.0, 313.0], 1), Some(2));
+        assert_eq!(tier_of_roll(&tiers, &refs, 0, &[9.0, 313.0], 9), Some(3));
     }
 }

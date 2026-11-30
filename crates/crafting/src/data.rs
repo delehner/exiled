@@ -368,7 +368,7 @@ pub enum Effect {
         #[serde(default, skip_serializing_if = "ModKind::is_regular")]
         pool: ModKind,
         /// The player sees this many options (independent weighted draws) and keeps the best
-        /// for the target (desecration's reveal; the option count is unconfirmed). 0 or 1 =
+        /// for the target (desecration's reveal: 3, checked in game). 0 or 1 =
         /// a plain random addition.
         #[serde(default, skip_serializing_if = "is_zero")]
         choose_from: u32,

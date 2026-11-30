@@ -258,17 +258,24 @@ fn mod_the_base_cannot_roll_is_unreachable() {
         p.plans(&target, &rates(), Some(1.0), &quick()),
         Err(CraftError::Unreachable)
     );
-    // A minimum above every roll of the group.
+}
+
+/// A roll above every tier of the base (sanctified, legacy) maps to the best tier, never
+/// to an exact minimum nor to "unreachable".
+#[test]
+fn a_roll_above_every_tier_maps_to_the_best_tier() {
+    let p = planner();
     let target = ring(vec![stat(
         "+#% to Fire Resistance",
         StatKind::Suffix,
         Some(45.0),
         None,
     )]);
-    assert_eq!(
-        p.plan(&target, &rates(), Some(1.0)),
-        Err(CraftError::Unreachable)
-    );
+    let mapped = p.map_target(&target, 0).unwrap();
+    let fire = &mapped.target.requirements[0];
+    assert_eq!(fire.max_tier, Some(1));
+    assert_eq!(fire.min_value, None);
+    assert!(p.plan(&target, &rates(), Some(1.0)).is_ok());
 }
 
 #[test]
@@ -397,15 +404,15 @@ fn agent_tool_answers_from_the_planner() {
         ..BuildProfile::default()
     };
     assert_eq!(
-        crafting::craft_plan_tool(&p, None, "Ring 1", &r),
+        crafting::craft_plan_tool(&p, None, "Ring 1", &r, &quick()),
         Err(ToolError::NoBuild)
     );
     assert!(matches!(
-        crafting::craft_plan_tool(&p, Some(&profile), "Helmet", &r),
+        crafting::craft_plan_tool(&p, Some(&profile), "Helmet", &r, &quick()),
         Err(ToolError::UnknownSlot { .. })
     ));
     let Ok(ToolOutput::CraftPlan(plan)) =
-        crafting::craft_plan_tool(&p, Some(&profile), "Ring 1", &r)
+        crafting::craft_plan_tool(&p, Some(&profile), "Ring 1", &r, &quick())
     else {
         panic!("expected a plan");
     };

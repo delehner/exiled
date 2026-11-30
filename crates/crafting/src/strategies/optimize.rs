@@ -266,6 +266,13 @@ impl Engine {
         )?;
         out.skipped.extend(skipped);
 
+        // No template warm start for the policies: the templates' expected costs are far
+        // above the policy's (the plain template is ~48M ex for the real crossbow, the
+        // policy ~14k), and a restart value that high costs more value-iteration rounds than
+        // starting from 0 (measured: the fresh policy then ran out of time). A warm start
+        // from a run of the same start (a ranked plan from it) is still used.
+        let mut cands = cands;
+
         if request.policy {
             // With a fractured target mod, a second policy starts from a base that has it;
             // each gets its share of the policies' time.
@@ -297,13 +304,12 @@ impl Engine {
                 let until = request
                     .time_budget
                     .map(|d| started + d.mul_f64(POLICY_SHARE * (i as f64 + 1.0) / n));
-                self.solve_policy(request, prices, until, &allowed, from, &mut out)?;
+                self.solve_policy(request, prices, (until, deadline), &allowed, from, &mut out)?;
             }
         }
 
         // Plans built around the player's item (fractured base, desecration) first: they are
         // the likeliest to be cheap, and the budget may not reach every template.
-        let mut cands = cands;
         cands.sort_by_key(|c| {
             !(c.start.mods.iter().any(|m| m.fractured) || c.id.starts_with("desecrate_for"))
         });
@@ -316,21 +322,7 @@ impl Engine {
                 });
                 continue;
             }
-            if let Some(m) = c.strategy.methods().into_iter().find(|m| !allowed(m)) {
-                out.skipped.push(Skipped {
-                    id: c.id,
-                    reason: format!("`{m}` is not available or has no price"),
-                });
-                continue;
-            }
-            if let Err(reason) = self.reachable(&c, t) {
-                out.skipped.push(Skipped { id: c.id, reason });
-                continue;
-            }
-            match self.price_candidate(&c, request, prices, deadline)? {
-                Ok(r) => out.ranked.push(r),
-                Err(reason) => out.skipped.push(Skipped { id: c.id, reason }),
-            }
+            self.price_into(c, request, prices, deadline, &allowed, &mut out)?;
         }
 
         out.ranked.sort_by(|a, b| {
@@ -339,6 +331,34 @@ impl Engine {
         });
         out.ranked.truncate(request.top.max(1));
         Ok(out)
+    }
+
+    /// Prices one candidate into `out` (ranked, or skipped with the reason).
+    fn price_into(
+        &self,
+        c: Candidate,
+        request: &OptimizeRequest,
+        prices: &dyn Prices,
+        deadline: Option<Instant>,
+        allowed: &dyn Fn(&str) -> bool,
+        out: &mut Optimized,
+    ) -> Result<(), Error> {
+        if let Some(m) = c.strategy.methods().into_iter().find(|m| !allowed(m)) {
+            out.skipped.push(Skipped {
+                id: c.id,
+                reason: format!("`{m}` is not available or has no price"),
+            });
+            return Ok(());
+        }
+        if let Err(reason) = self.reachable(&c, &request.target) {
+            out.skipped.push(Skipped { id: c.id, reason });
+            return Ok(());
+        }
+        match self.price_candidate(&c, request, prices, deadline)? {
+            Ok(r) => out.ranked.push(r),
+            Err(reason) => out.skipped.push(Skipped { id: c.id, reason }),
+        }
+        Ok(())
     }
 
     /// Whether every requirement can come from one of the candidate's methods.
@@ -476,7 +496,8 @@ impl Engine {
         &self,
         request: &OptimizeRequest,
         prices: &dyn Prices,
-        deadline: Option<Instant>,
+        // (this policy's share of the budget, the whole search's deadline)
+        (deadline, total): (Option<Instant>, Option<Instant>),
         allowed: &dyn Fn(&str) -> bool,
         from: PolicyStart,
         out: &mut Optimized,
@@ -495,6 +516,7 @@ impl Engine {
             .filter_map(|r| r.expected_cost)
             .min_by(f64::total_cmp);
         let opts = SolveOptions {
+            cancel: request.sim.cancel.clone(),
             max_states: request.policy_max_states,
             deadline,
             runs: request.sim.runs,
@@ -594,7 +616,14 @@ impl Engine {
                 }
             }
             Err(Error::TooLarge) => {
-                out.timed_out |= deadline.is_some_and(|d| Instant::now() >= d);
+                // Only the whole search running out (or a cancel) makes it incomplete: a
+                // policy past its own share just leaves the rest to the templates.
+                out.timed_out |= total.is_some_and(|d| Instant::now() >= d)
+                    || request
+                        .sim
+                        .cancel
+                        .as_ref()
+                        .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
                 out.skipped.push(Skipped {
                     id: id.into(),
                     reason: "too many item states or out of time; the templates still rank".into(),

@@ -17,6 +17,11 @@ Cada linha sem tier no texto SHALL ser mapeada pelo planner para o tier em que o
 
 Código: `crates/crafting/src/domain.rs` (`EnginePlanner::map_target`, `tier_of_roll`), `crates/domain/src/build.rs` (`StatTarget::values`)
 
+#### Scenario: Valor acima de todos os tiers
+
+- **WHEN** a linha tem um valor acima de toda faixa da base (santificado, legado) ou duas faixas ("Adds 9 to 313")
+- **THEN** o valor acima de tudo vira tier 1, e a linha de dois valores usa os dois para achar o tier, nunca um mínimo exato nem "inalcançável"
+
 #### Scenario: Valor rolado
 
 - **WHEN** o alvo tem "135% increased Elemental Damage with Attacks" sem tier
@@ -27,6 +32,11 @@ Código: `crates/crafting/src/domain.rs` (`EnginePlanner::map_target`, `tier_of_
 A UI SHALL mostrar os tiers do alvo planejado como seletores editáveis e SHALL deixar o jogador desmarcar mods e aceitar tiers piores ("Accept one tier lower").
 
 Código: `src/lib/CraftPanel.svelte` (`adoptTiers`, `loosenAll`)
+
+#### Scenario: Dois caminhos para afrouxar
+
+- **WHEN** um pedido traz `tier_tolerance` maior que 0
+- **THEN** ele só vale para linhas sem tier, mapeadas pelo valor rolado; a UI manda `tier_tolerance` 0 e afrouxa pelo `max_tier` de cada linha (o tier que o plano devolveu), e uma linha com `max_tier` nunca recebe a tolerância
 
 #### Scenario: Um tier abaixo
 
@@ -77,6 +87,17 @@ Código: `crates/crafting/src/strategies/optimize.rs` (`Engine::optimize`), `cra
 - **WHEN** existe uma rota melhor (base fraturada, dessacração, política)
 - **THEN** "Transmute, augment, regal, exalt" não é o primeiro plano
 
+### Requirement: Limites e cancelamento da busca
+
+A política do MDP SHALL parar no cancelamento; `timed_out` SHALL valer só quando a busca inteira estoura o orçamento. As políticas SHALL partir de 0, não do custo de um template (bem acima do delas, ele as atrasa). O `craft_plan` do agente SHALL ter 8 s e os limites rígidos da tela de craft.
+
+Código: `SolveOptions::cancel`, `Engine::optimize`, `craft_plan_for_agent`
+
+#### Scenario: Agente
+
+- **WHEN** o agente pede um plano para um slot
+- **THEN** a resposta vem em até 8 s de cálculo, ou um erro dizendo que não terminou
+
 ### Requirement: Omens, ossos e orbs especiais nos dados
 
 Os dados da liga SHALL trazer os omens de crafting (`omens.json`, opcional no loader e no bundle), os ossos, a Fracturing Orb e o Hinekora's Lock, cada entrada citando o texto do jogo.
@@ -123,7 +144,7 @@ Código: `Pricer::price_fractured_base` (`crates/pricing`), `craft_fractured_bas
 
 ### Requirement: Política a partir da base fraturada
 
-Com um mod fraturado no alvo, o planner SHALL resolver também a política ótima do MDP a partir de uma base com esse mod fraturado, recomeçando com outra base dessas pelo preço informado, além da política a partir de uma base nova.
+Com um mod fraturado no alvo, o planner SHALL resolver também (e antes) a política ótima do MDP a partir de uma base com esse mod fraturado, recomeçando com outra base dessas pelo preço informado, além da política a partir de uma base nova.
 
 Código: `crates/crafting/src/strategies/optimize.rs` (`PolicyStart`, `solve_policy`), `crates/crafting/src/strategies/mod.rs` (`fractured_start`)
 

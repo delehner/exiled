@@ -55,7 +55,7 @@ pub struct Skipped {
 }
 
 const NOTE_OMEN: &str = "One omen per currency use (whether omens stack is unconfirmed).";
-const NOTE_REVEAL: &str = "Desecration: the revealed options are modelled as independent draws and the best one for the target is kept; the real option count is unconfirmed.";
+const NOTE_REVEAL: &str = "Desecration: the revealed options are modelled as independent draws and the best one for the target is kept; the reveal shows 3 options (Omen of Abyssal Echoes: 3 more, once); that they include regular mods is seen on real items, not in the official notes.";
 const NOTE_FORESEE: &str = "Hinekora's Lock: previews of different currencies are taken as independent; if no preview is good enough, start over.";
 const NOTE_WEIGHTS: &str = "Chances use the data's weights (uniform within the eligible pool unless observed weights are loaded): estimates.";
 

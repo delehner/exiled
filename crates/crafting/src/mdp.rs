@@ -52,7 +52,7 @@ pub trait Process {
     fn describe(&self, s: &Self::State) -> String;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct SolveOptions {
     /// Give up with [`Error::TooLarge`] past this many states.
     pub max_states: usize,
@@ -70,6 +70,8 @@ pub struct SolveOptions {
     pub budget: Option<f64>,
     /// Guide lines (most visited states first).
     pub guide_lines: usize,
+    /// Set from another thread to stop (with [`Error::TooLarge`]), like the deadline.
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Default for SolveOptions {
@@ -84,6 +86,7 @@ impl Default for SolveOptions {
             max_actions: 100_000,
             budget: None,
             guide_lines: 20,
+            cancel: None,
         }
     }
 }
@@ -193,8 +196,13 @@ fn can_reach_goal<S>(g: &Graph<S>) -> Vec<bool> {
     reach
 }
 
-fn timed_out(deadline: Option<Instant>) -> bool {
-    deadline.is_some_and(|d| Instant::now() >= d)
+/// Past the deadline or cancelled.
+fn timed_out(opts: &SolveOptions) -> bool {
+    opts.deadline.is_some_and(|d| Instant::now() >= d)
+        || opts
+            .cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 fn enumerate<M: Process>(mdp: &M, opts: &SolveOptions) -> Result<Graph<M::State>, Error> {
@@ -209,7 +217,7 @@ fn enumerate<M: Process>(mdp: &M, opts: &SolveOptions) -> Result<Graph<M::State>
     index.insert(start, 0);
     let mut i = 0;
     while i < g.states.len() {
-        if i % 64 == 0 && timed_out(opts.deadline) {
+        if i % 64 == 0 && timed_out(opts) {
             return Err(Error::TooLarge);
         }
         let s = g.states[i].clone();
@@ -271,7 +279,7 @@ fn value_iteration<S>(
 ) -> Result<bool, Error> {
     let n = g.states.len();
     for sweep in 0..opts.max_sweeps {
-        if sweep % 16 == 0 && timed_out(opts.deadline) {
+        if sweep % 16 == 0 && timed_out(opts) {
             return Err(Error::TooLarge);
         }
         let mut delta: f64 = 0.0;
@@ -320,7 +328,7 @@ fn restart_probability<S>(
     let n = g.states.len();
     let mut q = vec![0.0; n];
     for sweep in 0..opts.max_sweeps {
-        if sweep % 16 == 0 && timed_out(opts.deadline) {
+        if sweep % 16 == 0 && timed_out(opts) {
             return Err(Error::TooLarge);
         }
         let mut delta: f64 = 0.0;
@@ -460,7 +468,7 @@ fn simulate_policy<M: Process>(
     let mut within = 0u32;
     let mut runs = 0u32;
     'runs: for _ in 0..opts.runs {
-        if timed_out(opts.deadline) {
+        if timed_out(opts) {
             break;
         }
         runs += 1;
