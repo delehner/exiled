@@ -1,0 +1,10 @@
+[package]
+name = "file_log"
+version = "0.1.0"
+description = "Small size-capped file logger for the `log` facade, used by the exiled app"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+log = "0.4"

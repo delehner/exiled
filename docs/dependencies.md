@@ -6,7 +6,7 @@ Direct dependencies of the workspace and why each one stays ([ADR 0004](adr/0004
 
 ## Rust
 
-Tree size (normal dependencies, unique crates): `item_parser` 19, `build` 24, `pricing` 96, the app on `x86_64-pc-windows-msvc` 276 (`build` is not wired into the app yet).
+Tree size (normal dependencies, unique crates): `file_log` 1 (`log`), `item_parser` 19, `build` 24, `pricing` 96, the app on `x86_64-pc-windows-msvc` 276 (`build` is not wired into the app yet).
 
 | Crate | Where | Used for | Verdict |
 |---|---|---|---|
@@ -20,15 +20,15 @@ Tree size (normal dependencies, unique crates): `item_parser` 19, `build` 24, `p
 | `reqwest` 0.12 (`json`, `rustls-tls`, no defaults) | `pricing` | HTTPS to poe2scout and the trade API | **Keep, upgrade candidate.** TLS and HTTP are not ours to write. `tauri-plugin-updater` brings reqwest **0.13**, so the app ships two reqwest versions; moving `pricing` to 0.13 (`rustls-no-provider` + the ring provider the updater already installs, or `rustls` with aws-lc) removes the duplicate. Separate PR: changes the TLS setup and root store (webpki-roots → platform verifier) |
 | `serde_json` | `pricing`, app | JSON parsing (poe2scout, trade), `settings.json` | **Keep.** In the tree anyway |
 | `tokio` (`sync`; dev: `macros`, `rt-multi-thread`) | `pricing` | `tokio::sync::Mutex` held across `.await` (single refresh of the price cache and the trade stat list); `#[tokio::test]` | **Keep.** `std::sync::Mutex` can't be held across `.await`; in the tree anyway (reqwest, Tauri) |
-| `item_parser`, `pricing` (path) | `build`, `pricing`, app | Our own crates | Ours |
+| `item_parser`, `pricing`, `file_log` (path) | `build`, `pricing`, app | Our own crates | Ours |
 | `tauri` (`tray-icon`) | app | Window, tray, commands | **Keep.** The app shell (ADR 0001) |
 | `tauri-build` (build) | app | `generate_context!`, capabilities | **Keep.** Required by Tauri |
 | `tauri-plugin-clipboard-manager` | app | One clipboard read per key press | **Keep.** Native clipboard per OS; ADR 0001 |
 | `tauri-plugin-global-shortcut` | app | Alt+D, Alt+Shift+T | **Keep.** Global hotkeys per OS; ADR 0001 |
 | `tauri-plugin-updater` | app | Signed auto-update | **Keep.** Signature checks are not ours to write; ADR 0003 |
-| `log` | app | `log::warn!` in 8 places | **Keep, but see below.** In the tree anyway |
+| `log` | `file_log`, app | `log::info!`/`warn!`/`error!` in the app; `file_log` implements `log::Log` | **Keep.** In the tree anyway; the logger itself is ours (`crates/file_log`, ~200 lines) |
 
-Finding: the app installs no logger, so every `log::warn!` (hotkey taken, invalid settings, failed warm-up, failed update check) goes nowhere today. Fixing it means either a file logger of our own on top of `log`, or `tauri-plugin-log` (a new dependency, to be justified per ADR 0004). Separate issue.
+Logger (issue #25): the app used to install no logger, so every `log::warn!` went nowhere. It now installs `crates/file_log`, our own file logger on top of `log` (size-capped rotation, UTC timestamps, level from `EXILED_LOG`). `tauri-plugin-log` was not taken: it would add crates not in our tree (`fern`, `time`, `byte-unit`, among others) and a JS bridge with its own capability, for features we don't need (webview logs, several targets, its own formatter), while what we need fits in ~200 tested lines with no new crate.
 
 ## npm
 

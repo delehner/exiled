@@ -16,6 +16,7 @@ Early development. What exists today:
 - Optional rare pricing: normal, magic and rare items are priced with the trade site's unofficial API when turned on in the settings; off by default ([ADR 0002](docs/adr/0002-trade-api-optional.md)). The search can be edited (include or exclude mods, change their values, filter on item level, quality and corrupted) and run again with a click, to compare with a slightly different item ([ADR 0005](docs/adr/0005-trade-search-again-on-click.md)).
 - `crates/item_parser`: parses the item text the game puts on the clipboard (Ctrl+C and Ctrl+Alt+C) into a typed model, with fixture tests.
 - `crates/pricing`: the price sources (poe2scout and the optional trade API), testable offline with fixtures.
+- `crates/file_log`: the app's file logger (size-capped rotation, timestamps), on top of the `log` crate.
 - `crates/build`: decodes a Path of Building (PoE 2) build code into a typed build (level, class, passive tree, skills, items, config). Not wired into the app yet.
 
 See [`docs/plan.md`](docs/plan.md) for the full plan and phases.
