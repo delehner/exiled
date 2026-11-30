@@ -1,0 +1,31 @@
+Item Class: Waystones
+Rarity: Rare
+Haunted Charge
+Waystone (Tier 16)
+--------
+Revives Available: 0 (augmented)
+Item Rarity: +15% (augmented)
+Pack Size: +23% (augmented)
+Monster Rarity: +19% (augmented)
+Monster Effectiveness: +13% (augmented)
+Waystone Drop Chance: +90% (augmented)
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Shattering" }
+Monsters Break Armour equal to 28(25-30)% of Physical Damage dealt
+{ Prefix Modifier "Precise" }
+Monsters have 30(30-40)% increased Accuracy Rating
+{ Prefix Modifier "Fleeting" }
+Monsters have 15(10-15)% increased Attack, Cast and Movement Speed
+{ Suffix Modifier "of Drought" }
+Players gain 32(35-30)% reduced Flask Charges
+{ Suffix Modifier "of Smothering" }
+Players have 39(40-36)% less Recovery Rate of Life and Energy Shield
+{ Suffix Modifier "of the Unwavering" }
+Monsters have 71(70-79)% increased Ailment Threshold
+Monsters have 64(60-69)% increased Stun Threshold
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+--------
+Corrupted

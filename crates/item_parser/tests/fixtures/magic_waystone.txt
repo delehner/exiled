@@ -1,0 +1,14 @@
+Item Class: Waystones
+Rarity: Magic
+Waystone (Tier 6) of Erosion
+--------
+Revives Available: 5
+Item Rarity: +13% (augmented)
+Waystone Drop Chance: +20% (augmented)
+--------
+Item Level: 81
+--------
+{ Suffix Modifier "of Erosion" (Tier: 1) }
+Players are periodically Cursed with Elemental Weakness - Unscalable Value
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.

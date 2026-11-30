@@ -1,0 +1,9 @@
+Item Class: Vault Keys
+Rarity: Currency
+Twilight Reliquary Key
+--------
+They knew the truth, but had no choice
+Generations hence, perhaps, one day,
+there would be a chance
+--------
+Open a Reliquary portal by using this item at The Reliquary Vault. Can only be used once.

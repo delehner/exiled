@@ -1,0 +1,19 @@
+Item Class: Skill Gems
+Rarity: Gem
+Powered by Verisium
+--------
+Spell, Repeatable
+Level: 20 (Max)
+Cost: 155 Ward
+Cooldown Time: 5.10s
+Cast Time: 0.70s
+--------
+Requires: Level 90
+--------
+Sockets: G G 
+--------
+Spends Ward to generate Verisium Infusions, which can be used in place of any Elemental Infusions.
+--------
+Generates 4 Verisium Infusions
+--------
+Skills can be managed in the Skills Panel.

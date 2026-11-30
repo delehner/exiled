@@ -1,0 +1,12 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Greater Essence of Electricity
+--------
+Stack Size: 16/10
+--------
+Upgrades a Magic item to a Rare item, adding a guaranteed modifier
+One Handed Melee Weapon or Bow: Adds (1-6) to (85-107) Lightning Damage
+Two Handed Melee Weapon or Crossbow: Adds (1-8) to (128-162) Lightning Damage
+--------
+Right click this item then left click a Magic item to apply it.
+Shift click to unstack.

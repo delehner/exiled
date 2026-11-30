@@ -1,0 +1,28 @@
+Item Class: Crossbows
+Rarity: Rare
+Beast Core
+Gemini Crossbow
+--------
+Quality: +20% (augmented)
+Physical Damage: 107-429 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.60
+Reload Time: 1.10
+--------
+Requires: Level 78, 89 Str, 89 Dex
+--------
+Sockets: S S 
+--------
+Item Level: 82
+--------
+40% increased Physical Damage (rune)
+--------
+{ Implicit Modifier - Attack }
+Loads an additional bolt
+--------
+{ Fractured Prefix Modifier "Merciless" (Tier: 1) - Damage, Physical, Attack }
+179(170-179)% increased Physical Damage
+{ Suffix Modifier "of Assimilation" (Tier: 1) - Mana }
+Gain 39(36-45) Mana per enemy killed
+--------
+Fractured Item

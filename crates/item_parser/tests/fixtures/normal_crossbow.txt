@@ -1,0 +1,17 @@
+Item Class: Crossbows
+Rarity: Normal
+Gemini Crossbow
+--------
+Physical Damage: 28-112
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.60
+Reload Time: 1.10
+--------
+Requires: Level 78, 89 Str, 89 Dex
+--------
+Sockets: S 
+--------
+Item Level: 81
+--------
+{ Implicit Modifier - Attack }
+Loads an additional bolt
