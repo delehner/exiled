@@ -10,11 +10,11 @@ Three original concepts for the app icon (window, tray and installer). No Grindi
 
 `comparison.png` shows each at 16, 32, 64 and 256 px (1:1) on dark and light backgrounds, plus the 16 px render zoomed 8x. `png/` has the renders (16 to 1024 px).
 
-Re-render after editing an SVG (`@resvg/resvg-js`, installed in a scratch folder, not in this repo):
+Re-render after editing an SVG (`@resvg/resvg-js`, pinned, installed in a scratch folder under `~/.cache`, not in this repo):
 
 ```sh
 repo="$PWD"
-mkdir -p /tmp/resvg && cd /tmp/resvg && npm init -y >/dev/null && npm install @resvg/resvg-js
+mkdir -p ~/.cache/exiled-resvg && cd ~/.cache/exiled-resvg && npm init -y >/dev/null && npm install --save-exact @resvg/resvg-js@2.6.2
 cp "$repo/design/icon-concepts/render.mjs" . && node render.mjs "$repo/design/icon-concepts"
 ```
 
