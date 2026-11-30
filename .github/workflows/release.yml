@@ -538,9 +538,13 @@ jobs:
               # published anyway, and the app keeps the dictionaries it has.
               continue-on-error: true
               run: |
-                  # From the official trade sites' public data lists (game
-                  # text, never in git); one file per client language.
-                  cargo run --locked --package xtask -- item-text --out item-text
+                  # From the official trade sites' public data lists and the
+                  # game's own ClientStrings/ItemClasses tables (GGG's patch CDN,
+                  # via npx pathofexile-dat; Node is on the runner image). Game
+                  # text, never in git; one file per client language. Without the
+                  # tables, the trade sites' labels alone.
+                  cargo run --locked --package xtask -- item-text --out item-text --dat fetch \
+                      || cargo run --locked --package xtask -- item-text --out item-text
                   cat item-text/index.json
 
             - name: Upload crafting data artifact

@@ -12,6 +12,14 @@
 //! - rarity words, the item level label and other labels from the search filters, by id;
 //! - item classes from the category filter, by id, through `pricing::trade_categories`.
 //!
+//! With `--dat fetch` (or `--dat <dir>` of an existing export), the game's own
+//! `ClientStrings` and `ItemClasses` tables of each language are exported from GGG's patch
+//! CDN with the same `pathofexile-dat` the essences use (`essences::DAT_TOOL`), for the
+//! `dat_patch` of the newest league in `xtask/rules/`: they give the clipboard's real
+//! words (the `Rarity:` values, "Item Level", "Corrupted", the `{ Prefix Modifier ... }`
+//! headers) and the item class names, by row id. Without them, those words come from the
+//! trade site's filter labels, which may differ from the clipboard's.
+//!
 //! Hand-written labels in the rules file are added to the generated ones. The output is
 //! game data (Grinding Gear Games): never committed. It is written as one content-addressed
 //! file per language plus `index.json`, which the release and data workflows upload under
@@ -56,6 +64,10 @@ pub struct Rules {
     pub site: String,
     pub realm: Realm,
     pub supported: bool,
+    /// Folder of this language in the game files (`Data/<dat_language>/`), when the
+    /// international client has it.
+    #[serde(default)]
+    pub dat_language: Option<String>,
     /// Words the trade data does not have, each with its source in `notes`.
     #[serde(default)]
     pub labels: Labels,
@@ -72,31 +84,35 @@ pub struct Site {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let f = crate::flags(args, &["--out", "--from", "--date"])?;
+    let f = crate::flags(args, &["--out", "--from", "--date", "--dat"])?;
     let out = PathBuf::from(f.get("--out").ok_or("--out is required")?);
     let date = f.get("--date").cloned().unwrap_or_else(crate::today);
     let from = f.get("--from").map(PathBuf::from);
-    let rules_dir = crate::workspace().join("xtask/rules/item-text");
-    let mut codes: Vec<PathBuf> = fs::read_dir(&rules_dir)
-        .map_err(|e| format!("{}: {e}", rules_dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
-    codes.sort();
+    let codes = rule_files()?;
 
     let cache = match &from {
         Some(dir) => dir.clone(),
         None => cache_dir()?.join(&date),
     };
     let english = load_site(ENGLISH_SITE, &cache, from.is_none())?;
+    let dat = match f.get("--dat").map(String::as_str) {
+        None => None,
+        Some("fetch") => Some(export_dat(&cache_dir()?)?),
+        Some(dir) => Some(PathBuf::from(dir)),
+    };
+    let dat_english = dat
+        .as_deref()
+        .map(|d| DatTables::load(d, "English"))
+        .transpose()?;
     let mut languages = Vec::new();
     for path in codes {
-        let rules: Rules = serde_json::from_str(
-            &fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
-        )
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        let rules = read_rules(&path)?;
         let site = load_site(&rules.site, &cache, from.is_none())?;
-        let dictionary = build(&english, &site, &rules)?;
+        let mut dictionary = build(&english, &site, &rules)?;
+        if let (Some(dir), Some(en), Some(lang)) = (&dat, &dat_english, &rules.dat_language) {
+            from_dat(en, &DatTables::load(dir, lang)?, &mut dictionary);
+        }
+        english_markers(&mut dictionary.labels);
         let code = rules.language.code();
         let published = Published {
             format: FORMAT,
@@ -138,6 +154,224 @@ pub fn run(args: &[String]) -> Result<(), String> {
             languages,
         },
     )
+}
+
+/// Exports `ClientStrings` and `ItemClasses` in every language the rules name, for the
+/// newest league's `dat_patch`, into `<cache>/dat/<patch>/item-text/tables/` (reused when
+/// already there). `npx` runs with an argument list, never through a shell.
+fn export_dat(cache: &Path) -> Result<PathBuf, String> {
+    let patch = newest_dat_patch()?;
+    if patch.is_empty() || !patch.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Err(format!("bad dat_patch `{patch}`"));
+    }
+    let dir = cache.join("dat").join(&patch).join("item-text");
+    let tables = dir.join("tables");
+    let mut languages = vec!["English".to_string()];
+    for path in rule_files()? {
+        let rules = read_rules(&path)?;
+        languages.extend(rules.dat_language);
+    }
+    if languages
+        .iter()
+        .all(|l| tables.join(l).join("ClientStrings.json").is_file())
+    {
+        return Ok(tables);
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    let config = serde_json::json!({
+        "patch": patch,
+        "translations": languages,
+        "tables": [
+            { "name": "ClientStrings", "columns": ["Id", "Text"] },
+            { "name": "ItemClasses", "columns": ["Id", "Name"] }
+        ]
+    });
+    fs::write(
+        dir.join("config.json"),
+        serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("writing config.json: {e}"))?;
+    eprintln!(
+        "exporting ClientStrings and ItemClasses of {patch} with {} (GGG patch CDN)",
+        crate::essences::DAT_TOOL
+    );
+    let status = std::process::Command::new("npx")
+        .args(["--yes", crate::essences::DAT_TOOL])
+        .current_dir(&dir)
+        .status()
+        .map_err(|e| format!("running npx {}: {e}", crate::essences::DAT_TOOL))?;
+    if !status.success() {
+        return Err(format!(
+            "npx {} failed ({status})",
+            crate::essences::DAT_TOOL
+        ));
+    }
+    Ok(tables)
+}
+
+/// `dat_patch` of the league rules, the highest version.
+fn newest_dat_patch() -> Result<String, String> {
+    let dir = crate::workspace().join("xtask/rules");
+    let mut patches: Vec<Vec<u32>> = Vec::new();
+    for entry in fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+    {
+        let league = entry.path().join("league.json");
+        let Ok(text) = fs::read_to_string(&league) else {
+            continue;
+        };
+        let value: Value =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", league.display()))?;
+        if let Some(p) = value["dat_patch"].as_str() {
+            patches.push(p.split('.').filter_map(|n| n.parse().ok()).collect());
+        }
+    }
+    patches
+        .into_iter()
+        .max()
+        .map(|p| p.iter().map(u32::to_string).collect::<Vec<_>>().join("."))
+        .ok_or_else(|| "no league in xtask/rules/ has a dat_patch".to_string())
+}
+
+fn rule_files() -> Result<Vec<PathBuf>, String> {
+    let rules_dir = crate::workspace().join("xtask/rules/item-text");
+    let mut files: Vec<PathBuf> = fs::read_dir(&rules_dir)
+        .map_err(|e| format!("{}: {e}", rules_dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+fn read_rules(path: &Path) -> Result<Rules, String> {
+    serde_json::from_str(&fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// `ClientStrings` (by `Id`) and `ItemClasses` (by `Id`) of one language.
+pub struct DatTables {
+    pub strings: BTreeMap<String, String>,
+    pub classes: BTreeMap<String, String>,
+}
+
+impl DatTables {
+    fn load(dir: &Path, language: &str) -> Result<Self, String> {
+        let rows = |table: &str, column: &str| -> Result<BTreeMap<String, String>, String> {
+            let path = dir.join(language).join(format!("{table}.json"));
+            let value = crate::read_json(&path)?;
+            Ok(value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| {
+                    Some((
+                        r["Id"].as_str()?.to_string(),
+                        r[column].as_str()?.to_string(),
+                    ))
+                })
+                .collect())
+        };
+        Ok(Self {
+            strings: rows("ClientStrings", "Text")?,
+            classes: rows("ItemClasses", "Name")?,
+        })
+    }
+}
+
+/// Shown text of a game string: `[Corrupted|Corrompido]` → `Corrompido`, `{0}`, quotes and
+/// edge punctuation dropped (`Rompido: {0}` → `Rompido`).
+fn shown(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('[') {
+        out.push_str(&rest[..start]);
+        let Some(end) = rest[start..].find(']') else {
+            break;
+        };
+        let inner = &rest[start + 1..start + end];
+        out.push_str(inner.rsplit('|').next().unwrap_or(inner));
+        rest = &rest[start + end + 1..];
+    }
+    out.push_str(rest);
+    let out = out
+        .replace("{0}", "")
+        .replace(['"', '「', '」', '“', '”'], "");
+    out.trim_matches(|c: char| c.is_whitespace() || c == ':' || c == '：' || c == '\u{a0}')
+        .to_string()
+}
+
+/// The clipboard's words from the game's own strings, by row id; item classes by id.
+pub fn from_dat(en: &DatTables, loc: &DatTables, d: &mut Dictionary) {
+    let get = |id: &str| {
+        loc.strings
+            .get(id)
+            .map(|t| shown(t))
+            .filter(|t| !t.is_empty())
+    };
+    for (id, rarity) in [
+        ("ItemDisplayStringNormal", Rarity::Normal),
+        ("ItemDisplayStringMagic", Rarity::Magic),
+        ("ItemDisplayStringRare", Rarity::Rare),
+        ("ItemDisplayStringUnique", Rarity::Unique),
+        ("ItemDisplayStringCurrency", Rarity::Currency),
+        ("ItemDisplayStringGem", Rarity::Gem),
+    ] {
+        if let Some(word) = get(id) {
+            d.rarities.insert(word, rarity);
+        }
+    }
+    let l = &mut d.labels;
+    for (id, list) in [
+        ("ItemDisplayStringItemLevel", &mut l.item_level),
+        ("Quality", &mut l.quality),
+        ("ItemDisplayStackSize", &mut l.stack_size),
+        ("ItemPopupCorrupted", &mut l.corrupted),
+        ("ItemPopupMirrored", &mut l.mirrored),
+        ("ItemPopupUnidentified", &mut l.unidentified),
+        ("ItemPopupFracturedItem", &mut l.fractured_item),
+        ("ModDescriptionLinePrefix", &mut l.prefix),
+        ("ModDescriptionLineSuffix", &mut l.suffix),
+        ("ModDescriptionLineImplicit", &mut l.implicit),
+        ("ModDescriptionLineUnique", &mut l.unique),
+        ("ModDescriptionLineCrafted", &mut l.crafted),
+        ("ModDescriptionLineFractured", &mut l.fractured),
+        ("ModDescriptionLineDesecrated", &mut l.desecrated),
+    ] {
+        if let Some(word) = get(id)
+            && !list.contains(&word)
+        {
+            // The clipboard's word first: it is the one item text uses.
+            list.insert(0, word);
+        }
+    }
+    for (id, name) in &loc.classes {
+        if let Some(english) = en.classes.get(id).filter(|e| !e.is_empty())
+            && !name.is_empty()
+        {
+            d.classes.insert(name.to_lowercase(), english.clone());
+        }
+    }
+}
+
+/// The markers of simple text and the value annotations in English, which item text keeps
+/// whatever the client's language (they are not in the game's string tables).
+fn english_markers(l: &mut Labels) {
+    for (list, word) in [
+        (&mut l.implicit, "(implicit)"),
+        (&mut l.rune, "(rune)"),
+        (&mut l.enchant, "(enchant)"),
+        (&mut l.crafted, "(crafted)"),
+        (&mut l.fractured, "(fractured)"),
+        (&mut l.desecrated, "(desecrated)"),
+        (&mut l.augmented, "(augmented)"),
+        (&mut l.unmet, "(unmet)"),
+    ] {
+        if !list.iter().any(|w| w == word) {
+            list.push(word.to_string());
+        }
+    }
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
@@ -534,6 +768,7 @@ mod tests {
             site: "https://br.pathofexile.com".into(),
             realm: Realm::International,
             supported: true,
+            dat_language: None,
             labels: Labels::default(),
             notes: Vec::new(),
         };

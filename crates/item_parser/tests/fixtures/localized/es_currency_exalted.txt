@@ -1,5 +1,5 @@
-Categoría de objeto: X
-Rareza del objeto: ?
+Clase de objeto: Objetos monetarios apilables
+Rareza: Objetos monetarios
 Orbe exaltado
 --------
 Tamaño de la pila: 3/5000

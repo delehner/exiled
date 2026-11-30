@@ -62,11 +62,12 @@ fn main() -> ExitCode {
 const USAGE: &str = "usage:
   cargo xtask crafting-data --id <league> [--out data/<league>] [--repoe-dir <dir>] [--cache <dir>] [--date YYYY-MM-DD] [--essences fetch|<tables dir>]
   cargo xtask crafting-publish --out <dir> [--cache <dir>] [--date YYYY-MM-DD] [--essences fetch|<tables dir>]
-  cargo xtask item-text --out <dir> [--from <dir>] [--date YYYY-MM-DD]
+  cargo xtask item-text --out <dir> [--from <dir>] [--date YYYY-MM-DD] [--dat fetch|<tables dir>]
 
 --essences fetch exports the essence tables of the league's dat_patch from GGG's patch CDN
 with npx pathofexile-dat (Node needed) into the cache; <tables dir> reads an existing export.
-Without it, the hand-written essences.json is copied.";
+Without it, the hand-written essences.json is copied. item-text's --dat fetch exports the
+ClientStrings and ItemClasses tables of each client language the same way.";
 
 /// `xtask/rules/<league>/league.json`.
 #[derive(Deserialize)]

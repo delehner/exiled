@@ -1,0 +1,14 @@
+Clase de objeto: Arcos
+Rareza: Raro
+Gale Song
+Arco de doble cuerda
+--------
+Nivel de objeto: 78
+--------
+{ ? "x" }
+Agrega de 18(15-22) a 31(26-37) de daño de fuego
+{ ? "x" }
+Daño físico aumentado un 42(40-49)%
++88(77-95) a la precisión
+{ ? "x" }
+Velocidad de ataque aumentada un 14(11-14)%

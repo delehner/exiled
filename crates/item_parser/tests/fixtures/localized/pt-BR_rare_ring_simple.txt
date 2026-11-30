@@ -1,11 +1,13 @@
-Categoria dos Itens: Anel
-Raridade do Item: Raro
+Classe do Item: Anéis
+Raridade: Raro
 Grim Coil
 Anel de Safira
 --------
+Requer: Nível 52
+--------
 Nível do Item: 81
 --------
-+24% à resistência a dano de frio (marker)
++24% à resistência a dano de frio (implicit)
 --------
 +68 de vida máxima
 +31% à resistência a dano de fogo

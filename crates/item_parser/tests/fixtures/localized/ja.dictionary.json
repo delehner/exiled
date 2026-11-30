@@ -3,6 +3,8 @@
  "realm": "international",
  "supported": true,
  "rarities": {
+  "カレンシー": "currency",
+  "ジェム": "gem",
   "ノーマル": "normal",
   "マジック": "magic",
   "ユニーク": "unique",
@@ -13,34 +15,81 @@
    "アイテムレベル"
   ],
   "quality": [
+   "品質",
    "アイテム品質"
   ],
   "stack_size": [
+   "スタック数",
    "スタックサイズ"
   ],
   "corrupted": [
    "コラプト状態"
   ],
   "mirrored": [
+   "ミラー状態",
    "ミラー化"
+  ],
+  "unidentified": [
+   "未鑑定"
+  ],
+  "fractured_item": [
+   "フラクチャーアイテム"
+  ],
+  "implicit": [
+   "暗黙モッド",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "クラフト",
+   "(crafted)"
+  ],
+  "fractured": [
+   "フラクチャー",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "冒涜",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "プレフィックスモッド"
+  ],
+  "suffix": [
+   "サフィックスモッド"
+  ],
+  "unique": [
+   "ユニークモッド"
   ]
  },
  "classes": {
-  "指輪": "Rings",
-  "弓": "Bows"
+  "スタック可能カレンシー": "Stackable Currency",
+  "弓": "Bows",
+  "指輪": "Rings"
  },
  "names": {
   "サファイアの指輪": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "高貴なオーブ": {
-   "en": "Exalted Orb",
-   "kind": "currency"
-  },
   "デュアルストリングボウ": {
    "en": "Dualstring Bow",
    "kind": "base"
+  },
+  "高貴なオーブ": {
+   "en": "Exalted Orb",
+   "kind": "currency"
   }
  },
  "stats": {

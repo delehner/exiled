@@ -3,7 +3,9 @@
  "realm": "international",
  "supported": true,
  "rarities": {
+  "Валюта": "currency",
   "Волшебный": "magic",
+  "Камень": "gem",
   "Обычный": "normal",
   "Редкий": "rare",
   "Уникальный": "unique"
@@ -13,34 +15,83 @@
    "Уровень предмета"
   ],
   "quality": [
+   "Качество",
    "Качество предмета"
   ],
   "stack_size": [
    "Размер стопки"
   ],
   "corrupted": [
+   "Осквернено",
    "Осквернённый"
   ],
   "mirrored": [
+   "Отражено",
    "Отзеркаленный"
+  ],
+  "unidentified": [
+   "Неопознано"
+  ],
+  "fractured_item": [
+   "Расколотый предмет"
+  ],
+  "implicit": [
+   "Собственное свойство",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "Ремесленное",
+   "(crafted)"
+  ],
+  "fractured": [
+   "Расколотое",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "Очернённое",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Префикс"
+  ],
+  "suffix": [
+   "Суффикс"
+  ],
+  "unique": [
+   "Уникальное свойство"
   ]
  },
  "classes": {
+  "валюта": "Stackable Currency",
+  "кольца": "Rings",
   "кольцо": "Rings",
-  "лук": "Bows"
+  "лук": "Bows",
+  "луки": "Bows"
  },
  "names": {
   "Кольцо с сапфиром": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
+  "Спаренный лук": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
   "Сфера возвышения": {
    "en": "Exalted Orb",
    "kind": "currency"
-  },
-  "Кавалерийский лук": {
-   "en": "Dualstring Bow",
-   "kind": "base"
   }
  },
  "stats": {

@@ -23,17 +23,40 @@
   ],
   "mirrored": [
    "已复制"
+  ],
+  "implicit": [
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "(crafted)"
+  ],
+  "fractured": [
+   "(fractured)"
+  ],
+  "desecrated": [
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
   ]
  },
- "classes": {},
+ "classes": {
+  "弓": "Bows",
+  "戒指": "Rings"
+ },
  "names": {
   "蓝玉戒指": {
    "en": "Sapphire Ring",
    "kind": "base"
-  },
-  "崇高石": {
-   "en": "Exalted Orb",
-   "kind": "currency"
   }
  },
  "stats": {

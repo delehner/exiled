@@ -1,5 +1,5 @@
-Categoria dos Itens: X
-Raridade do Item: ?
+Classe do Item: Moedas Empilháveis
+Raridade: Moeda
 Orbe Exaltado
 --------
-Tamanho do Agrupamento: 3/5000
+Tamanho da Pilha: 3/5000

@@ -3,6 +3,8 @@
  "realm": "international",
  "supported": true,
  "rarities": {
+  "Gema": "gem",
+  "Moeda": "currency",
   "Mágico": "magic",
   "Normal": "normal",
   "Raro": "rare",
@@ -13,9 +15,11 @@
    "Nível do Item"
   ],
   "quality": [
+   "Qualidade",
    "Qualidade de Item"
   ],
   "stack_size": [
+   "Tamanho da Pilha",
    "Tamanho do Agrupamento"
   ],
   "corrupted": [
@@ -23,24 +27,70 @@
   ],
   "mirrored": [
    "Espelhado"
+  ],
+  "unidentified": [
+   "Sem Identificação"
+  ],
+  "fractured_item": [
+   "Item Rompido"
+  ],
+  "implicit": [
+   "Modificador Implícito",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "Criou",
+   "(crafted)"
+  ],
+  "fractured": [
+   "Rompido",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "Profanado",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Modificador de Prefixo"
+  ],
+  "suffix": [
+   "Modificador de Sufixo"
+  ],
+  "unique": [
+   "Modificador Único"
   ]
  },
  "classes": {
   "anel": "Rings",
-  "arco": "Bows"
+  "anéis": "Rings",
+  "arco": "Bows",
+  "arcos": "Bows",
+  "moedas empilháveis": "Stackable Currency"
  },
  "names": {
   "Anel de Safira": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "Orbe Exaltado": {
-   "en": "Exalted Orb",
-   "kind": "currency"
-  },
   "Arco de Corda Dupla": {
    "en": "Dualstring Bow",
    "kind": "base"
+  },
+  "Orbe Exaltado": {
+   "en": "Exalted Orb",
+   "kind": "currency"
   }
  },
  "stats": {

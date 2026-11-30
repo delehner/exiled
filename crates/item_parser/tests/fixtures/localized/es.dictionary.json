@@ -3,8 +3,10 @@
  "realm": "international",
  "supported": true,
  "rarities": {
+  "Gema": "gem",
   "Mágico": "magic",
   "Normal": "normal",
+  "Objetos monetarios": "currency",
   "Raro": "rare",
   "Único": "unique"
  },
@@ -13,6 +15,7 @@
    "Nivel de objeto"
   ],
   "quality": [
+   "Calidad",
    "Calidad de objeto"
   ],
   "stack_size": [
@@ -23,24 +26,70 @@
   ],
   "mirrored": [
    "Reflejado"
+  ],
+  "unidentified": [
+   "Sin identificar"
+  ],
+  "fractured_item": [
+   "Objeto fracturado"
+  ],
+  "implicit": [
+   "Mod. implícito",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "de fabricación",
+   "(crafted)"
+  ],
+  "fractured": [
+   "fracturado",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "profanado",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Mod. de prefijo"
+  ],
+  "suffix": [
+   "Mod. de sufijo"
+  ],
+  "unique": [
+   "Mod. único"
   ]
  },
  "classes": {
   "anillo": "Rings",
-  "arco": "Bows"
+  "anillos": "Rings",
+  "arco": "Bows",
+  "arcos": "Bows",
+  "objetos monetarios apilables": "Stackable Currency"
  },
  "names": {
   "Anillo de zafiro": {
    "en": "Sapphire Ring",
    "kind": "base"
   },
-  "Orbe exaltado": {
-   "en": "Exalted Orb",
-   "kind": "currency"
-  },
   "Arco de doble cuerda": {
    "en": "Dualstring Bow",
    "kind": "base"
+  },
+  "Orbe exaltado": {
+   "en": "Exalted Orb",
+   "kind": "currency"
   }
  },
  "stats": {

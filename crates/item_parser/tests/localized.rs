@@ -61,34 +61,65 @@ fn rare_ring_simple_text_in_every_language() {
     }
 }
 
+const BOW_TEMPLATES: [&str; 4] = [
+    "Adds # to # Fire Damage",
+    "#% increased Physical Damage",
+    "+# to Accuracy Rating",
+    "#% increased Attack Speed",
+];
+
+fn templates(item: &item_parser::Item) -> Vec<&str> {
+    item.modifiers
+        .iter()
+        .flat_map(|m| &m.lines)
+        .map(|l| l.template.as_str())
+        .collect()
+}
+
 #[test]
-fn advanced_text_with_unknown_headers_reads_as_simple() {
+fn advanced_text_in_every_language() {
     let dicts = dictionaries();
     for code in SUPPORTED {
         let item = parse_localized(&fixture(&format!("{code}_rare_bow_advanced.txt")), &dicts)
             .unwrap_or_else(|e| panic!("{code}: {e}"));
         assert_eq!(item.base_type, "Dualstring Bow", "{code}");
         assert_eq!(item.item_class.as_deref(), Some("Bows"), "{code}");
-        assert!(!item.advanced, "{code}: headers are dropped, never guessed");
-        let lines: Vec<&str> = item
+        assert!(item.advanced, "{code}: the game's own header words");
+        assert_eq!(templates(&item), BOW_TEMPLATES, "{code}");
+        let kinds: Vec<_> = item.modifiers.iter().map(|m| m.kind).collect();
+        assert_eq!(
+            kinds,
+            [ModKind::Prefix, ModKind::Prefix, ModKind::Suffix],
+            "{code}"
+        );
+        let tiers: Vec<_> = item
             .modifiers
             .iter()
-            .flat_map(|m| &m.lines)
-            .map(|l| l.template.as_str())
+            .map(|m| (m.name.as_deref(), m.tier))
             .collect();
         assert_eq!(
-            lines,
+            tiers,
             [
-                "Adds # to # Fire Damage",
-                "#% increased Physical Damage",
-                "+# to Accuracy Rating",
-                "#% increased Attack Speed"
+                (Some("Heated"), Some(6)),
+                (Some("Robust"), Some(3)),
+                (Some("of the Falcon"), Some(2))
             ],
             "{code}"
         );
         let fire = &item.modifiers[0].lines[0];
         assert_eq!(fire.values[1].value, 31.0);
         assert_eq!(fire.values[1].min, Some(26.0));
+    }
+}
+
+#[test]
+fn advanced_text_with_unknown_headers_reads_as_simple() {
+    let dicts = dictionaries();
+    for code in SUPPORTED {
+        let text = fixture(&format!("{code}_rare_bow_unknown_headers.txt"));
+        let item = parse_localized(&text, &dicts).unwrap_or_else(|e| panic!("{code}: {e}"));
+        assert!(!item.advanced, "{code}: headers are dropped, never guessed");
+        assert_eq!(templates(&item), BOW_TEMPLATES, "{code}");
         assert!(item.modifiers.iter().all(|m| m.kind == ModKind::Explicit));
     }
 }
