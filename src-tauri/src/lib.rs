@@ -380,6 +380,7 @@ pub fn run() {
             crafting::get_craft_state,
             crafting::craft_currencies,
             crafting::craft_buy_price,
+            crafting::craft_fractured_base_price,
             agent::agent_send,
             agent::agent_cancel,
             agent::agent_reset,

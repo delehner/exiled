@@ -137,6 +137,36 @@ pub(crate) fn candidates_in(
     Ok((lib.out, lib.skipped))
 }
 
+/// A rare base of `target` with only requirement `f`'s mod, fractured: the cheapest tier
+/// that meets it at `item_level` (what a player buys as a fractured base).
+pub(crate) fn fractured_start(
+    engine: &Engine,
+    target: &Target,
+    item_level: u32,
+    f: usize,
+) -> Option<Item> {
+    let tags = engine.base_tags(&target.base).ok()?;
+    let tiers = engine.base_tiers(&target.base).ok()?;
+    let r = target.requirements.get(f)?;
+    let def = engine
+        .data()
+        .mods
+        .iter()
+        .filter(|d| meets(&tiers, d, r) && rollable(d, tags, item_level, ModKind::Regular))
+        .max_by_key(|d| (tiers.get(&d.id).copied().unwrap_or(d.tier), &d.id))?;
+    Some(Item {
+        base: target.base.clone(),
+        item_level,
+        rarity: Rarity::Rare,
+        mods: vec![crate::target::ItemMod {
+            id: def.id.clone(),
+            values: Vec::new(),
+            fractured: true,
+            desecrated: false,
+        }],
+    })
+}
+
 /// Tier of each mod on the target's base (the engine re-ranks data tiers per base).
 pub(crate) type Tiers = std::collections::HashMap<String, u32>;
 
@@ -1094,27 +1124,7 @@ impl<'a> Lib<'a> {
     /// A rare base with only requirement `f`'s mod, fractured (the cheapest tier that meets
     /// it at this item level).
     fn fractured_base(&self, f: usize) -> Option<Item> {
-        let r = &self.t.requirements[f];
-        let def = self
-            .e
-            .data()
-            .mods
-            .iter()
-            .filter(|d| {
-                meets(&self.tiers, d, r) && rollable(d, &self.tags, self.ilvl, ModKind::Regular)
-            })
-            .max_by_key(|d| (self.tiers.get(&d.id).copied().unwrap_or(d.tier), &d.id))?;
-        Some(Item {
-            base: self.t.base.clone(),
-            item_level: self.ilvl,
-            rarity: Rarity::Rare,
-            mods: vec![crate::target::ItemMod {
-                id: def.id.clone(),
-                values: Vec::new(),
-                fractured: true,
-                desecrated: false,
-            }],
-        })
+        fractured_start(self.e, self.t, self.ilvl, f)
     }
 
     /// Plans from a bought base with the fractured target mod: fill and clean with each

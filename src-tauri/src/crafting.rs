@@ -1188,6 +1188,52 @@ pub async fn craft_buy_price(
     Ok(price)
 }
 
+/// "Search fractured base price": one trade search + one fetch for a base with the
+/// source item's fractured mod (base type, the mod in the fractured group, at least the
+/// item's level, not corrupted), on the player's click only (ADR 0005), through the rate
+/// limiter; only with trade pricing on. The view plans again with it as the fractured base
+/// price.
+#[tauri::command]
+pub async fn craft_fractured_base_price(
+    state: tauri::State<'_, Arc<State>>,
+    source: CraftSource,
+) -> Result<Price, SearchError> {
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let checked = match &source {
+        CraftSource::LastChecked => state.last_checked(),
+        CraftSource::Slot { .. } => None,
+    };
+    let item = match &source {
+        CraftSource::LastChecked => checked.as_ref().map(|c| c.item.clone()),
+        CraftSource::Slot { slot } => slot_item(&state, slot).await.map_err(SearchError::new)?.2,
+    }
+    .ok_or_else(|| SearchError::new("no item to search for"))?;
+    if !item.modifiers.iter().any(|m| m.fractured) {
+        return Err(SearchError::new("the item has no fractured mod"));
+    }
+    if state.crafting.search_busy.swap(true, Ordering::SeqCst) {
+        return Err(SearchError::new("A search is already running"));
+    }
+    let _busy = BusyGuard(&state.crafting.search_busy);
+    let quote = state
+        .pricer
+        .price_fractured_base(&item, crate::rare_options(&settings))
+        .await
+        .map_err(|e| {
+            log::warn!("fractured base price search failed: {e}");
+            SearchError::from(e)
+        })?;
+    if checked.as_ref().is_some_and(|c| c.id != state.check_id()) {
+        return Err(SearchError::new(CHECK_CHANGED));
+    }
+    let rates = state.pricer.rates_snapshot().await;
+    Ok(quote.to_price(rates.as_ref().map(|r| r.as_ref() as &dyn Rates)))
+}
+
 /// The agent's `craft_plan` tool for a build slot (`domain::ToolCall::CraftPlan`): the same
 /// planner as the Craft view, with its default request. poe2scout only.
 pub async fn craft_plan_for_agent(

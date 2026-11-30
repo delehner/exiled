@@ -145,6 +145,7 @@
       stats = (s.target?.stats ?? []).map((stat) => ({ stat: { ...stat }, on: true }));
       itemLevel = s.target?.min_item_level ?? null;
       fracturedPrice = null;
+      fracturedError = null;
       if (s.target) plan();
     } catch (e) {
       startError = String(e);
@@ -267,6 +268,33 @@
       else searchError = err?.message ?? String(e);
     } finally {
       searching = false;
+    }
+  }
+
+  let searchingFractured = $state(false);
+  let fracturedError = $state<string | null>(null);
+
+  /** One trade search for a base with the fractured mod (only on this click, ADR 0005). */
+  async function searchFracturedBase() {
+    if (searchingFractured || clickThrough) return;
+    searchingFractured = true;
+    fracturedError = null;
+    try {
+      const price = await invoke<Price>("craft_fractured_base_price", { source });
+      if (price.base_value !== null) {
+        fracturedPrice = Math.round(price.base_value * 100) / 100;
+        plan();
+      } else {
+        fracturedError = "The listings have no price in the base currency.";
+      }
+    } catch (e) {
+      const err = e as SearchError;
+      if (err?.message === "trade_disabled") fracturedError = "The trade site is off in the settings.";
+      else if (err?.no_listings) fracturedError = "No fractured base listed.";
+      else if (err?.wait_secs) fracturedError = `Trade rate limit: try again in ${err.wait_secs}s.`;
+      else fracturedError = err?.message ?? String(e);
+    } finally {
+      searchingFractured = false;
     }
   }
 
@@ -397,8 +425,14 @@
           >Fractured base <input type="number" min="0" bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
           {short(view?.plans.base_unit ?? "Exalted Orb")}</label
         >
+        {#if tradeEnabled}
+          <button class="text" onclick={searchFracturedBase} disabled={searchingFractured || clickThrough}
+            >{searchingFractured ? "Searching…" : "Search price"}</button
+          >
+        {/if}
       {/if}
     </div>
+    {#if fracturedError}<p class="error">{fracturedError}</p>{/if}
     <div class="controls">
       <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
