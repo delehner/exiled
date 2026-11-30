@@ -1,6 +1,6 @@
 //! The shared domain layer of exiled: the types every feature speaks, so price check,
 //! build guide, build cost, upgrade suggestions, crafting and the agent can hand data to
-//! each other without depending on each other. See `docs/architecture.md` and ADR 0008.
+//! each other without depending on each other. See `docs/architecture.md` and ADR 0009.
 //!
 //! Rules for this crate:
 //!
@@ -20,13 +20,16 @@
 //! Modules:
 //!
 //! - [`slot`]: PoB slot names, canonical order, slot ↔ item class.
-//! - [`progress`]: the character's level and zone, from the game log (local only).
+//! - [`progress`]: the character's level and zone, from the game log (local unless the
+//!   player opts in to share it with the AI provider).
 //! - [`build`]: [`BuildProfile`] and the per-slot targets ([`SlotTarget`], [`StatTarget`]).
 //! - [`price`]: [`Price`], [`Rates`], [`BuildCostSummary`].
 //! - [`craft`]: [`CraftTarget`], [`CraftPlanSummary`], [`CraftPlanner`].
 //! - [`upgrade`]: [`SlotComparison`], [`UpgradeSuggestion`].
 //! - [`guide`]: [`GuideStep`], [`GuidePosition`].
 //! - [`tools`]: the agent's typed tools, their network use and the per-message budget.
+//! - [`telemetry`]: opt-in consent (off by default, terms version) and where crafting
+//!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
 pub mod craft;
@@ -34,6 +37,7 @@ pub mod guide;
 pub mod price;
 pub mod progress;
 pub mod slot;
+pub mod telemetry;
 pub mod tools;
 pub mod upgrade;
 
@@ -42,6 +46,7 @@ pub use craft::{CraftError, CraftPlanSummary, CraftPlanner, CraftTarget};
 pub use guide::{GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 pub use progress::CharacterProgress;
+pub use telemetry::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};
 pub use tools::{
     Admission, ItemRef, NetworkUse, PricedItem, ToolBackend, ToolCall, ToolError, ToolName,
     ToolOutput, ToolSpec, TradePermit, TurnBudget, TurnLimits,

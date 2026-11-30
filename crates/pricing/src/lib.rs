@@ -14,7 +14,7 @@ mod scout;
 #[cfg(test)]
 mod test_server;
 mod trade;
-// Conversions to the shared domain types (ADR 0008).
+// Conversions to the shared domain types (ADR 0009).
 mod to_domain;
 
 pub use build_cost::{

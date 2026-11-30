@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::build::{SlotTarget, StatTarget};
 use crate::price::Rates;
+use crate::telemetry::WeightsOrigin;
 
 /// The item to craft: a base and the stats it must reach.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +62,8 @@ pub struct CraftPlanSummary {
     pub unpriced: Vec<String>,
     /// League and data version of the mod data the plan used (`data/`).
     pub data_version: String,
+    /// Where the probabilities came from (uniform, learned locally, server aggregates).
+    pub weights: WeightsOrigin,
 }
 
 /// Why no plan came out.

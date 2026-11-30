@@ -1,4 +1,4 @@
-//! Adapters from this crate's types to the shared domain layer (`crates/domain`, ADR 0008),
+//! Adapters from this crate's types to the shared domain layer (`crates/domain`, ADR 0009),
 //! so other features read prices without depending on `pricing`. Conversions plus one
 //! accessor ([`Pricer::rates_snapshot`]) on the existing poe2scout refresh: no new request.
 

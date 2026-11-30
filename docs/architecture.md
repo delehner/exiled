@@ -1,6 +1,6 @@
 # Architecture: how the features talk to each other
 
-Scope of the PoE 2 1.0 launch (Denilson, 2026-11-30): price check, build guide, build pricing, equipment and build upgrade suggestions, the agent (Phase 5) and the crafting guide, and **every feature must talk to the others**. This document says how. The decision is [ADR 0008](adr/0008-shared-domain-layer-and-agent-tools.md); the plan and phases are in [`plan.md`](plan.md); the GGG policy rules in [`CLAUDE.md`](../CLAUDE.md) override anything here.
+Scope of the PoE 2 1.0 launch (Denilson, 2026-11-30): price check, build guide, build pricing, equipment and build upgrade suggestions, the agent (Phase 5) and the crafting guide, and **every feature must talk to the others**. This document says how. The decision is [ADR 0009](adr/0009-shared-domain-layer-and-agent-tools.md); the plan and phases are in [`plan.md`](plan.md); the GGG policy rules in [`CLAUDE.md`](../CLAUDE.md) override anything here.
 
 ## 1. Layers
 
@@ -39,7 +39,7 @@ All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to 
 | Concept | Type | Produced by | Read by |
 |---|---|---|---|
 | Item | `item_parser::Item` (reused, not wrapped) | price check (clipboard), PoB import | everything |
-| Character progress | `CharacterProgress` (class, level, area, area level; no character name) | shell, from `log_watcher::Progress` | guide (local only, never the agent) |
+| Character progress | `CharacterProgress` (class/ascendancy, level, area, area level; no character name) | shell, from `log_watcher::Progress` | guide; the agent only with the log sharing opt-in (`ProgressPermit`) |
 | Build | `BuildProfile` | `build::Build::profile()` | build cost, upgrades, crafting, agent |
 | Per-slot target | `SlotTarget`, `StatTarget` (template + minimum + weight) | `SlotTarget::from_item` | upgrades, crafting, guide (gear steps) |
 | Slots | `slot::SLOT_ORDER`, `slot_rank`, `slots_for_item_class`, `item_class_for_slot` | — | price check links, upgrades, build cost |
@@ -49,7 +49,8 @@ All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to 
 | Craft target / plan | `CraftTarget` (from a `SlotTarget` or an item), `CraftPlanSummary` (mean, p50, p90, chance, steps, unpriced currencies, data version), trait `CraftPlanner` | crafting engine adapter | upgrades, UI, agent |
 | Upgrade | `SlotComparison`, `StatDelta`, `UpgradeSuggestion` (source: checked / buy / craft; cost; gain per divine) | `upgrades` | UI, agent |
 | Guide | `GuideStep` (passives, ascendancy, gem, gear, note), `GuidePosition` | `guide` | UI, agent |
-| Agent tools | `ToolName`, `ToolSpec`, `ToolCall`, `ToolOutput`, `ToolError`, `TurnBudget`, `TradePermit`, trait `ToolBackend` | `domain::tools` | `agent`, shell |
+| Agent tools | `ToolName`, `ToolSpec`, `ToolCall`, `ToolOutput`, `ToolError`, `TurnBudget`, `TradePermit`, `ProgressPermit`, trait `ToolBackend` | `domain::tools` | `agent`, shell |
+| Telemetry | `TelemetryConsent` (off by default, accepted terms version and data types, install id), `TelemetryState`, `TelemetryDataType`, `WeightsOrigin` (uniform / local / server) | settings (#68) | crafting (which weights), UI (toggle and terms), every collector |
 
 Money rule: every number that is compared or summed across features is in the poe2scout base currency of the league (`Rates::base_unit`, e.g. Exalted Orb). Display units (divines above one divine) are for the UI only. Every price carries its origin (`poe2scout`, `trade`, `craft_estimate`), shown next to it in the UI and cited by the agent.
 
@@ -73,11 +74,11 @@ Server actions are marked **[trade]** (one search + one fetch through the trade 
 
 ### 3.3 Log progress → guide position
 
-`log_watcher` (only with the setting on, read-only) → `Progress` → shell converts to `CharacterProgress` → `guide::position(steps, level, area)` → `GuidePosition` → `guide-position` event → the guide view shows only the next steps. With the log off, the player types the level (or the build's level is used). Nothing from the log leaves the machine, so `CharacterProgress` is never part of an agent tool output.
+`log_watcher` (only with the setting on, read-only) → `Progress` → shell converts to `CharacterProgress` → `guide::position(steps, level, area)` → `GuidePosition` → `guide-position` event → the guide view shows only the next steps. With the log off, the player types the level (or the build's level is used). Nothing from the log leaves the machine, except through the agent's opt-in (section 4, rule 6).
 
 ### 3.4 Agent
 
-Player sends a message → shell creates `TurnBudget::for_user_message(TurnLimits::from_settings(trade_enabled, assistant_trade))` → `agent` loop: provider → tool calls parsed into `ToolCall` → `budget.admit(&call)` → `ToolBackend::call(&call, admission)` (shell) → `ToolOutput` JSON back to the model → streamed answer (`agent-message` events). See section 4.
+Player sends a message → shell creates `TurnBudget::for_user_message(TurnLimits::from_settings(trade_enabled, assistant_trade).with_progress_sharing(log_enabled, share_progress))` → `agent` loop: provider → tool calls parsed into `ToolCall` → `budget.admit(&call)` → `ToolBackend::call(&call, admission)` (shell) → `ToolOutput` JSON back to the model → streamed answer (`agent-message` events). See section 4.
 
 ## 4. Agent tools
 
@@ -86,12 +87,12 @@ Every feature is one typed, read-only tool (`domain::tools`; names, descriptions
 | Tool | Input | Output | Network | Served by |
 |---|---|---|---|---|
 | `price_item` | `item`: `last_checked` / `slot` / `text` (pasted by the player) | `PricedItem` (with `Price`) | **Trade** (permit) or scout | `pricing` |
-| `build_summary` | — | `BuildProfile` | Local | `build` |
+| `build_summary` | — | `BuildProfile` + `progress` (only with a `ProgressPermit`) | Local | `build` |
 | `build_cost` | — | last `BuildCostSummary` or `null` | Local (never starts a run) | `pricing` (cached) |
 | `slot_targets` | `slot?` | `SlotTarget[]` | Local | `build` |
 | `craft_plan` | `slot` | `CraftPlanSummary` | Scout | `crafting` |
 | `suggest_upgrades` | `slot?`, `budget_divines?`, `limit?` | `UpgradeSuggestion[]` | Scout | `upgrades` |
-| `guide_next_steps` | `level?` (from the player or the build, never the log), `count?` | `GuideStep[]` | Local | `guide` |
+| `guide_next_steps` | `level?`, `count?` | `GuideStep[]` + `progress` (only with a `ProgressPermit`; otherwise the level comes from the player or the build) | Local | `guide` |
 
 Policy, enforced in code where possible:
 
@@ -100,7 +101,7 @@ Policy, enforced in code where possible:
 3. **No build pricing run from a tool.** `build_cost` returns the last result; the UI offers the "Price this build" button (ADR 0006 stays click-only).
 4. **At most `TurnLimits::MAX_TOOL_CALLS` (8) tool calls per message**; then `ToolError::TooManyCalls`.
 5. **Read-only and no game input.** No tool sends input to the game, reads the clipboard or the screen, or writes files. `price_item` prices the last checked item, a build item or text the player pasted.
-6. **No log data to the provider.** Tool outputs never include `CharacterProgress` or anything from `Client.txt` (CLAUDE.md). The player says their level in the chat. Changing this needs Denilson's decision (it would change a CLAUDE.md non-negotiable).
+6. **Log data only with its own opt-in** (Denilson, 2026-11-30; CLAUDE.md). A separate setting, **Share level and zone with the AI provider** (off by default; its text says the data goes to the provider the player chose), lets the agent send only the level, class/ascendancy and current zone/area level (`CharacterProgress`, which has no character name). `TurnBudget::admit` hands a `ProgressPermit` only to tools with `ToolSpec::uses_progress` (`build_summary`, `guide_next_steps`) and only when the game log and the sharing setting are both on; `ProgressPermit::share` is the only way progress gets into a tool output. Nothing else from `Client.txt` is ever sent. Without the permit, the player says their level in the chat.
 7. **Numbers from tools only.** The system prompt forbids the model to estimate prices or probabilities; the UI shows the tool and origin behind each number (plan, Phase 5).
 
 Providers and keys: `crates/agent` defines `LlmProvider` (normalized tool calling, streaming). Anthropic first; model ids in configuration, never in code (current Claude 5 family defaults: `claude-haiku-5-5` for fast, `claude-sonnet-5-5` for reasoning, `claude-opus-5-5` optional). Other providers (OpenAI, Google, Ollama) later behind the same trait. Keys are BYOK, stored in the OS keyring (Windows Credential Manager), never in `settings.json` or logs, and sent only to the provider's endpoint. No OAuth login to consumer subscriptions.
@@ -112,7 +113,7 @@ One `State` in `src-tauri/src/lib.rs` (`app.manage(Arc<State>)`) holds everythin
 | Field | Owner module | Holds |
 |---|---|---|
 | `pricer` | `lib.rs` | `pricing::Pricer` (poe2scout cache, trade source, rate limiter, build cost cache) |
-| `settings` | `settings.rs` | `Settings` |
+| `settings` | `settings.rs` | `Settings`, including `TelemetryConsent` (#68) and the agent's opt-ins (#66) |
 | `last_check` | `lib.rs` (issue #63) | last parsed `Item` from the hotkey, in memory only |
 | `builds` | `builds.rs` | `Build`, `BuildCost`, run state |
 | `game_log` | `game_log.rs` | watcher and `LogStatus` |
@@ -162,7 +163,9 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Navigate, compare, upgrades, guide | — | — | — | — | nothing |
 | Craft plan | — | — | — | snapshot | nothing |
 | Log watcher (setting on) | — | — | — | — | nothing |
-| Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; never log data |
+| Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
+| Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |
+| Aggregates download | — | — | — | — | nothing (download only) |
 
 ## 8. Parallel work
 
@@ -180,9 +183,19 @@ Shared touch points: `Cargo.toml` (`members`), `src-tauri/Cargo.toml` (one depen
 
 Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. The agent's guide, upgrades and craft tools answer "not available yet" until those land, and are wired in small follow-ups.
 
-## 9. Open questions
+## 9. Telemetry
 
-- **Log data and the agent** (Denilson): sending level/zone to the player's own LLM provider with an explicit opt-in would change the CLAUDE.md rule "nothing from it leaves the machine". Until decided, it is not sent.
+Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
+
+- **Opt-in, always off by default.** Turning it on requires accepting a terms screen: what is collected, why, where it is kept, how to turn it off and how to request deletion. A toggle in the overlay opens the terms; nothing is sent without acceptance.
+- **Versioned consent.** `TelemetryConsent` stores the accepted terms version (`telemetry::TERMS_VERSION`) and data types. A new data type or terms change bumps the version; the state becomes `NeedsConsent` and nothing is sent until the player accepts again. Turning it off stops sending at once; deletion forgets the random installation id.
+- **Server-side only.** Data goes to our backend, which validates and aggregates; the app downloads aggregates (first: crafting weights per league). No feature reads another player's raw data.
+- **Local without telemetry.** Without consent the player uses only local data: `WeightsOrigin::Uniform` or `WeightsOrigin::Local` (learned from their own checks and crafts). Every craft estimate shows its `WeightsOrigin`.
+- **Never sent:** item names, account, character, clipboard text, `Client.txt` data. Records are built from parsed fields (base, item level, rarity, mod ids and tiers), never raw text.
+- Collection piggybacks on what the player already does (the price-check hotkey); telemetry never adds a clipboard read, a game input or a trade request.
+
+## 10. Open questions
+
 - **Passive tree data source** (#64): research first; PoB's data is not copied.
 - **Stat weights** for upgrades start at 1.0 (resistances to the cap, life weighted higher); a data file if they grow.
 - **Equipped gear**: the "current" item of a slot is the PoB item until the player can register their own gear (Ctrl+C per piece, plan Phase 3); the OAuth API is still closed.

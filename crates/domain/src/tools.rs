@@ -1,7 +1,7 @@
 //! The agent's tools: every feature exposed as one typed, read-only function, plus the
 //! per-message budget that keeps the agent inside the GGG policy.
 //!
-//! Rules (ADR 0008, `docs/architecture.md`, "Agent tools"):
+//! Rules (ADR 0009, `docs/architecture.md`, "Agent tools"):
 //!
 //! - **Read-only.** No tool sends input to the game, reads the clipboard or the screen,
 //!   or writes game files. The item a tool prices is the last one the player checked with
@@ -16,8 +16,11 @@
 //!   trade tool answers from cache or with [`ToolError::TradeNotAllowed`]. Build pricing
 //!   (N searches, ADR 0006) is never started by a tool: `build_cost` returns the last
 //!   result and the UI offers the "Price this build" button.
-//! - **Nothing from the game log.** Tool outputs never carry log data (level, zone,
-//!   character), because nothing from `Client.txt` leaves the machine (CLAUDE.md).
+//! - **Game log only with its own opt-in.** Nothing from `Client.txt` leaves the machine
+//!   (CLAUDE.md) except, when the player turned on "Share level and zone with the AI
+//!   provider" (off by default), the level, class/ascendancy and current zone/area level
+//!   ([`CharacterProgress`], never the character name). Only tools that use progress
+//!   ([`ToolSpec::uses_progress`]) get a [`ProgressPermit`], and only then; without it
 //!   `guide_next_steps` takes the level from the player's message or the build.
 //! - **Bounded.** At most [`TurnLimits::max_tool_calls`] tool calls per message.
 
@@ -28,6 +31,7 @@ use crate::build::{BuildProfile, SlotTarget};
 use crate::craft::CraftPlanSummary;
 use crate::guide::GuideStep;
 use crate::price::{BuildCostSummary, Price};
+use crate::progress::CharacterProgress;
 use crate::upgrade::UpgradeSuggestion;
 
 /// What a tool may reach beyond the app's memory.
@@ -78,6 +82,7 @@ impl ToolName {
                     player enabled it.",
                 input_schema: r#"{"type":"object","properties":{"item":{"oneOf":[{"type":"object","properties":{"kind":{"const":"last_checked"}},"required":["kind"]},{"type":"object","properties":{"kind":{"const":"slot"},"slot":{"type":"string"}},"required":["kind","slot"]},{"type":"object","properties":{"kind":{"const":"text"},"text":{"type":"string"}},"required":["kind","text"]}]}},"required":["item"]}"#,
                 network: NetworkUse::Trade,
+                uses_progress: false,
             },
             ToolName::BuildSummary => ToolSpec {
                 name: "build_summary",
@@ -85,6 +90,7 @@ impl ToolName {
                     main skill and the item in each slot.",
                 input_schema: r#"{"type":"object","properties":{}}"#,
                 network: NetworkUse::Local,
+                uses_progress: true,
             },
             ToolName::BuildCost => ToolSpec {
                 name: "build_cost",
@@ -93,6 +99,7 @@ impl ToolName {
                     the player to click \"Price this build\".",
                 input_schema: r#"{"type":"object","properties":{}}"#,
                 network: NetworkUse::Local,
+                uses_progress: false,
             },
             ToolName::SlotTargets => ToolSpec {
                 name: "slot_targets",
@@ -100,6 +107,7 @@ impl ToolName {
                     class and the minimum value of each stat.",
                 input_schema: r#"{"type":"object","properties":{"slot":{"type":"string"}}}"#,
                 network: NetworkUse::Local,
+                uses_progress: false,
             },
             ToolName::CraftPlan => ToolSpec {
                 name: "craft_plan",
@@ -108,6 +116,7 @@ impl ToolName {
                     Probabilities are estimates.",
                 input_schema: r#"{"type":"object","properties":{"slot":{"type":"string"}},"required":["slot"]}"#,
                 network: NetworkUse::Aggregated,
+                uses_progress: false,
             },
             ToolName::SuggestUpgrades => ToolSpec {
                 name: "suggest_upgrades",
@@ -116,14 +125,17 @@ impl ToolName {
                     budget in divines and slot filter.",
                 input_schema: r#"{"type":"object","properties":{"slot":{"type":"string"},"budget_divines":{"type":"number","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10}}}"#,
                 network: NetworkUse::Aggregated,
+                uses_progress: false,
             },
             ToolName::GuideNextSteps => ToolSpec {
                 name: "guide_next_steps",
                 description: "The next steps of the build guide (passives, gems, gear) \
-                    for a character level. Pass the level the player told you; without \
-                    it the build's level is used.",
+                    for a character level. With the player's game log sharing on, the \
+                    character's level and zone are used; otherwise pass the level the \
+                    player told you, or the build's level is used.",
                 input_schema: r#"{"type":"object","properties":{"level":{"type":"integer","minimum":1,"maximum":100},"count":{"type":"integer","minimum":1,"maximum":10}}}"#,
                 network: NetworkUse::Local,
+                uses_progress: true,
             },
         }
     }
@@ -137,6 +149,9 @@ pub struct ToolSpec {
     /// JSON Schema of the input object.
     pub input_schema: &'static str,
     pub network: NetworkUse,
+    /// The tool may include the character's progress from the game log (with a
+    /// [`ProgressPermit`] only).
+    pub uses_progress: bool,
 }
 
 /// Which item `price_item` prices. Never the clipboard: the agent can't trigger a read.
@@ -215,12 +230,20 @@ pub struct PricedItem {
 #[serde(tag = "tool", content = "result", rename_all = "snake_case")]
 pub enum ToolOutput {
     PriceItem(PricedItem),
-    BuildSummary(BuildProfile),
+    BuildSummary {
+        profile: BuildProfile,
+        /// Only with a [`ProgressPermit`].
+        progress: Option<CharacterProgress>,
+    },
     BuildCost(Option<BuildCostSummary>),
     SlotTargets(Vec<SlotTarget>),
     CraftPlan(Box<CraftPlanSummary>),
     SuggestUpgrades(Vec<UpgradeSuggestion>),
-    GuideNextSteps(Vec<GuideStep>),
+    GuideNextSteps {
+        steps: Vec<GuideStep>,
+        /// Only with a [`ProgressPermit`].
+        progress: Option<CharacterProgress>,
+    },
 }
 
 /// Why a tool call gave no result. Sent back to the model as the tool's error, so it can
@@ -253,10 +276,20 @@ pub struct TurnLimits {
     pub max_tool_calls: u8,
     /// Trade searches the agent may send for this message: 0 or 1.
     pub trade_searches: u8,
+    /// The player turned on "Share level and zone with the AI provider" (off by default)
+    /// and the game log is on.
+    pub share_progress: bool,
 }
 
 impl TurnLimits {
     pub const MAX_TOOL_CALLS: u8 = 8;
+
+    /// Allows the progress tools to include level, class/ascendancy and zone, when the
+    /// player turned on both the game log and sharing it with the AI provider.
+    pub fn with_progress_sharing(mut self, log_enabled: bool, share_with_provider: bool) -> Self {
+        self.share_progress = log_enabled && share_with_provider;
+        self
+    }
 
     /// The limits for a message, from the settings: one trade search only when trade
     /// pricing and "Let the assistant search trade" are both on.
@@ -264,6 +297,7 @@ impl TurnLimits {
         Self {
             max_tool_calls: Self::MAX_TOOL_CALLS,
             trade_searches: u8::from(trade_enabled && assistant_trade),
+            share_progress: false,
         }
     }
 }
@@ -276,11 +310,30 @@ pub struct TradePermit {
     _private: (),
 }
 
+/// Permission to include the character's progress (level, class/ascendancy, zone/area
+/// level from the game log) in one tool output. Same construction rules as
+/// [`TradePermit`]: only [`TurnBudget::admit`] creates one, for a tool with
+/// [`ToolSpec::uses_progress`], when the player opted in.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProgressPermit {
+    _private: (),
+}
+
+impl ProgressPermit {
+    /// The progress fields allowed to leave the machine. [`CharacterProgress`] has no
+    /// character name; this is the only way a tool output gets progress.
+    pub fn share(&self, progress: &CharacterProgress) -> CharacterProgress {
+        progress.clone()
+    }
+}
+
 /// What [`TurnBudget::admit`] grants a call.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Admission {
     /// Present only for a trade tool while the message still has a trade search left.
     pub trade: Option<TradePermit>,
+    /// Present only for a progress tool while the player shares progress.
+    pub progress: Option<ProgressPermit>,
 }
 
 /// The tool budget of one user message. Create it when the player sends a message, pass
@@ -289,6 +342,7 @@ pub struct Admission {
 pub struct TurnBudget {
     calls_left: u8,
     trade_left: u8,
+    share_progress: bool,
 }
 
 impl TurnBudget {
@@ -296,6 +350,7 @@ impl TurnBudget {
         Self {
             calls_left: limits.max_tool_calls,
             trade_left: limits.trade_searches.min(1),
+            share_progress: limits.share_progress,
         }
     }
 
@@ -313,7 +368,9 @@ impl TurnBudget {
         } else {
             None
         };
-        Ok(Admission { trade })
+        let progress = (self.share_progress && call.name().spec().uses_progress)
+            .then_some(ProgressPermit { _private: () });
+        Ok(Admission { trade, progress })
     }
 
     pub fn calls_left(&self) -> u8 {
@@ -445,8 +502,44 @@ mod tests {
         let budget = TurnBudget::for_user_message(TurnLimits {
             max_tool_calls: 8,
             trade_searches: 5,
+            share_progress: false,
         });
         assert_eq!(budget.trade_searches_left(), 1);
+    }
+
+    #[test]
+    fn progress_permit_only_with_both_settings_and_for_progress_tools() {
+        let guide = ToolCall::GuideNextSteps {
+            level: None,
+            count: None,
+        };
+        let off = TurnLimits::from_settings(false, false);
+        for (log, share) in [(false, false), (true, false), (false, true)] {
+            let mut budget = TurnBudget::for_user_message(off.with_progress_sharing(log, share));
+            assert!(budget.admit(&guide).unwrap().progress.is_none());
+        }
+        let mut budget = TurnBudget::for_user_message(off.with_progress_sharing(true, true));
+        assert!(budget.admit(&guide).unwrap().progress.is_some());
+        assert!(
+            budget
+                .admit(&ToolCall::BuildSummary {})
+                .unwrap()
+                .progress
+                .is_some()
+        );
+        let price = ToolCall::PriceItem {
+            item: ItemRef::LastChecked,
+        };
+        assert!(budget.admit(&price).unwrap().progress.is_none());
+    }
+
+    #[test]
+    fn only_guide_and_build_summary_use_progress() {
+        let tools: Vec<_> = ToolName::ALL
+            .into_iter()
+            .filter(|t| t.spec().uses_progress)
+            .collect();
+        assert_eq!(tools, [ToolName::BuildSummary, ToolName::GuideNextSteps]);
     }
 
     #[test]
@@ -454,6 +547,7 @@ mod tests {
         let mut budget = TurnBudget::for_user_message(TurnLimits {
             max_tool_calls: 2,
             trade_searches: 0,
+            share_progress: false,
         });
         let call = ToolCall::BuildSummary {};
         assert!(budget.admit(&call).is_ok());

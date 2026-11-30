@@ -1,4 +1,4 @@
-//! The build as the shared domain layer sees it (`crates/domain`, ADR 0008): who the
+//! The build as the shared domain layer sees it (`crates/domain`, ADR 0009): who the
 //! character is and what each slot should hold. Conversion only, no behaviour.
 
 use domain::{BuildProfile, SlotTarget};

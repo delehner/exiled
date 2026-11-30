@@ -1,11 +1,11 @@
 /**
- * TypeScript mirror of the shared domain types (`crates/domain`, ADR 0008), as the Rust
+ * TypeScript mirror of the shared domain types (`crates/domain`, ADR 0009), as the Rust
  * side serializes them. Keep in sync with `crates/domain/src/*.rs`: a field renamed there
  * is renamed here in the same PR. Feature-specific UI types stay in their own files;
  * only what crosses features lives here.
  */
 
-/** `domain::CharacterProgress`. Local only: never sent to an LLM provider. */
+/** `domain::CharacterProgress`. Local; sent to the AI provider only with the log sharing opt-in. */
 export interface CharacterProgress {
   class: string | null;
   level: number | null;
@@ -104,6 +104,8 @@ export interface CraftPlanSummary {
   steps: string[];
   unpriced: string[];
   data_version: string;
+  /** Where the probabilities came from. */
+  weights: WeightsOrigin;
 }
 
 /** `domain::StatDelta`. */
@@ -159,4 +161,22 @@ export interface GuidePosition {
   area: string | null;
   done: number;
   next: GuideStep[];
+}
+
+/** `domain::WeightsOrigin`: uniform and local are on this machine; server = opt-in aggregates. */
+export type WeightsOrigin = "uniform" | "local" | "server";
+
+/** `domain::TelemetryDataType`. */
+export type TelemetryDataType = "crafting_outcomes";
+
+/** `domain::TelemetryState`. */
+export type TelemetryState = "off" | "needs_consent" | "on";
+
+/** `domain::TelemetryConsent`, as saved in the settings. Off by default. */
+export interface TelemetryConsent {
+  enabled: boolean;
+  accepted_version: number | null;
+  data_types: TelemetryDataType[];
+  accepted_at: string | null;
+  install_id: string | null;
 }

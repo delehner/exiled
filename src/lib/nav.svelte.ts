@@ -1,5 +1,5 @@
 /**
- * Cross-feature navigation (docs/architecture.md, "UI navigation"; ADR 0008).
+ * Cross-feature navigation (docs/architecture.md, "UI navigation"; ADR 0009).
  *
  * Every view of the overlay is a `Route`, and every link between features is a call to
  * `navigate` with the context the next view needs: from a priced item to "compare to my
