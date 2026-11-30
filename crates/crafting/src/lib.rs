@@ -20,6 +20,8 @@ mod engine;
 mod evaluate;
 mod guide;
 mod infer;
+pub mod lumped;
+mod model;
 mod rng;
 pub mod strategy;
 mod target;
@@ -27,9 +29,12 @@ pub mod weights;
 
 pub use data::{Affix, Dataset, Rarity};
 pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
-pub use evaluate::{Estimate, Evaluation, FnPrices, Prices, SimOptions, Simulation, Usage};
+pub use evaluate::{
+    Estimate, Evaluation, ExactModel, FnPrices, Prices, SimOptions, SimStop, Simulation, Usage,
+};
 pub use infer::Inference;
+pub use lumped::{Mdp, MdpAction, MdpState};
 pub use rng::Rng;
 pub use strategy::{Condition, Step, Strategy};
 pub use target::{Item, ItemMod, Requirement, Target};
-pub use weights::{Confidence, Weight, WeightKind, WeightSource};
+pub use weights::{Confidence, Weight, WeightKind, WeightSource, WeightsOrigin};

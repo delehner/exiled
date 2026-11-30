@@ -15,6 +15,12 @@ impl Engine {
         target: &Target,
         start: &Item,
     ) -> Result<String, Error> {
+        if target.base != start.base {
+            return Err(Error::InvalidItem(format!(
+                "the target is a `{}`, the item a `{}`",
+                target.base, start.base
+            )));
+        }
         let base = &self.data().bases[self.base(&target.base)?];
         let mut out = String::new();
         let _ = writeln!(out, "Guide: {}", strategy.name);

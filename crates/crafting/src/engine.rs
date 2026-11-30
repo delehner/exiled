@@ -1,6 +1,6 @@
 //! The engine: validated data, the eligible mod pool and what one use of a method does.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
 
@@ -76,6 +76,9 @@ pub struct StepChance {
     pub p_hit: Option<f64>,
     /// Chance each mod is on the item after the use and was not before, highest first.
     pub added: Vec<ModChance>,
+    /// False when the outcomes were too many to list and the chances come from
+    /// [`STEP_SAMPLES`] seeded random draws instead.
+    pub exact: bool,
 }
 
 /// Validated, indexed crafting data.
@@ -87,29 +90,29 @@ pub struct Engine {
     base_index: HashMap<String, usize>,
     mod_index: HashMap<String, usize>,
     method_index: HashMap<String, usize>,
-    mods: Vec<CMod>,
-    methods: Vec<CMethod>,
+    pub(crate) mods: Vec<CMod>,
+    pub(crate) methods: Vec<CMethod>,
     /// Class tags + base tags, per base.
     base_tags: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
-struct CMod {
-    affix: Affix,
-    groups: Vec<u32>,
-    tier: u32,
-    level: u32,
-    ranges: Vec<(i32, i32)>,
+pub(crate) struct CMod {
+    pub(crate) affix: Affix,
+    pub(crate) groups: Vec<u32>,
+    pub(crate) tier: u32,
+    pub(crate) level: u32,
+    pub(crate) ranges: Vec<(i32, i32)>,
 }
 
 #[derive(Debug, Clone)]
-struct CMethod {
-    requires: Requires,
-    effects: Vec<CEffect>,
+pub(crate) struct CMethod {
+    pub(crate) requires: Requires,
+    pub(crate) effects: Vec<CEffect>,
 }
 
 #[derive(Debug, Clone)]
-enum CEffect {
+pub(crate) enum CEffect {
     SetRarity(Rarity),
     AddRandom {
         count: u32,
@@ -124,13 +127,17 @@ enum CEffect {
 /// What stays fixed during a craft: the base, its tags and item level.
 #[derive(Debug, Clone)]
 pub(crate) struct Ctx {
-    tags: Vec<String>,
+    pub(crate) tags: Vec<String>,
+    /// Tier of every mod on this base (1 = best), see [`rank_tiers`].
+    pub(crate) tiers: Vec<u32>,
     /// Mods that can roll on this base at this item level, with their weight.
-    rollable: Vec<(usize, Weight)>,
+    pub(crate) rollable: Vec<(usize, Weight)>,
+    /// Running sum of `rollable` weights, for sampling.
+    cum: Vec<f64>,
 }
 
 /// The changing part of an item. Mods are kept sorted, so equal items hash equal.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct State {
     pub(crate) rarity: Rarity,
     pub(crate) mods: Vec<Inst>,
@@ -146,10 +153,10 @@ pub(crate) struct Inst {
 /// A requirement with its group resolved.
 #[derive(Debug, Clone)]
 pub(crate) struct ReqC {
-    group: u32,
-    max_tier: Option<u32>,
-    stat: Option<String>,
-    min_value: Option<i32>,
+    pub(crate) group: u32,
+    pub(crate) max_tier: Option<u32>,
+    pub(crate) stat: Option<String>,
+    pub(crate) min_value: Option<i32>,
 }
 
 /// For the exact evaluators: the value outcomes worth telling apart for each mod. Each mod's
@@ -160,12 +167,26 @@ pub(crate) struct RollSplit {
 }
 
 impl RollSplit {
-    fn of(&self, m: usize) -> &[(Vec<i32>, f64)] {
+    pub(crate) fn of(&self, m: usize) -> &[(Vec<i32>, f64)] {
         &self.per_mod[m]
     }
 }
 
 pub(crate) type Dist = Vec<(State, f64)>;
+
+/// Most outcomes one exact step may produce before giving up (alchemy on a real pool would
+/// otherwise need hundreds of millions).
+pub(crate) const MAX_STEP_OUTCOMES: usize = 100_000;
+
+/// Samples [`Engine::step`] draws when the exact distribution is too large.
+const STEP_SAMPLES: u32 = 10_000;
+
+/// Why an exact step produced no distribution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApplyError {
+    Blocked(Blocked),
+    TooLarge,
+}
 
 impl Engine {
     /// Validates and indexes a dataset.
@@ -212,6 +233,13 @@ impl Engine {
             for (i, s) in m.stats.iter().enumerate() {
                 if s.min > s.max {
                     return bad(format!("mod `{}`: stat `{}` has min > max", m.id, s.id));
+                }
+                if s.max
+                    .checked_sub(s.min)
+                    .and_then(|d| d.checked_add(1))
+                    .is_none()
+                {
+                    return bad(format!("mod `{}`: stat `{}` range is too wide", m.id, s.id));
                 }
                 if m.stats[..i].iter().any(|o| o.id == s.id) {
                     return bad(format!("mod `{}`: stat `{}` listed twice", m.id, s.id));
@@ -325,6 +353,11 @@ impl Engine {
         &self.data
     }
 
+    /// Where the current weights come from.
+    pub fn weights_origin(&self) -> crate::weights::WeightsOrigin {
+        self.weights.origin()
+    }
+
     /// Uses `weights` for every chance from now on (default: [`DataWeights`]).
     pub fn with_weights(mut self, weights: Arc<dyn WeightSource>) -> Self {
         self.weights = weights;
@@ -335,6 +368,31 @@ impl Engine {
     pub fn pool(&self, item: &Item, min_mod_level: u32) -> Result<Vec<ModChance>, Error> {
         let (ctx, st) = self.load(item)?;
         let pool = self.pool_of(&ctx, &st, min_mod_level, None);
+        Ok(self.chances(&pool))
+    }
+
+    /// The pool of `method`'s first random addition on `item` (after the rarity changes
+    /// before it; for methods that remove first, the pool before the removal). Empty when the
+    /// method adds nothing at random.
+    pub fn pool_for(&self, item: &Item, method: &str) -> Result<Vec<ModChance>, Error> {
+        let (ctx, mut st) = self.load(item)?;
+        let mi = self.method(method)?;
+        for e in &self.methods[mi].effects {
+            match e {
+                CEffect::SetRarity(r) => st.rarity = *r,
+                CEffect::AddRandom {
+                    min_level, affix, ..
+                } => {
+                    let pool = self.pool_of(&ctx, &st, *min_level, *affix);
+                    return Ok(self.chances(&pool));
+                }
+                _ => {}
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    fn chances(&self, pool: &[(usize, Weight)]) -> Vec<ModChance> {
         let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
         let weights: Vec<Weight> = pool.iter().map(|(_, w)| *w).collect();
         let mut out: Vec<ModChance> = pool
@@ -346,7 +404,7 @@ impl Engine {
             })
             .collect();
         sort_chances(&mut out);
-        Ok(out)
+        out
     }
 
     /// Exact outcome of one use of `method` on `item`.
@@ -362,7 +420,7 @@ impl Engine {
             Some(t) => self.target_reqs(item, t)?,
             None => Vec::new(),
         };
-        let split = self.roll_split(&reqs);
+        let split = self.roll_split(&ctx, &reqs);
         let def = &self.data.methods[mi];
         let mut out = StepChance {
             method: def.id.clone(),
@@ -370,18 +428,36 @@ impl Engine {
             blocked: None,
             p_hit: None,
             added: Vec::new(),
+            exact: true,
         };
-        let dist = match self.apply_exact(&ctx, &st, mi, &split) {
+        let dist = match self.apply_exact(&ctx, &st, mi, &split, None) {
             Ok(d) => d,
-            Err(b) => {
+            Err(ApplyError::Blocked(b)) => {
                 out.blocked = Some(b);
                 return Ok(out);
+            }
+            Err(ApplyError::TooLarge) => {
+                // Too many outcomes to list: estimate from seeded draws instead.
+                out.exact = false;
+                let mut rng = Rng::new(0x57E9);
+                let w = 1.0 / f64::from(STEP_SAMPLES);
+                let mut sampled: Dist = Vec::with_capacity(STEP_SAMPLES as usize);
+                for _ in 0..STEP_SAMPLES {
+                    match self.apply_sample(&ctx, &st, mi, &mut rng) {
+                        Ok(s) => sampled.push((s, w)),
+                        Err(b) => {
+                            out.blocked = Some(b);
+                            return Ok(out);
+                        }
+                    }
+                }
+                sampled
             }
         };
         if target.is_some() {
             out.p_hit = Some(
                 dist.iter()
-                    .filter(|(s, _)| self.all_met(&reqs, s))
+                    .filter(|(s, _)| self.all_met(&ctx, &reqs, s))
                     .map(|(_, p)| p)
                     .sum(),
             );
@@ -438,6 +514,25 @@ impl Engine {
             })
     }
 
+    /// Data weight of mod `m` for these tags (first matching entry).
+    fn data_weight(&self, m: usize, tags: &[String]) -> u32 {
+        self.data.mods[m]
+            .weights
+            .iter()
+            .find(|w| w.tag == "default" || tags.contains(&w.tag))
+            .map_or(0, |w| w.weight)
+    }
+
+    /// Tier of mod `id` on base `base`, 1 = best (see [`crate::data::ModDef::tier`]).
+    pub fn tier(&self, base: &str, id: &str) -> Result<u32, Error> {
+        let (ctx, _) = self.load(&Item::normal(base, 1))?;
+        let m = *self.mod_index.get(id).ok_or_else(|| Error::Unknown {
+            kind: "mod",
+            id: id.to_string(),
+        })?;
+        Ok(ctx.tiers[m])
+    }
+
     pub(crate) fn rarity_limit(&self, rarity: Rarity, affix: Affix) -> u32 {
         self.data.rarities.get(rarity).of(affix)
     }
@@ -446,26 +541,37 @@ impl Engine {
     pub(crate) fn load(&self, item: &Item) -> Result<(Ctx, State), Error> {
         let base = self.base(&item.base)?;
         let tags = self.base_tags[base].clone();
-        let rollable = self
-            .data
-            .mods
+        // Mods that can roll on the base at any item level, then those this item level allows.
+        let on_base: Vec<(usize, u32)> = (0..self.mods.len())
+            .filter_map(|i| {
+                let w = self.data_weight(i, &tags);
+                (w > 0).then_some((i, w))
+            })
+            .collect();
+        let rollable: Vec<(usize, Weight)> = on_base
             .iter()
-            .enumerate()
             .filter(|(i, _)| self.mods[*i].level <= item.item_level)
-            .filter_map(|(i, m)| {
-                let w = m
-                    .weights
-                    .iter()
-                    .find(|w| w.tag == "default" || tags.contains(&w.tag))
-                    .map_or(0, |w| w.weight);
-                if w == 0 {
-                    return None;
-                }
-                let weight = self.weights.weight(m, w);
+            .filter_map(|&(i, w)| {
+                let weight = self.weights.weight(&self.data.mods[i], w);
                 (weight.value.is_finite() && weight.value > 0.0).then_some((i, weight))
             })
             .collect();
-        let ctx = Ctx { tags, rollable };
+        let on_base: Vec<usize> = on_base.into_iter().map(|(i, _)| i).collect();
+        let tiers = rank_tiers(&self.mods, &on_base);
+        let mut acc = 0.0;
+        let cum = rollable
+            .iter()
+            .map(|(_, w): &(usize, Weight)| {
+                acc += w.value;
+                acc
+            })
+            .collect();
+        let ctx = Ctx {
+            tags,
+            tiers,
+            rollable,
+            cum,
+        };
 
         let mut mods = Vec::with_capacity(item.mods.len());
         for im in &item.mods {
@@ -513,6 +619,17 @@ impl Engine {
         let vals = if im.values.is_empty() {
             ranges.iter().map(|r| r.0).collect()
         } else if im.values.len() == ranges.len() {
+            if let Some((v, (lo, hi))) = im
+                .values
+                .iter()
+                .zip(ranges)
+                .find(|(v, (lo, hi))| *v < lo || *v > hi)
+            {
+                return Err(Error::InvalidItem(format!(
+                    "`{}` has value {v}, outside {lo}..={hi}",
+                    im.id
+                )));
+            }
             im.values.clone()
         } else {
             return Err(Error::InvalidItem(format!(
@@ -556,7 +673,7 @@ impl Engine {
             .collect()
     }
 
-    fn stat_pos(&self, m: usize, stat: Option<&str>) -> Option<usize> {
+    pub(crate) fn stat_pos(&self, m: usize, stat: Option<&str>) -> Option<usize> {
         match stat {
             None => (!self.mods[m].ranges.is_empty()).then_some(0),
             Some(id) => self.data.mods[m].stats.iter().position(|s| s.id == id),
@@ -564,13 +681,13 @@ impl Engine {
     }
 
     /// Group and tier match, values aside.
-    fn req_kind_matches(&self, r: &ReqC, m: usize) -> bool {
-        let d = &self.mods[m];
-        d.groups.contains(&r.group) && r.max_tier.is_none_or(|t| d.tier <= t)
+    /// Group and tier (on this base) match, values aside.
+    pub(crate) fn req_kind_matches(&self, ctx: &Ctx, r: &ReqC, m: usize) -> bool {
+        self.mods[m].groups.contains(&r.group) && r.max_tier.is_none_or(|t| ctx.tiers[m] <= t)
     }
 
-    fn req_met_by(&self, r: &ReqC, inst: &Inst) -> bool {
-        if !self.req_kind_matches(r, inst.m) {
+    pub(crate) fn req_met_by(&self, ctx: &Ctx, r: &ReqC, inst: &Inst) -> bool {
+        if !self.req_kind_matches(ctx, r, inst.m) {
             return false;
         }
         match r.min_value {
@@ -581,12 +698,35 @@ impl Engine {
         }
     }
 
-    pub(crate) fn req_met(&self, r: &ReqC, st: &State) -> bool {
-        st.mods.iter().any(|i| self.req_met_by(r, i))
+    pub(crate) fn req_met(&self, ctx: &Ctx, r: &ReqC, st: &State) -> bool {
+        st.mods.iter().any(|i| self.req_met_by(ctx, r, i))
     }
 
-    pub(crate) fn all_met(&self, reqs: &[ReqC], st: &State) -> bool {
-        reqs.iter().all(|r| self.req_met(r, st))
+    pub(crate) fn all_met(&self, ctx: &Ctx, reqs: &[ReqC], st: &State) -> bool {
+        reqs.iter().all(|r| self.req_met(ctx, r, st))
+    }
+
+    /// Requirements no mod could ever meet on this base (no eligible mod of the group at
+    /// that tier, random or guaranteed by a method). Their index in `reqs`.
+    pub(crate) fn unreachable(&self, ctx: &Ctx, reqs: &[ReqC]) -> Vec<usize> {
+        let guaranteed: Vec<usize> = self
+            .methods
+            .iter()
+            .flat_map(|m| m.effects.iter())
+            .filter_map(|e| match e {
+                CEffect::AddGuaranteed(list) => self.guaranteed(ctx, list),
+                _ => None,
+            })
+            .collect();
+        (0..reqs.len())
+            .filter(|&i| {
+                !ctx.rollable
+                    .iter()
+                    .map(|(m, _)| *m)
+                    .chain(guaranteed.iter().copied())
+                    .any(|m| self.req_kind_matches(ctx, &reqs[i], m))
+            })
+            .collect()
     }
 
     pub(crate) fn count(&self, st: &State, affix: Affix) -> u32 {
@@ -600,7 +740,7 @@ impl Engine {
         self.count(st, affix) < self.rarity_limit(st.rarity, affix)
     }
 
-    pub(crate) fn roll_split(&self, reqs: &[ReqC]) -> RollSplit {
+    pub(crate) fn roll_split(&self, ctx: &Ctx, reqs: &[ReqC]) -> RollSplit {
         let per_mod = (0..self.mods.len())
             .map(|m| {
                 let ranges = &self.mods[m].ranges;
@@ -609,7 +749,7 @@ impl Engine {
                 for (pos, &(lo, hi)) in ranges.iter().enumerate() {
                     let mut cuts: Vec<i32> = reqs
                         .iter()
-                        .filter(|r| self.req_kind_matches(r, m))
+                        .filter(|r| self.req_kind_matches(ctx, r, m))
                         .filter(|r| self.stat_pos(m, r.stat.as_deref()) == Some(pos))
                         .filter_map(|r| r.min_value)
                         .filter(|&t| t > lo && t <= hi)
@@ -648,32 +788,97 @@ impl Engine {
         RollSplit { per_mod }
     }
 
-    fn pool_of(
+    pub(crate) fn pool_of(
         &self,
         ctx: &Ctx,
         st: &State,
         min_level: u32,
         only: Option<Affix>,
     ) -> Vec<(usize, Weight)> {
-        let free_p = self.has_free(st, Affix::Prefix);
-        let free_s = self.has_free(st, Affix::Suffix);
+        let ok = self.eligible(st, min_level, only);
         ctx.rollable
             .iter()
-            .filter(|(m, _)| {
-                let d = &self.mods[*m];
-                d.level >= min_level
-                    && only.is_none_or(|a| a == d.affix)
-                    && match d.affix {
-                        Affix::Prefix => free_p,
-                        Affix::Suffix => free_s,
-                    }
-                    && !self.group_taken(st, *m)
-            })
+            .filter(|(m, _)| ok(*m))
             .copied()
             .collect()
     }
 
-    fn group_taken(&self, st: &State, m: usize) -> bool {
+    /// Whether mod `m` could be added to `st` now (affix free, group open, level).
+    fn eligible(
+        &self,
+        st: &State,
+        min_level: u32,
+        only: Option<Affix>,
+    ) -> impl Fn(usize) -> bool + '_ {
+        let free = [
+            self.has_free(st, Affix::Prefix),
+            self.has_free(st, Affix::Suffix),
+        ];
+        let taken: Vec<u32> = st
+            .mods
+            .iter()
+            .flat_map(|i| self.mods[i.m].groups.iter().copied())
+            .collect();
+        move |m| {
+            let d = &self.mods[m];
+            let slot = match d.affix {
+                Affix::Prefix => 0,
+                Affix::Suffix => 1,
+            };
+            free[slot]
+                && d.level >= min_level
+                && only.is_none_or(|a| a == d.affix)
+                && !d.groups.iter().any(|g| taken.contains(g))
+        }
+    }
+
+    /// One weighted pick from the pool, without building it.
+    fn sample_pick(
+        &self,
+        ctx: &Ctx,
+        st: &State,
+        min_level: u32,
+        only: Option<Affix>,
+        rng: &mut Rng,
+    ) -> Option<usize> {
+        let ok = self.eligible(st, min_level, only);
+        // Rejection: draw from every mod that can roll by weight, keep the first eligible
+        // one. Exact for the eligible pool; a scan takes over when most draws are rejected.
+        if let Some(&full) = ctx.cum.last() {
+            for _ in 0..32 {
+                let u = rng.unit() * full;
+                let i = ctx.cum.partition_point(|&c| c <= u).min(ctx.cum.len() - 1);
+                let m = ctx.rollable[i].0;
+                if ok(m) {
+                    return Some(m);
+                }
+            }
+        }
+        let total: f64 = ctx
+            .rollable
+            .iter()
+            .filter(|(m, _)| ok(*m))
+            .map(|(_, w)| w.value)
+            .sum();
+        if total <= 0.0 {
+            return None;
+        }
+        let mut pick = rng.unit() * total;
+        let mut last = None;
+        for &(m, w) in &ctx.rollable {
+            if !ok(m) {
+                continue;
+            }
+            if pick < w.value {
+                return Some(m);
+            }
+            pick -= w.value;
+            last = Some(m);
+        }
+        last
+    }
+
+    pub(crate) fn group_taken(&self, st: &State, m: usize) -> bool {
         let groups = &self.mods[m].groups;
         st.mods
             .iter()
@@ -685,7 +890,7 @@ impl Engine {
     }
 
     /// Indices of the mods a removal can pick.
-    fn removable_idx(&self, st: &State, only: Option<Affix>) -> Vec<usize> {
+    pub(crate) fn removable_idx(&self, st: &State, only: Option<Affix>) -> Vec<usize> {
         (0..st.mods.len())
             .filter(|&i| {
                 let inst = &st.mods[i];
@@ -694,13 +899,13 @@ impl Engine {
             .collect()
     }
 
-    fn guaranteed(&self, ctx: &Ctx, list: &[(Vec<String>, usize)]) -> Option<usize> {
+    pub(crate) fn guaranteed(&self, ctx: &Ctx, list: &[(Vec<String>, usize)]) -> Option<usize> {
         list.iter()
             .find(|(tags, _)| tags.iter().all(|t| ctx.tags.contains(t)))
             .map(|(_, m)| *m)
     }
 
-    fn can_add(&self, st: &State, m: usize) -> bool {
+    pub(crate) fn can_add(&self, st: &State, m: usize) -> bool {
         self.has_free(st, self.mods[m].affix) && !self.group_taken(st, m)
     }
 
@@ -771,14 +976,27 @@ impl Engine {
     }
 
     /// Every outcome of one use, with its probability.
+    ///
+    /// With `keep`, only outcomes whose added mods are all in `keep` are followed and the rest
+    /// of the probability is dropped: enough for the chance of one known result without the
+    /// whole distribution. More than [`MAX_STEP_OUTCOMES`] outcomes is [`ApplyError::TooLarge`].
     pub(crate) fn apply_exact(
         &self,
         ctx: &Ctx,
         st: &State,
         method: usize,
         split: &RollSplit,
-    ) -> Result<Dist, Blocked> {
-        self.check(ctx, st, method)?;
+        keep: Option<&[usize]>,
+    ) -> Result<Dist, ApplyError> {
+        self.check(ctx, st, method).map_err(ApplyError::Blocked)?;
+        let allowed = |m: usize| keep.is_none_or(|k| k.contains(&m));
+        let over = |n: usize| {
+            if n > MAX_STEP_OUTCOMES {
+                Err(ApplyError::TooLarge)
+            } else {
+                Ok(())
+            }
+        };
         let mut dist: Dist = vec![(st.clone(), 1.0)];
         for e in &self.methods[method].effects {
             let mut next: Dist = Vec::with_capacity(dist.len());
@@ -799,17 +1017,21 @@ impl Engine {
                         let mut step = Vec::with_capacity(next.len());
                         for (s, p) in next {
                             let pool = self.pool_of(ctx, &s, *min_level, *affix);
-                            let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
                             if pool.is_empty() {
                                 step.push((s, p));
                                 continue;
                             }
+                            let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
                             for (m, w) in pool {
+                                if !allowed(m) {
+                                    continue;
+                                }
                                 let pw = p * w.value / total;
                                 for (vals, q) in split.of(m) {
                                     step.push((with(&s, m, vals.clone()), pw * q));
                                 }
                             }
+                            over(step.len())?;
                         }
                         next = merge(step);
                     }
@@ -830,6 +1052,7 @@ impl Engine {
                                 t.mods.remove(i);
                                 step.push((t, q));
                             }
+                            over(step.len())?;
                         }
                         next = merge(step);
                     }
@@ -851,6 +1074,7 @@ impl Engine {
                                     })
                                 })
                                 .collect();
+                            over(outs.len() + next.len())?;
                         }
                         for (mut t, q) in outs {
                             t.mods.sort();
@@ -861,12 +1085,14 @@ impl Engine {
                 CEffect::AddGuaranteed(list) => {
                     // `check` guarantees a match.
                     let Some(m) = self.guaranteed(ctx, list) else {
-                        return Err(Blocked::NoGuaranteedMod);
+                        return Err(ApplyError::Blocked(Blocked::NoGuaranteedMod));
                     };
                     for (s, p) in dist {
                         if self.can_add(&s, m) {
-                            for (vals, q) in split.of(m) {
-                                next.push((with(&s, m, vals.clone()), p * q));
+                            if allowed(m) {
+                                for (vals, q) in split.of(m) {
+                                    next.push((with(&s, m, vals.clone()), p * q));
+                                }
                             }
                         } else {
                             next.push((s, p));
@@ -874,9 +1100,23 @@ impl Engine {
                     }
                 }
             }
+            over(next.len())?;
             dist = merge(next);
         }
         Ok(dist)
+    }
+
+    /// The rarity the item ends with after `method` (when the method sets one).
+    pub(crate) fn final_rarity(&self, method: usize, from: Rarity) -> Rarity {
+        self.methods[method]
+            .effects
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                CEffect::SetRarity(r) => Some(*r),
+                _ => None,
+            })
+            .unwrap_or(from)
     }
 
     /// One random outcome of one use.
@@ -898,20 +1138,10 @@ impl Engine {
                     affix,
                 } => {
                     for _ in 0..*count {
-                        let pool = self.pool_of(ctx, &s, *min_level, *affix);
-                        let total: f64 = pool.iter().map(|(_, w)| w.value).sum();
-                        let Some(&(last, _)) = pool.last() else {
+                        let Some(chosen) = self.sample_pick(ctx, &s, *min_level, *affix, rng)
+                        else {
                             break;
                         };
-                        let mut pick = rng.unit() * total;
-                        let mut chosen = last;
-                        for (m, w) in pool {
-                            if pick < w.value {
-                                chosen = m;
-                                break;
-                            }
-                            pick -= w.value;
-                        }
                         let vals = self.roll(chosen, rng);
                         s = with(&s, chosen, vals);
                     }
@@ -1001,11 +1231,12 @@ fn with(s: &State, m: usize, vals: Vec<i32>) -> State {
     t
 }
 
+/// Adds up equal states. Ordered, so results don't depend on hashing.
 pub(crate) fn merge(dist: Dist) -> Dist {
     if dist.len() < 2 {
         return dist;
     }
-    let mut map: HashMap<State, f64> = HashMap::with_capacity(dist.len());
+    let mut map: BTreeMap<State, f64> = BTreeMap::new();
     for (s, p) in dist {
         *map.entry(s).or_default() += p;
     }
@@ -1018,4 +1249,31 @@ fn sort_chances(v: &mut [ModChance]) {
             .total_cmp(&a.probability)
             .then_with(|| a.id.cmp(&b.id))
     });
+}
+
+/// Tiers on one base: among the mods of `on_base` sharing a mod's first group and affix,
+/// ordered by data tier (1 = best), the best one present is tier 1. Mods that can't roll on the
+/// base keep their data tier.
+fn rank_tiers(mods: &[CMod], on_base: &[usize]) -> Vec<u32> {
+    let mut out: Vec<u32> = mods.iter().map(|m| m.tier).collect();
+    let mut by_group: HashMap<(u32, Affix), Vec<usize>> = HashMap::new();
+    for &i in on_base {
+        by_group
+            .entry((mods[i].groups[0], mods[i].affix))
+            .or_default()
+            .push(i);
+    }
+    for list in by_group.values_mut() {
+        list.sort_by_key(|&i| (mods[i].tier, std::cmp::Reverse(mods[i].level)));
+        let mut rank = 0;
+        let mut last = None;
+        for &i in list.iter() {
+            if last != Some(mods[i].tier) {
+                rank += 1;
+                last = Some(mods[i].tier);
+            }
+            out[i] = rank;
+        }
+    }
+    out
 }

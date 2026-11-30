@@ -6,13 +6,19 @@
 //! the expected total cost is the expected cost of one attempt divided by `p`.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::engine::{Ctx, Engine, Error, ReqC, RollSplit, State};
+use crate::engine::{ApplyError, Ctx, Engine, Error, ReqC, RollSplit, State};
+use crate::lumped::Lumped;
+use crate::model::{Concrete, Model};
 use crate::rng::Rng;
 use crate::strategy::{CondC, Instr, Strategy, compile};
 use crate::target::{Item, Target};
+use crate::weights::WeightsOrigin;
 
 /// Live prices, by the name methods list in their cost (e.g. `"Exalted Orb"`), all in one
 /// unit. `pricing::Snapshot::currency_value` fits through [`FnPrices`].
@@ -49,6 +55,16 @@ pub struct Usage {
     pub count: f64,
 }
 
+/// Which model the exact figures come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExactModel {
+    /// Every concrete item (small pools): exact.
+    Concrete,
+    /// Lumped states relative to the target (real pools); see [`crate::lumped`].
+    Lumped,
+}
+
 /// Exact figures, from walking every outcome of an attempt.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Estimate {
@@ -64,13 +80,25 @@ pub struct Estimate {
     pub cost_std_dev: Option<f64>,
     /// Expected currency used until the target is hit (bases not included).
     pub usage: Vec<Usage>,
+    pub model: ExactModel,
+    /// True when the lumped model approximated junk exclusivity.
+    pub approximate: bool,
+}
+
+/// Why a simulation stopped before running every craft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SimStop {
+    Cancelled,
+    TimeBudget,
+    StepBudget,
 }
 
 /// Figures from simulating whole crafts (attempts until a hit).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Simulation {
     pub seed: u64,
-    /// Crafts simulated.
+    /// Crafts started.
     pub runs: u32,
     /// Crafts that hit the target within `max_attempts`.
     pub finished: u32,
@@ -78,22 +106,34 @@ pub struct Simulation {
     pub hits: u64,
     /// `hits / attempts`.
     pub p_hit: f64,
-    /// Over finished crafts; `None` when none finished.
+    /// `attempts / hits` (Wald), over every attempt, unfinished crafts included.
     pub mean_attempts: Option<f64>,
+    /// Total cost of every attempt over `hits` (Wald): unbiased even when crafts were cut off.
     pub mean_cost: Option<f64>,
+    /// Over finished crafts; `None` when some were cut off (it would be biased low).
     pub cost_std_dev: Option<f64>,
     pub p10_cost: Option<f64>,
     pub p50_cost: Option<f64>,
     pub p90_cost: Option<f64>,
+    /// Some crafts were cut off (by `max_attempts` or a budget): their cost so far is used,
+    /// so the percentiles are lower bounds.
+    pub censored: bool,
+    pub stopped: Option<SimStop>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct SimOptions {
     pub runs: u32,
     pub seed: u64,
-    /// A craft that has not hit after this many attempts is counted as unfinished; when the
-    /// first craft doesn't finish, the rest are not run.
+    /// A craft that has not hit after this many attempts is cut off; when none of the first
+    /// 10 crafts hits at all, the rest are not run.
     pub max_attempts: u32,
+    /// Strategy steps for the whole simulation.
+    pub max_steps: u64,
+    /// Wall-clock budget for the whole simulation.
+    pub time_budget: Option<Duration>,
+    /// Set to stop early (checked between attempts).
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Default for SimOptions {
@@ -102,6 +142,9 @@ impl Default for SimOptions {
             runs: 2_000,
             seed: 0x5EED,
             max_attempts: 10_000,
+            max_steps: 20_000_000,
+            time_budget: Some(Duration::from_secs(10)),
+            cancel: None,
         }
     }
 }
@@ -118,10 +161,21 @@ pub struct Evaluation {
     pub simulated: Simulation,
     /// Items without a price, counted as free (the base's name when its price is unknown).
     pub missing_prices: Vec<String>,
+    /// Target requirements no mod can meet on this base (labels): the target is unreachable.
+    pub unreachable: Vec<String>,
+    /// Where the probabilities' weights come from.
+    pub weights: WeightsOrigin,
 }
+
+/// Crafts after which a simulation with no hit at all gives up.
+const EARLY_STOP_RUNS: u32 = 10;
 
 /// Item states the exact evaluation may visit before giving up.
 const EXACT_BUDGET: usize = 200_000;
+/// Deepest chain of method uses the exact evaluation follows (bounded recursion).
+const MAX_DEPTH: u64 = 256;
+/// Pools up to this many mods are evaluated on concrete items, bigger ones lumped.
+const CONCRETE_POOL_LIMIT: usize = 48;
 
 /// A strategy compiled against the engine, a starting item and a target.
 struct Plan<'a> {
@@ -136,6 +190,10 @@ struct Plan<'a> {
     split: RollSplit,
     /// Price of one use, per method index.
     use_price: Vec<f64>,
+    /// Method index → index among the strategy's methods.
+    local: Vec<Option<usize>>,
+    /// The strategy's methods (indices), in order of first use.
+    used: Vec<usize>,
     base_price: f64,
     missing_prices: Vec<String>,
 }
@@ -158,7 +216,7 @@ impl<'a> Plan<'a> {
             Ok(n_target + extra.len() - 1)
         })?;
         reqs.extend(extra);
-        let split = engine.roll_split(&reqs);
+        let split = engine.roll_split(&ctx, &reqs);
 
         let mut missing = Vec::new();
         let use_price = engine
@@ -182,6 +240,15 @@ impl<'a> Plan<'a> {
                     .sum()
             })
             .collect();
+        let used: Vec<usize> = strategy
+            .methods()
+            .iter()
+            .map(|m| engine.method(m))
+            .collect::<Result<_, _>>()?;
+        let mut local = vec![None; engine.data().methods.len()];
+        for (j, &m) in used.iter().enumerate() {
+            local[m] = Some(j);
+        }
         let base_price = match base_price {
             Some(p) => p,
             None => {
@@ -200,13 +267,16 @@ impl<'a> Plan<'a> {
             stop_on_hit: strategy.stop_on_hit,
             split,
             use_price,
+            local,
+            used,
             base_price,
             missing_prices: missing,
         })
     }
 
     fn hit(&self, st: &State) -> bool {
-        self.engine.all_met(&self.reqs[..self.n_target], st)
+        self.engine
+            .all_met(&self.ctx, &self.reqs[..self.n_target], st)
     }
 
     fn holds(&self, c: &CondC, st: &State) -> bool {
@@ -215,22 +285,34 @@ impl<'a> Plan<'a> {
             CondC::TargetMods(k) => {
                 self.reqs[..self.n_target]
                     .iter()
-                    .filter(|r| self.engine.req_met(r, st))
+                    .filter(|r| self.engine.req_met(&self.ctx, r, st))
                     .count() as u32
                     >= *k
             }
-            CondC::HasMod(i) => self.engine.req_met(&self.reqs[*i], st),
+            CondC::HasMod(i) => self.engine.req_met(&self.ctx, &self.reqs[*i], st),
             CondC::FreeAffix(a) => self.engine.has_free(st, *a),
             CondC::Not(c) => !self.holds(c, st),
             CondC::All(cs) => cs.iter().all(|c| self.holds(c, st)),
             CondC::Any(cs) => cs.iter().any(|c| self.holds(c, st)),
         }
     }
+
+    /// Longest chain of method uses one attempt can make (jumps only go forward).
+    fn depth_bound(&self) -> u64 {
+        self.program
+            .iter()
+            .map(|i| match i {
+                Instr::UseUntil { max_uses, .. } => u64::from(*max_uses),
+                _ => 1,
+            })
+            .sum()
+    }
 }
 
 /// Moments of what is left of an attempt from some point on, split by how it ends.
 /// `s1`/`s2`: E[C·1{hit}] and E[C²·1{hit}] (C = cost from here); `f1`/`f2` the same for a
-/// miss; `su`/`fu`: expected uses of each method times the hit/miss indicator.
+/// miss; `su`/`fu`: expected uses of each of the strategy's methods times the hit/miss
+/// indicator.
 #[derive(Debug, Clone)]
 struct Moments {
     ps: f64,
@@ -257,8 +339,14 @@ impl Moments {
         }
     }
 
-    /// Adds `p ×` (this child after paying `c` for one use of `method`).
-    fn add(&mut self, p: f64, c: f64, method: usize, child: &Moments) {
+    fn zero(methods: usize) -> Self {
+        let mut m = Self::leaf(false, methods);
+        m.pf = 0.0;
+        m
+    }
+
+    /// Adds `p ×` (this child after paying `c` for one use of the strategy's method `local`).
+    fn add(&mut self, p: f64, c: f64, local: usize, child: &Moments) {
         self.ps += p * child.ps;
         self.s1 += p * (child.s1 + c * child.ps);
         self.s2 += p * (child.s2 + 2.0 * c * child.s1 + c * c * child.ps);
@@ -266,61 +354,73 @@ impl Moments {
         self.f1 += p * (child.f1 + c * child.pf);
         self.f2 += p * (child.f2 + 2.0 * c * child.f1 + c * c * child.pf);
         for j in 0..self.su.len() {
-            let own = if j == method { 1.0 } else { 0.0 };
+            let own = if j == local { 1.0 } else { 0.0 };
             self.su[j] += p * (child.su[j] + own * child.ps);
             self.fu[j] += p * (child.fu[j] + own * child.pf);
         }
     }
-
-    fn zero(methods: usize) -> Self {
-        let mut m = Self::leaf(false, methods);
-        m.pf = 0.0;
-        m
-    }
 }
 
-struct Exact<'p, 'a> {
+struct Exact<'p, 'a, M: Model> {
     plan: &'p Plan<'a>,
-    memo: HashMap<(usize, u32, State), Moments>,
+    model: &'p M,
+    target: u64,
+    memo: HashMap<(usize, u32, M::S), Moments>,
 }
 
-impl Exact<'_, '_> {
-    fn eval(&mut self, pc: usize, k: u32, st: &State) -> Result<Moments, Error> {
+impl<M: Model> Exact<'_, '_, M> {
+    fn hit(&self, s: &M::S) -> bool {
+        self.model.sat(s) & self.target == self.target
+    }
+
+    fn holds(&self, c: &CondC, s: &M::S) -> bool {
+        match c {
+            CondC::TargetHit => self.hit(s),
+            CondC::TargetMods(k) => (self.model.sat(s) & self.target).count_ones() >= *k,
+            CondC::HasMod(i) => self.model.sat(s) & (1 << i) != 0,
+            CondC::FreeAffix(a) => self.model.has_free(s, *a),
+            CondC::Not(c) => !self.holds(c, s),
+            CondC::All(cs) => cs.iter().all(|c| self.holds(c, s)),
+            CondC::Any(cs) => cs.iter().any(|c| self.holds(c, s)),
+        }
+    }
+
+    fn eval(&mut self, pc: usize, k: u32, s: &M::S) -> Result<Moments, Error> {
         let plan = self.plan;
-        let n = plan.use_price.len();
-        if plan.stop_on_hit && plan.hit(st) {
+        let n = plan.used.len();
+        if plan.stop_on_hit && self.hit(s) {
             return Ok(Moments::leaf(true, n));
         }
         let Some(instr) = plan.program.get(pc) else {
-            return Ok(Moments::leaf(plan.hit(st), n));
+            return Ok(Moments::leaf(self.hit(s), n));
         };
-        let key = (pc, k, st.clone());
+        let key = (pc, k, s.clone());
         if let Some(m) = self.memo.get(&key) {
             return Ok(m.clone());
         }
         let out = match instr {
-            Instr::Use(m) => self.use_method(*m, st, (pc + 1, 0), (pc + 1, 0))?,
+            Instr::Use(m) => self.use_method(*m, s, (pc + 1, 0), (pc + 1, 0))?,
             Instr::UseUntil {
                 method,
                 until,
                 max_uses,
             } => {
-                if k >= *max_uses || plan.holds(until, st) {
-                    self.eval(pc + 1, 0, st)?
+                if k >= *max_uses || self.holds(until, s) {
+                    self.eval(pc + 1, 0, s)?
                 } else {
-                    self.use_method(*method, st, (pc, k + 1), (pc + 1, 0))?
+                    self.use_method(*method, s, (pc, k + 1), (pc + 1, 0))?
                 }
             }
             Instr::JumpUnless { condition, to } => {
-                if plan.holds(condition, st) {
-                    self.eval(pc + 1, 0, st)?
+                if self.holds(condition, s) {
+                    self.eval(pc + 1, 0, s)?
                 } else {
-                    self.eval(*to, 0, st)?
+                    self.eval(*to, 0, s)?
                 }
             }
-            Instr::Jump(to) => self.eval(*to, 0, st)?,
+            Instr::Jump(to) => self.eval(*to, 0, s)?,
             Instr::Restart => Moments::leaf(false, n),
-            Instr::Stop => Moments::leaf(plan.hit(st), n),
+            Instr::Stop => Moments::leaf(self.hit(s), n),
         };
         if self.memo.len() >= EXACT_BUDGET {
             return Err(Error::TooLarge);
@@ -333,38 +433,55 @@ impl Exact<'_, '_> {
     fn use_method(
         &mut self,
         method: usize,
-        st: &State,
+        s: &M::S,
         next: (usize, u32),
         skip: (usize, u32),
     ) -> Result<Moments, Error> {
-        let plan = self.plan;
-        let dist = match plan.engine.apply_exact(&plan.ctx, st, method, &plan.split) {
+        let dist = match self.model.apply(s, method) {
             Ok(d) => d,
-            Err(_) => return self.eval(skip.0, skip.1, st),
+            Err(ApplyError::Blocked(_)) => return self.eval(skip.0, skip.1, s),
+            Err(ApplyError::TooLarge) => return Err(Error::TooLarge),
         };
+        let plan = self.plan;
         let c = plan.use_price[method];
-        let mut out = Moments::zero(plan.use_price.len());
-        for (s, p) in &dist {
-            let child = self.eval(next.0, next.1, s)?;
-            out.add(*p, c, method, &child);
+        let local = plan.local[method].unwrap_or(usize::MAX);
+        let mut out = Moments::zero(plan.used.len());
+        for (t, p) in &dist {
+            let child = self.eval(next.0, next.1, t)?;
+            out.add(*p, c, local, &child);
         }
         Ok(out)
     }
 }
 
-/// One simulated attempt: whether it hit and what it cost (base excluded).
-fn attempt(plan: &Plan<'_>, rng: &mut Rng) -> (bool, f64) {
+/// One simulated attempt.
+enum Attempt {
+    Hit(f64),
+    Miss(f64),
+    /// The step budget ran out mid-attempt.
+    OutOfSteps(f64),
+}
+
+fn attempt(plan: &Plan<'_>, rng: &mut Rng, steps: &mut u64, max_steps: u64) -> Attempt {
     let mut st = plan.start.clone();
     let mut cost = 0.0;
     let mut pc = 0;
     let mut k = 0u32;
     loop {
         if plan.stop_on_hit && plan.hit(&st) {
-            return (true, cost);
+            return Attempt::Hit(cost);
         }
         let Some(instr) = plan.program.get(pc) else {
-            return (plan.hit(&st), cost);
+            return if plan.hit(&st) {
+                Attempt::Hit(cost)
+            } else {
+                Attempt::Miss(cost)
+            };
         };
+        *steps += 1;
+        if *steps > max_steps {
+            return Attempt::OutOfSteps(cost);
+        }
         match instr {
             Instr::Use(m) => {
                 if let Ok(next) = plan.engine.apply_sample(&plan.ctx, &st, *m, rng) {
@@ -398,8 +515,14 @@ fn attempt(plan: &Plan<'_>, rng: &mut Rng) -> (bool, f64) {
                 };
             }
             Instr::Jump(to) => pc = *to,
-            Instr::Restart => return (false, cost),
-            Instr::Stop => return (plan.hit(&st), cost),
+            Instr::Restart => return Attempt::Miss(cost),
+            Instr::Stop => {
+                return if plan.hit(&st) {
+                    Attempt::Hit(cost)
+                } else {
+                    Attempt::Miss(cost)
+                };
+            }
         }
     }
 }
@@ -408,7 +531,9 @@ impl Engine {
     /// Exact chance and cost of `strategy` reaching `target` from `start`.
     ///
     /// `base_price` is what a new starting item costs (in the same unit as `prices`).
-    /// Returns [`Error::TooLarge`] when an attempt has too many distinct item states.
+    /// Small pools are walked item by item; real pools on lumped states
+    /// ([`Estimate::model`], [`Estimate::approximate`]). [`Error::TooLarge`] when even that is
+    /// too big, or when `max_uses` chains are deeper than the evaluator follows.
     pub fn evaluate_exact(
         &self,
         start: &Item,
@@ -421,7 +546,40 @@ impl Engine {
         exact(&plan)
     }
 
-    /// Monte Carlo over whole crafts (attempts until the target is hit).
+    /// [`Engine::evaluate_exact`] on a chosen model (to compare the lumped model with the
+    /// concrete one, or force either).
+    pub fn evaluate_exact_with(
+        &self,
+        model: ExactModel,
+        start: &Item,
+        strategy: &Strategy,
+        target: &Target,
+        prices: &dyn Prices,
+        base_price: Option<f64>,
+    ) -> Result<Estimate, Error> {
+        let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
+        if plan.reqs.len() > 64 || plan.depth_bound() > MAX_DEPTH {
+            return Err(Error::TooLarge);
+        }
+        match model {
+            ExactModel::Concrete => {
+                let m = Concrete {
+                    engine: plan.engine,
+                    ctx: &plan.ctx,
+                    start: &plan.start,
+                    reqs: &plan.reqs,
+                    split: &plan.split,
+                };
+                exact_with(&plan, &m, model)
+            }
+            ExactModel::Lumped => {
+                let m = Lumped::new(self, &plan.ctx, &plan.start, &plan.reqs, &plan.split)?;
+                exact_with(&plan, &m, model)
+            }
+        }
+    }
+
+    /// Monte Carlo over whole crafts (attempts until the target is hit), on concrete items.
     pub fn simulate(
         &self,
         start: &Item,
@@ -429,7 +587,7 @@ impl Engine {
         target: &Target,
         prices: &dyn Prices,
         base_price: Option<f64>,
-        options: SimOptions,
+        options: &SimOptions,
     ) -> Result<Simulation, Error> {
         let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
         Ok(simulate(&plan, options))
@@ -443,7 +601,7 @@ impl Engine {
         target: &Target,
         prices: &dyn Prices,
         base_price: Option<f64>,
-        options: SimOptions,
+        options: &SimOptions,
     ) -> Result<Evaluation, Error> {
         let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
         let exact = match exact(&plan) {
@@ -451,6 +609,11 @@ impl Engine {
             Err(Error::TooLarge) => None,
             Err(e) => return Err(e),
         };
+        let unreachable = self
+            .unreachable(&plan.ctx, &plan.reqs[..plan.n_target])
+            .into_iter()
+            .map(|i| self.label(&target.requirements[i]))
+            .collect::<Result<_, _>>()?;
         Ok(Evaluation {
             strategy: strategy.name.clone(),
             source: self.data().source.clone(),
@@ -458,16 +621,46 @@ impl Engine {
             exact,
             simulated: simulate(&plan, options),
             missing_prices: plan.missing_prices.clone(),
+            unreachable,
+            weights: self.weights_origin(),
         })
     }
 }
 
 fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
+    if plan.reqs.len() > 64 || plan.depth_bound() > MAX_DEPTH {
+        return Err(Error::TooLarge);
+    }
+    if plan.ctx.rollable.len() <= CONCRETE_POOL_LIMIT {
+        let model = Concrete {
+            engine: plan.engine,
+            ctx: &plan.ctx,
+            start: &plan.start,
+            reqs: &plan.reqs,
+            split: &plan.split,
+        };
+        match exact_with(plan, &model, ExactModel::Concrete) {
+            Err(Error::TooLarge) => {}
+            other => return other,
+        }
+    }
+    let model = Lumped::new(plan.engine, &plan.ctx, &plan.start, &plan.reqs, &plan.split)?;
+    exact_with(plan, &model, ExactModel::Lumped)
+}
+
+fn exact_with<M: Model>(plan: &Plan<'_>, model: &M, kind: ExactModel) -> Result<Estimate, Error> {
+    let target = if plan.n_target == 64 {
+        u64::MAX
+    } else {
+        (1u64 << plan.n_target) - 1
+    };
     let mut ex = Exact {
         plan,
+        model,
+        target,
         memo: HashMap::new(),
     };
-    let m = ex.eval(0, 0, &plan.start)?;
+    let m = ex.eval(0, 0, &model.start())?;
     let b = plan.base_price;
     // Add the base, paid once per attempt.
     let s1 = m.s1 + b * m.ps;
@@ -498,12 +691,12 @@ fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
 
     let mut usage: Vec<Usage> = Vec::new();
     if p > 0.0 {
-        for (i, def) in plan.engine.data().methods.iter().enumerate() {
-            let uses = (m.su[i] + m.fu[i]) / p;
+        for (j, &i) in plan.used.iter().enumerate() {
+            let uses = (m.su[j] + m.fu[j]) / p;
             if uses <= 0.0 {
                 continue;
             }
-            for c in def.cost_items() {
+            for c in plan.engine.data().methods[i].cost_items() {
                 let count = uses * f64::from(c.count);
                 match usage.iter_mut().find(|u| u.item == c.item) {
                     Some(u) => u.count += count,
@@ -523,48 +716,90 @@ fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
         expected_cost,
         cost_std_dev,
         usage,
+        model: kind,
+        approximate: model.approximate(),
     })
 }
 
-fn simulate(plan: &Plan<'_>, options: SimOptions) -> Simulation {
+fn simulate(plan: &Plan<'_>, options: &SimOptions) -> Simulation {
+    let started = Instant::now();
     let mut rng = Rng::new(options.seed);
-    let mut costs = Vec::with_capacity(options.runs as usize);
-    let mut attempts_done: Vec<u32> = Vec::with_capacity(options.runs as usize);
-    let (mut attempts, mut hits, mut runs) = (0u64, 0u64, 0u32);
-    for run in 0..options.runs {
+    let mut totals = Vec::with_capacity(options.runs as usize);
+    let mut finished_totals = Vec::with_capacity(options.runs as usize);
+    let (mut attempts, mut hits, mut runs, mut steps) = (0u64, 0u64, 0u32, 0u64);
+    let mut spent = 0.0;
+    let mut stopped = None;
+    'runs: for run in 0..options.runs {
         runs += 1;
         let mut total = 0.0;
         let mut finished = false;
-        for n in 1..=options.max_attempts {
-            let (hit, cost) = attempt(plan, &mut rng);
-            total += plan.base_price + cost;
+        for _ in 0..options.max_attempts {
+            if attempts % 64 == 0 {
+                if options
+                    .cancel
+                    .as_ref()
+                    .is_some_and(|c| c.load(Ordering::Relaxed))
+                {
+                    stopped = Some(SimStop::Cancelled);
+                } else if options.time_budget.is_some_and(|b| started.elapsed() > b) {
+                    stopped = Some(SimStop::TimeBudget);
+                }
+                if stopped.is_some() {
+                    totals.push(total);
+                    break 'runs;
+                }
+            }
+            let outcome = attempt(plan, &mut rng, &mut steps, options.max_steps);
+            let (hit, cost) = match outcome {
+                Attempt::Hit(c) => (true, c),
+                Attempt::Miss(c) => (false, c),
+                Attempt::OutOfSteps(c) => {
+                    // A cut attempt is not counted: it would bias the hit rate.
+                    total += plan.base_price + c;
+                    stopped = Some(SimStop::StepBudget);
+                    totals.push(total);
+                    break 'runs;
+                }
+            };
+            let c = plan.base_price + cost;
+            total += c;
+            spent += c;
             attempts += 1;
             if hit {
                 hits += 1;
-                costs.push(total);
-                attempts_done.push(n);
                 finished = true;
                 break;
             }
         }
-        if !finished && run == 0 {
+        totals.push(total);
+        if finished {
+            finished_totals.push(total);
+        } else if hits == 0 && run + 1 >= EARLY_STOP_RUNS {
+            // Nothing hit in the first crafts: the target is out of reach this way.
             break;
         }
     }
 
-    let finished = costs.len() as u32;
-    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-    let (mean_cost, cost_std_dev) = if costs.is_empty() {
-        (None, None)
-    } else {
-        let m = mean(&costs);
-        let var = costs.iter().map(|c| (c - m) * (c - m)).sum::<f64>() / costs.len() as f64;
-        (Some(m), Some(var.sqrt()))
-    };
-    let mean_attempts = (!attempts_done.is_empty()).then(|| {
-        attempts_done.iter().map(|&a| f64::from(a)).sum::<f64>() / attempts_done.len() as f64
+    let finished = finished_totals.len() as u32;
+    let censored = finished < runs;
+    let cost_std_dev = (!censored && !finished_totals.is_empty()).then(|| {
+        let n = finished_totals.len() as f64;
+        let m = finished_totals.iter().sum::<f64>() / n;
+        (finished_totals
+            .iter()
+            .map(|c| (c - m) * (c - m))
+            .sum::<f64>()
+            / n)
+            .sqrt()
     });
-    costs.sort_by(f64::total_cmp);
+    totals.sort_by(f64::total_cmp);
+    let pct = |q| {
+        if hits == 0 {
+            None
+        } else {
+            percentile(&totals, q)
+        }
+    };
     Simulation {
         seed: options.seed,
         runs,
@@ -576,12 +811,14 @@ fn simulate(plan: &Plan<'_>, options: SimOptions) -> Simulation {
         } else {
             hits as f64 / attempts as f64
         },
-        mean_attempts,
-        mean_cost,
+        mean_attempts: (hits > 0).then(|| attempts as f64 / hits as f64),
+        mean_cost: (hits > 0).then(|| spent / hits as f64),
         cost_std_dev,
-        p10_cost: percentile(&costs, 0.10),
-        p50_cost: percentile(&costs, 0.50),
-        p90_cost: percentile(&costs, 0.90),
+        p10_cost: pct(0.10),
+        p50_cost: pct(0.50),
+        p90_cost: pct(0.90),
+        censored,
+        stopped,
     }
 }
 
