@@ -2,5 +2,10 @@
   "league": "Forbidden Rites",
   "repoe_pin": "4eb0262760c83dde068921479bfa689bb9d576cd",
   "extracted": "2026-11-30",
-  "dat_patch": "0.5.5.10"
+  "dat_patch": "0.5.5.10",
+  "dat_tables": {
+    "Essences": "98d43892994e6f0d7bd9d101523ebe5d59e27af4d614d4527485729fe3e1df84",
+    "EssenceMods": "d03a1a6cb72c50edc9678213b03f60025c7543dc8efd97a8926b8a3b40d4dc37",
+    "EssenceTargetItemCategories": "94fe1ea47a65f08c49af9a92a0009729af895f613bb0cce6c08a1eaa7fd3cccf"
+  }
 }

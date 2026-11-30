@@ -10,6 +10,7 @@
 //! - Nothing here reads files or the network: the shell loads the league and passes the
 //!   poe2scout rates.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use ::domain::{
     StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
 };
 
-use crate::data::{Affix, ModDef, ModKind};
+use crate::data::{Affix, Effect, ModDef, ModKind};
 use crate::engine::{Engine, Error};
 use crate::evaluate::Prices;
 use crate::from_parsed::normalize;
@@ -68,6 +69,8 @@ pub struct MappedTarget {
     pub fractured: Vec<usize>,
     /// Requirements the source item got from desecration: the plans desecrate for them.
     pub desecrated: Vec<usize>,
+    /// What the mapping decided that the player should know (a line marked crafted).
+    pub notes: Vec<String>,
 }
 
 /// `domain::Rates` as the engine's [`Prices`]: currencies by poe2scout name, in the base
@@ -150,8 +153,46 @@ impl EnginePlanner {
         let mut stats = Vec::new();
         let mut fractured = Vec::new();
         let mut desecrated = Vec::new();
+        let mut notes = Vec::new();
         for stat in &target.stats {
-            match self.requirement(tags, &tiers, stat, item_level, tier_tolerance)? {
+            // An essence-only mod: no tier, no value (the essence gives its one mod).
+            let mut from_essence = false;
+            let found = if stat.origin == StatOrigin::Crafted {
+                // Marked crafted on the source (PoB marks essence mods so): the mod it is
+                // when it rolls, else the essence that gives it, else left out.
+                match self.requirement(tags, &tiers, stat, item_level, tier_tolerance) {
+                    Ok(Some(found)) => {
+                        notes.push(format!(
+                            "\"{}\" is marked crafted on the source item: planned as the mod it is (rolled or from an essence).",
+                            stat.template
+                        ));
+                        Some(found)
+                    }
+                    Ok(None) | Err(CraftError::Unreachable) => {
+                        match self.essence_requirement(tags, stat) {
+                            Some((r, names)) => {
+                                notes.push(format!(
+                                    "\"{}\" is marked crafted on the source item: only {names} gives it, so the plans use that essence.",
+                                    stat.template
+                                ));
+                                from_essence = true;
+                                Some((r, None))
+                            }
+                            None => {
+                                notes.push(format!(
+                                    "Crafted mod left out: {} (no essence in the crafting data gives it).",
+                                    stat.template
+                                ));
+                                continue;
+                            }
+                        }
+                    }
+                    Err(e) => return Err(e),
+                }
+            } else {
+                self.requirement(tags, &tiers, stat, item_level, tier_tolerance)?
+            };
+            match found {
                 Some((r, tier)) => {
                     // Two lines of one hybrid mod are one requirement.
                     let index = match requirements.iter().position(|x| x.group == r.group) {
@@ -171,8 +212,12 @@ impl EnginePlanner {
                         _ => {}
                     }
                     stats.push(StatTarget {
-                        max_tier: tier.or(stat.max_tier),
-                        min: if tier.is_some() || stat.max_tier.is_some() {
+                        max_tier: if from_essence {
+                            None
+                        } else {
+                            tier.or(stat.max_tier)
+                        },
+                        min: if from_essence || tier.is_some() || stat.max_tier.is_some() {
                             None
                         } else {
                             stat.min
@@ -206,6 +251,14 @@ impl EnginePlanner {
                         })
                         .map(|d| d.level)
                         .min()
+                        // An essence-only mod: its own level.
+                        .or_else(|| {
+                            data.mods
+                                .iter()
+                                .filter(|d| meets(&tiers, d, r))
+                                .map(|d| d.level)
+                                .min()
+                        })
                         .unwrap_or(MAX_ITEM_LEVEL)
                 })
                 .max()
@@ -223,6 +276,7 @@ impl EnginePlanner {
             stats,
             fractured,
             desecrated,
+            notes,
         })
     }
 
@@ -348,6 +402,72 @@ impl EnginePlanner {
         Ok(Some((requirement, rolled)))
     }
 
+    /// A requirement for a mod only an essence gives (it never rolls): the mod whose text is
+    /// `stat`'s among the guaranteed mods of the essences that apply to the base (each
+    /// essence gives the first entry the base's tags match). With the essences' names.
+    fn essence_requirement(
+        &self,
+        tags: &[String],
+        stat: &StatTarget,
+    ) -> Option<(Requirement, String)> {
+        let data = self.engine.data();
+        let want = normalize(&stat.template);
+        let side = match stat.kind {
+            StatKind::Prefix => Some(Affix::Prefix),
+            StatKind::Suffix => Some(Affix::Suffix),
+            _ => None,
+        };
+        let mut found: Option<(&ModDef, usize)> = None;
+        let mut names: Vec<&str> = Vec::new();
+        for m in &data.methods {
+            for e in &m.effects {
+                let Effect::AddGuaranteed { mods } = e else {
+                    continue;
+                };
+                let Some(g) = mods
+                    .iter()
+                    .find(|g| g.tags.iter().all(|t| tags.contains(t)))
+                else {
+                    continue;
+                };
+                let Some((def, line)) = data
+                    .mods
+                    .iter()
+                    .filter(|d| d.id == g.mod_id && side.is_none_or(|a| d.affix == a))
+                    .find_map(|d| {
+                        d.text
+                            .split('\n')
+                            .position(|l| normalize(l) == want)
+                            .map(|i| (d, i))
+                    })
+                else {
+                    continue;
+                };
+                if found.is_none_or(|(f, _)| f.groups.first() == def.groups.first()) {
+                    found.get_or_insert((def, line));
+                    if !names.contains(&m.name.as_str()) {
+                        names.push(&m.name);
+                    }
+                }
+            }
+        }
+        let (def, line) = found?;
+        let group = def.groups.first()?;
+        let names = names.join(" or ");
+        Some((
+            Requirement {
+                group: group.clone(),
+                max_tier: None,
+                stat: (line > 0)
+                    .then(|| def.stats.get(line).map(|s| s.id.clone()))
+                    .flatten(),
+                min_value: None,
+                label: Some(format!("{} (from {names})", stat.template)),
+            },
+            names,
+        ))
+    }
+
     /// The optimizer's ranking for a mapped target.
     fn optimize(
         &self,
@@ -425,9 +545,12 @@ impl CraftPlanner for EnginePlanner {
             .cancel
             .as_ref()
             .is_some_and(|c| c.load(Ordering::Relaxed));
+        let mut notes = target.notes.clone();
+        notes.extend(mapped.notes.iter().cloned());
         let planned = CraftTarget {
             min_item_level: Some(mapped.item_level),
             stats: mapped.stats.clone(),
+            notes,
             ..target.clone()
         };
         let weights = weights_origin(self.engine.weights_origin());
@@ -535,11 +658,15 @@ pub fn craft_plan_tool(
     let plans = planner
         .plans(&craft, rates, None, request)
         .map_err(failed)?;
+    let timed_out = plans.timed_out;
     plans
         .options
         .into_iter()
         .next()
-        .map(|o| ToolOutput::CraftPlan(Box::new(o.plan)))
+        .map(|o| ToolOutput::CraftPlan {
+            plan: Box::new(o.plan),
+            timed_out,
+        })
         .ok_or_else(|| failed(CraftError::Unreachable))
 }
 
@@ -558,10 +685,13 @@ fn label(stat: &StatTarget, max_tier: Option<u32>, min: Option<i32>) -> String {
 }
 
 /// The tier (1 = best) a roll of `values` on this line falls in, plus `tolerance` tiers,
-/// among `mods` (one group, on the base). A mod whose ranges hold every value is the one
-/// rolled; when several do (overlapping ranges), the worst of them. When none does (a value
-/// changed by something else), the worst tier whose top reaches every value; above every
-/// roll (sanctified, legacy), the best tier. `None` only without mods.
+/// among `mods` (one group, on the base). Each value gives the tiers it fits: those whose
+/// range holds it; between two ranges (changed by something else), the worst tier whose
+/// top reaches it; above every range (sanctified, legacy), the best tier. The roll's tier
+/// is the worst tier every value fits (overlapping ranges: the conservative one). When the
+/// values disagree ("Adds 25 to 250": 25 is above every tier 1 minimum, 250 is a tier 2
+/// maximum), the worst of each value's best fit: never more than a value shows. `None`
+/// only without mods.
 fn tier_of_roll(
     tiers: &Tiers,
     mods: &[&ModDef],
@@ -571,42 +701,61 @@ fn tier_of_roll(
 ) -> Option<u32> {
     let tier = |d: &ModDef| tiers.get(&d.id).copied().unwrap_or(d.tier);
     // The stats of this line: every stat for a one-line mod, else the line's own stat.
-    let ranges = |d: &ModDef| -> Vec<(f64, f64)> {
-        let stats: Vec<_> = if d.text.split('\n').count() == 1 {
-            d.stats.iter().collect()
+    let range = |d: &ModDef, i: usize| -> Option<(f64, f64)> {
+        let s = if d.text.split('\n').count() == 1 {
+            d.stats.get(i)
         } else {
-            d.stats.get(line).into_iter().collect()
-        };
-        stats
-            .into_iter()
-            .map(|s| (f64::from(s.min.min(s.max)), f64::from(s.min.max(s.max))))
-            .collect()
-    };
-    let holds = |d: &ModDef| {
-        let r = ranges(d);
-        !r.is_empty()
-            && values
-                .iter()
-                .zip(&r)
-                .all(|(v, (lo, hi))| v.round() >= *lo && v.round() <= *hi)
+            (i == 0).then(|| d.stats.get(line)).flatten()
+        }?;
+        Some((f64::from(s.min.min(s.max)), f64::from(s.min.max(s.max))))
     };
     let worst = mods.iter().map(|d| tier(d)).max()?;
     let best = mods.iter().map(|d| tier(d)).min()?;
-    // Every value of the line counts ("Adds 9 to 313": the 313 tells the tier apart).
-    let reaches = |d: &ModDef| {
-        let r = ranges(d);
-        !r.is_empty() && values.iter().zip(&r).all(|(v, (_, hi))| *hi >= v.round())
-    };
-    let rolled = mods
+    // The tiers each value fits (`None`: the value says nothing, e.g. no such stat).
+    let fits: Vec<BTreeSet<u32>> = values
         .iter()
-        .filter(|d| holds(d))
-        .map(|d| tier(d))
-        .max()
-        // A value changed by something else: the worst tier whose top reaches every value.
-        .or_else(|| mods.iter().filter(|d| reaches(d)).map(|d| tier(d)).max())
-        // Above every roll (sanctified, legacy, corrupted): the best tier, never the exact
-        // value.
-        .unwrap_or(best);
+        .enumerate()
+        .filter_map(|(i, v)| {
+            let v = v.round();
+            let ranged: Vec<(u32, f64, f64)> = mods
+                .iter()
+                .filter_map(|d| range(d, i).map(|(lo, hi)| (tier(d), lo, hi)))
+                .collect();
+            if ranged.is_empty() {
+                return None;
+            }
+            let held: BTreeSet<u32> = ranged
+                .iter()
+                .filter(|(_, lo, hi)| v >= *lo && v <= *hi)
+                .map(|(t, ..)| *t)
+                .collect();
+            if !held.is_empty() {
+                return Some(held);
+            }
+            let reached = ranged
+                .iter()
+                .filter(|(_, _, hi)| *hi >= v)
+                .map(|(t, ..)| *t)
+                .max();
+            Some(BTreeSet::from([reached.unwrap_or(best)]))
+        })
+        .collect();
+    let rolled = match fits.split_first() {
+        None => best,
+        Some((first, rest)) => {
+            let common: BTreeSet<u32> = rest.iter().fold(first.clone(), |acc, f| {
+                acc.intersection(f).copied().collect()
+            });
+            match common.iter().max() {
+                Some(t) => *t,
+                None => fits
+                    .iter()
+                    .filter_map(|f| f.iter().min().copied())
+                    .max()
+                    .unwrap_or(best),
+            }
+        }
+    };
     Some(rolled.saturating_add(tolerance).min(worst))
 }
 
@@ -663,8 +812,11 @@ mod tests {
         let tier = |v: &[f64]| tier_of_roll(&tiers, &refs, 0, v, 0);
         assert_eq!(tier(&[9.0, 313.0]), Some(1), "the 313 is tier 1");
         assert_eq!(tier(&[5.0, 250.0]), Some(2));
-        // Between two tiers: the worst tier whose top reaches both values.
+        // Between two tiers: the worst tier whose top reaches the value.
         assert_eq!(tier(&[1.0, 235.0]), Some(2));
+        // The values disagree: 25 is above every minimum (tier 1), 250 is a tier 2 maximum.
+        // Conservative: tier 2, never more than a value shows.
+        assert_eq!(tier(&[25.0, 250.0]), Some(2));
         // Above every roll (sanctified, legacy): tier 1, never an exact value.
         assert_eq!(tier(&[25.0, 400.0]), Some(1));
         assert_eq!(tier(&[9.0, 400.0]), Some(1));

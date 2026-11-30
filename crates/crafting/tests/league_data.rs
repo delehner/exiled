@@ -120,9 +120,15 @@ fn every_league_folder_holds_together() {
         }
 
         // Source tiers: within a mod type and affix, higher level never means a worse tier.
+        // Only mods that roll: an essence's guaranteed mod (no weight) shares the type of
+        // the rolled ones without being one of their tiers.
         let mut by_type: HashMap<(&str, Affix, ModKind), Vec<&crafting::data::ModDef>> =
             HashMap::new();
-        for m in &data.mods {
+        for m in data
+            .mods
+            .iter()
+            .filter(|m| m.weights.iter().any(|w| w.weight > 0))
+        {
             by_type
                 .entry((league.mod_types[&m.id].as_str(), m.affix, m.kind))
                 .or_default()

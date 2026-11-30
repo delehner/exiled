@@ -4,8 +4,10 @@
 //!
 //! The tables are exported with [`pathofexile-dat`](https://github.com/SnosMe/poe-dat-viewer)
 //! (MIT) from GGG's patch CDN for the league's pinned game version (`dat_patch` in
-//! `league.json`), into the xtask cache: `npx --yes pathofexile-dat@<pin>` run in
-//! `<cache>/dat/<patch>/` with `xtask/dat/config.json`. Nothing of it is committed; only the
+//! `league.json`), into the xtask cache: the exact tool tree of `xtask/dat/package-lock.json` (`npm ci
+//! --ignore-scripts`, then `npx --no-install pathofexile-dat`) run in `<cache>/dat/<patch>/`
+//! with `xtask/dat/config.json`; the exported tables must match the SHA-256 pins of
+//! `league.json` (`dat_tables`). Nothing of it is committed; only the
 //! resulting `data/<league>/essences.json` goes into the published bundle.
 //!
 //! Each essence becomes one method: `essence` (magic → rare with its mod) or
@@ -85,15 +87,62 @@ pub fn export(cache: &Path, patch: &str) -> Result<PathBuf, String> {
     )
     .map_err(|e| format!("writing config.json: {e}"))?;
     eprintln!("exporting the essence tables of {patch} with {DAT_TOOL} (GGG patch CDN)");
-    let status = Command::new("npx")
-        .args(["--yes", DAT_TOOL])
-        .current_dir(&dir)
-        .status()
-        .map_err(|e| format!("running npx {DAT_TOOL}: {e}"))?;
-    if !status.success() {
-        return Err(format!("npx {DAT_TOOL} failed ({status})"));
-    }
+    run_dat_tool(&dir)?;
     Ok(tables)
+}
+
+/// The essence tables whose SHA-256 `league.json` pins per `dat_patch` (`dat_tables`).
+pub const PINNED_TABLES: [&str; 3] = ["Essences", "EssenceMods", "EssenceTargetItemCategories"];
+
+/// Runs the pinned `pathofexile-dat` in `dir` (which holds its `config.json`): installs the
+/// exact tool tree of `xtask/dat/package-lock.json` there (`npm ci --ignore-scripts`), then
+/// runs it from that tree only (`npx --no-install`). Argument lists, never a shell; each
+/// exit status checked.
+pub fn run_dat_tool(dir: &Path) -> Result<(), String> {
+    let pinned = crate::workspace().join("xtask/dat");
+    for f in ["package.json", "package-lock.json"] {
+        fs::copy(pinned.join(f), dir.join(f))
+            .map_err(|e| format!("copying xtask/dat/{f} to {}: {e}", dir.display()))?;
+    }
+    let run = |program: &str, args: &[&str]| -> Result<(), String> {
+        let status = Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .map_err(|e| format!("running {program} {}: {e}", args.join(" ")))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("{program} {} failed ({status})", args.join(" ")))
+        }
+    };
+    run(
+        "npm",
+        &["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+    )?;
+    run("npx", &["--no-install", "pathofexile-dat"])
+}
+
+/// Checks the exported essence tables in `dir` against the SHA-256 pins of `league.json`
+/// (`dat_tables`): a different tool, schema or game file changes them, and the build fails
+/// instead of publishing essences read with the wrong columns.
+pub fn verify_tables(dir: &Path, pins: &BTreeMap<String, String>) -> Result<(), String> {
+    for name in PINNED_TABLES {
+        let pin = pins.get(name).ok_or_else(|| {
+            format!("league.json: dat_tables has no SHA-256 for {name} (pin the export)")
+        })?;
+        let path = dir.join(format!("{name}.json"));
+        let bytes = fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+        let got = crafting::remote::sha256_hex(&bytes);
+        if &got != pin {
+            return Err(format!(
+                "{}: SHA-256 {got}, league.json pins {pin} (tool, schema or game files changed: \
+                 check the export, then update dat_tables)",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn table(dir: &Path, name: &str) -> Result<Vec<Value>, String> {
@@ -115,16 +164,20 @@ fn text_of<'a>(rows: &'a [Value], i: usize, column: &str) -> Option<&'a str> {
     rows.get(i)?[column].as_str().filter(|s| !s.is_empty())
 }
 
-/// Essences kept, by id prefix: the plain kinds (Lesser, normal, Greater, Perfect). The table
-/// also lists the Verisium Alloys (the league's new currency) and the corrupted essences
-/// (Breach, Hysteria...), whose use on an item is not confirmed as an essence's: left out
-/// rather than planned with a guessed mechanic.
-const PLAIN_ESSENCE: [&str; 4] = [
-    "currencyessence",
-    "currencylesseressence",
-    "currencygreateressence",
-    "currencyperfectessence",
-];
+/// The family of a plain essence id (`currency[lesser|greater|perfect]essence<family>[n]`,
+/// e.g. `currencygreateressencelife` → `life`); `None` for the other rows of the table (the
+/// corrupted essences `currencycorruptedessence…`, the Verisium Alloys).
+fn plain_family(id: &str) -> Option<&str> {
+    let rest = id.strip_prefix("currency")?;
+    let rest = ["lesser", "greater", "perfect"]
+        .iter()
+        .find_map(|v| rest.strip_prefix(v))
+        .unwrap_or(rest);
+    let family = rest
+        .strip_prefix("essence")?
+        .trim_end_matches(|c: char| c.is_ascii_digit());
+    (!family.is_empty() && family.chars().all(|c| c.is_ascii_lowercase())).then_some(family)
+}
 
 /// The essences of the exported tables in `dir`, for the kept bases (`(class, tags)`) and
 /// mods (`known` ids). Also returns the guaranteed mods, which the mod list must keep even
@@ -193,6 +246,17 @@ pub fn convert(
         }
     }
 
+    // How many rows of the table each plain family has.
+    let mut families: BTreeMap<String, usize> = BTreeMap::new();
+    for ess in &essences {
+        let id = row(ess, "BaseItemType")
+            .and_then(|b| text_of(&base_types, b, "Id"))
+            .map(|id| id.rsplit('/').next().unwrap_or(id).to_ascii_lowercase());
+        if let Some(f) = id.as_deref().and_then(plain_family) {
+            *families.entry(f.to_string()).or_default() += 1;
+        }
+    }
+
     let mut out = Vec::new();
     for (e, list) in by_essence {
         let Some(ess) = essences.get(e) else {
@@ -212,7 +276,11 @@ pub fn convert(
             .next()
             .unwrap_or(base_id)
             .to_ascii_lowercase();
-        if !PLAIN_ESSENCE.iter().any(|p| id.starts_with(p)) {
+        // Only the plain essences: a family the table has in several tiers (Lesser, plain,
+        // Greater, Perfect). A one-off with a plain-looking id (Hysteria, Delirium in older
+        // tables) and the corrupted essences and Verisium Alloys are left out until their
+        // use on an item is confirmed.
+        if plain_family(&id).is_none_or(|f| families.get(f).copied().unwrap_or(0) < 2) {
             continue;
         }
         let perfect = ess["Perfect"].as_bool().unwrap_or(false);
@@ -262,9 +330,10 @@ mod tests {
     use super::*;
 
     /// A made-up export (`xtask/tests/fixtures/dat/`): one normal essence for rings and
-    /// crossbows, one perfect, one corrupted (random outcome), a row without a mod and one
-    /// with a mod the league doesn't keep, a Verisium Alloy and a corrupted essence with a
-    /// fixed mod (both left out).
+    /// crossbows, one perfect, Hysteria (a random outcome, and also a fixed mod under a
+    /// plain-looking id, `CurrencyEssenceHysteria`), a row without a mod and one with a mod
+    /// the league doesn't keep, a Verisium Alloy and a corrupted essence with a fixed mod
+    /// (all left out but the first two).
     #[test]
     fn converts_the_tables_into_essence_methods() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dat");
@@ -298,6 +367,56 @@ mod tests {
             needed.into_iter().collect::<Vec<_>>(),
             ["EssenceLife2", "EssenceLife4"]
         );
+    }
+
+    /// The pin in the message and the lockfile's are the same version.
+    #[test]
+    fn the_tool_pin_matches_the_lockfile() {
+        let lock: Value = serde_json::from_str(include_str!("../dat/package-lock.json")).unwrap();
+        let version = lock["packages"]["node_modules/pathofexile-dat"]["version"]
+            .as_str()
+            .unwrap();
+        assert_eq!(DAT_TOOL, format!("pathofexile-dat@{version}"));
+        let package: Value = serde_json::from_str(include_str!("../dat/package.json")).unwrap();
+        assert_eq!(package["dependencies"]["pathofexile-dat"], version);
+    }
+
+    #[test]
+    fn exported_tables_must_match_their_pins() {
+        let dat = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dat");
+        let pin = |name: &str| {
+            crafting::remote::sha256_hex(&fs::read(dat.join(format!("{name}.json"))).unwrap())
+        };
+        let mut pins: BTreeMap<String, String> = PINNED_TABLES
+            .iter()
+            .map(|n| (n.to_string(), pin(n)))
+            .collect();
+        assert!(verify_tables(&dat, &pins).is_ok());
+        pins.insert("EssenceMods".into(), "0".repeat(64));
+        assert!(
+            verify_tables(&dat, &pins)
+                .unwrap_err()
+                .contains("EssenceMods")
+        );
+        pins.remove("Essences");
+        assert!(
+            verify_tables(&dat, &pins).is_err(),
+            "a missing pin fails too"
+        );
+    }
+
+    #[test]
+    fn plain_families_are_told_apart() {
+        assert_eq!(plain_family("currencyessencelife2"), Some("life"));
+        assert_eq!(
+            plain_family("currencygreateressencecoldresist"),
+            Some("coldresist")
+        );
+        assert_eq!(plain_family("currencyperfectessencespeed"), Some("speed"));
+        assert_eq!(plain_family("currencyessencehysteria"), Some("hysteria"));
+        assert_eq!(plain_family("currencycorruptedessencebreach"), None);
+        assert_eq!(plain_family("currencyverisiumalloy3"), None);
+        assert_eq!(plain_family("currencyessence"), None);
     }
 
     #[test]
