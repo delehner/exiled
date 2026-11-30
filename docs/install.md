@@ -59,7 +59,7 @@ Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
 ### Updates
 
-Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI do not check for updates until the first release.
+Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, but find nothing until the first release.
 
 ### Quit
 

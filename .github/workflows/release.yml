@@ -1,20 +1,24 @@
 # Builds a signed release of the overlay and publishes it to the auto-update
 # endpoint https://exiled.denilsonlehner.com/updates/latest.json (ADR 0003,
 # docs/release.md):
-#   1. verify: the tag (vX.Y.Z) matches the version in tauri.conf.json,
-#      src-tauri/Cargo.toml and package.json, and the updater public key is
-#      not the placeholder,
-#   2. build (Windows): NSIS installer + updater signature (.sig), signed with
-#      the TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) secrets. No AWS access here,
-#   3. publish (Linux): uploads installer and signature to updates/ in the
-#      site bucket, then latest.json last, and invalidates latest.json. No
-#      signing key here.
-# The site and its infrastructure live in delehner/exiled-site. Bucket and
-# distribution are resolved by name and alias (no account IDs in the
-# repository); the deploy role (vars.AWS_DEPLOY_ROLE_ARN) comes from there
-# and trusts only this repository's v* tags.
+#   1. verify: the tag (vX.Y.Z) is on main and matches the version in
+#      tauri.conf.json, src-tauri/Cargo.toml, package.json and Cargo.lock,
+#      and the updater public key is a real key,
+#   2. build (Windows, environment `release`): builds the NSIS installer
+#      without any secret, then signs it (.sig) in a step that only runs the
+#      Tauri signer with TAURI_SIGNING_PRIVATE_KEY(_PASSWORD). No AWS access,
+#   3. publish (Linux, environment `release`): uploads installer and
+#      signature to updates/ in the site bucket, then latest.json last, and
+#      invalidates latest.json. No signing key here.
+# Secrets and the AWS_RELEASE_ROLE_ARN variable belong to the GitHub
+# Environment `release`, which only accepts tags v*. The site and its
+# infrastructure live in delehner/exiled-site; its release role (only
+# updates/* and the invalidation) trusts the OIDC subject
+# repo:delehner@39555258/exiled@1477145544:environment:release. Bucket and
+# distribution are resolved by name and alias (no account IDs here).
 # Runs on push of a v* tag, and by hand (workflow_dispatch) for an existing
-# tag: pick that same tag in "Use workflow from", or the role refuses OIDC.
+# tag: pick that same tag in "Use workflow from", or the environment
+# refuses the run.
 name: "App: Release"
 
 on:
@@ -51,11 +55,13 @@ jobs:
         steps:
             - name: Check tag format
               run: |
-                  if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-                    echo "::error::Tag '${TAG}' is not vX.Y.Z (optionally vX.Y.Z-pre)."
+                  # No pre-releases for now: every published version goes to
+                  # every installed copy.
+                  if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                    echo "::error::Tag '${TAG}' is not vX.Y.Z (pre-release suffixes are not supported)."
                     exit 1
                   fi
-                  # The deploy role trusts tag refs only.
+                  # The release environment accepts tag refs only.
                   if [ "${GITHUB_REF}" != "refs/tags/${TAG}" ]; then
                     echo "::error::Run this workflow from the tag ${TAG} (Use workflow from), not from ${GITHUB_REF}."
                     exit 1
@@ -65,6 +71,15 @@ jobs:
               uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
                   ref: refs/tags/${{ env.TAG }}
+                  fetch-depth: 0
+
+            - name: Check the tag is on main
+              run: |
+                  git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+                  if ! git merge-base --is-ancestor "${TAG}^{commit}" origin/main; then
+                    echo "::error::${TAG} points at a commit that is not on main. Tag a merged commit."
+                    exit 1
+                  fi
 
             - name: Check versions
               id: version
@@ -110,6 +125,7 @@ jobs:
         name: Build signed installer (Windows)
         needs: verify
         runs-on: windows-latest
+        environment: release
         env:
             VERSION: ${{ needs.verify.outputs.version }}
         defaults:
@@ -122,7 +138,7 @@ jobs:
                   HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
               run: |
                   if [ "${HAS_KEY}" != "true" ] || [ "${HAS_PASSWORD}" != "true" ]; then
-                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set (docs/release.md)."
+                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set in the release environment (docs/release.md)."
                     exit 1
                   fi
 
@@ -143,13 +159,24 @@ jobs:
               with:
                   toolchain: stable
 
-            - name: Build
+            # The signing key never reaches npm install scripts, Cargo build
+            # scripts or the frontend build: everything is built unsigned
+            # first, and only the Tauri signer sees the key.
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Build installer (unsigned)
+              run: npm run tauri build -- --no-sign
+
+            - name: Sign installer
               env:
                   TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
                   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
               run: |
-                  npm ci
-                  npm run tauri build
+                  # --app-version puts the version in the signature's trusted
+                  # comment (requireSignedVersion in the app).
+                  npx --no-install tauri signer sign --app-version "${VERSION}" \
+                    "target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
 
             - name: Collect installer and signature
               run: |
@@ -177,6 +204,7 @@ jobs:
         name: Publish to the update endpoint
         needs: [verify, build]
         runs-on: ubuntu-latest
+        environment: release
         permissions:
             id-token: write
             contents: read
@@ -206,6 +234,15 @@ jobs:
                   if ! base64 -d "release/${INSTALLER_FILE}.sig" | grep '^trusted comment:' \
                     | grep -qE "[[:space:]]version:${VERSION//./\\.}([[:space:]]|$)"; then
                     echo "::error::The signature of ${INSTALLER_FILE} does not carry version ${VERSION}."
+                    exit 1
+                  fi
+                  # The signature must come from the key whose public half the
+                  # app ships (minisign key id: bytes 2..9 of the key/signature).
+                  key_id() { sed -n 2p | base64 -d | head -c 10 | tail -c 8 | od -An -tx1 | tr -d ' \n'; }
+                  SIG_ID=$(base64 -d "release/${INSTALLER_FILE}.sig" | key_id)
+                  PUB_ID=$(jq -r '.plugins.updater.pubkey' src-tauri/tauri.conf.json | base64 -d | key_id)
+                  if [ -z "${SIG_ID}" ] || [ "${SIG_ID}" != "${PUB_ID}" ]; then
+                    echo "::error::${INSTALLER_FILE}.sig was made with key ${SIG_ID}, but the app trusts key ${PUB_ID}. Check the signing secrets."
                     exit 1
                   fi
                   echo "INSTALLER_FILE=${INSTALLER_FILE}" >> "$GITHUB_ENV"
@@ -256,19 +293,19 @@ jobs:
                     }' > release/latest.json
                   cat release/latest.json
 
-            - name: Check deploy role
+            - name: Check release role
               env:
-                  AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+                  AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
               run: |
-                  if [ -z "${AWS_DEPLOY_ROLE_ARN}" ]; then
-                    echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is not set (value: the deploy role ARN from delehner/exiled-site, trusting this repository's v* tags)."
+                  if [ -z "${AWS_RELEASE_ROLE_ARN}" ]; then
+                    echo "::error::Variable AWS_RELEASE_ROLE_ARN of the release environment is not set (value: the release role ARN from delehner/exiled-site)."
                     exit 1
                   fi
 
             - name: Configure AWS credentials
               uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
               with:
-                  role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+                  role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
                   aws-region: ${{ env.AWS_REGION }}
 
             - name: Resolve targets

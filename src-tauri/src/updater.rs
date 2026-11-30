@@ -14,6 +14,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
@@ -25,6 +26,10 @@ const SITE_HOST: &str = "exiled.denilsonlehner.com";
 /// Builds still carrying it never contact the endpoint (and the release workflow refuses
 /// to publish them).
 const PUBKEY_PLACEHOLDER: &str = "TODO";
+/// Limit for the `latest.json` request.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+/// Limit for the whole installer download (a few MB).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 /// Event sent to the overlay with an [`UpdateStatus`].
 const EVENT: &str = "update";
 
@@ -78,11 +83,18 @@ pub fn check_in_background(app: &AppHandle, announce_all: bool) {
 }
 
 /// Checks for an update now. A found update is also announced through the `update` event,
-/// so the banner shows it wherever the check came from.
+/// so the banner shows it wherever the check came from; so is "up to date" when it replaces
+/// an update the banner was offering (a release taken back).
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> UpdateStatus {
+    let had_pending = pending_update(app.clone()).is_some();
     let status = check(&app).await;
-    if let UpdateStatus::Available { .. } = status {
+    let announce = match status {
+        UpdateStatus::Available { .. } => true,
+        UpdateStatus::UpToDate => had_pending,
+        UpdateStatus::Error { .. } => false,
+    };
+    if announce {
         let _ = app.emit(EVENT, status.clone());
     }
     status
@@ -146,10 +158,14 @@ async fn find_update(app: &AppHandle) -> Result<Option<Update>, String> {
     if !pubkey_is_set(configured_pubkey(app)) {
         return Err("updates are not set up in this build".into());
     }
+    // Redirects are left at reqwest's default: turning them off needs `configure_client`
+    // with a direct `reqwest` dependency. The installer's signature is checked either way.
     let updater = app
-        .updater()
+        .updater_builder()
+        .timeout(CHECK_TIMEOUT)
+        .build()
         .map_err(|e| format!("could not start the updater: {e}"))?;
-    let Some(update) = updater
+    let Some(mut update) = updater
         .check()
         .await
         .map_err(|e| format!("could not check for updates: {e}"))?
@@ -161,6 +177,8 @@ async fn find_update(app: &AppHandle) -> Result<Option<Update>, String> {
             "the update is not hosted on {SITE_HOST}; ignoring it"
         ));
     }
+    // The check's timeout is not carried over to the download.
+    update.timeout = Some(DOWNLOAD_TIMEOUT);
     Ok(Some(update))
 }
 

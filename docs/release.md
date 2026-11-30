@@ -4,9 +4,10 @@ A release is a signed NSIS installer published to the auto-update endpoint `http
 
 ## One-time setup
 
-1. **Updater key.** Run `.scripts/exiled/updater-key.sh` from the workspace (outside git). It runs `tauri signer generate` into `~/.tauri/exiled.key` (asks for a password, never prints it), sets the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and prints the public key. Back up the key and the password outside the machine: losing either ends updates for every installed copy.
-2. **Public key.** Replace the `TODO` in `plugins.updater.pubkey` of `src-tauri/tauri.conf.json` with the contents of `~/.tauri/exiled.key.pub` (one base64 line) and merge it. Until then the app never checks for updates and `release.yml` refuses to publish.
-3. **Infrastructure.** The site and its infrastructure live in the private `delehner/exiled-site` repository. Its deploy role must trust this repository's tags `refs/tags/v*` and allow writes under `updates/` in the site bucket; set its ARN as the repository variable `AWS_DEPLOY_ROLE_ARN` here (Settings → Secrets and variables → Actions → Variables).
+1. **GitHub Environment `release`** (done): only tags `v*` may deploy to it. It holds the signing secrets and the AWS role variable, so a branch or a PR workflow can't read them.
+2. **Updater key** (done): `.scripts/exiled/updater-key.sh` (in the workspace, outside git) ran `tauri signer generate` into `~/.tauri/exiled.key` and printed the public key, now committed in `plugins.updater.pubkey` of `src-tauri/tauri.conf.json` (minisign key id `D9B60283947D8D87`). Keep a backup of the key and its password outside the machine: losing either ends updates for every installed copy.
+3. **Signing secrets in the environment:** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be secrets of the `release` environment, not of the repository. `.scripts/exiled/updater-key.sh --reenviar-secrets` sets them there (asks for the password, never prints it) and deletes the repository-level copies.
+4. **Infrastructure:** the site lives in the private `delehner/exiled-site` repository. Its release role (writes under `updates/` in the site bucket and invalidates the distribution; also needs `s3:ListBucket` on `updates/` and `cloudfront:ListDistributions`) trusts the OIDC subject `repo:delehner@39555258/exiled@1477145544:environment:release`. This repository uses immutable OIDC subjects (owner and repository IDs), and jobs with an environment get `environment:<name>` instead of the ref. Its ARN is the variable `AWS_RELEASE_ROLE_ARN` of the `release` environment, set by the exiled-site post-merge steps.
 
 ## Cutting a release
 
@@ -16,6 +17,8 @@ A release is a signed NSIS installer published to the auto-update endpoint `http
    - `package.json` (`version`), then `npm install --package-lock-only`.
 2. Optionally add a `## [X.Y.Z]` section to `CHANGELOG.md`.
 3. Tag the merged commit on `main` with an annotated tag and push it:
+
+   Only plain `vX.Y.Z` tags are accepted (no pre-releases for now), and the tagged commit must be on `main`.
 
    ```sh
    git switch main && git pull
@@ -29,11 +32,13 @@ The tag is a pending step for Denilson (ADR 0008 of the handbook): agents prepar
 
 ## What CI does
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml), on push of a `v*` tag (or by hand: workflow_dispatch with an existing tag, run from that same tag, since the deploy role trusts tag refs only):
+[`.github/workflows/release.yml`](../.github/workflows/release.yml), on push of a `v*` tag (or by hand: workflow_dispatch with an existing tag, run from that same tag, since the `release` environment accepts tag refs only):
 
-1. **verify** (Linux): the tag is `vX.Y.Z`; `tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `Cargo.lock` all say `X.Y.Z`; the updater public key is a real key, `createUpdaterArtifacts` is on and the endpoint is ours.
-2. **build** (Windows): `npm run tauri build` with the signing secrets produces `exiled_X.Y.Z_x64-setup.exe` and its `.sig` (the signature carries the version). No AWS credentials in this job.
-3. **publish** (Linux, OIDC role, no signing key): builds `latest.json` (version, notes, `pub_date`, `platforms.windows-x86_64` with the signature and the installer URL), uploads installer and signature to `s3://<bucket>/updates/` (cached for a year), then `latest.json` last (`no-cache`), and invalidates `/updates/latest.json`. A version already published from a different build is refused; re-running the job with the same artifact is fine.
+1. **verify** (Linux): the tag is `vX.Y.Z` and on `main`; `tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `Cargo.lock` all say `X.Y.Z`; the updater public key is a real key, `createUpdaterArtifacts` is on and the endpoint is ours.
+2. **build** (Windows, environment `release`): `npm ci` and `tauri build --no-sign` run without any secret; then a separate step runs only `tauri signer sign --app-version X.Y.Z` with the signing secrets, producing `exiled_X.Y.Z_x64-setup.exe.sig`. So npm install scripts and Cargo build scripts never see the key. No AWS credentials in this job.
+3. **publish** (Linux, environment `release`, OIDC role `AWS_RELEASE_ROLE_ARN`, no signing key): checks the signature carries the version and comes from the committed public key, builds `latest.json` (version, notes, `pub_date`, `platforms.windows-x86_64` with the signature and the installer URL), uploads installer and signature to `s3://<bucket>/updates/` (cached for a year), then `latest.json` last (`no-cache`), and invalidates `/updates/latest.json`. A version already published from a different build is refused; re-running the job with the same artifact is fine.
+
+Releases run one at a time (concurrency group `release`, never cancelled): a second tag waits for the first to finish, so `latest.json` ends up pointing at the last tag pushed. Push tags in version order.
 
 The CI build in `ci.yml` stays unsigned (`--no-sign`) and is only for testing.
 

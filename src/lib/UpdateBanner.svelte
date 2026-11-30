@@ -17,10 +17,14 @@
       if (status.version !== version) dismissed = false;
       version = status.version;
       note = null;
-    } else if (!version) {
-      // Only checks the player asked for (tray) announce these.
+    } else if (status.status === "up_to_date") {
+      // Only checks the player asked for (tray) announce this; a newer check wins.
+      version = null;
       dismissed = false;
-      note = status.status === "up_to_date" ? "exiled is up to date." : `Update check failed: ${status.message}`;
+      note = "exiled is up to date.";
+    } else if (!version) {
+      dismissed = false;
+      note = `Update check failed: ${status.message}`;
     }
   }
 
