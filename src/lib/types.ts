@@ -40,6 +40,49 @@ export interface Quote {
   high: number | null;
   volume: number | null;
   skipped_mods: string[];
+  /** Trade: the filters the search used, editable for "Search again". Null for poe2scout. */
+  filters: TradeFilters | null;
+}
+
+// Mirrors pricing::TradeFilters (crates/pricing/src/filters.rs).
+export interface StatFilter {
+  id: string;
+  label: string;
+  enabled: boolean;
+  /** The item's value for this stat (summed for pseudo totals). */
+  value: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export interface RangeFilter {
+  enabled: boolean;
+  min: number | null;
+  max: number | null;
+}
+
+export interface ToggleFilter {
+  enabled: boolean;
+  value: boolean;
+}
+
+export type TradeRarity = "normal" | "nonunique";
+
+export interface TradeFilters {
+  stats: StatFilter[];
+  item_level: RangeFilter;
+  quality: RangeFilter;
+  corrupted: ToggleFilter;
+  /** Fixed by the item; not editable. */
+  category: string | null;
+  rarity: TradeRarity;
+  base_type: string | null;
+}
+
+/** Error of the `search_again` command; `wait_secs` is set when rate-limited. */
+export interface SearchError {
+  message: NoPriceReason;
+  wait_secs: number | null;
 }
 
 export interface Settings {

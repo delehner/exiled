@@ -12,8 +12,9 @@ use std::collections::HashMap;
 
 use item_parser::{Item, ModKind, ModLine, Rarity};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use crate::filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 use crate::{Error, RareOptions};
 
 #[derive(Debug, Deserialize)]
@@ -38,20 +39,29 @@ pub(crate) struct StatEntry {
 #[derive(Debug, Default)]
 pub(crate) struct StatIndex {
     by_text: HashMap<(String, String), String>,
+    /// Display text by stat id, for the labels of pseudo filters.
+    text_by_id: HashMap<String, String>,
 }
 
 impl StatIndex {
     pub(crate) fn from_response(res: StatsResponse) -> Self {
         let mut by_text = HashMap::new();
+        let mut text_by_id = HashMap::new();
         for group in res.result {
             for entry in group.entries {
+                text_by_id
+                    .entry(entry.id.clone())
+                    .or_insert_with(|| entry.text.clone());
                 // Duplicated texts exist (e.g. "# to Spirit"); the first one wins.
                 by_text
                     .entry((group.id.clone(), normalize(&entry.text)))
                     .or_insert(entry.id);
             }
         }
-        Self { by_text }
+        Self {
+            by_text,
+            text_by_id,
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -92,15 +102,17 @@ impl StatIndex {
         })
     }
 
-    /// Builds the search body. Errors when the item has mods but none of them match.
-    pub(crate) fn build(&self, item: &Item, options: RareOptions) -> Result<Built, Error> {
+    /// The default search for an item, as editable filters: every matched stat enabled,
+    /// searched within ±`range_pct`; item level, quality and corrupted off. Errors when
+    /// the item has mods but none of them match.
+    pub(crate) fn filters(&self, item: &Item, options: RareOptions) -> Result<Search, Error> {
         let category = category(item.item_class.as_deref());
         let local = category.is_some_and(|c| {
             (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
         });
 
         let mut pseudo: Vec<(String, f64)> = Vec::new();
-        let mut stats: Vec<(String, Option<f64>)> = Vec::new();
+        let mut stats: Vec<Matched> = Vec::new();
         let mut skipped = Vec::new();
         let mut lines = 0;
 
@@ -119,7 +131,7 @@ impl StatIndex {
                     continue;
                 }
                 match self.match_line(group, line, local) {
-                    Some((id, value)) => merge(&mut stats, id, value),
+                    Some((id, value)) => merge(&mut stats, id, &line.text, value),
                     None => skipped.push(line.text.clone()),
                 }
             }
@@ -129,43 +141,68 @@ impl StatIndex {
             return Err(Error::NoMatchingMods { skipped });
         }
 
-        let filters: Vec<Value> = pseudo
+        let stat_filters = pseudo
             .into_iter()
-            .map(|(id, v)| (id, Some(v)))
-            .chain(stats)
-            .map(|(id, value)| match value {
-                Some(v) => {
-                    let (min, max) = bounds(v, options.range_pct);
-                    json!({ "id": id, "value": { "min": min, "max": max } })
+            .map(|(id, v)| {
+                let label = self
+                    .text_by_id
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| id.clone());
+                (id, label, Some(v))
+            })
+            .chain(
+                stats
+                    .into_iter()
+                    .map(|m| (m.id, m.labels.join(" / "), m.value)),
+            )
+            .map(|(id, label, value)| {
+                let (min, max) = match value {
+                    Some(v) => {
+                        let (min, max) = bounds(v, options.range_pct);
+                        (Some(min), Some(max))
+                    }
+                    None => (None, None),
+                };
+                StatFilter {
+                    id,
+                    label,
+                    enabled: true,
+                    value,
+                    min,
+                    max,
                 }
-                None => json!({ "id": id }),
             })
             .collect();
 
-        let mut type_filters = serde_json::Map::new();
-        if let Some(c) = category {
-            type_filters.insert("category".into(), json!({ "option": c }));
-        }
-        let rarity = if item.rarity == Rarity::Normal {
-            "normal"
-        } else {
-            "nonunique"
-        };
-        type_filters.insert("rarity".into(), json!({ "option": rarity }));
-
-        let mut query = json!({
-            "status": { "option": "available" },
-            "stats": [{ "type": "and", "filters": filters }],
-            "filters": { "type_filters": { "filters": type_filters } },
-        });
-        // Without mods to search on, the base type is what sets the price. Magic base
-        // lines still carry the affix names, so they can't be used as a type.
-        if lines == 0 && item.rarity != Rarity::Magic {
-            query["type"] = json!(item.base_type);
-        }
-
-        Ok(Built {
-            body: json!({ "query": query, "sort": { "price": "asc" } }),
+        Ok(Search {
+            filters: TradeFilters {
+                stats: stat_filters,
+                item_level: RangeFilter {
+                    enabled: false,
+                    min: item.item_level.map(f64::from),
+                    max: None,
+                },
+                quality: RangeFilter {
+                    enabled: false,
+                    min: item.quality.map(f64::from),
+                    max: None,
+                },
+                corrupted: ToggleFilter {
+                    enabled: false,
+                    value: item.corrupted,
+                },
+                category: category.map(str::to_string),
+                rarity: if item.rarity == Rarity::Normal {
+                    TradeRarity::Normal
+                } else {
+                    TradeRarity::Nonunique
+                },
+                // Without mods to search on, the base type is what sets the price. Magic
+                // base lines still carry the affix names, so they can't be used as a type.
+                base_type: (lines == 0 && item.rarity != Rarity::Magic)
+                    .then(|| item.base_type.clone()),
+            },
             skipped,
         })
     }
@@ -212,23 +249,108 @@ impl StatIndex {
     }
 }
 
+/// The default search for an item and the lines it leaves out.
 #[derive(Debug)]
-pub(crate) struct Built {
-    pub body: Value,
+pub(crate) struct Search {
+    pub filters: TradeFilters,
     pub skipped: Vec<String>,
 }
 
+/// A matched stat while building: the item lines behind it and their summed value.
+struct Matched {
+    id: String,
+    labels: Vec<String>,
+    value: Option<f64>,
+}
+
 /// Same stat twice (e.g. two lines of one hybrid): one filter with the summed value.
-fn merge(stats: &mut Vec<(String, Option<f64>)>, id: String, value: Option<f64>) {
-    match stats.iter_mut().find(|(i, _)| *i == id) {
-        Some((_, existing)) => {
-            *existing = match (*existing, value) {
+fn merge(stats: &mut Vec<Matched>, id: String, label: &str, value: Option<f64>) {
+    match stats.iter_mut().find(|m| m.id == id) {
+        Some(existing) => {
+            existing.labels.push(label.to_string());
+            existing.value = match (existing.value, value) {
                 (Some(a), Some(b)) => Some(a + b),
                 (a, b) => a.or(b),
             }
         }
-        None => stats.push((id, value)),
+        None => stats.push(Matched {
+            id,
+            labels: vec![label.to_string()],
+            value,
+        }),
     }
+}
+
+/// Search body for (possibly edited) filters: enabled stats with the bounds that are set,
+/// item level and quality as type filters and corrupted as a misc filter when enabled.
+/// Validates the filters first, since they may come back from the UI.
+pub(crate) fn body(filters: &TradeFilters) -> Result<Value, Error> {
+    filters.validate(|c| CATEGORIES.iter().any(|(_, cat)| *cat == c))?;
+
+    let stats: Vec<Value> = filters
+        .stats
+        .iter()
+        .filter(|s| s.enabled)
+        .map(|s| match bounds_json(s.min, s.max) {
+            Some(value) => json!({ "id": s.id, "value": value }),
+            None => json!({ "id": s.id }),
+        })
+        .collect();
+
+    let mut type_filters = Map::new();
+    if let Some(c) = &filters.category {
+        type_filters.insert("category".into(), json!({ "option": c }));
+    }
+    type_filters.insert(
+        "rarity".into(),
+        json!({ "option": filters.rarity.option() }),
+    );
+    for (key, range) in [("ilvl", filters.item_level), ("quality", filters.quality)] {
+        if range.enabled
+            && let Some(value) = bounds_json(range.min, range.max)
+        {
+            type_filters.insert(key.into(), value);
+        }
+    }
+
+    let mut search_filters = Map::new();
+    search_filters.insert(
+        "type_filters".into(),
+        json!({ "filters": Value::Object(type_filters) }),
+    );
+    if filters.corrupted.enabled {
+        let option = if filters.corrupted.value {
+            "true"
+        } else {
+            "false"
+        };
+        search_filters.insert(
+            "misc_filters".into(),
+            json!({ "filters": { "corrupted": { "option": option } } }),
+        );
+    }
+
+    let mut query = json!({
+        "status": { "option": "available" },
+        "stats": [{ "type": "and", "filters": stats }],
+        "filters": Value::Object(search_filters),
+    });
+    if let Some(base) = &filters.base_type {
+        query["type"] = json!(base);
+    }
+    Ok(json!({ "query": query, "sort": { "price": "asc" } }))
+}
+
+/// `{ "min": .., "max": .. }` with only the bounds that are set; `None` when neither is.
+fn bounds_json(min: Option<f64>, max: Option<f64>) -> Option<Value> {
+    let mut value = Map::new();
+    if let Some(min) = min {
+        value.insert("min".into(), json!(min));
+    }
+    if let Some(max) = max {
+        value.insert("max".into(), json!(max));
+    }
+    (!value.is_empty()).then_some(Value::Object(value))
 }
 
 /// Lowercase, `+#` → `#`, single spaces.
@@ -270,46 +392,53 @@ pub(crate) fn bounds(value: f64, pct: u8) -> (f64, f64) {
     }
 }
 
+/// `Item Class:` header → trade category.
+const CATEGORIES: &[(&str, &str)] = &[
+    ("Claws", "weapon.claw"),
+    ("Daggers", "weapon.dagger"),
+    ("One Hand Swords", "weapon.onesword"),
+    ("One Hand Axes", "weapon.oneaxe"),
+    ("One Hand Maces", "weapon.onemace"),
+    ("Spears", "weapon.spear"),
+    ("Flails", "weapon.flail"),
+    ("Two Hand Swords", "weapon.twosword"),
+    ("Two Hand Axes", "weapon.twoaxe"),
+    ("Two Hand Maces", "weapon.twomace"),
+    ("Quarterstaves", "weapon.warstaff"),
+    ("Talismans", "weapon.talisman"),
+    ("Bows", "weapon.bow"),
+    ("Crossbows", "weapon.crossbow"),
+    ("Wands", "weapon.wand"),
+    ("Sceptres", "weapon.sceptre"),
+    ("Staves", "weapon.staff"),
+    ("Helmets", "armour.helmet"),
+    ("Body Armours", "armour.chest"),
+    ("Gloves", "armour.gloves"),
+    ("Boots", "armour.boots"),
+    ("Quivers", "armour.quiver"),
+    ("Shields", "armour.shield"),
+    ("Foci", "armour.focus"),
+    ("Bucklers", "armour.buckler"),
+    ("Amulets", "accessory.amulet"),
+    ("Belts", "accessory.belt"),
+    ("Rings", "accessory.ring"),
+    ("Jewels", "jewel"),
+    ("Life Flasks", "flask.life"),
+    ("Mana Flasks", "flask.mana"),
+    ("Charms", "flask.charm"),
+    ("Waystones", "map.waystone"),
+    ("Tablet", "map.tablet"),
+    ("Precursor Tablets", "map.tablet"),
+    ("Relics", "sanctum.relic"),
+];
+
 /// Trade category for an `Item Class:` header. `None` searches every category.
 pub(crate) fn category(item_class: Option<&str>) -> Option<&'static str> {
-    Some(match item_class? {
-        "Claws" => "weapon.claw",
-        "Daggers" => "weapon.dagger",
-        "One Hand Swords" => "weapon.onesword",
-        "One Hand Axes" => "weapon.oneaxe",
-        "One Hand Maces" => "weapon.onemace",
-        "Spears" => "weapon.spear",
-        "Flails" => "weapon.flail",
-        "Two Hand Swords" => "weapon.twosword",
-        "Two Hand Axes" => "weapon.twoaxe",
-        "Two Hand Maces" => "weapon.twomace",
-        "Quarterstaves" => "weapon.warstaff",
-        "Talismans" => "weapon.talisman",
-        "Bows" => "weapon.bow",
-        "Crossbows" => "weapon.crossbow",
-        "Wands" => "weapon.wand",
-        "Sceptres" => "weapon.sceptre",
-        "Staves" => "weapon.staff",
-        "Helmets" => "armour.helmet",
-        "Body Armours" => "armour.chest",
-        "Gloves" => "armour.gloves",
-        "Boots" => "armour.boots",
-        "Quivers" => "armour.quiver",
-        "Shields" => "armour.shield",
-        "Foci" => "armour.focus",
-        "Bucklers" => "armour.buckler",
-        "Amulets" => "accessory.amulet",
-        "Belts" => "accessory.belt",
-        "Rings" => "accessory.ring",
-        "Jewels" => "jewel",
-        "Life Flasks" => "flask.life",
-        "Mana Flasks" => "flask.mana",
-        "Charms" => "flask.charm",
-        "Waystones" => "map.waystone",
-        "Tablet" | "Precursor Tablets" => "map.tablet",
-        "Relics" => "sanctum.relic",
-        _ => return None,
-    })
+    let class = item_class?;
+    CATEGORIES
+        .iter()
+        .find(|(c, _)| *c == class)
+        .map(|(_, cat)| *cat)
 }
 
 #[cfg(test)]
@@ -345,6 +474,23 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         );
         item(&std::fs::read_to_string(path).unwrap())
+    }
+
+    /// Search body and skipped lines for the default search of an item.
+    #[derive(Debug)]
+    struct Built {
+        body: Value,
+        skipped: Vec<String>,
+    }
+
+    impl StatIndex {
+        fn build(&self, item: &Item, options: RareOptions) -> Result<Built, Error> {
+            let search = self.filters(item, options)?;
+            Ok(Built {
+                body: body(&search.filters)?,
+                skipped: search.skipped,
+            })
+        }
     }
 
     fn filters(built: &Built) -> &Vec<Value> {
@@ -526,6 +672,222 @@ mod tests {
         assert!(q["type"].is_string());
     }
 
+    fn ring() -> Item {
+        fixture_item("rare_ring_simple.txt")
+    }
+
+    fn default_filters(item: &Item) -> TradeFilters {
+        index()
+            .filters(item, RareOptions::default())
+            .unwrap()
+            .filters
+    }
+
+    fn stat_mut<'a>(f: &'a mut TradeFilters, id: &str) -> &'a mut StatFilter {
+        f.stats.iter_mut().find(|s| s.id == id).unwrap()
+    }
+
+    #[test]
+    fn default_filters_are_editable_and_prefilled() {
+        let f = default_filters(&ring());
+        assert!(f.stats.iter().all(|s| s.enabled));
+        let life = f
+            .stats
+            .iter()
+            .find(|s| s.id == "pseudo.pseudo_total_life")
+            .unwrap();
+        assert_eq!(life.label, "+# total maximum Life");
+        assert_eq!(
+            (life.value, life.min, life.max),
+            (Some(68.0), Some(61.0), Some(75.0))
+        );
+        // Item level, quality and corrupted are prefilled but off: the default search
+        // does not use them.
+        assert_eq!(
+            f.item_level,
+            RangeFilter {
+                enabled: false,
+                min: Some(81.0),
+                max: None
+            }
+        );
+        assert!(!f.quality.enabled);
+        assert_eq!(
+            f.corrupted,
+            ToggleFilter {
+                enabled: false,
+                value: false
+            }
+        );
+        assert_eq!(f.category.as_deref(), Some("accessory.ring"));
+        assert_eq!(f.rarity, TradeRarity::Nonunique);
+        assert_eq!(f.base_type, None);
+
+        let body = body(&f).unwrap();
+        let type_filters = &body["query"]["filters"]["type_filters"]["filters"];
+        assert!(type_filters.get("ilvl").is_none());
+        assert!(type_filters.get("quality").is_none());
+        assert!(body["query"]["filters"].get("misc_filters").is_none());
+    }
+
+    #[test]
+    fn explicit_labels_are_the_item_lines() {
+        let f = default_filters(&with_mods(
+            "Rings",
+            "Rare",
+            "7% increased Attack Speed\n+30 to maximum Life",
+        ));
+        let speed = f
+            .stats
+            .iter()
+            .find(|s| s.id == "explicit.stat_681332047")
+            .unwrap();
+        assert_eq!(speed.label, "7% increased Attack Speed");
+        assert_eq!(speed.value, Some(7.0));
+    }
+
+    #[test]
+    fn same_stat_twice_joins_labels_and_sums() {
+        let mut stats = Vec::new();
+        merge(&mut stats, "explicit.a".into(), "+5 to X", Some(5.0));
+        merge(&mut stats, "explicit.a".into(), "+3 to X", Some(3.0));
+        merge(&mut stats, "explicit.b".into(), "Y", None);
+        assert_eq!(stats.len(), 2);
+        assert_eq!(stats[0].labels.join(" / "), "+5 to X / +3 to X");
+        assert_eq!(stats[0].value, Some(8.0));
+        assert_eq!(stats[1].value, None);
+    }
+
+    #[test]
+    fn edited_filters_change_the_body() {
+        let mut f = default_filters(&ring());
+        stat_mut(&mut f, "pseudo.pseudo_total_dexterity").enabled = false;
+        let life = stat_mut(&mut f, "pseudo.pseudo_total_life");
+        life.min = Some(80.0);
+        life.max = None;
+        let fire = stat_mut(&mut f, "pseudo.pseudo_total_fire_resistance");
+        fire.min = None;
+        fire.max = Some(40.0);
+        let cold = stat_mut(&mut f, "pseudo.pseudo_total_cold_resistance");
+        cold.min = None;
+        cold.max = None;
+        f.item_level = RangeFilter {
+            enabled: true,
+            min: Some(75.0),
+            max: None,
+        };
+        f.quality = RangeFilter {
+            enabled: true,
+            min: Some(10.0),
+            max: Some(20.0),
+        };
+        f.corrupted = ToggleFilter {
+            enabled: true,
+            value: false,
+        };
+
+        let built = Built {
+            body: body(&f).unwrap(),
+            skipped: Vec::new(),
+        };
+        assert_eq!(filters(&built).len(), 4, "dexterity was excluded");
+        assert!(
+            filters(&built)
+                .iter()
+                .all(|s| s["id"] != "pseudo.pseudo_total_dexterity")
+        );
+        assert_eq!(
+            filter(&built, "pseudo.pseudo_total_life")["value"],
+            json!({ "min": 80.0 })
+        );
+        assert_eq!(
+            filter(&built, "pseudo.pseudo_total_fire_resistance")["value"],
+            json!({ "max": 40.0 })
+        );
+        // No bounds left: the stat is required, at any value.
+        assert_eq!(
+            filter(&built, "pseudo.pseudo_total_cold_resistance"),
+            &json!({ "id": "pseudo.pseudo_total_cold_resistance" })
+        );
+        let q = &built.body["query"];
+        let type_filters = &q["filters"]["type_filters"]["filters"];
+        assert_eq!(type_filters["ilvl"], json!({ "min": 75.0 }));
+        assert_eq!(type_filters["quality"], json!({ "min": 10.0, "max": 20.0 }));
+        assert_eq!(type_filters["category"]["option"], "accessory.ring");
+        assert_eq!(
+            q["filters"]["misc_filters"]["filters"]["corrupted"]["option"],
+            "false"
+        );
+    }
+
+    #[test]
+    fn enabled_item_filter_without_bounds_is_left_out() {
+        let mut f = default_filters(&ring());
+        f.quality = RangeFilter {
+            enabled: true,
+            min: None,
+            max: None,
+        };
+        let body = body(&f).unwrap();
+        assert!(
+            body["query"]["filters"]["type_filters"]["filters"]
+                .get("quality")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn unchanged_filters_give_the_same_body_and_cache_key() {
+        let f = default_filters(&ring());
+        let again = f.clone();
+        assert_eq!(
+            body(&f).unwrap().to_string(),
+            body(&again).unwrap().to_string()
+        );
+        // Labels and item values are not part of the search.
+        let mut relabelled = f.clone();
+        relabelled.stats[0].label = "something else".into();
+        relabelled.stats[0].value = None;
+        assert_eq!(
+            body(&f).unwrap().to_string(),
+            body(&relabelled).unwrap().to_string()
+        );
+    }
+
+    #[test]
+    fn invalid_edited_filters_are_rejected() {
+        let mut f = default_filters(&ring());
+        let life = stat_mut(&mut f, "pseudo.pseudo_total_life");
+        life.min = Some(90.0);
+        life.max = Some(10.0);
+        assert!(matches!(body(&f), Err(Error::InvalidFilters(_))));
+
+        let mut f = default_filters(&ring());
+        f.stats.iter_mut().for_each(|s| s.enabled = false);
+        assert!(matches!(body(&f), Err(Error::InvalidFilters(_))));
+
+        let mut f = default_filters(&ring());
+        f.category = Some("accessory.made_up".into());
+        assert!(matches!(body(&f), Err(Error::InvalidFilters(_))));
+    }
+
+    #[test]
+    fn corrupted_only_filter() {
+        let mut f = default_filters(&fixture_item("normal_helmet.txt"));
+        assert!(f.stats.is_empty());
+        assert!(f.base_type.is_some());
+        f.corrupted = ToggleFilter {
+            enabled: true,
+            value: true,
+        };
+        let body = body(&f).unwrap();
+        assert_eq!(
+            body["query"]["filters"]["misc_filters"]["filters"]["corrupted"]["option"],
+            "true"
+        );
+        assert!(body["query"]["type"].is_string());
+    }
+
     #[test]
     fn bounds_widen_outwards() {
         assert_eq!(bounds(68.0, 10), (61.0, 75.0));
@@ -546,6 +908,8 @@ mod tests {
     #[test]
     fn unknown_class_has_no_category() {
         assert_eq!(category(Some("Rings")), Some("accessory.ring"));
+        assert_eq!(category(Some("Tablet")), Some("map.tablet"));
+        assert_eq!(category(Some("Precursor Tablets")), Some("map.tablet"));
         assert_eq!(category(Some("Made Up")), None);
         assert_eq!(category(None), None);
     }

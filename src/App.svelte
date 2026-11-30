@@ -89,7 +89,7 @@
       {#if check.status === "parsed"}
         <p class="muted">Looking up price…</p>
       {:else if check.status === "priced"}
-        <QuoteView quote={check.quote} />
+        {#key check}<QuoteView quote={check.quote} {clickThrough} />{/key}
       {:else if check.reason === "trade_disabled"}
         <p class="muted">Rare, magic and normal items are priced with the trade site, which is off.</p>
         {#if !settingsOpen}

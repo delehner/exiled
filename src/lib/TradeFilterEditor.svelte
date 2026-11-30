@@ -1,0 +1,327 @@
+<script lang="ts">
+  // Edits the trade search of the current quote and searches again.
+  //
+  // Policy: a new trade search happens only when the player clicks "Search again" (never
+  // on input, no debounce), one search + one fetch per click through the backend's rate
+  // limiter. While rate-limited the button counts down and stays disabled. Editing needs
+  // the overlay to take clicks, so it is disabled while click-through is on.
+  import { invoke } from "@tauri-apps/api/core";
+  import type { Quote, RangeFilter, SearchError, StatFilter, TradeFilters } from "./types";
+
+  let {
+    initial,
+    clickThrough,
+    onquote,
+  }: {
+    /** The item's default search, from the hotkey price check (Reset goes back to it). */
+    initial: TradeFilters;
+    clickThrough: boolean;
+    onquote: (quote: Quote) => void;
+  } = $props();
+
+  /** A fresh, deep copy of the item's default search. */
+  const fresh = (): TradeFilters => structuredClone($state.snapshot(initial));
+
+  // The editor is remounted for every price check, so the initial filters are read once.
+  let filters = $state<TradeFilters>(fresh());
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let waitUntil = $state(0);
+  let now = $state(Date.now());
+
+  const waitLeft = $derived(Math.max(0, Math.ceil((waitUntil - now) / 1000)));
+
+  $effect(() => {
+    if (waitUntil <= Date.now()) return;
+    const timer = setInterval(() => {
+      now = Date.now();
+      if (now >= waitUntil) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  });
+
+  const badBounds = (f: { min: number | null; max: number | null }) =>
+    f.min !== null && f.max !== null && f.min > f.max;
+
+  const problem = $derived.by(() => {
+    const enabledRanges: RangeFilter[] = [filters.item_level, filters.quality].filter((r) => r.enabled);
+    if (filters.stats.some(badBounds) || enabledRanges.some(badBounds)) return "A min is above its max.";
+    if (filters.stats.length && filters.base_type === null && !filters.stats.some((s) => s.enabled))
+      return "Select at least one mod.";
+    return null;
+  });
+
+  const canSearch = $derived(!clickThrough && !busy && waitLeft === 0 && problem === null);
+
+  /** "+#% total to Cold Resistance" → "total to Cold Resistance" for pseudo stats. */
+  function label(stat: StatFilter): string {
+    return stat.id.startsWith("pseudo.") ? stat.label.replace(/^\+?#%?\s*/, "") : stat.label;
+  }
+
+  const fmtValue = (v: number | null) => (v === null ? "" : `item: ${Number.isInteger(v) ? v : v.toFixed(2)}`);
+
+  function reset() {
+    filters = fresh();
+    error = null;
+  }
+
+  async function search() {
+    if (!canSearch) return;
+    busy = true;
+    error = null;
+    try {
+      onquote(await invoke<Quote>("search_again", { filters: $state.snapshot(filters) }));
+    } catch (e: unknown) {
+      const err = e as Partial<SearchError> | string;
+      if (typeof err === "object" && err !== null && typeof err.message === "string") {
+        if (typeof err.wait_secs === "number" && err.wait_secs > 0) {
+          now = Date.now();
+          waitUntil = now + err.wait_secs * 1000;
+        }
+        error =
+          err.message === "trade_disabled"
+            ? "The trade site is off in the settings."
+            : err.wait_secs
+              ? null
+              : err.message;
+      } else {
+        error = String(err);
+      }
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<details class="edit">
+  <summary>Edit search</summary>
+
+  {#if clickThrough}
+    <p class="note">Click-through is on: press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> to edit.</p>
+  {/if}
+
+  <fieldset disabled={clickThrough || busy}>
+    <legend class="sr-only">Trade search filters</legend>
+    {#if filters.stats.length}
+      <div class="row head" aria-hidden="true">
+        <span class="name">Mod</span><span class="num">min</span><span class="num">max</span>
+      </div>
+    {/if}
+    {#each filters.stats as stat (stat.id)}
+      <div class="row" class:off={!stat.enabled}>
+        <label class="name" title={fmtValue(stat.value)}>
+          <input type="checkbox" bind:checked={stat.enabled} />
+          {label(stat)}
+          {#if stat.id.startsWith("pseudo.")}<span class="tag">pseudo</span>{/if}
+        </label>
+        {#if stat.value !== null || stat.min !== null || stat.max !== null}
+          <input
+            class="num"
+            type="number"
+            step="any"
+            bind:value={stat.min}
+            disabled={!stat.enabled}
+            aria-label={`${label(stat)} minimum`}
+            aria-invalid={badBounds(stat)}
+          />
+          <input
+            class="num"
+            type="number"
+            step="any"
+            bind:value={stat.max}
+            disabled={!stat.enabled}
+            placeholder="any"
+            aria-label={`${label(stat)} maximum`}
+            aria-invalid={badBounds(stat)}
+          />
+        {:else}
+          <span class="num"></span><span class="num"></span>
+        {/if}
+      </div>
+    {/each}
+
+    {#each [{ key: "item_level", name: "Item level" }, { key: "quality", name: "Quality" }] as const as { key, name }}
+      <div class="row" class:off={!filters[key].enabled}>
+        <label class="name">
+          <input type="checkbox" bind:checked={filters[key].enabled} />
+          {name}
+        </label>
+        <input
+          class="num"
+          type="number"
+          step="1"
+          bind:value={filters[key].min}
+          disabled={!filters[key].enabled}
+          aria-label={`${name} minimum`}
+          aria-invalid={filters[key].enabled && badBounds(filters[key])}
+        />
+        <input
+          class="num"
+          type="number"
+          step="1"
+          bind:value={filters[key].max}
+          disabled={!filters[key].enabled}
+          placeholder="any"
+          aria-label={`${name} maximum`}
+          aria-invalid={filters[key].enabled && badBounds(filters[key])}
+        />
+      </div>
+    {/each}
+
+    <div class="row" class:off={!filters.corrupted.enabled}>
+      <label class="name">
+        <input type="checkbox" bind:checked={filters.corrupted.enabled} />
+        Corrupted
+      </label>
+      <select
+        class="wide"
+        disabled={!filters.corrupted.enabled}
+        aria-label="Corrupted"
+        value={filters.corrupted.value ? "yes" : "no"}
+        onchange={(e) => (filters.corrupted.value = e.currentTarget.value === "yes")}
+      >
+        <option value="no">No</option>
+        <option value="yes">Yes</option>
+      </select>
+    </div>
+  </fieldset>
+
+  <div class="actions">
+    <button class="primary" onclick={search} disabled={!canSearch}>
+      {#if busy}Searching…{:else if waitLeft > 0}Wait {waitLeft}s{:else}Search again{/if}
+    </button>
+    <button onclick={reset} disabled={clickThrough || busy}>Reset</button>
+  </div>
+
+  {#if waitLeft > 0}
+    <p class="note" role="status">Trade rate limit: you can search again in {waitLeft}s.</p>
+  {/if}
+  {#if problem && !clickThrough}<p class="note warn">{problem}</p>{/if}
+  {#if error}<p class="note warn" role="alert">{error}</p>{/if}
+</details>
+
+<style>
+  .edit {
+    margin: 6px 0 0;
+    font-size: 12px;
+  }
+  .edit summary {
+    cursor: pointer;
+    color: #c8a46a;
+  }
+  .edit summary:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
+  }
+  fieldset {
+    border: none;
+    margin: 6px 0 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 2px 0;
+  }
+  .row.off .name {
+    color: #7d7466;
+  }
+  .row.head {
+    font-size: 10px;
+    color: #7d7466;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .num {
+    width: 56px;
+    flex: none;
+  }
+  .wide {
+    width: 116px;
+    flex: none;
+  }
+  input.num,
+  select {
+    box-sizing: border-box;
+    padding: 1px 4px;
+    font: inherit;
+    color: #e8e2d6;
+    background: #1f1b16;
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
+    user-select: text;
+  }
+  input.num:disabled,
+  select:disabled {
+    opacity: 0.45;
+  }
+  input[aria-invalid="true"] {
+    border-color: #d24545;
+  }
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 0;
+  }
+  .tag {
+    font-size: 9px;
+    padding: 0 3px;
+    border-radius: 3px;
+    color: #9a9080;
+    background: #2a241c;
+  }
+  .actions {
+    display: flex;
+    gap: 6px;
+    margin: 6px 0 0;
+  }
+  .actions button {
+    padding: 2px 10px;
+    font: inherit;
+    color: #c8a46a;
+    background: #3b2f1f;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .actions button.primary {
+    color: #12100e;
+    background: #c8a46a;
+  }
+  .actions button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .actions button:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
+  }
+  .note {
+    margin: 4px 0 0;
+    font-size: 11px;
+    color: #9a9080;
+  }
+  .note.warn {
+    color: #e8b36a;
+  }
+  kbd {
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
+    padding: 0 3px;
+  }
+</style>

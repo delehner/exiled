@@ -6,8 +6,11 @@
 //!   `trade`, off by default in the app). The rest of the crate only sees the trait, so the
 //!   trade code stays isolated and can be dropped without touching anything else.
 
+mod filters;
 mod scout;
 mod trade;
+
+pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -43,6 +46,8 @@ pub enum Error {
     Refused(u16),
     #[error("the trade API rejected the search: {0}")]
     Rejected(String),
+    #[error("invalid search filters: {0}")]
+    InvalidFilters(String),
 }
 
 #[derive(Debug, Clone)]
@@ -92,8 +97,11 @@ pub struct Quote {
     /// poe2scout: trade volume for the last day. Trade: number of listings used.
     pub volume: Option<u32>,
     /// Mod lines left out of the trade search because no trade stat matched them.
-    /// Always empty for poe2scout.
+    /// Always empty for poe2scout and for searches with edited filters.
     pub skipped_mods: Vec<String>,
+    /// Trade: the filters the search used, for the player to edit and search again.
+    /// `None` for poe2scout.
+    pub filters: Option<TradeFilters>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -138,6 +146,7 @@ impl Snapshot {
             high: entry.high.map(|v| v / scale),
             volume: entry.volume,
             skipped_mods: Vec::new(),
+            filters: None,
         })
     }
 
@@ -199,9 +208,18 @@ impl RareOptions {
     }
 }
 
+/// What a rare lookup searches for.
+#[derive(Clone, Copy)]
+pub enum RareSearch<'a> {
+    /// The item's default search (hotkey price check).
+    Item(&'a Item),
+    /// Filters the player edited (the "Search again" button).
+    Filters(&'a TradeFilters),
+}
+
 /// One rare price lookup handed to a [`RarePriceSource`].
 pub struct RareRequest<'a> {
-    pub item: &'a Item,
+    pub search: RareSearch<'a>,
     pub league: &'a str,
     /// Aggregated prices used to convert listing currencies, when available.
     pub rates: Option<&'a Snapshot>,
@@ -281,6 +299,26 @@ impl Pricer {
         if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
             return Err(Error::NotTradeable);
         }
+        self.rare_quote(RareSearch::Item(item), options).await
+    }
+
+    /// Searches again with filters the player edited, from a previous trade quote. One
+    /// search and one fetch at most, through the same rate limiter and cache as
+    /// [`Pricer::price_rare`]; `options.range_pct` is unused (the bounds are in the
+    /// filters).
+    pub async fn search_rare(
+        &self,
+        filters: &TradeFilters,
+        options: RareOptions,
+    ) -> Result<Quote, Error> {
+        self.rare_quote(RareSearch::Filters(filters), options).await
+    }
+
+    async fn rare_quote(
+        &self,
+        search: RareSearch<'_>,
+        options: RareOptions,
+    ) -> Result<Quote, Error> {
         let snapshot = {
             let mut cache = self.cache.lock().await;
             // Trade still works without rates when the league is configured, so a recent
@@ -302,7 +340,7 @@ impl Pricer {
             .ok_or(Error::NoLeague)?;
         self.rare
             .quote(RareRequest {
-                item,
+                search,
                 league: &league,
                 rates: snapshot.as_deref(),
                 options: options.clamped(),
@@ -421,7 +459,8 @@ mod tests {
 
     /// Records what it was asked and answers with a fixed quote.
     struct FakeRare {
-        seen: std::sync::Mutex<Vec<(String, RareOptions, bool)>>,
+        /// (league, options, rates available, edited filters).
+        seen: std::sync::Mutex<Vec<(String, RareOptions, bool, bool)>>,
     }
 
     impl RarePriceSource for FakeRare {
@@ -430,6 +469,7 @@ mod tests {
                 req.league.to_string(),
                 req.options,
                 req.rates.is_some(),
+                matches!(req.search, RareSearch::Filters(_)),
             ));
             Box::pin(async move {
                 Ok(Quote {
@@ -442,6 +482,7 @@ mod tests {
                     high: None,
                     volume: None,
                     skipped_mods: vec!["skipped line".into()],
+                    filters: None,
                 })
             })
         }
@@ -502,9 +543,60 @@ mod tests {
                     range_pct: 50,
                     listings: 10
                 },
+                false,
                 false
             )
         );
+    }
+
+    #[tokio::test]
+    async fn edited_filters_go_to_the_rare_source() {
+        let fake = std::sync::Arc::new(FakeRare {
+            seen: std::sync::Mutex::new(Vec::new()),
+        });
+        let pricer = offline_pricer(fake.clone());
+        let filters = TradeFilters {
+            stats: vec![StatFilter {
+                id: "pseudo.pseudo_total_life".into(),
+                label: "+# total maximum Life".into(),
+                enabled: true,
+                value: Some(68.0),
+                min: Some(80.0),
+                max: None,
+            }],
+            item_level: RangeFilter {
+                enabled: false,
+                min: None,
+                max: None,
+            },
+            quality: RangeFilter {
+                enabled: false,
+                min: None,
+                max: None,
+            },
+            corrupted: ToggleFilter {
+                enabled: false,
+                value: false,
+            },
+            category: Some("accessory.ring".into()),
+            rarity: TradeRarity::Nonunique,
+            base_type: None,
+        };
+        let q = pricer
+            .search_rare(
+                &filters,
+                RareOptions {
+                    range_pct: 10,
+                    listings: 30,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(q.source, "fake");
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1.listings, 10, "options are clamped");
+        assert!(seen[0].3, "searched with the edited filters");
     }
 
     #[tokio::test]
@@ -547,6 +639,7 @@ mod tests {
             .unwrap();
         let json = serde_json::to_value(&q).unwrap();
         assert_eq!(json["skipped_mods"], serde_json::json!([]));
+        assert_eq!(json["filters"], serde_json::Value::Null);
         for key in [
             "source",
             "source_url",

@@ -52,6 +52,14 @@ Start exiled from the Start menu. Nothing appears: the overlay starts hidden and
 
 Currency and uniques are priced with [poe2scout](https://poe2scout.com). Normal, magic and rare items are priced only if you turn on the trade site in the settings.
 
+### Edit the trade search
+
+For a normal, magic or rare item priced with the trade site, **Edit search** under the price lists the filters the search used: the pseudo totals (resistances, life, mana, attributes) and the other matched mods, each with a checkbox and min/max values prefilled with the item's value ± the range from the settings. **Item level**, **Quality** and **Corrupted** are there too, off by default and prefilled with the item's values.
+
+Untick a mod to leave it out, change or clear a min or max (empty = no limit), then click **Search again**: the price, the listing count and the cheapest–most expensive range update, marked "edited search". **Reset** puts back the item's values. Nothing is searched while you type; each click is one search, under the same rate limit as Alt+D (the button shows the wait when the limit is reached; [ADR 0005](adr/0005-trade-search-again-on-click.md)).
+
+Editing needs the overlay to take clicks: if click-through is on, press Alt+Shift+T first. Clicking an input gives the overlay keyboard focus; click the game to go back to it. Alt+D never takes focus from the game.
+
 **Why two keys?** exiled never sends keys to the game, per the GGG third-party policy ([ADR 0001](adr/0001-first-architecture-decisions.md)). You copy the item, exiled reads the copy.
 
 exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates** and **Quit**.
@@ -60,7 +68,7 @@ exiled puts an icon in the system tray (notification area; it may be under the ^
 
 The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens the settings:
 
-- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
+- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press Alt+D or click **Search again**; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.

@@ -1,11 +1,12 @@
 //! PoE 2 trade API (`/api/trade2`), isolated behind [`crate::RarePriceSource`].
 //!
 //! Undocumented endpoint, so: optional (off by default in the app), one search plus one
-//! fetch of the cheapest listings per key press, no retries, a client-side rate limiter
-//! fed by the `X-Rate-Limit-*` headers, results cached per (league, query), an identifiable
-//! User-Agent, and no credentials or cookies at all (reqwest is built without its cookie
-//! store, so the `POESESSID` the server hands out is dropped). If the API starts asking for
-//! a login, we report it instead of working around it. See `docs/adr/0002`.
+//! fetch of the cheapest listings per key press or "Search again" click, no retries, a
+//! client-side rate limiter fed by the `X-Rate-Limit-*` headers, results cached per
+//! (league, query), an identifiable User-Agent, and no credentials or cookies at all
+//! (reqwest is built without its cookie store, so the `POESESSID` the server hands out is
+//! dropped). If the API starts asking for a login, we report it instead of working around
+//! it. See `docs/adr/0002` and `0005`.
 
 mod listings;
 mod query;
@@ -19,7 +20,7 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::{BoxFuture, Error, Quote, RarePriceSource, RareRequest, encode};
+use crate::{BoxFuture, Error, Quote, RarePriceSource, RareRequest, RareSearch, encode};
 use listings::{FetchResponse, SearchResponse};
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
@@ -38,7 +39,8 @@ pub(crate) struct TradeSource {
     cache_ttl: Duration,
     stats: Mutex<Option<(Instant, Arc<StatIndex>)>>,
     limiter: StdMutex<RateLimiter>,
-    /// (league, search body) → quote without `skipped_mods`.
+    /// (league, listing count + search body) → quote without `skipped_mods` and `filters`
+    /// (several filter sets give the same body, e.g. different disabled stats).
     cache: StdMutex<HashMap<(String, String), (Instant, Quote)>>,
 }
 
@@ -132,14 +134,23 @@ impl TradeSource {
     }
 
     async fn quote_inner(&self, req: RareRequest<'_>) -> Result<Quote, Error> {
-        let index = self.stat_index().await?;
-        let built = index.build(req.item, req.options)?;
-        let body = built.body.to_string();
+        let (filters, skipped) = match req.search {
+            RareSearch::Item(item) => {
+                let search = self.stat_index().await?.filters(item, req.options)?;
+                (search.filters, search.skipped)
+            }
+            // Edited filters already carry stat ids: no stat list needed.
+            RareSearch::Filters(filters) => (filters.clone(), Vec::new()),
+        };
+        let body = query::body(&filters)?.to_string();
         let n = usize::from(req.options.listings);
         let key = (req.league.to_string(), format!("{n}:{body}"));
-        if let Some(mut quote) = self.cached(&key) {
-            quote.skipped_mods = built.skipped;
-            return Ok(quote);
+        if let Some(quote) = self.cached(&key) {
+            return Ok(Quote {
+                skipped_mods: skipped,
+                filters: Some(filters),
+                ..quote
+            });
         }
 
         // Reserve the search and the fetch together: either both fit in the limits, or we
@@ -192,10 +203,12 @@ impl TradeSource {
             high: Some(summary.high),
             volume: Some(summary.count),
             skipped_mods: Vec::new(),
+            filters: None,
         };
         self.remember(key, quote.clone());
         Ok(Quote {
-            skipped_mods: built.skipped,
+            skipped_mods: skipped,
+            filters: Some(filters),
             ..quote
         })
     }
