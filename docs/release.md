@@ -49,6 +49,14 @@ Releases run one at a time (concurrency group `release`, never cancelled): a sec
 
 The CI build in `app.yml` stays unsigned (`--no-sign`) and is only for testing.
 
+## Publishing data without a release
+
+The game-derived data (crafting league bundles and the build guide's passive tree) can change without a new app version: **App: Data** ([`.github/workflows/data.yml`](../.github/workflows/data.yml)) runs the same data jobs as the release from `main`, by hand (Actions → App: Data → Run workflow, branch `main`) and every Monday. It builds in jobs without an environment or secrets (`tree-data`, `crafting-data-build`, same commands as above), then **publish** (environment `data`, nothing compiled) uploads the tree file to `updates/data/passive-tree/`, the bundles to `updates/crafting-data/<league>/` and `index.json` last, and invalidates the index. Installed apps pick the new index up the next time the Craft view loads its data (at most every 10 minutes for a fallback, else on the next start).
+
+- **Environment `data`:** deployment branch `main` only; one secret, `AWS_DATA_ROLE_ARN`, and no signing key. Its role (`us-east-1-exiled-data-production`, `iac/production/us-east-1/site/data-role.tf` in `delehner/exiled-site`) trusts `repo:delehner@39555258/exiled@1477145544:environment:data` and can only write under `updates/crafting-data/` and `updates/data/`: never `latest.json` nor an installer.
+- **What goes out this way:** new pins or rules in `xtask/rules/<league>/` and a new `data/passive-tree/manifest.json`, once merged to `main`. A rule that needs a newer engine goes out with a release instead: apps that cannot load a bundle keep their previous cache or fall back to the synthetic league. The tree file is only used by apps whose compiled manifest names it.
+- Same inputs give the same bytes, so a run without data changes uploads nothing new. A data run and a release's `crafting-data` job both write `index.json`; the last one wins, and every name it points to is already there.
+
 ## Fixing a bad release
 
 Published installers are never replaced (immutable names, long cache). Fix forward: bump to the next version and tag again. To stop a bad update from spreading meanwhile, re-run only the **publish** job of the previous good release's workflow run (its artifact is kept for 30 days): it uploads the same files again and points `latest.json` back at that version. Apps that already updated stay on the bad version until the fix (downgrades are off). A whole new run of an old tag rebuilds the installer and is refused, by design. Step-by-step commands, and the launch-day patch flow: [`launch-day.md`](launch-day.md).

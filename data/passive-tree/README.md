@@ -13,7 +13,7 @@ cargo run -p guide --bin gen-passive-tree -- --input ~/.cache/exiled/data.json \
 EXILED_PASSIVE_TREE=$(ls data/passive-tree/passive-tree-*.json) cargo test -p guide -- --include-ignored
 ```
 
-Commit `manifest.json` only (the generated file is ignored by git). The next release publishes the new file; apps built before keep using the file their manifest names.
+Commit `manifest.json` only (the generated file is ignored by git). The next release, or a run of **App: Data** (`.github/workflows/data.yml`) on `main`, publishes the new file; apps built before keep using the file their manifest names.
 
 ## Use it in a dev build
 
