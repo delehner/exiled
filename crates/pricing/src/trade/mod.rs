@@ -20,7 +20,10 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::{BoxFuture, Error, Quote, RarePriceSource, RareRequest, RareSearch, encode};
+use crate::{
+    BoxFuture, EditableSearch, Error, Quote, RareOptions, RarePriceSource, RareRequest, RareSearch,
+    encode,
+};
 use listings::{FetchResponse, SearchResponse};
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
@@ -228,6 +231,20 @@ impl RarePriceSource for TradeSource {
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
         Box::pin(async move { self.stat_index().await.map(|_| ()) })
     }
+
+    fn editable_search(
+        &self,
+        item: &item_parser::Item,
+        options: RareOptions,
+    ) -> Option<EditableSearch> {
+        // Only a stat list already in memory: no download, no wait on one in progress.
+        let index = self.stats.try_lock().ok()?.as_ref()?.1.clone();
+        let search = index.filters(item, options).ok()?;
+        Some(EditableSearch {
+            filters: search.filters,
+            skipped_mods: search.skipped,
+        })
+    }
 }
 
 fn rate_limited(wait: Duration) -> Error {
@@ -283,6 +300,143 @@ async fn check_status(
 mod tests {
     use super::*;
     use crate::{Config, Pricer, RareOptions};
+
+    const RING: &str = "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n+24% to Cold Resistance (implicit)\n--------\n+68 to maximum Life\n+31% to Fire Resistance";
+
+    /// A local HTTP server that answers one connection per canned (status, body) in
+    /// order and records each request line. Offline stand-in for the trade API.
+    fn serve(responses: Vec<(&'static str, String)>) -> (String, Arc<StdMutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(StdMutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for (status, body) in responses {
+                let Ok((stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                log.lock().unwrap().push(line.trim().to_string());
+                let mut len = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = header.split_once(':')
+                        && k.eq_ignore_ascii_case("content-length")
+                    {
+                        len = v.trim().parse().unwrap();
+                    }
+                }
+                let mut buf = vec![0; len];
+                reader.read_exact(&mut buf).unwrap();
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                reader.get_mut().write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        (url, seen)
+    }
+
+    fn offline_pricer(trade_url: &str) -> Pricer {
+        let config = Config {
+            league: Some("Standard".into()),
+            // Nothing listens there: poe2scout is unavailable, trade still works.
+            scout_url: "http://127.0.0.1:9".into(),
+            trade_url: trade_url.into(),
+            ..Config::default()
+        };
+        let rare = TradeSource::new(
+            &config.trade_url,
+            &config.user_agent,
+            config.trade_cache_ttl,
+        );
+        Pricer::with_rare_source(config, Box::new(rare))
+    }
+
+    #[tokio::test]
+    async fn no_listings_still_gives_the_editable_search() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let empty = r#"{"id":"q1","result":[],"total":0}"#.to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("200 OK", empty.clone()),
+            ("200 OK", empty),
+        ]);
+        let pricer = offline_pricer(&url);
+        let item = item_parser::parse(RING).unwrap();
+
+        // Before the stat list is loaded there is nothing to edit, and asking sends nothing.
+        assert!(
+            pricer
+                .editable_search(&item, RareOptions::default())
+                .is_none()
+        );
+        assert!(seen.lock().unwrap().is_empty());
+
+        let err = pricer
+            .price_rare(&item, RareOptions::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::NoListings), "{err}");
+
+        let search = pricer
+            .editable_search(&item, RareOptions::default())
+            .expect("the search that found nothing is editable");
+        assert!(search.skipped_mods.is_empty());
+        assert!(search.filters.stats.iter().all(|s| s.enabled));
+        let life = search
+            .filters
+            .stats
+            .iter()
+            .find(|s| s.id == "pseudo.pseudo_total_life")
+            .unwrap();
+        assert_eq!((life.min, life.max), (Some(61.0), Some(75.0)));
+        // Same filters the hotkey search used: stats GET + one search, nothing more.
+        assert_eq!(seen.lock().unwrap().len(), 2);
+
+        // Loosened search that still finds nothing: NoListings again (the app keeps the
+        // editor with the edited filters).
+        let mut loosened = search.filters.clone();
+        loosened
+            .stats
+            .retain(|s| s.id == "pseudo.pseudo_total_life");
+        let err = pricer
+            .search_rare(&loosened, RareOptions::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::NoListings), "{err}");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert!(
+            seen[0].starts_with("GET /api/trade2/data/stats"),
+            "{seen:?}"
+        );
+        assert!(seen[1].starts_with("POST /api/trade2/search/poe2/Standard"));
+        assert!(seen[2].starts_with("POST /api/trade2/search/poe2/Standard"));
+    }
+
+    #[test]
+    fn editable_search_only_for_trade_priced_items() {
+        let pricer = offline_pricer("http://127.0.0.1:9");
+        let unique = item_parser::parse(
+            "Item Class: Body Armours\nRarity: Unique\nTemporalis\nSilk Robe\n--------\nItem Level: 80",
+        )
+        .unwrap();
+        assert!(
+            pricer
+                .editable_search(&unique, RareOptions::default())
+                .is_none()
+        );
+    }
 
     /// Hits the real trade API: one stats GET, one search, one fetch.
     /// Run with `cargo test -p pricing -- --ignored`.

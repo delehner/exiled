@@ -234,6 +234,22 @@ pub trait RarePriceSource: Send + Sync {
 
     /// Loads static data (e.g. the stat list) ahead of the first check.
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>>;
+
+    /// The item's default search as editable filters, from data already loaded: never a
+    /// request. `None` when it can't be built (no stat list loaded, no matching mods) or
+    /// the source has no editable search.
+    fn editable_search(&self, _item: &Item, _options: RareOptions) -> Option<EditableSearch> {
+        None
+    }
+}
+
+/// The default trade search of an item, ready to edit, built without searching: for the
+/// "Edit search" panel when the check found no price (e.g. no listings).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EditableSearch {
+    pub filters: TradeFilters,
+    /// Mod lines left out of the search because no trade stat matched them.
+    pub skipped_mods: Vec<String>,
 }
 
 /// With no snapshot yet, a failed poe2scout download is not retried by rare checks for
@@ -306,6 +322,18 @@ impl Pricer {
     /// search and one fetch at most, through the same rate limiter and cache as
     /// [`Pricer::price_rare`]; `options.range_pct` is unused (the bounds are in the
     /// filters).
+    /// The item's default trade search as editable filters, without searching and
+    /// without any request (only data already loaded). For a check that built a search
+    /// but got no price (no listings, rate limit, a rejected search), so the player can
+    /// loosen it and search again. `None` for items the trade search doesn't price or
+    /// when the search can't be built.
+    pub fn editable_search(&self, item: &Item, options: RareOptions) -> Option<EditableSearch> {
+        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+            return None;
+        }
+        self.rare.editable_search(item, options.clamped())
+    }
+
     pub async fn search_rare(
         &self,
         filters: &TradeFilters,

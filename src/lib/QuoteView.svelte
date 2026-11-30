@@ -1,13 +1,35 @@
 <script lang="ts">
-  import type { Quote } from "./types";
+  import type { Quote, TradeFilters } from "./types";
   import TradeFilterEditor from "./TradeFilterEditor.svelte";
 
   // Remounted for every price check (App keys it on the check), so `edited` starts empty.
-  let { quote, clickThrough = false }: { quote: Quote; clickThrough?: boolean } = $props();
+  let {
+    quote = null,
+    filters = null,
+    skippedMods = [],
+    reason = null,
+    clickThrough = false,
+  }: {
+    /** The hotkey quote; null when the check got no price (e.g. no listings). */
+    quote?: Quote | null;
+    /** The trade search the check built, editable; null when there is none. */
+    filters?: TradeFilters | null;
+    skippedMods?: string[];
+    /** Why the check got no price, shown until a "Search again" finds one. */
+    reason?: string | null;
+    clickThrough?: boolean;
+  } = $props();
 
   /** Result of "Search again"; the hotkey quote until the player searches with edits. */
   let edited = $state<Quote | null>(null);
-  const shown = $derived(edited ?? quote);
+  /** The last "Search again" found no listings. */
+  let noListings = $state(false);
+  const shown = $derived(noListings ? null : (edited ?? quote));
+
+  function onquote(q: Quote) {
+    edited = q;
+    noListings = false;
+  }
 
   const INLINE_SKIPPED_MAX = 2;
 
@@ -28,44 +50,58 @@
     }
   }
 
-  const isTrade = $derived(shown.source === "trade");
-  const listings = $derived(shown.volume ?? 0);
+  const isTrade = $derived(shown?.source === "trade");
+  const listings = $derived(shown?.volume ?? 0);
 </script>
 
-<p class="value">{fmt(shown.value)} <span class="unit">{shown.unit}</span></p>
+{#if shown}
+  <p class="value">{fmt(shown.value)} <span class="unit">{shown.unit}</span></p>
 
-{#if isTrade}
-  <p class="muted">
-    median of {listings} {listings === 1 ? "listing" : "listings"}{#if edited}
-      <span class="edited">· edited search</span>{/if}
-  </p>
-  {#if shown.low !== null && shown.high !== null}
+  {#if isTrade}
     <p class="muted">
-      cheapest–{ordinal(listings)}: {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}
+      median of {listings} {listings === 1 ? "listing" : "listings"}{#if edited}
+        <span class="edited">· edited search</span>{/if}
     </p>
+    {#if shown.low !== null && shown.high !== null}
+      <p class="muted">
+        cheapest–{ordinal(listings)}: {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}
+      </p>
+    {/if}
+  {:else if shown.low !== null && shown.high !== null}
+    <p class="muted">range {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}</p>
   {/if}
-{:else if shown.low !== null && shown.high !== null}
-  <p class="muted">range {fmt(shown.low)}–{fmt(shown.high)} {shown.unit}</p>
+{:else if noListings}
+  <p class="muted" role="status">No listings for this search.</p>
+{:else if reason}
+  <p class="muted">{reason}</p>
 {/if}
 
-{#if quote.skipped_mods.length > INLINE_SKIPPED_MAX}
+{#if skippedMods.length > INLINE_SKIPPED_MAX}
   <details class="skipped">
-    <summary>Not searched: {quote.skipped_mods.length} mods</summary>
+    <summary>Not searched: {skippedMods.length} mods</summary>
     <ul>
-      {#each quote.skipped_mods as mod}<li>{mod}</li>{/each}
+      {#each skippedMods as mod}<li>{mod}</li>{/each}
     </ul>
   </details>
-{:else if quote.skipped_mods.length}
-  <p class="skipped">Not searched: {quote.skipped_mods.join("; ")}</p>
+{:else if skippedMods.length}
+  <p class="skipped">Not searched: {skippedMods.join("; ")}</p>
 {/if}
 
-<p class="source">
-  {isTrade ? "trade site" : shown.source} · {shown.league}{#if !isTrade && shown.volume !== null}
-    · vol {shown.volume}{/if}
-</p>
+{#if shown}
+  <p class="source">
+    {isTrade ? "trade site" : shown.source} · {shown.league}{#if !isTrade && shown.volume !== null}
+      · vol {shown.volume}{/if}
+  </p>
+{/if}
 
-{#if quote.filters}
-  <TradeFilterEditor initial={quote.filters} {clickThrough} onquote={(q) => (edited = q)} />
+{#if filters}
+  <TradeFilterEditor
+    initial={filters}
+    {clickThrough}
+    open={quote === null}
+    {onquote}
+    onnolistings={() => (noListings = true)}
+  />
 {/if}
 
 <style>
