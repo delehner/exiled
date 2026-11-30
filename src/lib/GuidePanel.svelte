@@ -339,40 +339,25 @@
   .guide {
     margin-bottom: 8px;
   }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
-  }
   .position {
     margin: 2px 0;
-    font-size: 12px;
-  }
-  .muted {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a5f;
+    font-size: var(--fs-sm);
   }
   .level {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 4px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .level input {
     width: 3.5em;
     padding: 1px 4px;
     font: inherit;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
   .steps {
     margin: 6px 0;
@@ -381,7 +366,7 @@
   }
   .steps li {
     margin: 3px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .steps label {
     display: flex;
@@ -391,36 +376,31 @@
   }
   .lvl {
     min-width: 2em;
-    color: #9a9080;
+    color: var(--text-muted);
     text-align: right;
   }
   li.gem .text {
-    color: #7fb3d5;
+    color: var(--info);
   }
   li.gear .text {
-    color: #e8e2d6;
+    color: var(--text);
   }
   li.ascendancy .text {
-    color: #c8a46a;
-  }
-  h3 {
-    margin: 10px 0 2px;
-    font-size: 12px;
-    color: #c8a46a;
+    color: var(--accent);
   }
   .import-tip {
     margin: 6px 0;
     padding: 6px 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     line-height: 1.4;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #c8a46a;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
   }
   .import-tip code {
-    font-size: 10px;
-    color: #c8a46a;
+    font-size: var(--fs-2xs);
+    color: var(--accent);
   }
   .done-bar {
     display: flex;
@@ -429,7 +409,7 @@
     margin: 4px 0;
   }
   .done-list .text {
-    color: #9a9080;
+    color: var(--text-muted);
     text-decoration: line-through;
   }
   .gear {
@@ -442,20 +422,20 @@
     flex-direction: column;
     gap: 1px;
     margin: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .gear .slot {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .gear .goal {
-    color: #9a9080;
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
   .gear .actions {
     display: flex;
     gap: 8px;
     align-items: baseline;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .gear .links {
     margin-left: 0;
@@ -464,28 +444,5 @@
     display: flex;
     gap: 8px;
     margin-left: calc(2em + 24px);
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.link {
-    padding: 0;
-    font-size: 11px;
-    color: #c8a46a;
-    background: none;
-    border: none;
-    text-decoration: underline;
-  }
-  button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 0;
   }
 </style>

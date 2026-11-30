@@ -164,7 +164,7 @@
   </label>
   <p id="trade-note" class="note">
     The trade site API is unofficial and may be rate-limited. Item searches only happen when you press the
-    price-check hotkey{#if settings.hotkeys.price_check} (<kbd>{settings.hotkeys.price_check}</kbd>){/if} or click
+    price-check hotkey{#if settings.hotkeys.price_check}{" "}(<kbd>{settings.hotkeys.price_check}</kbd>){/if} or click
     Search again; the stat list is downloaded once when trade is turned on.
   </p>
 
@@ -317,37 +317,12 @@
   .settings {
     margin-bottom: 8px;
     padding: 8px;
-    border: 1px solid #3b2f1f;
-    border-radius: 6px;
-    background: rgba(40, 33, 24, 0.6);
-  }
-  h3 {
-    margin: 8px 0 2px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #c8a46a;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
   }
   .note.flush {
     margin-left: 0;
-  }
-  .link {
-    padding: 0;
-    font: inherit;
-    color: #c8a46a;
-    background: none;
-    border: none;
-    text-decoration: underline;
-    cursor: pointer;
-  }
-  .link:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #c8a46a;
   }
   .row {
     display: flex;
@@ -355,58 +330,15 @@
     gap: 6px;
     margin: 4px 0;
   }
-  .note {
-    margin: 0 0 6px 22px;
-    font-size: 11px;
-    color: #9a9080;
-  }
   .path input {
     flex: 1;
     min-width: 0;
     padding: 1px 4px;
     font: inherit;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-  }
-  select {
-    padding: 1px 4px;
-    font: inherit;
-    color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-  }
-  select:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
-  input[type="number"] {
-    width: 3.5em;
-    padding: 1px 4px;
-    font: inherit;
-    color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-  }
-  input:disabled {
-    opacity: 0.5;
-  }
-  input:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
-  .error {
-    margin: 4px 0 0;
-    font-size: 11px;
-    color: #e07a6a;
-  }
-  kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    padding: 0 3px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
   }
 </style>

@@ -343,7 +343,7 @@
       <label>Budget <input type="number" min="0" bind:value={budget} placeholder="none" disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
-        >Currencies{#if owned.length} ({owned.length}){/if}</button
+        >Currencies{#if owned.length}{" "}({owned.length}){/if}</button
       >
     </div>
     {#if ownedOpen}
@@ -405,7 +405,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="note">No buy price yet{#if isSlot} (price the build or search){/if}.</p>
+        <p class="note">No buy price yet{#if isSlot}{" "}(price the build or search){/if}.</p>
       {/if}
       {#if bestCraft}
         <p>
@@ -476,28 +476,18 @@
 <style>
   .craft {
     margin-top: 8px;
-    font-size: 12px;
-  }
-  h3 {
-    margin: 0 0 4px;
-    font-size: 13px;
-    color: #c8a46a;
-  }
-  h4 {
-    margin: 0 0 4px;
-    font-size: 12px;
-    color: #c8a46a;
+    font-size: var(--fs-sm);
   }
   .slot {
     margin-left: 6px;
-    font-size: 10px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
   }
   .base {
     display: flex;
     justify-content: space-between;
     margin: 2px 0 4px;
-    color: #e6d46a;
+    color: var(--r-rare);
   }
   .ilvl input {
     width: 44px;
@@ -512,14 +502,14 @@
     justify-content: space-between;
     gap: 6px;
     padding: 1px 0;
-    color: #8888ff;
+    color: var(--r-magic);
   }
   .stats li.off {
     opacity: 0.5;
   }
   .tier {
-    color: #9a9080;
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
   .controls,
   .actions {
@@ -531,83 +521,28 @@
   .controls input {
     width: 60px;
   }
-  input,
-  select {
-    font: inherit;
-    font-size: 11px;
-    color: #e8e2d6;
-    background: #1d1812;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-  }
-  input[type="checkbox"] {
-    width: auto;
-  }
   .owned {
     max-height: 140px;
     overflow-y: auto;
     padding: 4px;
-    border: 1px solid #3b2f1f;
+    border: 1px solid var(--line);
   }
   .cur {
     display: flex;
     gap: 4px;
-    font-size: 11px;
-  }
-  .muted {
-    margin-left: auto;
-    color: #7d7466;
-  }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  .link {
-    padding: 0 6px;
-    font-size: 11px;
-  }
-  button.text {
-    background: none;
-    border: none;
-    color: #c8a46a;
-    padding: 0;
-    font-size: 11px;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+    font-size: var(--fs-xs);
   }
   .label,
   .note {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .buy {
     margin: 6px 0;
     padding: 6px;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
   .buy ul {
     margin: 0 0 4px;
@@ -619,13 +554,13 @@
   .origin {
     margin-left: 4px;
     padding: 0 4px;
-    font-size: 9px;
-    color: #9a9080;
-    border: 1px solid #3b2f1f;
-    border-radius: 3px;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
   .verdict {
-    color: #e8e2d6;
+    color: var(--text);
   }
   .plans {
     margin: 6px 0;
@@ -643,33 +578,33 @@
   .badge {
     margin-left: 6px;
     padding: 0 4px;
-    font-size: 9px;
-    color: #1d1812;
-    background: #c8a46a;
-    border-radius: 3px;
+    font-size: var(--fs-2xs);
+    color: var(--on-accent);
+    background: var(--accent);
+    border-radius: var(--radius-sm);
   }
   .figures {
     margin: 2px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .steps {
     margin: 4px 0;
     padding-left: 16px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     white-space: pre-wrap;
   }
   .steps li {
     list-style: none;
   }
   .steps li.decision {
-    color: #e6d46a;
+    color: var(--r-rare);
   }
   .notes,
   .skipped {
     margin: 4px 0;
     padding-left: 16px;
-    font-size: 10px;
-    color: #9a9080;
+    font-size: var(--fs-2xs);
+    color: var(--text-muted);
   }
 </style>

@@ -1,0 +1,315 @@
+/*
+ * Overlay visual identity: the same "gold & stone" look as the site
+ * (delehner/exiled-site, site/src/style.css). Components read only these tokens;
+ * generic controls (buttons, inputs, headings, notes) are styled once here.
+ */
+
+/* Cinzel (SIL Open Font License 1.1, see public/fonts/Cinzel-OFL.txt, shipped next to it): weights 600-700,
+   Basic Latin subset, about 15 kB, bundled with the app (no network). Headings only. */
+@font-face {
+  font-family: "Cinzel";
+  src: url("/fonts/cinzel-latin.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  --font-display: "Cinzel", "Trajan Pro", "Palatino Linotype", Georgia, serif;
+  --font-ui: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", Georgia, serif;
+  --font-num: var(--font-ui);
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
+  --fs-price: 34px;
+  --line-height: 1.45;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --pad-x: 14px;
+  --pad-y: 10px;
+
+  --radius-sm: 3px;
+  --radius: 4px;
+  --radius-lg: 4px;
+
+  /* Site palette */
+  --bg-solid: #0e0c0a;
+  --bg: rgb(14 12 10 / 0.96);
+  --bg-soft: rgb(14 12 10 / 0.9);
+  --bg-2: #13100d;
+  --surface: #1a1612;
+  --surface-2: #221c16;
+  --surface-sunken: #0b0908;
+  --surface-active: #2b2219;
+  --line: #3a3026;
+  --line-strong: #5c4a34;
+  --text: #ece2cf;
+  --text-2: #d3c7b1;
+  --text-muted: #bfb197;
+  --text-faint: #b6a78d;
+  --primary: #c9a25a;
+  --primary-strong: #e6c886;
+  --primary-faint: rgb(201 162 90 / 0.14);
+  --secondary: #e07a5a;
+  --secondary-deep: #8e2a1c;
+  --title-grad: linear-gradient(180deg, #f4dfa8 10%, #e2bd72 55%, #c9a25a);
+  --btn-bg: linear-gradient(180deg, #e4c27c 0%, #b88d45 48%, #8a6329 100%);
+  --btn-ink: #1c1309;
+  --btn-edge: #f1d99c;
+  --btn-border: #5e4320;
+  --glow: rgb(226 110 50 / 0.55);
+  --focus: #f6dc8c;
+  --shadow: 0 18px 40px -18px rgb(0 0 0 / 0.85);
+  --frame: inset 0 0 0 3px var(--surface), inset 0 0 0 4px rgb(255 230 180 / 0.06);
+
+  /* Roles used by the components */
+  --accent: var(--primary-strong);
+  --accent-2: var(--primary-strong);
+  --brand: var(--primary-strong);
+  --heading-fg: var(--primary-strong);
+  --link-fg: var(--primary-strong);
+  --on-accent: var(--btn-ink);
+  --chip-bg: linear-gradient(180deg, var(--surface-2), var(--surface));
+  --chip-line: var(--line-strong);
+  --hover-bg: var(--primary-faint);
+  --ember: #f07a2c;
+  --ember-glow: var(--glow);
+
+  --danger: #f39c80;
+  --warn: #f0c070;
+  --warn-bg: rgb(142 42 28 / 0.22);
+  --warn-line: rgb(224 122 90 / 0.55);
+  --success: #a9cf86;
+  --caution: #e2d67a;
+  --info: #8cc4dc;
+
+  /* Item rarities, readable on the panel (>= 4.5:1) */
+  --r-rare: #f0da70;
+  --r-unique: #ec9a5c;
+  --r-magic: #a9adff;
+  --r-currency: #dcc894;
+
+  --dur: 0.2s;
+}
+
+/* Global base in a layer: any component rule wins over it, whatever its specificity. */
+@layer base {
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--line-height);
+  color: var(--text);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Headings: Cinzel in gold, like the site. */
+:is(h2, h3, h4) {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  color: var(--heading-fg);
+}
+h2 {
+  font-size: var(--fs-lg);
+}
+h3 {
+  margin-top: var(--space-3);
+  padding-bottom: 4px;
+  font-size: var(--fs-md);
+  background: linear-gradient(90deg, var(--primary), transparent) bottom left / 100% 1px no-repeat;
+}
+h4 {
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.muted,
+.note {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.error {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+/* Buttons: ghost by default, bronze plate for the main action (site .btn-ghost / .btn-primary). */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--text);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--dur) ease, border-color var(--dur) ease, box-shadow var(--dur) ease, filter var(--dur) ease;
+}
+button:hover:not(:disabled) {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  box-shadow: 0 0 14px -4px var(--glow);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  padding: 4px 14px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--btn-ink);
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+button.primary:hover:not(:disabled) {
+  color: var(--btn-ink);
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6), 0 0 18px 1px var(--glow);
+}
+button.link,
+.link {
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  color: var(--link-fg);
+}
+button.text {
+  padding: 0 2px;
+  color: var(--link-fg);
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+button.text:hover:not(:disabled) {
+  color: var(--text);
+  box-shadow: none;
+  border-color: transparent;
+}
+button.active,
+button[aria-checked="true"] {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  background: linear-gradient(180deg, rgb(201 162 90 / 0.22), rgb(201 162 90 / 0.08));
+}
+
+/* Fields */
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+}
+textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  resize: vertical;
+  user-select: text;
+}
+input[type="checkbox"] {
+  padding: 0;
+  accent-color: var(--primary);
+}
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+}
+
+details {
+  margin: 6px 0;
+  font-size: var(--fs-sm);
+}
+summary {
+  cursor: pointer;
+  color: var(--primary-strong);
+}
+summary::marker {
+  color: var(--primary);
+}
+
+/* Carved stone keycaps */
+kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  padding: 0 0.45em 0.06em;
+  font: 700 0.78em/1.45 var(--font-display);
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--text);
+  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.8);
+  background: linear-gradient(180deg, #4a4239 0%, #2f2924 55%, #231e1a 100%);
+  border: 1px solid #0b0908;
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 0 rgb(255 240 210 / 0.18), inset 0 -2px 0 rgb(0 0 0 / 0.45), 0 1px 0 #0b0908;
+}
+
+code {
+  font: 0.9em var(--font-mono);
+  color: #f0987a;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+}

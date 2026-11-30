@@ -206,16 +206,11 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 4px;
-    font-size: 14px;
-    color: #c8a46a;
-  }
   .note,
   .legend {
     margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   .bar {
     display: flex;
@@ -226,44 +221,44 @@
   svg {
     width: 100%;
     height: auto;
-    background: #1a1510;
-    border: 1px solid #2a231a;
-    border-radius: 4px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
   .axis {
-    stroke: #3b2f1f;
+    stroke: var(--chip-bg);
   }
   .label {
     font-size: 8px;
-    fill: #7d7466;
+    fill: var(--text-faint);
   }
   polyline {
     fill: none;
     stroke-width: 1.5;
   }
   polyline.total {
-    stroke: #c8a46a;
+    stroke: var(--accent);
   }
   polyline.currency {
-    stroke: #6aa8e0;
+    stroke: var(--info);
   }
   polyline.gear {
-    stroke: #8fc46a;
+    stroke: var(--success);
   }
   .dot {
-    fill: #c8a46a;
+    fill: var(--accent);
   }
   .k::before {
     content: "■ ";
   }
   .k.total::before {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .k.currency::before {
-    color: #6aa8e0;
+    color: var(--info);
   }
   .k.gear::before {
-    color: #8fc46a;
+    color: var(--success);
   }
   .counts {
     display: grid;
@@ -275,16 +270,16 @@
     display: flex;
     justify-content: space-between;
     gap: 4px;
-    font-size: 11px;
-    color: #e8e2d6;
+    font-size: var(--fs-xs);
+    color: var(--text);
   }
   .counts input {
     width: 60px;
     font: inherit;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
     text-align: right;
   }
   .actions {
@@ -293,57 +288,28 @@
     gap: 6px;
     margin-top: 4px;
   }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary,
-  .link {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  .link {
-    padding: 0 6px;
-    font-size: 11px;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .error {
-    grid-column: 1 / -1;
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
-  }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   th,
   td {
     padding: 2px 3px;
     text-align: left;
     font-weight: 400;
-    border-bottom: 1px solid #2a231a;
+    border-bottom: 1px solid var(--line);
   }
   thead th {
-    color: #7d7466;
-    font-size: 10px;
+    color: var(--text-faint);
+    font-size: var(--fs-2xs);
   }
   .num {
     text-align: right;
     white-space: nowrap;
   }
   .missing {
-    font-size: 9px;
-    color: #7d7466;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
   }
 </style>
