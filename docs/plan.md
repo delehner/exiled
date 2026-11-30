@@ -101,6 +101,8 @@ O **`item_parser` é a fundação**: preço, build e crafting dependem todos do 
 
 **Pronto quando:** um build importado gera um roteiro por nível e um custo total com detalhamento por slot.
 
+*Feito (issue #32):* importação do código do PoB na view Build do overlay (classe, ascendência, nível, grupos de skill com a principal, itens por slot; só o código é salvo, em `build.json`) e custo da build em `crates/pricing/src/build_cost.rs`: três níveis por slot (orçamento: só os mods principais, até 3, mínimo 70%; recomendado: todos os mods, mínimo 90%; ideal: todos, mínimo 110%), mediana das 10 listagens mais baratas, únicos pelo poe2scout, total e detalhamento por slot. As buscas só rodam no clique em "Price this build", uma de cada vez pelo rate limiter, canceláveis e em cache por 30 minutos ([ADR 0006](adr/0006-build-cost-searches-on-click.md)). Faltam o roteiro por nível (depende do `log_watcher`), o checklist de endgame, a ordenação de upgrades por ganho por divine e as joias da árvore.
+
 ### Fase 3 — Integração preço + build
 - No price check, comparar o item com o que o build pede e com o equipado.
 - Sugerir upgrades por slot dentro de um orçamento.

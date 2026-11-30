@@ -1,0 +1,287 @@
+<script lang="ts">
+  // Price of the imported build: per slot and in total, in three tiers.
+  //
+  // Policy (ADR 0006): searches happen only when the player clicks "Price this build",
+  // one at a time through the backend's rate limiter. Progress and rate-limit waits come
+  // as `build-price` events; Cancel stops before the next search. Nothing is priced
+  // automatically, on input or on a timer.
+  import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import { TIERS, type BuildCost, type BuildProgress, type Tier, type TierOutcome } from "./types";
+
+  let {
+    clickThrough,
+    tradeEnabled,
+    onopensettings,
+  }: { clickThrough: boolean; tradeEnabled: boolean; onopensettings: () => void } = $props();
+
+  let cost = $state<BuildCost | null>(null);
+  let busy = $state(false);
+  let cancelling = $state(false);
+  let progress = $state<BuildProgress | null>(null);
+  let error = $state<string | null>(null);
+
+  const TIER_LABEL: Record<Tier, string> = { budget: "Budget", recommended: "Recommended", ideal: "Ideal" };
+
+  $effect(() => {
+    invoke<BuildCost | null>("get_build_cost")
+      .then((c) => (cost = c))
+      .catch((e) => console.warn("could not read the build cost", e));
+    const unlisten = listen<BuildProgress>("build-price", (e) => (progress = e.payload));
+    return () => {
+      unlisten.then((f) => f());
+    };
+  });
+
+  async function price() {
+    if (busy || clickThrough) return;
+    busy = true;
+    cancelling = false;
+    error = null;
+    progress = null;
+    try {
+      cost = await invoke<BuildCost>("price_build");
+    } catch (e: unknown) {
+      error = String(e);
+    } finally {
+      busy = false;
+      progress = null;
+    }
+  }
+
+  function cancel() {
+    cancelling = true;
+    invoke("cancel_build_price").catch((e) => console.warn("could not cancel", e));
+  }
+
+  const short = (unit: string) => (unit === "Exalted Orb" ? "ex" : unit === "Divine Orb" ? "div" : unit);
+
+  function fmtNum(n: number): string {
+    return n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2);
+  }
+
+  /** An amount in the build's base unit, in divines above one divine. */
+  function fmtBase(v: number, c: BuildCost): string {
+    if (c.divine_price && v >= c.divine_price) return `${fmtNum(v / c.divine_price)} div`;
+    return `${fmtNum(v)} ${short(c.unit ?? "")}`;
+  }
+
+  function cell(o: TierOutcome, c: BuildCost): string {
+    switch (o.status) {
+      case "priced":
+        return o.base !== null ? fmtBase(o.base, c) : `${fmtNum(o.value)} ${short(o.unit)}`;
+      case "failed":
+        return "—";
+      case "trade_disabled":
+        return "off";
+      case "pending":
+        return "…";
+    }
+  }
+
+  function title(o: TierOutcome): string {
+    switch (o.status) {
+      case "priced":
+        return o.listings !== null ? `${o.listings} listings` : "";
+      case "failed":
+        return o.reason;
+      case "trade_disabled":
+        return "The trade site is off in the settings";
+      case "pending":
+        return "Not priced: the run stopped first";
+    }
+  }
+</script>
+
+<section class="cost" aria-labelledby="cost-title">
+  <h3 id="cost-title">Build cost</h3>
+  {#if !tradeEnabled}
+    <p class="note">
+      The trade site is off: only uniques are priced (poe2scout).
+      <button class="link" onclick={onopensettings}>Open settings</button>
+    </p>
+  {:else}
+    <p class="note">
+      Each rare or magic item takes up to 3 trade searches (budget, recommended, ideal), sent one at a time within the
+      trade site's rate limit. A build can take a few minutes; nothing is searched until you click.
+    </p>
+  {/if}
+
+  <div class="actions">
+    <button class="primary" onclick={price} disabled={busy || clickThrough}>
+      {cost ? "Price again" : "Price this build"}
+    </button>
+    {#if busy}
+      <button onclick={cancel} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel"}</button>
+    {/if}
+  </div>
+  {#if clickThrough}
+    <p class="note">Click-through is on: press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> to use the overlay.</p>
+  {/if}
+
+  {#if busy}
+    <p class="progress" role="status">
+      {#if progress?.kind === "waiting"}
+        Waiting for the trade rate limit: {progress.wait_secs} s · {progress.done}/{progress.total}
+      {:else if progress?.kind === "searching"}
+        Searching {progress.slot} ({progress.tier}) · {progress.done}/{progress.total}
+      {:else}
+        Preparing…
+      {/if}
+    </p>
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+  {#if cost}
+    {#if cost.stopped === "cancelled"}
+      <p class="note">Cancelled. Price again to finish; finished searches are reused for 30 minutes.</p>
+    {:else if cost.stopped}
+      <p class="error">Stopped: {cost.stopped}</p>
+    {/if}
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Slot</th>
+          {#each TIERS as tier}<th scope="col" class="num">{TIER_LABEL[tier]}</th>{/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each cost.slots as slot}
+          <tr>
+            <th scope="row" class={slot.rarity} title={slot.skipped_mods.length ? `Not searched: ${slot.skipped_mods.join("; ")}` : ""}>
+              <span class="slot">{slot.slots[0]}</span>
+              {slot.name}
+            </th>
+            {#each TIERS as tier}
+              <td class="num {slot.tiers[tier].status}" title={title(slot.tiers[tier])}>{cell(slot.tiers[tier], cost)}</td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Total</th>
+          {#each TIERS as tier}
+            <td class="num">
+              {cost.unit ? fmtBase(cost.totals[tier].value, cost) : "—"}
+              {#if cost.totals[tier].missing}<span class="missing" title="slots without a price">+{cost.totals[tier].missing}?</span>{/if}
+            </td>
+          {/each}
+        </tr>
+      </tfoot>
+    </table>
+    <p class="source">
+      Median of the 10 cheapest listings per tier (uniques: poe2scout){#if cost.league} · {cost.league}{/if}
+      · {cost.searches} trade {cost.searches === 1 ? "search" : "searches"}
+    </p>
+  {/if}
+</section>
+
+<style>
+  .cost {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #3b2f1f;
+  }
+  h3 {
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: #c8a46a;
+  }
+  .note,
+  .source {
+    margin: 4px 0;
+    font-size: 11px;
+    color: #9a9080;
+  }
+  .actions {
+    display: flex;
+    gap: 6px;
+    margin: 6px 0;
+  }
+  button {
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 12px;
+    color: #e8e2d6;
+    background: #2a231a;
+    border: 1px solid #5c4a32;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  button.primary,
+  .link {
+    color: #c8a46a;
+    background: #3b2f1f;
+  }
+  .link {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button:focus-visible {
+    outline: 2px solid #c8a46a;
+    outline-offset: 1px;
+  }
+  .progress {
+    margin: 4px 0;
+    font-size: 11px;
+    color: #c8a46a;
+  }
+  .error {
+    margin: 4px 0;
+    font-size: 11px;
+    color: #e07a6a;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  th,
+  td {
+    padding: 2px 3px;
+    text-align: left;
+    font-weight: 400;
+    border-bottom: 1px solid #2a231a;
+  }
+  thead th {
+    color: #7d7466;
+    font-size: 10px;
+  }
+  tfoot th,
+  tfoot td {
+    font-weight: 600;
+    border-bottom: none;
+  }
+  .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .slot {
+    display: block;
+    font-size: 9px;
+    color: #7d7466;
+  }
+  th.rare { color: #e6d46a; }
+  th.unique { color: #c9783a; }
+  th.magic { color: #8888ff; }
+  td.failed,
+  td.trade_disabled,
+  td.pending {
+    color: #7d7466;
+  }
+  .missing {
+    font-size: 9px;
+    font-weight: 400;
+    color: #7d7466;
+  }
+  kbd {
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
+    padding: 0 3px;
+  }
+</style>

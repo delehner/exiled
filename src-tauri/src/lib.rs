@@ -15,6 +15,7 @@
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod builds;
 mod hotkeys;
 mod logging;
 mod settings;
@@ -78,6 +79,8 @@ struct State {
     hotkey_issues: RwLock<Vec<HotkeyIssue>>,
     /// A `search_again` is in flight; a second one is refused instead of queued.
     search_busy: AtomicBool,
+    /// Imported PoB build and its price (`builds.rs`).
+    builds: builds::Builds,
 }
 
 impl State {
@@ -111,7 +114,8 @@ pub fn run() {
         .setup(move |app| {
             // First, so every later warning (settings, hotkeys, tray) lands in the file.
             logging::init(app.handle());
-            let settings_file = settings::path(&app.path().app_config_dir()?);
+            let config_dir = app.path().app_config_dir()?;
+            let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
             let state = Arc::new(State {
                 pricer: pricing::Pricer::new(pricing::Config::default()),
@@ -121,6 +125,7 @@ pub fn run() {
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 hotkey_issues: RwLock::new(Vec::new()),
                 search_busy: AtomicBool::new(false),
+                builds: builds::Builds::load(&config_dir),
             });
             app.manage(state.clone());
             let warm = state.clone();
@@ -165,6 +170,12 @@ pub fn run() {
             set_settings,
             get_hotkey_issues,
             search_again,
+            builds::get_build,
+            builds::import_build,
+            builds::clear_build,
+            builds::get_build_cost,
+            builds::price_build,
+            builds::cancel_build_price,
             updater::check_update,
             updater::pending_update,
             updater::install_update
@@ -259,7 +270,7 @@ impl From<pricing::Error> for SearchError {
     }
 }
 
-/// Clears `search_busy` when the search ends, also on error.
+/// Clears a busy flag (`search_busy`, a build price) when the work ends, also on error.
 struct BusyGuard<'a>(&'a AtomicBool);
 
 impl Drop for BusyGuard<'_> {
