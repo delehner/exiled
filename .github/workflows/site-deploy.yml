@@ -1,8 +1,10 @@
 # Builds site/ (Vite, output site/dist) and deploys it to
 # https://exiled.denilsonlehner.com (iac/production):
-#   1. publishes the Lambda@Edge handlers in edge/ and associates the new
-#      versions with the distribution (no-op when nothing changed; the
-#      functions Terraform creates only hold placeholder code),
+#   1. publishes the Lambda@Edge handlers in edge/ and associates them with
+#      the distribution. The zips are byte-for-byte reproducible, so unchanged
+#      handlers return the version already published and the distribution is
+#      not updated. Terraform creates the functions with placeholder code, so
+#      the first run is what makes the site work,
 #   2. syncs site/dist to the deployment bucket,
 #   3. invalidates the CloudFront cache.
 # Bucket and distribution follow terraform-aws-website naming:
@@ -10,7 +12,9 @@
 #   distribution = the one whose alias is <hostname>
 # Runs on push to main touching the site, the edge handlers or this file, and
 # manually (workflow_dispatch, main only: the deploy role trusts main only).
-# Needs iac/production applied, or the run fails at "Configure AWS credentials".
+# Needs iac/production applied and the repository variable
+# AWS_DEPLOY_ROLE_ARN (the `site_deploy_role_arn` output) set; see
+# iac/README.md for the first deploy.
 name: "Site: Deploy"
 
 on:
@@ -27,7 +31,6 @@ env:
     APPLICATION_NAME: exiled
     ENVIRONMENT: production
     SITE_HOSTNAME: exiled.denilsonlehner.com
-    AWS_ACCOUNT_ID: "REDACTED"
     AWS_REGION: us-east-1
 
 permissions:
@@ -64,16 +67,35 @@ jobs:
 
             - name: Package edge handlers
               working-directory: edge
+              env:
+                  # zip stores local time: fix the zone with the timestamps.
+                  TZ: UTC
               run: |
                   node --check viewer_request.js
                   node --check viewer_response.js
-                  zip -9 -X viewer_request.zip viewer_request.js
-                  zip -9 -X viewer_response.zip viewer_response.js
+                  node test.js
+                  # Reproducible zips: fixed mtime and mode, no extra fields
+                  # (-X), so the same source gives the same CodeSha256.
+                  for name in viewer_request viewer_response; do
+                    chmod 0644 "${name}.js"
+                    touch -d "2000-01-01T00:00:00Z" "${name}.js"
+                    zip -9 -X -q "${name}.zip" "${name}.js"
+                  done
+                  sha256sum viewer_request.zip viewer_response.zip
+
+            - name: Check deploy role
+              env:
+                  AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+              run: |
+                  if [ -z "${AWS_DEPLOY_ROLE_ARN}" ]; then
+                    echo "Repository variable AWS_DEPLOY_ROLE_ARN is not set (value: the site_deploy_role_arn output of iac/production)."
+                    exit 1
+                  fi
 
             - name: Configure AWS credentials
               uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
               with:
-                  role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/${{ env.AWS_REGION }}-${{ env.APPLICATION_NAME }}-site-deploy-${{ env.ENVIRONMENT }}
+                  role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
                   aws-region: ${{ env.AWS_REGION }}
 
             - name: Resolve targets
@@ -97,22 +119,32 @@ jobs:
             - name: Publish edge versions
               working-directory: edge
               run: |
+                  # Prints the ARN of the version holding this zip. Unchanged
+                  # code and configuration: PublishVersion returns the version
+                  # already published (never $LATEST, which Lambda@Edge rejects).
                   publish() {
-                    local function_name="$1" zip_file="$2" version
+                    local function_name="$1" zip_file="$2" code_sha arn
                     aws lambda wait function-updated-v2 --function-name "${function_name}"
-                    # Publishing unchanged code returns the latest version again.
-                    version=$(aws lambda update-function-code \
+                    code_sha=$(aws lambda update-function-code \
                       --function-name "${function_name}" \
                       --zip-file "fileb://${zip_file}" \
-                      --publish \
-                      --query 'Version' --output text)
+                      --query 'CodeSha256' --output text)
+                    aws lambda wait function-updated-v2 --function-name "${function_name}"
+                    arn=$(aws lambda publish-version \
+                      --function-name "${function_name}" \
+                      --code-sha256 "${code_sha}" \
+                      --query 'FunctionArn' --output text)
+                    case "${arn}" in
+                      *:function:"${function_name}":[0-9]*) ;;
+                      *) echo "Unexpected version ARN for ${function_name}: ${arn}" >&2; return 1 ;;
+                    esac
                     aws lambda wait published-version-active \
-                      --function-name "${function_name}" --qualifier "${version}"
-                    echo "arn:aws:lambda:${AWS_REGION}:${AWS_ACCOUNT_ID}:function:${function_name}:${version}"
+                      --function-name "${function_name}" --qualifier "${arn##*:}"
+                    echo "${arn}"
                   }
 
-                  REQUEST_ARN=$(publish "${REQUEST_FUNCTION}" viewer_request.zip)
-                  RESPONSE_ARN=$(publish "${RESPONSE_FUNCTION}" viewer_response.zip)
+                  REQUEST_ARN=$(publish "${REQUEST_FUNCTION}" viewer_request.zip) || exit 1
+                  RESPONSE_ARN=$(publish "${RESPONSE_FUNCTION}" viewer_response.zip) || exit 1
                   {
                     echo "REQUEST_ARN=${REQUEST_ARN}"
                     echo "RESPONSE_ARN=${RESPONSE_ARN}"

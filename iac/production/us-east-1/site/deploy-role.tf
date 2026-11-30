@@ -9,6 +9,12 @@ data "aws_caller_identity" "current" {}
 
 data "aws_region" "current" {}
 
+# Same lookup as the registry website module (its viewer certificate).
+data "aws_acm_certificate" "site" {
+  domain   = var.application_domain
+  statuses = ["ISSUED"]
+}
+
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
@@ -81,6 +87,16 @@ data "aws_iam_policy_document" "deploy" {
       "cloudfront:UpdateDistribution",
     ]
     resources = [module.website.cloudfront_distribution_arn]
+  }
+
+  # UpdateDistribution resends the viewer certificate. The Service
+  # Authorization Reference lists no ACM dependency for it, but the
+  # CloudFront guide says the caller must be allowed to use the certificate:
+  # read-only, on this certificate only.
+  statement {
+    sid       = "DistributionCertificate"
+    actions   = ["acm:DescribeCertificate"]
+    resources = [data.aws_acm_certificate.site.arn]
   }
 
   # ListDistributions has no resource-level permissions (it only accepts "*"):

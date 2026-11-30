@@ -8,7 +8,7 @@ module "website" {
   domain           = var.application_domain
   dns_aliases      = [var.hostname]
 
-  # The module default (nodejs18.x) is deprecated and AWS no longer accepts
-  # new functions on it.
+  # Pinned here (same as the registry module's v1 default) so a module
+  # upgrade never moves the edge runtime without a change in this repository.
   application_runtime = var.edge_runtime
 }

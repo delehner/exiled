@@ -41,8 +41,30 @@ and associates the edge handlers, syncs `site/dist` to the bucket (hashed
 `assets/` cached for a year, the rest revalidated) and invalidates
 CloudFront.
 
+The edge zips are reproducible (fixed mtime and mode), so a run with
+unchanged handlers gets back the version already published and leaves the
+distribution alone. Handler checks: `node edge/test.js`.
+
+### GitHub configuration
+
+| Kind | Name | Value |
+| ---- | ---- | ----- |
+| Repository variable | `AWS_DEPLOY_ROLE_ARN` | The `site_deploy_role_arn` output of `exiled-production` |
+
+No secrets: the workflow authenticates through GitHub OIDC. The AWS account
+ID stays out of the repository.
+
+### First deploy
+
 The edge functions Terraform creates hold placeholder code, so the site
-only works after the first run of the workflow.
+only works after the workflow has run once.
+
+1. Merge the IaC to `main`. The push-triggered `site-deploy` run on that
+   merge fails (the role and the variable do not exist yet); ignore it.
+2. HCP Terraform applies `exiled-production` (auto-apply).
+3. Set the repository variable `AWS_DEPLOY_ROLE_ARN` to the
+   `site_deploy_role_arn` output.
+4. Run `site-deploy` once by hand (workflow_dispatch, from `main`).
 
 ## Checks
 
