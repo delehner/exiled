@@ -3,10 +3,13 @@
 //! Mod lines are matched to trade stat ids through the public `data/stats` list by their
 //! `template` ("+#% to Fire Resistance"). Matching ignores case and the `+` sign before a
 //! number, prefers the "(Local)" variant on weapons and armour, and falls back to the
-//! opposite wording ("reduced" ↔ "increased") with the value negated. Resistances, life,
-//! mana and attributes are summed into the pseudo totals the trade site computes, so an
-//! implicit and an explicit of the same stat count together. Lines with no match are
-//! skipped and reported.
+//! opposite wording ("reduced" ↔ "increased", "fewer" ↔ "additional", "less" ↔ "more")
+//! with the value negated, to the literal line for stats stored with a fixed number, and
+//! to plurals folded ("2 Charm Slots" ↔ "# Charm Slot"). Stats whose text spans several
+//! lines (tablet implicits with their uses remaining) are matched on the lines of one
+//! modifier joined. Resistances, life, mana and attributes are summed into the pseudo
+//! totals the trade site computes, so an implicit and an explicit of the same stat count
+//! together. Lines with no match are skipped and reported.
 
 use std::collections::HashMap;
 
@@ -39,31 +42,48 @@ pub(crate) struct StatEntry {
 #[derive(Debug, Default)]
 pub(crate) struct StatIndex {
     by_text: HashMap<(String, String), String>,
+    /// Ids by (group, [`singular`] text), for "Has 2 Charm Slots" ↔ "Has # Charm Slot".
+    /// `None` when two different ids share the key: an ambiguous match is no match.
+    by_singular: HashMap<(String, String), Option<String>>,
     /// Display text by stat id, for the labels of pseudo filters.
     text_by_id: HashMap<String, String>,
+    /// Most lines in one stat text ("Adds Irradiated to a Map \n# use remaining" is two).
+    max_lines: usize,
 }
 
 impl StatIndex {
     pub(crate) fn from_response(res: StatsResponse) -> Self {
         let mut by_text = HashMap::new();
+        let mut by_singular: HashMap<(String, String), Option<String>> = HashMap::new();
         let mut text_by_id = HashMap::new();
+        let mut max_lines = 1;
         for group in res.result {
             // An id the edited-search validation would reject is dropped here, so the
             // default search never fails on it: lines that would match it are skipped
             // and shown to the player as "not searched".
             for entry in group.entries.into_iter().filter(|e| valid_id(&e.id)) {
+                max_lines = max_lines.max(entry.text.lines().count());
                 text_by_id
                     .entry(entry.id.clone())
                     .or_insert_with(|| entry.text.clone());
+                let text = normalize(&entry.text);
+                by_singular
+                    .entry((group.id.clone(), singular(&text)))
+                    .and_modify(|id| {
+                        if id.as_deref() != Some(entry.id.as_str()) {
+                            *id = None;
+                        }
+                    })
+                    .or_insert_with(|| Some(entry.id.clone()));
                 // Duplicated texts exist (e.g. "# to Spirit"); the first one wins.
-                by_text
-                    .entry((group.id.clone(), normalize(&entry.text)))
-                    .or_insert(entry.id);
+                by_text.entry((group.id.clone(), text)).or_insert(entry.id);
             }
         }
         Self {
             by_text,
+            by_singular,
             text_by_id,
+            max_lines,
         }
     }
 
@@ -77,32 +97,49 @@ impl StatIndex {
             .map(String::as_str)
     }
 
-    /// Stat id and the value to search for one line.
-    fn match_line(
+    fn get_singular(&self, group: &str, text: &str) -> Option<&str> {
+        self.by_singular
+            .get(&(group.to_string(), singular(text)))?
+            .as_deref()
+    }
+
+    /// Stat id and the value to search for one or more lines of one modifier, read as a
+    /// single stat text. Tried in order: the template as is (the "(Local)" variant first
+    /// on weapons and armour), the opposite wording with the value negated ("10% reduced
+    /// X" is stored as "#% increased X" with -10, "4 fewer" as "# additional" with -4),
+    /// the literal text for stats stored with a fixed number ("... for 60 seconds"), and
+    /// last the same templates with plurals folded ("2 Charm Slots" ↔ "# Charm Slot").
+    fn match_lines(
         &self,
         group: &str,
-        line: &ModLine,
+        lines: &[&ModLine],
         local: bool,
     ) -> Option<(String, Option<f64>)> {
-        let text = normalize(&line.template);
-        let value = average(line);
-        // "10% reduced X" is stored as "#% increased X" with -10, and vice versa.
+        let join = |f: fn(&ModLine) -> &str| {
+            normalize(&lines.iter().map(|l| f(l)).collect::<Vec<_>>().join(" "))
+        };
+        let text = join(|l| &l.template);
+        let literal = join(|l| &l.text);
+        let value = average(lines);
         let flipped = flip_wording(&text);
-        let candidates = [
-            (local.then(|| format!("{text} (local)")), value),
+        let negated = value.map(|v| -v);
+        let local_of = |t: &str| local.then(|| format!("{t} (local)"));
+        let templates = [
+            (local_of(&text), value),
             (Some(text.clone()), value),
-            (
-                local
-                    .then(|| flipped.as_ref().map(|f| format!("{f} (local)")))
-                    .flatten(),
-                value.map(|v| -v),
-            ),
-            (flipped.clone(), value.map(|v| -v)),
+            (flipped.as_deref().and_then(local_of), negated),
+            (flipped.clone(), negated),
         ];
-        candidates.into_iter().find_map(|(candidate, value)| {
-            let id = self.get(group, candidate.as_deref()?)?;
-            Some((id.to_string(), value))
-        })
+        let exact = templates
+            .iter()
+            .chain([&(Some(literal), None)])
+            .find_map(|(t, v)| Some((self.get(group, t.as_deref()?)?, *v)));
+        let found = exact.or_else(|| {
+            templates
+                .iter()
+                .find_map(|(t, v)| Some((self.get_singular(group, t.as_deref()?)?, *v)))
+        });
+        found.map(|(id, v)| (id.to_string(), v))
     }
 
     /// The default search for an item, as editable filters: every matched stat enabled,
@@ -119,21 +156,35 @@ impl StatIndex {
         let mut skipped = Vec::new();
         let mut lines = 0;
 
-        for m in &item.modifiers {
-            let group = match m.kind {
-                ModKind::Implicit => "implicit",
-                ModKind::Rune => "rune",
-                ModKind::Enchant => "enchant",
-                ModKind::Prefix | ModKind::Suffix | ModKind::Explicit | ModKind::Unique => {
-                    "explicit"
+        for block in blocks(item) {
+            let group = block.group;
+            lines += block.lines.len();
+            let mut i = 0;
+            while i < block.lines.len() {
+                // A stat whose text spans several lines (tablet implicits) is matched on
+                // the lines joined, longest first.
+                let longest = self.max_lines.min(block.lines.len() - i);
+                let joined = (2..=longest).rev().find_map(|n| {
+                    let run = &block.lines[i..i + n];
+                    self.match_lines(group, run, local).map(|m| (n, m))
+                });
+                if let Some((n, (id, value))) = joined {
+                    let label = block.lines[i..i + n]
+                        .iter()
+                        .map(|l| l.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    merge(&mut stats, id, &label, value);
+                    i += n;
+                    continue;
                 }
-            };
-            for line in &m.lines {
-                lines += 1;
+
+                let line = block.lines[i];
+                i += 1;
                 if group != "enchant" && self.add_pseudo(line, &mut pseudo) {
                     continue;
                 }
-                match self.match_line(group, line, local) {
+                match self.match_lines(group, &[line], local) {
                     Some((id, value)) => merge(&mut stats, id, &line.text, value),
                     None => skipped.push(line.text.clone()),
                 }
@@ -213,7 +264,7 @@ impl StatIndex {
     /// Adds a resistance/life/mana/attribute line to the pseudo totals. `false` when the
     /// line is not one of those (or the stat list lacks the pseudo stat).
     fn add_pseudo(&self, line: &ModLine, pseudo: &mut Vec<(String, f64)>) -> bool {
-        let Some(value) = average(line) else {
+        let Some(value) = average(&[line]) else {
             return false;
         };
         let targets: &[&str] = match normalize(&line.template).as_str() {
@@ -236,6 +287,8 @@ impl StatIndex {
                 "# total to dexterity",
                 "# total to intelligence",
             ],
+            // Tablets: the uses left, when the line is not part of a matched implicit.
+            "# uses remaining" | "# use remaining" => &["# uses remaining (tablets)"],
             _ => return false,
         };
         let ids: Option<Vec<&str>> = targets.iter().map(|t| self.get("pseudo", t)).collect();
@@ -257,6 +310,40 @@ impl StatIndex {
 pub(crate) struct Search {
     pub filters: TradeFilters,
     pub skipped: Vec<String>,
+}
+
+/// Consecutive mod lines searched in one stat group, where a multi-line stat may span
+/// several of them.
+struct Block<'a> {
+    group: &'static str,
+    lines: Vec<&'a ModLine>,
+}
+
+/// The item's mod lines by modifier. Advanced text marks where each modifier starts, so
+/// a block is one modifier; simple text has one modifier per line, so consecutive
+/// modifiers of the same group form one block.
+///
+/// Fractured, desecrated and crafted mods are searched in `explicit`: the trade list's
+/// `fractured`, `desecrated` and `crafted` groups hold the same stats, and searching them
+/// would only return items where the mod has that state.
+fn blocks(item: &Item) -> Vec<Block<'_>> {
+    let mut blocks: Vec<Block> = Vec::new();
+    for m in &item.modifiers {
+        let group = match m.kind {
+            ModKind::Implicit => "implicit",
+            ModKind::Rune => "rune",
+            ModKind::Enchant => "enchant",
+            ModKind::Prefix | ModKind::Suffix | ModKind::Explicit | ModKind::Unique => "explicit",
+        };
+        match blocks.last_mut() {
+            Some(last) if !item.advanced && last.group == group => last.lines.extend(&m.lines),
+            _ => blocks.push(Block {
+                group,
+                lines: m.lines.iter().collect(),
+            }),
+        }
+    }
+    blocks
 }
 
 /// A matched stat while building: the item lines behind it and their summed value.
@@ -372,23 +459,50 @@ pub(crate) fn normalize(text: &str) -> String {
         .to_lowercase()
 }
 
+/// Wordings the game shows for a negative value of a stat stored with the other one.
+const OPPOSITES: [(&str, &str); 3] = [
+    ("reduced", "increased"),
+    ("fewer", "additional"),
+    ("less", "more"),
+];
+
+/// The text with its first opposite-able word swapped ("reduced" → "increased",
+/// "fewer" → "additional"...).
 fn flip_wording(text: &str) -> Option<String> {
-    if text.contains(" reduced ") {
-        Some(text.replacen(" reduced ", " increased ", 1))
-    } else if text.contains(" increased ") {
-        Some(text.replacen(" increased ", " reduced ", 1))
-    } else {
-        None
-    }
+    let words: Vec<&str> = text.split(' ').collect();
+    words.iter().enumerate().find_map(|(i, word)| {
+        let other = OPPOSITES.iter().find_map(|&(a, b)| match *word {
+            w if w == a => Some(b),
+            w if w == b => Some(a),
+            _ => None,
+        })?;
+        let mut flipped = words.clone();
+        flipped[i] = other;
+        Some(flipped.join(" "))
+    })
 }
 
-/// Value searched for a line: the average for "Adds # to #", as the trade site does.
-fn average(line: &ModLine) -> Option<f64> {
-    if line.values.is_empty() {
+/// Plurals folded for matching: a trailing "s" dropped from every word, so "has # charm
+/// slots" and "has # charm slot" share a key. Used only when nothing matches exactly.
+fn singular(text: &str) -> String {
+    text.split(' ')
+        .map(|w| w.strip_suffix('s').unwrap_or(w))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Value searched for one or more lines: the average for "Adds # to #", as the trade
+/// site does.
+fn average(lines: &[&ModLine]) -> Option<f64> {
+    let values: Vec<f64> = lines
+        .iter()
+        .flat_map(|l| &l.values)
+        .map(|r| r.value)
+        .collect();
+    if values.is_empty() {
         return None;
     }
-    let sum: f64 = line.values.iter().map(|r| r.value).sum();
-    Some(sum / line.values.len() as f64)
+    Some(values.iter().sum::<f64>() / values.len() as f64)
 }
 
 /// `value` ± `pct`%, widened outwards: whole numbers for whole values, else two decimals.
@@ -938,6 +1052,283 @@ mod tests {
         assert_eq!(
             normalize("Adds # to #  Lightning damage"),
             "adds # to # lightning damage"
+        );
+    }
+
+    /// The trade stats every real capture needs, taken from the live list (all groups
+    /// but `skill` and `sanctum`, only the entries the captures match plus the other
+    /// "Charm Slot" stats).
+    fn real_index() -> StatIndex {
+        let text = include_str!("../../tests/fixtures/trade_stats_real_captures.json");
+        StatIndex::from_response(serde_json::from_str(text).unwrap())
+    }
+
+    /// Every capture in `item_parser/tests/fixtures` that has mods.
+    fn captures_with_mods() -> Vec<(String, Item)> {
+        let dir = format!(
+            "{}/../item_parser/tests/fixtures",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "txt"))
+            .collect();
+        files.sort();
+        files
+            .into_iter()
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                (name, item(&std::fs::read_to_string(&p).unwrap()))
+            })
+            .filter(|(_, it)| !it.modifiers.is_empty())
+            .collect()
+    }
+
+    fn assert_every_line_matches(index: &StatIndex) {
+        let captures = captures_with_mods();
+        assert!(captures.len() >= 30, "captures found: {}", captures.len());
+        for (name, it) in captures {
+            let search = index
+                .filters(&it, RareOptions::default())
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert!(search.skipped.is_empty(), "{name}: {:?}", search.skipped);
+        }
+    }
+
+    #[test]
+    fn every_real_capture_line_matches() {
+        assert_every_line_matches(&real_index());
+    }
+
+    /// Run with `cargo test -p pricing -- --ignored`: the same check against the live
+    /// stat list, which has every stat (and so every chance of an ambiguous plural).
+    #[tokio::test]
+    #[ignore]
+    async fn every_real_capture_line_matches_live_stats() {
+        let config = crate::Config::default();
+        let res: StatsResponse = reqwest::Client::builder()
+            .user_agent(&config.user_agent)
+            .build()
+            .unwrap()
+            .get(format!("{}/api/trade2/data/stats", config.trade_url))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_every_line_matches(&StatIndex::from_response(res));
+    }
+
+    fn stat<'a>(search: &'a Search, id: &str) -> &'a StatFilter {
+        search
+            .filters
+            .stats
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap_or_else(|| panic!("no stat {id} in {:#?}", search.filters.stats))
+    }
+
+    #[test]
+    fn tablet_implicit_spans_two_lines() {
+        for (file, id, uses) in [
+            ("normal_tablet.txt", "implicit.stat_4041853756", 10.0),
+            (
+                "magic_tablet_empty_affix_name.txt",
+                "implicit.stat_3035440454",
+                10.0,
+            ),
+            ("unique_tablet.txt", "implicit.stat_3376302538", 5.0),
+            (
+                "unique_tablet_unidentified.txt",
+                "implicit.stat_3376302538",
+                5.0,
+            ),
+        ] {
+            let search = real_index()
+                .filters(&fixture_item(file), RareOptions::default())
+                .unwrap_or_else(|e| panic!("{file}: {e:?}"));
+            assert!(search.skipped.is_empty(), "{file}: {:?}", search.skipped);
+            let implicit = stat(&search, id);
+            assert_eq!(implicit.value, Some(uses), "{file}");
+            assert!(implicit.label.ends_with(" uses remaining"), "{file}");
+            // One filter for both lines, not a second one for the uses.
+            assert!(
+                search
+                    .filters
+                    .stats
+                    .iter()
+                    .all(|s| s.id != "pseudo.pseudo_number_of_uses_remaining"),
+                "{file}"
+            );
+        }
+        let search = real_index()
+            .filters(&fixture_item("normal_tablet.txt"), RareOptions::default())
+            .unwrap();
+        assert_eq!(
+            stat(&search, "implicit.stat_4041853756").label,
+            "Adds Irradiated to a Map, 10 uses remaining"
+        );
+    }
+
+    #[test]
+    fn simple_text_tablet_joins_consecutive_lines() {
+        let it = item(
+            "Item Class: Tablet\nRarity: Normal\nIrradiated Tablet\n--------\n\
+             Item Level: 79\n--------\n\
+             Adds Irradiated to a Map (implicit)\n10 uses remaining (implicit)",
+        );
+        assert_eq!(it.modifiers.len(), 2);
+        let search = real_index().filters(&it, RareOptions::default()).unwrap();
+        assert_eq!(search.filters.stats.len(), 1);
+        assert_eq!(stat(&search, "implicit.stat_4041853756").value, Some(10.0));
+    }
+
+    #[test]
+    fn uses_remaining_alone_is_the_pseudo_stat() {
+        let it = item(
+            "Item Class: Tablet\nRarity: Normal\nMade Up Tablet\n--------\n\
+             Item Level: 79\n--------\n\
+             { Implicit Modifier }\nAdds Made Up Things to a Map\n7 uses remaining",
+        );
+        let search = real_index().filters(&it, RareOptions::default()).unwrap();
+        assert_eq!(
+            stat(&search, "pseudo.pseudo_number_of_uses_remaining").value,
+            Some(7.0)
+        );
+        assert_eq!(search.skipped, ["Adds Made Up Things to a Map"]);
+    }
+
+    #[test]
+    fn hybrid_mod_lines_stay_separate_stats() {
+        // Two lines under one advanced header that are not one multi-line stat.
+        let search = real_index()
+            .filters(
+                &fixture_item("rare_gloves_fractured.txt"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        assert!(search.skipped.is_empty(), "{:?}", search.skipped);
+        assert!(search.filters.stats.iter().all(|s| !s.label.contains(", ")));
+    }
+
+    #[test]
+    fn plural_count_matches_singular_stat() {
+        let search = real_index()
+            .filters(
+                &fixture_item("unique_belt_implicits.txt"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        assert!(search.skipped.is_empty(), "{:?}", search.skipped);
+        // Implicit "Has # Charm Slot", not the explicit one nor "# Charm Slot".
+        let slots = stat(&search, "implicit.stat_1416292992");
+        assert_eq!(slots.label, "Has 2 Charm Slots");
+        assert_eq!(slots.value, Some(2.0));
+    }
+
+    #[test]
+    fn ambiguous_plural_is_no_match() {
+        let res: StatsResponse = serde_json::from_value(json!({ "result": [
+            { "id": "explicit", "entries": [
+                { "id": "explicit.stat_1", "text": "# Made Up Slot" },
+                { "id": "explicit.stat_2", "text": "# Made Up Slots Total" },
+                { "id": "explicit.stat_3", "text": "# Made Up Slot Total" },
+                { "id": "explicit.stat_4", "text": "+# to maximum Life" },
+            ] },
+        ] }))
+        .unwrap();
+        let index = StatIndex::from_response(res);
+        let it = with_mods(
+            "Rings",
+            "Rare",
+            "+30 to maximum Life\n2 Made Up Slots\n2 Made Up Slots Totals",
+        );
+        let search = index.filters(&it, RareOptions::default()).unwrap();
+        // "Slots" folds to the one "Slot" stat; "Slots Totals" folds to two ids.
+        assert_eq!(stat(&search, "explicit.stat_1").value, Some(2.0));
+        assert_eq!(search.skipped, ["2 Made Up Slots Totals"]);
+        // An exact text wins over the folded one.
+        let it = with_mods("Rings", "Rare", "2 Made Up Slots Total");
+        let search = index.filters(&it, RareOptions::default()).unwrap();
+        stat(&search, "explicit.stat_2");
+    }
+
+    #[test]
+    fn literal_number_stat_matches_the_raw_line() {
+        let search = real_index()
+            .filters(
+                &fixture_item("unique_belt_implicits.txt"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        let rare = stat(&search, "explicit.stat_2913235441");
+        assert_eq!(
+            rare.label,
+            "When you kill a Rare monster, you gain its Modifiers for 60 seconds"
+        );
+        // The number is part of the stat, not a value to search.
+        assert_eq!((rare.value, rare.min, rare.max), (None, None, None));
+    }
+
+    #[test]
+    fn fewer_flips_to_additional_with_negated_value() {
+        let search = real_index()
+            .filters(&fixture_item("unique_helmet.txt"), RareOptions::default())
+            .unwrap();
+        assert!(search.skipped.is_empty(), "{:?}", search.skipped);
+        let surrounded = stat(&search, "explicit.stat_2267564181");
+        assert_eq!(surrounded.label, "Require 4 fewer enemies to be Surrounded");
+        assert_eq!(
+            (surrounded.value, surrounded.min, surrounded.max),
+            (Some(-4.0), Some(-5.0), Some(-3.0))
+        );
+    }
+
+    #[test]
+    fn fractured_desecrated_and_crafted_mods_search_explicit() {
+        let search = real_index()
+            .filters(
+                &fixture_item("rare_crossbow_fractured_corrupted.txt"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        assert!(search.skipped.is_empty(), "{:?}", search.skipped);
+        assert!(search.filters.stats.iter().all(|s| {
+            !["fractured.", "desecrated.", "crafted."]
+                .iter()
+                .any(|g| s.id.starts_with(g))
+        }));
+    }
+
+    #[test]
+    fn flips_the_first_opposite_word() {
+        assert_eq!(
+            flip_wording("#% reduced attack speed").as_deref(),
+            Some("#% increased attack speed")
+        );
+        assert_eq!(
+            flip_wording("require # fewer enemies to be surrounded").as_deref(),
+            Some("require # additional enemies to be surrounded")
+        );
+        assert_eq!(
+            flip_wording("#% more damage").as_deref(),
+            Some("#% less damage")
+        );
+        // Whole words only.
+        assert_eq!(flip_wording("# to maximum life"), None);
+        assert_eq!(flip_wording("#% to lessened things"), None);
+    }
+
+    #[test]
+    fn singular_folds_plurals() {
+        assert_eq!(singular("has # charm slots"), singular("has # charm slot"));
+        assert_eq!(
+            singular("adds irradiated to a map # uses remaining"),
+            singular("adds irradiated to a map # use remaining")
         );
     }
 
