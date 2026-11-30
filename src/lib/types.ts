@@ -155,6 +155,14 @@ export interface Settings {
   assistant_share_progress: boolean;
   /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
   telemetry: TelemetryConsent;
+  /** UI scale of the overlay in percent (UI_SCALE_MIN..=UI_SCALE_MAX). */
+  ui_scale_pct: number;
+  /** Where the overlay was left (physical px); saved by the app, never by the settings panel. */
+  window: WindowGeometry | null;
+  /** Show the launcher button. On by default. */
+  launcher_enabled: boolean;
+  /** Where the launcher was left; saved by the app. */
+  launcher_position: WindowGeometry | null;
 }
 
 /** Mirrors `settings::AssistantProvider`. */
@@ -181,7 +189,22 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant_trade: false,
   assistant_share_progress: false,
   telemetry: { enabled: false, accepted_version: null, data_types: [], accepted_at: null, install_id: null },
+  ui_scale_pct: 100,
+  window: null,
+  launcher_enabled: true,
+  launcher_position: null,
 };
+
+/** Mirrors `settings::WindowGeometry` (src-tauri/src/settings.rs): physical pixels. */
+export interface WindowGeometry {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** UI scale choices in the settings (percent), within settings::UI_SCALE_MIN..=UI_SCALE_MAX. */
+export const UI_SCALES = [90, 100, 110, 125, 135, 150] as const;
 
 /** `get_telemetry` and the `telemetry-status` event (`src-tauri/src/telemetry.rs`). */
 export interface TelemetryStatus {
