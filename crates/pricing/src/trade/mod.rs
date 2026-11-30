@@ -1,0 +1,295 @@
+//! PoE 2 trade API (`/api/trade2`), isolated behind [`crate::RarePriceSource`].
+//!
+//! Undocumented endpoint, so: optional (off by default in the app), one search plus one
+//! fetch of the cheapest listings per key press, no retries, a client-side rate limiter
+//! fed by the `X-Rate-Limit-*` headers, results cached per (league, query), an identifiable
+//! User-Agent, and no credentials or cookies at all (reqwest is built without its cookie
+//! store, so the `POESESSID` the server hands out is dropped). If the API starts asking for
+//! a login, we report it instead of working around it. See `docs/adr/0002`.
+
+mod listings;
+mod query;
+mod rate_limit;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use reqwest::StatusCode;
+use serde::Deserialize;
+use tokio::sync::Mutex;
+
+use crate::{BoxFuture, Error, Quote, RarePriceSource, RareRequest, encode};
+use listings::{FetchResponse, SearchResponse};
+use query::{StatIndex, StatsResponse};
+use rate_limit::{Policy, RateLimiter};
+
+/// The stat list changes with patches; reload it once a day at most.
+const STATS_REFRESH: Duration = Duration::from_secs(24 * 60 * 60);
+/// Backoff after a 429 without a usable `Retry-After` header.
+const DEFAULT_BACKOFF: Duration = Duration::from_secs(60);
+/// After a failed stat list download, don't ask again on every key press.
+const STATS_BACKOFF: Duration = Duration::from_secs(60);
+const CACHE_CAP: usize = 256;
+
+pub(crate) struct TradeSource {
+    http: reqwest::Client,
+    base_url: String,
+    cache_ttl: Duration,
+    stats: Mutex<Option<(Instant, Arc<StatIndex>)>>,
+    limiter: StdMutex<RateLimiter>,
+    /// (league, search body) → quote without `skipped_mods`.
+    cache: StdMutex<HashMap<(String, String), (Instant, Quote)>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiError {
+    error: ApiErrorBody,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiErrorBody {
+    message: String,
+}
+
+impl TradeSource {
+    pub(crate) fn new(base_url: &str, user_agent: &str, cache_ttl: Duration) -> Self {
+        let http = reqwest::Client::builder()
+            .user_agent(user_agent)
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("valid reqwest client");
+        Self {
+            http,
+            base_url: base_url.trim_end_matches('/').to_string(),
+            cache_ttl,
+            stats: Mutex::new(None),
+            limiter: StdMutex::new(RateLimiter::default()),
+            cache: StdMutex::new(HashMap::new()),
+        }
+    }
+
+    async fn stat_index(&self) -> Result<Arc<StatIndex>, Error> {
+        let mut stats = self.stats.lock().await;
+        if let Some((at, index)) = stats.as_ref()
+            && at.elapsed() < STATS_REFRESH
+        {
+            return Ok(index.clone());
+        }
+        self.lock_limiter()
+            .acquire(&[Policy::Stats], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        match self.download_stats().await {
+            Ok(index) => {
+                *stats = Some((Instant::now(), index.clone()));
+                Ok(index)
+            }
+            Err(e) => {
+                // A 429 already blocked the policy for its Retry-After; anything else
+                // gets a fixed backoff.
+                if !matches!(e, Error::RateLimited { .. }) {
+                    self.lock_limiter()
+                        .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    async fn download_stats(&self) -> Result<Arc<StatIndex>, Error> {
+        let url = format!("{}/api/trade2/data/stats", self.base_url);
+        let res = self.http.get(&url).send().await?;
+        let res = check_status(res, Policy::Stats, &self.limiter).await?;
+        let index = StatIndex::from_response(res.json::<StatsResponse>().await?);
+        if index.len() == 0 {
+            return Err(Error::Rejected("empty stat list".into()));
+        }
+        Ok(Arc::new(index))
+    }
+
+    fn lock_limiter(&self) -> std::sync::MutexGuard<'_, RateLimiter> {
+        self.limiter.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn cached(&self, key: &(String, String)) -> Option<Quote> {
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache
+            .get(key)
+            .filter(|(at, _)| at.elapsed() < self.cache_ttl)
+            .map(|(_, q)| q.clone())
+    }
+
+    fn remember(&self, key: (String, String), quote: Quote) {
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let ttl = self.cache_ttl;
+        cache.retain(|_, (at, _)| at.elapsed() < ttl);
+        if cache.len() >= CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(key, (Instant::now(), quote));
+    }
+
+    async fn quote_inner(&self, req: RareRequest<'_>) -> Result<Quote, Error> {
+        let index = self.stat_index().await?;
+        let built = index.build(req.item, req.options)?;
+        let body = built.body.to_string();
+        let n = usize::from(req.options.listings);
+        let key = (req.league.to_string(), format!("{n}:{body}"));
+        if let Some(mut quote) = self.cached(&key) {
+            quote.skipped_mods = built.skipped;
+            return Ok(quote);
+        }
+
+        // Reserve the search and the fetch together: either both fit in the limits, or we
+        // send nothing.
+        self.lock_limiter()
+            .acquire(&[Policy::Search, Policy::Fetch], Instant::now())
+            .map_err(rate_limited)?;
+
+        let league = encode(req.league);
+        let url = format!("{}/api/trade2/search/poe2/{league}", self.base_url);
+        let res = self
+            .http
+            .post(&url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()
+            .await?;
+        let res = check_status(res, Policy::Search, &self.limiter).await?;
+        let search: SearchResponse = res.json().await?;
+        if search.result.is_empty() || search.total == Some(0) {
+            return Err(Error::NoListings);
+        }
+
+        let ids = search.result[..search.result.len().min(n)]
+            .iter()
+            .map(|id| encode(id))
+            .collect::<Vec<_>>()
+            .join(",");
+        let url = format!(
+            "{}/api/trade2/fetch/{ids}?query={}&realm=poe2",
+            self.base_url,
+            encode(&search.id)
+        );
+        let res = self.http.get(&url).send().await?;
+        let res = check_status(res, Policy::Fetch, &self.limiter).await?;
+        let fetch: FetchResponse = res.json().await?;
+
+        let summary = listings::summarize(&fetch, req.rates, n)?;
+        let quote = Quote {
+            source: "trade".into(),
+            source_url: Some(format!(
+                "{}/trade2/search/poe2/{league}/{}",
+                self.base_url,
+                encode(&search.id)
+            )),
+            league: req.league.to_string(),
+            value: summary.value,
+            unit: summary.unit,
+            low: Some(summary.low),
+            high: Some(summary.high),
+            volume: Some(summary.count),
+            skipped_mods: Vec::new(),
+        };
+        self.remember(key, quote.clone());
+        Ok(Quote {
+            skipped_mods: built.skipped,
+            ..quote
+        })
+    }
+}
+
+impl RarePriceSource for TradeSource {
+    fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
+        Box::pin(self.quote_inner(req))
+    }
+
+    fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
+        Box::pin(async move { self.stat_index().await.map(|_| ()) })
+    }
+}
+
+fn rate_limited(wait: Duration) -> Error {
+    Error::RateLimited {
+        wait_secs: round_up(wait),
+    }
+}
+
+fn round_up(wait: Duration) -> u64 {
+    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
+}
+
+/// Feeds the limiter and turns error statuses into [`Error`]s. Never retries.
+async fn check_status(
+    res: reqwest::Response,
+    policy: Policy,
+    limiter: &StdMutex<RateLimiter>,
+) -> Result<reqwest::Response, Error> {
+    let now = Instant::now();
+    let status = res.status();
+    // `update` applies `Retry-After` and active penalties from `X-Rate-Limit-*-State`.
+    let blocked_for = {
+        let mut limiter = limiter.lock().unwrap_or_else(PoisonError::into_inner);
+        limiter.update(policy, res.headers(), now);
+        if status == StatusCode::TOO_MANY_REQUESTS && limiter.blocked_for(policy, now).is_none() {
+            // 429 without a usable Retry-After or penalty: back off on our own.
+            limiter.block(policy, now, DEFAULT_BACKOFF);
+        }
+        limiter.blocked_for(policy, now)
+    };
+    match status {
+        s if s.is_success() => Ok(res),
+        StatusCode::TOO_MANY_REQUESTS => Err(rate_limited(blocked_for.unwrap_or(DEFAULT_BACKOFF))),
+        StatusCode::UNAUTHORIZED => Err(Error::LoginRequired),
+        StatusCode::FORBIDDEN => Err(Error::Refused(status.as_u16())),
+        StatusCode::BAD_REQUEST => {
+            let message = res
+                .json::<ApiError>()
+                .await
+                .map(|e| e.error.message)
+                .unwrap_or_else(|_| "bad request".into());
+            Err(Error::Rejected(message.chars().take(200).collect()))
+        }
+        _ => match res.error_for_status() {
+            Err(e) => Err(Error::Http(e)),
+            // Informational/redirect statuses that reqwest did not follow.
+            Ok(_) => Err(Error::Refused(status.as_u16())),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Config, Pricer, RareOptions};
+
+    /// Hits the real trade API: one stats GET, one search, one fetch.
+    /// Run with `cargo test -p pricing -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_trade() {
+        let pricer = Pricer::new(Config::default());
+        let item = item_parser::parse(
+            "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n+24% to Cold Resistance (implicit)\n--------\n+68 to maximum Life\n+31% to Fire Resistance",
+        )
+        .unwrap();
+        let q = pricer
+            .price_rare(&item, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(q.source, "trade");
+        assert!(q.value > 0.0);
+        assert!(q.low.unwrap() <= q.high.unwrap());
+        assert!(q.source_url.unwrap().contains("/trade2/search/poe2/"));
+    }
+
+    #[test]
+    fn rate_limit_wait_rounds_up() {
+        match rate_limited(Duration::from_millis(1500)) {
+            Error::RateLimited { wait_secs } => assert_eq!(wait_secs, 2),
+            e => panic!("unexpected {e}"),
+        }
+    }
+}

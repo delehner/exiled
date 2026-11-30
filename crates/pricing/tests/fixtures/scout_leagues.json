@@ -1,0 +1,62 @@
+[
+ {
+  "Value": "Forbidden Rites",
+  "ShortName": "forbiddenrites",
+  "IsCurrent": true,
+  "DivinePrice": 379.9040415788178,
+  "ChaosDivinePrice": 12.978265412811112,
+  "BaseCurrencyApiId": "exalted",
+  "BaseCurrencyBaseItemTypeId": "Metadata/Items/Currency/CurrencyAddModToRare",
+  "BaseCurrencyText": "Exalted Orb",
+  "ExaltedCurrencyText": "Exalted Orb",
+  "DivineCurrencyText": "Divine Orb",
+  "ChaosCurrencyText": "Chaos Orb",
+  "DefaultCurrency": {
+   "ApiId": "exalted",
+   "BaseItemTypeId": "Metadata/Items/Currency/CurrencyAddModToRare",
+   "Text": "Exalted Orb",
+   "IconUrl": "https://web.poecdn.com//gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lBZGRNb2RUb1JhcmUiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/ad7c366789/CurrencyAddModToRare.png",
+   "RelativePrice": 1
+  }
+ },
+ {
+  "Value": "HC Forbidden Rites",
+  "ShortName": "forbiddenriteshc",
+  "IsCurrent": true,
+  "DivinePrice": 660.3333333333334,
+  "ChaosDivinePrice": 10.825136612021858,
+  "BaseCurrencyApiId": "exalted",
+  "BaseCurrencyBaseItemTypeId": "Metadata/Items/Currency/CurrencyAddModToRare",
+  "BaseCurrencyText": "Exalted Orb",
+  "ExaltedCurrencyText": "Exalted Orb",
+  "DivineCurrencyText": "Divine Orb",
+  "ChaosCurrencyText": "Chaos Orb",
+  "DefaultCurrency": {
+   "ApiId": "exalted",
+   "BaseItemTypeId": "Metadata/Items/Currency/CurrencyAddModToRare",
+   "Text": "Exalted Orb",
+   "IconUrl": "https://web.poecdn.com//gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lBZGRNb2RUb1JhcmUiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/ad7c366789/CurrencyAddModToRare.png",
+   "RelativePrice": 1
+  }
+ },
+ {
+  "Value": "Dawn of the Hunt",
+  "ShortName": "hunt",
+  "IsCurrent": false,
+  "DivinePrice": 1828.438323106462,
+  "ChaosDivinePrice": 20.315981367849577,
+  "BaseCurrencyApiId": "exalted",
+  "BaseCurrencyBaseItemTypeId": "Metadata/Items/Currency/CurrencyAddModToRare",
+  "BaseCurrencyText": "Exalted Orb",
+  "ExaltedCurrencyText": "Exalted Orb",
+  "DivineCurrencyText": "Divine Orb",
+  "ChaosCurrencyText": "Chaos Orb",
+  "DefaultCurrency": {
+   "ApiId": "exalted",
+   "BaseItemTypeId": "Metadata/Items/Currency/CurrencyAddModToRare",
+   "Text": "Exalted Orb",
+   "IconUrl": "https://web.poecdn.com//gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lBZGRNb2RUb1JhcmUiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/ad7c366789/CurrencyAddModToRare.png",
+   "RelativePrice": 1
+  }
+ }
+]

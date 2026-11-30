@@ -1,0 +1,151 @@
+{
+ "CurrentPage": 1,
+ "Pages": 13,
+ "Total": 38,
+ "Items": [
+  {
+   "CurrencyItemId": 18,
+   "ItemId": 295,
+   "CurrencyCategoryId": 21,
+   "ApiId": "mirror",
+   "BaseItemTypeId": "Metadata/Items/Currency/CurrencyDuplicate",
+   "Text": "Mirror of Kalandra",
+   "CategoryApiId": "currency",
+   "PriceLogs": [
+    {
+     "Price": 2675338.8,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 102
+    },
+    {
+     "Price": 2558385,
+     "Time": "2026-11-28T00:00:00.0000000Z",
+     "Quantity": 113
+    },
+    {
+     "Price": 2947396,
+     "Time": "2026-11-27T00:00:00.0000000Z",
+     "Quantity": 129
+    },
+    {
+     "Price": 3207752.2,
+     "Time": "2026-11-26T00:00:00.0000000Z",
+     "Quantity": 141
+    },
+    {
+     "Price": 3368791,
+     "Time": "2026-11-25T00:00:00.0000000Z",
+     "Quantity": 129
+    },
+    {
+     "Price": 2898427.2,
+     "Time": "2026-11-24T00:00:00.0000000Z",
+     "Quantity": 111
+    },
+    {
+     "Price": 2869675.8,
+     "Time": "2026-11-23T00:00:00.0000000Z",
+     "Quantity": 168
+    }
+   ],
+   "CurrentPrice": 2444845.2,
+   "CurrentQuantity": 7
+  },
+  {
+   "CurrencyItemId": 271,
+   "ItemId": 4287,
+   "CurrencyCategoryId": 21,
+   "ApiId": "hinekoras-lock",
+   "BaseItemTypeId": "Metadata/Items/Currency/CurrencyHinekorasLock",
+   "Text": "Hinekora's Lock",
+   "CategoryApiId": "currency",
+   "PriceLogs": [
+    {
+     "Price": 828924.7,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 124
+    },
+    {
+     "Price": 797695.3,
+     "Time": "2026-11-28T00:00:00.0000000Z",
+     "Quantity": 112
+    },
+    {
+     "Price": 968629.8,
+     "Time": "2026-11-27T00:00:00.0000000Z",
+     "Quantity": 97
+    },
+    {
+     "Price": 1090680.4,
+     "Time": "2026-11-26T00:00:00.0000000Z",
+     "Quantity": 104
+    },
+    {
+     "Price": 1213620.2,
+     "Time": "2026-11-25T00:00:00.0000000Z",
+     "Quantity": 145
+    },
+    {
+     "Price": 988445.25,
+     "Time": "2026-11-24T00:00:00.0000000Z",
+     "Quantity": 108
+    },
+    {
+     "Price": 921017.7,
+     "Time": "2026-11-23T00:00:00.0000000Z",
+     "Quantity": 131
+    }
+   ],
+   "CurrentPrice": 706811.5,
+   "CurrentQuantity": 2
+  },
+  {
+   "CurrencyItemId": 266,
+   "ItemId": 4277,
+   "CurrencyCategoryId": 21,
+   "ApiId": "perfect-chaos-orb",
+   "BaseItemTypeId": "Metadata/Items/Currency/CurrencyRerollRare3",
+   "Text": "Perfect Chaos Orb",
+   "CategoryApiId": "currency",
+   "PriceLogs": [
+    {
+     "Price": 4996.7354,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 6382
+    },
+    {
+     "Price": 4838.7046,
+     "Time": "2026-11-28T00:00:00.0000000Z",
+     "Quantity": 5483
+    },
+    {
+     "Price": 6043.4424,
+     "Time": "2026-11-27T00:00:00.0000000Z",
+     "Quantity": 5775
+    },
+    {
+     "Price": 6631.035,
+     "Time": "2026-11-26T00:00:00.0000000Z",
+     "Quantity": 7061
+    },
+    {
+     "Price": 6203.79,
+     "Time": "2026-11-25T00:00:00.0000000Z",
+     "Quantity": 7783
+    },
+    {
+     "Price": 5378.5166,
+     "Time": "2026-11-24T00:00:00.0000000Z",
+     "Quantity": 5686
+    },
+    {
+     "Price": 5941.9,
+     "Time": "2026-11-23T00:00:00.0000000Z",
+     "Quantity": 6756
+    }
+   ],
+   "CurrentPrice": 4492.439,
+   "CurrentQuantity": 206
+  }
+ ]
+}

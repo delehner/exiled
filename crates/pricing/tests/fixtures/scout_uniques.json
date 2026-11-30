@@ -1,0 +1,103 @@
+{
+ "CurrentPage": 1,
+ "Pages": 114,
+ "Total": 227,
+ "Items": [
+  {
+   "UniqueItemId": 183,
+   "ItemId": 183,
+   "Text": "Temporalis Silk Robe",
+   "Name": "Temporalis",
+   "CategoryApiId": "armour",
+   "Type": "Silk Robe",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 2204028.7643357026,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 10
+    },
+    {
+     "Price": 2105404.4898423688,
+     "Time": "2026-11-28T00:00:00.0000000Z",
+     "Quantity": 12
+    },
+    {
+     "Price": 2318088.35052886,
+     "Time": "2026-11-27T00:00:00.0000000Z",
+     "Quantity": 14
+    },
+    {
+     "Price": 2621567.6128547504,
+     "Time": "2026-11-26T00:00:00.0000000Z",
+     "Quantity": 15
+    },
+    {
+     "Price": 2993497.9937427333,
+     "Time": "2026-11-25T00:00:00.0000000Z",
+     "Quantity": 13
+    },
+    {
+     "Price": 2412908.4316722304,
+     "Time": "2026-11-24T00:00:00.0000000Z",
+     "Quantity": 16
+    },
+    {
+     "Price": 2669541.029756445,
+     "Time": "2026-11-23T00:00:00.0000000Z",
+     "Quantity": 19
+    }
+   ],
+   "CurrentPrice": 2204028.7643357026,
+   "CurrentQuantity": 10
+  },
+  {
+   "UniqueItemId": 365,
+   "ItemId": 569,
+   "Text": "Death Articulated Ornate Gauntlets",
+   "Name": "Death Articulated",
+   "CategoryApiId": "armour",
+   "Type": "Ornate Gauntlets",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 28645.443423681074,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 9
+    },
+    {
+     "Price": 17975.78569542159,
+     "Time": "2026-11-28T00:00:00.0000000Z",
+     "Quantity": 11
+    },
+    {
+     "Price": 20525.181002525715,
+     "Time": "2026-11-27T00:00:00.0000000Z",
+     "Quantity": 10
+    },
+    {
+     "Price": 27344.33168835401,
+     "Time": "2026-11-26T00:00:00.0000000Z",
+     "Quantity": 10
+    },
+    {
+     "Price": 22951.162910952866,
+     "Time": "2026-11-25T00:00:00.0000000Z",
+     "Quantity": 11
+    },
+    {
+     "Price": 18584.565638945234,
+     "Time": "2026-11-24T00:00:00.0000000Z",
+     "Quantity": 12
+    },
+    {
+     "Price": 16831.767729304374,
+     "Time": "2026-11-23T00:00:00.0000000Z",
+     "Quantity": 14
+    }
+   ],
+   "CurrentPrice": 28645.443423681074,
+   "CurrentQuantity": 9
+  }
+ ]
+}
