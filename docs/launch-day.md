@@ -17,7 +17,7 @@ Path of Exile 2 1.0 launches on **2026-12-11**. Item text, leagues and the trade
 
 ## First hour: captures
 
-Copy each item in game with **Ctrl+C** and press **Alt+D**; note what the overlay shows (parsed fields, price, message). Save the copied text of every item, whether or not exiled got it right, into a file per item. Use the English client.
+Hover each item and press the price-check hotkey (**Ctrl+D** by default; with **Copy the item for me** off, press **Ctrl+C** first); note what the overlay shows (parsed fields, price, message). The item text stays on the clipboard after the check: save the text of every item, whether or not exiled got it right, into a file per item. Use the English client.
 
 | # | Item | What to check |
 | --- | --- | --- |

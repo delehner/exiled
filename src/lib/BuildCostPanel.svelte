@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentHotkeys } from "./hotkeys.svelte";
   // Price of the imported build: per slot and in total, in three tiers.
   //
   // Policy (ADR 0006): searches happen only when the player clicks "Price this build",
@@ -155,7 +156,7 @@
     {/if}
   </div>
   {#if clickThrough}
-    <p class="note">Click-through is on: press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> to use the overlay.</p>
+    <p class="note">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to use the overlay{:else}open the overlay from the tray to use the overlay{/if}.</p>
   {/if}
 
   {#if busy}

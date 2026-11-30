@@ -23,6 +23,16 @@ pub struct Settings {
     /// current league. For the first hours of a new league, before poe2scout marks it
     /// current.
     pub league: Option<String>,
+    /// "Copy the item for me": the price-check hotkey sends one Ctrl+C to the game before
+    /// reading the clipboard, only while Path of Exile 2 is the foreground window (ADR 0007).
+    /// On by default; off = the player copies with Ctrl+C first.
+    pub copy_item: bool,
+    /// The overlay told the player once that "Copy the item for me" is on (shown after an
+    /// update or a first install, until dismissed), so they know exiled presses Ctrl+C.
+    pub copy_item_notice_seen: bool,
+    /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
+    /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
+    pub hotkeys: hotkey::Hotkeys,
 }
 
 impl Default for Settings {
@@ -33,11 +43,16 @@ impl Default for Settings {
             log_enabled: false,
             log_path: None,
             league: None,
+            copy_item: true,
+            copy_item_notice_seen: false,
+            hotkeys: hotkey::Hotkeys::default(),
         }
     }
 }
 
 impl Settings {
+    /// Range clamped, blank log path = auto, blank league = poe2scout's current. Hotkeys are left as they are: the UI path checks
+    /// them with [`hotkey::Hotkeys::check`] and the file path with [`Settings::loaded`].
     pub fn validated(self) -> Self {
         Self {
             trade_range_pct: self.trade_range_pct.clamp(1, 50),
@@ -52,6 +67,37 @@ impl Settings {
             ..self
         }
     }
+
+    /// [`Settings::validated`] for settings coming from the UI, with the hotkeys in canonical
+    /// form. A hotkey that fails [`hotkey::Hotkeys::check`] refuses the whole save, with the
+    /// message the settings show.
+    pub fn validated_from_ui(self) -> Result<Self, String> {
+        let checked = self.hotkeys.check();
+        if let Some(problem) = checked.first_error() {
+            return Err(format!(
+                "{} hotkey: {}",
+                problem.action.label(),
+                problem.message
+            ));
+        }
+        Ok(Self {
+            hotkeys: checked.hotkeys,
+            ..self.validated()
+        })
+    }
+
+    /// [`Settings::validated`] plus hotkeys safe to register (unusable ones back to their
+    /// defaults, or off), for settings read from disk. Each change is logged.
+    fn loaded(self) -> Self {
+        let (hotkeys, notes) = self.hotkeys.sanitized();
+        for note in notes {
+            log::warn!("settings: {note}");
+        }
+        Self {
+            hotkeys,
+            ..self.validated()
+        }
+    }
 }
 
 pub fn path(config_dir: &Path) -> PathBuf {
@@ -62,7 +108,7 @@ pub fn path(config_dir: &Path) -> PathBuf {
 pub fn load(file: &Path) -> Settings {
     match std::fs::read_to_string(file) {
         Ok(text) => serde_json::from_str::<Settings>(&text)
-            .map(Settings::validated)
+            .map(Settings::loaded)
             .unwrap_or_else(|e| {
                 log::warn!("settings file is invalid, using defaults: {e}");
                 Settings::default()
@@ -107,11 +153,89 @@ mod tests {
                 "trade_range_pct": 10,
                 "log_enabled": false,
                 "log_path": null,
-                "league": null
+                "league": null,
+                "copy_item": true,
+                "copy_item_notice_seen": false,
+                "hotkeys": {
+                    "price_check": "Ctrl+D",
+                    "toggle_overlay": "Ctrl+Shift+D",
+                    "click_through": "Ctrl+Shift+Y"
+                }
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
         assert_eq!(partial.trade_range_pct, 10);
+    }
+
+    #[test]
+    fn file_from_before_configurable_hotkeys_gets_the_defaults() {
+        let dir = temp_dir("migration");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"trade_enabled":true,"trade_range_pct":15,"log_enabled":false,"log_path":null}"#,
+        )
+        .unwrap();
+        let s = load(&file);
+        assert!(s.trade_enabled);
+        assert_eq!(s.trade_range_pct, 15);
+        assert!(s.copy_item);
+        assert!(!s.copy_item_notice_seen, "the update shows the notice once");
+        assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
+        assert_eq!(
+            s.league, None,
+            "no league field = poe2scout's current league"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ui_settings_with_a_bad_hotkey_are_refused() {
+        let bad = Settings {
+            hotkeys: hotkey::Hotkeys {
+                price_check: Some("Ctrl+V".into()),
+                ..hotkey::Hotkeys::default()
+            },
+            ..Settings::default()
+        };
+        assert_eq!(
+            bad.validated_from_ui().unwrap_err(),
+            "price check hotkey: Ctrl+V pastes (chat, stash search); pick another"
+        );
+        let ok = Settings {
+            hotkeys: hotkey::Hotkeys {
+                price_check: Some("alt + keys".into()),
+                ..hotkey::Hotkeys::default()
+            },
+            ..Settings::default()
+        };
+        assert_eq!(
+            ok.validated_from_ui()
+                .unwrap()
+                .hotkeys
+                .price_check
+                .as_deref(),
+            Some("Alt+S")
+        );
+    }
+
+    #[test]
+    fn unusable_hotkeys_in_the_file_fall_back() {
+        let dir = temp_dir("hotkeys");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"copy_item":false,"hotkeys":{"price_check":"Ctrl+C","toggle_overlay":null,"click_through":"alt+keyy"}}"#,
+        )
+        .unwrap();
+        let s = load(&file);
+        assert!(!s.copy_item);
+        assert_eq!(s.hotkeys.price_check.as_deref(), Some("Ctrl+D"));
+        assert_eq!(s.hotkeys.toggle_overlay, None);
+        assert_eq!(s.hotkeys.click_through.as_deref(), Some("Alt+Y"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -150,6 +274,17 @@ mod tests {
     }
 
     #[test]
+    fn league_from_the_ui_is_trimmed() {
+        let s = Settings {
+            league: Some("  Dawn of the Hunt ".into()),
+            ..Settings::default()
+        }
+        .validated_from_ui()
+        .unwrap();
+        assert_eq!(s.league.as_deref(), Some("Dawn of the Hunt"));
+    }
+
+    #[test]
     fn league_is_trimmed_and_blank_means_current() {
         let with = |l: &str| {
             Settings {
@@ -177,6 +312,13 @@ mod tests {
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
             league: Some("Dawn of the Hunt".into()),
+            copy_item: false,
+            copy_item_notice_seen: true,
+            hotkeys: hotkey::Hotkeys {
+                price_check: Some("Alt+S".into()),
+                toggle_overlay: None,
+                click_through: Some("F6".into()),
+            },
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

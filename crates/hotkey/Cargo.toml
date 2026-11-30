@@ -1,0 +1,13 @@
+[package]
+name = "hotkey"
+version = "0.1.0"
+description = "Hotkey parsing, validation and settings for the exiled overlay (pure Rust, no Tauri)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

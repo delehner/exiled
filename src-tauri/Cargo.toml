@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 build = { path = "../crates/build" }
 file_log = { path = "../crates/file_log" }
+hotkey = { path = "../crates/hotkey" }
 item_parser = { path = "../crates/item_parser" }
 log_watcher = { path = "../crates/log_watcher" }
 pricing = { path = "../crates/pricing" }
@@ -27,3 +28,15 @@ tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
+
+# One Ctrl+C to the game for the one-key price check (ADR 0007): SendInput, the foreground
+# window's title, class and executable name, and the clipboard sequence number. Already in the tree through Tauri (tao,
+# muda, tray-icon, arboard) with these features on, so it adds no crate and no feature.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_DataExchange",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,14 +1,25 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import {
+    DEFAULT_HOTKEYS,
     DEFAULT_SETTINGS,
+    HOTKEY_ACTIONS,
     SETTINGS_EVENT,
     TRADE_RANGE_MAX,
     TRADE_RANGE_MIN,
+    type Hotkeys,
     type LeagueInfo,
     type Settings,
   } from "./types";
+  import HotkeyField from "./HotkeyField.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
+
+  interface Props {
+    /** Called with the settings once loaded and after each save. */
+    onchange?: (settings: Settings) => void;
+  }
+
+  let { onchange }: Props = $props();
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   let rangeInput = $state<number | null>(DEFAULT_SETTINGS.trade_range_pct);
@@ -28,6 +39,7 @@
         rangeInput = s.trade_range_pct;
         logPathInput = s.log_path ?? "";
         leagueInput = s.league ?? "";
+        onchange?.(s);
       })
       .catch((e: unknown) => (error = `Could not load settings: ${errorText(e)}`))
       .finally(() => (loaded = true));
@@ -46,7 +58,8 @@
     if (loaded) toggle?.focus();
   });
 
-  async function save(next: Settings) {
+  /** Saves `next`; false (and the previous settings back) when the save failed. */
+  async function save(next: Settings): Promise<boolean> {
     const previous = settings;
     settings = next;
     try {
@@ -56,13 +69,22 @@
       logPathInput = settings.log_path ?? "";
       leagueInput = settings.league ?? "";
       error = null;
+      onchange?.(settings);
+      return true;
     } catch (e: unknown) {
       settings = previous;
       rangeInput = previous.trade_range_pct;
       logPathInput = previous.log_path ?? "";
       leagueInput = previous.league ?? "";
       error = `Could not save settings: ${errorText(e)}`;
+      return false;
     }
+  }
+
+  const saveHotkeys = (hotkeys: Hotkeys) => save({ ...settings, hotkeys });
+
+  function onCopyToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, copy_item: e.currentTarget.checked });
   }
 
   function onToggle(e: Event & { currentTarget: HTMLInputElement }) {
@@ -113,8 +135,9 @@
     Price rares with the trade site
   </label>
   <p id="trade-note" class="note">
-    The trade site API is unofficial and may be rate-limited. Item searches only happen when you press
-    <kbd>Alt</kbd>+<kbd>D</kbd>; the stat list is downloaded once when trade is turned on.
+    The trade site API is unofficial and may be rate-limited. Item searches only happen when you press the
+    price-check hotkey{#if settings.hotkeys.price_check} (<kbd>{settings.hotkeys.price_check}</kbd>){/if} or click
+    Search again; the stat list is downloaded once when trade is turned on.
   </p>
 
   <label class="row">
@@ -186,6 +209,33 @@
     <code>logs\Client.txt</code> in the game folder.
   </p>
 
+  <h3 id="hotkeys-title">Hotkeys</h3>
+  <div role="group" aria-labelledby="hotkeys-title">
+    {#each HOTKEY_ACTIONS as { action, label } (action)}
+      <HotkeyField {action} {label} hotkeys={settings.hotkeys} disabled={!loaded} onsave={saveHotkeys} />
+    {/each}
+  </div>
+  <p class="note flush">
+    Click a hotkey and press the new keys. × turns a hotkey off.
+    <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>Reset to defaults</button>
+  </p>
+
+  <label class="row">
+    <input
+      type="checkbox"
+      checked={settings.copy_item}
+      disabled={!loaded}
+      onchange={onCopyToggle}
+      aria-describedby="copy-note"
+    />
+    Copy the item for me
+  </label>
+  <p id="copy-note" class="note">
+    On: with the mouse over an item in Path of Exile 2, the price-check hotkey makes exiled press Ctrl+C once
+    in the game, then read the clipboard once. Only when the game window is in front, only on your key press,
+    and nothing else is sent. Off: copy the item with Ctrl+C yourself, then press the hotkey. Windows only.
+  </p>
+
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <UpdateCheck />
@@ -198,6 +248,28 @@
     border: 1px solid #3b2f1f;
     border-radius: 6px;
     background: rgba(40, 33, 24, 0.6);
+  }
+  h3 {
+    margin: 8px 0 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #c8a46a;
+  }
+  .note.flush {
+    margin-left: 0;
+  }
+  .link {
+    padding: 0;
+    font: inherit;
+    color: #c8a46a;
+    background: none;
+    border: none;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .link:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   h2 {
     margin: 0 0 6px;
