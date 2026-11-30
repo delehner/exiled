@@ -56,7 +56,7 @@ export function detectLocale(preferred: readonly string[] = navigator.languages 
 /** Sets the overlay language: the saved one, or the system's when `null`. */
 export function setLocale(locale: string | null | undefined, options: { pseudo?: boolean } = {}) {
   current = isLocale(locale) ? locale : detectLocale();
-  pseudo = options.pseudo ?? false;
+  pseudo = options.pseudo ?? pseudo;
   if (typeof document !== "undefined") document.documentElement.lang = current;
 }
 

@@ -346,9 +346,10 @@
     flex: 1;
   }
   .cost {
-    white-space: nowrap;
+    text-align: end;
   }
   .origin {
+    display: inline-block;
     font-size: var(--fs-2xs);
     color: var(--text-muted);
   }

@@ -285,6 +285,12 @@ textarea {
   border-radius: var(--radius-sm);
   padding: 2px 6px;
 }
+/* Long translated options must not push the panel wider than the window. */
+select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
 input::placeholder,
 textarea::placeholder {
   color: var(--text-faint);
