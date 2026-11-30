@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import {
     DEFAULT_SETTINGS,
+    SETTINGS_EVENT,
     TRADE_RANGE_MAX,
     TRADE_RANGE_MIN,
     type LeagueInfo,
@@ -50,6 +51,7 @@
     settings = next;
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
+      window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_EVENT, { detail: $state.snapshot(settings) }));
       rangeInput = settings.trade_range_pct;
       logPathInput = settings.log_path ?? "";
       leagueInput = settings.league ?? "";

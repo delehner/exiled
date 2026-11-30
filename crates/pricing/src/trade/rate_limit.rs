@@ -161,6 +161,23 @@ impl RateLimiter {
         Ok(())
     }
 
+    /// How long until one more request in each policy would fit; zero when it fits now.
+    /// Records nothing (unlike [`RateLimiter::acquire`]).
+    pub(crate) fn wait_for(&self, policies: &[Policy], now: Instant) -> Duration {
+        policies
+            .iter()
+            .map(|p| {
+                let state = match p {
+                    Policy::Search => &self.search,
+                    Policy::Fetch => &self.fetch,
+                    Policy::Stats => &self.stats,
+                };
+                state.check(now).err().unwrap_or(Duration::ZERO)
+            })
+            .max()
+            .unwrap_or(Duration::ZERO)
+    }
+
     /// Learns limits and current usage from a response.
     pub(crate) fn update(&mut self, policy: Policy, headers: &HeaderMap, now: Instant) {
         let state = self.state(policy);
@@ -293,6 +310,24 @@ mod tests {
             rl.acquire(&[Policy::Search], t0 + Duration::from_secs(11))
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn wait_for_reports_without_recording() {
+        let mut limiter = RateLimiter::default();
+        let now = Instant::now();
+        assert_eq!(
+            limiter.wait_for(&[Policy::Search, Policy::Fetch], now),
+            Duration::ZERO
+        );
+        for _ in 0..5 {
+            limiter.acquire(&[Policy::Search], now).unwrap();
+        }
+        let wait = limiter.wait_for(&[Policy::Search, Policy::Fetch], now);
+        assert_eq!(wait, Duration::from_secs(10));
+        // Asking again changes nothing.
+        assert_eq!(limiter.wait_for(&[Policy::Search], now), wait);
+        assert_eq!(limiter.wait_for(&[Policy::Fetch], now), Duration::ZERO);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 //! it. See `docs/adr/0002` and `0005`.
 
 mod listings;
-mod query;
+pub(crate) mod query;
 mod rate_limit;
 
 use std::collections::HashMap;
@@ -21,8 +21,10 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use crate::{
-    BoxFuture, Error, Quote, RarePriceSource, RareRequest, RareSearch, encode, http_reason,
+    BoxFuture, Error, ItemSearch, Quote, RareOptions, RarePriceSource, RareRequest, RareSearch,
+    encode, http_reason,
 };
+use item_parser::Item;
 use listings::{FetchResponse, SearchResponse};
 use query::{StatIndex, StatsResponse};
 use rate_limit::{Policy, RateLimiter};
@@ -233,6 +235,25 @@ impl RarePriceSource for TradeSource {
 
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
         Box::pin(async move { self.stat_index().await.map(|_| ()) })
+    }
+
+    fn filters<'a>(
+        &'a self,
+        item: &'a Item,
+        options: RareOptions,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        Box::pin(async move {
+            let search = self.stat_index().await?.filters(item, options)?;
+            Ok(ItemSearch {
+                filters: search.filters,
+                skipped: search.skipped,
+            })
+        })
+    }
+
+    fn ready_in(&self) -> Duration {
+        self.lock_limiter()
+            .wait_for(&[Policy::Search, Policy::Fetch], Instant::now())
     }
 }
 

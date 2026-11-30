@@ -34,6 +34,7 @@ pub(crate) fn parse(xml: &str) -> Result<Build, DecodeError> {
         class_name: str_attr(build, "className"),
         ascendancy: str_attr(build, "ascendClassName").filter(|a| a != "None"),
         target_version: str_attr(build, "targetVersion"),
+        main_socket_group: lenient_num_attr(build, "mainSocketGroup"),
         tree: child(root, "Tree")
             .map(parse_tree)
             .transpose()?

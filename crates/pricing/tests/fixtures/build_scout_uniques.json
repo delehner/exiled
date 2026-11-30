@@ -1,0 +1,116 @@
+{
+ "_comment": "Synthetic: poe2scout unique page shape with the uniques of crates/build/tests/fixtures/real_0_5_0.code (prices made up, in Exalted Orb). Rite of Passage is left out on purpose.",
+ "CurrentPage": 1,
+ "Pages": 1,
+ "Total": 6,
+ "Items": [
+  {
+   "UniqueItemId": 1,
+   "ItemId": 1,
+   "Text": "Lavianga's Spirits Gargantuan Mana Flask",
+   "Name": "Lavianga's Spirits",
+   "CategoryApiId": "armour",
+   "Type": "Gargantuan Mana Flask",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 40.0,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 5
+    }
+   ],
+   "CurrentPrice": 40.0,
+   "CurrentQuantity": 5
+  },
+  {
+   "UniqueItemId": 2,
+   "ItemId": 2,
+   "Text": "The Fall of the Axe Silver Charm",
+   "Name": "The Fall of the Axe",
+   "CategoryApiId": "armour",
+   "Type": "Silver Charm",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 12.0,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 5
+    }
+   ],
+   "CurrentPrice": 12.0,
+   "CurrentQuantity": 5
+  },
+  {
+   "UniqueItemId": 3,
+   "ItemId": 3,
+   "Text": "Constricting Command Runemastered Viper Cap",
+   "Name": "Constricting Command",
+   "CategoryApiId": "armour",
+   "Type": "Runemastered Viper Cap",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 300.0,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 5
+    }
+   ],
+   "CurrentPrice": 300.0,
+   "CurrentQuantity": 5
+  },
+  {
+   "UniqueItemId": 4,
+   "ItemId": 4,
+   "Text": "Hyrri's Ire Armoured Vest",
+   "Name": "Hyrri's Ire",
+   "CategoryApiId": "armour",
+   "Type": "Armoured Vest",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 25.0,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 5
+    }
+   ],
+   "CurrentPrice": 25.0,
+   "CurrentQuantity": 5
+  },
+  {
+   "UniqueItemId": 5,
+   "ItemId": 5,
+   "Text": "Kalandra's Touch Ring",
+   "Name": "Kalandra's Touch",
+   "CategoryApiId": "armour",
+   "Type": "Ring",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 150.0,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 5
+    }
+   ],
+   "CurrentPrice": 150.0,
+   "CurrentQuantity": 5
+  },
+  {
+   "UniqueItemId": 6,
+   "ItemId": 6,
+   "Text": "Headhunter Heavy Belt",
+   "Name": "Headhunter",
+   "CategoryApiId": "armour",
+   "Type": "Heavy Belt",
+   "IsChanceable": false,
+   "PriceLogs": [
+    {
+     "Price": 30000.0,
+     "Time": "2026-11-29T00:00:00.0000000Z",
+     "Quantity": 5
+    }
+   ],
+   "CurrentPrice": 30000.0,
+   "CurrentQuantity": 5
+  }
+ ]
+}
