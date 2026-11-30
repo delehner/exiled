@@ -398,8 +398,7 @@
     flex-direction: column;
     height: calc(100vh - 16px);
     margin: 8px;
-    background:
-      radial-gradient(120% 50% at 50% 0%, rgb(201 162 90 / 0.08), transparent 70%),
+    background: radial-gradient(120% 50% at 50% 0%, rgb(201 162 90 / 0.08), transparent 70%),
       radial-gradient(90% 40% at 50% 105%, rgb(150 50 24 / 0.18), transparent 70%),
       var(--bg);
     border: 1px solid var(--line-strong);
@@ -414,8 +413,7 @@
     z-index: 2;
     pointer-events: none;
     --c: var(--primary);
-    background:
-      linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
+    background: linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
       linear-gradient(var(--c), var(--c)) top left / 1px 14px no-repeat,
       linear-gradient(var(--c), var(--c)) top right / 14px 1px no-repeat,
       linear-gradient(var(--c), var(--c)) top right / 1px 14px no-repeat,
@@ -618,8 +616,7 @@
     inset: -1px;
     pointer-events: none;
     --c: var(--rarity, var(--primary));
-    background:
-      linear-gradient(var(--c), var(--c)) top left / 12px 1px no-repeat,
+    background: linear-gradient(var(--c), var(--c)) top left / 12px 1px no-repeat,
       linear-gradient(var(--c), var(--c)) top left / 1px 12px no-repeat,
       linear-gradient(var(--c), var(--c)) top right / 12px 1px no-repeat,
       linear-gradient(var(--c), var(--c)) top right / 1px 12px no-repeat,

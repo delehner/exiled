@@ -388,24 +388,19 @@
   li.ascendancy .text {
     color: var(--accent);
   }
-  h3 {
-    margin: 10px 0 2px;
-    font-size: 12px;
-    color: #c8a46a;
-  }
   .import-tip {
     margin: 6px 0;
     padding: 6px 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     line-height: 1.4;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #c8a46a;
-    border-radius: 4px;
+    color: var(--text);
+    background: var(--surface-active);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
   }
   .import-tip code {
-    font-size: 10px;
-    color: #c8a46a;
+    font-size: var(--fs-2xs);
+    color: var(--accent);
   }
   .done-bar {
     display: flex;
@@ -414,7 +409,7 @@
     margin: 4px 0;
   }
   .done-list .text {
-    color: #9a9080;
+    color: var(--text-muted);
     text-decoration: line-through;
   }
   .gear {
@@ -427,20 +422,20 @@
     flex-direction: column;
     gap: 1px;
     margin: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .gear .slot {
-    color: #c8a46a;
+    color: var(--accent);
   }
   .gear .goal {
-    color: #9a9080;
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
   .gear .actions {
     display: flex;
     gap: 8px;
     align-items: baseline;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .gear .links {
     margin-left: 0;
