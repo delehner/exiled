@@ -41,7 +41,7 @@ mod target;
 pub mod weights;
 
 pub use data::{Affix, Dataset, Rarity};
-pub use domain::{EnginePlanner, MappedTarget, RatesPrices, SlotCrafts};
+pub use domain::{EnginePlanner, MappedTarget, RatesPrices, SlotCrafts, craft_plan_tool};
 pub use engine::{Blocked, Engine, Error, ModChance, StepChance};
 pub use evaluate::{
     Estimate, Evaluation, ExactModel, FnPrices, Prices, SimOptions, SimStop, Simulation, Usage,

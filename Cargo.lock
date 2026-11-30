@@ -883,6 +883,8 @@ name = "exiled"
 version = "0.2.0"
 dependencies = [
  "build",
+ "crafting",
+ "domain",
  "file_log",
  "hotkey",
  "item_parser",

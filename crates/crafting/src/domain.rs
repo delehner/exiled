@@ -14,9 +14,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ::domain::{
-    CraftError, CraftOptionSource, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
-    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, SlotTarget, StatKind,
-    StatTarget, WeightsOrigin as DomainWeights,
+    BuildProfile, CraftError, CraftOptionSource, CraftPlanOption, CraftPlanSummary, CraftPlanner,
+    CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, SlotTarget,
+    StatKind, StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
 };
 
 use crate::data::{Affix, ModDef, ModKind};
@@ -384,6 +384,30 @@ impl EnginePlanner {
             weights,
         }
     }
+}
+
+/// The agent's `craft_plan` tool (`domain::tools`): the best plan for a build slot, the
+/// same planner and numbers as the Craft view with its default request. Local apart from
+/// the poe2scout rates the caller passes; never a trade search.
+pub fn craft_plan_tool(
+    planner: &dyn CraftPlanner,
+    profile: Option<&BuildProfile>,
+    slot: &str,
+    rates: &dyn Rates,
+) -> Result<ToolOutput, ToolError> {
+    let profile = profile.ok_or(ToolError::NoBuild)?;
+    let target = profile.slot(slot).ok_or_else(|| ToolError::UnknownSlot {
+        slot: slot.to_string(),
+    })?;
+    let craft = CraftTarget::from_slot(target).ok_or_else(|| ToolError::Failed {
+        message: format!("{slot} holds a unique: it is bought, never crafted"),
+    })?;
+    planner
+        .plan(&craft, rates, None)
+        .map(|plan| ToolOutput::CraftPlan(Box::new(plan)))
+        .map_err(|e| ToolError::Failed {
+            message: format!("no craft plan for {slot}: {e}"),
+        })
 }
 
 /// Craft options per build slot for the upgrades optimizer (#65), with one set of rates.

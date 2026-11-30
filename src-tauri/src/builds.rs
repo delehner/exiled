@@ -93,7 +93,7 @@ impl Builds {
     }
 
     /// The active build, decoding the saved code the first time.
-    async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+    pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();
         if current.is_some() {
             return Ok(current);
@@ -113,6 +113,13 @@ impl Builds {
                 Err(e)
             }
         }
+    }
+}
+
+impl Builds {
+    /// The last build price reduced to what other features read (crafting's buy prices).
+    pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
+        lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
     }
 }
 
@@ -182,6 +189,7 @@ pub async fn import_build(
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
     *lock(&builds.cost) = None;
+    state.crafting.on_build_changed();
     Ok(summary)
 }
 
@@ -202,6 +210,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     *lock(&builds.stored_code) = None;
     *lock(&builds.current) = None;
     *lock(&builds.cost) = None;
+    state.crafting.on_build_changed();
     Ok(())
 }
 

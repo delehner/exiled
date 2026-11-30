@@ -83,7 +83,12 @@ fn maps_templates_tiers_and_minimums() {
     let mapped = p
         .map_target(&ring(vec![
             stat("+# to maximum Life", StatKind::Prefix, Some(85.0), Some(1)),
-            stat("+#% to Fire Resistance", StatKind::Explicit, Some(12.0), None),
+            stat(
+                "+#% to Fire Resistance",
+                StatKind::Explicit,
+                Some(12.0),
+                None,
+            ),
             stat("+# to Strength", StatKind::Suffix, Some(10.0), None),
         ]))
         .unwrap();
@@ -138,7 +143,12 @@ fn plans_are_ranked_in_the_base_unit_with_steps_and_origin() {
 #[test]
 fn same_input_same_numbers() {
     let p = planner();
-    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let target = ring(vec![stat(
+        "+# to maximum Life",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
     let a = p.plans(&target, &rates(), Some(1.0), &quick()).unwrap();
     let b = p.plans(&target, &rates(), Some(1.0), &quick()).unwrap();
     assert_eq!(a, b);
@@ -147,7 +157,12 @@ fn same_input_same_numbers() {
 #[test]
 fn base_without_price_is_unpriced_and_free() {
     let p = planner();
-    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let target = ring(vec![stat(
+        "+# to maximum Life",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
     let plans = p.plans(&target, &rates(), None, &quick()).unwrap();
     let best = plans.best().unwrap();
     assert_eq!(best.unpriced, vec!["Iron Ring".to_string()]);
@@ -156,7 +171,12 @@ fn base_without_price_is_unpriced_and_free() {
 #[test]
 fn currencies_without_price_are_never_used() {
     let p = planner();
-    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let target = ring(vec![stat(
+        "+# to maximum Life",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
     let mut r = rates();
     r.0.remove("Chaos Orb");
     let plans = p.plans(&target, &r, Some(1.0), &quick()).unwrap();
@@ -172,7 +192,12 @@ fn currencies_without_price_are_never_used() {
 #[test]
 fn owned_currencies_limit_the_plans() {
     let p = planner();
-    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let target = ring(vec![stat(
+        "+# to maximum Life",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
     let request = CraftRequest {
         currencies: vec!["Orb of Alchemy".into(), "Chaos Orb".into()],
         ..quick()
@@ -194,7 +219,12 @@ fn owned_currencies_limit_the_plans() {
 #[test]
 fn budget_gives_a_chance_within_it() {
     let p = planner();
-    let target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let target = ring(vec![stat(
+        "+# to maximum Life",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
     let request = CraftRequest {
         budget: Some(1_000.0),
         ..quick()
@@ -234,7 +264,12 @@ fn mod_the_base_cannot_roll_is_unreachable() {
 #[test]
 fn unknown_base_and_empty_targets_are_errors() {
     let p = planner();
-    let mut target = ring(vec![stat("+# to maximum Life", StatKind::Prefix, None, None)]);
+    let mut target = ring(vec![stat(
+        "+# to maximum Life",
+        StatKind::Prefix,
+        None,
+        None,
+    )]);
     target.base_type = Some("Not A Base".into());
     assert_eq!(
         p.plan(&target, &rates(), None),
@@ -287,14 +322,59 @@ fn slots_become_craft_options_except_uniques() {
         base_type: Some("Iron Ring".into()),
         rarity: Some("rare".into()),
         unique_name: None,
-        stats: vec![stat("+# to maximum Life", StatKind::Prefix, Some(15.0), None)],
+        stats: vec![stat(
+            "+# to maximum Life",
+            StatKind::Prefix,
+            Some(15.0),
+            None,
+        )],
     };
     let option = source.craft_option(&slot).unwrap();
     assert_eq!(option.target.slot.as_deref(), Some("Ring 1"));
-    assert!(matches!(option.figures, Figures::Exact | Figures::Simulated));
+    assert!(matches!(
+        option.figures,
+        Figures::Exact | Figures::Simulated
+    ));
     slot.unique_name = Some("Some Unique".into());
     slot.rarity = Some("unique".into());
     assert!(source.craft_option(&slot).is_none());
+}
+
+#[test]
+fn agent_tool_answers_from_the_planner() {
+    use domain::{BuildProfile, ToolError, ToolOutput};
+    let p = planner();
+    let r = rates();
+    let slot = SlotTarget {
+        slots: vec!["Ring 1".into()],
+        name: "Grim Loop".into(),
+        item_class: Some("Rings".into()),
+        base_type: Some("Iron Ring".into()),
+        rarity: Some("rare".into()),
+        unique_name: None,
+        stats: vec![stat("+# to maximum Life", StatKind::Prefix, None, None)],
+    };
+    let profile = BuildProfile {
+        slots: vec![slot.clone()],
+        ..BuildProfile::default()
+    };
+    assert_eq!(
+        crafting::craft_plan_tool(&p, None, "Ring 1", &r),
+        Err(ToolError::NoBuild)
+    );
+    assert!(matches!(
+        crafting::craft_plan_tool(&p, Some(&profile), "Helmet", &r),
+        Err(ToolError::UnknownSlot { .. })
+    ));
+    let Ok(ToolOutput::CraftPlan(plan)) =
+        crafting::craft_plan_tool(&p, Some(&profile), "Ring 1", &r)
+    else {
+        panic!("expected a plan");
+    };
+    let direct = p
+        .plan(&CraftTarget::from_slot(&slot).unwrap(), &r, None)
+        .unwrap();
+    assert_eq!(*plan, direct);
 }
 
 /// The real league data: a plan for a common ring target comes back within the time budget.
@@ -327,7 +407,11 @@ fn real_data_ring_plan() {
     };
     let started = std::time::Instant::now();
     let plans = p.plans(&target, &r, Some(1.0), &CraftRequest::default());
-    println!("{:?} in {:?}", plans.as_ref().map(|p| p.options.len()), started.elapsed());
+    println!(
+        "{:?} in {:?}",
+        plans.as_ref().map(|p| p.options.len()),
+        started.elapsed()
+    );
     let plans = plans.unwrap();
     for o in &plans.options {
         println!(

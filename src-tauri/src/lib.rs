@@ -23,6 +23,7 @@
 
 mod builds;
 mod capture;
+mod crafting;
 mod game_log;
 mod hotkeys;
 mod league;
@@ -32,7 +33,7 @@ mod updater;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -93,12 +94,33 @@ struct State {
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
     game_log: Arc<game_log::GameLog>,
+    /// The item of the last price check, already parsed (never the clipboard text). In
+    /// memory only: a restart clears it. `None` until the first check, and after a check
+    /// that found no item. The links from the price view ("Compare to my slot", "Craft
+    /// this") and the agent's `ItemRef::LastChecked` read it (`get_last_check`).
+    last_check: Mutex<Option<item_parser::Item>>,
+    /// Craft plans, buy prices and the crafting data (`crafting.rs`).
+    crafting: crate::crafting::Crafting,
 }
 
 impl State {
     fn settings(&self) -> Settings {
         self.settings
             .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_last_check(&self, item: Option<item_parser::Item>) {
+        *self
+            .last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = item;
+    }
+
+    fn last_check(&self) -> Option<item_parser::Item> {
+        self.last_check
+            .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
@@ -145,6 +167,8 @@ pub fn run() {
                 search_busy: AtomicBool::new(false),
                 builds: builds::Builds::load(&config_dir),
                 game_log: Arc::default(),
+                last_check: Mutex::new(None),
+                crafting: crate::crafting::Crafting::default(),
             });
             app.manage(state.clone());
             // Looking for the default Client.txt locations touches the disk: off the main
@@ -189,6 +213,7 @@ pub fn run() {
             pause_hotkeys,
             resume_hotkeys,
             get_log_status,
+            get_last_check,
             league::get_leagues,
             search_again,
             builds::get_build,
@@ -198,6 +223,12 @@ pub fn run() {
             builds::get_build_price_state,
             builds::price_build,
             builds::cancel_build_price,
+            crafting::craft_start,
+            crafting::craft_plan,
+            crafting::cancel_craft_plan,
+            crafting::get_craft_state,
+            crafting::craft_currencies,
+            crafting::craft_buy_price,
             updater::check_update,
             updater::pending_update,
             updater::install_update
@@ -268,6 +299,13 @@ async fn get_log_status(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<game_log::LogStatus, String> {
     Ok(state.game_log.status())
+}
+
+/// The item of the last price check, or `None` (no check yet, or the last one found no
+/// item). Reads memory only: no clipboard read, no request.
+#[tauri::command]
+fn get_last_check(state: tauri::State<'_, Arc<State>>) -> Option<item_parser::Item> {
+    state.last_check()
 }
 
 #[tauri::command]
@@ -512,15 +550,23 @@ fn price_check(app: &AppHandle) {
     let item = match item {
         Ok(item) => item,
         Err(_) => {
+            state.set_last_check(None);
+            state.crafting.on_check(None);
             let _ = window.emit("check", CheckEvent::NotAnItem);
             return;
         }
     };
 
+    // Before the `check` event, so a view opened from it already reads this item.
+    state.set_last_check(Some(item.clone()));
+    state.crafting.on_check(None);
     let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
 
     tauri::async_runtime::spawn(async move {
         let event = price_event(&state, item).await;
+        if let CheckEvent::Priced { quote, .. } = &event {
+            crafting::remember_check(&state, Some(quote.as_ref())).await;
+        }
         let _ = window.emit("check", event);
     });
 }
