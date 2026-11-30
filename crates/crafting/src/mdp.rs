@@ -677,6 +677,8 @@ fn simulate_policy<M: Process>(
     let mut fail_kept: Vec<f64> = Vec::new();
     let mut hit_costs: Vec<f64> = Vec::new();
     let mut path: Vec<usize> = Vec::new();
+    // (node, cost, gave progress) of each use in the attempt, to roll it back if cut.
+    let mut done: Vec<(usize, f64, bool)> = Vec::new();
     while attempts < opts.max_attempts {
         if attempts % 256 == 0 && attempts > 0 && sim_late(opts, until) {
             break;
@@ -687,6 +689,7 @@ fn simulate_policy<M: Process>(
         attempts += 1;
         nodes[0].reach += 1;
         path.clear();
+        done.clear();
         let mut s = 0usize;
         let mut cost = 0.0;
         let mut open: Option<usize> = None;
@@ -730,6 +733,7 @@ fn simulate_policy<M: Process>(
                     Some(o) => {
                         nodes[o].uses += 1;
                         nodes[o].spent += c;
+                        done.push((o, *c, false));
                     }
                     None => tracking = false,
                 }
@@ -755,6 +759,9 @@ fn simulate_policy<M: Process>(
                 && let Some(o) = open
             {
                 nodes[o].progress += 1;
+                if let Some(d) = done.last_mut() {
+                    d.2 = true;
+                }
             }
             last = class;
             s = next;
@@ -763,6 +770,16 @@ fn simulate_policy<M: Process>(
             // Stopped by the clock mid-attempt: not an outcome of the policy.
             attempts -= 1;
             nodes[0].reach -= 1;
+            for &i in &path {
+                nodes[i].reach -= 1;
+            }
+            for &(i, c, progressed) in &done {
+                nodes[i].uses -= 1;
+                nodes[i].spent -= c;
+                if progressed {
+                    nodes[i].progress -= 1;
+                }
+            }
             break;
         }
         if end == End::Stuck {

@@ -53,7 +53,7 @@ export function customTarget(): CraftTarget {
     slot: null,
     item_class: custom.itemClass || null,
     base_type: custom.base || null,
-    min_item_level: custom.level,
+    min_item_level: Math.round(custom.level),
     stats,
     notes: [],
   };

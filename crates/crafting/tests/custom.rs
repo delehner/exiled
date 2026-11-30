@@ -208,3 +208,52 @@ fn a_desecrated_mod_is_found_in_the_desecrated_pool() {
     );
     assert_eq!(planner().validate_custom(&t), Vec::new());
 }
+
+#[test]
+fn a_regular_mod_marked_desecrated_is_not_in_the_desecrated_pool() {
+    let t = target(
+        50,
+        vec![stat(LIFE, StatKind::Prefix, None, StatOrigin::Desecrated)],
+    );
+    assert_eq!(
+        planner().validate_custom(&t),
+        vec![CustomIssue::NotInPool {
+            template: LIFE.into()
+        }]
+    );
+    // And a desecrated-only mod marked as a plain roll is refused too.
+    let t = target(
+        50,
+        vec![rolled(
+            "#% of damage leeched as Life",
+            StatKind::Suffix,
+            None,
+        )],
+    );
+    assert!(matches!(
+        planner().validate_custom(&t)[..],
+        [CustomIssue::NotInPool { .. }]
+    ));
+}
+
+#[test]
+fn the_size_of_a_custom_target_is_bounded() {
+    let many = (0..17)
+        .map(|_| rolled(LIFE, StatKind::Prefix, None))
+        .collect();
+    assert_eq!(
+        planner().validate_custom(&target(50, many)),
+        vec![CustomIssue::TooManyStats { max: 16 }]
+    );
+    let long = "x".repeat(201);
+    assert_eq!(
+        planner().validate_custom(&target(50, vec![rolled(&long, StatKind::Prefix, None)])),
+        vec![CustomIssue::TooLong { max: 200 }]
+    );
+    let mut t = target(50, vec![rolled(LIFE, StatKind::Prefix, None)]);
+    t.base_type = Some(long);
+    assert_eq!(
+        planner().validate_custom(&t),
+        vec![CustomIssue::TooLong { max: 200 }]
+    );
+}

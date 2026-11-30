@@ -2,7 +2,7 @@
 
 ### Requirement: Diagrama do plano de craft
 
-Ao abrir um plano com sequência de passos, a tela de craft SHALL mostrar um diagrama vertical: a base, cada passo (currency, essência, presságio, ossos, decisão, repetição, prévia) e o item alvo. Os ramos seguidos só depois de um erro MUST ser tracejados. A política ótima segue o requisito "Fluxo da política ótima" (change `crafting-policy-flow`).
+Ao abrir um plano com sequência de passos, a tela de craft SHALL mostrar um diagrama vertical: a base, cada passo e o item alvo, com o caminho principal em destaque. Os ramos seguidos só depois de um erro MUST ser tracejados. A política ótima segue o requisito "Fluxo da política ótima" (change `crafting-policy-flow`).
 
 Código: `src/lib/CraftPlanView.svelte`, `src/lib/CraftFlow.svelte`, `crates/crafting/src/flow.rs`
 

@@ -75,3 +75,19 @@ Código: `src/lib/CraftPanel.svelte`
 
 - **WHEN** o plano é a política ótima, sem desvio-padrão
 - **THEN** a linha de números não traz "risco desconhecido"
+
+### Requirement: Limites do fluxo da política
+
+O fluxo da política SHALL ter no máximo 40 passos e ser marcado como aproximado quando o limite cortar passos ou a árvore de tentativas encher. Tentativas sem ação possível MUST entrar em "outros casos", e a chance dentro do orçamento MUST faltar com menos de 10 acertos.
+
+Código: `crates/crafting/src/flow.rs` (`MAX_POLICY_STEPS`), `crates/crafting/src/mdp.rs`
+
+#### Scenario: Política com muitos ramos
+
+- **WHEN** a árvore de tentativas tem mais de 40 passos que valeria desenhar
+- **THEN** o fluxo mostra 40 passos no máximo, marcado como aproximado
+
+#### Scenario: Poucos acertos
+
+- **WHEN** a simulação teve menos de 10 acertos e o jogador pôs um orçamento
+- **THEN** a chance dentro do orçamento não aparece, em vez de aparecer como 0%

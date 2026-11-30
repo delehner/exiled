@@ -297,6 +297,27 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
         "policy_state_mods",
         "{rarity@rarity} with {mods} ({met} of {total} target mods)",
     ),
+    // Custom items (Craft tab).
+    (
+        "custom",
+        "custom_no_base",
+        "no crafting data for the base {base}",
+    ),
+    (
+        "custom",
+        "custom_needs_target",
+        "a custom item needs a target",
+    ),
+    (
+        "custom",
+        "custom_invalid",
+        "the custom item can't be crafted as it is: change it and plan again",
+    ),
+    (
+        "custom",
+        "custom_too_big",
+        "the custom item is too large to check",
+    ),
     ("rarity", "rarity_normal", "normal"),
     ("rarity", "rarity_magic", "magic"),
     ("rarity", "rarity_rare", "rare"),
