@@ -1,0 +1,183 @@
+//! The crafting boundary: what other features ask the crafting engine and what they get
+//! back. The engine (`crates/crafting`, issue #57) keeps its own detailed model (mod pools,
+//! methods, simulator, decision tree); it implements [`CraftPlanner`] by converting from
+//! these types, so upgrades, the UI and the agent never depend on its internals.
+
+use serde::{Deserialize, Serialize};
+
+use crate::build::{SlotTarget, StatTarget};
+use crate::price::Rates;
+use crate::telemetry::WeightsOrigin;
+
+/// The item to craft: a base and the stats it must reach.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CraftTarget {
+    /// The build slot it is for, when it comes from the build.
+    pub slot: Option<String>,
+    pub item_class: Option<String>,
+    pub base_type: Option<String>,
+    /// Lowest item level that can roll every wanted tier; `None` lets the engine decide.
+    pub min_item_level: Option<u32>,
+    /// Stats to reach: only lines a craft rolls ([`crate::StatKind::is_craftable`]). A stat
+    /// with `max_tier` is reached by any roll of that tier or better; one without it by a
+    /// roll of at least `min`.
+    pub stats: Vec<StatTarget>,
+}
+
+impl CraftTarget {
+    /// The craft target for a slot of the build, or `None` for a unique (bought, never
+    /// crafted). Implicit, rune and enchant lines are dropped. When a stat has a
+    /// `max_tier`, the tier is the requirement and the exact PoB roll (`min`) is dropped:
+    /// any roll of that tier serves the build, and asking for the exact roll would make
+    /// most crafts look impossible. Without a tier, `min` stays (the engine maps it to the
+    /// tiers that can reach it).
+    pub fn from_slot(target: &SlotTarget) -> Option<Self> {
+        if target.is_unique() {
+            return None;
+        }
+        let stats = target
+            .stats
+            .iter()
+            .filter(|s| s.kind.is_craftable())
+            .map(|s| StatTarget {
+                min: if s.max_tier.is_some() { None } else { s.min },
+                ..s.clone()
+            })
+            .collect();
+        Some(Self {
+            slot: target.slot().map(str::to_string),
+            item_class: target.item_class.clone(),
+            base_type: target.base_type.clone(),
+            min_item_level: None,
+            stats,
+        })
+    }
+}
+
+/// How a plan's figures were computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Figures {
+    /// Exact, from walking every outcome of an attempt.
+    Exact,
+    /// From simulating whole crafts (seeded Monte Carlo); used when the exact walk is too
+    /// large.
+    Simulated,
+}
+
+/// A craft plan as other features show it. All costs are in [`Rates::base_unit`] of the
+/// rates the plan was made with, and are estimates (plan, section 7). Mirrors the engine's
+/// `Evaluation` (#70): `expected_cost`/`cost_std_dev` from the exact figures when there
+/// are any, else from the simulation; percentiles from the simulation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CraftPlanSummary {
+    pub target: CraftTarget,
+    /// Strategy name as the engine labels it (e.g. "Essence spam").
+    pub method: String,
+    pub base_unit: String,
+    /// Expected total cost (base item + currencies) until the target is hit, **excluding
+    /// everything listed in `unpriced`** (counted as free). `None` when the target can't
+    /// be reached this way.
+    pub expected_cost: Option<f64>,
+    /// Standard deviation of the total cost (the risk).
+    pub cost_std_dev: Option<f64>,
+    /// 10th, 50th and 90th percentile of the total cost (simulation), same exclusions as
+    /// `expected_cost`.
+    pub p10: Option<f64>,
+    pub p50: Option<f64>,
+    pub p90: Option<f64>,
+    /// Chance one attempt reaches the target.
+    pub success_chance: Option<f64>,
+    pub expected_attempts: Option<f64>,
+    pub figures: Figures,
+    /// Readable steps with decision points ("if X, stop; else continue with Y").
+    pub steps: Vec<String>,
+    /// Items without a price, counted as free: currencies, and the base's name when no
+    /// base price was given and none is known (engine's `Evaluation::missing_prices`).
+    pub unpriced: Vec<String>,
+    /// Where the crafting data came from, its league and version (`data/`).
+    pub data_version: String,
+    /// Where the probabilities came from (dataset, uniform, learned locally, server
+    /// aggregates).
+    pub weights: WeightsOrigin,
+}
+
+/// Why no plan came out.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum CraftError {
+    #[error("no crafting data for this base or item class")]
+    UnknownBase,
+    #[error("no crafting data for this league")]
+    NoData,
+    #[error("the target can't be reached with the supported methods")]
+    Unreachable,
+    #[error("not supported yet: {0}")]
+    Unsupported(String),
+}
+
+/// The crafting engine as other features use it. Pure and synchronous: callers pass the
+/// rates (live poe2scout prices) and run it off the UI thread if it is slow.
+pub trait CraftPlanner: Send + Sync {
+    /// The best plan for `target` with the methods the engine supports. `base_price` is
+    /// the price of the starting base in the base unit, when the caller knows it (e.g. a
+    /// checked base); `None` lets the engine look it up, and lists the base in
+    /// [`CraftPlanSummary::unpriced`] when it can't.
+    fn plan(
+        &self,
+        target: &CraftTarget,
+        rates: &dyn Rates,
+        base_price: Option<f64>,
+    ) -> Result<CraftPlanSummary, CraftError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::build::StatKind;
+
+    fn stat(kind: StatKind, min: f64, max_tier: Option<u32>) -> StatTarget {
+        StatTarget {
+            template: "+# to maximum Life".into(),
+            min: Some(min),
+            max_tier,
+            kind,
+            weight: 1.0,
+        }
+    }
+
+    #[test]
+    fn craft_target_keeps_rolled_lines_and_prefers_tiers() {
+        let mut slot = target(false);
+        slot.stats = vec![
+            stat(StatKind::Implicit, 10.0, None),
+            stat(StatKind::Prefix, 85.0, Some(3)),
+            stat(StatKind::Explicit, 40.0, None),
+        ];
+        let craft = CraftTarget::from_slot(&slot).unwrap();
+        assert_eq!(craft.stats.len(), 2);
+        assert_eq!(craft.stats[0].min, None);
+        assert_eq!(craft.stats[0].max_tier, Some(3));
+        assert_eq!(craft.stats[1].min, Some(40.0));
+    }
+
+    fn target(unique: bool) -> SlotTarget {
+        SlotTarget {
+            slots: vec!["Ring 1".into()],
+            name: "Ring".into(),
+            item_class: Some("Rings".into()),
+            base_type: Some("Gold Ring".into()),
+            rarity: Some(if unique { "unique" } else { "rare" }.into()),
+            unique_name: unique.then(|| "Some Unique".to_string()),
+            stats: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn uniques_are_not_crafted() {
+        assert!(CraftTarget::from_slot(&target(true)).is_none());
+        let craft = CraftTarget::from_slot(&target(false)).unwrap();
+        assert_eq!(craft.slot.as_deref(), Some("Ring 1"));
+        assert_eq!(craft.base_type.as_deref(), Some("Gold Ring"));
+    }
+}
