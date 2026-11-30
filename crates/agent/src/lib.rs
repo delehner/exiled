@@ -345,8 +345,12 @@ fn origins(output: &ToolOutput) -> Vec<PriceOrigin> {
             summary.slots.iter().filter_map(|s| s.origin).for_each(add);
         }
         ToolOutput::CraftPlan(_) => add(PriceOrigin::CraftEstimate),
-        ToolOutput::SuggestUpgrades(suggestions) => {
-            for s in suggestions {
+        ToolOutput::SuggestUpgrades(report) => {
+            let planned = [&report.expected, &report.conservative]
+                .into_iter()
+                .flatten()
+                .flat_map(|plan| plan.steps.iter().map(|step| &step.suggestion));
+            for s in report.suggestions.iter().chain(planned) {
                 match &s.source {
                     UpgradeSource::Checked { price: Some(p) }
                     | UpgradeSource::Buy { price: p, .. } => add(p.origin),

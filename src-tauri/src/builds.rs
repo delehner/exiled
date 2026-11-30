@@ -93,7 +93,8 @@ impl Builds {
     }
 
     /// The last build price of the active build, as other features read it (the agent's
-    /// `build_cost` tool). Never starts a run (ADR 0006).
+    /// `build_cost` tool, crafting's buy prices, the upgrades). Never starts a run
+    /// (ADR 0006).
     pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
         lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
     }
@@ -132,11 +133,6 @@ impl Builds {
             return Ok(None);
         };
         Ok(Some((build.profile(), self.cost_summary())))
-    }
-
-    /// The last build price reduced to what other features read (crafting's buy prices).
-    pub(crate) fn cost_summary(&self) -> Option<domain::BuildCostSummary> {
-        lock(&self.cost).as_ref().map(pricing::BuildCost::summary)
     }
 }
 
