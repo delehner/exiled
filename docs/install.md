@@ -141,6 +141,10 @@ For any other folder, paste the full path in **Client.txt path**.
 
 Limits: only the English game client's messages are recognised. The log has no character id, so a party member's level up would show too. The line formats come from community tools and have not been checked against every patch yet.
 
+### Crafting telemetry (optional)
+
+Off by default. The box **Share anonymous item data to improve crafting odds** at the bottom of the overlay opens the terms; nothing is sent until you accept them. Once on, the items you price-check are sent as parsed data (class, base, item level, rarity, modifier stat text without numbers; never names, values, account, character, clipboard text or the game log), and a craft is recognized when you check the same item before and after using a currency. Uncheck the box to stop at once; **Delete my shared data** in the settings removes what your installation sent. Without it, crafting odds use only data on your computer. Details: [`telemetry.md`](telemetry.md).
+
 ### Updates
 
 Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings or in the tray menu. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, and offer the latest release when it is newer than the build.

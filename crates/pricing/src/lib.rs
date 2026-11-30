@@ -392,6 +392,12 @@ impl Pricer {
             .clone()
     }
 
+    /// The league prices are for now: the one set, else poe2scout's current league as last
+    /// seen; `None` before poe2scout answered once. Makes no request.
+    pub fn current_league(&self) -> Option<String> {
+        self.target_league()
+    }
+
     /// The leagues poe2scout knows, for the league picker (one request). A new league
     /// may be missing here in its first hours; the player can still type its name.
     pub async fn leagues(&self) -> Result<Vec<LeagueInfo>, Error> {
@@ -978,8 +984,10 @@ mod tests {
         );
         assert_eq!(chaos_league(&pricer).await.unwrap(), "Old");
 
+        assert_eq!(pricer.current_league().as_deref(), Some("Old"), "detected");
         assert!(pricer.set_league(Some(" New ".into())));
         assert_eq!(pricer.league_setting().as_deref(), Some("New"));
+        assert_eq!(pricer.current_league().as_deref(), Some("New"));
         assert!(!pricer.set_league(Some("New".into())), "unchanged");
         assert_eq!(chaos_league(&pricer).await.unwrap(), "New");
 

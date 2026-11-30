@@ -13,6 +13,7 @@
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
+  import TelemetryToggle from "./TelemetryToggle.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -235,6 +236,9 @@
     in the game, then read the clipboard once. Only when the game window is in front, only on your key press,
     and nothing else is sent. Off: copy the item with Ctrl+C yourself, then press the hotkey. Windows only.
   </p>
+
+  <h3>Telemetry</h3>
+  <TelemetryToggle detailed />
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 

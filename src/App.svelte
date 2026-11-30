@@ -7,6 +7,7 @@
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
+  import TelemetryToggle from "./lib/TelemetryToggle.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -234,6 +235,8 @@
       </ul>
     {/if}
   {/if}
+
+  {#if !settingsOpen}<TelemetryToggle />{/if}
 
   <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
 </main>

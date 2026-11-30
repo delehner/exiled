@@ -872,6 +872,7 @@ name = "exiled"
 version = "0.2.0"
 dependencies = [
  "build",
+ "domain",
  "file_log",
  "hotkey",
  "item_parser",
@@ -885,6 +886,7 @@ dependencies = [
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-updater",
+ "telemetry",
  "windows-sys 0.61.2",
 ]
 
@@ -4132,6 +4134,19 @@ dependencies = [
  "dunce",
  "embed-resource",
  "toml",
+]
+
+[[package]]
+name = "telemetry"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "getrandom 0.3.4",
+ "item_parser",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

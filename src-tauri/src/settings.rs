@@ -38,6 +38,9 @@ pub struct Settings {
     /// defaults when loaded, unless the player changed them.
     #[serde(default = "legacy_defaults_version")]
     pub hotkey_defaults_version: u32,
+    /// Crafting telemetry consent: off by default; changed only by the terms screen, turning
+    /// it off and the deletion request (`telemetry.rs`), never by a settings save.
+    pub telemetry: domain::TelemetryConsent,
 }
 
 fn legacy_defaults_version() -> u32 {
@@ -56,6 +59,7 @@ impl Default for Settings {
             copy_item_notice_seen: false,
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            telemetry: domain::TelemetryConsent::default(),
         }
     }
 }
@@ -183,7 +187,14 @@ mod tests {
                     "toggle_overlay": "F3",
                     "click_through": "F4"
                 },
-                "hotkey_defaults_version": 2
+                "hotkey_defaults_version": 2,
+                "telemetry": {
+                    "enabled": false,
+                    "accepted_version": null,
+                    "data_types": [],
+                    "accepted_at": null,
+                    "install_id": null
+                }
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -209,6 +220,11 @@ mod tests {
         assert_eq!(
             s.league, None,
             "no league field = poe2scout's current league"
+        );
+        assert_eq!(
+            s.telemetry.state(),
+            domain::TelemetryState::Off,
+            "no telemetry field = off"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -368,6 +384,10 @@ mod tests {
                 click_through: Some("F6".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            telemetry: domain::TelemetryConsent::accept(
+                "2026-12-11T00:00:00Z".into(),
+                "0123456789abcdef0123456789abcdef".into(),
+            ),
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);

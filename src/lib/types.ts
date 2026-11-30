@@ -1,5 +1,7 @@
 // Mirrors the Rust types serialized by item_parser and pricing.
 
+import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
+
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
 
 export interface ModLine {
@@ -143,6 +145,8 @@ export interface Settings {
   hotkey_defaults_version: number;
   /** League to price in; null = poe2scout's current league. */
   league: string | null;
+  /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
+  telemetry: TelemetryConsent;
 }
 
 /** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
@@ -161,7 +165,23 @@ export const DEFAULT_SETTINGS: Settings = {
   copy_item_notice_seen: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
+  telemetry: { enabled: false, accepted_version: null, data_types: [], accepted_at: null, install_id: null },
 };
+
+/** `get_telemetry` and the `telemetry-status` event (`src-tauri/src/telemetry.rs`). */
+export interface TelemetryStatus {
+  state: TelemetryState;
+  /** Terms version this app ships: the one the terms screen shows and accepts. */
+  terms_version: number;
+  data_types: TelemetryDataType[];
+  accepted_at: string | null;
+  /** A deletion can be requested. */
+  has_install_id: boolean;
+  queued: number;
+  last_sent_at: string | null;
+  last_error: string | null;
+  weights_origin: WeightsOrigin;
+}
 
 /** What the game log says (`log_watcher::Progress`). */
 export interface LogProgress {

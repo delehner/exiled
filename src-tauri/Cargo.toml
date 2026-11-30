@@ -16,11 +16,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 build = { path = "../crates/build" }
+domain = { path = "../crates/domain" }
 file_log = { path = "../crates/file_log" }
 hotkey = { path = "../crates/hotkey" }
 item_parser = { path = "../crates/item_parser" }
 log_watcher = { path = "../crates/log_watcher" }
 pricing = { path = "../crates/pricing" }
+telemetry = { path = "../crates/telemetry" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-global-shortcut = "2"
