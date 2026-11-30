@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
   // Update banner (ADR 0003): shown when a check finds a newer version. Nothing is
   // downloaded until the player clicks "Install and restart".
   import { listen } from "@tauri-apps/api/event";
@@ -22,10 +23,10 @@
     } else if (status.status === "up_to_date") {
       // Only checks the player asked for announce this; a newer check wins.
       version = null;
-      note = "exiled is up to date.";
+      note = t("update.upToDate");
     } else {
       // Only checks the player asked for announce errors; a known update stays offered.
-      note = `Update check failed: ${status.message}`;
+      note = t("update.failed", { message: status.message });
     }
   }
 
@@ -59,13 +60,13 @@
 {#if !dismissed && (version || note)}
   <aside class="update" role="status">
     {#if version}
-      <span class="text">Update {version} available</span>
+      <span class="text">{t("update.available", { version })}</span>
       <button class="link" onclick={install} disabled={installing}>
-        {installing ? "Installing…" : "Install and restart"}
+        {installing ? t("update.installing") : t("update.install")}
       </button>
     {/if}
     {#if note}<span class="note">{note}</span>{/if}
-    <button class="close" onclick={() => (dismissed = true)} aria-label="Dismiss" disabled={installing}>×</button>
+    <button class="close" onclick={() => (dismissed = true)} aria-label={t("common.dismiss")} disabled={installing}>×</button>
   </aside>
 {/if}
 

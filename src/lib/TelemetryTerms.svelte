@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
   // The telemetry terms screen (issue #68). Shown every time telemetry is turned on.
   // Changing what is collected means a new `domain::telemetry::TERMS_VERSION` and new text
   // here; the same text is in docs/telemetry.md and on the site's privacy page.
@@ -14,58 +15,33 @@
 </script>
 
 <div class="terms" role="dialog" aria-modal="false" aria-labelledby="telemetry-terms-title">
-  <h3 id="telemetry-terms-title">Share anonymous item data (terms version {version})</h3>
+  <h3 id="telemetry-terms-title">{t("terms.title", { version })}</h3>
 
-  <h4>What is collected</h4>
+  <h4>{t("terms.collected")}</h4>
   <ul>
-    <li>
-      For each normal, magic or rare item you price-check: item class, base type (not for magic items), item level,
-      rarity, and for each explicit modifier its stat text with the numbers removed (for example "+# to maximum
-      Life"), prefix or suffix and tier when the game shows them, and whether it is fractured.
-    </li>
-    <li>
-      When you check the same item before and after using a currency on it: the modifiers added and removed and the
-      currency exiled deduces from the change.
-    </li>
-    <li>A random installation id made when you accept, the app version and the league.</li>
+    <li>{t("terms.collected.items")}</li>
+    <li>{t("terms.collected.changes")}</li>
+    <li>{t("terms.collected.install")}</li>
   </ul>
 
-  <h4>Never collected</h4>
-  <p>
-    Item names, modifier values, your account, character, chat, clipboard text and anything from the game log
-    (Client.txt). Your IP address is not stored. Sharing adds no clipboard read, key press or trade search: it only uses
-    the price checks you already do.
-  </p>
+  <h4>{t("terms.never")}</h4>
+  <p>{t("terms.never.text")}</p>
 
-  <h4>Why</h4>
-  <p>
-    To estimate how often each modifier rolls (crafting odds), from many players. The game does not show these weights.
-    While sharing is on, exiled downloads the combined odds for your league.
-  </p>
+  <h4>{t("terms.why")}</h4>
+  <p>{t("terms.why.text")}</p>
 
-  <h4>Where it is kept</h4>
-  <p>
-    On our server on Amazon Web Services (United States), run by the exiled developer. What your installation sends
-    is kept for up to 180 days, then deleted. Only combined numbers per league are published (each modifier counted
-    across at least 3 installations), as a public file anyone can download.
-  </p>
+  <h4>{t("terms.where")}</h4>
+  <p>{t("terms.where.text")}</p>
 
-  <h4>Turning it off and deleting</h4>
-  <p>
-    Uncheck the box at any time: sending stops at once and anything not sent yet is discarded. Turning it back on shows
-    these terms again. "Delete my shared data" in the settings deletes everything stored for your installation and
-    forgets its id.
-  </p>
+  <h4>{t("terms.off")}</h4>
+  <p>{t("terms.off.text")}</p>
 
-  <h4>Without sharing</h4>
-  <p>
-    exiled uses only data on your computer: uniform odds, adjusted by what it learns from your own checks, which never
-    leaves your computer.
-  </p>
+  <h4>{t("terms.without")}</h4>
+  <p>{t("terms.without.text")}</p>
 
   <div class="actions">
-    <button class="accept" disabled={busy} onclick={onaccept}>I accept, turn on sharing</button>
-    <button disabled={busy} onclick={ondecline}>No thanks</button>
+    <button class="accept" disabled={busy} onclick={onaccept}>{t("terms.accept")}</button>
+    <button disabled={busy} onclick={ondecline}>{t("terms.decline")}</button>
   </div>
 </div>
 

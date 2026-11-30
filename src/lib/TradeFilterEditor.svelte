@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { formatNumber, t } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { reasonText } from "./i18n/errors";
   import { currentHotkeys } from "./hotkeys.svelte";
   // Edits the trade search of the current quote and searches again.
   //
@@ -57,11 +60,11 @@
     const enabledRanges: RangeFilter[] = [filters.item_level, filters.quality].filter((r) => r.enabled);
     // Excluded stats are not sent, so their leftover bounds don't matter.
     const enabledStats = filters.stats.filter((s) => s.enabled);
-    if (enabledStats.some(badBounds) || enabledRanges.some(badBounds)) return "A min is above its max.";
+    if (enabledStats.some(badBounds) || enabledRanges.some(badBounds)) return t("trade.problem.minAboveMax");
     if (filters.stats.length && filters.base_type === null && !enabledStats.length)
-      return "Select at least one mod.";
+      return t("trade.problem.selectMod");
     if (!enabledStats.length && filters.category === null && filters.base_type === null)
-      return "Nothing to search on.";
+      return t("trade.problem.nothing");
     return null;
   });
 
@@ -72,7 +75,8 @@
     return stat.id.startsWith("pseudo.") ? stat.label.replace(/^\+?#%?\s*/, "") : stat.label;
   }
 
-  const fmtValue = (v: number | null) => (v === null ? "" : `item: ${Number.isInteger(v) ? v : v.toFixed(2)}`);
+  const fmtValue = (v: number | null) =>
+    v === null ? "" : t("trade.itemValue", { value: formatNumber(v, { maximumFractionDigits: 2 }) });
 
   function reset() {
     filters = fresh();
@@ -99,10 +103,10 @@
         }
         error =
           err.message === "trade_disabled"
-            ? "The trade site is off in the settings."
+            ? t("trade.off")
             : err.wait_secs
               ? null
-              : err.message;
+              : reasonText(err.message, err.code);
       } else {
         error = String(err);
       }
@@ -113,17 +117,21 @@
 </script>
 
 <details class="edit" {open}>
-  <summary>Edit search</summary>
+  <summary>{t("trade.edit")}</summary>
 
   {#if clickThrough}
-    <p class="note">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to edit{:else}open the overlay from the tray to edit{/if}.</p>
+    <p class="note">
+      {#if currentHotkeys.click_through}<Rich text={t("trade.clickThroughKey")}
+          >{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich
+        >{:else}{t("trade.clickThroughTray")}{/if}
+    </p>
   {/if}
 
   <fieldset disabled={clickThrough || busy}>
-    <legend class="sr-only">Trade search filters</legend>
+    <legend class="sr-only">{t("trade.filters")}</legend>
     {#if filters.stats.length}
       <div class="row head" aria-hidden="true">
-        <span class="name">Mod</span><span class="num">min</span><span class="num">max</span>
+        <span class="name">{t("trade.mod")}</span><span class="num">{t("trade.min")}</span><span class="num">{t("trade.max")}</span>
       </div>
     {/if}
     {#each filters.stats as stat (stat.id)}
@@ -131,7 +139,7 @@
         <label class="name" title={fmtValue(stat.value)}>
           <input type="checkbox" bind:checked={stat.enabled} />
           {label(stat)}
-          {#if stat.id.startsWith("pseudo.")}<span class="tag">pseudo</span>{/if}
+          {#if stat.id.startsWith("pseudo.")}<span class="tag">{t("trade.pseudo")}</span>{/if}
         </label>
         {#if stat.value !== null || stat.min !== null || stat.max !== null}
           <input
@@ -140,7 +148,7 @@
             step="any"
             bind:value={stat.min}
             disabled={!stat.enabled}
-            aria-label={`${label(stat)} minimum`}
+            aria-label={t("trade.minimumOf", { name: label(stat) })}
             aria-invalid={stat.enabled && badBounds(stat)}
           />
           <input
@@ -149,8 +157,8 @@
             step="any"
             bind:value={stat.max}
             disabled={!stat.enabled}
-            placeholder="any"
-            aria-label={`${label(stat)} maximum`}
+            placeholder={t("trade.any")}
+            aria-label={t("trade.maximumOf", { name: label(stat) })}
             aria-invalid={stat.enabled && badBounds(stat)}
           />
         {:else}
@@ -159,7 +167,7 @@
       </div>
     {/each}
 
-    {#each [{ key: "item_level", name: "Item level" }, { key: "quality", name: "Quality" }] as const as { key, name }}
+    {#each [{ key: "item_level", name: t("trade.itemLevel") }, { key: "quality", name: t("trade.quality") }] as const as { key, name }}
       <div class="row" class:off={!filters[key].enabled}>
         <label class="name">
           <input type="checkbox" bind:checked={filters[key].enabled} />
@@ -171,7 +179,7 @@
           step="1"
           bind:value={filters[key].min}
           disabled={!filters[key].enabled}
-          aria-label={`${name} minimum`}
+          aria-label={t("trade.minimumOf", { name })}
           aria-invalid={filters[key].enabled && badBounds(filters[key])}
         />
         <input
@@ -180,8 +188,8 @@
           step="1"
           bind:value={filters[key].max}
           disabled={!filters[key].enabled}
-          placeholder="any"
-          aria-label={`${name} maximum`}
+          placeholder={t("trade.any")}
+          aria-label={t("trade.maximumOf", { name })}
           aria-invalid={filters[key].enabled && badBounds(filters[key])}
         />
       </div>
@@ -190,30 +198,30 @@
     <div class="row" class:off={!filters.corrupted.enabled}>
       <label class="name">
         <input type="checkbox" bind:checked={filters.corrupted.enabled} />
-        Corrupted
+        {t("trade.corrupted")}
       </label>
       <select
         class="wide"
         disabled={!filters.corrupted.enabled}
-        aria-label="Corrupted"
+        aria-label={t("trade.corrupted")}
         value={filters.corrupted.value ? "yes" : "no"}
         onchange={(e) => (filters.corrupted.value = e.currentTarget.value === "yes")}
       >
-        <option value="no">No</option>
-        <option value="yes">Yes</option>
+        <option value="no">{t("common.no")}</option>
+        <option value="yes">{t("common.yes")}</option>
       </select>
     </div>
   </fieldset>
 
   <div class="actions">
     <button class="primary" onclick={search} disabled={!canSearch}>
-      {#if busy}Searching…{:else if waitLeft > 0}Wait {waitLeft}s{:else}Search again{/if}
+      {#if busy}{t("trade.searching")}{:else if waitLeft > 0}{t("trade.wait", { seconds: waitLeft })}{:else}{t("trade.searchAgain")}{/if}
     </button>
-    <button onclick={reset} disabled={clickThrough || busy}>Reset</button>
+    <button onclick={reset} disabled={clickThrough || busy}>{t("trade.reset")}</button>
   </div>
 
   {#if waitLeft > 0}
-    <p class="note" role="status">Trade rate limit: you can search again in {waitLeft}s.</p>
+    <p class="note" role="status">{t("trade.rateLimit", { seconds: waitLeft })}</p>
   {/if}
   {#if problem && !clickThrough}<p class="note warn">{problem}</p>{/if}
   {#if error}<p class="note warn" role="alert">{error}</p>{/if}

@@ -266,9 +266,12 @@ const VENDOR: VendorSearch = {
     { id: "light", label: "Lightning Resistance", pattern: "ghtn.*res", priority: 2, role: "any", slots: ["Gloves"], status: "included" },
   ],
   notes: [],
+  note_texts: [],
 };
 
-const VERDICT: BuildVerdict = { kind: "upgrade", slot: "Ring 1", reason: "+33 Life and +29% Lightning Resistance over your Ring 1." };
+const VERDICT: BuildVerdict = { kind: "upgrade", slot: "Ring 1", reason: "Upgrade for Ring 1: better than the build's Grim Coil by stats (+0.42).",
+  reason_text: { code: "verdict_upgrade", params: { slot: "Ring 1", item: "Grim Coil", score: "0.42" } },
+};
 
 const SETTINGS: Settings = { ...DEFAULT_SETTINGS, trade_enabled: true, copy_item_notice_seen: true, log_enabled: true };
 

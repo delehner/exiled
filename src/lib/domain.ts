@@ -358,6 +358,8 @@ export interface VendorSearch {
   limit: number;
   terms: VendorTerm[];
   notes: string[];
+  /** `notes` as codes for the overlay's language, same order. */
+  note_texts: Text[];
 }
 
 /** `domain::VerdictKind`. */
@@ -368,4 +370,12 @@ export interface BuildVerdict {
   kind: VerdictKind;
   slot: string | null;
   reason: string;
+  /** `reason` as a code for the overlay's language. */
+  reason_text: Text | null;
+}
+
+/** `domain::Text`: a message as a code and its values (shown with `textOf`, src/lib/i18n/text.ts). */
+export interface Text {
+  code: string;
+  params: Record<string, string>;
 }

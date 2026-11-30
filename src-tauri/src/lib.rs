@@ -91,6 +91,9 @@ enum CheckEvent {
     NoPrice {
         item: item_parser::Item,
         reason: String,
+        /// `reason` as a code for the UI's language; `None` for `trade_disabled` and
+        /// "no price data".
+        code: Option<pricing::ErrorCode>,
         search: Option<Box<pricing::ItemSearch>>,
     },
     NotAnItem,
@@ -570,6 +573,8 @@ async fn set_settings(
 #[derive(Serialize)]
 struct SearchError {
     message: String,
+    /// `message` as a code for the UI's language, when it came from the pricer.
+    code: Option<pricing::ErrorCode>,
     wait_secs: Option<u64>,
     /// The search ran and found nothing: the UI says so and keeps the edited filters.
     no_listings: bool,
@@ -579,6 +584,7 @@ impl SearchError {
     fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            code: None,
             wait_secs: None,
             no_listings: false,
         }
@@ -595,6 +601,7 @@ impl From<pricing::Error> for SearchError {
         };
         Self {
             no_listings: matches!(e, pricing::Error::NoListings),
+            code: Some(e.code()),
             message: e.to_string(),
             wait_secs,
         }
@@ -701,7 +708,7 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
         Rarity::Normal | Rarity::Magic | Rarity::Rare => {
             let settings = state.settings();
             if !settings.trade_enabled {
-                return no_price(item, TRADE_DISABLED.into(), None);
+                return no_price(item, TRADE_DISABLED.into(), None, None);
             }
             let options = rare_options(&settings);
             match state.pricer.price_rare(&item, options).await {
@@ -717,7 +724,7 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                         .then(|| state.pricer.editable_search(&item, options))
                         .flatten()
                         .map(Box::new);
-                    no_price(item, e.to_string(), search)
+                    no_price(item, e.to_string(), Some(e.code()), search)
                 }
             }
         }
@@ -726,10 +733,10 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                 item,
                 quote: Box::new(quote),
             },
-            Ok(None) => no_price(item, "No price data for this item yet".into(), None),
+            Ok(None) => no_price(item, "No price data for this item yet".into(), None, None),
             Err(e) => {
                 log::warn!("price lookup failed: {e}");
-                no_price(item, e.to_string(), None)
+                no_price(item, e.to_string(), Some(e.code()), None)
             }
         },
     }
@@ -738,11 +745,13 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
 fn no_price(
     item: item_parser::Item,
     reason: String,
+    code: Option<pricing::ErrorCode>,
     search: Option<Box<pricing::ItemSearch>>,
 ) -> CheckEvent {
     CheckEvent::NoPrice {
         item,
         reason,
+        code,
         search,
     }
 }

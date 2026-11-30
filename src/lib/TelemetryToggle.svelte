@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatDate, t } from "./i18n/index.svelte";
   // Opt-in crafting telemetry (issue #68): the visible toggle, the terms screen and, in the
   // settings, the status and the deletion request. Off by default. Turning it on always
   // goes through the terms screen; turning it off is immediate.
@@ -70,23 +71,23 @@
     if (await run("request_telemetry_deletion")) deleted = true;
   }
 
-  const originText: Record<string, string> = {
-    uniform: "uniform (no data yet)",
-    data: "game data",
-    local: "learned on this computer from your own checks",
-    server: "combined data of players who share it",
-  };
+  const originText: Record<string, string> = $derived({
+    uniform: t("telemetry.origin.uniform"),
+    data: t("telemetry.origin.data"),
+    local: t("telemetry.origin.local"),
+    server: t("telemetry.origin.server"),
+  });
 </script>
 
 <div class="telemetry" class:detailed>
   <label class="toggle">
     <input type="checkbox" checked={on} disabled={busy || !status} onchange={onToggle} />
-    Share anonymous item data to improve crafting odds
+    {t("telemetry.toggle")}
   </label>
   {#if needsConsent}
     <p class="hint">
-      The telemetry terms changed, so nothing is sent.
-      <button class="link" onclick={() => (termsOpen = true)}>Read the new terms</button>
+      {t("telemetry.termsChanged")}
+      <button class="link" onclick={() => (termsOpen = true)}>{t("telemetry.readTerms")}</button>
     </p>
   {/if}
 
@@ -97,19 +98,19 @@
   {#if detailed && status}
     <p class="hint">
       {#if on}
-        On since {status.accepted_at ?? "?"} (terms version {status.terms_version}).
-        {#if status.last_sent_at}Last sent {status.last_sent_at}.{/if}
-        {#if status.queued}{status.queued} waiting to be sent.{/if}
+        {t("telemetry.onSince", { date: status.accepted_at ? formatDate(status.accepted_at) : "?", version: status.terms_version })}
+        {#if status.last_sent_at}{t("telemetry.lastSent", { date: formatDate(status.last_sent_at, { dateStyle: "medium", timeStyle: "short" }) })}{/if}
+        {#if status.queued}{t("telemetry.queued", { count: status.queued })}{/if}
       {:else}
-        Off. exiled uses only data on this computer.
+        {t("telemetry.off")}
       {/if}
-      Crafting odds: {originText[status.weights_origin] ?? status.weights_origin}.
+      {t("telemetry.odds", { origin: originText[status.weights_origin] ?? status.weights_origin })}
     </p>
     {#if status.last_error}<p class="hint warn">{status.last_error}</p>{/if}
     {#if status.has_install_id}
-      <button class="link" disabled={busy} onclick={requestDeletion}>Delete my shared data</button>
+      <button class="link" disabled={busy} onclick={requestDeletion}>{t("telemetry.delete")}</button>
     {/if}
-    {#if deleted}<p class="hint">Deletion requested. Telemetry is off and this installation's id is forgotten.</p>{/if}
+    {#if deleted}<p class="hint">{t("telemetry.deleted")}</p>{/if}
   {/if}
   {#if error}<p class="hint warn" role="alert">{error}</p>{/if}
 </div>

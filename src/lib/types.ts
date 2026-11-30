@@ -1,4 +1,5 @@
 import type { MessageKey } from "./i18n/locales/en";
+import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
 
 import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
@@ -94,6 +95,8 @@ export interface TradeFilters {
 /** Error of the `search_again` command; `wait_secs` is set when rate-limited. */
 export interface SearchError {
   message: NoPriceReason;
+  /** `message` as a code for the overlay's language (pricing::ErrorCode). */
+  code: ErrorCode | null;
   wait_secs: number | null;
   /** The search ran and found nothing. */
   no_listings: boolean;
@@ -268,7 +271,7 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 export type CheckEvent =
   | { status: "parsed"; item: Item }
   | { status: "priced"; item: Item; quote: Quote }
-  | { status: "no_price"; item: Item; reason: NoPriceReason; search: ItemSearch | null }
+  | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null }
   | { status: "not_an_item" }
   /** Item text from Tencent's client (mainland China), which exiled cannot price. */
   | { status: "unsupported_language"; language: ClientLanguage }

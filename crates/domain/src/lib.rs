@@ -41,6 +41,7 @@ pub mod price;
 pub mod progress;
 pub mod slot;
 pub mod telemetry;
+pub mod text;
 pub mod tools;
 pub mod upgrade;
 pub mod vendor;
@@ -54,6 +55,7 @@ pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, 
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 pub use progress::CharacterProgress;
 pub use telemetry::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};
+pub use text::Text;
 pub use tools::{
     Admission, ItemRef, NetworkUse, PricedItem, ToolBackend, ToolCall, ToolError, ToolName,
     ToolOutput, ToolSpec, TradePermit, TurnBudget, TurnLimits,

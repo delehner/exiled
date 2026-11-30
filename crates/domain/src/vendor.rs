@@ -74,6 +74,9 @@ pub struct VendorSearch {
     pub terms: Vec<VendorTerm>,
     /// What the player should know (no build, item level from the planner or not...).
     pub notes: Vec<String>,
+    /// `notes` as codes for the UI's language, in the same order.
+    #[serde(default)]
+    pub note_texts: Vec<crate::Text>,
 }
 
 /// A base the build would craft on, for the "Good crafting bases" search and the verdict.
@@ -109,6 +112,9 @@ pub struct BuildVerdict {
     pub kind: VerdictKind,
     /// The slot it is for, when there is one.
     pub slot: Option<String>,
-    /// One line, shown as is.
+    /// One line, in English.
     pub reason: String,
+    /// `reason` as a code for the UI's language.
+    #[serde(default)]
+    pub reason_text: Option<crate::Text>,
 }

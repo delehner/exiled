@@ -1,6 +1,7 @@
 <script lang="ts">
   import { setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
+  import { reasonText } from "./lib/i18n/errors";
   import { GAME_LANGUAGE_NAMES, hotkeyActionName, slotName } from "./lib/i18n/names";
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
@@ -340,12 +341,12 @@
           <QuoteView
             filters={check.search.filters}
             skippedMods={check.search.skipped_mods}
-            reason={check.reason}
+            reason={reasonText(check.reason, check.code)}
             {clickThrough}
           />
         {/key}
       {:else}
-        <p class="muted">{check.reason}</p>
+        <p class="muted">{reasonText(check.reason, check.code)}</p>
       {/if}
     </section>
 

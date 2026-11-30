@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 
 use domain::{
-    BuildProfile, BuildVerdict, CraftBase, CraftTarget, SlotTarget, TermRole, TermStatus,
+    BuildProfile, BuildVerdict, CraftBase, CraftTarget, SlotTarget, TermRole, TermStatus, Text,
     VendorPreset, VendorSearch, VendorTerm, VerdictKind, slot,
 };
 use item_parser::{Item, Rarity};
@@ -70,20 +70,20 @@ pub fn vendor_search(
     let mut notes = Vec::new();
     let terms = match (profile, preset) {
         (None, _) => {
-            notes.push("Import a build first: the search is made from its items.".into());
+            notes.push(note("vendor_no_build", &[]));
             Vec::new()
         }
         (Some(profile), VendorPreset::Upgrades) => {
             let terms = upgrade_terms(profile);
             if terms.is_empty() {
-                notes.push("The build's items have no stats to search for (only uniques?).".into());
+                notes.push(note("vendor_no_stats", &[]));
             }
             terms
         }
         (Some(_), VendorPreset::CraftingBases) => {
             let terms = crafting_terms(bases, &mut notes);
             if terms.is_empty() {
-                notes.push("The build has no non-unique base to craft on.".into());
+                notes.push(note("vendor_no_bases", &[]));
             }
             terms
         }
@@ -324,7 +324,7 @@ fn stat_pattern(template: &str) -> Option<String> {
 
 /// "Good crafting bases": the build's non-unique bases, only normal or magic items, at
 /// the lowest item level any of them needs (the hover check tells each base apart).
-fn crafting_terms(bases: &[CraftBase], notes: &mut Vec<String>) -> Vec<VendorTerm> {
+fn crafting_terms(bases: &[CraftBase], notes: &mut Vec<(String, Text)>) -> Vec<VendorTerm> {
     let mut drafts = Drafts::default();
     for base in bases {
         // Slot order: earlier slots first, at equal priority otherwise.
@@ -368,17 +368,10 @@ fn crafting_terms(bases: &[CraftBase], notes: &mut Vec<String>) -> Vec<VendorTer
                 );
             }
             if levels.len() < bases.len() || levels.iter().any(|l| *l != min) {
-                notes.push(format!(
-                    "Item level {min}+ is the lowest any base needs; price-check a base to \
-                     see if it fits its slot."
-                ));
+                notes.push(note("vendor_lowest_level", &[("min", min.to_string())]));
             }
         }
-        None => notes.push(
-            "Item level not filtered: the crafting data is not loaded yet (open the Upgrades \
-             or Craft view once)."
-                .into(),
-        ),
+        None => notes.push(note("vendor_level_not_filtered", &[])),
     }
     sorted(drafts.into_terms(false))
 }
@@ -399,7 +392,7 @@ fn assemble(
     mut terms: Vec<VendorTerm>,
     off: &[String],
     limit: usize,
-    notes: Vec<String>,
+    notes: Vec<(String, Text)>,
 ) -> VendorSearch {
     // Filters first: an alternative without its filters would highlight the wrong items.
     terms.sort_by_key(|t| t.role != TermRole::All);
@@ -429,17 +422,15 @@ fn assemble(
     let mut notes = notes;
     // Filters alone would highlight every normal or magic item: no search at all instead.
     let text = if any_parts.is_empty() && !all_parts.is_empty() {
-        notes.push("Every base is turned off or left out: turn one on to get a search.".into());
+        notes.push(note("vendor_all_bases_off", &[]));
         String::new()
     } else {
         render(&any_parts, &all_parts)
     };
     if terms.iter().any(|t| t.status == TermStatus::OverLimit) {
-        notes.push(format!(
-            "Some terms are left out to stay within the game's {limit}-character limit; turn \
-             others off to make room."
-        ));
+        notes.push(note("vendor_over_limit", &[("limit", limit.to_string())]));
     }
+    let (notes, note_texts) = notes.into_iter().unzip();
     VendorSearch {
         preset,
         length: text.chars().count(),
@@ -447,6 +438,7 @@ fn assemble(
         limit,
         terms: sorted(terms),
         notes,
+        note_texts,
     }
 }
 
@@ -523,8 +515,8 @@ pub fn verdict(profile: &BuildProfile, item: &Item, bases: &[CraftBase]) -> Opti
         return Some(not_useful(
             None,
             match &item.item_class {
-                Some(class) => format!("Your build has no slot for {class}."),
-                None => "Not gear for your build's slots.".into(),
+                Some(class) => reason("verdict_no_slot", &[("class", class.clone())]),
+                None => reason("verdict_not_gear", &[]),
             },
         ));
     }
@@ -565,14 +557,18 @@ pub fn verdict(profile: &BuildProfile, item: &Item, bases: &[CraftBase]) -> Opti
     if let Some((slot, target, score, _, _, _)) = best
         && score > 1e-9
     {
-        return Some(BuildVerdict {
-            kind: VerdictKind::Upgrade,
-            slot: Some(slot.to_string()),
-            reason: format!(
-                "Upgrade for {slot}: better than the build's {} by stats (+{score:.2}).",
-                target.name
+        return Some(make_verdict(
+            VerdictKind::Upgrade,
+            Some(slot),
+            reason(
+                "verdict_upgrade",
+                &[
+                    ("slot", slot.to_string()),
+                    ("item", target.name.clone()),
+                    ("score", format!("{score:.2}")),
+                ],
             ),
-        });
+        ));
     }
 
     if let Some(v) = crafting_verdict(item, bases, &fits) {
@@ -582,30 +578,38 @@ pub fn verdict(profile: &BuildProfile, item: &Item, bases: &[CraftBase]) -> Opti
     if let Some((slot, _, _, have, total, fraction)) = best {
         let enough = have >= 2;
         if enough && fraction >= 0.4 {
-            return Some(BuildVerdict {
-                kind: VerdictKind::Useful,
-                slot: Some(slot.to_string()),
-                reason: format!(
-                    "Useful for {slot}: {have} of the {total} stats the build wants there \
-                     ({:.0}% of its item).",
-                    fraction * 100.0
+            return Some(make_verdict(
+                VerdictKind::Useful,
+                Some(slot),
+                reason(
+                    "verdict_useful",
+                    &[
+                        ("slot", slot.to_string()),
+                        ("have", have.to_string()),
+                        ("total", total.to_string()),
+                        ("percent", format!("{:.0}", fraction * 100.0)),
+                    ],
                 ),
-            });
+            ));
         }
         return Some(not_useful(
             Some(slot),
             if have == 0 {
-                format!("None of the stats the build wants in {slot}.")
+                reason("verdict_no_stats", &[("slot", slot.to_string())])
             } else {
-                format!(
-                    "Only {have} of the {total} stats the build wants in {slot} ({:.0}% of \
-                     its item).",
-                    fraction * 100.0
+                reason(
+                    "verdict_few_stats",
+                    &[
+                        ("slot", slot.to_string()),
+                        ("have", have.to_string()),
+                        ("total", total.to_string()),
+                        ("percent", format!("{:.0}", fraction * 100.0)),
+                    ],
                 )
             },
         ));
     }
-    Some(not_useful(None, "Not gear for your build's slots.".into()))
+    Some(not_useful(None, reason("verdict_not_gear", &[])))
 }
 
 /// The crafting-base verdict, when the item is one of the build's bases in a slot it fits:
@@ -620,58 +624,192 @@ fn crafting_verdict(item: &Item, bases: &[CraftBase], fits: &[&str]) -> Option<B
         return None;
     }
     if item.corrupted {
-        return Some(BuildVerdict {
-            kind: VerdictKind::NotUseful,
-            slot,
-            reason: format!(
-                "The build's {} base, but corrupted: it can't be crafted.",
-                base.slot
-            ),
-        });
+        return Some(make_verdict(
+            VerdictKind::NotUseful,
+            slot.as_deref(),
+            reason("verdict_base_corrupted", &[("slot", base.slot.clone())]),
+        ));
     }
     let level = item.item_level;
     let reason = match (base.min_item_level, level) {
         (Some(min), Some(level)) if level < min => {
-            return Some(BuildVerdict {
-                kind: VerdictKind::NotUseful,
-                slot,
-                reason: format!(
-                    "The build's {} base, but item level {level} is below the {min} its tiers \
-                     need.",
-                    base.slot
+            return Some(make_verdict(
+                VerdictKind::NotUseful,
+                slot.as_deref(),
+                reason(
+                    "verdict_base_low_level",
+                    &[
+                        ("slot", base.slot.clone()),
+                        ("level", level.to_string()),
+                        ("min", min.to_string()),
+                    ],
                 ),
-            });
+            ));
         }
-        (Some(min), Some(level)) => format!(
-            "Good crafting base for {}: {}, item level {level} (the build's tiers need {min}).",
-            base.slot, base.base_type
+        (Some(min), Some(level)) => reason(
+            "verdict_good_base",
+            &[
+                ("slot", base.slot.clone()),
+                ("base", base.base_type.clone()),
+                ("level", level.to_string()),
+                ("min", min.to_string()),
+            ],
         ),
-        (Some(min), None) => format!(
-            "Crafting base for {}: {} (item level unknown; the build's tiers need {min}).",
-            base.slot, base.base_type
+        (Some(min), None) => reason(
+            "verdict_base_level_unknown",
+            &[
+                ("slot", base.slot.clone()),
+                ("base", base.base_type.clone()),
+                ("min", min.to_string()),
+            ],
         ),
-        (None, _) => format!(
-            "Crafting base for {}: {}{} (item level not checked: crafting data not loaded).",
-            base.slot,
-            base.base_type,
-            level
-                .map(|l| format!(", item level {l}"))
-                .unwrap_or_default()
+        (None, Some(level)) => reason(
+            "verdict_base_unchecked_level",
+            &[
+                ("slot", base.slot.clone()),
+                ("base", base.base_type.clone()),
+                ("level", level.to_string()),
+            ],
+        ),
+        (None, None) => reason(
+            "verdict_base_unchecked",
+            &[
+                ("slot", base.slot.clone()),
+                ("base", base.base_type.clone()),
+            ],
         ),
     };
-    Some(BuildVerdict {
-        kind: VerdictKind::CraftingBase,
-        slot,
+    Some(make_verdict(
+        VerdictKind::CraftingBase,
+        slot.as_deref(),
         reason,
-    })
+    ))
 }
 
-fn not_useful(slot: Option<&str>, reason: String) -> BuildVerdict {
+fn not_useful(slot: Option<&str>, reason: (String, Text)) -> BuildVerdict {
+    make_verdict(VerdictKind::NotUseful, slot, reason)
+}
+
+fn make_verdict(
+    kind: VerdictKind,
+    slot: Option<&str>,
+    (reason, text): (String, Text),
+) -> BuildVerdict {
     BuildVerdict {
-        kind: VerdictKind::NotUseful,
+        kind,
         slot: slot.map(str::to_string),
         reason,
+        reason_text: Some(text),
     }
+}
+
+/// A verdict reason: the English line and its code for the UI's language.
+fn reason(code: &str, params: &[(&str, String)]) -> (String, Text) {
+    let p = |k: &str| {
+        params
+            .iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default()
+    };
+    let english = match code {
+        "verdict_no_slot" => format!("Your build has no slot for {}.", p("class")),
+        "verdict_not_gear" => "Not gear for your build's slots.".to_string(),
+        "verdict_upgrade" => format!(
+            "Upgrade for {}: better than the build's {} by stats (+{}).",
+            p("slot"),
+            p("item"),
+            p("score")
+        ),
+        "verdict_useful" => format!(
+            "Useful for {}: {} of the {} stats the build wants there ({}% of its item).",
+            p("slot"),
+            p("have"),
+            p("total"),
+            p("percent")
+        ),
+        "verdict_no_stats" => format!("None of the stats the build wants in {}.", p("slot")),
+        "verdict_few_stats" => format!(
+            "Only {} of the {} stats the build wants in {} ({}% of its item).",
+            p("have"),
+            p("total"),
+            p("slot"),
+            p("percent")
+        ),
+        "verdict_base_corrupted" => format!(
+            "The build's {} base, but corrupted: it can't be crafted.",
+            p("slot")
+        ),
+        "verdict_base_low_level" => format!(
+            "The build's {} base, but item level {} is below the {} its tiers need.",
+            p("slot"),
+            p("level"),
+            p("min")
+        ),
+        "verdict_good_base" => format!(
+            "Good crafting base for {}: {}, item level {} (the build's tiers need {}).",
+            p("slot"),
+            p("base"),
+            p("level"),
+            p("min")
+        ),
+        "verdict_base_level_unknown" => format!(
+            "Crafting base for {}: {} (item level unknown; the build's tiers need {}).",
+            p("slot"),
+            p("base"),
+            p("min")
+        ),
+        "verdict_base_unchecked_level" => format!(
+            "Crafting base for {}: {}, item level {} (item level not checked: crafting data \
+             not loaded).",
+            p("slot"),
+            p("base"),
+            p("level")
+        ),
+        "verdict_base_unchecked" => format!(
+            "Crafting base for {}: {} (item level not checked: crafting data not loaded).",
+            p("slot"),
+            p("base")
+        ),
+        _ => code.to_string(),
+    };
+    (english, Text::new(code, params))
+}
+
+/// A note of the vendor search: the English line and its code for the UI's language.
+fn note(code: &str, params: &[(&str, String)]) -> (String, Text) {
+    let p = |k: &str| {
+        params
+            .iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default()
+    };
+    let english = match code {
+        "vendor_no_build" => "Import a build first: the search is made from its items.".to_string(),
+        "vendor_no_stats" => {
+            "The build's items have no stats to search for (only uniques?).".to_string()
+        }
+        "vendor_no_bases" => "The build has no non-unique base to craft on.".to_string(),
+        "vendor_lowest_level" => format!(
+            "Item level {}+ is the lowest any base needs; price-check a base to see if it fits \
+             its slot.",
+            p("min")
+        ),
+        "vendor_level_not_filtered" => "Item level not filtered: the crafting data is not loaded \
+             yet (open the Upgrades or Craft view once)."
+            .to_string(),
+        "vendor_all_bases_off" => {
+            "Every base is turned off or left out: turn one on to get a search.".to_string()
+        }
+        "vendor_over_limit" => format!(
+            "Some terms are left out to stay within the game's {}-character limit; turn others \
+             off to make room.",
+            p("limit")
+        ),
+        _ => code.to_string(),
+    };
+    (english, Text::new(code, params))
 }
 
 #[cfg(test)]
