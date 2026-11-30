@@ -5,6 +5,7 @@
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   let rangeInput = $state<number | null>(DEFAULT_SETTINGS.trade_range_pct);
+  let logPathInput = $state("");
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let toggle = $state<HTMLInputElement | null>(null);
@@ -16,6 +17,7 @@
       .then((s) => {
         settings = s;
         rangeInput = s.trade_range_pct;
+        logPathInput = s.log_path ?? "";
       })
       .catch((e: unknown) => (error = `Could not load settings: ${errorText(e)}`))
       .finally(() => (loaded = true));
@@ -31,16 +33,28 @@
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
       rangeInput = settings.trade_range_pct;
+      logPathInput = settings.log_path ?? "";
       error = null;
     } catch (e: unknown) {
       settings = previous;
       rangeInput = previous.trade_range_pct;
+      logPathInput = previous.log_path ?? "";
       error = `Could not save settings: ${errorText(e)}`;
     }
   }
 
   function onToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, trade_enabled: e.currentTarget.checked });
+  }
+
+  function onLogToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, log_enabled: e.currentTarget.checked });
+  }
+
+  function onLogPath() {
+    const path = logPathInput.trim();
+    const next = path === "" ? null : path;
+    if (next !== settings.log_path) save({ ...settings, log_path: next });
   }
 
   function onRange() {
@@ -90,6 +104,39 @@
     %
   </label>
 
+  <label class="row">
+    <input
+      type="checkbox"
+      checked={settings.log_enabled}
+      disabled={!loaded}
+      onchange={onLogToggle}
+      aria-describedby="log-note"
+    />
+    Read game log (Client.txt)
+  </label>
+  <p id="log-note" class="note">
+    Off by default. When on, exiled reads the game's log file once a second, read-only, to show your
+    character's level and the current zone. Only those lines are used; the file is never changed and nothing
+    is sent anywhere.
+  </p>
+
+  <label class="row path">
+    Client.txt path
+    <input
+      type="text"
+      bind:value={logPathInput}
+      disabled={!loaded || !settings.log_enabled}
+      onchange={onLogPath}
+      placeholder="Auto (Steam or standalone)"
+      spellcheck="false"
+      aria-describedby="log-path-note"
+    />
+  </label>
+  <p id="log-path-note" class="note">
+    Leave empty to look in the default Steam and standalone folders, or paste the full path to
+    <code>logs\Client.txt</code> in the game folder.
+  </p>
+
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <UpdateCheck />
@@ -119,6 +166,17 @@
     margin: 0 0 6px 22px;
     font-size: 11px;
     color: #9a9080;
+  }
+  .path input {
+    flex: 1;
+    min-width: 0;
+    padding: 1px 4px;
+    font: inherit;
+    font-size: 11px;
+    color: inherit;
+    background: #12100e;
+    border: 1px solid #5c4a32;
+    border-radius: 3px;
   }
   input[type="number"] {
     width: 3.5em;

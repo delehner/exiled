@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
-  import type { CheckEvent, HotkeyIssue } from "./lib/types";
+  import type { CheckEvent, HotkeyIssue, LogStatus } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
@@ -12,6 +12,9 @@
   let hotkeyIssues = $state<HotkeyIssue[]>([]);
   // Dismissed for this session only; the tray menu still lists the issues.
   let hotkeyWarningDismissed = $state(false);
+  let logStatus = $state<LogStatus>({ kind: "off" });
+  // Plain variable: only read in callbacks, not rendered.
+  let logEventSeen = false;
 
   $effect(() => {
     const unlisten = [
@@ -19,7 +22,17 @@
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => (settingsOpen = true)),
+      listen<LogStatus>("log-status", (e) => {
+        logStatus = e.payload;
+        logEventSeen = true;
+      }),
     ];
+    // An event that arrived first is newer than this reply.
+    invoke<LogStatus>("get_log_status")
+      .then((s) => {
+        if (!logEventSeen) logStatus = s;
+      })
+      .catch((e) => console.warn("could not read the game log status", e));
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
@@ -65,6 +78,22 @@
   {/if}
 
   <UpdateBanner />
+
+  {#if logStatus.kind === "not_found"}
+    <p class="log missing">Game log not found. Set the path to Client.txt in the settings.</p>
+  {:else if logStatus.kind === "watching"}
+    {@const p = logStatus.progress}
+    {#if logStatus.status.state === "file_missing"}
+      <p class="log missing" title={logStatus.path}>Waiting for the game log (Client.txt)…</p>
+    {:else if logStatus.status.state === "error"}
+      <p class="log missing" title={logStatus.path}>Cannot read the game log: {logStatus.status.message}</p>
+    {:else}
+      <p class="log" title={logStatus.path}>
+        {#if p.level}Level {p.level}{#if p.class} {p.class}{/if}{:else}Level ?{/if}
+        · {p.area ?? "zone ?"}{#if p.area_level} (area level {p.area_level}){/if}
+      </p>
+    {/if}
+  {/if}
 
   {#if settingsOpen}<SettingsPanel />{/if}
 
@@ -209,6 +238,14 @@
     line-height: 1;
     padding: 0 2px;
     cursor: pointer;
+  }
+  .log {
+    margin: 0 0 8px;
+    font-size: 11px;
+    color: #9a9080;
+  }
+  .log.missing {
+    color: #c8a46a;
   }
   .link {
     padding: 2px 8px;

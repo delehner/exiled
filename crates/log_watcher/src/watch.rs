@@ -1,0 +1,146 @@
+//! Tailer + parser + current state, and a background polling thread.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::parse::{Event, parse_line};
+use crate::tail::{TailOptions, Tailer};
+
+/// What the log says about the current character and area. Fields stay `None` until a
+/// matching line was read.
+///
+/// The log has no character id: a level-up line of another character (a party member)
+/// would show here too.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    pub character: Option<String>,
+    pub class: Option<String>,
+    pub level: Option<u32>,
+    pub area: Option<String>,
+    pub area_level: Option<u32>,
+}
+
+impl Progress {
+    pub fn apply(&mut self, event: &Event) {
+        match event {
+            Event::LevelUp {
+                character,
+                class,
+                level,
+            } => {
+                self.character = Some(character.clone());
+                self.class = Some(class.clone());
+                self.level = Some(*level);
+            }
+            Event::ZoneEntered { area } => self.area = Some(area.clone()),
+            Event::AreaGenerated { area_level, .. } => self.area_level = Some(*area_level),
+        }
+    }
+}
+
+/// Follows `Client.txt` and keeps the current [`Progress`].
+#[derive(Debug)]
+pub struct LogWatcher {
+    tailer: Tailer,
+    progress: Progress,
+}
+
+impl LogWatcher {
+    pub fn new(path: impl Into<PathBuf>, options: TailOptions) -> Self {
+        Self {
+            tailer: Tailer::new(path, options),
+            progress: Progress::default(),
+        }
+    }
+
+    /// Events in the lines appended since the last poll (on the first poll, in the
+    /// backfill), already applied to [`progress`](Self::progress). `Ok(None)` while the
+    /// file does not exist.
+    pub fn poll(&mut self) -> std::io::Result<Option<Vec<Event>>> {
+        let Some(lines) = self.tailer.poll()? else {
+            return Ok(None);
+        };
+        let events: Vec<Event> = lines.iter().filter_map(|l| parse_line(l)).collect();
+        for event in &events {
+            self.progress.apply(event);
+        }
+        Ok(Some(events))
+    }
+
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+}
+
+/// State of a [`spawn`]ed watcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", content = "message", rename_all = "snake_case")]
+pub enum WatchStatus {
+    Reading,
+    /// The file does not exist (game not installed there, or never started).
+    FileMissing,
+    /// The file exists but could not be read; the message is the OS error.
+    Error(String),
+}
+
+/// What a [`spawn`]ed watcher reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Snapshot {
+    pub path: PathBuf,
+    pub status: WatchStatus,
+    pub progress: Progress,
+}
+
+/// Stops the watcher thread when dropped (at the latest one poll interval later; it does
+/// not wait for the thread).
+#[derive(Debug)]
+pub struct WatchHandle {
+    _stop: Sender<()>,
+}
+
+/// Polls `path` every `interval` on a new thread and calls `on_change` with a
+/// [`Snapshot`] on the first poll and whenever the status or progress changes. Stops when
+/// the returned handle is dropped.
+pub fn spawn<F>(
+    path: PathBuf,
+    options: TailOptions,
+    interval: Duration,
+    mut on_change: F,
+) -> std::io::Result<WatchHandle>
+where
+    F: FnMut(Snapshot) + Send + 'static,
+{
+    let (stop, stopped) = mpsc::channel::<()>();
+    thread::Builder::new()
+        .name("log_watcher".into())
+        .spawn(move || {
+            let mut watcher = LogWatcher::new(path.clone(), options);
+            let mut last: Option<Snapshot> = None;
+            loop {
+                let status = match watcher.poll() {
+                    Ok(Some(_)) => WatchStatus::Reading,
+                    Ok(None) => WatchStatus::FileMissing,
+                    Err(e) => WatchStatus::Error(e.to_string()),
+                };
+                let snapshot = Snapshot {
+                    path: path.clone(),
+                    status,
+                    progress: watcher.progress().clone(),
+                };
+                if last.as_ref() != Some(&snapshot) {
+                    on_change(snapshot.clone());
+                    last = Some(snapshot);
+                }
+                match stopped.recv_timeout(interval) {
+                    Err(RecvTimeoutError::Timeout) => {}
+                    // Handle dropped.
+                    _ => break,
+                }
+            }
+        })?;
+    Ok(WatchHandle { _stop: stop })
+}

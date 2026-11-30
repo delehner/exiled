@@ -1,0 +1,2 @@
+# Keep the CRLF line endings of the game log in the fixtures.
+tests/fixtures/*.txt -text
