@@ -11,12 +11,11 @@ Thanks for your interest. Contributions are welcome; please keep them small and 
 ## Checks to run
 
 ```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
-npm ci
-npm run check
-openspec validate --all --strict
+cargo fmt --all --check
+cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
+cargo test --workspace --exclude exiled
+npm run check && npm run build
+npx --yes @fission-ai/openspec@2.2.0 validate --all --strict --no-interactive
 ```
 
 ## Non-negotiables (GGG third-party policy)
