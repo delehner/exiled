@@ -24,7 +24,7 @@ O overlay é estritamente **read-only**. Qualquer feature que viole os pontos ab
 - **Não ler a memória** do processo do jogo.
 - **Não modificar arquivos** do cliente.
 - **Não exibir informação que o jogo não mostra** ao jogador (ex.: revelar mapa).
-- **Clipboard, tela e logs:** a política restringe leituras sem o conhecimento do usuário ou mais de uma vez por tecla pressionada. **Ler o texto original antes de implementar o `log_watcher`**; se a leitura contínua do `Client.txt` não for permitida, trocar por leitura sob demanda (hotkey "atualizar progresso").
+- **Clipboard, tela e logs:** tela e clipboard só uma vez por tecla pressionada; logs só com o usuário ciente do que é lido. A leitura contínua do `Client.txt` é permitida, desde que nunca dispare entrada no jogo, seja só leitura e o usuário possa ligar/desligar ([pesquisa](research/policies-and-data-sources.md#1-ggg-third-party-policy-reading-clienttxt)).
 - **Não fazer engenharia reversa** de endpoints fora da documentação oficial.
 - **Não embutir credenciais** no código nem nos binários distribuídos.
 - Exibir aviso visível de que o projeto **não é afiliado nem endossado pela Grinding Gear Games**.
@@ -40,7 +40,7 @@ Referências:
 | Fonte | O que fornece | Observações |
 |---|---|---|
 | Clipboard (Ctrl+C sobre o item) | Texto completo do item | Base de todo o price check |
-| `Client.txt` (log do jogo) | Zona atual, level up, mortes, whispers | Modo de leitura depende da regra de logs (seção 2) |
+| `Client.txt` (log do jogo) | Zona atual, level up, mortes, whispers | Leitura contínua permitida, só leitura e com o usuário ciente (seção 2) |
 | poe2scout / poe.ninja | Preços agregados de currency e únicos | **Fonte principal de preços.** Verificar termos de uso de cada um |
 | API de trade do PoE 2 | Listagens e preços de itens raros | Não documentada oficialmente; a política proíbe engenharia reversa de endpoints. Ferramentas existentes a usam, mas é risco. Tratar como **opcional e isolada** atrás de uma interface, com rate limit rigoroso |
 | API oficial com OAuth | Personagens e equipamento | **Indisponível por ora:** a GGG não está aceitando novos registros de aplicação. Reavaliar periodicamente |
@@ -192,15 +192,15 @@ Projeto a avaliar antes de escrever o motor do zero: **pyoe2-craftpath** (Rust),
 
 ## 10. Pontos a verificar no início
 
-- [x] Texto original da política da GGG sobre leitura de clipboard: "Reading from the screen or clipboard may only be performed once per manual key press". Falta confirmar a regra para logs (`log_watcher`).
-- [ ] Termos de uso do poe2scout e do poe.ninja para consumo por apps.
+- [x] Texto original da política da GGG sobre leitura de clipboard: "Reading from the screen or clipboard may only be performed once per manual key press". Para logs, a única regra é "You may only read this information as long as the user is aware of what you are doing with that data": `log_watcher` contínuo permitido, só leitura, sem disparar entrada no jogo, com opção de ligar/desligar ([pesquisa](research/policies-and-data-sources.md#1-ggg-third-party-policy-reading-clienttxt)).
+- [x] Termos de uso do poe2scout e do poe.ninja para consumo por apps: poe2scout tem API pública, sem termos nem rate limit publicados, e pede `User-Agent` com contato; poe.ninja só tolera os endpoints de economia documentados, bloqueia abuso e não tem SLA (página não lida direto, confirmar no navegador) ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
 - [x] Decidir se a API de trade entra, e sob quais limites: entra opcional, desligada por padrão e isolada atrás de uma interface; uma busca + um fetch por tecla, rate limit pelos headers, sem credenciais nem cookies ([ADR 0002](adr/0002-trade-api-optional.md)).
-- [ ] Status do registro de apps OAuth na GGG (fechado em nov/2026).
+- [x] Status do registro de apps OAuth na GGG: continua fechado em 29/11/2026 ("We are currently unable to process new applications."); reavaliar depois do 1.0 ([pesquisa](research/policies-and-data-sources.md#3-ggg-oauth-app-registration)).
 - [ ] Formato de exportação do Path of Building para PoE 2.
-- [ ] APIs públicas do poe2scout e poe.ninja para PoE 2.
+- [x] APIs públicas do poe2scout e poe.ninja para PoE 2: endpoints do poe2scout em `api.poe2scout.com/openapi/v1.json` (realm `poe2`, liga atual Forbidden Rites); poe.ninja em `/poe2/api/economy/...` ([pesquisa](research/policies-and-data-sources.md#2-price-sources-poe2scout-and-poeninja)).
 - [x] Formato atual do texto de item (Ctrl+C e Ctrl+Alt+C), coberto por fixtures; falta o do `Client.txt`.
-- [ ] Licença e estado do pyoe2-craftpath.
-- [ ] Mecânicas de crafting do patch/liga atual.
+- [x] Licença e estado do pyoe2-craftpath: MIT, última versão 0.5.1 (dez/2025), testado no patch 0.4.0, parado na linha publicada; serve de referência de algoritmo, não como dependência. Pesos do Craft of Exile sem licença pública: pedir autorização ao autor antes de usar ([pesquisa](research/policies-and-data-sources.md#4-crafting-engines-and-mod-weights)).
+- [x] Mecânicas de crafting do patch/liga atual: 0.5.5 (Forbidden Rites) sem mudanças de crafting; o 1.0 sai em 11/12/2026 com Reforging. Fase 4 só depois das notas do 1.0 ([pesquisa](research/policies-and-data-sources.md#5-crafting-mechanics-current-patch-for-phase-4)).
 
 ## 11. Primeiro passo no Claude Code
 
