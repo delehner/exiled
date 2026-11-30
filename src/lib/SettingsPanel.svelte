@@ -10,6 +10,7 @@
     SETTINGS_EVENT,
     TRADE_RANGE_MAX,
     TRADE_RANGE_MIN,
+    TEXT_SIZES,
     UI_SCALES,
     type Hotkeys,
     type LeagueInfo,
@@ -122,6 +123,10 @@
 
   function onScale(e: Event & { currentTarget: HTMLSelectElement }) {
     save({ ...settings, ui_scale_pct: Number(e.currentTarget.value) });
+  }
+
+  function onTextSize(e: Event & { currentTarget: HTMLSelectElement }) {
+    save({ ...settings, text_size_pct: Number(e.currentTarget.value) });
   }
 
   function onUiLanguage(e: Event & { currentTarget: HTMLSelectElement }) {
@@ -337,6 +342,14 @@
     </select>
   </label>
   <p id="scale-note" class="note">{t("settings.scale.note")}</p>
+
+  <label class="row">
+    {t("settings.textSize")}
+    <select value={settings.text_size_pct} disabled={!loaded} onchange={onTextSize} aria-describedby="text-size-note">
+      {#each TEXT_SIZES as pct (pct)}<option value={pct}>{pct}%{pct === 100 ? ` (${t("settings.textSize.default")})` : ""}</option>{/each}
+    </select>
+  </label>
+  <p id="text-size-note" class="note">{t("settings.textSize.note")}</p>
 
   <label class="row">
     <input

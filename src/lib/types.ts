@@ -176,6 +176,8 @@ export interface Settings {
   telemetry: TelemetryConsent;
   /** UI scale of the overlay in percent (UI_SCALE_MIN..=UI_SCALE_MAX). */
   ui_scale_pct: number;
+  /** Text size in percent, one of TEXT_SIZES (settings::TEXT_SIZES). */
+  text_size_pct: number;
   /** Where the overlay was left (physical px); saved by the app, never by the settings panel. */
   window: WindowGeometry | null;
   /** Show the launcher button. On by default. */
@@ -216,6 +218,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant_share_progress: false,
   telemetry: { enabled: false, accepted_version: null, data_types: [], accepted_at: null, install_id: null },
   ui_scale_pct: 100,
+  text_size_pct: 100,
   window: null,
   launcher_enabled: true,
   launcher_position: null,
@@ -234,6 +237,9 @@ export interface WindowGeometry {
 
 /** UI scale choices in the settings (percent), within settings::UI_SCALE_MIN..=UI_SCALE_MAX. */
 export const UI_SCALES = [90, 100, 110, 125, 135, 150] as const;
+
+/** Text size choices in the settings (percent), same as settings::TEXT_SIZES. */
+export const TEXT_SIZES = [90, 100, 115, 130] as const;
 
 /** `get_telemetry` and the `telemetry-status` event (`src-tauri/src/telemetry.rs`). */
 export interface TelemetryStatus {

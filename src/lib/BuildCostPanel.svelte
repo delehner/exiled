@@ -250,6 +250,7 @@
     {:else if cost.stopped}
       <p class="error">{t("cost.stopped", { reason: textOf(cost.stopped_text, cost.stopped) })}</p>
     {/if}
+    <div class="table-wrap">
     <table>
       <thead>
         <tr>
@@ -289,6 +290,7 @@
         </tr>
       </tfoot>
     </table>
+    </div>
     <p class="source">
       {t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if}
       · {t("cost.searches", { count: cost.searches })}
@@ -325,6 +327,9 @@
     margin: 4px 0;
     font-size: var(--fs-xs);
     color: var(--accent);
+  }
+  .table-wrap {
+    overflow-x: auto;
   }
   table {
     width: 100%;

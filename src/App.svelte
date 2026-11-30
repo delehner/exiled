@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
@@ -91,6 +92,8 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
+  $effect(followTextSize);
+
   // Registered at startup; later changes come with the `hotkey-issues` event.
   $effect(() => {
     invoke<HotkeyIssue[]>("get_hotkey_issues")
@@ -101,6 +104,7 @@
         settings = s;
         setCurrentHotkeys(s.hotkeys);
         setLocale(s.ui_language);
+        applyTextSize(s.text_size_pct);
         settingsLoaded = true;
       })
       .catch((e) => console.warn("could not read the settings", e));
@@ -478,6 +482,7 @@
       linear-gradient(var(--c), var(--c)) bottom right / 1px 14px no-repeat;
   }
   main > header {
+    container-type: inline-size;
     position: relative;
     display: flex;
     align-items: center;
@@ -502,7 +507,7 @@
     flex: none;
   }
   .brand {
-    flex: 1;
+    flex: 1 0 auto;
     margin: 0;
     font-family: var(--font-display);
     font-size: var(--fs-lg);
@@ -512,9 +517,19 @@
     color: var(--primary-strong);
   }
   .hint {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-size: var(--fs-xs);
     color: var(--text-muted);
-    white-space: nowrap;
+  }
+  /* Too narrow for the hint at this text size (em of the header = the scaled base): drop it, keep the buttons. */
+  @container (max-width: 22em) {
+    .hint {
+      display: none;
+    }
   }
   .badge {
     display: inline-flex;
@@ -528,8 +543,9 @@
     border-radius: var(--radius-sm);
   }
   .icon-btn {
-    width: 28px;
-    height: 28px;
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
     padding: 0;
     color: var(--text-2);
     background: none;
@@ -546,13 +562,14 @@
     background: var(--primary-faint);
   }
   .tabs {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     padding: 0 6px;
     background: linear-gradient(180deg, var(--tabs-bg), transparent);
     border-bottom: 1px solid var(--line);
   }
   .tabs button {
+    flex: 1 1 auto;
     flex-direction: column;
     gap: 2px;
     min-height: 44px;
