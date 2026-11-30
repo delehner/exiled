@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>exiled: a read-only desktop overlay for Path of Exile 2</title>
+    <meta
+      name="description"
+      content="exiled is a read-only desktop overlay for Path of Exile 2. Price check today; build guide and crafting guide planned. Early development, Windows, not released yet."
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#12100e" />
+    <link rel="canonical" href="https://exiled.denilsonlehner.com/" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="exiled" />
+    <meta property="og:title" content="exiled: a read-only desktop overlay for Path of Exile 2" />
+    <meta
+      property="og:description"
+      content="Price check today; build guide and crafting guide planned. Read-only by design. Early development, not released yet."
+    />
+    <meta property="og:url" content="https://exiled.denilsonlehner.com/" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28" /> exiled</p>
+      </div>
+    </header>
+
+    <main id="main" class="wrap">
+      <section class="hero" aria-labelledby="title">
+        <h1 id="title">A read-only desktop overlay for Path of Exile 2.</h1>
+        <p class="lead">
+          Copy an item in game, press the exiled hotkey, and see what it is worth, without
+          leaving the game.
+        </p>
+        <p class="status">
+          <span class="badge">Status</span>
+          Early development. Windows only. Not released yet.
+        </p>
+      </section>
+
+      <section aria-labelledby="features">
+        <h2 id="features">What it does</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Price check <span class="tag tag-now">In development</span></h3>
+            <ul>
+              <li>Currency and unique items are priced from <a href="https://poe2scout.com/">poe2scout</a>.</li>
+              <li>
+                Rare items can be priced through the official trade site. This lookup is optional
+                and <strong>off by default</strong>.
+              </li>
+            </ul>
+          </article>
+          <article class="card planned">
+            <h3>Build guide <span class="tag">Planned</span></h3>
+            <p>Follow a build from the campaign to endgame, with an estimated cost of the build.</p>
+          </article>
+          <article class="card planned">
+            <h3>Crafting guide <span class="tag">Planned</span></h3>
+            <p>Compare the price of buying an item with the expected cost of crafting it, step by step.</p>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="readonly">
+        <h2 id="readonly">Read-only by design</h2>
+        <p>exiled follows the <a href="https://www.pathofexile.com/developer/docs#policy">Grinding Gear Games third-party policy</a>. It only reads what you choose to show it:</p>
+        <ul class="checks">
+          <li><strong>No synthetic input.</strong> It never sends keys to the game, moves the cursor or clicks for you. You copy the item yourself with Ctrl+C.</li>
+          <li><strong>One clipboard read per key press.</strong> It reads the clipboard once, when you press its hotkey after copying an item. Text that is not an item is discarded.</li>
+          <li><strong>No game memory reads.</strong> It never looks inside the game process.</li>
+          <li><strong>No client file changes.</strong> It never modifies the game's files.</li>
+          <li><strong>Trade lookups are optional and rate-limited.</strong> They are off unless you turn them on, and they respect the trade site's rate limits.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="operators">
+        <h2 id="operators">For API operators</h2>
+        <p>Requests from exiled identify themselves with this User-Agent:</p>
+        <pre><code>exiled/&lt;version&gt; (+https://exiled.denilsonlehner.com)</code></pre>
+        <p>
+          If you run an API that exiled calls and need to reach the maintainer, contact GitHub user
+          <a href="https://github.com/delehner">delehner</a>.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p class="notice">exiled is not affiliated with or endorsed by Grinding Gear Games.</p>
+        <p class="muted">Path of Exile is a trademark of Grinding Gear Games.</p>
+      </div>
+    </footer>
+  </body>
+</html>
