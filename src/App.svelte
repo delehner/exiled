@@ -248,7 +248,7 @@
       <button
         onclick={() => navigate({ view: tab.view })}
         aria-current={nav.route.view === tab.view ? "page" : undefined}
-        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={15} /><span>{t(tab.label)}</span></button
+        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={20} /><span>{t(tab.label)}</span></button
       >
     {/each}
   </nav>
