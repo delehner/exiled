@@ -1,0 +1,809 @@
+//! The blocks exiled adds to a filter: the build's bases and item classes, price tiers
+//! from poe2scout and, only when asked for, a conservative "hide useless".
+//!
+//! Every block is generated from data passed in (the build, the prices), carries a
+//! `# exiled:` comment with its reason, and uses only the conditions and actions in
+//! [`crate::CONDITIONS`] and [`crate::ACTIONS`]. No game rule, item name or price is baked into the code
+//! except the PoE 2 item class names used to decide what the build does not wear.
+
+use std::collections::BTreeSet;
+
+use domain::{BuildProfile, SlotTarget};
+use serde::{Deserialize, Serialize};
+
+/// Prices of one league as poe2scout reports them, in its base unit.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Prices {
+    pub league: String,
+    /// The base unit every price is in (e.g. "Exalted Orb").
+    pub unit: String,
+    /// Base units per Divine Orb.
+    pub divine_price: Option<f64>,
+    /// Currency and similar stackable items by name.
+    pub currency: Vec<(String, f64)>,
+    /// Uniques by name.
+    pub uniques: Vec<(String, f64)>,
+}
+
+/// The price levels of the tiers, in the prices' base unit.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Thresholds {
+    /// From one Divine Orb: the top tier.
+    pub top: f64,
+    /// From 10 Exalted Orbs (a tenth of the top when the base unit is not Exalted Orb).
+    pub mid: f64,
+}
+
+impl Prices {
+    /// `None` without a usable Divine Orb price: the tiers are by value, never guessed.
+    pub fn thresholds(&self) -> Option<Thresholds> {
+        let top = self.divine_price.filter(|d| d.is_finite() && *d > 0.0)?;
+        let mid = if self.unit == "Exalted Orb" {
+            10.0_f64.min(top)
+        } else {
+            top / 10.0
+        };
+        Some(Thresholds { top, mid })
+    }
+}
+
+/// What to generate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    /// Show and highlight the build's bases.
+    pub highlight_bases: bool,
+    /// Highlight rares of the item classes the build wears.
+    pub highlight_classes: bool,
+    /// Currency tiers and priced build uniques.
+    pub price_tiers: bool,
+    /// Hide Normal and Magic gear of classes the build does not wear (off by default).
+    pub hide_useless: bool,
+    /// Highlight only items at or above the lowest item level of the build's items.
+    pub min_item_level: bool,
+    /// Colour-blind-friendly colours for the exiled blocks.
+    pub color_blind: bool,
+    /// `hide_useless` applies from this area level (endgame starts at 65).
+    pub hide_from_area_level: u32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            highlight_bases: true,
+            highlight_classes: true,
+            price_tiers: true,
+            hide_useless: false,
+            min_item_level: false,
+            color_blind: false,
+            hide_from_area_level: 65,
+        }
+    }
+}
+
+impl Options {
+    /// The options with every number inside its range.
+    pub fn clamped(mut self) -> Self {
+        self.hide_from_area_level = self.hide_from_area_level.clamp(1, 100);
+        self
+    }
+}
+
+/// Why a block exists (a code the UI translates; the English text is in the file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    BuildBases,
+    BuildClasses,
+    PriceTop,
+    PriceMid,
+    UniqueTop,
+    UniqueMid,
+    HideUseless,
+}
+
+impl Reason {
+    fn english(self) -> &'static str {
+        match self {
+            Reason::BuildBases => "bases your build wears",
+            Reason::BuildClasses => "rare items of the classes your build wears",
+            Reason::PriceTop => "top-tier currency (from 1 Divine Orb)",
+            Reason::PriceMid => "mid-tier currency (from 10 Exalted Orbs)",
+            Reason::UniqueTop => "your build's unique bases worth a top-tier price",
+            Reason::UniqueMid => "your build's unique bases worth a mid-tier price",
+            Reason::HideUseless => "hide Normal and Magic gear of classes your build does not wear",
+        }
+    }
+}
+
+/// One generated block, as text and as a summary for the preview.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GeneratedBlock {
+    pub reason: Reason,
+    /// The block with its `# exiled:` comment, lines ending in `\n`.
+    pub text: String,
+    /// How many names (bases, classes) the block lists.
+    pub entries: usize,
+}
+
+/// Why something was left out (a code the UI translates).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarningCode {
+    /// A build-based block was asked for and no build is imported.
+    NoBuild,
+    /// Price tiers were asked for and there are no usable prices.
+    NoPrices,
+    /// Hide-useless was asked for and a weapon or armour slot has no known item class.
+    UnknownClass,
+    /// Hide-useless found nothing the build does not wear to hide.
+    NothingToHide,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Warning {
+    pub code: WarningCode,
+    /// The slot, for [`WarningCode::UnknownClass`].
+    pub detail: Option<String>,
+}
+
+/// The result of [`generate`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Generated {
+    pub blocks: Vec<GeneratedBlock>,
+    pub warnings: Vec<Warning>,
+    /// The item classes the build wears.
+    pub build_classes: Vec<String>,
+    /// The base types the build wears.
+    pub build_bases: Vec<String>,
+    pub thresholds: Option<Thresholds>,
+}
+
+impl Generated {
+    /// All blocks as one text, a blank line between them.
+    pub fn text(&self) -> String {
+        self.blocks
+            .iter()
+            .map(|b| b.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// Weapon and armour classes of the PoE 2 client: the only classes "hide useless" may
+/// hide (never jewellery, flasks, charms, jewels, gems, currency or maps).
+pub const EQUIPMENT_CLASSES: &[&str] = &[
+    "Claws",
+    "Daggers",
+    "Wands",
+    "One Hand Swords",
+    "One Hand Axes",
+    "One Hand Maces",
+    "Sceptres",
+    "Spears",
+    "Flails",
+    "Bows",
+    "Staves",
+    "Two Hand Swords",
+    "Two Hand Axes",
+    "Two Hand Maces",
+    "Quarterstaves",
+    "Crossbows",
+    "Traps",
+    "Quivers",
+    "Foci",
+    "Shields",
+    "Gloves",
+    "Boots",
+    "Body Armours",
+    "Helmets",
+];
+
+const NAMES_PER_BLOCK: usize = 80;
+const MAX_NAME_LEN: usize = 80;
+
+/// Generates the blocks, in the order they go in the filter: priced uniques, currency
+/// tiers, the build's bases and classes, then (if asked for) the hide block.
+pub fn generate(
+    build: Option<&BuildProfile>,
+    prices: Option<&Prices>,
+    options: &Options,
+) -> Generated {
+    let options = options.clamped();
+    let mut out = Generated::default();
+    let palette = Palette::new(options.color_blind);
+
+    let bases = build.map(bases_of).unwrap_or_default();
+    let classes = build.map(classes_of).unwrap_or_default();
+    out.build_bases = bases.clone();
+    out.build_classes = classes.clone();
+
+    let needs_build = options.highlight_bases || options.highlight_classes || options.hide_useless;
+    if needs_build && build.is_none() {
+        out.warn(WarningCode::NoBuild, None);
+    }
+
+    if options.price_tiers {
+        match prices.and_then(|p| p.thresholds().map(|t| (p, t))) {
+            Some((p, t)) => {
+                out.thresholds = Some(t);
+                price_blocks(&mut out, p, t, build, &palette);
+            }
+            None => out.warn(WarningCode::NoPrices, None),
+        }
+    }
+
+    let min_level = options
+        .min_item_level
+        .then(|| build.and_then(min_item_level))
+        .flatten();
+    if let Some(build) = build {
+        if options.highlight_bases && !bases.is_empty() {
+            let mut rules = vec![format!("BaseType == {}", quoted(&bases))];
+            rules.extend(min_level.map(|l| format!("ItemLevel >= {l}")));
+            rules.extend(palette.build_style(40));
+            out.push(Reason::BuildBases, "Show", rules, bases.len());
+        }
+        if options.highlight_classes && !classes.is_empty() {
+            let mut rules = vec![
+                format!("Class == {}", quoted(&classes)),
+                "Rarity Rare".to_string(),
+            ];
+            rules.extend(min_level.map(|l| format!("ItemLevel >= {l}")));
+            rules.push(format!("SetBorderColor {}", palette.build));
+            rules.push(format!("MinimapIcon 2 {} Kite", palette.build_name));
+            out.push(Reason::BuildClasses, "Show", rules, classes.len());
+        }
+        if options.hide_useless {
+            hide_block(&mut out, build, &classes, options.hide_from_area_level);
+        }
+    }
+    out
+}
+
+impl Generated {
+    fn warn(&mut self, code: WarningCode, detail: Option<String>) {
+        self.warnings.push(Warning { code, detail });
+    }
+
+    fn push(&mut self, reason: Reason, kind: &str, rules: Vec<String>, entries: usize) {
+        self.blocks.push(GeneratedBlock {
+            reason,
+            text: render(reason, kind, &rules),
+            entries,
+        });
+    }
+}
+
+fn render(reason: Reason, kind: &str, rules: &[String]) -> String {
+    let mut text = format!("# exiled: {}\n{kind}\n", reason.english());
+    for r in rules {
+        text.push_str("  ");
+        text.push_str(r);
+        text.push('\n');
+    }
+    text
+}
+
+fn price_blocks(
+    out: &mut Generated,
+    prices: &Prices,
+    t: Thresholds,
+    build: Option<&BuildProfile>,
+    palette: &Palette,
+) {
+    // Priced uniques first: a unique base the build wears and that is worth money beats
+    // the plain highlight of the same base.
+    if let Some(build) = build {
+        let mut top = BTreeSet::new();
+        let mut mid = BTreeSet::new();
+        for slot in build.slots.iter().filter(|s| is_unique(s)) {
+            let (Some(name), Some(base)) = (slot.unique_name.as_deref(), safe_base(slot)) else {
+                continue;
+            };
+            let Some(price) = prices
+                .uniques
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, p)| *p)
+            else {
+                continue;
+            };
+            if price >= t.top {
+                top.insert(base);
+            } else if price >= t.mid {
+                mid.insert(base);
+            }
+        }
+        for (set, reason, style) in [
+            (top, Reason::UniqueTop, palette.top_style()),
+            (mid, Reason::UniqueMid, palette.mid_style()),
+        ] {
+            let names: Vec<String> = set.into_iter().collect();
+            if !names.is_empty() {
+                let mut rules = vec![
+                    "Rarity Unique".to_string(),
+                    format!("BaseType == {}", quoted(&names)),
+                ];
+                rules.extend(style);
+                out.push(reason, "Show", rules, names.len());
+            }
+        }
+    }
+
+    let mut priced: Vec<(&str, f64)> = prices
+        .currency
+        .iter()
+        .filter(|(n, p)| p.is_finite() && *p >= t.mid && safe(n).is_some())
+        .map(|(n, p)| (n.as_str(), *p))
+        .collect();
+    priced.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    priced.dedup_by(|a, b| a.0 == b.0);
+    for (reason, is_top, style) in [
+        (Reason::PriceTop, true, palette.top_style()),
+        (Reason::PriceMid, false, palette.mid_style()),
+    ] {
+        let names: Vec<String> = priced
+            .iter()
+            .filter(|(_, p)| (*p >= t.top) == is_top)
+            .map(|(n, _)| (*n).to_string())
+            .collect();
+        for chunk in names.chunks(NAMES_PER_BLOCK) {
+            let mut rules = vec![format!("BaseType == {}", quoted(chunk))];
+            rules.extend(style.iter().cloned());
+            out.push(reason, "Show", rules, chunk.len());
+        }
+    }
+}
+
+fn hide_block(out: &mut Generated, build: &BuildProfile, classes: &[String], from_area: u32) {
+    if let Some(slot) = build
+        .slots
+        .iter()
+        .find(|s| s.item_class.is_none() && wears_gear(s))
+    {
+        out.warn(WarningCode::UnknownClass, slot.slots.first().cloned());
+        return;
+    }
+    let hidden: Vec<String> = EQUIPMENT_CLASSES
+        .iter()
+        .filter(|c| !classes.iter().any(|k| k.eq_ignore_ascii_case(c)))
+        .map(|c| (*c).to_string())
+        .collect();
+    if hidden.is_empty() {
+        out.warn(WarningCode::NothingToHide, None);
+        return;
+    }
+    let rules = vec![
+        "Rarity Normal Magic".to_string(),
+        format!("Class == {}", quoted(&hidden)),
+        format!("AreaLevel >= {from_area}"),
+    ];
+    out.push(Reason::HideUseless, "Hide", rules, hidden.len());
+}
+
+/// A weapon or armour slot (the ones whose class decides what the build wears).
+fn wears_gear(slot: &SlotTarget) -> bool {
+    !slot.slots.iter().all(|s| {
+        ["Ring", "Amulet", "Belt", "Flask", "Charm", "Jewel"]
+            .iter()
+            .any(|p| s.starts_with(p))
+    })
+}
+
+fn is_unique(slot: &SlotTarget) -> bool {
+    slot.rarity
+        .as_deref()
+        .is_some_and(|r| r.eq_ignore_ascii_case("unique"))
+}
+
+fn safe_base(slot: &SlotTarget) -> Option<String> {
+    slot.base_type.as_deref().and_then(safe)
+}
+
+fn bases_of(build: &BuildProfile) -> Vec<String> {
+    let set: BTreeSet<String> = build.slots.iter().filter_map(safe_base).collect();
+    set.into_iter().collect()
+}
+
+fn classes_of(build: &BuildProfile) -> Vec<String> {
+    let set: BTreeSet<String> = build
+        .slots
+        .iter()
+        .filter_map(|s| s.item_class.as_deref().and_then(safe))
+        .collect();
+    set.into_iter().collect()
+}
+
+fn min_item_level(build: &BuildProfile) -> Option<u32> {
+    build
+        .slots
+        .iter()
+        .filter_map(|s| s.item_level)
+        .filter(|l| (1..=100).contains(l))
+        .min()
+}
+
+/// A name fit to sit between double quotes: no quote, line break or `#`, not empty, not
+/// long. Anything else is left out rather than written into a rule.
+fn safe(name: &str) -> Option<String> {
+    let name = name.trim();
+    let ok = !name.is_empty()
+        && name.chars().count() <= MAX_NAME_LEN
+        && !name.chars().any(|c| c == '"' || c == '#' || c.is_control());
+    ok.then(|| name.to_string())
+}
+
+fn quoted(names: &[String]) -> String {
+    names
+        .iter()
+        .map(|n| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Colours and icons of the exiled blocks, as `R G B` triples (and `A` for backgrounds).
+struct Palette {
+    build: &'static str,
+    build_name: &'static str,
+    build_bg: &'static str,
+    top: &'static str,
+    top_name: &'static str,
+    mid: &'static str,
+    mid_name: &'static str,
+}
+
+impl Palette {
+    fn new(color_blind: bool) -> Self {
+        if color_blind {
+            // Okabe-Ito: sky blue, orange, yellow.
+            Palette {
+                build: "86 180 233",
+                build_name: "Cyan",
+                build_bg: "0 40 70 235",
+                top: "230 159 0",
+                top_name: "Orange",
+                mid: "240 228 66",
+                mid_name: "Yellow",
+            }
+        } else {
+            Palette {
+                build: "0 220 255",
+                build_name: "Cyan",
+                build_bg: "0 50 80 235",
+                top: "255 60 60",
+                top_name: "Red",
+                mid: "255 210 0",
+                mid_name: "Yellow",
+            }
+        }
+    }
+
+    fn build_style(&self, font: u32) -> Vec<String> {
+        vec![
+            format!("SetFontSize {font}"),
+            "SetTextColor 255 255 255 255".to_string(),
+            format!("SetBorderColor {}", self.build),
+            format!("SetBackgroundColor {}", self.build_bg),
+            format!("PlayEffect {}", self.build_name),
+            format!("MinimapIcon 1 {} Kite", self.build_name),
+        ]
+    }
+
+    fn top_style(&self) -> Vec<String> {
+        vec![
+            "SetFontSize 45".to_string(),
+            "SetTextColor 255 255 255 255".to_string(),
+            format!("SetBorderColor {}", self.top),
+            format!("SetBackgroundColor {} 235", self.top_dark()),
+            format!("PlayEffect {}", self.top_name),
+            format!("MinimapIcon 0 {} Star", self.top_name),
+        ]
+    }
+
+    fn mid_style(&self) -> Vec<String> {
+        vec![
+            "SetFontSize 40".to_string(),
+            format!("SetTextColor {} 255", self.mid),
+            format!("SetBorderColor {}", self.mid),
+            "SetBackgroundColor 30 30 30 235".to_string(),
+            format!("MinimapIcon 1 {} Circle", self.mid_name),
+        ]
+    }
+
+    fn top_dark(&self) -> &'static str {
+        if self.top == "230 159 0" {
+            "90 55 0"
+        } else {
+            "110 0 0"
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Document, validate};
+
+    fn slot(name: &str, class: &str, base: &str, rarity: &str, unique: Option<&str>) -> SlotTarget {
+        SlotTarget {
+            slots: vec![name.to_string()],
+            name: unique.unwrap_or(base).to_string(),
+            item_class: Some(class.to_string()),
+            base_type: Some(base.to_string()),
+            rarity: Some(rarity.to_string()),
+            unique_name: unique.map(str::to_string),
+            stats: Vec::new(),
+            item_level: Some(80),
+            corrupted: false,
+        }
+    }
+
+    fn build() -> BuildProfile {
+        BuildProfile {
+            class_name: Some("Ranger".into()),
+            slots: vec![
+                slot("Weapon 1", "Bows", "Dualstring Bow", "Rare", None),
+                slot("Offhand", "Quivers", "Broadhead Quiver", "Rare", None),
+                slot(
+                    "Helmet",
+                    "Helmets",
+                    "Hunter Hood",
+                    "Unique",
+                    Some("Fake Hood"),
+                ),
+                slot("Ring 1", "Rings", "Gold Ring", "Rare", None),
+            ],
+            ..BuildProfile::default()
+        }
+    }
+
+    fn prices() -> Prices {
+        Prices {
+            league: "Test".into(),
+            unit: "Exalted Orb".into(),
+            divine_price: Some(100.0),
+            currency: vec![
+                ("Divine Orb".into(), 100.0),
+                ("Mirror of Kalandra".into(), 90_000.0),
+                ("Chaos Orb".into(), 12.0),
+                ("Transmutation Shard".into(), 0.1),
+                ("Bad \"Name\"".into(), 500.0),
+            ],
+            uniques: vec![("Fake Hood".into(), 40.0)],
+        }
+    }
+
+    #[test]
+    fn generates_every_kind_of_block() {
+        let g = generate(Some(&build()), Some(&prices()), &Options::default());
+        let reasons: Vec<_> = g.blocks.iter().map(|b| b.reason).collect();
+        assert_eq!(
+            reasons,
+            [
+                Reason::UniqueMid,
+                Reason::PriceTop,
+                Reason::PriceMid,
+                Reason::BuildBases,
+                Reason::BuildClasses
+            ]
+        );
+        assert!(g.warnings.is_empty());
+        let text = g.text();
+        assert!(text.contains("BaseType == \"Mirror of Kalandra\" \"Divine Orb\""));
+        assert!(text.contains("BaseType == \"Chaos Orb\""));
+        assert!(!text.contains("Transmutation Shard"), "below the mid tier");
+        assert!(!text.contains("Bad"), "names with quotes are left out");
+        assert!(text.contains("BaseType == \"Hunter Hood\""));
+        assert!(text.contains("Class == \"Bows\" \"Helmets\" \"Quivers\" \"Rings\""));
+        assert_eq!(g.thresholds.unwrap().mid, 10.0);
+    }
+
+    #[test]
+    fn output_parses_and_passes_the_allow_list() {
+        let g = generate(
+            Some(&build()),
+            Some(&prices()),
+            &Options {
+                hide_useless: true,
+                ..Options::default()
+            },
+        );
+        let doc = Document::parse(&g.text()).unwrap();
+        assert_eq!(doc.blocks().count(), g.blocks.len());
+        assert_eq!(doc.to_text(), g.text());
+        assert!(validate(&doc).is_empty(), "{:?}", validate(&doc));
+    }
+
+    #[test]
+    fn hide_useless_is_off_by_default_and_conservative() {
+        let off = generate(Some(&build()), None, &Options::default());
+        assert!(off.blocks.iter().all(|b| b.reason != Reason::HideUseless));
+
+        let g = generate(
+            Some(&build()),
+            None,
+            &Options {
+                hide_useless: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+        );
+        let hide = g.blocks.last().unwrap();
+        assert_eq!(hide.reason, Reason::HideUseless);
+        assert!(
+            hide.text
+                .starts_with("# exiled: hide Normal and Magic gear")
+        );
+        assert!(hide.text.contains("\nHide\n"));
+        assert!(hide.text.contains("Rarity Normal Magic"));
+        assert!(hide.text.contains("AreaLevel >= 65"));
+        let class_line = hide
+            .text
+            .lines()
+            .find(|l| l.trim_start().starts_with("Class"))
+            .unwrap();
+        // What the build wears stays out; nothing but gear classes goes in.
+        for worn in ["\"Bows\"", "\"Quivers\"", "\"Helmets\""] {
+            assert!(!class_line.contains(worn), "{worn}");
+        }
+        assert!(class_line.contains("\"Shields\""));
+        for never in [
+            "Currency",
+            "Gems",
+            "Maps",
+            "Waystones",
+            "Rings",
+            "Amulets",
+            "Jewels",
+        ] {
+            assert!(!hide.text.contains(never), "{never}");
+        }
+        assert!(!hide.text.contains("Rare") && !hide.text.contains("Unique"));
+    }
+
+    #[test]
+    fn hide_useless_refuses_when_a_gear_class_is_unknown() {
+        let mut b = build();
+        b.slots[0].item_class = None;
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+        );
+        assert!(g.blocks.iter().all(|x| x.reason != Reason::HideUseless));
+        assert_eq!(
+            g.warnings,
+            [Warning {
+                code: WarningCode::UnknownClass,
+                detail: Some("Weapon 1".into())
+            }]
+        );
+        // A ring without a class does not matter.
+        let mut b = build();
+        b.slots[3].item_class = None;
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                ..Options::default()
+            },
+        );
+        assert!(g.blocks.iter().any(|x| x.reason == Reason::HideUseless));
+    }
+
+    #[test]
+    fn nothing_to_hide_when_the_build_wears_every_class() {
+        let mut b = build();
+        b.slots = EQUIPMENT_CLASSES
+            .iter()
+            .map(|c| slot("Weapon 1", c, "Some Base", "Rare", None))
+            .collect();
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                ..Options::default()
+            },
+        );
+        assert!(
+            g.warnings
+                .iter()
+                .any(|w| w.code == WarningCode::NothingToHide)
+        );
+    }
+
+    #[test]
+    fn without_a_build_or_prices_it_says_so() {
+        let g = generate(None, None, &Options::default());
+        assert!(g.blocks.is_empty());
+        let codes: Vec<_> = g.warnings.iter().map(|w| w.code).collect();
+        assert_eq!(codes, [WarningCode::NoBuild, WarningCode::NoPrices]);
+
+        // Prices alone still give the currency tiers.
+        let g = generate(None, Some(&prices()), &Options::default());
+        assert!(g.blocks.iter().any(|b| b.reason == Reason::PriceTop));
+    }
+
+    #[test]
+    fn tiers_need_a_divine_price() {
+        let mut p = prices();
+        p.divine_price = None;
+        let g = generate(
+            None,
+            Some(&p),
+            &Options {
+                highlight_bases: false,
+                highlight_classes: false,
+                ..Options::default()
+            },
+        );
+        assert!(g.blocks.is_empty());
+        assert_eq!(g.warnings[0].code, WarningCode::NoPrices);
+        // Another base unit: the mid tier is a tenth of the top.
+        p.unit = "Divine Orb".into();
+        p.divine_price = Some(1.0);
+        assert_eq!(p.thresholds().unwrap().mid, 0.1);
+    }
+
+    #[test]
+    fn item_level_gate_uses_the_lowest_item_level() {
+        let mut b = build();
+        b.slots[1].item_level = Some(65);
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                min_item_level: true,
+                ..Options::default()
+            },
+        );
+        assert!(g.text().contains("ItemLevel >= 65"));
+        let g = generate(Some(&b), None, &Options::default());
+        assert!(!g.text().contains("ItemLevel"));
+    }
+
+    #[test]
+    fn long_lists_are_split_and_colour_blind_palette_differs() {
+        let mut p = prices();
+        p.currency = (0..200)
+            .map(|i| (format!("Currency {i:03}"), 1000.0 + f64::from(i)))
+            .collect();
+        let g = generate(None, Some(&p), &Options::default());
+        let top: Vec<_> = g
+            .blocks
+            .iter()
+            .filter(|b| b.reason == Reason::PriceTop)
+            .collect();
+        assert_eq!(
+            top.iter().map(|b| b.entries).collect::<Vec<_>>(),
+            [80, 80, 40]
+        );
+        let cb = generate(
+            None,
+            Some(&p),
+            &Options {
+                color_blind: true,
+                ..Options::default()
+            },
+        );
+        assert_ne!(g.text(), cb.text());
+        assert!(cb.text().contains("230 159 0"));
+    }
+
+    #[test]
+    fn options_are_clamped() {
+        let o = Options {
+            hide_from_area_level: 9999,
+            ..Options::default()
+        }
+        .clamped();
+        assert_eq!(o.hide_from_area_level, 100);
+    }
+}
