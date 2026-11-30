@@ -44,7 +44,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "TODO: paste the contents of ~/.tauri/exiled.key.pub here (docs/release.md); the release workflow refuses to publish while this placeholder is here",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5QjYwMjgzOTQ3RDhEODcKUldTSGpYMlVnd0syMllOdkFFRXBvT3pleG1KZHFhV2dtTXR3S2VmSzU4eFZGNkZJemRKSHpnclEK",
       "endpoints": ["https://exiled.denilsonlehner.com/updates/latest.json"],
       "requireSignedVersion": true,
       "windows": {
