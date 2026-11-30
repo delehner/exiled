@@ -263,6 +263,7 @@ impl Engine {
     /// Whether every requirement can come from one of the candidate's methods.
     fn reachable(&self, c: &Candidate, t: &Target) -> Result<(), String> {
         let tags = self.base_tags(&t.base).map_err(|e| e.to_string())?;
+        let tiers = self.base_tiers(&t.base).map_err(|e| e.to_string())?;
         let ilvl = c.start.item_level;
         let methods = c.strategy.methods();
         let defs: Vec<_> = self
@@ -280,19 +281,18 @@ impl Engine {
             .collect();
         let on_item: Vec<&str> = c.start.mods.iter().map(|m| m.id.as_str()).collect();
         for r in &t.requirements {
-            let from_pool = self
-                .data()
-                .mods
-                .iter()
-                .any(|d| meets(d, r) && pools.iter().any(|&k| rollable(d, tags, ilvl, k)));
+            let from_pool =
+                self.data().mods.iter().any(|d| {
+                    meets(&tiers, d, r) && pools.iter().any(|&k| rollable(d, tags, ilvl, k))
+                });
             let from_guaranteed = defs
                 .iter()
-                .any(|m| guaranteed(self, m, tags).is_some_and(|d| meets(d, r)));
+                .any(|m| guaranteed(self, m, tags).is_some_and(|d| meets(&tiers, d, r)));
             let already = self
                 .data()
                 .mods
                 .iter()
-                .any(|d| on_item.contains(&d.id.as_str()) && meets(d, r));
+                .any(|d| on_item.contains(&d.id.as_str()) && meets(&tiers, d, r));
             if !(from_pool || from_guaranteed || already) {
                 return Err(format!(
                     "nothing in it can give {}",

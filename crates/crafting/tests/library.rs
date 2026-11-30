@@ -288,3 +288,24 @@ fn the_policy_falls_back_to_lumped_states() {
     let sol = out.policy.unwrap();
     assert!(sol.states <= 1_500);
 }
+
+#[test]
+fn tiers_are_read_per_base() {
+    let e = engine();
+    // `fire` is tier 2 in the data but the best fire mod that rolls on a ring: tier 1 there.
+    assert_eq!(e.tier("iron_ring", "fire").unwrap(), 1);
+    let t = Target {
+        base: "iron_ring".into(),
+        requirements: vec![Requirement::group("FireRes").max_tier(1)],
+    };
+    let mut req = OptimizeRequest::new(t, 50, 2.0);
+    req.top = 100;
+    req.policy = false;
+    req.time_budget = Some(Duration::from_secs(60));
+    let out = e.optimize(&req, &prices()).unwrap();
+    assert!(
+        out.ranked.iter().any(|r| r.id == "transmute_regal_exalt"),
+        "{:?}",
+        out.skipped
+    );
+}

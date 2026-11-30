@@ -86,9 +86,14 @@ pub fn candidates(
     Ok((lib.out, lib.skipped))
 }
 
-/// Whether a mod meets a requirement (group, tier, and a value range reaching the minimum).
-pub(crate) fn meets(def: &ModDef, r: &Requirement) -> bool {
-    if !def.groups.contains(&r.group) || r.max_tier.is_some_and(|t| def.tier > t) {
+/// Tier of each mod on the target's base (the engine re-ranks data tiers per base).
+pub(crate) type Tiers = std::collections::HashMap<String, u32>;
+
+/// Whether a mod meets a requirement (group, tier on the base, and a value range reaching
+/// the minimum).
+pub(crate) fn meets(tiers: &Tiers, def: &ModDef, r: &Requirement) -> bool {
+    let tier = tiers.get(&def.id).copied().unwrap_or(def.tier);
+    if !def.groups.contains(&r.group) || r.max_tier.is_some_and(|t| tier > t) {
         return false;
     }
     match r.min_value {
@@ -176,6 +181,7 @@ struct Lib<'a> {
     ilvl: u32,
     base_price: f64,
     tags: Vec<String>,
+    tiers: Tiers,
     rare: AffixLimit,
     /// Target requirements per side (requirements whose group is on both sides count on
     /// neither).
@@ -201,6 +207,7 @@ impl<'a> Lib<'a> {
             t,
             ilvl,
             base_price,
+            tiers: e.base_tiers(&t.base)?,
             tags,
             rare,
             per_side,
@@ -417,7 +424,11 @@ impl<'a> Lib<'a> {
                 continue;
             }
             if let Some(def) = guaranteed(self.e, m, &self.tags)
-                && let Some(r) = self.t.requirements.iter().position(|r| meets(def, r))
+                && let Some(r) = self
+                    .t
+                    .requirements
+                    .iter()
+                    .position(|r| meets(&self.tiers, def, r))
             {
                 out.push((m, r));
             }
@@ -436,7 +447,7 @@ impl<'a> Lib<'a> {
                     .find(|w| w.tag == "default" || self.tags.contains(&w.tag))
                     .map_or(0.0, |w| f64::from(w.weight));
                 total += w;
-                if meets(def, r) {
+                if meets(&self.tiers, def, r) {
                     hit += w;
                 }
             }
@@ -615,7 +626,11 @@ impl<'a> Lib<'a> {
                 continue;
             }
             if let Some(def) = guaranteed(self.e, m, &self.tags)
-                && let Some(r) = self.t.requirements.iter().position(|r| meets(def, r))
+                && let Some(r) = self
+                    .t
+                    .requirements
+                    .iter()
+                    .position(|r| meets(&self.tiers, def, r))
             {
                 out.push((m, r, def.affix, def.kind));
             }
@@ -732,7 +747,7 @@ impl<'a> Lib<'a> {
             .filter(|&i| {
                 self.e.data().mods.iter().any(|d| {
                     rollable(d, &self.tags, self.ilvl, ModKind::Desecrated)
-                        && meets(d, &self.t.requirements[i])
+                        && meets(&self.tiers, d, &self.t.requirements[i])
                 })
             })
             .collect();

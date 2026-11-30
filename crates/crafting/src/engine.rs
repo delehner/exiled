@@ -616,6 +616,18 @@ impl Engine {
             .map_or(0, |w| w.weight)
     }
 
+    /// Tier of every mod on `base` (1 = best), by mod id.
+    pub(crate) fn base_tiers(&self, base: &str) -> Result<HashMap<String, u32>, Error> {
+        let (ctx, _) = self.load(&Item::normal(base, 1))?;
+        Ok(self
+            .data
+            .mods
+            .iter()
+            .zip(&ctx.tiers)
+            .map(|(m, t)| (m.id.clone(), *t))
+            .collect())
+    }
+
     /// Tier of mod `id` on base `base`, 1 = best (see [`crate::data::ModDef::tier`]).
     pub fn tier(&self, base: &str, id: &str) -> Result<u32, Error> {
         let (ctx, _) = self.load(&Item::normal(base, 1))?;
