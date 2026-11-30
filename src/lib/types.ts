@@ -141,6 +141,14 @@ export interface Settings {
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
+  /** League to price in; null = poe2scout's current league. */
+  league: string | null;
+}
+
+/** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
+export interface LeagueInfo {
+  name: string;
+  current: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -148,6 +156,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trade_range_pct: 10,
   log_enabled: false,
   log_path: null,
+  league: null,
   copy_item: true,
   copy_item_notice_seen: false,
   hotkeys: { ...DEFAULT_HOTKEYS },

@@ -25,6 +25,7 @@ mod builds;
 mod capture;
 mod game_log;
 mod hotkeys;
+mod league;
 mod logging;
 mod settings;
 mod updater;
@@ -133,7 +134,10 @@ pub fn run() {
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
             let state = Arc::new(State {
-                pricer: pricing::Pricer::new(pricing::Config::default()),
+                pricer: pricing::Pricer::new(pricing::Config {
+                    league: loaded.league.clone(),
+                    ..pricing::Config::default()
+                }),
                 click_through: AtomicBool::new(false),
                 settings: RwLock::new(loaded),
                 settings_file,
@@ -185,6 +189,7 @@ pub fn run() {
             pause_hotkeys,
             resume_hotkeys,
             get_log_status,
+            league::get_leagues,
             search_again,
             builds::get_build,
             builds::import_build,
@@ -270,8 +275,8 @@ fn get_settings(state: tauri::State<'_, Arc<State>>) -> Settings {
     state.settings()
 }
 
-/// Validates (range clamped to 1..=50, blank log path = auto, hotkeys checked and in
-/// canonical form), saves and applies the settings; returns what was saved.
+/// Validates (range clamped to 1..=50, blank log path or league = auto, hotkeys checked
+/// and in canonical form), saves and applies the settings; returns what was saved.
 #[tauri::command]
 async fn set_settings(
     app: AppHandle,
@@ -299,6 +304,8 @@ async fn set_settings(
             .unwrap_or_else(PoisonError::into_inner),
         settings.clone(),
     );
+    // Under the save lock, so two quick saves reach the pricer in order.
+    league::apply(&state, settings.league.clone());
     drop(guard);
     if (previous.log_enabled, &previous.log_path) != (settings.log_enabled, &settings.log_path) {
         let app = app.clone();
@@ -473,6 +480,11 @@ fn search_was_built(e: &pricing::Error) -> bool {
             | pricing::Error::NoMatchingMods { .. }
             | pricing::Error::NoLeague
             | pricing::Error::LoginRequired
+            // A wrong or missing league: editing the filters can't fix it; the league
+            // setting can.
+            | pricing::Error::TradeUnknownLeague(_)
+            | pricing::Error::LeagueNotFound(_)
+            | pricing::Error::ScoutUnavailable(_)
     )
 }
 
