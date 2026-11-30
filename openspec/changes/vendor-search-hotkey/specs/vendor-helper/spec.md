@@ -30,3 +30,18 @@ Código: `src-tauri/src/vendor.rs` (`copy_vendor_search`, `set_vendor_selection`
 
 - **WHEN** o jogo bloqueia a entrada (roda como administrador) depois do Ctrl+F
 - **THEN** o envio para, o clipboard anterior volta e o overlay mostra o toast de falha
+
+#### Scenario: Jogo perde o foco no meio
+
+- **WHEN** o jogo deixa de estar em primeiro plano depois do Ctrl+F
+- **THEN** Ctrl+A e Ctrl+V não são enviados, o clipboard anterior volta e o overlay mostra o toast de falha
+
+#### Scenario: Aperto durante o price check ou repetição da tecla
+
+- **WHEN** o atalho é apertado enquanto um price check roda, ou menos de 600 ms depois do fim de um aperto (repetição da tecla segurada)
+- **THEN** nada é enviado nem tocado no clipboard (no primeiro caso o overlay mostra o toast de ocupado)
+
+#### Scenario: Jogador copiou durante o aperto
+
+- **WHEN** outro programa ou o jogador escreve no clipboard depois do texto do exiled
+- **THEN** o clipboard anterior não é escrito por cima

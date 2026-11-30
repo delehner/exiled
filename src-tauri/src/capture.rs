@@ -12,7 +12,6 @@
 //! vendor search hotkey (`vendor_hotkey.rs`), which sends Ctrl+F, Ctrl+A and Ctrl+V the same
 //! way.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::AppHandle;
@@ -25,27 +24,20 @@ const COPY_TIMEOUT: Duration = Duration::from_millis(500);
 #[cfg_attr(not(windows), allow(dead_code))]
 const COPY_POLL: Duration = Duration::from_millis(10);
 
-/// A capture is running; a key press meanwhile is dropped, so each press is one Ctrl+C and
-/// one read and two never overlap.
-static BUSY: AtomicBool = AtomicBool::new(false);
-
-struct BusyGuard;
-
-impl Drop for BusyGuard {
-    fn drop(&mut self) {
-        BUSY.store(false, Ordering::SeqCst);
-    }
-}
+/// The one guard for everything that sends input to the game or touches the clipboard on a
+/// key press: the price check's Ctrl+C and read, and the vendor search press
+/// (`vendor_hotkey.rs`). Whichever starts second is dropped, so two never overlap.
+pub static INPUT: hotkey::press::Busy = hotkey::press::Busy::new();
 
 /// The clipboard text for one price-check key press, after one Ctrl+C to the game when
-/// `copy_item` is on and the game is in front. `None` when a previous press is still being
-/// captured. Blocks up to [`COPY_TIMEOUT`]: call it off the main thread.
+/// `copy_item` is on and the game is in front. `None` when another press that uses the
+/// clipboard or the keyboard is still running. Blocks up to [`COPY_TIMEOUT`]: call it off
+/// the main thread.
 pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<String> {
-    if BUSY.swap(true, Ordering::SeqCst) {
-        log::debug!("price check pressed while the previous one is still copying; ignored");
+    let Ok(_busy) = INPUT.try_acquire(std::time::Instant::now(), Duration::ZERO) else {
+        log::debug!("price check pressed while another key press is running; ignored");
         return None;
-    }
-    let _busy = BusyGuard;
+    };
     if copy_item {
         copy_from_game();
     }
@@ -80,6 +72,18 @@ fn copy_from_game() {
 /// Only Windows can send the copy: elsewhere the hotkey reads the clipboard only.
 #[cfg(not(windows))]
 fn copy_from_game() {}
+
+/// Changes whenever anything writes the clipboard (not its content); 0 outside Windows.
+pub fn clipboard_sequence() -> u32 {
+    #[cfg(windows)]
+    {
+        win::clipboard_sequence()
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
 
 /// Path of Exile 2 is the foreground window (never true outside Windows).
 pub fn game_is_foreground() -> bool {

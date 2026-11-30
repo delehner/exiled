@@ -4,8 +4,8 @@
 //! Policy (CLAUDE.md, ADR 0007): nothing here sends input to the game or reads the
 //! clipboard. The string goes to the clipboard only on the player's "Copy" click (one
 //! write of our own text); the player pastes it in the game, or, with the opt-in vendor
-//! search hotkey on, `vendor_hotkey.rs` does that once per manual press. The verdict reuses the item
-//! of the last price check (`last_check`, no new Ctrl+C) and the build in memory; no trade
+//! search hotkey on, `vendor_hotkey.rs` does that once per manual press. The verdict reuses
+//! the item of the last price check (`last_check`, no new Ctrl+C) and the build in memory; no trade
 //! search. Item levels come from the crafting planner: the view's search loads the league
 //! data like the Upgrades view does, the verdict and the agent only use it once loaded.
 
