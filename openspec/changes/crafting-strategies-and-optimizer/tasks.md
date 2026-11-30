@@ -14,9 +14,11 @@
 
 - [x] 3.1 `Engine::optimize` com orçamento, moedas disponíveis, bases parciais, top N, simulação com semente e orçamento de tempo (`src/strategies/optimize.rs`)
 - [x] 3.2 Solver de MDP com iteração de valor e ponto fixo do valor de recomeço (`src/mdp.rs`, `src/strategies/policy.rs`)
+- [x] 3.3 Política em itens concretos e, acima de `policy_max_states`, no MDP lumped de `Engine::mdp` (só com os métodos que o modelo lumped segue)
+- [x] 3.4 Limites de 1 crafted e 1 desecrated e caps por classe (joias 2+2) aplicados pelo motor a partir de `Dataset.limits`, `ItemClass.rarities` e `ModDef.kind` (o importador, change `crafting-data-importer`, precisa preenchê-los)
 
 ## 4. Fechamento
 
-- [ ] 4.1 Resolver o merge em andamento com o motor revisado do PR #70 (conflitos em `engine.rs`, `evaluate.rs`, `infer.rs`, `lib.rs`)
-- [ ] 4.2 Verificações (`cargo fmt`, `clippy`, `test`) e PR em draft
+- [x] 4.1 Resolver o merge com o motor revisado do PR #70: operações novas como variantes à parte (`AddSpecial`, `RemoveSpecial`, `Fracture`, `Foresee`), que o modelo lumped recusa (`TooLarge` → itens concretos ou simulação)
+- [x] 4.2 Verificações (`cargo fmt`, `clippy`, `test`) e PR em draft
 - [ ] 4.3 Arquivar esta change

@@ -1,0 +1,913 @@
+//! The strategy library: crafting plans built for a target from whatever the data offers
+//! (currencies, omen pairs, essences, alloys, bones, Fracturing Orb, Hinekora's Lock), and
+//! the optimizer that prices them all and ranks them ([`Engine::optimize`]).
+//!
+//! Templates find their methods by what they do, not by name: an "exalt toward prefixes" is
+//! the Exalted Orb's pair with an omen whose only change is `only_affix` on additions, an
+//! essence is a method that adds a guaranteed mod meeting a target requirement, a bone is a
+//! method adding from the desecrated pool. So a new omen or essence in `data/` shows up here
+//! without code. Every template has its stop rules in the tree and a guide from
+//! [`Engine::guide`] plus its modelling notes.
+
+mod optimize;
+mod policy;
+
+use serde::{Deserialize, Serialize};
+
+use crate::data::{
+    Affix, AffixLimit, Effect, MethodDef, ModDef, ModKind, OmenModifier, OmenOn, Rarity,
+};
+use crate::engine::{Engine, Error};
+use crate::strategy::{Condition, Step, Strategy, ids};
+use crate::target::{Item, Requirement, Target};
+
+pub use optimize::{OptimizeRequest, Optimized, Ranked, Risk};
+
+/// A partly crafted item for sale (e.g. from trade): finishing it is one more strategy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartialBase {
+    pub item: Item,
+    /// What one costs, in the prices' unit.
+    pub price: f64,
+    /// How the guide names it (`"listing #3"`).
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// One priced plan: a strategy, the item it starts from and what that item costs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Candidate {
+    /// Template id plus the methods it was built with (`"essence_exalt:essence_fire"`).
+    pub id: String,
+    pub name: String,
+    pub strategy: Strategy,
+    pub start: Item,
+    pub base_price: f64,
+    /// Modelling assumptions the guide shows.
+    pub notes: Vec<String>,
+}
+
+/// A template or candidate that was not priced, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Skipped {
+    pub id: String,
+    pub reason: String,
+}
+
+const NOTE_OMEN: &str = "One omen per currency use (whether omens stack is unconfirmed).";
+const NOTE_REVEAL: &str = "Desecration: the revealed options are modelled as independent draws and the best one for the target is kept; the real option count is unconfirmed.";
+const NOTE_FORESEE: &str = "Hinekora's Lock: previews of different currencies are taken as independent; if no preview is good enough, start over.";
+const NOTE_WEIGHTS: &str = "Chances use the data's weights (uniform within the eligible pool unless observed weights are loaded): estimates.";
+
+/// Every template that fits `target` with this data, built for `item_level` and `base_price`
+/// (a normal base), plus one "finish it" plan per partial base.
+pub fn candidates(
+    engine: &Engine,
+    target: &Target,
+    item_level: u32,
+    base_price: f64,
+    partial: &[PartialBase],
+) -> Result<(Vec<Candidate>, Vec<Skipped>), Error> {
+    let mut lib = Lib::new(engine, target, item_level, base_price)?;
+    lib.transmute_regal_exalt();
+    lib.transmute_regal_exalt_omens();
+    lib.essences();
+    lib.alchemy_annul_exalt();
+    lib.chaos();
+    lib.perfect_essences();
+    lib.omen_annul_reexalt();
+    lib.high_tier_exalts();
+    lib.desecration_finish();
+    lib.fracture_then_build();
+    lib.hinekora_slams();
+    for (i, offer) in partial.iter().enumerate() {
+        lib.buy_partial(i, offer);
+    }
+    Ok((lib.out, lib.skipped))
+}
+
+/// Whether a mod meets a requirement (group, tier, and a value range reaching the minimum).
+pub(crate) fn meets(def: &ModDef, r: &Requirement) -> bool {
+    if !def.groups.contains(&r.group) || r.max_tier.is_some_and(|t| def.tier > t) {
+        return false;
+    }
+    match r.min_value {
+        None => true,
+        Some(min) => {
+            let stat = match &r.stat {
+                None => def.stats.first(),
+                Some(id) => def.stats.iter().find(|s| &s.id == id),
+            };
+            stat.is_some_and(|s| s.max >= min)
+        }
+    }
+}
+
+/// Whether a mod can roll at random on an item with `tags` at `item_level`.
+pub(crate) fn rollable(def: &ModDef, tags: &[String], item_level: u32, kind: ModKind) -> bool {
+    def.kind == kind
+        && def.level <= item_level
+        && def
+            .weights
+            .iter()
+            .find(|w| w.tag == "default" || tags.contains(&w.tag))
+            .is_some_and(|w| w.weight > 0)
+}
+
+/// The mod an `add_guaranteed` effect adds on an item with `tags`.
+pub(crate) fn guaranteed<'d>(
+    engine: &'d Engine,
+    method: &MethodDef,
+    tags: &[String],
+) -> Option<&'d ModDef> {
+    method.effects.iter().find_map(|e| match e {
+        Effect::AddGuaranteed { mods } => mods
+            .iter()
+            .find(|g| g.tags.iter().all(|t| tags.contains(t)))
+            .and_then(|g| engine.data().mods.iter().find(|m| m.id == g.mod_id)),
+        _ => None,
+    })
+}
+
+fn use_(m: &str) -> Step {
+    Step::Use { method: m.into() }
+}
+
+fn missing_free(a: Affix) -> Condition {
+    Condition::All {
+        of: vec![
+            Condition::MissingTarget { affix: a },
+            Condition::FreeAffix { affix: a },
+        ],
+    }
+}
+
+fn missing_unwanted(a: Affix) -> Condition {
+    Condition::All {
+        of: vec![
+            Condition::MissingTarget { affix: a },
+            Condition::UnwantedMods {
+                affix: Some(a),
+                at_least: 1,
+            },
+        ],
+    }
+}
+
+fn if_else(condition: Condition, then: Vec<Step>, otherwise: Vec<Step>) -> Step {
+    Step::If {
+        condition,
+        then,
+        otherwise,
+    }
+}
+
+fn restart_unless_target_mods(at_least: u32) -> Step {
+    if_else(
+        !Condition::TargetMods { at_least },
+        vec![Step::Restart],
+        Vec::new(),
+    )
+}
+
+struct Lib<'a> {
+    e: &'a Engine,
+    t: &'a Target,
+    ilvl: u32,
+    base_price: f64,
+    tags: Vec<String>,
+    rare: AffixLimit,
+    /// Target requirements per side (requirements whose group is on both sides count on
+    /// neither).
+    per_side: [u32; 2],
+    out: Vec<Candidate>,
+    skipped: Vec<Skipped>,
+}
+
+impl<'a> Lib<'a> {
+    fn new(e: &'a Engine, t: &'a Target, ilvl: u32, base_price: f64) -> Result<Self, Error> {
+        let tags = e.base_tags(&t.base)?.to_vec();
+        let rare = e.caps(&t.base)?.get(Rarity::Rare);
+        let mut per_side = [0, 0];
+        for r in &t.requirements {
+            match e.group_affix(&r.group) {
+                Some(Affix::Prefix) => per_side[0] += 1,
+                Some(Affix::Suffix) => per_side[1] += 1,
+                None => {}
+            }
+        }
+        Ok(Self {
+            e,
+            t,
+            ilvl,
+            base_price,
+            tags,
+            rare,
+            per_side,
+            out: Vec::new(),
+            skipped: Vec::new(),
+        })
+    }
+
+    fn n(&self) -> u32 {
+        self.t.requirements.len() as u32
+    }
+
+    fn slots(&self) -> u32 {
+        self.rare.prefixes + self.rare.suffixes
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.e.methods().iter().any(|m| m.id == id)
+    }
+
+    fn data_methods(&self) -> &'a [MethodDef] {
+        &self.e.data().methods
+    }
+
+    /// The pair of `method` with an omen whose modifiers are exactly `want`.
+    fn variant(&self, method: &str, want: &[OmenModifier]) -> Option<String> {
+        self.e
+            .omen_variants(method)
+            .into_iter()
+            .find(|(o, _)| o.modifiers == want)
+            .map(|(_, id)| id.to_string())
+    }
+
+    fn side(&self, method: &str, on: OmenOn, affix: Affix) -> Option<String> {
+        self.variant(method, &[OmenModifier::OnlyAffix { on, affix }])
+    }
+
+    /// `method` toward prefixes and toward suffixes (the method itself when no omen fits).
+    fn toward(&self, method: &str, on: OmenOn) -> (String, String) {
+        (
+            self.side(method, on, Affix::Prefix)
+                .unwrap_or_else(|| method.to_string()),
+            self.side(method, on, Affix::Suffix)
+                .unwrap_or_else(|| method.to_string()),
+        )
+    }
+
+    /// Exalt the side that still misses a target mod; start over when neither side can.
+    fn fill_directed(&self, exalt: &str) -> Step {
+        let (p, s) = self.toward(exalt, OmenOn::Add);
+        if_else(
+            missing_free(Affix::Prefix),
+            vec![use_(&p)],
+            vec![if_else(
+                missing_free(Affix::Suffix),
+                vec![use_(&s)],
+                vec![Step::Restart],
+            )],
+        )
+    }
+
+    /// Exalt toward a missing side with room, else annul an unwanted mod on a missing side
+    /// that is full (with the side's annulment omen), else start over.
+    fn clean_or_fill(&self, exalt: &str) -> Step {
+        let (ep, es) = self.toward(exalt, OmenOn::Add);
+        let (ap, as_) = self.toward(ids::ANNUL, OmenOn::Remove);
+        if_else(
+            missing_free(Affix::Prefix),
+            vec![use_(&ep)],
+            vec![if_else(
+                missing_free(Affix::Suffix),
+                vec![use_(&es)],
+                vec![if_else(
+                    missing_unwanted(Affix::Prefix),
+                    vec![use_(&ap)],
+                    vec![if_else(
+                        missing_unwanted(Affix::Suffix),
+                        vec![use_(&as_)],
+                        vec![Step::Restart],
+                    )],
+                )],
+            )],
+        )
+    }
+
+    /// The item can still take every missing target mod: no side has more unwanted mods
+    /// than its spare room.
+    fn on_track(&self) -> Condition {
+        let spare_p = self.rare.prefixes.saturating_sub(self.per_side[0]);
+        let spare_s = self.rare.suffixes.saturating_sub(self.per_side[1]);
+        Condition::All {
+            of: vec![
+                !Condition::UnwantedMods {
+                    affix: Some(Affix::Prefix),
+                    at_least: spare_p + 1,
+                },
+                !Condition::UnwantedMods {
+                    affix: Some(Affix::Suffix),
+                    at_least: spare_s + 1,
+                },
+            ],
+        }
+    }
+
+    /// Transmute, augment, keep only with a target mod, regal (toward a missing side).
+    fn magic_to_rare(&self) -> Vec<Step> {
+        let mut steps = vec![use_(ids::TRANSMUTE), use_(ids::AUGMENT)];
+        if self.n() > 1 {
+            steps.push(restart_unless_target_mods(1));
+        }
+        let (rp, rs) = self.toward(ids::REGAL, OmenOn::Add);
+        if rp != ids::REGAL || rs != ids::REGAL {
+            steps.push(if_else(
+                Condition::MissingTarget {
+                    affix: Affix::Prefix,
+                },
+                vec![use_(&rp)],
+                vec![use_(&rs)],
+            ));
+        } else {
+            steps.push(use_(ids::REGAL));
+        }
+        steps
+    }
+
+    fn push(
+        &mut self,
+        id: String,
+        name: String,
+        needs: &[&str],
+        steps: Vec<Step>,
+        notes: Vec<&str>,
+    ) {
+        if let Some(missing) = needs.iter().find(|m| !self.has(m)) {
+            self.skipped.push(Skipped {
+                id,
+                reason: format!("the data has no `{missing}`"),
+            });
+            return;
+        }
+        let mut notes: Vec<String> = notes.into_iter().map(String::from).collect();
+        notes.push(NOTE_WEIGHTS.into());
+        self.out.push(Candidate {
+            id,
+            strategy: Strategy {
+                name: name.clone(),
+                stop_on_hit: true,
+                steps,
+            },
+            name,
+            start: Item::normal(self.t.base.clone(), self.ilvl),
+            base_price: self.base_price,
+            notes,
+        });
+    }
+
+    fn uses_omens(&self, steps: &[Step]) -> bool {
+        Strategy {
+            name: String::new(),
+            stop_on_hit: true,
+            steps: steps.to_vec(),
+        }
+        .methods()
+        .iter()
+        .any(|m| m.contains('+'))
+    }
+
+    // ----- templates -----
+
+    fn transmute_regal_exalt(&mut self) {
+        let s = Strategy::transmute_regal_exalt(1.min(self.n()), self.slots().saturating_sub(3));
+        self.push(
+            "transmute_regal_exalt".into(),
+            s.name,
+            &[ids::TRANSMUTE, ids::AUGMENT, ids::REGAL, ids::EXALT],
+            s.steps,
+            vec![],
+        );
+    }
+
+    fn transmute_regal_exalt_omens(&mut self) {
+        let mut steps = self.magic_to_rare();
+        steps.push(Step::Repeat {
+            steps: vec![self.fill_directed(ids::EXALT)],
+            until: Condition::TargetHit,
+            max_times: self.slots(),
+        });
+        if !self.uses_omens(&steps) {
+            return;
+        }
+        self.push(
+            "transmute_regal_exalt_omens".into(),
+            "Transmute, augment, regal, exalts with side omens".into(),
+            &[ids::TRANSMUTE, ids::AUGMENT, ids::REGAL, ids::EXALT],
+            steps,
+            vec![NOTE_OMEN],
+        );
+    }
+
+    /// Essences (magic → rare with a guaranteed mod) that give a target mod on this base.
+    fn magic_essences(&self) -> Vec<(&'a MethodDef, usize)> {
+        let mut out = Vec::new();
+        for m in self.data_methods() {
+            let magic = m.requires.rarity.contains(&Rarity::Magic);
+            let to_rare = m.effects.iter().any(|e| {
+                matches!(
+                    e,
+                    Effect::SetRarity {
+                        rarity: Rarity::Rare
+                    }
+                )
+            });
+            if !(magic && to_rare) {
+                continue;
+            }
+            if let Some(def) = guaranteed(self.e, m, &self.tags)
+                && let Some(r) = self.t.requirements.iter().position(|r| meets(def, r))
+            {
+                out.push((m, r));
+            }
+        }
+        out
+    }
+
+    /// Share of the regular pool that meets requirement `r` (how hard it is to roll).
+    fn pool_share(&self, r: &Requirement) -> f64 {
+        let (mut hit, mut total) = (0.0, 0.0);
+        for def in &self.e.data().mods {
+            if rollable(def, &self.tags, self.ilvl, ModKind::Regular) {
+                let w = def
+                    .weights
+                    .iter()
+                    .find(|w| w.tag == "default" || self.tags.contains(&w.tag))
+                    .map_or(0.0, |w| f64::from(w.weight));
+                total += w;
+                if meets(def, r) {
+                    hit += w;
+                }
+            }
+        }
+        if total > 0.0 { hit / total } else { 0.0 }
+    }
+
+    fn essences(&mut self) {
+        let essences = self.magic_essences();
+        for (m, _) in &essences {
+            let s = Strategy::essence_spam(&m.id, self.slots().saturating_sub(2));
+            self.push(
+                format!("essence_spam:{}", m.id),
+                format!("{} spam, then exalts", m.name),
+                &[ids::TRANSMUTE, ids::EXALT],
+                s.steps,
+                vec![],
+            );
+            let steps = vec![
+                use_(ids::TRANSMUTE),
+                use_(&m.id),
+                Step::Repeat {
+                    steps: vec![self.fill_directed(ids::EXALT)],
+                    until: Condition::TargetHit,
+                    max_times: self.slots(),
+                },
+            ];
+            if self.uses_omens(&steps) {
+                self.push(
+                    format!("essence_exalt_omens:{}", m.id),
+                    format!("{}, then exalts with side omens", m.name),
+                    &[ids::TRANSMUTE, ids::EXALT],
+                    steps,
+                    vec![NOTE_OMEN],
+                );
+            }
+        }
+        // Two stages: the essence for the hardest target mod it can give, then fill and
+        // clean with annulments.
+        let hardest = essences.iter().min_by(|a, b| {
+            self.pool_share(&self.t.requirements[a.1])
+                .total_cmp(&self.pool_share(&self.t.requirements[b.1]))
+                .then_with(|| a.0.id.cmp(&b.0.id))
+        });
+        if let Some((m, _)) = hardest {
+            let steps = vec![
+                use_(ids::TRANSMUTE),
+                use_(&m.id),
+                Step::Repeat {
+                    steps: vec![self.clean_or_fill(ids::EXALT)],
+                    until: Condition::TargetHit,
+                    max_times: 2 * self.slots(),
+                },
+            ];
+            self.push(
+                format!("two_stage_essence:{}", m.id),
+                format!("{} for the hardest mod, then fill and clean", m.name),
+                &[ids::TRANSMUTE, ids::EXALT, ids::ANNUL],
+                steps,
+                vec![NOTE_OMEN],
+            );
+        }
+    }
+
+    fn alchemy_annul_exalt(&mut self) {
+        let steps = vec![
+            use_(ids::ALCHEMY),
+            Step::Repeat {
+                steps: vec![
+                    if_else(
+                        Condition::UnwantedMods {
+                            affix: None,
+                            at_least: 1,
+                        },
+                        vec![use_(ids::ANNUL)],
+                        Vec::new(),
+                    ),
+                    if_else(
+                        Condition::Any {
+                            of: vec![missing_free(Affix::Prefix), missing_free(Affix::Suffix)],
+                        },
+                        vec![use_(ids::EXALT)],
+                        Vec::new(),
+                    ),
+                ],
+                until: Condition::TargetHit,
+                max_times: 2 * self.slots(),
+            },
+        ];
+        self.push(
+            "alchemy_annul_exalt".into(),
+            "Alchemy, then annul unwanted mods and exalt".into(),
+            &[ids::ALCHEMY, ids::ANNUL, ids::EXALT],
+            steps,
+            vec![],
+        );
+    }
+
+    fn chaos(&mut self) {
+        let max = 10 * self.slots();
+        let s = Strategy::chaos_spam(max);
+        self.push(
+            "chaos_spam".into(),
+            s.name,
+            &[ids::ALCHEMY, ids::CHAOS],
+            s.steps,
+            vec![],
+        );
+        if let Some(w) = self.variant(ids::CHAOS, &[OmenModifier::RemoveLowestLevel]) {
+            self.push(
+                "chaos_whittling".into(),
+                "Alchemy, then chaos with Whittling".into(),
+                &[ids::ALCHEMY],
+                vec![
+                    use_(ids::ALCHEMY),
+                    Step::UseUntil {
+                        method: w,
+                        until: Condition::TargetHit,
+                        max_uses: max,
+                    },
+                ],
+                vec![NOTE_OMEN],
+            );
+        }
+        let (cp, cs) = self.toward(ids::CHAOS, OmenOn::Remove);
+        if cp != ids::CHAOS || cs != ids::CHAOS {
+            let only = |a: Affix, other: Affix| Condition::All {
+                of: vec![
+                    Condition::UnwantedMods {
+                        affix: Some(a),
+                        at_least: 1,
+                    },
+                    !Condition::UnwantedMods {
+                        affix: Some(other),
+                        at_least: 1,
+                    },
+                ],
+            };
+            let body = if_else(
+                only(Affix::Prefix, Affix::Suffix),
+                vec![use_(&cp)],
+                vec![if_else(
+                    only(Affix::Suffix, Affix::Prefix),
+                    vec![use_(&cs)],
+                    vec![use_(ids::CHAOS)],
+                )],
+            );
+            self.push(
+                "chaos_erasure".into(),
+                "Alchemy, then chaos with Erasure omens on the unwanted side".into(),
+                &[ids::ALCHEMY, ids::CHAOS],
+                vec![
+                    use_(ids::ALCHEMY),
+                    Step::Repeat {
+                        steps: vec![body],
+                        until: Condition::TargetHit,
+                        max_times: max.min(crate::strategy::MAX_REPEAT),
+                    },
+                ],
+                vec![NOTE_OMEN],
+            );
+        }
+    }
+
+    /// Perfect essences and alloys (rare: remove a random mod, add a guaranteed one) that give
+    /// a target mod on this base.
+    fn replacing(&self) -> Vec<(&'a MethodDef, usize, Affix, ModKind)> {
+        let mut out = Vec::new();
+        for m in self.data_methods() {
+            let rare_only = m.requires.rarity == [Rarity::Rare];
+            let removes = m
+                .effects
+                .iter()
+                .any(|e| matches!(e, Effect::RemoveRandom { .. }));
+            if !(rare_only && removes) {
+                continue;
+            }
+            if let Some(def) = guaranteed(self.e, m, &self.tags)
+                && let Some(r) = self.t.requirements.iter().position(|r| meets(def, r))
+            {
+                out.push((m, r, def.affix, def.kind));
+            }
+        }
+        out
+    }
+
+    fn perfect_essences(&mut self) {
+        for (m, r, affix, kind) in self.replacing() {
+            // With the side's crystallisation omen when the side is full, so the removal
+            // makes room for the guaranteed mod.
+            let crystal = self.side(&m.id, OmenOn::Remove, affix);
+            let replace = match &crystal {
+                Some(c) => if_else(
+                    Condition::FreeAffix { affix },
+                    vec![use_(&m.id)],
+                    vec![use_(c)],
+                ),
+                None => use_(&m.id),
+            };
+            let req = self.t.requirements[r].clone();
+            let steps = vec![
+                use_(ids::ALCHEMY),
+                Step::Repeat {
+                    steps: vec![if_else(
+                        !Condition::HasMod { requirement: req },
+                        vec![replace],
+                        vec![self.clean_or_fill(ids::EXALT)],
+                    )],
+                    until: Condition::TargetHit,
+                    max_times: 2 * self.slots(),
+                },
+            ];
+            let what = if kind == ModKind::Crafted {
+                "alloy"
+            } else {
+                "perfect_essence"
+            };
+            self.push(
+                format!("{what}_into_rare:{}", m.id),
+                format!("Alchemy, {} for its mod, then fill and clean", m.name),
+                &[ids::ALCHEMY, ids::EXALT, ids::ANNUL],
+                steps,
+                vec![NOTE_OMEN],
+            );
+        }
+    }
+
+    fn omen_annul_reexalt(&mut self) {
+        let mut steps = self.magic_to_rare();
+        steps.push(Step::Repeat {
+            steps: vec![self.clean_or_fill(ids::EXALT)],
+            until: Condition::TargetHit,
+            max_times: 2 * self.slots(),
+        });
+        if !self.uses_omens(&steps) {
+            return;
+        }
+        self.push(
+            "omen_annul_reexalt".into(),
+            "Regal, then annul unwanted mods and re-exalt with side omens".into(),
+            &[
+                ids::TRANSMUTE,
+                ids::AUGMENT,
+                ids::REGAL,
+                ids::EXALT,
+                ids::ANNUL,
+            ],
+            steps,
+            vec![NOTE_OMEN],
+        );
+    }
+
+    /// Exalted Orb variants with a minimum modifier level (Greater, Perfect).
+    fn high_tier_exalts(&mut self) {
+        let exalts: Vec<&MethodDef> = self
+            .data_methods()
+            .iter()
+            .filter(|m| {
+                m.id != ids::EXALT
+                    && m.requires.rarity == [Rarity::Rare]
+                    && matches!(
+                        m.effects.as_slice(),
+                        [Effect::AddRandom {
+                            count: 1,
+                            min_mod_level: 1..,
+                            affix: None,
+                            pool: ModKind::Regular,
+                            ..
+                        }]
+                    )
+            })
+            .collect();
+        for m in exalts {
+            let mut steps = self.magic_to_rare();
+            steps.push(Step::Repeat {
+                steps: vec![self.fill_directed(&m.id)],
+                until: Condition::TargetHit,
+                max_times: self.slots(),
+            });
+            self.push(
+                format!("high_tier_exalt:{}", m.id),
+                format!("Regal, then {} slams toward missing sides", m.name),
+                &[ids::TRANSMUTE, ids::AUGMENT, ids::REGAL],
+                steps,
+                vec![NOTE_OMEN],
+            );
+        }
+    }
+
+    /// Bones whose desecrated pool has a target mod: build the rest, then desecrate.
+    fn desecration_finish(&mut self) {
+        let wanted: Vec<usize> = (0..self.t.requirements.len())
+            .filter(|&i| {
+                self.e.data().mods.iter().any(|d| {
+                    rollable(d, &self.tags, self.ilvl, ModKind::Desecrated)
+                        && meets(d, &self.t.requirements[i])
+                })
+            })
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let bones: Vec<&MethodDef> = self
+            .data_methods()
+            .iter()
+            .filter(|m| {
+                m.effects.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::AddRandom {
+                            pool: ModKind::Desecrated,
+                            ..
+                        }
+                    )
+                })
+            })
+            .collect();
+        let rest = self.n().saturating_sub(1);
+        for bone in bones {
+            let mut variants = vec![(bone.id.clone(), bone.name.clone())];
+            for (o, id) in self.e.omen_variants(&bone.id) {
+                variants.push((id.to_string(), format!("{} + {}", bone.name, o.name)));
+            }
+            for (id, name) in variants {
+                let mut steps = self.magic_to_rare();
+                if rest > 0 {
+                    steps.push(Step::UseUntil {
+                        method: ids::EXALT.into(),
+                        until: Condition::TargetMods { at_least: rest },
+                        max_uses: self.slots().saturating_sub(3),
+                    });
+                    steps.push(restart_unless_target_mods(rest));
+                }
+                steps.push(use_(&id));
+                self.push(
+                    format!("desecration_finish:{id}"),
+                    format!("Regal and exalt, then {name}"),
+                    &[ids::TRANSMUTE, ids::AUGMENT, ids::REGAL, ids::EXALT],
+                    steps,
+                    vec![NOTE_REVEAL, NOTE_OMEN],
+                );
+            }
+        }
+    }
+
+    fn fracture_then_build(&mut self) {
+        let Some(fracture) = self
+            .data_methods()
+            .iter()
+            .find(|m| m.effects == [Effect::Fracture])
+        else {
+            return;
+        };
+        let steps = vec![
+            use_(ids::ALCHEMY),
+            restart_unless_target_mods(1),
+            use_(&fracture.id),
+            if_else(
+                !Condition::TargetModFractured,
+                vec![Step::Restart],
+                Vec::new(),
+            ),
+            Step::Repeat {
+                steps: vec![self.clean_or_fill(ids::EXALT)],
+                until: Condition::TargetHit,
+                max_times: 2 * self.slots(),
+            },
+        ];
+        self.push(
+            format!("fracture_then_build:{}", fracture.id),
+            format!(
+                "Alchemy, {} on a target mod, then fill and clean",
+                fracture.name
+            ),
+            &[ids::ALCHEMY, ids::EXALT, ids::ANNUL],
+            steps,
+            vec![NOTE_OMEN],
+        );
+    }
+
+    fn hinekora_slams(&mut self) {
+        let Some(lock) = self
+            .data_methods()
+            .iter()
+            .find(|m| m.effects == [Effect::Foresee])
+        else {
+            return;
+        };
+        let (ep, es) = self.toward(ids::EXALT, OmenOn::Add);
+        let foresee = |first: &str| {
+            let mut options = vec![first.to_string()];
+            if first != ids::EXALT {
+                options.push(ids::EXALT.to_string());
+            }
+            Step::Foresee {
+                lock: lock.id.clone(),
+                options,
+                accept: self.on_track(),
+                otherwise: vec![Step::Restart],
+            }
+        };
+        let body = if_else(
+            missing_free(Affix::Prefix),
+            vec![foresee(&ep)],
+            vec![if_else(
+                missing_free(Affix::Suffix),
+                vec![foresee(&es)],
+                vec![Step::Restart],
+            )],
+        );
+        let mut steps = self.magic_to_rare();
+        steps.push(Step::Repeat {
+            steps: vec![body],
+            until: Condition::TargetHit,
+            max_times: self.slots(),
+        });
+        self.push(
+            format!("hinekora_slams:{}", lock.id),
+            format!("Regal, then exalts previewed with {}", lock.name),
+            &[ids::TRANSMUTE, ids::AUGMENT, ids::REGAL, ids::EXALT],
+            steps,
+            vec![NOTE_FORESEE, NOTE_OMEN],
+        );
+    }
+
+    fn buy_partial(&mut self, i: usize, offer: &PartialBase) {
+        let label = offer
+            .label
+            .clone()
+            .unwrap_or_else(|| format!("partial base #{}", i + 1));
+        let id = format!("buy_partial:{i}");
+        if offer.item.base != self.t.base {
+            self.skipped.push(Skipped {
+                id,
+                reason: format!("{label} is a `{}`", offer.item.base),
+            });
+            return;
+        }
+        let steps = vec![
+            use_(ids::REGAL),
+            Step::Repeat {
+                steps: vec![self.clean_or_fill(ids::EXALT)],
+                until: Condition::TargetHit,
+                max_times: 2 * self.slots(),
+            },
+        ];
+        if let Some(missing) = [ids::EXALT, ids::ANNUL].iter().find(|m| !self.has(m)) {
+            self.skipped.push(Skipped {
+                id,
+                reason: format!("the data has no `{missing}`"),
+            });
+            return;
+        }
+        self.out.push(Candidate {
+            id,
+            name: format!("Buy {label}, then fill and clean"),
+            strategy: Strategy {
+                name: format!("Buy {label}, then fill and clean"),
+                stop_on_hit: true,
+                steps,
+            },
+            start: offer.item.clone(),
+            base_price: offer.price,
+            notes: vec![
+                format!(
+                    "Starting over means buying another {label} at {:.2}.",
+                    offer.price
+                ),
+                NOTE_OMEN.into(),
+                NOTE_WEIGHTS.into(),
+            ],
+        });
+    }
+}
