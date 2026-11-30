@@ -3,11 +3,12 @@
 
 use std::collections::HashMap;
 
-use domain::{FlowKind, FlowMethodKind, FlowMod, FlowStep};
+use domain::{FlowKind, FlowMethodKind, FlowMod, FlowOutcome, FlowStep};
 
 use crate::data::{Affix, Effect, MethodDef, ModKind};
 use crate::engine::{Ctx, Engine, ReqC};
 use crate::evaluate::Trace;
+use crate::mdp::{NodeKind, Outcome, PolicyTrie};
 use crate::strategy::{Step, Strategy};
 use crate::target::{Item, Target};
 
@@ -146,6 +147,8 @@ impl Walk<'_> {
             cost: (t.attempts > 0 && t.spent[i] > 0.0).then(|| t.spent[i] / attempts),
             ends_hit: share(t.ends_hit.get(i).copied().unwrap_or(0)),
             ends_miss: share(t.ends_miss.get(i).copied().unwrap_or(0)),
+            outcome: None,
+            branch_chance: None,
         }
     }
 
@@ -290,4 +293,187 @@ fn effects(def: &MethodDef) -> Vec<String> {
         }
     }
     out
+}
+
+/// A branch taken in a smaller share of the attempts (of all attempts for a route that goes
+/// on, of those reaching its step for an ending) is folded into "other cases".
+const RARE_BRANCH: f64 = 0.05;
+/// Most steps drawn for a policy.
+const MAX_POLICY_STEPS: usize = 40;
+/// Deepest nesting of side branches.
+const MAX_SIDE_DEPTH: u32 = 3;
+/// Attempts below which a policy's figures are rough.
+const ROUGH_ATTEMPTS: u64 = 5_000;
+/// Hits below which a policy's figures are rough.
+const ROUGH_HITS: u64 = 100;
+
+/// Whether the simulated attempts of a policy are too few for steady figures.
+pub(crate) fn policy_is_rough(trie: &PolicyTrie) -> bool {
+    trie.attempts < ROUGH_ATTEMPTS || trie.hits < ROUGH_HITS
+}
+
+/// The simulated attempts of a policy as flow steps: the route that most often reaches the
+/// target as the main line, the other common outcomes of each step as branches (rare ones
+/// folded into one "other cases" step), each step with its chance, uses and cost per attempt.
+pub(crate) fn policy(engine: &Engine, trie: &PolicyTrie) -> Vec<FlowStep> {
+    let mut kids: Vec<Vec<usize>> = vec![Vec::new(); trie.nodes.len()];
+    for (i, n) in trie.nodes.iter().enumerate() {
+        if let Some(p) = n.parent {
+            kids[p].push(i);
+        }
+    }
+    let mut p = PolicyWalk {
+        engine,
+        trie,
+        kids,
+        out: Vec::new(),
+    };
+    p.children(0, 0, false);
+    p.out
+}
+
+struct PolicyWalk<'a> {
+    engine: &'a Engine,
+    trie: &'a PolicyTrie,
+    kids: Vec<Vec<usize>>,
+    out: Vec<FlowStep>,
+}
+
+impl PolicyWalk<'_> {
+    fn share(&self, n: u64) -> Option<f64> {
+        (self.trie.attempts > 0).then(|| (n as f64 / self.trie.attempts as f64).min(1.0))
+    }
+
+    /// Emits what follows node `at`: its side branches, then the main line.
+    fn children(&mut self, at: usize, depth: u32, otherwise: bool) {
+        let mut kids = self.kids[at].clone();
+        if kids.is_empty() {
+            return;
+        }
+        let nodes = &self.trie.nodes;
+        // The route that most often ends with the target is the main line; with no hit at
+        // all, the most common action.
+        let key = |&i: &usize| {
+            let n = &nodes[i];
+            (
+                n.hits,
+                !matches!(n.kind, NodeKind::Restart) as u64,
+                n.reach,
+                std::cmp::Reverse(i),
+            )
+        };
+        let main = kids.iter().copied().max_by_key(key);
+        kids.retain(|i| Some(*i) != main);
+        kids.sort_by_key(|&i| (std::cmp::Reverse(nodes[i].reach), i));
+        let mut folded = 0u64;
+        for i in kids {
+            let n = &nodes[i];
+            let of_step = n.reach as f64 / nodes[at].reach.max(1) as f64;
+            let of_all = self.share(n.reach).unwrap_or(0.0);
+            // An ending is one line: kept when it is a fair part of the step's attempts.
+            // A route that goes on is drawn only when it matters among all attempts.
+            let ending = !matches!(n.kind, NodeKind::Action(_));
+            let keep = if ending {
+                of_step >= RARE_BRANCH
+            } else {
+                of_all >= RARE_BRANCH && depth < MAX_SIDE_DEPTH
+            };
+            if keep && self.out.len() < MAX_POLICY_STEPS {
+                self.node(i, depth + 1, true);
+            } else {
+                folded += n.reach;
+            }
+        }
+        if folded > 0 {
+            self.other(at, folded, depth + 1);
+        }
+        if let Some(m) = main {
+            self.node(m, depth, otherwise);
+        }
+    }
+
+    fn other(&mut self, parent: usize, reach: u64, depth: u32) {
+        let id = self.out.len() as u32;
+        let mut s = blank(id, depth, true, FlowKind::Other);
+        s.reach = self.share(reach);
+        s.branch_chance = Some(reach as f64 / self.trie.nodes[parent].reach.max(1) as f64);
+        self.out.push(s);
+    }
+
+    fn node(&mut self, i: usize, depth: u32, otherwise: bool) {
+        let n = &self.trie.nodes[i];
+        let id = self.out.len() as u32;
+        let kind = match n.kind {
+            NodeKind::Action(_) => FlowKind::Use,
+            NodeKind::Hit => FlowKind::Stop,
+            NodeKind::Restart => FlowKind::Restart,
+        };
+        let mut s = blank(id, depth, otherwise, kind);
+        s.reach = self.share(n.reach);
+        s.outcome = match n.outcome {
+            Outcome::Start => None,
+            Outcome::Progress => Some(FlowOutcome::Progress),
+            Outcome::Same => Some(FlowOutcome::Same),
+            Outcome::Regress => Some(FlowOutcome::Regress),
+        };
+        let above = n.parent.map_or(0, |p| self.trie.nodes[p].reach);
+        s.branch_chance = (above > 0).then(|| (n.reach as f64 / above as f64).min(1.0));
+        match n.kind {
+            NodeKind::Action(a) => {
+                let (mid, name) = &self.trie.actions[a as usize];
+                s.uses = (n.reach > 0).then(|| n.uses as f64 / n.reach as f64);
+                s.progress = (n.uses > 0).then(|| n.progress as f64 / n.uses as f64);
+                s.cost = (n.spent > 0.0).then(|| n.spent / self.trie.attempts.max(1) as f64);
+                s.unit_cost = (n.uses > 0 && n.spent > 0.0).then(|| n.spent / n.uses as f64);
+                s.method = Some(name.clone());
+                match self.engine.method(mid) {
+                    Ok(mi) => {
+                        let def = &self.engine.methods()[mi];
+                        s.method_kind = Some(method_kind(def));
+                        s.effects = effects(def);
+                    }
+                    Err(_) => s.method_kind = Some(FlowMethodKind::Currency),
+                }
+                let ends = |kind: &NodeKind| {
+                    self.kids[i]
+                        .iter()
+                        .filter(|&&k| &self.trie.nodes[k].kind == kind)
+                        .map(|&k| self.trie.nodes[k].reach)
+                        .sum::<u64>()
+                };
+                s.ends_hit = self.share(ends(&NodeKind::Hit)).filter(|v| *v > 0.0);
+                s.ends_miss = self.share(ends(&NodeKind::Restart)).filter(|v| *v > 0.0);
+            }
+            NodeKind::Hit => s.ends_hit = self.share(n.reach),
+            NodeKind::Restart => s.ends_miss = self.share(n.reach),
+        }
+        self.out.push(s);
+        self.children(i, depth, otherwise);
+    }
+}
+
+fn blank(id: u32, depth: u32, otherwise: bool, kind: FlowKind) -> FlowStep {
+    FlowStep {
+        id,
+        depth,
+        otherwise,
+        kind,
+        method: None,
+        method_kind: None,
+        effects: Vec::new(),
+        condition: None,
+        max_uses: None,
+        unit_cost: None,
+        guaranteed: Vec::new(),
+        pool: Vec::new(),
+        reach: None,
+        uses: None,
+        taken: None,
+        progress: None,
+        cost: None,
+        ends_hit: None,
+        ends_miss: None,
+        outcome: None,
+        branch_chance: None,
+    }
 }

@@ -106,12 +106,15 @@ impl Process for EngineMdp<'_> {
         (*s != self.start).then_some(-self.salvage)
     }
 
-    fn describe(&self, s: &State) -> String {
-        let met = self
-            .reqs
+    fn progress(&self, s: &State) -> usize {
+        self.reqs
             .iter()
             .filter(|r| self.engine.req_met(&self.ctx, r, s))
-            .count();
+            .count()
+    }
+
+    fn describe(&self, s: &State) -> String {
+        let met = self.progress(s);
         let mods: Vec<String> = s
             .mods
             .iter()
@@ -180,6 +183,10 @@ impl Process for LumpedProcess<'_> {
 
     fn restart_cost(&self, s: &usize) -> Option<f64> {
         (*s != self.mdp.start).then_some(-self.salvage)
+    }
+
+    fn progress(&self, s: &usize) -> usize {
+        self.mdp.states[*s].met.iter().filter(|m| **m).count()
     }
 
     fn describe(&self, s: &usize) -> String {

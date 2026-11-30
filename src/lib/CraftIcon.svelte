@@ -25,6 +25,10 @@
   {:else if glyph === "repeat" || glyph === "use_until"}
     <path d="M12.6 5.6 A5 5 0 1 0 13 9.4" />
     <path d="M12.8 2.4 V5.8 H9.4" />
+  {:else if glyph === "other"}
+    <circle cx="3.6" cy="8" r="1.1" />
+    <circle cx="8" cy="8" r="1.1" />
+    <circle cx="12.4" cy="8" r="1.1" />
   {:else if glyph === "restart"}
     <path d="M3.4 3.4 L12.6 12.6 M12.6 3.4 L3.4 12.6" />
   {:else}

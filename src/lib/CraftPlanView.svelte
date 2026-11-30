@@ -6,8 +6,8 @@
   import CraftFlow from "./CraftFlow.svelte";
   import type { CraftPlanSummary, CraftTarget } from "./domain";
   // The interactive view of one plan: the diagram with its detail cards, the mods the plan
-  // adds, and how the total cost spreads. A plan without a step sequence (the best policy)
-  // has only the cost chart and the mods.
+  // adds, and how the total cost spreads. The best policy has no fixed sequence: its diagram
+  // is the route its simulated attempts take most often, with the branches at each step.
   let {
     plan,
     target,

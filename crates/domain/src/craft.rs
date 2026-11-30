@@ -253,8 +253,9 @@ pub struct CraftPlanSummary {
     /// aggregates).
     pub weights: WeightsOrigin,
     /// The plan as a flow chart: one node per step of the strategy, in guide order, with
-    /// what each step does and its odds and cost (empty for the optimal policy, which is a
-    /// table of item states and not a sequence).
+    /// what each step does and its odds and cost. For the optimal policy, which is a table
+    /// of item states, the most common path of its simulated attempts with the branches at
+    /// each decision (`FlowStep::outcome`).
     #[serde(default)]
     pub flow: Vec<FlowStep>,
     /// The simulated total cost at the 5th, 10th ... 95th percentile (19 values, same
@@ -286,6 +287,21 @@ pub enum FlowKind {
     Restart,
     /// End the attempt here.
     Stop,
+    /// Other ways the policy goes from the step above, each too rare to draw
+    /// (`reach` is their sum).
+    Other,
+}
+
+/// How the step above turned out, for the branches of a policy's flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowOutcome {
+    /// The item got more of the target's mods.
+    Progress,
+    /// Nothing changed on the target mods.
+    Same,
+    /// The item lost target mods.
+    Regress,
 }
 
 /// Which kind of currency a step uses, for the icon and the explanation.
@@ -355,6 +371,13 @@ pub struct FlowStep {
     pub ends_hit: Option<f64>,
     /// Share of attempts that end here without it (start over with a new base).
     pub ends_miss: Option<f64>,
+    /// Policy flows: how the step above turned out for this branch to be taken
+    /// (`None` for the first step of an attempt and for template flows).
+    #[serde(default)]
+    pub outcome: Option<FlowOutcome>,
+    /// Policy flows: chance of this branch once the step above is done.
+    #[serde(default)]
+    pub branch_chance: Option<f64>,
 }
 
 impl CraftPlanSummary {

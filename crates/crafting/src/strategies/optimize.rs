@@ -162,6 +162,10 @@ pub struct Optimized {
 /// Share of the time budget the policies may use (they go first; the templates get the rest).
 const POLICY_SHARE: f64 = 0.6;
 
+/// Time each policy's simulation may take after it is solved (for the flow and the spread of
+/// its cost), inside the whole search's budget.
+const POLICY_SIM_TIME: Duration = Duration::from_millis(1_000);
+
 /// Where a policy starts: a fresh base, or a bought base with the fractured target mod.
 struct PolicyStart {
     start: Item,
@@ -531,6 +535,10 @@ impl Engine {
         }))
     }
 
+    fn policy_flow(&self, trie: &crate::mdp::PolicyTrie) -> Vec<domain::FlowStep> {
+        crate::flow::policy(self, trie)
+    }
+
     fn solve_policy(
         &self,
         request: &OptimizeRequest,
@@ -561,6 +569,8 @@ impl Engine {
             runs: request.sim.runs,
             seed: request.sim.seed,
             budget: request.budget,
+            sim_time: Some(POLICY_SIM_TIME),
+            sim_limit: total,
             ..SolveOptions::default()
         };
         // Concrete items first (every method, exact); past the state limit, the lumped model
@@ -620,21 +630,29 @@ impl Engine {
                             .into(),
                     });
                 } else if let Some(cost) = sol.expected_cost {
-                    let complete = sol.runs > 0 && sol.finished == sol.runs;
+                    let (flow, rough, p_hit) = match &sol.trie {
+                        Some(t) if t.hits > 0 => (
+                            self.policy_flow(t),
+                            crate::flow::policy_is_rough(t),
+                            Some(t.hits as f64 / t.attempts as f64),
+                        ),
+                        Some(t) => (self.policy_flow(t), true, None),
+                        None => (Vec::new(), false, None),
+                    };
                     out.ranked.push(Ranked {
                         id: id.into(),
                         name: name.into(),
                         policy: true,
                         expected_cost: Some(cost),
                         exact: true,
-                        p_hit: None,
+                        p_hit,
                         cost_std_dev: None,
-                        p10_cost: None,
-                        p50_cost: if complete { sol.p50_cost } else { None },
-                        p90_cost: if complete { sol.p90_cost } else { None },
-                        quantiles: Vec::new(),
-                        flow: Vec::new(),
-                        flow_approximate: false,
+                        p10_cost: sol.p10_cost,
+                        p50_cost: sol.p50_cost,
+                        p90_cost: sol.p90_cost,
+                        quantiles: sol.quantiles.clone(),
+                        flow,
+                        flow_approximate: rough,
                         traced: None,
                         p_within_budget: sol.p_within_budget,
                         risk: Risk::Unknown,

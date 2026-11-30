@@ -6,6 +6,10 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ## [Unreleased]
 
+### Changed
+
+- Craft: the best policy now has a diagram (the route it most often takes to the target, with the branches at each step) and its p50, p90 and cost chart. Plans that cost over 20 times the best are hidden behind a button, the "no price" note is said once, and the older-data notice shows a date instead of a technical error.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

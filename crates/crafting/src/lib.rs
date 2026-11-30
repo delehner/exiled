@@ -53,7 +53,7 @@ pub use from_parsed::{Mapped, normalize};
 pub use infer::Inference;
 pub use loader::{League, LoadError};
 pub use lumped::{Mdp, MdpAction, MdpState};
-pub use mdp::{Decision, Process, Solution, SolveOptions};
+pub use mdp::{Decision, PolicyTrie, Process, Solution, SolveOptions};
 pub use rng::Rng;
 pub use strategies::{Candidate, OptimizeRequest, Optimized, PartialBase, Ranked, Risk, Skipped};
 pub use strategy::{Condition, Step, Strategy};

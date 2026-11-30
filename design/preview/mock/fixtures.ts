@@ -261,6 +261,85 @@ const crossbowFlow: FlowStep[] = [
   { ...FLOW_BASE, id: 6, depth: 0, kind: "stop", reach: 0.28, uses: null, progress: null, cost: null, ends_hit: 0.04, ends_miss: 0.24 },
 ];
 
+const hop = (id: number, depth: number, outcome: "progress" | "same" | "regress" | null, chance: number | null, rest: Partial<FlowStep>): FlowStep => ({
+  ...FLOW_BASE,
+  id,
+  depth,
+  otherwise: depth > 0,
+  kind: "use",
+  reach: null,
+  uses: null,
+  progress: null,
+  cost: null,
+  ends_hit: null,
+  ends_miss: null,
+  outcome,
+  branch_chance: chance,
+  ...rest,
+});
+const policyFlow: FlowStep[] = [
+  hop(0, 0, null, 1, {
+    otherwise: false,
+    method: "Perfect Essence of Haste",
+    method_kind: "essence",
+    effects: ["remove_random", "add_guaranteed"],
+    unit_cost: 12,
+    reach: 1,
+    uses: 1.45,
+    progress: 0.04,
+    cost: 17.4,
+    ends_miss: 0.9579,
+  }),
+  hop(1, 1, "same", 0.9579, { kind: "restart", reach: 0.9579, ends_miss: 0.9579 }),
+  hop(2, 0, "progress", 0.0421, {
+    otherwise: false,
+    method: "Exalted Orb",
+    method_kind: "currency",
+    effects: ["add_random"],
+    unit_cost: 1,
+    reach: 0.0421,
+    uses: 1.29,
+    progress: 0.2,
+    cost: 0.54,
+    ends_miss: 0.012,
+  }),
+  hop(3, 1, "same", 0.29, { kind: "restart", reach: 0.012, ends_miss: 0.012 }),
+  hop(4, 1, null, 0.66, { kind: "other", reach: 0.028 }),
+  hop(5, 0, "progress", 0.05, {
+    otherwise: false,
+    method: "Gnawed Jawbone",
+    method_kind: "bones",
+    effects: ["add_desecrated"],
+    unit_cost: 5,
+    reach: 0.0021,
+    uses: 1.2,
+    progress: 0.31,
+    cost: 0.013,
+    ends_hit: 0.0004,
+    ends_miss: 0.0001,
+  }),
+  hop(6, 1, "regress", 0.2, { kind: "restart", reach: 0.0001, ends_miss: 0.0001 }),
+  hop(7, 1, null, 0.4, { kind: "other", reach: 0.0008 }),
+  hop(8, 0, "progress", 0.19, { otherwise: false, kind: "stop", reach: 0.0004, ends_hit: 0.0004 }),
+];
+
+const policyPlan = (): CraftPlanSummary => {
+  const q = geometricQuantiles(0.0004, 0.2);
+  return {
+    ...craftPlan("Best policy from the fractured base (decides at every step)", 420, q[9], q[17], 0.0004, [
+      "- If the item is a normal Siege Crossbow with Physical Damage fractured: use Perfect Essence of Haste.",
+      "- Any other item: start over with a new base.",
+    ]),
+    target: { slot: "Weapon 1", item_class: "Crossbows", base_type: "Siege Crossbow", min_item_level: 80, stats: CRAFT_TARGET.stats, notes: [] },
+    figures: "exact",
+    p10: q[1],
+    unpriced: ["Siege Crossbow"],
+    flow: policyFlow,
+    flow_approximate: true,
+    cost_quantiles: q,
+  };
+};
+
 const geometricQuantiles = (p: number, each: number) =>
   Array.from({ length: 19 }, (_, i) => Math.max(1, Math.ceil(Math.log(1 - (i + 1) * 0.05) / Math.log(1 - p))) * each);
 
@@ -291,7 +370,7 @@ const CRAFT_VIEW = {
   name: "Gale Thrower",
   divine_price: 260,
   league: LEAGUE,
-  data_origin: { kind: "downloaded" },
+  data_origin: { kind: "stale", reason: "index: HTTP 404", since: NOW - 3 * 86_400 },
   buy: [
     { label: "Recommended tier", base_value: 900, price: null, origin: "trade" },
     { label: "Ideal tier", base_value: 3200, price: null, origin: "trade" },
@@ -306,20 +385,28 @@ const CRAFT_VIEW = {
     skipped: [{ id: "essence_spam", reason: "no essence gives Critical Hit Chance at this tier" }],
     options: [
       {
+        id: "policy_fractured",
+        policy: true,
+        chance_within_budget: null,
+        risk: "unknown",
+        notes: ["Solved over every item state reachable with the available currencies."],
+        plan: policyPlan(),
+      },
+      {
         id: "fractured_haste",
         policy: false,
         chance_within_budget: null,
         risk: "medium",
         notes: ["Buy the fractured base once and craft on it: the fractured mod is never removed."],
-        plan: crossbowPlan(),
+        plan: { ...crossbowPlan(), unpriced: ["Siege Crossbow"] },
       },
       {
         id: "chaos_spam",
-        policy: true,
+        policy: false,
         chance_within_budget: null,
         risk: "high",
         notes: [],
-        plan: craftPlan("Best policy", 1180, 720, 2900, 0.03, ["- If the item is a normal Siege Crossbow: use Orb of Alchemy.", "- Any other item: start over with a new base."]),
+        plan: { ...craftPlan("Chaos spam", 9400, 6100, 21000, 0.002, ["1. Orb of Alchemy.", "2. Chaos Orb until the target is on the item."]), unpriced: ["Siege Crossbow"] },
       },
     ],
   },
