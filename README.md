@@ -26,6 +26,7 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - It reads the clipboard **only when you press its hotkey**, once per key press. You copy the item in game with Ctrl+C yourself; exiled never sends keys to the game.
 - It never reads game memory, moves the cursor, clicks for you, or modifies game files.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
+- It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". No telemetry.
 
 ## Development
 

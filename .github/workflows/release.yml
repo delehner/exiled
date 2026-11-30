@@ -1,0 +1,352 @@
+# Builds a signed release of the overlay and publishes it to the auto-update
+# endpoint https://exiled.denilsonlehner.com/updates/latest.json (ADR 0003,
+# docs/release.md):
+#   1. verify: the tag (vX.Y.Z) matches the version in tauri.conf.json,
+#      src-tauri/Cargo.toml and package.json, and the updater public key is
+#      not the placeholder,
+#   2. build (Windows): NSIS installer + updater signature (.sig), signed with
+#      the TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) secrets. No AWS access here,
+#   3. publish (Linux): uploads installer and signature to updates/ in the
+#      site bucket, then latest.json last, and invalidates latest.json. No
+#      signing key here.
+# The site and its infrastructure live in delehner/exiled-site. Bucket and
+# distribution are resolved by name and alias (no account IDs in the
+# repository); the deploy role (vars.AWS_DEPLOY_ROLE_ARN) comes from there
+# and trusts only this repository's v* tags.
+# Runs on push of a v* tag, and by hand (workflow_dispatch) for an existing
+# tag: pick that same tag in "Use workflow from", or the role refuses OIDC.
+name: "App: Release"
+
+on:
+    push:
+        tags:
+            - "v*"
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: "Existing tag to release (vX.Y.Z); run the workflow from that same tag"
+                required: true
+                type: string
+
+env:
+    TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    SITE_HOSTNAME: exiled.denilsonlehner.com
+    AWS_REGION: us-east-1
+
+permissions:
+    contents: read
+
+# Never publish two releases at once: latest.json must end up pointing at the
+# last one.
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+jobs:
+    verify:
+        name: Verify tag and configuration
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - name: Check tag format
+              run: |
+                  if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                    echo "::error::Tag '${TAG}' is not vX.Y.Z (optionally vX.Y.Z-pre)."
+                    exit 1
+                  fi
+                  # The deploy role trusts tag refs only.
+                  if [ "${GITHUB_REF}" != "refs/tags/${TAG}" ]; then
+                    echo "::error::Run this workflow from the tag ${TAG} (Use workflow from), not from ${GITHUB_REF}."
+                    exit 1
+                  fi
+
+            - name: Checkout
+              uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+
+            - name: Check versions
+              id: version
+              run: |
+                  VERSION="${TAG#v}"
+                  CONF=$(jq -r '.version' src-tauri/tauri.conf.json)
+                  CARGO=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n 1)
+                  NPM=$(jq -r '.version' package.json)
+                  status=0
+                  for pair in "src-tauri/tauri.conf.json=${CONF}" "src-tauri/Cargo.toml=${CARGO}" "package.json=${NPM}"; do
+                    if [ "${pair#*=}" != "${VERSION}" ]; then
+                      echo "::error::${pair%%=*} has version '${pair#*=}', tag ${TAG} expects '${VERSION}'."
+                      status=1
+                    fi
+                  done
+                  LOCKED=$(grep -A1 '^name = "exiled"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+                  if [ "${LOCKED}" != "${VERSION}" ]; then
+                    echo "::error::Cargo.lock is out of date for exiled ${VERSION}; run cargo build or cargo update -p exiled."
+                    status=1
+                  fi
+                  [ "${status}" -eq 0 ] || exit 1
+                  echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+            - name: Check updater configuration
+              run: |
+                  CONF=src-tauri/tauri.conf.json
+                  PUBKEY=$(jq -r '.plugins.updater.pubkey // ""' "${CONF}")
+                  if [ -z "${PUBKEY}" ] || [[ "${PUBKEY}" == TODO* ]]; then
+                    echo "::error::plugins.updater.pubkey in ${CONF} is still the placeholder. Generate the key (docs/release.md) and commit the public key before releasing."
+                    exit 1
+                  fi
+                  if ! printf '%s' "${PUBKEY}" | base64 -d 2>/dev/null | grep -q '^untrusted comment: minisign public key'; then
+                    echo "::error::plugins.updater.pubkey in ${CONF} is not a Tauri updater public key (base64 of a minisign public key)."
+                    exit 1
+                  fi
+                  ENDPOINT="https://${SITE_HOSTNAME}/updates/latest.json"
+                  jq -e --arg e "${ENDPOINT}" '.bundle.createUpdaterArtifacts == true and .plugins.updater.endpoints == [$e]' "${CONF}" > /dev/null || {
+                    echo "::error::${CONF} must have bundle.createUpdaterArtifacts = true and plugins.updater.endpoints = [\"${ENDPOINT}\"]."
+                    exit 1
+                  }
+
+    build:
+        name: Build signed installer (Windows)
+        needs: verify
+        runs-on: windows-latest
+        env:
+            VERSION: ${{ needs.verify.outputs.version }}
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Check signing secrets
+              env:
+                  HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+                  HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+              run: |
+                  if [ "${HAS_KEY}" != "true" ] || [ "${HAS_PASSWORD}" != "true" ]; then
+                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set (docs/release.md)."
+                    exit 1
+                  fi
+
+            - name: Checkout
+              uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+
+            - name: Set up Node
+              uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+              with:
+                  node-version: 22
+                  cache: npm
+
+            # No Rust build cache: release binaries are built from scratch.
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+              with:
+                  toolchain: stable
+
+            - name: Build
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+              run: |
+                  npm ci
+                  npm run tauri build
+
+            - name: Collect installer and signature
+              run: |
+                  INSTALLER="target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
+                  for f in "${INSTALLER}" "${INSTALLER}.sig"; do
+                    if [ ! -s "${f}" ]; then
+                      echo "::error::${f} was not produced. Files in the bundle folder:"
+                      ls -la target/release/bundle/nsis || true
+                      exit 1
+                    fi
+                  done
+                  mkdir -p release
+                  cp "${INSTALLER}" "${INSTALLER}.sig" release/
+                  ls -la release
+
+            - name: Upload release artifact
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: release-${{ env.TAG }}
+                  path: release/
+                  if-no-files-found: error
+                  retention-days: 30
+
+    publish:
+        name: Publish to the update endpoint
+        needs: [verify, build]
+        runs-on: ubuntu-latest
+        permissions:
+            id-token: write
+            contents: read
+        env:
+            VERSION: ${{ needs.verify.outputs.version }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+
+            - name: Download release artifact
+              uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+              with:
+                  name: release-${{ env.TAG }}
+                  path: release
+
+            - name: Check artifact
+              run: |
+                  INSTALLER_FILE="exiled_${VERSION}_x64-setup.exe"
+                  [ -s "release/${INSTALLER_FILE}" ] && [ -s "release/${INSTALLER_FILE}.sig" ] || {
+                    echo "::error::release/${INSTALLER_FILE} or its .sig is missing."
+                    exit 1
+                  }
+                  # requireSignedVersion is on in the app: the signature must
+                  # name this version in its trusted comment.
+                  if ! base64 -d "release/${INSTALLER_FILE}.sig" | grep '^trusted comment:' \
+                    | grep -qE "[[:space:]]version:${VERSION//./\\.}([[:space:]]|$)"; then
+                    echo "::error::The signature of ${INSTALLER_FILE} does not carry version ${VERSION}."
+                    exit 1
+                  fi
+                  echo "INSTALLER_FILE=${INSTALLER_FILE}" >> "$GITHUB_ENV"
+
+            - name: Release notes
+              run: |
+                  # Annotated tag message first (checkout leaves a lightweight
+                  # copy of the tag: fetch the real one), then the CHANGELOG
+                  # section for this version, then a default line.
+                  git fetch --force --no-tags --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+                  NOTES=""
+                  if [ "$(git cat-file -t "refs/tags/${TAG}")" = "tag" ]; then
+                    NOTES=$(git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/${TAG}")
+                  fi
+                  if [ -z "${NOTES//[[:space:]]/}" ] && [ -f CHANGELOG.md ]; then
+                    NOTES=$(awk -v v="${VERSION}" '
+                      BEGIN { gsub(/\./, "\\.", v) }
+                      /^## / { if (found) exit; if ($0 ~ "^## \\[?v?" v "\\]?([^0-9A-Za-z.-]|$)") { found = 1; next } }
+                      found && !started && /^[[:space:]]*$/ { next }
+                      found { started = 1; print }
+                    ' CHANGELOG.md)
+                  fi
+                  if [ -z "${NOTES//[[:space:]]/}" ]; then
+                    NOTES="exiled ${VERSION}"
+                  fi
+                  printf '%s\n' "${NOTES}" > release-notes.txt
+                  echo "Release notes:"
+                  cat release-notes.txt
+
+            - name: Build latest.json
+              run: |
+                  jq -n \
+                    --arg version "${VERSION}" \
+                    --rawfile notes release-notes.txt \
+                    --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                    --rawfile signature "release/${INSTALLER_FILE}.sig" \
+                    --arg url "https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE}" \
+                    '{
+                      version: $version,
+                      notes: ($notes | rtrimstr("\n")),
+                      pub_date: $pub_date,
+                      platforms: {
+                        "windows-x86_64": {
+                          signature: ($signature | rtrimstr("\n")),
+                          url: $url
+                        }
+                      }
+                    }' > release/latest.json
+                  cat release/latest.json
+
+            - name: Check deploy role
+              env:
+                  AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+              run: |
+                  if [ -z "${AWS_DEPLOY_ROLE_ARN}" ]; then
+                    echo "::error::Repository variable AWS_DEPLOY_ROLE_ARN is not set (value: the deploy role ARN from delehner/exiled-site, trusting this repository's v* tags)."
+                    exit 1
+                  fi
+
+            - name: Configure AWS credentials
+              uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+              with:
+                  role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+                  aws-region: ${{ env.AWS_REGION }}
+
+            - name: Resolve targets
+              run: |
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
+                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
+                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
+                    --output text)
+                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
+                    echo "::error::No CloudFront distribution with alias ${SITE_HOSTNAME}. Deploy the site (delehner/exiled-site) first."
+                    exit 1
+                  fi
+                  {
+                    echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
+                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                  } >> "$GITHUB_ENV"
+                  echo "Target: bucket ${DEPLOYMENT_BUCKET}, distribution ${DISTRIBUTION_ID}"
+
+            - name: Refuse to replace a different build
+              run: |
+                  # Installers are cached for a year: a published version is
+                  # never replaced by another build. Re-running this job with
+                  # the same artifact is fine (same signature, same ETag).
+                  existing=$(aws s3api list-objects-v2 \
+                    --bucket "${DEPLOYMENT_BUCKET}" \
+                    --prefix "updates/${INSTALLER_FILE}" \
+                    --query "Contents[?Key=='updates/${INSTALLER_FILE}.sig'].ETag | [0]" \
+                    --output text)
+                  if [ -n "${existing}" ] && [ "${existing}" != "None" ]; then
+                    local_etag="\"$(md5sum "release/${INSTALLER_FILE}.sig" | cut -d' ' -f1)\""
+                    if [ "${existing}" != "${local_etag}" ]; then
+                      echo "::error::updates/${INSTALLER_FILE} is already published from another build. Bump the version and tag again."
+                      exit 1
+                    fi
+                    echo "updates/${INSTALLER_FILE} already holds this build; uploading again."
+                  fi
+
+            - name: Upload to S3
+              run: |
+                  # Installer and signature first, latest.json last, so the
+                  # endpoint never announces a file that is not there yet.
+                  aws s3 cp "release/${INSTALLER_FILE}" "s3://${DEPLOYMENT_BUCKET}/updates/${INSTALLER_FILE}" \
+                    --content-type "application/octet-stream" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp "release/${INSTALLER_FILE}.sig" "s3://${DEPLOYMENT_BUCKET}/updates/${INSTALLER_FILE}.sig" \
+                    --content-type "text/plain; charset=utf-8" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp release/latest.json "s3://${DEPLOYMENT_BUCKET}/updates/latest.json" \
+                    --content-type "application/json" \
+                    --cache-control "no-cache, max-age=0, must-revalidate"
+                  echo "Published ${INSTALLER_FILE} and latest.json to s3://${DEPLOYMENT_BUCKET}/updates/"
+
+            - name: Invalidate latest.json
+              run: |
+                  INVALIDATION_ID=$(aws cloudfront create-invalidation \
+                    --distribution-id "${DISTRIBUTION_ID}" \
+                    --paths "/updates/latest.json" \
+                    --query 'Invalidation.Id' --output text)
+                  echo "Invalidation ${INVALIDATION_ID} on ${DISTRIBUTION_ID}"
+
+            - name: Smoke test
+              run: |
+                  # Warning only: the invalidation takes a minute or two.
+                  SERVED=$(curl -s --max-time 10 "https://${SITE_HOSTNAME}/updates/latest.json" | jq -r '.version' 2>/dev/null || true)
+                  if [ "${SERVED}" = "${VERSION}" ]; then
+                    echo "https://${SITE_HOSTNAME}/updates/latest.json announces ${VERSION}"
+                  else
+                    echo "::warning::https://${SITE_HOSTNAME}/updates/latest.json announces '${SERVED}', expected ${VERSION}; retry in a few minutes (invalidation)."
+                  fi
+
+            - name: Summary
+              run: |
+                  {
+                    echo "### Release ${TAG} published"
+                    echo ""
+                    echo "| Field | Value |"
+                    echo "| ----- | ----- |"
+                    echo "| Commit | \`$(git rev-parse HEAD)\` |"
+                    echo "| Installer | https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
+                    echo "| Endpoint | https://${SITE_HOSTNAME}/updates/latest.json |"
+                  } >> "$GITHUB_STEP_SUMMARY"

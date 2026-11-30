@@ -59,3 +59,9 @@ export type CheckEvent =
   | { status: "priced"; item: Item; quote: Quote }
   | { status: "no_price"; item: Item; reason: NoPriceReason }
   | { status: "not_an_item" };
+
+// Mirrors `updater::UpdateStatus` (src-tauri/src/updater.rs).
+export type UpdateStatus =
+  | { status: "available"; version: string }
+  | { status: "up_to_date" }
+  | { status: "error"; message: string };

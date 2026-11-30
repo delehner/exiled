@@ -6,6 +6,7 @@
 //! turned it on in the settings (off by default, ADR 0002).
 
 mod settings;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +67,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(updater::plugin())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -101,12 +103,16 @@ pub fn run() {
             });
             app.global_shortcut().register(price_check)?;
             app.global_shortcut().register(toggle_click_through)?;
+            updater::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
             get_settings,
-            set_settings
+            set_settings,
+            updater::check_update,
+            updater::pending_update,
+            updater::install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running exiled");

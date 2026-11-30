@@ -4,6 +4,7 @@
   import type { CheckEvent } from "./lib/types";
   import QuoteView from "./lib/QuoteView.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
+  import UpdateBanner from "./lib/UpdateBanner.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -39,6 +40,8 @@
     >
     <button onclick={hide} aria-label="Hide">×</button>
   </header>
+
+  <UpdateBanner />
 
   {#if settingsOpen}<SettingsPanel />{/if}
 
