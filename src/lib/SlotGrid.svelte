@@ -13,7 +13,7 @@
     rarity: string | null;
     need: Need;
     /** Progress of a guided gear capture: the slot waited for, taken or skipped. */
-    capture?: "pending" | "current" | "captured" | "skipped";
+    capture?: "pending" | "current" | "captured" | "skipped" | "empty";
     /** A short line under the slot name (capture state, "captured 3 days ago"); text, never colour alone. */
     note?: string;
   }
@@ -79,7 +79,7 @@
       class="slot {empty ? 'none' : c.need}"
       class:sel={selected === c.slot}
       class:cur={c.capture === "current"}
-      class:skip={c.capture === "skipped"}
+      class:skip={c.capture === "skipped" || c.capture === "empty"}
       class:extra={!(c.slot in CORE)}
       style:grid-area={CORE[c.slot]}
       aria-pressed={selected === c.slot}

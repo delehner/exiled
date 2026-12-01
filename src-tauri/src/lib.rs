@@ -388,6 +388,8 @@ pub fn run() {
             gear::get_gear,
             gear::capture_start,
             gear::capture_skip,
+            gear::capture_empty,
+            gear::gear_restore,
             gear::capture_back,
             gear::capture_redo,
             gear::capture_confirm,
@@ -1093,6 +1095,7 @@ fn price_check(app: &AppHandle) {
     });
 
     let item = match routed {
+        domain::capture::Routed::Capture(domain::capture::Offer::Ignored) => return,
         domain::capture::Routed::Capture(_) => {
             overlay::show(&window, &state);
             return;

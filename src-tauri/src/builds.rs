@@ -18,7 +18,7 @@
 //! resumes a run stopped by the rate limit or Cancel from that result.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,9 @@ pub struct Builds {
     overlay: Mutex<Option<Overlay>>,
     /// The build with the overlay on it, until either changes.
     composed: Mutex<Option<Arc<build::Build>>>,
+    /// Bumped by every change of the imported build or the overlay: a build composed
+    /// from older inputs is never stored.
+    generation: AtomicU64,
     /// Last build price result (also partial ones), until the build changes.
     cost: Mutex<Option<pricing::BuildCost>>,
     /// `build-price.json`: the last result per build and league.
@@ -119,6 +122,7 @@ impl Builds {
             current: Mutex::new(None),
             overlay: Mutex::new(None),
             composed: Mutex::new(None),
+            generation: AtomicU64::new(0),
             cost: Mutex::new(cost),
             price_file,
             saved: Mutex::new(saved),
@@ -168,8 +172,15 @@ impl Builds {
     /// forgets what was computed for the old one.
     pub(crate) fn set_overlay(&self, overlay: Option<Overlay>) {
         *lock(&self.overlay) = overlay;
+        self.generation.fetch_add(1, Ordering::SeqCst);
         *lock(&self.composed) = None;
         *lock(&self.cost) = None;
+    }
+
+    /// The build's class and level come from the game log or the player's pick, not from
+    /// an export: captured gear alone. Such a header is level and class progress data.
+    pub(crate) fn header_from_log(&self) -> bool {
+        lock(&self.overlay).is_some() && !self.has_code()
     }
 
     /// Whether the imported build has a code (so "Remove" and "Change" mean something).
@@ -202,20 +213,30 @@ impl Builds {
 
     /// The active build: the imported one with the captured gear on it, or the gear alone.
     pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
-        let imported = self.imported().await?;
-        let Some(overlay) = lock(&self.overlay).clone() else {
-            return Ok(imported);
-        };
-        if let Some(composed) = lock(&self.composed).clone() {
-            return Ok(Some(composed));
+        loop {
+            let generation = self.generation.load(Ordering::SeqCst);
+            let imported = self.imported().await?;
+            let Some(overlay) = lock(&self.overlay).clone() else {
+                if self.generation.load(Ordering::SeqCst) == generation {
+                    return Ok(imported);
+                }
+                continue;
+            };
+            if let Some(composed) = lock(&self.composed).clone() {
+                return Ok(Some(composed));
+            }
+            let base = match imported {
+                Some(b) => (*b).clone(),
+                None => build::Build::from_character(&overlay.class, overlay.level),
+            };
+            let composed = Arc::new(base.with_equipment(&overlay.items, &overlay.empty));
+            // Under the lock: stored only if nothing changed since the inputs were read.
+            let mut slot = lock(&self.composed);
+            if self.generation.load(Ordering::SeqCst) == generation {
+                *slot = Some(composed.clone());
+                return Ok(Some(composed));
+            }
         }
-        let base = match imported {
-            Some(b) => (*b).clone(),
-            None => build::Build::from_character(&overlay.class, overlay.level),
-        };
-        let composed = Arc::new(base.with_equipment(&overlay.items, &overlay.empty));
-        *lock(&self.composed) = Some(composed.clone());
-        Ok(Some(composed))
     }
 
     /// Whether `build` is still the active one (an overlay or an import did not replace
@@ -267,9 +288,18 @@ pub(crate) fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, file)
+    // A name of its own per write, so two writes of the same file never share a temp file.
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let tmp = file.with_extension(format!(
+        "json.{}.{}.tmp",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, file));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -359,6 +389,7 @@ pub async fn import_build(
     let league = state.pricer.current_league();
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
+    builds.generation.fetch_add(1, Ordering::SeqCst);
     *lock(&builds.composed) = None;
     let restored =
         lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
@@ -383,6 +414,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
         .map_err(|e| format!("could not remove the build: {e}"))?;
     *lock(&builds.stored_code) = None;
     *lock(&builds.current) = None;
+    builds.generation.fetch_add(1, Ordering::SeqCst);
     *lock(&builds.composed) = None;
     *lock(&builds.cost) = None;
     state.crafting.on_build_changed();
@@ -575,4 +607,46 @@ async fn run_price(
 #[tauri::command]
 pub fn cancel_build_price(state: tauri::State<'_, Arc<State>>) {
     state.builds.cancel.store(true, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_atomic_writes_never_leave_a_torn_file_or_a_temp_file() {
+        let dir = std::env::temp_dir().join(format!("exiled-write-atomic-{}", std::process::id()));
+        let file = dir.join("data.json");
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let file = file.clone();
+                std::thread::spawn(move || {
+                    for n in 0..25 {
+                        let text = format!("{{\"writer\":{i},\"n\":{n}}}");
+                        let _ = write_atomic(&file, &text);
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&text).is_ok(),
+            "{text}"
+        );
+        let leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "tmp")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

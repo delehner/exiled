@@ -21,6 +21,19 @@ pub struct BuildProfile {
 }
 
 impl BuildProfile {
+    /// The profile as the AI provider may see it. A header that came from the game log
+    /// (a build made of captured gear alone: class and level the log or the player gave)
+    /// is level and class progress data: without the `ProgressPermit` it is dropped.
+    /// A header from an imported build is the player's own export and stays.
+    pub fn for_provider(mut self, header_from_log: bool, permit: bool) -> Self {
+        if header_from_log && !permit {
+            self.class_name = None;
+            self.ascendancy = None;
+            self.level = None;
+        }
+        self
+    }
+
     /// The target for `slot` (a PoB slot name), also when the item fills several slots.
     pub fn slot(&self, slot: &str) -> Option<&SlotTarget> {
         self.slots
@@ -397,5 +410,24 @@ Item Level: 80
         };
         assert!(profile.slot("Weapon 1 Swap").is_some());
         assert!(profile.slot("Helmet").is_none());
+    }
+
+    #[test]
+    fn a_header_from_the_log_reaches_the_provider_only_with_the_permit() {
+        let profile = BuildProfile {
+            class_name: Some("Witch".into()),
+            ascendancy: Some("Infernalist".into()),
+            level: Some(90),
+            main_skill: Some("Fireball".into()),
+            slots: Vec::new(),
+        };
+        let none = profile.clone().for_provider(true, false);
+        assert_eq!(
+            (none.class_name, none.ascendancy, none.level),
+            (None, None, None)
+        );
+        assert_eq!(none.main_skill.as_deref(), Some("Fireball"));
+        assert_eq!(profile.clone().for_provider(true, true), profile);
+        assert_eq!(profile.clone().for_provider(false, false), profile);
     }
 }

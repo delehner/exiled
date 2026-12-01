@@ -18,10 +18,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::capture::{
-    CaptureSession, CharacterGear, CharacterId, GearStore, Offer, SessionView, route_press,
+    CaptureSession, CharacterGear, CharacterId, GearStore, MAX_FILE_BYTES, Offer, SessionView,
+    commit_press, idle_expired, route_press,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::State;
 use crate::builds::{Overlay, write_atomic};
@@ -29,8 +30,9 @@ use crate::builds::{Overlay, write_atomic};
 const FILE: &str = "gear.json";
 /// Event with the session's [`SessionView`] (`null` when it ended).
 const SESSION_EVENT: &str = "capture-state";
-/// Event with a short code when a press gave no item (`not_item`) or the item did not fit
-/// (`mismatch`); the view shows the matching text.
+/// Event with a short code when a press changed nothing: no item read (`not_item`), the
+/// slot changed during the press so it was dropped (`retry`), or the walk is already
+/// finished and only waits to be saved (`finished`); the view shows the matching text.
 const NOTICE_EVENT: &str = "capture-notice";
 /// Event with the [`GearInfo`] when the saved gear or the active character changed.
 const GEAR_EVENT: &str = "gear-changed";
@@ -39,12 +41,24 @@ const GEAR_EVENT: &str = "gear-changed";
 pub struct Gear {
     file: PathBuf,
     inner: Mutex<Inner>,
+    /// Sequence number of the last snapshot written; one write at a time, and an older
+    /// snapshot never overwrites a newer one.
+    written: Mutex<u64>,
 }
 
 #[derive(Default)]
 struct Inner {
     store: GearStore,
     session: Option<CaptureSession>,
+    /// Numbers the snapshots of `store` handed to [`Gear::save`].
+    seq: u64,
+    /// Seconds of the last press, click or command of the running capture.
+    touched: u64,
+    /// Numbers the sessions, so an idle watcher serves only the one it was started for.
+    session_id: u64,
+    /// The character the game log named at the last report; the saved gear follows the log
+    /// only when this changes, so a pick by hand survives the reports in between.
+    last_log: Option<(String, String)>,
 }
 
 /// What a press made of: the error of a press that read no item.
@@ -59,7 +73,15 @@ impl Gear {
     /// content).
     pub fn load(config_dir: &Path) -> Self {
         let file = config_dir.join(FILE);
-        let store = match std::fs::read_to_string(&file) {
+        let too_big = std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX_FILE_BYTES);
+        let read = if too_big {
+            log::warn!("gear file is too big, ignoring it");
+            Ok(String::new())
+        } else {
+            std::fs::read_to_string(&file)
+        };
+        let store = match read {
+            Ok(text) if too_big || text.is_empty() => GearStore::default(),
             Ok(text) => match serde_json::from_str::<GearStore>(&text) {
                 Ok(store) => store.sanitized(),
                 Err(e) => {
@@ -81,43 +103,51 @@ impl Gear {
             file,
             inner: Mutex::new(Inner {
                 store,
-                session: None,
+                ..Inner::default()
             }),
+            written: Mutex::new(0),
         }
     }
 
     /// The press of the hotkey, with `read` the whole capture of it (called exactly once,
     /// capture or not). `Capture` means the press fed the session and nothing else may
     /// happen with the item; `Hub` hands the result back to the item view.
-    pub fn route<E>(
+    pub fn route(
         &self,
         app: &AppHandle,
-        read: impl FnOnce() -> Result<item_parser::Item, E>,
-    ) -> domain::capture::Routed<item_parser::Item, E> {
+        read: impl FnOnce() -> Result<item_parser::Item, PressError>,
+    ) -> domain::capture::Routed<item_parser::Item, PressError> {
         // The read can take a while (the clipboard wait): not under the lock. The session
         // is worked on as a copy and kept only if it was not changed meanwhile.
         let before = lock(&self.inner).session.clone();
         let mut working = before.clone();
-        let routed = route_press(working.as_mut(), read);
+        let routed = route_press(working.as_mut(), read, |e| matches!(e, PressError::NoText));
         if let domain::capture::Routed::Capture(offer) = &routed {
+            if matches!(offer, Offer::Ignored) {
+                return routed;
+            }
             let mut inner = lock(&self.inner);
-            if inner.session == before {
-                inner.session = working;
-                let view = inner.session.as_ref().map(CaptureSession::view);
-                let single_done = inner
-                    .session
-                    .as_ref()
-                    .is_some_and(|s| s.is_done() && s.view().single);
+            if !commit_press(&mut inner.session, &before, working) {
                 drop(inner);
-                let _ = app.emit(SESSION_EVENT, view);
-                if matches!(offer, Offer::NotAnItem) {
+                let _ = app.emit(NOTICE_EVENT, "retry");
+                return routed;
+            }
+            inner.touched = now();
+            let view = inner.session.as_ref().map(CaptureSession::view);
+            let single_done = view.as_ref().is_some_and(|v| v.single && v.done);
+            drop(inner);
+            let _ = app.emit(SESSION_EVENT, view);
+            match offer {
+                Offer::NotAnItem => {
                     let _ = app.emit(NOTICE_EVENT, "not_item");
-                } else if matches!(offer, Offer::Mismatch { .. }) {
-                    let _ = app.emit(NOTICE_EVENT, "mismatch");
                 }
-                if single_done {
-                    finish(app, &self.state(app), false);
+                Offer::Inactive => {
+                    let _ = app.emit(NOTICE_EVENT, "finished");
                 }
+                _ => {}
+            }
+            if single_done {
+                finish(app, &self.state(app), false);
             }
         }
         routed
@@ -136,7 +166,23 @@ impl Gear {
         state.upgrades.forget_needs();
     }
 
-    fn save(&self, store: &GearStore) {
+    /// Takes a numbered snapshot of the store (under the lock) and writes it.
+    fn commit(&self) {
+        let (seq, store) = {
+            let mut inner = lock(&self.inner);
+            inner.seq += 1;
+            (inner.seq, inner.store.clone())
+        };
+        self.save(seq, &store);
+    }
+
+    /// Writes snapshot `seq`, one write at a time; a snapshot older than the last one
+    /// written is dropped.
+    fn save(&self, seq: u64, store: &GearStore) {
+        let mut written = lock(&self.written);
+        if seq <= *written {
+            return;
+        }
         let text = match serde_json::to_string(store) {
             Ok(text) => text,
             Err(e) => {
@@ -144,30 +190,38 @@ impl Gear {
                 return;
             }
         };
-        if let Err(e) = write_atomic(&self.file, &text) {
-            log::warn!("could not save the gear: {e}");
+        match write_atomic(&self.file, &text) {
+            Ok(()) => *written = seq,
+            Err(e) => log::warn!("could not save the gear: {e}"),
         }
     }
 
-    /// The game log named a character (`name`, `class`): its saved gear becomes the active
-    /// one, and when there is none the previous character's gear is taken off (it is
-    /// another character now). A log that names nobody changes nothing.
-    pub fn follow_log(&self, app: &AppHandle, name: &str, class: &str) {
+    /// The game log named a character (`name`, `class`): when it is not the one it named
+    /// at the last report, its saved gear becomes the active one, and when there is none
+    /// the previous character's gear is taken off (it is another character now). Between
+    /// changes nothing happens, so a character picked by hand stays.
+    pub fn follow_log(&self, app: &AppHandle, named: Option<(&str, &str)>) {
         let state = self.state(app);
         let changed = {
             let mut inner = lock(&self.inner);
-            let found = inner.store.for_log(name, class).map(|c| c.name.clone());
+            let now_named = named.map(|(n, c)| (n.to_string(), c.to_string()));
+            if inner.last_log == now_named {
+                return;
+            }
+            inner.last_log.clone_from(&now_named);
+            let Some((name, class)) = now_named else {
+                return;
+            };
+            let found = inner.store.for_log(&name, &class).map(|c| c.name.clone());
             if found.as_deref() == inner.store.active.as_deref() {
                 false
             } else {
                 inner.store.activate(found.as_deref());
-                let store = inner.store.clone();
-                drop(inner);
-                self.save(&store);
                 true
             }
         };
         if changed {
+            self.commit();
             self.push_to_builds(&state);
             let _ = app.emit(GEAR_EVENT, self.info(&state));
         }
@@ -302,7 +356,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// finishes before the last slot (the slots not reached stay as they were).
 fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
     let gear = &state.gear;
-    let store = {
+    {
         let mut inner = lock(&gear.inner);
         let Some(session) = inner.session.take() else {
             return;
@@ -316,9 +370,8 @@ fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
             .filter(|(id, _)| *id == result.character)
             .and_then(|(_, level)| level);
         inner.store.apply(&result, level, now());
-        inner.store.clone()
-    };
-    gear.save(&store);
+    }
+    gear.commit();
     gear.push_to_builds(state);
     let _ = app.emit(SESSION_EVENT, None::<SessionView>);
     let _ = app.emit(GEAR_EVENT, gear.info(state));
@@ -367,9 +420,59 @@ pub fn capture_start(
         None => CaptureSession::full(id),
     };
     let view = session.view();
-    lock(&state.gear.inner).session = Some(session);
+    let id = {
+        let mut inner = lock(&state.gear.inner);
+        inner.session = Some(session);
+        inner.touched = now();
+        inner.session_id += 1;
+        inner.session_id
+    };
     let _ = app.emit(SESSION_EVENT, Some(&view));
+    watch_idle(app, id);
     Ok(view)
+}
+
+/// How often the idle watcher looks at the running capture.
+const IDLE_CHECK: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Cancels capture `id` after [`domain::capture::IDLE_SECS`] without a press or click, so
+/// a forgotten walk never keeps taking the hotkey. Ends with its session.
+fn watch_idle(app: AppHandle, id: u64) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio_sleep(IDLE_CHECK).await;
+            let Some(state) = app.try_state::<Arc<State>>() else {
+                return;
+            };
+            let expired = {
+                let inner = lock(&state.gear.inner);
+                if inner.session.is_none() || inner.session_id != id {
+                    return;
+                }
+                idle_expired(inner.touched, now())
+            };
+            if expired {
+                cancel(&app);
+                return;
+            }
+        }
+    });
+}
+
+async fn tokio_sleep(d: std::time::Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+/// Ends the running capture without saving (the overlay was hidden, the player left the
+/// Build view, the capture sat idle).
+pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<Arc<State>>() else {
+        return;
+    };
+    let had = lock(&state.gear.inner).session.take().is_some();
+    if had {
+        let _ = app.emit(SESSION_EVENT, None::<SessionView>);
+    }
 }
 
 fn with_session<R>(
@@ -385,6 +488,7 @@ fn with_session<R>(
             .ok_or_else(|| "no capture is running".to_string())?;
         let out = f(session);
         let view = session.view();
+        inner.touched = now();
         (out, view.clone(), view.single && view.done)
     };
     let _ = app.emit(SESSION_EVENT, Some(&view));
@@ -397,6 +501,12 @@ fn with_session<R>(
 #[tauri::command]
 pub fn capture_skip(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
     with_session(&app, &state, CaptureSession::skip)
+}
+
+/// Says the current slot holds nothing.
+#[tauri::command]
+pub fn capture_empty(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
+    with_session(&app, &state, CaptureSession::mark_empty)
 }
 
 #[tauri::command]
@@ -431,9 +541,8 @@ pub fn capture_reject(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> Re
 
 /// Ends the walk without saving anything.
 #[tauri::command]
-pub fn capture_cancel(app: AppHandle, state: tauri::State<'_, Arc<State>>) {
-    lock(&state.gear.inner).session = None;
-    let _ = app.emit(SESSION_EVENT, None::<SessionView>);
+pub fn capture_cancel(app: AppHandle) {
+    cancel(&app);
 }
 
 /// Saves the walk: the captured slots become the character's gear. `early` saves what was
@@ -465,14 +574,13 @@ pub fn set_active_character(
     state: tauri::State<'_, Arc<State>>,
     name: Option<String>,
 ) -> Result<(), String> {
-    let store = {
+    {
         let mut inner = lock(&state.gear.inner);
         if !inner.store.activate(name.as_deref()) {
             return Err("that character has no captured gear".into());
         }
-        inner.store.clone()
-    };
-    state.gear.save(&store);
+    }
+    state.gear.commit();
     state.gear.push_to_builds(&state);
     let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
     Ok(())
@@ -481,24 +589,37 @@ pub fn set_active_character(
 /// Deletes a character's captured gear.
 #[tauri::command]
 pub fn forget_character(app: AppHandle, state: tauri::State<'_, Arc<State>>, name: String) {
-    let store = {
-        let mut inner = lock(&state.gear.inner);
-        inner.store.forget(&name);
-        inner.store.clone()
-    };
-    state.gear.save(&store);
+    lock(&state.gear.inner).store.forget(&name);
+    state.gear.commit();
     state.gear.push_to_builds(&state);
     let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
 }
 
-/// Lets the log's progress pick the character (called by the log watcher's reports).
+/// Takes one slot of the active character back to what the imported build has.
+#[tauri::command]
+pub fn gear_restore(app: AppHandle, state: tauri::State<'_, Arc<State>>, slot: String) {
+    {
+        let mut inner = lock(&state.gear.inner);
+        if let Some(name) = inner.store.active.clone() {
+            inner.store.restore(&name, &slot);
+        }
+    }
+    state.gear.commit();
+    state.gear.push_to_builds(&state);
+    let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
+}
+
+/// Lets the log's progress pick the character (called by the log watcher's reports); it
+/// only acts when the character the log names changes.
 pub fn on_log_progress(app: &AppHandle, progress: &log_watcher::Progress) {
     if progress.manual {
         return;
     }
-    if let (Some(name), Some(class)) = (&progress.character, &progress.class)
-        && let Some(state) = app.try_state::<Arc<State>>()
-    {
-        state.gear.follow_log(app, name, class);
+    let named = match (&progress.character, &progress.class) {
+        (Some(name), Some(class)) => Some((name.as_str(), class.as_str())),
+        _ => None,
+    };
+    if let Some(state) = app.try_state::<Arc<State>>() {
+        state.gear.follow_log(app, named);
     }
 }

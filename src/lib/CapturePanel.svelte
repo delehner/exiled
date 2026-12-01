@@ -29,7 +29,8 @@
     listenGear();
   });
 
-  const STATE_KEY: Record<StepState, "gear.state.pending" | "gear.state.current" | "gear.state.captured" | "gear.state.skipped"> = {
+  const STATE_KEY: Record<StepState, "gear.state.pending" | "gear.state.current" | "gear.state.captured" | "gear.state.skipped" | "gear.state.empty"> = {
+    empty: "gear.state.empty",
     pending: "gear.state.pending",
     current: "gear.state.current",
     captured: "gear.state.captured",
@@ -132,7 +133,12 @@
         </div>
       {:else if gear.notice === "not_item"}
         <p class="note" role="status">{t("gear.notItem")}</p>
+      {:else if gear.notice === "retry"}
+        <p class="note" role="status">{t("gear.retry")}</p>
+      {:else if gear.notice === "finished"}
+        <p class="note" role="status">{t("gear.finishedHint")}</p>
       {/if}
+      <p class="muted">{t("gear.notDetectedShort")}</p>
 
       <SlotGrid {cells} selected={session.current} onselect={(slot) => call("capture_redo", { slot })} />
       {#if !session.single}<p class="muted">{t("gear.hintClick")}</p>{/if}
@@ -140,6 +146,7 @@
       <div class="row">
         {#if session.current}
           <button onclick={() => call("capture_skip")}>{t("gear.skip")}</button>
+          <button onclick={() => call("capture_empty")}>{t("gear.empty")}</button>
         {/if}
         <button onclick={() => call("capture_back")} disabled={!anyCaptured}>{t("gear.back")}</button>
         {#if session.done}

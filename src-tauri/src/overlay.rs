@@ -266,6 +266,8 @@ pub fn show(window: &WebviewWindow, state: &State) {
 /// Hides the overlay and tells the launcher.
 pub fn hide<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     window.hide()?;
+    // A hidden overlay is not a place to walk the gear: the hotkey goes back to the item view.
+    crate::gear::cancel(window.app_handle());
     let _ = window.emit_to(LAUNCHER, "overlay-visible", false);
     Ok(())
 }
