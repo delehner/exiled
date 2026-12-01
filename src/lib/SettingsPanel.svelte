@@ -18,6 +18,7 @@
     type Settings,
     GAME_LANGUAGES,
     type ClientLanguage,
+    type F2Opens,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
   import Setting from "./Setting.svelte";
@@ -340,6 +341,21 @@
     {t("settings.copyItem")}
   </label>
   <p id="copy-note" class="note">{t("settings.copyItem.short")} <Hint tip={t("settings.copyItem.note")} name={t("common.moreInfo")} /></p>
+
+  <Setting>
+    <label class="row">
+      {t("settings.f2Opens", { key: settings.hotkeys.price_check ?? t("hotkey.label.priceCheck") })}
+      <select
+        value={settings.f2_opens}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, f2_opens: e.currentTarget.value as F2Opens })}
+      >
+        <option value="mini">{t("settings.f2Opens.mini")}</option>
+        <option value="overlay">{t("settings.f2Opens.overlay")}</option>
+      </select>
+    </label>
+    {#snippet note()}{t("settings.f2Opens.note")}{/snippet}
+  </Setting>
 
   <fieldset class="hotkey-actions">
     <legend>{t("settings.hotkeyActions")} <Hint name={t("common.moreInfo")}><p>{t("settings.hotkeyActions.note")}</p><p>{t("settings.hotkeyActions.buy")}</p></Hint></legend>

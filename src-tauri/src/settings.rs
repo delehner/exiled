@@ -49,6 +49,10 @@ pub struct Settings {
     /// search box with the vendor search (Ctrl+F, Ctrl+A, Ctrl+V once, clipboard restored;
     /// `vendor_hotkey.rs`). Off by default; its key is `hotkeys.vendor_search`.
     pub vendor_hotkey: bool,
+    /// What the price-check hotkey (F2, "Select item") opens: the mini HUD's badge near the
+    /// cursor (default, `hud.rs`) or the full overlay. An unknown value reads as the default.
+    #[serde(deserialize_with = "f2_opens_or_default")]
+    pub f2_opens: F2Opens,
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
@@ -108,6 +112,25 @@ pub struct Settings {
     /// The loot filter's folder and flags (`filter.rs`). Only the filter commands change
     /// it, never a settings save.
     pub loot_filter: LootFilterSettings,
+}
+
+/// What the price-check hotkey opens (change `mini-hud`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum F2Opens {
+    /// The badge in the mini HUD; the overlay opens on its click or on the show/hide key.
+    #[default]
+    Mini,
+    /// The full overlay, as before the mini HUD.
+    Overlay,
+}
+
+fn f2_opens_or_default<'de, D>(deserializer: D) -> Result<F2Opens, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// Longest folder path kept from the file.
@@ -237,6 +260,7 @@ impl Default for Settings {
             hotkey_update_wealth: false,
             wealth_add_stacks: false,
             vendor_hotkey: false,
+            f2_opens: F2Opens::Mini,
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
@@ -408,6 +432,7 @@ mod tests {
                 "hotkey_update_wealth": false,
                 "wealth_add_stacks": false,
                 "vendor_hotkey": false,
+                "f2_opens": "mini",
                 "hotkeys": {
                     "price_check": "F2",
                     "toggle_overlay": "F3",
@@ -468,6 +493,7 @@ mod tests {
             "an old file gets the hotkey that only selects the item"
         );
         assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
+        assert_eq!(s.f2_opens, F2Opens::Mini, "an old file gets the mini HUD");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         assert_eq!(
             s.league, None,
@@ -704,6 +730,14 @@ mod tests {
     }
 
     #[test]
+    fn f2_opens_reads_unknown_values_as_the_mini_hud() {
+        let s: Settings = serde_json::from_str(r#"{"f2_opens":"overlay"}"#).unwrap();
+        assert_eq!(s.f2_opens, F2Opens::Overlay);
+        let s: Settings = serde_json::from_str(r#"{"f2_opens":"popup"}"#).unwrap();
+        assert_eq!(s.f2_opens, F2Opens::Mini);
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -722,6 +756,7 @@ mod tests {
             hotkey_update_wealth: true,
             wealth_add_stacks: true,
             vendor_hotkey: true,
+            f2_opens: F2Opens::Overlay,
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),
                 toggle_overlay: None,

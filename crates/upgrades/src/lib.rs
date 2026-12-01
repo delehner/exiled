@@ -16,11 +16,13 @@
 //! The value rule (v1 weights, pseudo totals, caps) is in [`stats`].
 //!
 //! [`vendor`]: the vendor search string and the "for your build" verdict on a checked item.
+//! [`trend`]: the mini HUD's arrow (better, same or worse than the slot's item).
 
 pub mod craft;
 pub mod optimize;
 pub mod progression;
 pub mod stats;
+pub mod trend;
 pub mod vendor;
 
 mod compare;
@@ -34,6 +36,7 @@ use item_parser::Item;
 
 pub use compare::{compare, fits_slot, slots_for};
 pub use craft::{CraftOptionSource, NoCraftOptions, PlannerOptions};
+pub use trend::gear_trend;
 
 use crate::optimize::{Problem, known, per_divine};
 use crate::options::{Money, OptionInputs, slot_options};
