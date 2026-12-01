@@ -40,6 +40,8 @@ mod game_log;
 mod gear;
 mod guide;
 mod hotkeys;
+mod hud;
+mod inventory;
 mod item_text;
 mod league;
 mod lifecycle;
@@ -367,6 +369,8 @@ pub fn run() {
                 state.overlay_placed.store(placed, Ordering::SeqCst);
             }
             // The launcher shows when the game starts (`lifecycle`), not here.
+            hud::init(app.handle());
+            inventory::init(app.handle());
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
@@ -426,6 +430,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
             toggle_overlay,
+            hud::get_hud,
+            hud::hud_open,
+            hud::hud_hold,
+            inventory::inventory_calibrate_start,
+            inventory::inventory_calibrate_click,
+            inventory::inventory_calibrate_cancel,
+            inventory::inventory_calibration_reset,
+            inventory::inventory_clear,
+            inventory::inventory_count,
             get_settings,
             set_settings,
             get_hotkey_issues,
@@ -755,6 +768,8 @@ async fn set_settings(
     settings.currency_units.views = state.settings().currency_units.views;
     // The loot filter folder is only confirmed through the filter commands.
     settings.loot_filter = state.settings().loot_filter;
+    // The inventory calibration only changes through its own commands (`inventory.rs`).
+    settings.inventory_calibration = state.settings().inventory_calibration;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -798,6 +813,11 @@ async fn set_settings(
         let state = state.clone();
         let language = settings.game_language;
         tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
+    }
+    if (previous.inventory_icons, &previous.inventory_key)
+        != (settings.inventory_icons, &settings.inventory_key)
+    {
+        inventory::apply(&app);
     }
     if previous.hotkeys != settings.hotkeys || previous.vendor_hotkey != settings.vendor_hotkey {
         // Reads the settings under the registry's lock, so the last of two quick saves (or
@@ -1246,6 +1266,10 @@ fn price_check(app: &AppHandle) {
         item.map_err(gear::PressError::Parse)
     });
 
+    // The item view's answers go to the mini HUD instead of the overlay when the player
+    // chose it (the default) and the overlay is hidden. A guided gear capture keeps the
+    // overlay.
+    let mini = hud::wanted(&state, window.is_visible().unwrap_or(false));
     let item = match routed {
         domain::capture::Routed::Capture(domain::capture::Offer::Ignored) => return,
         domain::capture::Routed::Capture(_) => {
@@ -1256,12 +1280,20 @@ fn price_check(app: &AppHandle) {
         domain::capture::Routed::Hub(Err(gear::PressError::GameNotInFront)) => {
             // Nothing was copied because the game was not in front (another window had the
             // focus, so no Ctrl+C was sent): a toast, and the last item stays.
-            overlay::show(&window, &state);
-            let _ = window.emit("f2-notice", "not_game");
+            if mini {
+                hud::toast(app, hud::Toast::NotGame);
+            } else {
+                overlay::show(&window, &state);
+                let _ = window.emit("f2-notice", "not_game");
+            }
             return;
         }
         domain::capture::Routed::Hub(Err(gear::PressError::Parse(e))) => {
-            overlay::show(&window, &state);
+            if mini {
+                hud::toast(app, hud::Toast::NotAnItem);
+            } else {
+                overlay::show(&window, &state);
+            }
             state.set_last_check(None);
             let event = match e {
                 item_parser::ParseError::UnsupportedLanguage(language) => {
@@ -1274,7 +1306,9 @@ fn price_check(app: &AppHandle) {
             return;
         }
         domain::capture::Routed::Hub(Ok(item)) => {
-            overlay::show(&window, &state);
+            if !mini {
+                overlay::show(&window, &state);
+            }
             // Only an item that goes to the item view replaces the last effect text.
             *state
                 .last_effect
@@ -1287,7 +1321,14 @@ fn price_check(app: &AppHandle) {
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check(Some(item.clone()));
     let settings = state.settings();
-    let pricing = settings.hotkey_check_price;
+    // The badge shows a price: in mini mode the press also looks up the poe2scout and
+    // poe.ninja prices; a trade search still needs "Check the price" on.
+    let pricing = settings.hotkey_check_price || (mini && hud::prices_without_trade(&item));
+    if mini {
+        hud::item(app, &state, &item, check_id, pricing);
+    }
+    // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
+    inventory::remember(app, &state, &item, check_id);
     let _ = window.emit(
         "check",
         CheckEvent::Parsed {
@@ -1332,10 +1373,17 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
     let state = state.clone();
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
+        let stack = item.stack_size.as_ref().map(|s| s.current);
         let event = price_event(&state, item).await;
-        if let CheckEvent::Priced { quote, .. } = &event {
-            state.set_last_quote(check_id, (**quote).clone());
+        let quote = match &event {
+            CheckEvent::Priced { quote, .. } => Some((**quote).clone()),
+            _ => None,
+        };
+        if let Some(quote) = &quote {
+            state.set_last_quote(check_id, quote.clone());
         }
+        // The mini HUD's badge of this press, if it shows one.
+        hud::price(window.app_handle(), &state, check_id, quote, stack);
         if state.check_id() == check_id {
             let _ = window.emit("check", event);
         }

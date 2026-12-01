@@ -49,6 +49,19 @@ pub struct Settings {
     /// search box with the vendor search (Ctrl+F, Ctrl+A, Ctrl+V once, clipboard restored;
     /// `vendor_hotkey.rs`). Off by default; its key is `hotkeys.vendor_search`.
     pub vendor_hotkey: bool,
+    /// What the price-check hotkey (F2, "Select item") opens: the mini HUD's badge near the
+    /// cursor (default, `hud.rs`) or the full overlay. An unknown value reads as the default.
+    #[serde(deserialize_with = "f2_opens_or_default")]
+    pub f2_opens: F2Opens,
+    /// "Inventory icons": while Path of Exile 2 runs, the inventory key (observed, never
+    /// taken or sent: `inventory.rs`) shows the mini HUD's arrow and price on the inventory
+    /// cells of the items pressed with F2 this session. On by default.
+    pub inventory_icons: bool,
+    /// The game's inventory key ([`hotkey::watch::canonical`]); an unusable one reads as `I`.
+    pub inventory_key: String,
+    /// The player's inventory calibrations, one per game client size. Only the calibration
+    /// commands change them, never a settings save.
+    pub inventory_calibration: Vec<domain::inventory::Calibration>,
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
@@ -112,6 +125,25 @@ pub struct Settings {
     /// The loot filter's folder and flags (`filter.rs`). Only the filter commands change
     /// it, never a settings save.
     pub loot_filter: LootFilterSettings,
+}
+
+/// What the price-check hotkey opens (change `mini-hud`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum F2Opens {
+    /// The badge in the mini HUD; the overlay opens on its click or on the show/hide key.
+    #[default]
+    Mini,
+    /// The full overlay, as before the mini HUD.
+    Overlay,
+}
+
+fn f2_opens_or_default<'de, D>(deserializer: D) -> Result<F2Opens, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// Longest folder path kept from the file.
@@ -241,6 +273,10 @@ impl Default for Settings {
             hotkey_update_wealth: false,
             wealth_add_stacks: false,
             vendor_hotkey: false,
+            f2_opens: F2Opens::Mini,
+            inventory_icons: true,
+            inventory_key: hotkey::watch::DEFAULT_INVENTORY_KEY.into(),
+            inventory_calibration: Vec::new(),
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
@@ -289,6 +325,8 @@ impl Settings {
                 .filter(|l| !l.is_empty()),
             currency_units: self.currency_units.sanitized(),
             loot_filter: self.loot_filter.validated(),
+            inventory_key: hotkey::watch::canonical(&self.inventory_key)
+                .unwrap_or_else(|| hotkey::watch::DEFAULT_INVENTORY_KEY.into()),
             ui_language: self
                 .ui_language
                 .filter(|l| UI_LANGUAGES.contains(&l.as_str())),
@@ -413,6 +451,10 @@ mod tests {
                 "hotkey_update_wealth": false,
                 "wealth_add_stacks": false,
                 "vendor_hotkey": false,
+                "f2_opens": "mini",
+                "inventory_icons": true,
+                "inventory_key": "I",
+                "inventory_calibration": [],
                 "hotkeys": {
                     "price_check": "F2",
                     "toggle_overlay": "F3",
@@ -474,6 +516,7 @@ mod tests {
             "an old file gets the hotkey that only selects the item"
         );
         assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
+        assert_eq!(s.f2_opens, F2Opens::Mini, "an old file gets the mini HUD");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         assert_eq!(
             s.league, None,
@@ -714,6 +757,23 @@ mod tests {
     }
 
     #[test]
+    fn inventory_key_falls_back_to_i() {
+        let s: Settings = serde_json::from_str(r#"{"inventory_key":"Ctrl+Q"}"#).unwrap();
+        assert_eq!(s.validated().inventory_key, "I");
+        let s: Settings = serde_json::from_str(r#"{"inventory_key":"f5"}"#).unwrap();
+        assert_eq!(s.validated().inventory_key, "F5");
+        assert!(Settings::default().inventory_icons);
+    }
+
+    #[test]
+    fn f2_opens_reads_unknown_values_as_the_mini_hud() {
+        let s: Settings = serde_json::from_str(r#"{"f2_opens":"overlay"}"#).unwrap();
+        assert_eq!(s.f2_opens, F2Opens::Overlay);
+        let s: Settings = serde_json::from_str(r#"{"f2_opens":"popup"}"#).unwrap();
+        assert_eq!(s.f2_opens, F2Opens::Mini);
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -732,6 +792,15 @@ mod tests {
             hotkey_update_wealth: true,
             wealth_add_stacks: true,
             vendor_hotkey: true,
+            f2_opens: F2Opens::Overlay,
+            inventory_icons: false,
+            inventory_key: "F5".into(),
+            inventory_calibration: vec![domain::inventory::Calibration {
+                client_width: 2560,
+                client_height: 1440,
+                first: (1730, 780),
+                last: (2500, 1100),
+            }],
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),
                 toggle_overlay: None,

@@ -43,6 +43,23 @@
         "shadow": false,
         "visible": false,
         "focus": false
+      },
+      {
+        "label": "hud",
+        "title": "exiled hud",
+        "focusable": false,
+        "width": 248,
+        "height": 56,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false,
+        "focus": false
       }
     ],
     "security": {

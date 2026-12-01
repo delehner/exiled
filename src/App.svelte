@@ -14,6 +14,7 @@
     type BuildSummary,
     type CheckEvent,
     type HotkeyIssue,
+    type HudShown,
     type LogStatus,
     type Rarity,
     type Settings,
@@ -38,6 +39,7 @@
   import { trackView, trackVisible } from "./lib/telemetry";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
+  import { summary as hudLine } from "./lib/hud";
   import Icon, { type IconName } from "./lib/Icon.svelte";
 
   let check = $state<CheckEvent | null>(null);
@@ -127,20 +129,34 @@
       .catch((e) => console.warn("could not read the build", e));
   });
 
-  // The result of a vendor search hotkey press, shown briefly.
-  type VendorToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game";
-  const TOAST_KEYS: Record<VendorToast, MessageKey> = {
-    filled: "vendor.hotkey.filled",
-    no_build: "vendor.hotkey.noBuild",
-    empty: "vendor.hotkey.empty",
-    failed: "vendor.hotkey.failed",
-    busy: "vendor.hotkey.busy",
-    not_game: "f2.notGame",
-  };
-  let toast = $state<VendorToast | null>(null);
+  // F2 with the full overlay read nothing because the game was not in front, shown briefly.
+  // (Mini HUD mode and the vendor search hotkey show their toasts in the mini HUD.)
+  type F2Toast = "not_game";
+  const TOAST_KEYS: Record<F2Toast, MessageKey> = { not_game: "f2.notGame" };
+  let toast = $state<F2Toast | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // What the mini HUD showed last (src/Hud.svelte), for screen readers once the overlay opens.
+  let hudSummary = $state("");
 
-  function showToast(kind: VendorToast) {
+  // Hidden, the overlay keeps the line and says it once the player opens it (on the badge's
+  // click or the show/hide hotkey).
+  let hudPending: string | null = null;
+  function onHud(shown: HudShown) {
+    const line = hudLine(shown.view);
+    if (document.visibilityState === "visible") hudSummary = line;
+    else hudPending = line;
+  }
+  $effect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || hudPending === null) return;
+      hudSummary = hudPending;
+      hudPending = null;
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
+
+  function showToast(kind: F2Toast) {
     toast = kind;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = null), 4000);
@@ -181,9 +197,9 @@
   $effect(() => {
     const unlisten = [
       listen<CheckEvent>("check", (e) => onCheck(e.payload)),
-      listen<VendorToast>("vendor-hotkey", (e) => showToast(e.payload)),
       // F2 read nothing because the game was not the foreground window (no Ctrl+C was sent).
-      listen<VendorToast>("f2-notice", (e) => showToast(e.payload)),
+      listen<F2Toast>("f2-notice", (e) => showToast(e.payload)),
+      listen<HudShown>("hud", (e) => onHud(e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => navigate({ view: "settings" })),
@@ -412,8 +428,9 @@
   <UpdateBanner />
 
   {#if toast}
-    <div class="toast" class:bad={toast !== "filled"} role="status">{t(TOAST_KEYS[toast])}</div>
+    <div class="toast bad" role="status">{t(TOAST_KEYS[toast])}</div>
   {/if}
+  <p class="sr-live" aria-live="polite">{hudSummary}</p>
 
   {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
     <div class="notice" role="status">
@@ -772,6 +789,15 @@
     background: var(--surface);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
+  }
+  .sr-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .toast.bad {
     color: var(--warn);

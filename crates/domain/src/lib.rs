@@ -43,6 +43,7 @@ pub mod capture;
 pub mod catalog;
 pub mod craft;
 pub mod guide;
+pub mod inventory;
 pub mod kind;
 pub mod lifecycle;
 pub mod price;
@@ -73,8 +74,8 @@ pub use tools::{
     ToolOutput, ToolSpec, TradePermit, TurnBudget, TurnLimits,
 };
 pub use upgrade::{
-    InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver, StatDelta, UpgradeReport,
-    UpgradeSource, UpgradeSuggestion,
+    GearTrend, GearVerdict, InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver,
+    StatDelta, UpgradeReport, UpgradeSource, UpgradeSuggestion,
 };
 pub use vendor::{
     BuildVerdict, CraftBase, TermRole, TermStatus, VendorPreset, VendorSearch, VendorTerm,
@@ -117,6 +118,18 @@ mod json_shape {
         assert_eq!(
             serde_json::to_value(&source).unwrap(),
             serde_json::json!({"kind": "checked", "price": null})
+        );
+    }
+
+    #[test]
+    fn gear_verdict_is_flat_and_snake_case() {
+        let v = GearVerdict {
+            slot: "Ring 2".into(),
+            trend: GearTrend::Upgrade,
+        };
+        assert_eq!(
+            serde_json::to_value(&v).unwrap(),
+            serde_json::json!({"slot": "Ring 2", "trend": "upgrade"})
         );
     }
 

@@ -94,6 +94,7 @@ fn started(app: &AppHandle) {
     overlay::apply_launcher(app, &state.settings());
     // The league list may have changed while the game was closed.
     crate::league::on_game_start(state.inner().clone());
+    crate::inventory::apply(app);
 }
 
 /// The game is gone: hotkeys released, overlay and launcher hidden; the tray stays.
@@ -118,6 +119,8 @@ fn exited(app: &AppHandle) {
     {
         log::warn!("could not hide the launcher: {e}");
     }
+    crate::hud::hide(app);
+    crate::inventory::exited(app);
 }
 
 fn set_in_game(app: &AppHandle, value: bool) {

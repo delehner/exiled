@@ -259,6 +259,8 @@ pub fn show(window: &WebviewWindow, state: &State) {
             place(window, rect);
         }
     }
+    // The overlay shows the item itself: the mini HUD's badge is not needed.
+    crate::hud::hide(window.app_handle());
     let _ = window.show();
     let _ = window.emit_to(LAUNCHER, "overlay-visible", true);
 }

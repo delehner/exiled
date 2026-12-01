@@ -3,7 +3,7 @@ import type { MessageKey } from "./i18n/locales/en";
 import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
 
-import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
+import type { GearTrend, GearVerdict, TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
 
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
 
@@ -232,6 +232,17 @@ export interface HotkeyCheck {
   problems: HotkeyProblem[];
 }
 
+/** `domain::inventory::Calibration`. */
+export interface InventoryCalibration {
+  client_width: number;
+  client_height: number;
+  first: [number, number];
+  last: [number, number];
+}
+
+/** `settings::F2Opens`. */
+export type F2Opens = "mini" | "overlay";
+
 export interface Settings {
   trade_enabled: boolean;
   trade_range_pct: number;
@@ -252,6 +263,14 @@ export interface Settings {
   wealth_add_stacks: boolean;
   /** "Vendor search hotkey": one press fills the game's search box (Ctrl+F, Ctrl+A, Ctrl+V once). Off by default. */
   vendor_hotkey: boolean;
+  /** What the price-check hotkey opens: the mini HUD's badge (default) or the full overlay. */
+  f2_opens: F2Opens;
+  /** "Inventory icons": arrows and prices on the remembered inventory cells (on by default). */
+  inventory_icons: boolean;
+  /** The game's inventory key, observed only (default `I`). */
+  inventory_key: string;
+  /** Calibrations per game client size; only the calibration commands change them. */
+  inventory_calibration: InventoryCalibration[];
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
@@ -317,6 +336,10 @@ export const DEFAULT_SETTINGS: Settings = {
   hotkey_update_wealth: false,
   wealth_add_stacks: false,
   vendor_hotkey: false,
+  f2_opens: "mini",
+  inventory_icons: true,
+  inventory_key: "I",
+  inventory_calibration: [],
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
   assistant_provider: "anthropic",
@@ -699,4 +722,51 @@ export interface GemCheck {
   name: string;
   uses: { label: string | null; skills: string[]; main: boolean; support: boolean }[];
   local: boolean;
+}
+
+/** `hud::Amount`. */
+export interface HudAmount {
+  amount: number;
+  unit: string;
+}
+
+/** `hud::BadgePrice`: in Exalted Orbs, or Divine Orbs from one divine up. */
+export interface HudPrice {
+  each: HudAmount;
+  stack: number | null;
+  total: HudAmount | null;
+  source: QuoteSource;
+  league: string;
+}
+
+/** `hud::Toast`. */
+export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory";
+
+/** `hud::IconCell`: one remembered inventory cell. */
+export interface HudIconCell {
+  column: number;
+  row: number;
+  trend: GearTrend | null;
+  price: HudAmount | null;
+}
+
+/** `hud::View`: the mini HUD's badge of an F2 press, or a toast. */
+export type HudView =
+  | {
+      kind: "item";
+      id: number;
+      name: string;
+      rarity: Rarity;
+      verdict: GearVerdict | null;
+      price: HudPrice | null;
+      loading: boolean;
+    }
+  | { kind: "toast"; toast: HudToast }
+  | { kind: "inventory"; columns: number; rows: number; cells: HudIconCell[] }
+  | { kind: "calibrate"; step: 0 | 1 };
+
+/** `hud::Shown`: the `hud` event and `get_hud`. */
+export interface HudShown {
+  view: HudView;
+  locale: string | null;
 }

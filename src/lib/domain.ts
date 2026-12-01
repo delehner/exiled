@@ -283,6 +283,15 @@ export interface SlotComparison {
   score: number;
 }
 
+/** `domain::GearTrend`: the mini HUD's arrow. */
+export type GearTrend = "upgrade" | "same" | "worse";
+
+/** `domain::GearVerdict`. */
+export interface GearVerdict {
+  slot: string;
+  trend: GearTrend;
+}
+
 /** `domain::UpgradeSource`. */
 export type UpgradeSource =
   | { kind: "checked"; price: Price | null }
