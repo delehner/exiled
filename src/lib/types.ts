@@ -67,7 +67,7 @@ export interface Quote {
   fetched_at: number | null;
   /** A stackable shown from poe2scout because poe.ninja could not be reached. */
   ninja_unreachable: boolean;
-  /** poe.ninja quotes: the item's own Exalted Orb pair, or its divine price at the divine rate. */
+  /** poe.ninja quotes: the item's own Exalted Orb pair, or its divine price at the divine rate; null for the Divine and Exalted Orbs (the rate itself). */
   ninja_pair: "exalted" | "divine" | null;
 }
 

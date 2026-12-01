@@ -16,6 +16,7 @@
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import type { WealthSnapshot, WealthView } from "./types";
 
@@ -212,7 +213,8 @@
     </p>
   {:else if data}
     <p class="note">
-      {t("wealth.empty", { league: league || t("wealth.thisLeague") })}
+      {t("wealth.emptyShort", { league: league || t("wealth.thisLeague") })}
+      <Hint tip={t("wealth.empty", { league: league || t("wealth.thisLeague") })} />
     </p>
   {/if}
 
@@ -220,10 +222,10 @@
     <span class="auto">{t("wealth.auto")}</span>
     {#if data?.gear}
       {t("wealth.gearAuto", { value: fmtNum(data.gear.value), unit: short(data.gear.unit) })}
-      {#if data.gear.priced_at}· {t("wealth.gearPricedAt", { date: dateTime(data.gear.priced_at) })}{/if}
       {#if data.gear.missing}· {t("wealth.gearMissing", { count: data.gear.missing })}{/if}
+      {#if data.gear.priced_at}<Hint tip={t("wealth.gearPricedAt", { date: dateTime(data.gear.priced_at) })} />{/if}
     {:else}
-      {t("wealth.gearNone")}
+      {t("wealth.gearNoneShort")} <Hint tip={t("wealth.gearNone")} />
     {/if}
   </p>
 

@@ -135,6 +135,9 @@
   <div class="head">
     <h3 id="gear-title">{t("gear.title")}</h3>
     {#if !session && !asking}<Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint>{/if}
+    {#if active && !session && !asking}
+      <button class="ico forget" aria-label={t("gear.forget")} title={t("gear.forget")} onclick={() => call("forget_character", { name: active.name })}><Icon name="close" size={14} /></button>
+    {/if}
   </div>
 
   {#if session}
@@ -245,9 +248,6 @@
       {#if active && !info?.has_code}
         <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
       {/if}
-      {#if active}
-        <button class="ico" aria-label={t("gear.forget")} title={t("gear.forget")} onclick={() => call("forget_character", { name: active.name })}><Icon name="close" size={14} /></button>
-      {/if}
     </div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -285,9 +285,13 @@
   .ico {
     display: inline-grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
+    width: 1.75rem;
+    height: 1.75rem;
     padding: 0;
+  }
+  /* Top right of the panel, so it never wraps under the actions at narrow widths. */
+  .forget {
+    margin-left: auto;
   }
   .step {
     font-size: var(--fs-md);

@@ -22,6 +22,7 @@
   import BigNumber from "./BigNumber.svelte";
   import Chip from "./Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
   import StatBullet from "./StatBullet.svelte";
 
@@ -185,14 +186,18 @@
 </script>
 
 <section class="upgrades" aria-labelledby="upgrades-title">
-  <h2 id="upgrades-title">{t("upgrades.title")}</h2>
-  <p class="actions"><button onclick={() => navigate({ view: "filter" })}>{t("filter.open")}</button></p>
+  <div class="h3row">
+    <h2 id="upgrades-title">{t("upgrades.title")}</h2>
+    <button onclick={() => navigate({ view: "filter" })}>{t("filter.open")}</button>
+  </div>
 
   {#if !context}
     <p class="muted">{t("common.loading")}</p>
   {:else if !context.has_build}
-    <p class="muted">{t("upgrades.noBuild")}</p>
-    <div class="actions"><button onclick={onopenbuild}>{t("upgrades.openBuild")}</button></div>
+    <p class="actions muted">
+      {t("upgrades.noBuildShort")} <Hint tip={t("upgrades.noBuild")} />
+      <button onclick={onopenbuild}>{t("upgrades.openBuild")}</button>
+    </p>
   {:else}
     {#if context.checked && context.checked.slots.length && (compare?.kind === "last_checked" || !slot)}
       <SlotCompare slots={context.checked.slots} initial={slot} />
@@ -203,10 +208,11 @@
     {/if}
 
     {#if !context.has_cost}
-      <p class="notice">
-        <Rich text={t("upgrades.noCost")}>{#snippet button()}<strong>{t("cost.priceBuild")}</strong>{/snippet}</Rich>
+      <p class="actions notice">
+        {t("upgrades.noCostShort")}
+        <Hint><p><Rich text={t("upgrades.noCost")}>{#snippet button()}<strong>{t("cost.priceBuild")}</strong>{/snippet}</Rich></p></Hint>
+        <button onclick={onopenbuild}>{t("upgrades.openBuild")}</button>
       </p>
-      <div class="actions"><button onclick={onopenbuild}>{t("upgrades.openBuild")}</button></div>
     {/if}
 
     <form
@@ -280,14 +286,13 @@
               <li>
                 <div class="row">
                   <span class="slot">{slotName(s.comparison.slot)}</span>
-                  <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip></span>
+                  <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip>{#if s.source.kind === "craft"}{" "}<Hint name={t("upgrades.how")}><p>{textOf(s.source.plan.method_text, s.source.plan.method)}</p></Hint>{/if}</span>
                   <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(s.cost, plan.divine_price, plan.base_unit)}{/if} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
                   <span class="gain"><span aria-hidden="true">▲</span> +{formatNumber(step.marginal_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
                   <span>{t("upgrades.total", { cost: money(step.cumulative_cost, plan.divine_price, plan.base_unit) })}</span>
                 </div>
-                {#if s.source.kind === "craft"}<p class="reason">{textOf(s.source.plan.method_text, s.source.plan.method)}</p>{/if}
                 <span class="meter" aria-hidden="true"><span style:width="{Math.min(100, Math.max(6, (step.marginal_gain / Math.max(0.0001, plan.total_gain)) * 100))}%"></span></span>
                 <details>
                   <summary>{t("upgrades.how")}</summary>
@@ -305,7 +310,7 @@
         {#if plan.unpriced.length}<p class="muted">{t("upgrades.unpriced", { slots: plan.unpriced.map(slotName).join(", ") })}</p>{/if}
       {/if}
 
-      <h3>{t("upgrades.bySlot")}</h3>
+      <h3>{t("upgrades.bySlot")} <Hint tip={t("upgrades.bySlotSort")} /></h3>
       {#if report.suggestions.length === 0}
         <p class="muted">{budget !== null ? t("upgrades.noneInBudget") : t("upgrades.none")}</p>
       {:else}
@@ -314,7 +319,7 @@
             <li class:negative={s.comparison.score <= 0}>
               <div class="row">
                 <span class="slot">{slotName(s.comparison.slot)}</span>
-                <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip></span>
+                <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip>{#if s.source.kind === "craft"}{" "}<Hint name={t("upgrades.how")}><p>{textOf(s.source.plan.method_text, s.source.plan.method)}</p></Hint>{/if}</span>
                 <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), unit())} />{:else}{money(s.cost, divinePrice(), unit())}{/if} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
@@ -325,7 +330,6 @@
                   >
                 {/if}
               </div>
-              {#if s.source.kind === "craft"}<p class="reason">{textOf(s.source.plan.method_text, s.source.plan.method)}</p>{/if}
               <span class="meter" class:down={s.comparison.score <= 0} aria-hidden="true"><span style:width="{Math.min(100, Math.max(6, (Math.abs(s.comparison.score) / maxGain) * 100))}%"></span></span>
               {#each moved(s) as d}
                 <StatBullet label={short(d.template)} current={d.current ?? 0} candidate={d.candidate ?? 0} target={d.target} />
@@ -367,6 +371,7 @@
     align-items: center;
     gap: var(--space-2);
   }
+  .h3row h2,
   .h3row h3 {
     flex: 1;
     min-width: 0;

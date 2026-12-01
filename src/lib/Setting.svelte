@@ -1,13 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { t } from "./i18n/index.svelte";
-  import InfoPanel from "./InfoPanel.svelte";
-  import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
 
-  // One setting row: the control on the first line, its help below. Help that discloses what is
-  // read or sent (`visible`) stays on screen next to the control, as the control's
-  // `aria-describedby` target (`id`); any other help is one tap away behind (i).
+  // One setting row: the control on the first line. Help that discloses what is read or sent
+  // (`visible`) stays on screen below it as one short line, the control's `aria-describedby`
+  // target (`id`); any other help floats behind (i) (tap, focus or hover), never as a paragraph.
   let {
     note,
     children,
@@ -15,15 +13,14 @@
     short = "",
     id = `note-${Math.random().toString(36).slice(2, 9)}`,
   }: { note: Snippet; children: Snippet; visible?: boolean; short?: string; id?: string } = $props();
-  let open = $state(false);
 </script>
 
 <div class="setting">
   <div class="line">
     {@render children()}
-    {#if !visible}<InfoTip label={t("common.moreInfo")} bind:open panel={false} controls={id} />{/if}
+    {#if !visible}<Hint name={t("common.moreInfo")}>{@render note()}</Hint>{/if}
   </div>
-  {#if visible && short}<p {id} class="note">{short} <Hint tip="" name={t("common.moreInfo")}>{@render note()}</Hint></p>{:else if visible}<p {id} class="note">{@render note()}</p>{:else if open}<InfoPanel {id}>{@render note()}</InfoPanel>{/if}
+  {#if visible && short}<p {id} class="note">{short} <Hint tip="" name={t("common.moreInfo")}>{@render note()}</Hint></p>{:else if visible}<p {id} class="note">{@render note()}</p>{/if}
 </div>
 
 <style>

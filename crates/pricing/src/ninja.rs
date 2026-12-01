@@ -95,8 +95,6 @@ struct ItemRef {
 #[derive(Clone)]
 struct Price {
     exalted: f64,
-    /// Price in divine (the overview's own number), to weigh a pair's volume.
-    divine: f64,
     per_hour: Option<f64>,
     /// The id of the item's details page (`detailsId`).
     details: String,
@@ -129,16 +127,18 @@ pub(crate) struct Pair {
 
 impl Pair {
     /// The Exalted Orb pair of a details answer, when it has a rate and at least one unit
-    /// of the item (worth `divine` each) traded in it; `None` otherwise.
-    fn parse(body: &[u8], divine: f64) -> Option<Self> {
+    /// of the item traded in it; `None` otherwise. The volume (in divine) is counted in
+    /// units at the pair's own price in divine (its rate over `divine_in_exalted`), not at
+    /// the overview's price.
+    fn parse(body: &[u8], divine_in_exalted: f64) -> Option<Self> {
         let details = serde_json::from_slice::<Details>(body).ok()?;
         let line = details.pairs.iter().find(|p| p.id == PAIR_EXALTED)?;
         let rate = line.rate.filter(|r| r.is_finite() && *r > 0.0)?;
         let volume = line.volume_primary_value.filter(|v| v.is_finite())?;
-        if !(divine.is_finite() && divine > 0.0) {
+        if !(divine_in_exalted.is_finite() && divine_in_exalted > 0.0) {
             return None;
         }
-        let per_hour = volume / divine;
+        let per_hour = volume / (rate / divine_in_exalted);
         (per_hour >= 1.0).then_some(Self {
             exalted: rate,
             per_hour,
@@ -188,7 +188,6 @@ impl Category {
                 name.to_lowercase(),
                 Price {
                     exalted: value * rate,
-                    divine: value,
                     per_hour,
                     details: format!("{category}/{details}"),
                 },
@@ -243,9 +242,9 @@ impl Loaded {
         loaded
     }
 
-    /// Where to ask for the details of `name` (`<category>/<detailsId>`) and its price in
-    /// divine, or `None` for the Divine and Exalted Orbs (priced by the rate itself) and
-    /// items poe.ninja does not list.
+    /// Where to ask for the details of `name` (`<category>/<detailsId>`) and the divine
+    /// rate in exalted (to count the pair's volume in units), or `None` for the Divine and
+    /// Exalted Orbs (priced by the rate itself) and items poe.ninja does not list.
     pub(crate) fn details_of(&self, name: &str) -> Option<(String, f64)> {
         let key = name.to_lowercase();
         if key == "divine orb" || key == "exalted orb" {
@@ -253,11 +252,12 @@ impl Loaded {
         }
         self.prices
             .get(&key)
-            .map(|(p, _)| (p.details.clone(), p.divine))
+            .map(|(p, _)| (p.details.clone(), self.divine_in_exalted))
     }
 
     /// The price of `name`: from its Exalted Orb `pair` when there is one, else the
-    /// overview's divine price converted at the divine rate.
+    /// overview's divine price converted at the divine rate. The Divine and Exalted Orbs
+    /// are the rate itself: no pair is named (`ninja_pair` is `None`).
     pub(crate) fn quote(&self, name: &str, pair: Option<Pair>) -> Option<Quote> {
         let key = name.to_lowercase();
         let own = self.prices.get(&key);
@@ -297,14 +297,14 @@ impl Loaded {
             icon: None,
             fetched_at: Some(fetched),
             ninja_unreachable: false,
-            ninja_pair: Some(
+            ninja_pair: (!rate_itself).then(|| {
                 if pair.is_some() {
                     PAIR_EXALTED
                 } else {
                     PAIR_DIVINE
                 }
-                .into(),
-            ),
+                .into()
+            }),
         })
     }
 }
@@ -470,7 +470,12 @@ impl Client {
     /// request, capped at `DETAILS_CAP`, reused for `refresh` per league and item (a failed
     /// answer for `retry_pause`). `None` while poe.ninja is left alone, for another league
     /// than the one last asked, or when the pair has too little volume.
-    pub(crate) async fn pair(&self, league: &str, details: &str, divine: f64) -> Option<Pair> {
+    pub(crate) async fn pair(
+        &self,
+        league: &str,
+        details: &str,
+        divine_in_exalted: f64,
+    ) -> Option<Pair> {
         let key = league.to_lowercase();
         {
             let state = lock(&self.state);
@@ -498,7 +503,7 @@ impl Client {
             .await
             .unwrap_or(Fetched::Unreachable);
         let (pair, keep) = match fetched {
-            Fetched::Body(body) => (Pair::parse(&body, divine), self.refresh),
+            Fetched::Body(body) => (Pair::parse(&body, divine_in_exalted), self.refresh),
             Fetched::Nothing => (None, self.refresh),
             Fetched::Failed | Fetched::Unreachable => (None, self.retry_pause),
         };
@@ -607,14 +612,18 @@ mod tests {
     #[test]
     fn the_exalted_pair_wins_when_it_traded() {
         let l = loaded();
-        let (details, divine) = l.details_of("Omen of Amelioration").unwrap();
+        let (details, rate) = l.details_of("Omen of Amelioration").unwrap();
         assert_eq!(details, "Ritual/omen-of-amelioration");
-        assert!((divine - 0.2018).abs() < 1e-9);
-        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), divine).unwrap();
+        assert_eq!(rate, l.divine_in_exalted);
+        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), rate).unwrap();
         let q = l.quote("Omen of Amelioration", Some(pair)).unwrap();
         assert_eq!((q.value, q.unit.as_str()), (45.86, "Exalted Orb"));
         assert_eq!(q.ninja_pair.as_deref(), Some(PAIR_EXALTED));
-        assert_eq!(q.volume, Some(4), "0.8773 div traded / 0.2018 div each");
+        assert_eq!(
+            q.volume,
+            Some(9),
+            "0.8773 div traded / (45.86 ex / 489.8 ex per div) each, not / 0.2018 div"
+        );
 
         let q = l.quote("Omen of Amelioration", None).unwrap();
         assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
@@ -623,14 +632,14 @@ mod tests {
 
     #[test]
     fn a_thin_or_missing_exalted_pair_is_ignored() {
-        // 0.0003416 div traded at 0.25 ex, for an essence worth 0.0667 div.
-        assert!(Pair::parse(DETAILS_THIN.as_bytes(), 0.06667).is_none());
+        // 0.0003416 div traded at 0.25 ex (0.00051 div): 0.67 of one unit.
+        assert!(Pair::parse(DETAILS_THIN.as_bytes(), 489.8).is_none());
         let no_rate = DETAILS_OMEN.replace("\"rate\":45.86,", "");
-        assert!(Pair::parse(no_rate.as_bytes(), 0.2018).is_none());
+        assert!(Pair::parse(no_rate.as_bytes(), 489.8).is_none());
         let no_exalted =
             DETAILS_OMEN.replace("\"id\":\"exalted\",\"rate\"", "\"id\":\"other\",\"rate\"");
-        assert!(Pair::parse(no_exalted.as_bytes(), 0.2018).is_none());
-        assert!(Pair::parse(b"<html>", 0.2018).is_none());
+        assert!(Pair::parse(no_exalted.as_bytes(), 489.8).is_none());
+        assert!(Pair::parse(b"<html>", 489.8).is_none());
         assert!(Pair::parse(DETAILS_OMEN.as_bytes(), 0.0).is_none());
     }
 
@@ -640,8 +649,13 @@ mod tests {
         assert!(l.details_of("Divine Orb").is_none());
         assert!(l.details_of("Exalted Orb").is_none());
         assert!(l.details_of("Unknown").is_none());
-        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), 0.2018);
-        assert_eq!(l.quote("Exalted Orb", pair).unwrap().value, 1.0);
+        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), 489.8);
+        let ex = l.quote("Exalted Orb", pair).unwrap();
+        assert_eq!(ex.value, 1.0);
+        assert_eq!(ex.ninja_pair, None, "the rate itself, not a pair");
+        let div = l.quote("Divine Orb", None).unwrap();
+        assert_eq!((div.value, div.unit.as_str()), (1.0, "Divine Orb"));
+        assert_eq!(div.ninja_pair, None, "the rate itself, not \"via Divine\"");
         assert!(l.quote("Unknown", pair).is_none());
     }
 

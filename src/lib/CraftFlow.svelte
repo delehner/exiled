@@ -6,6 +6,7 @@
   import CraftIcon from "./CraftIcon.svelte";
   import Chip from "./Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
   import { iconOf } from "./moneyStore.svelte";
   import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
   // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
@@ -138,11 +139,16 @@
 </script>
 
 <div class="flow" bind:this={root} role="group" aria-label={t("craft.flow.label")}>
-  {#if plan.flow_approximate}<p class="approx">
-      <Chip tone="caution" glyph="!">{t("craft.flow.approxShort")}</Chip>
-      <InfoTip label={t("common.moreInfo")}>{t("craft.flow.approx")}</InfoTip>
+  {#if plan.flow_approximate || isPolicy}<p class="approx">
+      {#if plan.flow_approximate}
+        <Chip tone="caution" glyph="!">{t("craft.flow.approxShort")}</Chip>
+        <InfoTip label={t("common.moreInfo")}
+          ><p>{t("craft.flow.approx")}</p>{#if isPolicy}<p>{t("craft.flow.policyNote")}</p>{/if}</InfoTip
+        >
+      {:else}
+        <Hint name={t("craft.flow.label")} tip={t("craft.flow.policyNote")} />
+      {/if}
     </p>{/if}
-  {#if isPolicy}<p class="policy" role="note">{t("craft.flow.policyNote")}</p>{/if}
   <div class="end base">
     <strong>{t("craft.flow.start")}</strong>
     <span>{baseName}</span>
@@ -273,10 +279,6 @@
     align-items: center;
     gap: var(--space-2);
     margin: 0 0 6px;
-  }
-  .policy {
-    margin: 0 0 6px;
-    color: var(--text-muted);
   }
   .others {
     display: flex;
