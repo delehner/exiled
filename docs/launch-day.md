@@ -17,7 +17,7 @@ Path of Exile 2 1.0 launches on **2026-12-11**. Item text, leagues and the trade
 
 ## First hour: captures
 
-Hover each item and press the price-check hotkey (**F2** by default; with **Copy the item for me** off, press **Ctrl+C** first); note what the overlay shows (parsed fields, price, message). The item text stays on the clipboard after the check: save the text of every item, whether or not exiled got it right, into a file per item. Use the English client first; then, if possible, capture a rare (Ctrl+C and Ctrl+Alt+C), a currency stack and a unique in each other client language (pt-BR, es, ru, ja, ko): they replace the synthetic fixtures in `crates/item_parser/tests/fixtures/localized/` and give the header words and markers for `xtask/rules/item-text/<code>.json`. Run **App: Data** once the trade sites show 1.0's stats.
+Hover each item and press the Select item hotkey (**F2** by default; with **Copy the item for me** off, press **Ctrl+C** first); note what the overlay shows (parsed fields, price, message). The item text stays on the clipboard after the check: save the text of every item, whether or not exiled got it right, into a file per item. Use the English client first; then, if possible, capture a rare (Ctrl+C and Ctrl+Alt+C), a currency stack and a unique in each other client language (pt-BR, es, ru, ja, ko): they replace the synthetic fixtures in `crates/item_parser/tests/fixtures/localized/` and give the header words and markers for `xtask/rules/item-text/<code>.json`. Run **App: Data** once the trade sites show 1.0's stats.
 
 | # | Item | What to check |
 | --- | --- | --- |
