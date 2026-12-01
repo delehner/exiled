@@ -114,6 +114,10 @@
     <p class="note buy">{t("hub.buy.note")}</p>
   {/if}
 
+  {#if page.listings.length === 0}
+    <p class="note" role="status">{t("hub.listings.noPrices")}</p>
+  {/if}
+
   <ol>
     {#each page.listings as l (l.id)}
       <li>
