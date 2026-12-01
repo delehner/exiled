@@ -20,7 +20,7 @@ Código: `crates/filter/src/document.rs`, `crates/filter/src/syntax.rs`
 
 O app MUST NOT listar nem ler a pasta de filtros antes de o jogador confirmá-la. A proposta SHALL ser `Documents\My Games\Path of Exile 2` (Known Folder, segue o OneDrive); a escolha fica em `settings.json`. A listagem SHALL ter só os `*.filter` do primeiro nível (nunca `OnlineFilters`), abertos só para leitura, com acesso compartilhado, até 5 MiB.
 
-Código: `src-tauri/src/filter.rs` (`filter_folder`, `filter_set_folder`, `filter_list`, `filter_read`)
+Código: `src-tauri/src/filter.rs` (`filter_folder_status`, `filter_set_folder`, `filter_list`, `filter::store::read`)
 
 #### Scenario: Primeiro uso
 
@@ -66,7 +66,7 @@ Código: `crates/filter/src/generate.rs` (`hide_block`, `EQUIPMENT_CLASSES`)
 
 ### Requirement: Arquivo novo, original intacto
 
-O resultado SHALL ser um texto novo: cabeçalho (versão, data, origem, build, preços, atribuição, como voltar), blocos do exiled e a cópia intacta do original, ou, só com a flag `loot_filter_import` (desligada), um `Import` dele. O app MUST reler o resultado e não oferecê-lo se a releitura diferir, houver regra fora da lista ou a cópia não estiver intacta. Nome: `exiled - <nome original>.filter`, sem caracteres inválidos no Windows.
+O resultado SHALL ser um texto novo: cabeçalho (versão, data, origem, build, preços, atribuição, como voltar), blocos do exiled e a cópia intacta do original, ou, só com a flag `settings.loot_filter.import_mode` (desligada), um `Import` dele. O app MUST reler o resultado e não oferecê-lo se a releitura diferir, houver regra fora da lista ou a cópia não estiver intacta. Nome: `exiled - <nome original>.filter`, sem caracteres inválidos no Windows.
 
 Código: `crates/filter/src/compose.rs`
 
@@ -82,7 +82,7 @@ Código: `crates/filter/src/compose.rs`
 
 ### Requirement: Salvar só pelo diálogo
 
-O app SHALL escrever o `.filter` só no clique em "Save filter" e só no caminho confirmado num diálogo nativo de salvar (Windows) que começa na pasta de filtros confirmada. O gravador é o mesmo do `.build`: nunca cria pasta, nunca substitui sem a pergunta do diálogo nem um arquivo cujo nome o app alterou. O app MUST NOT escrever em `OnlineFilters` nem alterar, renomear ou apagar arquivo existente.
+O app SHALL escrever o `.filter` só no clique em "Save filter", no caminho confirmado num diálogo nativo de salvar que começa na pasta de filtros confirmada. O `.filter` só cria arquivos novos e MUST NOT substituir nenhum (nome começando com `exiled - `; se já existe, o diálogo propõe `exiled - <nome> (2).filter`). Nunca cria pasta, nem escreve em `OnlineFilters`.
 
 Código: `src-tauri/src/fs_save.rs`, `src-tauri/src/filter.rs` (`filter_save`)
 
@@ -91,10 +91,15 @@ Código: `src-tauri/src/fs_save.rs`, `src-tauri/src/filter.rs` (`filter_save`)
 - **WHEN** o jogador fecha o diálogo
 - **THEN** nada é escrito
 
-#### Scenario: Nome sem extensão
+#### Scenario: Nome de um filtro existente
 
-- **WHEN** o jogador digita um nome sem `.filter` e já existe um arquivo com o nome acrescido
-- **THEN** o arquivo existente não é substituído e o app pede outro nome
+- **WHEN** o jogador escolhe no diálogo o nome de um arquivo existente, ou um nome que não começa com `exiled - `
+- **THEN** nada é escrito e o arquivo existente fica intacto
+
+#### Scenario: Colisão na sugestão
+
+- **WHEN** `exiled - <nome>.filter` já existe na pasta
+- **THEN** o diálogo sugere `exiled - <nome> (2).filter`
 
 ### Requirement: Sem entrada no jogo
 
@@ -109,14 +114,14 @@ Código: `src/lib/FilterPanel.svelte`
 
 ### Requirement: Filtro do NeverSink sob demanda
 
-O app SHALL baixar o filtro PoE2 do NeverSink (MIT) só no clique do jogador, do GitHub oficial (`NeverSinkDev/NeverSink-Filter-for-PoE2`) na versão fixada no código, conferir o sha256 fixado, guardar no cache do app (nunca na pasta do jogo nem no repositório) e manter o cabeçalho e os créditos como estão. Um download com tamanho ou hash diferente MUST ser recusado. O rigor (sete níveis) SHALL escolher o arquivo.
+O app SHALL baixar o filtro PoE2 do NeverSink (MIT) só no clique, do GitHub oficial na versão e commit fixados no código, conferir tamanho e sha256 fixados (também ao ler o cache) e guardá-lo no cache do app, nunca na pasta do jogo nem no repositório, com o cabeçalho e os créditos intactos. Divergência MUST ser recusada. O rigor (sete níveis) escolhe o arquivo.
 
-Código: `src-tauri/src/filter.rs` (`filter_download_neversink`, `NEVERSINK`)
+Código: `src-tauri/src/filter.rs` (`filter_download_neversink`), `crates/filter/src/neversink.rs` (`PINS`, `read_cached`)
 
 #### Scenario: Hash diferente
 
-- **WHEN** o arquivo baixado tem outro sha256
-- **THEN** ele é descartado e a tela mostra o erro
+- **WHEN** o arquivo baixado, ou o do cache, tem o tamanho certo mas outro sha256
+- **THEN** ele é descartado, o cache não conta como baixado e o botão de baixar volta
 
 ### Requirement: FilterBlade só como link
 

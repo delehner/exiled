@@ -75,7 +75,7 @@ pub fn list(dir: &Path) -> Result<Vec<FilterFile>, StoreError> {
 pub fn is_filter_name(name: &str) -> bool {
     name.len() <= 255
         && name.len() > ".filter".len()
-        && name.ends_with(".filter")
+        && name.to_ascii_lowercase().ends_with(".filter")
         && !name.contains(['/', '\\', ':', '\0'])
         && !name.starts_with('.')
         && !name.chars().any(char::is_control)
@@ -145,6 +145,8 @@ mod tests {
         let d = dir("read");
         fs::write(d.join("a.filter"), "Show\r\n").unwrap();
         assert_eq!(read(&d, "a.filter").unwrap(), "Show\r\n");
+        fs::write(d.join("Upper.FILTER"), "Show\n").unwrap();
+        assert!(read(&d, "Upper.FILTER").is_ok());
         for bad in [
             "../a.filter",
             "sub/a.filter",

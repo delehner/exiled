@@ -1,6 +1,6 @@
 <script lang="ts">
   import { textOf } from "./i18n/text";
-  import { formatNumber, t } from "./i18n/index.svelte";
+  import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
   import { reasonText } from "./i18n/errors";
@@ -20,6 +20,7 @@
   import type { GearProgression, GuidePosition, GuideStep } from "./domain";
   import { navigate } from "./nav.svelte";
   import type { Quote, SearchError } from "./types";
+  import InfoTip from "./InfoTip.svelte";
 
   /** `guide::GuideView` (src-tauri/src/guide.rs). */
   interface GuideView {
@@ -251,10 +252,33 @@
     }
   });
 
+  const ICON: Record<string, string> = {
+    passives: "M12 3a3 3 0 100 6 3 3 0 000-6z M5 18a2.5 2.5 0 100 5 M19 18a2.5 2.5 0 100 5 M12 9v4 M12 13l-6 5 M12 13l6 5",
+    ascendancy: "M12 3l2.6 5.6 6 .7-4.4 4.1 1.2 6L12 16.5 6.6 19.4l1.2-6L3.4 9.3l6-.7z",
+    gem: "M7 4h10l4 5-9 11L3 9z M3 9h18 M9 4l3 5 3-5 M12 9v11",
+    gear: "M8 4l-4 3 2 4 2-1v10h8V10l2 1 2-4-4-3-4 2z",
+    note: "M6 3h9l3 3v15H6z M9 10h6 M9 14h6",
+  };
+  const KIND_WORD: Record<string, MessageKey> = {
+    passives: "guide.kind.passives",
+    ascendancy: "guide.kind.ascendancy",
+    gem: "guide.kind.gem",
+    gear: "guide.kind.gear",
+    note: "guide.kind.note",
+  };
+
   function slotOf(step: GuideStep): string | null {
     return step.kind.kind === "gear" ? (step.kind.target.slots[0] ?? null) : null;
   }
 </script>
+
+{#snippet kindIcon(kind: string)}
+  <span class="kind {kind}" title={t(KIND_WORD[kind] ?? "guide.kind.note")}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" focusable="false" role="img" aria-label={t(KIND_WORD[kind] ?? "guide.kind.note")}
+      ><path d={ICON[kind] ?? ICON.note} /></svg
+    >
+  </span>
+{/snippet}
 
 <section class="guide" aria-labelledby="guide-title">
   <h2 id="guide-title">{t("guide.title")}</h2>
@@ -276,7 +300,7 @@
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    <aside class="import-tip" aria-label={t("guide.tip.label")}>
+    <InfoTip label={t("guide.tip.label")}>
       <Rich text={t("guide.tip")}
         >{#snippet title()}<strong>{t("guide.tip.title")}</strong>{/snippet}{#snippet planner()}<em
             >{t("guide.tip.planner")}</em
@@ -288,7 +312,12 @@
       >
       {#if !guide.tree.loaded}<br />{t("guide.tip.needsTree")}{/if}
       {#if saveNote}<br /><span class:error={saveError}>{saveNote}</span>{/if}
-    </aside>
+    </InfoTip>
+
+
+    {#if guide.steps.length}
+      <p class="progress"><progress max={guide.steps.length} value={guide.position.done + done.size} aria-hidden="true"></progress>{t("guide.progress", { done: guide.position.done + done.size, total: guide.steps.length })}</p>
+    {/if}
 
     {#if upcoming.length === 0}
       <p class="muted">{t("guide.nothingLeft", { count: guide.position.done })}</p>
@@ -299,7 +328,8 @@
           <li class={step.kind.kind}>
             <label>
               <input type="checkbox" checked={done.has(step.id)} onchange={() => toggleDone(step.id)} />
-              <span class="lvl">{step.level ?? "·"}</span>
+              <span class="lvl" title={t("build.level", { level: step.level ?? "?" })}>{step.level ?? "·"}</span>
+              {@render kindIcon(step.kind.kind)}
               <span class="text">{textOf(step.message, step.text)}</span>
             </label>
             {#if slot}
@@ -340,7 +370,8 @@
             <li class={step.kind.kind}>
               <label>
                 <input type="checkbox" checked onchange={() => toggleDone(step.id)} />
-                <span class="lvl">{step.level ?? "·"}</span>
+                <span class="lvl" title={t("build.level", { level: step.level ?? "?" })}>{step.level ?? "·"}</span>
+                {@render kindIcon(step.kind.kind)}
                 <span class="text">{textOf(step.message, step.text)}</span>
               </label>
             </li>
@@ -350,8 +381,10 @@
     {/if}
 
     {#if guide.gear.length > 0}
-      <h3>{t("guide.gear.title", { level: gearLevel ?? "?" })}</h3>
-      <p class="muted">{t("guide.gear.intro")}</p>
+      <h3>
+        {t("guide.gear.title", { level: gearLevel ?? "?" })}
+        <InfoTip label={t("common.moreInfo")}><p>{t("guide.gear.intro")}</p></InfoTip>
+      </h3>
       <ul class="gear">
         {#each guide.gear as g (g.slots[0])}
           {@const slot = g.slots[0]}
@@ -362,6 +395,9 @@
               <span class="now">{t("guide.gear.wearable", { level: g.goal_level ?? "?" })}</span>
             {/if}
             <span class="now">{t("guide.gear.now", { text: textOf(g.now_message, g.now_text) })}</span>
+            <span class="frac"
+              ><progress max="100" value={Math.round(g.fraction * 100)} aria-hidden="true"></progress>{t("guide.gear.fraction", { percent: Math.round(g.fraction * 100) })}</span
+            >
             <span class="actions">
               <button class="link" disabled={price?.state === "busy"} onclick={() => priceGear(slot)}
                 >{price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}</button
@@ -394,14 +430,16 @@
       </ul>
     {/if}
 
-    <p class="muted">
-      {t("guide.levelsFrom")}
-      {#if guide.tree.loaded}
-        {t("guide.treeLoaded", { version: guide.tree.game_version ?? "?" })}
-      {:else}
-        {t("guide.treeMissing", { note: guide.tree.note ? ` (${guide.tree.note})` : "" })}
-      {/if}
-    </p>
+    <InfoTip label={t("common.moreInfo")}>
+      <p>
+        {t("guide.levelsFrom")}
+        {#if guide.tree.loaded}
+          {t("guide.treeLoaded", { version: guide.tree.game_version ?? "?" })}
+        {:else}
+          {t("guide.treeMissing", { note: guide.tree.note ? ` (${guide.tree.note})` : "" })}
+        {/if}
+      </p>
+    </InfoTip>
   {/if}
 </section>
 
@@ -441,13 +479,62 @@
   .steps label {
     display: flex;
     gap: 6px;
-    align-items: baseline;
+    align-items: center;
     cursor: pointer;
   }
   .lvl {
-    min-width: 2em;
+    flex: none;
+    min-width: 2.2em;
+    padding: 0 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 99px;
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+    text-align: center;
+  }
+  .kind {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--text-2);
+    background: var(--surface-sunken);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .kind.gem {
+    color: var(--info);
+  }
+  .kind.ascendancy {
+    color: var(--accent);
+  }
+  .kind.gear {
+    color: var(--r-rare);
+  }
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 4px 0;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
-    text-align: right;
+  }
+  .progress progress,
+  .frac progress {
+    flex: 1;
+    min-width: 60px;
+    max-width: 160px;
+    height: 8px;
+    accent-color: var(--primary);
+  }
+  .frac {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
   li.gem .text {
     color: var(--info);
@@ -458,22 +545,12 @@
   li.ascendancy .text {
     color: var(--accent);
   }
-  .import-tip {
-    margin: 6px 0;
-    padding: 6px 8px;
-    font-size: var(--fs-xs);
-    line-height: 1.4;
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--accent);
-    border-radius: var(--radius);
-  }
-  .import-tip .save-build {
+  .save-build {
     margin: 0 2px;
     padding: 0 6px;
     font-size: var(--fs-xs);
   }
-  .import-tip code {
+  code {
     font-size: var(--fs-2xs);
     color: var(--accent);
   }

@@ -19,6 +19,11 @@
   import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./money.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
+  import BigNumber from "./BigNumber.svelte";
+  import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import StackedBar, { type BarPart } from "./StackedBar.svelte";
+  import StatBullet from "./StatBullet.svelte";
 
   interface UpgradeContext {
     has_build: boolean;
@@ -158,6 +163,38 @@
     recommended: "cost.tier.recommended",
     ideal: "cost.tier.ideal",
   };
+  const maxGain = $derived(Math.max(0.0001, ...(report?.suggestions ?? []).map((x) => Math.abs(x.comparison.score))));
+  const maxEff = $derived(Math.max(0.0001, ...(report?.suggestions ?? []).map((x) => x.gain_per_divine ?? 0)));
+  const shortSource = (s: UpgradeSuggestion) => (s.source.kind === "craft" ? t("craft.vs.craft") : sourceLabel(s));
+  const sourceGlyph = (s: UpgradeSuggestion) => (s.source.kind === "craft" ? "⚒" : s.source.kind === "buy" ? "$" : "✓");
+
+  /** The stats a suggestion moves most, for the bullet bars. */
+  function moved(s: UpgradeSuggestion) {
+    return s.comparison.deltas
+      .map((d) => ({ d, change: (d.candidate ?? 0) - (d.current ?? 0) }))
+      .filter((x) => x.change !== 0)
+      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+      .slice(0, 3)
+      .map((x) => x.d);
+  }
+
+  const gaugeParts = $derived.by<BarPart[]>(() => {
+    const p = plan;
+    if (!p) return [];
+    const parts: BarPart[] = p.steps
+      .filter((st) => st.suggestion.cost !== null && st.suggestion.cost > 0)
+      .map((st, i) => ({
+        id: `${i}-${st.suggestion.comparison.slot}`,
+        value: st.suggestion.cost ?? 0,
+        tone: st.suggestion.source.kind === "craft" ? "info" : "good",
+        label: `${slotName(st.suggestion.comparison.slot)}: ${money(st.suggestion.cost, p.divine_price, p.base_unit)}`,
+      }));
+    if (p.budget !== null && p.budget > p.total_cost) {
+      parts.push({ id: "left", value: p.budget - p.total_cost, tone: "neutral", label: t("upgrades.budgetLeft") });
+    }
+    return parts;
+  });
+
   const tierName = (tier: string) => (TIERS[tier] ? t(TIERS[tier]) : tier);
 </script>
 
@@ -214,7 +251,13 @@
       {#each report.notes as note}<p class="muted">{note}</p>{/each}
 
       {#if plan}
-        <h3>{t("upgrades.investFirst")}</h3>
+        <h3>
+          {t("upgrades.investFirst")}
+          <InfoTip label={t("common.moreInfo")}>
+            <p>{t(view === "conservative" ? "upgrades.solverP90" : "upgrades.solverMean", { solver: t(SOLVER[plan.solver]) })}</p>
+            <p>{t("upgrades.gainNote")}</p>
+          </InfoTip>
+        </h3>
         <div class="views" role="radiogroup" aria-label={t("upgrades.costView")}>
           <button role="radio" aria-checked={view === "expected"} class:active={view === "expected"} onclick={() => (view = "expected")}
             >{t("upgrades.expected")}</button
@@ -226,13 +269,22 @@
             onclick={() => (view = "conservative")}>{t("upgrades.conservative")}</button
           >
         </div>
-        <p class="summary">
-          {#if units.rates && plan.total_cost != null}<Money {...moneyIn(plan.total_cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(plan.total_cost, plan.divine_price, plan.base_unit)}{/if}{plan.budget !== null
-            ? ` ${t("upgrades.ofBudget", { budget: money(plan.budget, plan.divine_price, plan.base_unit) })}`
-            : ""} · {t("upgrades.gain", { gain: formatNumber(plan.total_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
-          {#if plan.fit_chance !== null}· {t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}{/if}
-        </p>
-        <p class="muted">{t(view === "conservative" ? "upgrades.solverP90" : "upgrades.solverMean", { solver: t(SOLVER[plan.solver]) })}</p>
+        <div class="gauge">
+          <BigNumber
+            size="md"
+            label={t("upgrades.spend")}
+            note={plan.budget !== null ? t("upgrades.ofBudget", { budget: money(plan.budget, plan.divine_price, plan.base_unit) }) : ""}
+          >
+            {#if units.rates && plan.total_cost != null}<Money {...moneyIn(plan.total_cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(plan.total_cost, plan.divine_price, plan.base_unit)}{/if}
+          </BigNumber>
+          <div class="chips">
+            <Chip tone="good" glyph="▲">{t("upgrades.gain", { gain: formatNumber(plan.total_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</Chip>
+            {#if plan.fit_chance !== null}<Chip tone={plan.fit_chance >= 0.75 ? "good" : plan.fit_chance >= 0.5 ? "caution" : "bad"}>{t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}</Chip>{/if}
+          </div>
+          {#if gaugeParts.length}
+            <StackedBar parts={gaugeParts} summary={t("upgrades.gauge", { spent: money(plan.total_cost, plan.divine_price, plan.base_unit), budget: plan.budget !== null ? money(plan.budget, plan.divine_price, plan.base_unit) : "∞" })} />
+          {/if}
+        </div>
         {#if plan.steps.length === 0}
           <p class="muted">{t("upgrades.nothing")}</p>
         {:else}
@@ -242,13 +294,15 @@
               <li>
                 <div class="row">
                   <span class="slot">{slotName(s.comparison.slot)}</span>
-                  <span class="what">{sourceLabel(s)}</span>
+                  <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip></span>
                   <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(s.cost, plan.divine_price, plan.base_unit)}{/if} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
-                  <span>+{formatNumber(step.marginal_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
+                  <span class="gain"><span aria-hidden="true">▲</span> +{formatNumber(step.marginal_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
                   <span>{t("upgrades.total", { cost: money(step.cumulative_cost, plan.divine_price, plan.base_unit) })}</span>
                 </div>
+                {#if s.source.kind === "craft"}<p class="reason">{textOf(s.source.plan.method_text, s.source.plan.method)}</p>{/if}
+                <span class="meter" aria-hidden="true"><span style:width="{Math.min(100, Math.max(6, (step.marginal_gain / Math.max(0.0001, plan.total_gain)) * 100))}%"></span></span>
                 <details>
                   <summary>{t("upgrades.how")}</summary>
                   <ul class="guide">
@@ -274,18 +328,28 @@
             <li class:negative={s.comparison.score <= 0}>
               <div class="row">
                 <span class="slot">{slotName(s.comparison.slot)}</span>
-                <span class="what">{sourceLabel(s)}</span>
+                <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip></span>
                 <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), unit())} />{:else}{money(s.cost, divinePrice(), unit())}{/if} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
-                <span>{s.comparison.score >= 0 ? "+" : ""}{formatNumber(s.comparison.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
+                <span class="gain" class:down={s.comparison.score <= 0}><span aria-hidden="true">{s.comparison.score > 0 ? "▲" : "▼"}</span> {s.comparison.score >= 0 ? "+" : ""}{formatNumber(s.comparison.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                {#if s.gain_per_divine !== null}
+                  <span class="eff" title={t("upgrades.perDivine")}
+                    ><span class="meter small" aria-hidden="true"><span style:width="{Math.min(100, Math.max(6, (s.gain_per_divine / maxEff) * 100))}%"></span></span>{formatNumber(s.gain_per_divine, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/div</span
+                  >
+                {/if}
               </div>
-              <p class="reason">{reason(s)}</p>
+              {#if s.source.kind === "craft"}<p class="reason">{textOf(s.source.plan.method_text, s.source.plan.method)}</p>{/if}
+              <span class="meter" class:down={s.comparison.score <= 0} aria-hidden="true"><span style:width="{Math.min(100, Math.max(6, (Math.abs(s.comparison.score) / maxGain) * 100))}%"></span></span>
+              {#each moved(s) as d}
+                <StatBullet label={short(d.template)} current={d.current ?? 0} candidate={d.candidate ?? 0} target={d.target} />
+              {:else}
+                <p class="reason">{t("upgrades.noChange")}</p>
+              {/each}
             </li>
           {/each}
         </ul>
       {/if}
-      <p class="muted">{t("upgrades.gainNote")}</p>
     {/if}
 
     <VendorSearch />
@@ -311,9 +375,55 @@
     margin: 6px 0;
     font-size: var(--fs-sm);
   }
-  .summary {
-    margin: 4px 0;
-    font-size: var(--fs-sm);
+  .gauge {
+    display: grid;
+    gap: var(--space-2);
+    margin: var(--space-2) 0;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+  }
+  .meter {
+    display: block;
+    height: 5px;
+    background: var(--surface-sunken);
+    border-radius: 3px;
+  }
+  .meter > span {
+    display: block;
+    height: 100%;
+    background: var(--success);
+    border-radius: 3px;
+  }
+  .meter.down > span {
+    background: var(--danger);
+  }
+  .meter.small {
+    display: inline-block;
+    width: 36px;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .meter.small > span {
+    background: var(--primary-strong);
+  }
+  .gain {
+    color: var(--success);
+  }
+  .gain.down {
+    color: var(--danger);
+  }
+  .list > li,
+  .steps > li {
+    display: grid;
+    gap: 3px;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
   ol,
   ul {
@@ -321,7 +431,10 @@
     padding-left: 16px;
     font-size: var(--fs-sm);
   }
-  .list {
+  .list,
+  .steps {
+    display: grid;
+    gap: var(--space-2);
     list-style: none;
     padding: 0;
   }
@@ -333,8 +446,9 @@
   }
   .row {
     display: flex;
-    gap: 6px;
-    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    align-items: center;
   }
   .row.sub {
     font-size: var(--fs-xs);
@@ -357,8 +471,8 @@
     color: var(--text-muted);
   }
   .reason {
-    margin: 1px 0 0;
-    font-size: var(--fs-2xs);
+    margin: 0;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
   }
   details {

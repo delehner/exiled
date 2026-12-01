@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { detectLocale, LOCALE_NAMES, LOCALES, setLocale, t } from "./i18n/index.svelte";
+  import { detectLocale, LOCALE_NAMES, LOCALES, setLocale, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { GAME_LANGUAGE_NAMES } from "./i18n/names";
   import { invoke } from "@tauri-apps/api/core";
@@ -19,6 +19,9 @@
     type ClientLanguage,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
+  import Setting from "./Setting.svelte";
+  import Chip from "./Chip.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
   import TelemetryToggle from "./TelemetryToggle.svelte";
@@ -174,6 +177,20 @@
     if (clamped !== settings.trade_range_pct) save({ ...settings, trade_range_pct: clamped });
   }
 
+  const SECTIONS: { id: string; icon: IconName; label: MessageKey }[] = [
+    { id: "settings-general", icon: "settings", label: "settings.section.general" },
+    { id: "hotkeys-title", icon: "pointer", label: "settings.hotkeys" },
+    { id: "settings-currency", icon: "price", label: "settings.currency" },
+    { id: "settings-assistant", icon: "agent", label: "settings.section.assistant" },
+    { id: "settings-privacy", icon: "build", label: "settings.section.privacy" },
+    { id: "settings-updates", icon: "upgrades", label: "settings.section.updates" },
+  ];
+  function jump(id: string) {
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el?.focus?.({ preventScroll: true });
+  }
+
   function openSupportPage() {
     invoke("open_support_page").catch(() => {});
   }
@@ -181,46 +198,57 @@
 
 <section id="settings" class="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">{t("settings.title")}</h2>
+  <nav class="jump" aria-label={t("settings.jump")}>
+    {#each SECTIONS as sec (sec.id)}
+      <button type="button" onclick={() => jump(sec.id)}><Icon name={sec.icon} size={14} />{t(sec.label)}</button>
+    {/each}
+  </nav>
 
-  <label class="row">
-    {t("settings.language")}
-    <select value={settings.ui_language ?? ""} disabled={!loaded} onchange={onUiLanguage} aria-describedby="language-note">
-      <option value="">{t("settings.language.system", { language: LOCALE_NAMES[detectLocale()] })}</option>
-      {#each LOCALES as code (code)}<option value={code} lang={code}>{LOCALE_NAMES[code]}</option>{/each}
-    </select>
-  </label>
-  <p id="language-note" class="note">{t("settings.language.note")}</p>
+  <div id="settings-general" tabindex="-1"></div>
+  <Setting>
+    <label class="row">
+      {t("settings.language")}
+      <select value={settings.ui_language ?? ""} disabled={!loaded} onchange={onUiLanguage}>
+        <option value="">{t("settings.language.system", { language: LOCALE_NAMES[detectLocale()] })}</option>
+        {#each LOCALES as code (code)}<option value={code} lang={code}>{LOCALE_NAMES[code]}</option>{/each}
+      </select>
+    </label>
+    {#snippet note()}{t("settings.language.note")}{/snippet}
+  </Setting>
 
-  <label class="row">
-    {t("settings.gameLanguage")}
-    <select
-      value={settings.game_language ?? ""}
-      disabled={!loaded}
-      onchange={onGameLanguage}
-      aria-describedby="game-language-note"
-    >
-      <option value="">{t("settings.gameLanguage.auto")}</option>
-      {#each GAME_LANGUAGES as code (code)}<option value={code} lang={code}>{GAME_LANGUAGE_NAMES[code]}</option>{/each}
-    </select>
-  </label>
-  <p id="game-language-note" class="note">{t("settings.gameLanguage.note")}</p>
+  <Setting>
+    <label class="row">
+      {t("settings.gameLanguage")}
+      <select
+        value={settings.game_language ?? ""}
+        disabled={!loaded}
+        onchange={onGameLanguage}
+      >
+        <option value="">{t("settings.gameLanguage.auto")}</option>
+        {#each GAME_LANGUAGES as code (code)}<option value={code} lang={code}>{GAME_LANGUAGE_NAMES[code]}</option>{/each}
+      </select>
+    </label>
+    {#snippet note()}{t("settings.gameLanguage.note")}{/snippet}
+  </Setting>
 
-  <label class="row">
-    <input
-      type="checkbox"
-      bind:this={toggle}
-      checked={settings.trade_enabled}
-      disabled={!loaded}
-      onchange={onToggle}
-      aria-describedby="trade-note"
-    />
-    {t("settings.trade")}
-  </label>
-  <p id="trade-note" class="note">
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        bind:this={toggle}
+        checked={settings.trade_enabled}
+        disabled={!loaded}
+        onchange={onToggle}
+      />
+      {t("settings.trade")}
+      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+    </label>
+    {#snippet note()}
     <Rich text={t("settings.trade.note")}
       >{#snippet key()}{#if settings.hotkeys.price_check}(<kbd>{settings.hotkeys.price_check}</kbd>){/if}{/snippet}</Rich
     >
-  </p>
+  {/snippet}
+  </Setting>
 
   <label class="row">
     {t("settings.range")}
@@ -237,51 +265,55 @@
     %
   </label>
 
-  <label class="row path">
-    {t("settings.league")}
-    <input
-      type="text"
-      list="league-options"
-      bind:value={leagueInput}
-      disabled={!loaded}
-      onchange={onLeague}
-      placeholder={currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}
-      spellcheck="false"
-      aria-describedby="league-note"
-    />
-  </label>
-  <datalist id="league-options">
-    {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
-  </datalist>
-  <p id="league-note" class="note">{t("settings.league.note")}</p>
+  <Setting>
+    <label class="row path">
+      {t("settings.league")}
+      <input
+        type="text"
+        list="league-options"
+        bind:value={leagueInput}
+        disabled={!loaded}
+        onchange={onLeague}
+        placeholder={currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}
+        spellcheck="false"
+      />
+    </label>
+    <datalist id="league-options">
+      {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
+    </datalist>
+    {#snippet note()}{t("settings.league.note")}{/snippet}
+  </Setting>
 
-  <label class="row">
-    <input
-      type="checkbox"
-      checked={settings.log_enabled}
-      disabled={!loaded}
-      onchange={onLogToggle}
-      aria-describedby="log-note"
-    />
-    {t("settings.log")}
-  </label>
-  <p id="log-note" class="note">{t("settings.log.note")}</p>
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.log_enabled}
+        disabled={!loaded}
+        onchange={onLogToggle}
+      />
+      {t("settings.log")}
+      <Chip tone="good" glyph="●">{t("settings.tag.local")}</Chip>
+    </label>
+    {#snippet note()}{t("settings.log.note")}{/snippet}
+  </Setting>
 
-  <label class="row path">
-    {t("settings.logPath")}
-    <input
-      type="text"
-      bind:value={logPathInput}
-      disabled={!loaded || !settings.log_enabled}
-      onchange={onLogPath}
-      placeholder={t("settings.logPath.auto")}
-      spellcheck="false"
-      aria-describedby="log-path-note"
-    />
-  </label>
-  <p id="log-path-note" class="note">
+  <Setting>
+    <label class="row path">
+      {t("settings.logPath")}
+      <input
+        type="text"
+        bind:value={logPathInput}
+        disabled={!loaded || !settings.log_enabled}
+        onchange={onLogPath}
+        placeholder={t("settings.logPath.auto")}
+        spellcheck="false"
+      />
+    </label>
+    {#snippet note()}
     <Rich text={t("settings.logPath.note")}>{#snippet path()}<code>logs\Client.txt</code>{/snippet}</Rich>
-  </p>
+  {/snippet}
+  </Setting>
 
   <h3 id="hotkeys-title">{t("settings.hotkeys")}</h3>
   <div role="group" aria-labelledby="hotkeys-title">
@@ -347,52 +379,60 @@
   />
   <p id="vendor-hotkey-note" class="note">{t("settings.vendorHotkey.note")}</p>
 
-  <h3>{t("settings.currency")}</h3>
-  <label class="row">
-    {t("settings.currency.unit")}
-    <select value={settings.currency_units.default_unit} disabled={!loaded} onchange={onDefaultUnit} aria-describedby="unit-note">
-      {#each unitChoices as name (name)}<option value={name}>{short(name) === name ? name : `${name} (${short(name)})`}</option>{/each}
-    </select>
-  </label>
-  <p id="unit-note" class="note">{t("settings.currency.note")}</p>
+  <h3 id="settings-currency" tabindex="-1">{t("settings.currency")}</h3>
+  <Setting>
+    <label class="row">
+      {t("settings.currency.unit")}
+      <select value={settings.currency_units.default_unit} disabled={!loaded} onchange={onDefaultUnit}>
+        {#each unitChoices as name (name)}<option value={name}>{short(name) === name ? name : `${name} (${short(name)})`}</option>{/each}
+      </select>
+    </label>
+    {#snippet note()}{t("settings.currency.note")}{/snippet}
+  </Setting>
 
   <h3>{t("settings.window")}</h3>
-  <label class="row">
-    {t("settings.scale")}
-    <select value={settings.ui_scale_pct} disabled={!loaded} onchange={onScale} aria-describedby="scale-note">
-      {#each UI_SCALES as pct (pct)}<option value={pct}>{pct}%</option>{/each}
-    </select>
-  </label>
-  <p id="scale-note" class="note">{t("settings.scale.note")}</p>
+  <Setting>
+    <label class="row">
+      {t("settings.scale")}
+      <select value={settings.ui_scale_pct} disabled={!loaded} onchange={onScale}>
+        {#each UI_SCALES as pct (pct)}<option value={pct}>{pct}%</option>{/each}
+      </select>
+    </label>
+    {#snippet note()}{t("settings.scale.note")}{/snippet}
+  </Setting>
 
-  <label class="row">
-    {t("settings.textSize")}
-    <select value={settings.text_size_pct} disabled={!loaded} onchange={onTextSize} aria-describedby="text-size-note">
-      {#each TEXT_SIZES as pct (pct)}<option value={pct}>{pct}%{pct === 100 ? ` (${t("settings.textSize.default")})` : ""}</option>{/each}
-    </select>
-  </label>
-  <p id="text-size-note" class="note">{t("settings.textSize.note")}</p>
+  <Setting>
+    <label class="row">
+      {t("settings.textSize")}
+      <select value={settings.text_size_pct} disabled={!loaded} onchange={onTextSize}>
+        {#each TEXT_SIZES as pct (pct)}<option value={pct}>{pct}%{pct === 100 ? ` (${t("settings.textSize.default")})` : ""}</option>{/each}
+      </select>
+      <span class="aa" style:font-size="{settings.text_size_pct}%" aria-hidden="true">Aa</span>
+    </label>
+    {#snippet note()}{t("settings.textSize.note")}{/snippet}
+  </Setting>
 
-  <label class="row">
-    <input
-      type="checkbox"
-      checked={settings.launcher_enabled}
-      disabled={!loaded}
-      onchange={onLauncherToggle}
-      aria-describedby="launcher-note"
-    />
-    {t("settings.launcher")}
-  </label>
-  <p id="launcher-note" class="note">{t("settings.launcher.note")}</p>
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.launcher_enabled}
+        disabled={!loaded}
+        onchange={onLauncherToggle}
+      />
+      {t("settings.launcher")}
+    </label>
+    {#snippet note()}{t("settings.launcher.note")}{/snippet}
+  </Setting>
 
-  <AssistantSettings {settings} {loaded} {save} />
+  <div id="settings-assistant" tabindex="-1"><AssistantSettings {settings} {loaded} {save} /></div>
 
-  <h3>{t("settings.telemetry")}</h3>
+  <h3 id="settings-privacy" tabindex="-1">{t("settings.telemetry")}</h3>
   <TelemetryToggle detailed />
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  <UpdateCheck />
+  <div id="settings-updates" tabindex="-1"><UpdateCheck /></div>
 
   <p class="note flush">
     <button class="link" onclick={openSupportPage}>{t("settings.support")}</button>
@@ -415,6 +455,26 @@
     align-items: center;
     gap: 6px;
     margin: 4px 0;
+  }
+  .jump {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0 0 var(--space-2);
+    padding: 4px 0;
+    background: var(--surface);
+  }
+  .jump button {
+    padding: 2px 8px;
+    font-size: var(--fs-xs);
+  }
+  .aa {
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--heading-fg);
   }
   .path input {
     flex: 1;

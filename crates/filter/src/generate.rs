@@ -357,17 +357,28 @@ fn price_blocks(
 }
 
 fn hide_block(out: &mut Generated, build: &BuildProfile, classes: &[String], from_area: u32) {
-    if let Some(slot) = build
+    // What the build wears: the item classes it names, and for a gear slot without one (PoB
+    // items carry none) every class its base type can have (`item_classes_for_base`).
+    let mut worn: Vec<String> = classes.to_vec();
+    for slot in build
         .slots
         .iter()
-        .find(|s| s.item_class.is_none() && wears_gear(s))
+        .filter(|s| s.item_class.is_none() && wears_gear(s))
     {
-        out.warn(WarningCode::UnknownClass, slot.slots.first().cloned());
-        return;
+        let guessed = slot
+            .base_type
+            .as_deref()
+            .map(domain::slot::item_classes_for_base)
+            .unwrap_or_default();
+        if guessed.is_empty() {
+            out.warn(WarningCode::UnknownClass, slot.slots.first().cloned());
+            return;
+        }
+        worn.extend(guessed.iter().map(|c| (*c).to_string()));
     }
     let hidden: Vec<String> = EQUIPMENT_CLASSES
         .iter()
-        .filter(|c| !classes.iter().any(|k| k.eq_ignore_ascii_case(c)))
+        .filter(|c| !worn.iter().any(|k| k.eq_ignore_ascii_case(c)))
         .map(|c| (*c).to_string())
         .collect();
     if hidden.is_empty() {
@@ -666,6 +677,7 @@ mod tests {
     fn hide_useless_refuses_when_a_gear_class_is_unknown() {
         let mut b = build();
         b.slots[0].item_class = None;
+        b.slots[0].base_type = Some("Mystery Thing".into());
         let g = generate(
             Some(&b),
             None,
@@ -695,6 +707,75 @@ mod tests {
             },
         );
         assert!(g.blocks.iter().any(|x| x.reason == Reason::HideUseless));
+    }
+
+    #[test]
+    fn a_pob_weapon_without_a_class_is_read_from_its_base() {
+        let mut b = build();
+        b.slots[0].item_class = None; // "Dualstring Bow"
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+        );
+        let hide = g
+            .blocks
+            .iter()
+            .find(|x| x.reason == Reason::HideUseless)
+            .expect("hide block");
+        let class_line = hide
+            .text
+            .lines()
+            .find(|l| l.trim_start().starts_with("Class"))
+            .unwrap();
+        assert!(!class_line.contains("\"Bows\""));
+        // An ambiguous base keeps every class it could be.
+        b.slots[0].base_type = Some("Stout Mace".into());
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+        );
+        let text = g.text();
+        assert!(!text.contains("One Hand Maces") && !text.contains("Two Hand Maces"));
+    }
+
+    #[test]
+    fn the_hide_block_never_lists_a_class_outside_the_equipment_list() {
+        for classes in [vec!["Bows"], vec![], vec!["Wands", "Staves", "Shields"]] {
+            let mut b = build();
+            b.slots = classes
+                .iter()
+                .map(|c| slot("Weapon 1", c, "Some Base", "Rare", None))
+                .collect();
+            let g = generate(
+                Some(&b),
+                None,
+                &Options {
+                    hide_useless: true,
+                    price_tiers: false,
+                    ..Options::default()
+                },
+            );
+            for block in g.blocks.iter().filter(|x| x.reason == Reason::HideUseless) {
+                let line = block
+                    .text
+                    .lines()
+                    .find(|l| l.trim_start().starts_with("Class"))
+                    .unwrap();
+                for name in line.split('"').skip(1).step_by(2) {
+                    assert!(EQUIPMENT_CLASSES.contains(&name), "{name}");
+                }
+            }
+        }
     }
 
     #[test]

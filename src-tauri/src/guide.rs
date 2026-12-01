@@ -533,6 +533,8 @@ pub async fn save_build_file(
             start,
             file_name: file.file_name(),
             contents: file.to_json(),
+            replace: true,
+            name_prefix: None,
         },
     )
     .await

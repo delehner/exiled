@@ -10,7 +10,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
-  import { navigate } from "./nav.svelte";
+  import Chip from "./Chip.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
 
@@ -63,9 +63,6 @@
     }
   }
 
-  const header = $derived(
-    build ? [build.class_name, build.ascendancy, build.level ? t("build.level", { level: build.level }) : null].filter(Boolean).join(" · ") : "",
-  );
 </script>
 
 <section class="build" aria-labelledby="build-title">
@@ -103,10 +100,20 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if build && !changing}
-    <p class="head">{header || t("build.unknownClass")}</p>
-    {#if build.main_skill}<p class="muted">
-        <Rich text={t("build.mainSkill")}>{#snippet skill()}<span class="skill">{build?.main_skill}</span>{/snippet}</Rich>
-      </p>{/if}
+    <header class="who">
+      <span class="emblem" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" focusable="false"
+          ><path d="M12 3a4 4 0 100 8 4 4 0 000-8z M4 21c0-5 3-8 8-8s8 3 8 8z" /></svg
+        >
+      </span>
+      <div class="id">
+        <p class="head">{[build.class_name, build.ascendancy].filter(Boolean).join(" · ") || t("build.unknownClass")}</p>
+        <p class="pills">
+          {#if build.level}<Chip>{t("build.level", { level: build.level })}</Chip>{/if}
+          {#if build.main_skill}<Chip tone="info" glyph="★" label={t("build.main")}>{build.main_skill}</Chip>{/if}
+        </p>
+      </div>
+    </header>
     <div class="actions">
       <button onclick={() => (changing = true)}>{t("build.change")}</button>
       <button onclick={clear}>{t("build.remove")}</button>
@@ -117,37 +124,15 @@
       <ul class="groups">
         {#each build.skill_groups as group}
           <li class:main={group.main} class:off={!group.enabled}>
-            <span class="skill">{group.skills.join(", ") || group.label || "—"}</span>
-            {#if group.main}<span class="tag">{t("build.main")}</span>{/if}
+            <Chip tone={group.main ? "info" : "neutral"} glyph={group.main ? "★" : ""}>{group.skills.join(", ") || group.label || "—"}</Chip>
             {#if group.slot}<span class="tag">{slotName(group.slot)}</span>{/if}
-            {#if group.supports.length}<span class="supports">{group.supports.join(", ")}</span>{/if}
+            {#each group.supports as sup}<Chip tone="magic">{sup}</Chip>{/each}
           </li>
         {/each}
       </ul>
     </details>
 
-    <details open>
-      <summary>{t("build.items", { count: build.equipment.length })}</summary>
-      <ul class="items">
-        {#each build.equipment as eq (eq.item_id)}
-          <li>
-            <span class="slot">{eq.slots.map(slotName).join(" / ")}</span>
-            <span class="name {eq.item?.rarity ?? ''}">{eq.name}</span>
-            {#if eq.item?.name && eq.item.base_type}<span class="base">{eq.item.base_type}</span>{/if}
-            <span class="links">
-              <button class="link" onclick={() => navigate({ view: "upgrades", slot: eq.slots[0] })}>{t("app.tab.upgrades")}</button>
-              {#if eq.item && eq.item.rarity !== "unique"}
-                <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: eq.slots[0] } })}
-                  >{t("build.craft")}</button
-                >
-              {/if}
-            </span>
-          </li>
-        {/each}
-      </ul>
-    </details>
-
-    <BuildCostPanel {clickThrough} {tradeEnabled} {onopensettings} />
+    <BuildCostPanel equipment={build.equipment} {clickThrough} {tradeEnabled} {onopensettings} />
   {/if}
 </section>
 
@@ -158,10 +143,41 @@
   .build {
     margin-bottom: 8px;
   }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: var(--space-2) 0;
+  }
+  .emblem {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 48px;
+    height: 48px;
+    color: var(--r-unique);
+    background: var(--surface);
+    border: 1px solid var(--r-unique);
+    border-radius: var(--radius);
+  }
   .head {
-    margin: 2px 0;
+    margin: 0;
+    font-family: var(--font-display);
     font-size: var(--fs-lg);
-    font-weight: 600;
+    font-weight: 700;
+    color: var(--heading-fg);
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 0;
+  }
+  .groups li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
   }
   .actions {
     display: flex;
@@ -183,50 +199,6 @@
   .groups li.off {
     opacity: 0.5;
   }
-  .groups li.main .skill {
-    color: var(--accent);
-  }
-  .skill {
-    font-weight: 600;
-  }
-  .supports {
-    display: block;
-    font-size: var(--fs-2xs);
-    color: var(--text-faint);
-  }
-  .items li {
-    display: grid;
-    grid-template-columns: 76px 1fr auto;
-    grid-template-areas: "slot name links" "slot base links";
-    align-items: center;
-    column-gap: var(--space-2);
-    margin: 0;
-    padding: 5px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .items .slot {
-    grid-area: slot;
-    align-self: start;
-    padding-top: 2px;
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: var(--fs-2xs);
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-  }
-  .items .name {
-    grid-area: name;
-    font-weight: 500;
-  }
-  .items .base {
-    grid-area: base;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .items .links {
-    grid-area: links;
-    margin: 0;
-  }
   .tag {
     font-size: var(--fs-2xs);
     margin-left: 4px;
@@ -235,12 +207,4 @@
     background: var(--chip-bg);
     color: var(--text-muted);
   }
-  .links {
-    display: flex;
-    gap: 4px;
-    margin-top: 2px;
-  }
-  .name.rare { color: var(--r-rare); }
-  .name.unique { color: var(--r-unique); }
-  .name.magic { color: var(--r-magic); }
 </style>

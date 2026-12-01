@@ -1,58 +1,57 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  // The (i) of the item view: a short explanation that opens in place, for the person who
-  // wants to know why a number is what it is. Native <details>, so keyboard and screen
-  // readers work without script.
-  let { label, children }: { label: string; children: Snippet } = $props();
+  import InfoPanel from "./InfoPanel.svelte";
+
+  // An (i) button that opens a short note right below it: the explanation stays one tap
+  // away instead of taking space. Escape closes it; `label` names the button for screen readers.
+  let {
+    label,
+    children,
+    open = $bindable(false),
+    panel = true,
+  }: { label: string; children?: Snippet; open?: boolean; panel?: boolean } = $props();
+
+  const id = `tip-${Math.random().toString(36).slice(2, 9)}`;
 </script>
 
-<details class="tip">
-  <summary aria-label={label} title={label}><span aria-hidden="true">i</span></summary>
-  <div class="body">{@render children()}</div>
-</details>
+<span class="infotip">
+  <button
+    type="button"
+    class="i"
+    aria-expanded={open}
+    aria-controls={id}
+    aria-label={label}
+    title={label}
+    onclick={() => (open = !open)}
+    onkeydown={(e) => {
+      if (e.key === "Escape" && open) {
+        open = false;
+        e.stopPropagation();
+      }
+    }}>i</button
+  >
+  {#if open && panel && children}<InfoPanel {id}>{@render children()}</InfoPanel>{/if}
+</span>
 
 <style>
-  .tip {
-    display: inline-block;
-    vertical-align: middle;
+  .infotip {
+    display: inline;
   }
-  summary {
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border: 1px solid var(--text-muted);
+  .i {
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
     border-radius: 50%;
+    font-family: var(--font-display);
     font-size: var(--fs-xs);
-    font-style: italic;
     font-weight: 700;
-    color: var(--text-muted);
-    cursor: pointer;
-    list-style: none;
+    line-height: 1;
+    vertical-align: middle;
+    color: var(--info);
+    border-color: var(--info);
   }
-  summary::-webkit-details-marker {
-    display: none;
-  }
-  summary:hover {
-    color: var(--text);
-    border-color: var(--text);
-  }
-  summary:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
-  }
-  .body {
-    margin: var(--space-2) 0 0;
-    padding: var(--space-2) var(--space-3);
-    max-width: 36ch;
-    font-size: var(--fs-xs);
-    font-style: normal;
-    color: var(--text-2);
-    background: var(--surface-sunken);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-  }
-  .body :global(p) {
-    margin: 0;
+  .i[aria-expanded="true"] {
+    color: var(--btn-ink);
+    background: var(--info);
   }
 </style>

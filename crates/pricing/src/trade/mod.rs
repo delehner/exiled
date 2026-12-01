@@ -45,6 +45,8 @@ pub(crate) struct TradeSource {
     base_url: String,
     cache_ttl: Duration,
     stats: Mutex<Option<(Instant, Arc<StatIndex>)>>,
+    /// Item art of `/api/trade2/data/static`, kept for the session once downloaded.
+    static_icons: Mutex<Option<Arc<HashMap<String, String>>>>,
     limiter: StdMutex<RateLimiter>,
     /// (league, listing count + search body) → quote without `skipped_mods` and `filters`
     /// (several filter sets give the same body, e.g. different disabled stats).
@@ -77,6 +79,7 @@ impl TradeSource {
             base_url: base_url.trim_end_matches('/').to_string(),
             cache_ttl,
             stats: Mutex::new(None),
+            static_icons: Mutex::new(None),
             limiter: StdMutex::new(RateLimiter::default()),
             cache: StdMutex::new(HashMap::new()),
             pages: StdMutex::new(HashMap::new()),
@@ -103,6 +106,41 @@ impl TradeSource {
             Err(e) => {
                 // A 429 already blocked the policy for its Retry-After; anything else
                 // gets a fixed backoff.
+                if !matches!(e, Error::RateLimited { .. }) {
+                    self.lock_limiter()
+                        .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The item art of the static data, downloaded on first use and then kept for the
+    /// session. Shares the stat list's rate-limit policy (data, not searches) and backoff.
+    async fn static_icon_map(&self) -> Result<Arc<HashMap<String, String>>, Error> {
+        let mut known = self.static_icons.lock().await;
+        if let Some(icons) = known.as_ref() {
+            return Ok(icons.clone());
+        }
+        self.lock_limiter()
+            .acquire(&[Policy::Stats], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        let url = format!("{}/api/trade2/data/static", self.base_url);
+        let downloaded = async {
+            let res = self.http.get(&url).send().await.map_err(unavailable)?;
+            let res = check_status(res, Policy::Stats, &self.limiter).await?;
+            let body: StaticResponse = res.json().await.map_err(unavailable)?;
+            Ok::<_, Error>(Arc::new(icons_of_static(&body)))
+        }
+        .await;
+        match downloaded {
+            Ok(icons) => {
+                *known = Some(icons.clone());
+                Ok(icons)
+            }
+            Err(e) => {
                 if !matches!(e, Error::RateLimited { .. }) {
                     self.lock_limiter()
                         .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
@@ -384,7 +422,53 @@ impl TradeSource {
     }
 }
 
+/// `GET /api/trade2/data/static`: the trade site's static categories. Each entry names an
+/// item (`text`) and its art (`image`, a path on the CDN).
+#[derive(Debug, Deserialize)]
+struct StaticResponse {
+    #[serde(default)]
+    result: Vec<StaticCategory>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StaticCategory {
+    #[serde(default)]
+    entries: Vec<StaticEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StaticEntry {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    image: Option<String>,
+}
+
+/// The CDN the static `image` paths are relative to.
+const CDN: &str = "https://web.poecdn.com";
+
+/// Icon URL by name for the entries with a relative `image` path (put on the CDN). Absolute
+/// or empty values are left out; the icon cache checks the host again before any download.
+fn icons_of_static(response: &StaticResponse) -> HashMap<String, String> {
+    response
+        .result
+        .iter()
+        .flat_map(|category| category.entries.iter())
+        .filter_map(|entry| {
+            let path = entry.image.as_deref()?;
+            if entry.text.is_empty() || !path.starts_with('/') {
+                return None;
+            }
+            Some((entry.text.clone(), format!("{CDN}{path}")))
+        })
+        .collect()
+}
+
 impl RarePriceSource for TradeSource {
+    fn static_icons(&self) -> BoxFuture<'_, Result<Arc<HashMap<String, String>>, Error>> {
+        Box::pin(self.static_icon_map())
+    }
+
     fn quote<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
         Box::pin(self.quote_inner(req))
     }
@@ -881,5 +965,31 @@ mod tests {
             Error::RateLimited { wait_secs } => assert_eq!(wait_secs, 2),
             e => panic!("unexpected {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod static_tests {
+    use super::*;
+
+    /// A synthetic response in the shape of the trade site's static data (no real data).
+    const FIXTURE: &str = r#"{"result":[
+        {"id":"currency","entries":[
+            {"id":"synthetic-orb","text":"Synthetic Orb","image":"/image/Synthetic/Orb.png"},
+            {"id":"no-art","text":"No Art"}]},
+        {"id":"essences","entries":[
+            {"id":"absolute","text":"Absolute Essence","image":"https://evil.test/a.png"},
+            {"id":"blank","text":"","image":"/image/Synthetic/Blank.png"}]}
+    ]}"#;
+
+    #[test]
+    fn relative_art_paths_go_on_the_cdn_and_the_rest_is_left_out() {
+        let response: StaticResponse = serde_json::from_str(FIXTURE).expect("fixture");
+        let icons = icons_of_static(&response);
+        assert_eq!(icons.len(), 1);
+        assert_eq!(
+            icons.get("Synthetic Orb").map(String::as_str),
+            Some("https://web.poecdn.com/image/Synthetic/Orb.png")
+        );
     }
 }

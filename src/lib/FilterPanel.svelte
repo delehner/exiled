@@ -65,6 +65,26 @@
   let savedAs = $state<string | null>(null);
   let refresh = $state(0);
 
+  /** Options as sent: an empty or odd area level field becomes the default, never null. */
+  const sendOptions = () => ({
+    ...options,
+    hide_from_area_level:
+      Number.isFinite(options.hide_from_area_level) && options.hide_from_area_level
+        ? Math.min(100, Math.max(1, Math.round(options.hide_from_area_level)))
+        : DEFAULT_FILTER_OPTIONS.hide_from_area_level,
+  });
+
+  const SOURCE_KINDS = ["own", "neversink"] as const;
+  /** Arrow keys move and select inside the radio group (roving tabindex). */
+  function onRadioKey(e: KeyboardEvent) {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = SOURCE_KINDS[(SOURCE_KINDS.indexOf(sourceKind) + step + SOURCE_KINDS.length) % SOURCE_KINDS.length];
+    sourceKind = next;
+    (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-kind="${next}"]`)?.focus();
+  }
+
   const source = $derived<FilterSource | null>(
     sourceKind === "own" ? (ownName ? { kind: "own", name: ownName } : null) : { kind: "neversink", strictness },
   );
@@ -110,7 +130,7 @@
 
   // The preview follows the choices; a slower older answer never replaces a newer one.
   $effect(() => {
-    const request = source ? { source, options: { ...options } } : null;
+    const request = source ? { source, options: sendOptions() } : null;
     void refresh;
     if (!request || !folder) {
       preview = null;
@@ -153,7 +173,7 @@
     saveNote = null;
     saveError = false;
     try {
-      const saved = await invoke<string | null>("filter_save", { request: { source, options: { ...options } } });
+      const saved = await invoke<string | null>("filter_save", { request: { source, options: sendOptions() } });
       if (saved) {
         savedAs = saved;
         saveNote = t("filter.saved", { file: saved });
@@ -193,19 +213,22 @@
       </div>
     {:else}
       <p class="muted wrap">{t("filter.folder.reading", { folder: folder.confirmed })}</p>
-      {#if !folder.confirmed_exists}<p class="error">{t("filter.folder.missing")}</p>{/if}
+      {#if !folder.confirmed_exists}<p class="error" role="alert">{t("filter.folder.missing")}</p>{/if}
       <div class="row">
         <button onclick={() => chooseFolder("pick")} disabled={!folder.can_save}>{t("filter.folder.change")}</button>
       </div>
     {/if}
 
     <h3>{t("filter.source.title")}</h3>
-    <div class="choices" role="radiogroup" aria-label={t("filter.source.title")}>
-      <button role="radio" aria-checked={sourceKind === "own"} class:active={sourceKind === "own"} onclick={() => (sourceKind = "own")}
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div class="choices" role="radiogroup" aria-label={t("filter.source.title")} onkeydown={onRadioKey}>
+      <button role="radio" data-kind="own" tabindex={sourceKind === "own" ? 0 : -1} aria-checked={sourceKind === "own"} class:active={sourceKind === "own"} onclick={() => (sourceKind = "own")}
         >{t("filter.source.own")}</button
       >
       <button
         role="radio"
+        data-kind="neversink"
+        tabindex={sourceKind === "neversink" ? 0 : -1}
         aria-checked={sourceKind === "neversink"}
         class:active={sourceKind === "neversink"}
         onclick={() => (sourceKind = "neversink")}>{t("filter.source.neversink")}</button
@@ -284,7 +307,7 @@
         </p>
       {/if}
       {#if preview.output_name}<p class="muted">{t("filter.preview.file", { file: preview.output_name })}</p>{/if}
-      {#each preview.generated.warnings as w}<p class="warn">{warningText(w)}</p>{/each}
+      {#each preview.generated.warnings as w}<p class="warn" role="alert">{warningText(w)}</p>{/each}
       {#if preview.price_league && preview.generated.thresholds}
         <p class="muted">{t("filter.prices.note", { league: preview.price_league })}</p>
       {/if}
@@ -308,10 +331,10 @@
       <button class="primary" onclick={save} disabled={!canSave}>{saving ? t("filter.saving") : t("filter.save")}</button>
       {#if !folder.can_save}<span class="muted">{t("filter.save.windows")}</span>{/if}
     </div>
-    {#if saveNote}<p class:error={saveError} class="note">{saveNote}</p>{/if}
+    {#if saveNote}<p class:error={saveError} class="note" role={saveError ? "alert" : "status"}>{saveNote}</p>{/if}
 
     <h3>{t("filter.next.title")}</h3>
-    <p class="muted">{t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? "exiled - …" })}</p>
+    <p class="muted">{t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? t("filter.next.fileFallback") })}</p>
 
     <h3>{t("filter.blade.title")}</h3>
     <p class="muted">{t("filter.blade.note")}</p>

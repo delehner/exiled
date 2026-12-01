@@ -184,6 +184,7 @@ pub async fn filter_set_folder(
 
 #[cfg(windows)]
 async fn pick_folder(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let _busy = fs_save::Busy::take()?;
     let window = app.get_webview_window("overlay");
     let start = proposed_folder(app)
         .filter(|p| p.is_dir())
@@ -255,7 +256,7 @@ fn neversink_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn cache_file(dir: &Path, pin: &Pin) -> PathBuf {
-    dir.join(format!("{}.filter", pin.label))
+    dir.join(neversink::cache_name(pin))
 }
 
 fn pin_of(strictness: u8) -> Result<&'static Pin, String> {
@@ -276,7 +277,7 @@ pub async fn filter_neversink_status(app: AppHandle) -> Result<NeverSinkStatus, 
                 strictness: p.strictness,
                 label: p.label,
                 size: p.size,
-                cached: std::fs::metadata(cache_file(&dir, p)).is_ok_and(|m| m.len() == p.size),
+                cached: neversink::read_cached(&dir, p).is_some(),
             })
             .collect(),
     })
@@ -288,7 +289,7 @@ pub async fn filter_neversink_status(app: AppHandle) -> Result<NeverSinkStatus, 
 pub async fn filter_download_neversink(app: AppHandle, strictness: u8) -> Result<(), String> {
     let pin = pin_of(strictness)?;
     let dir = neversink_dir(&app)?;
-    if read_cached(&dir, pin).is_some() {
+    if neversink::read_cached(&dir, pin).is_some() {
         return Ok(());
     }
     let bytes = download(pin).await?;
@@ -313,6 +314,8 @@ async fn download(pin: &Pin) -> Result<Vec<u8>, String> {
         .user_agent(concat!("exiled/", env!("CARGO_PKG_VERSION")))
         .timeout(DOWNLOAD_TIMEOUT)
         .connect_timeout(Duration::from_secs(10))
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "could not start the download".to_string())?;
     let mut response = client
@@ -349,13 +352,6 @@ fn reason(e: &reqwest::Error) -> &'static str {
     }
 }
 
-/// The cached file when it is there and still matches the pin.
-fn read_cached(dir: &Path, pin: &Pin) -> Option<String> {
-    let bytes = std::fs::read(cache_file(dir, pin)).ok()?;
-    pin.verify(&bytes).ok()?;
-    String::from_utf8(bytes).ok()
-}
-
 // ---- Preview and save ------------------------------------------------------------------
 
 /// The base filter: its name, text and credit lines.
@@ -390,9 +386,10 @@ async fn load_base(app: &AppHandle, state: &State, source: &Source) -> Result<Ba
         Source::Neversink { strictness } => {
             let pin = pin_of(*strictness)?;
             let dir = neversink_dir(app)?;
-            let text = tauri::async_runtime::spawn_blocking(move || read_cached(&dir, pin))
-                .await
-                .map_err(|e| format!("could not read the download: {e}"))?;
+            let text =
+                tauri::async_runtime::spawn_blocking(move || neversink::read_cached(&dir, pin))
+                    .await
+                    .map_err(|e| format!("could not read the download: {e}"))?;
             Ok(match text {
                 Some(text) => BaseState::Ready(Base {
                     name: pin.file.to_string(),
@@ -545,9 +542,11 @@ pub async fn filter_save(
             title: "Save the new loot filter",
             type_name: "Path of Exile 2 item filter",
             extension: "filter",
+            file_name: fs_save::free_name(&start, &filter::output_file_name(&name)),
             start,
-            file_name: filter::output_file_name(&name),
             contents: text,
+            replace: false,
+            name_prefix: Some(filter::OUTPUT_PREFIX),
         },
     )
     .await

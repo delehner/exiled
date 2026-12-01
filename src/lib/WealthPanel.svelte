@@ -14,6 +14,8 @@
   import GameIcon from "./GameIcon.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
+  import BigNumber from "./BigNumber.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import type { WealthSnapshot, WealthView } from "./types";
 
@@ -133,6 +135,19 @@
     };
   });
 
+  const last = $derived(snapshots.at(-1) ?? null);
+  const prev = $derived(snapshots.length > 1 ? snapshots[snapshots.length - 2] : null);
+  /** The three KPI tiles: the latest snapshot and how it moved since the one before. */
+  const kpis = $derived.by(() => {
+    if (!last) return [];
+    const pick = [
+      { id: "total", label: t("cost.total"), cur: val(total(last), last), old: prev ? val(total(prev), prev) : null },
+      { id: "currency", label: t("wealth.currency"), cur: val(last.currency, last), old: prev ? val(prev.currency, prev) : null },
+      { id: "gear", label: t("wealth.gear"), cur: val(last.gear, last), old: prev && prev.gear !== null ? val(prev.gear, prev) : null },
+    ];
+    return pick.map((k) => ({ ...k, diff: k.cur !== null && k.old !== null ? k.cur - k.old : null }));
+  });
+
   const date = (at: number) => formatDate(at * 1000, { month: "short", day: "numeric" });
   const dateTime = (at: number) =>
     formatDate(at * 1000, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -140,7 +155,7 @@
 
 <section class="wealth" aria-labelledby="wealth-title">
   <h2 id="wealth-title">{t("wealth.title")}</h2>
-  <p class="note">{t("wealth.intro")}</p>
+  <InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>
 
   <div class="bar">
     <UnitSelect view="wealth" />
@@ -154,6 +169,27 @@
     {/if}
     {#if shownUnit !== unit}<span class="note">{t("wealth.otherUnit", { unit: short(unit), shown: short(shownUnit) })}</span>{/if}
   </div>
+
+  {#if kpis.length}
+    <div class="kpis">
+      {#each kpis as k (k.id)}
+        <BigNumber size="md" label={k.label} win={k.id === "total"}>
+          <Money amount={k.cur} unit={shownUnit} />
+        </BigNumber>
+      {/each}
+    </div>
+    <ul class="deltas" aria-label={t("wealth.sinceLast")}>
+      {#each kpis as k (k.id)}
+        {#if k.diff !== null}
+          <li class:up={k.diff > 0} class:down={k.diff < 0}>
+            <span class="dk">{k.label}</span>
+            <span aria-hidden="true">{k.diff > 0 ? "▲" : k.diff < 0 ? "▼" : "="}</span>
+            {k.diff > 0 ? "+" : ""}<Money amount={k.diff} unit={shownUnit} />
+          </li>
+        {/if}
+      {/each}
+    </ul>
+  {/if}
 
   {#if series}
     <div class="chart">
@@ -215,6 +251,8 @@
   </form>
 
   {#if snapshots.length}
+    <details class="history">
+    <summary>{t("wealth.history", { count: snapshots.length })}</summary>
     <div class="table-wrap">
     <table>
       <thead>
@@ -237,6 +275,7 @@
       </tbody>
     </table>
     </div>
+    </details>
   {/if}
 </section>
 
@@ -313,9 +352,42 @@
   }
   polyline.currency {
     stroke: var(--info);
+    stroke-dasharray: 5 3;
   }
   polyline.gear {
     stroke: var(--success);
+    stroke-dasharray: 1.5 3;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin: var(--space-2) 0;
+  }
+  .kpis :global(.big) {
+    padding: var(--space-3) var(--space-1) var(--space-2);
+  }
+  .kpis :global(.num) {
+    font-size: var(--fs-lg);
+  }
+  .deltas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px var(--space-3);
+    margin: 0 0 var(--space-2);
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .deltas .up {
+    color: var(--success);
+  }
+  .deltas .down {
+    color: var(--danger);
+  }
+  .dk {
+    color: var(--text-muted);
   }
   .dot {
     fill: var(--accent);
@@ -341,7 +413,12 @@
   .counts label {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     gap: 4px;
+    padding: 4px 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     font-size: var(--fs-xs);
     color: var(--text);
   }

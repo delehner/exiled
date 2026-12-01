@@ -2,6 +2,7 @@
   import { t } from "./i18n/index.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import { rows } from "./craftFlow";
+  import Chip from "./Chip.svelte";
   import type { CraftPlanSummary, StatTarget } from "./domain";
   // What the base already has and what the plan adds, mod by mod, with the step that adds it.
   let {
@@ -40,9 +41,8 @@
   <p class="count">{t("craft.cmp.count", { have, add: lines.length - have })}</p>
   <ul>
     {#each lines as l}
-      <li class:have={l.have}>
-        <span class="sym" aria-hidden="true">{l.have ? "✓" : "+"}</span>
-        <span class="mod">{l.stat.template}</span>
+      <li>
+        <Chip tone={l.have ? "good" : "magic"} glyph={l.have ? "✓" : "+"} dashed={!l.have} label={l.have ? t("craft.cmp.haveWord") : t("craft.cmp.addWord")}>{l.stat.template}</Chip>
         {#if l.step !== null}
           <button class="link how" onclick={() => onselect(l.step!)}>{l.how}</button>
         {:else}
@@ -76,24 +76,13 @@
     list-style: none;
   }
   li {
-    display: grid;
-    grid-template-columns: 14px minmax(0, 1fr);
-    gap: 0 6px;
-    padding: 1px 0;
-    font-size: var(--fs-xs);
-    color: var(--r-magic);
-  }
-  .sym {
-    color: var(--r-rare);
-  }
-  li.have .sym {
-    color: var(--success);
-  }
-  .mod {
-    overflow-wrap: anywhere;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    padding: 2px 0;
   }
   .how {
-    grid-column: 2;
     text-align: left;
     font-size: var(--fs-2xs);
     color: var(--text-muted);
