@@ -107,10 +107,9 @@ impl Process for EngineMdp<'_> {
     }
 
     fn progress(&self, s: &State) -> usize {
-        self.reqs
-            .iter()
-            .filter(|r| self.engine.req_met(&self.ctx, r, s))
-            .count()
+        self.engine
+            .met_mask(&self.ctx, &self.reqs, self.reqs.len(), s)
+            .count_ones() as usize
     }
 
     fn describe(&self, s: &State) -> String {

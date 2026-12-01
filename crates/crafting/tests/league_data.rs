@@ -545,10 +545,11 @@ fn two_checks_of_one_item_infer_the_method() {
 }
 
 /// The gloves of `rare_gloves_fractured.txt` (advanced text, a rune that adds a suffix and
-/// lets Marksman mods roll): the hybrid "Stag's" is one mod, and the Projectile mods the rune
-/// allows are not in the base's pool, so the plan says which rows are impossible.
+/// lets Marksman mods roll): the hybrid "Stag's" is one mod. Without the rune effects the
+/// Projectile mods are not in the base's pool; with them the base holds a fourth suffix and the
+/// Marksman mods roll, and the one thing left is a tier the 0.5 data doesn't have.
 #[test]
-fn real_gloves_with_a_hybrid_name_the_impossible_rows() {
+fn real_gloves_with_a_hybrid_and_runes_name_what_is_left() {
     let Some((league, _)) = real() else { return };
     let planner = crafting::EnginePlanner::from_league(&league).unwrap();
     let item = parse_fixture("rare_gloves_fractured.txt");
@@ -558,9 +559,14 @@ fn real_gloves_with_a_hybrid_name_the_impossible_rows() {
     assert_eq!(target.stats[0].hybrid, target.stats[1].hybrid);
     assert!(target.stats[0].hybrid.is_some());
     assert_ne!(target.stats[1].hybrid, target.stats[2].hybrid);
+    // The runes: one more suffix, Marksman mods.
+    assert_eq!(target.effects.len(), 2, "{:?}", target.effects);
 
-    let Err(domain::CraftError::Infeasible(issues)) = planner.map_target(&target, 0) else {
-        panic!("the Projectile rows can't roll on gloves");
+    // Back-compat: the same target without the rune effects (an old saved target) is as before.
+    let mut bare = target.clone();
+    bare.effects.clear();
+    let Err(domain::CraftError::Infeasible(issues)) = planner.map_target(&bare, 0) else {
+        panic!("the Projectile rows can't roll on gloves without the rune");
     };
     let rows: Vec<usize> = issues.iter().flat_map(|i| i.drop().to_vec()).collect();
     assert_eq!(rows, [3, 4], "{issues:?}");
@@ -568,22 +574,29 @@ fn real_gloves_with_a_hybrid_name_the_impossible_rows() {
         |i| matches!(i, domain::CraftIssue::NotInPool { base, .. } if base == "Stalking Bracers")
     ));
 
-    // Without them: the hybrid is one requirement and a rare holds the rest.
-    let mut rest = target.clone();
-    rest.stats = target
-        .stats
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !rows.contains(i))
-        .map(|(_, s)| s.clone())
-        .collect();
-    let mapped = planner.map_target(&rest, 0).unwrap();
-    assert_eq!(mapped.target.requirements.len(), 5, "{:?}", mapped.target);
+    // With the runes: Projectile Damage rolls, a fourth suffix fits, and only the +2 skill
+    // levels' tier 1 is not in this version of the data (its best is tier 2).
+    let Err(domain::CraftError::Infeasible(issues)) = planner.map_target(&target, 0) else {
+        panic!("tier 1 of +2 projectile skill levels is not in the 0.5 data");
+    };
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(
+        matches!(&issues[0], domain::CraftIssue::TierUnreachable { best: 2, drop, .. } if drop == &[4]),
+        "{issues:?}"
+    );
+
+    // Loosened one tier, the whole target maps: the hybrid is one requirement, the rest are
+    // the other six, desecrated and fractured kept.
+    let mut loose = target.clone();
+    loose.stats[4].max_tier = Some(2);
+    let mapped = planner.map_target(&loose, 0).unwrap();
+    assert_eq!(mapped.target.requirements.len(), 7, "{:?}", mapped.target);
     assert_eq!(
         mapped.target.requirements[0].group, "BaseLocalDefencesAndLife",
         "the hybrid is one mod of its own group"
     );
     assert_eq!(mapped.desecrated.len(), 1);
+    assert_eq!(mapped.fractured.len(), 1);
 }
 
 /// Simple text (no headers, as a PoB item has): the same hybrid is found by its lines.

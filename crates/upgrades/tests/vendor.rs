@@ -186,6 +186,7 @@ fn a_large_build_stays_within_the_game_limit_by_priority() {
             stats,
             item_level: None,
             corrupted: false,
+            effects: Vec::new(),
         });
     }
     let profile = BuildProfile {

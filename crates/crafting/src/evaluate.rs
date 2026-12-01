@@ -296,6 +296,12 @@ impl<'a> Plan<'a> {
         })
     }
 
+    /// Target slots filled on `st` (bit per slot, each by a different mod).
+    fn met_target(&self, st: &State) -> u64 {
+        self.engine
+            .met_mask(&self.ctx, &self.reqs[..self.n_target], self.n_target, st)
+    }
+
     fn goal(&self) -> &[ReqC] {
         &self.reqs[..self.n_target]
     }
@@ -308,18 +314,17 @@ impl<'a> Plan<'a> {
     fn holds(&self, c: &CondC, st: &State) -> bool {
         match c {
             CondC::TargetHit => self.hit(st),
-            CondC::TargetMods(k) => {
-                self.reqs[..self.n_target]
-                    .iter()
-                    .filter(|r| self.engine.req_met(&self.ctx, r, st))
-                    .count() as u32
-                    >= *k
-            }
+            CondC::TargetMods(k) => self.met_target(st).count_ones() >= *k,
+            CondC::HasMod(i) if *i < self.n_target => self.met_target(st) & (1 << i) != 0,
             CondC::HasMod(i) => self.engine.req_met(&self.ctx, &self.reqs[*i], st),
             CondC::FreeAffix(a) => self.engine.has_free(&self.ctx, st, *a),
-            CondC::MissingTarget(a) => self.reqs[..self.n_target]
-                .iter()
-                .any(|r| r.affix == Some(*a) && !self.engine.req_met(&self.ctx, r, st)),
+            CondC::MissingTarget(a) => {
+                let met = self.met_target(st);
+                self.reqs[..self.n_target]
+                    .iter()
+                    .enumerate()
+                    .any(|(i, r)| r.affix == Some(*a) && met & (1 << i) == 0)
+            }
             CondC::UnwantedMods(a, k) => {
                 st.mods
                     .iter()
@@ -634,12 +639,7 @@ fn attempt(
         t.attempts += 1;
     }
     let mut met_now: Option<usize> = None;
-    let met = |st: &State| {
-        plan.goal()
-            .iter()
-            .filter(|r| plan.engine.req_met(&plan.ctx, r, st))
-            .count()
-    };
+    let met = |st: &State| plan.met_target(st).count_ones() as usize;
     loop {
         if plan.stop_on_hit && plan.hit(&st) {
             if let Some(t) = trace.as_deref_mut() {
@@ -824,11 +824,19 @@ impl Engine {
                     start: &plan.start,
                     reqs: &plan.reqs,
                     split: &plan.split,
+                    n_target: plan.n_target,
                 };
                 exact_with(&plan, &m, model)
             }
             ExactModel::Lumped => {
-                let m = Lumped::new(self, &plan.ctx, &plan.start, &plan.reqs, &plan.split)?;
+                let m = Lumped::new(
+                    self,
+                    &plan.ctx,
+                    &plan.start,
+                    &plan.reqs,
+                    plan.n_target,
+                    &plan.split,
+                )?;
                 exact_with(&plan, &m, model)
             }
         }
@@ -979,13 +987,21 @@ fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
             start: &plan.start,
             reqs: &plan.reqs,
             split: &plan.split,
+            n_target: plan.n_target,
         };
         match exact_with(plan, &model, ExactModel::Concrete) {
             Err(Error::TooLarge) => {}
             other => return other,
         }
     }
-    let model = Lumped::new(plan.engine, &plan.ctx, &plan.start, &plan.reqs, &plan.split)?;
+    let model = Lumped::new(
+        plan.engine,
+        &plan.ctx,
+        &plan.start,
+        &plan.reqs,
+        plan.n_target,
+        &plan.split,
+    )?;
     exact_with(plan, &model, ExactModel::Lumped)
 }
 

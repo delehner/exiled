@@ -201,6 +201,11 @@ impl TradeSource {
                 let body = query::default_body(&search.filters);
                 (search.filters, search.skipped, body)
             }
+            RareSearch::Craft(target) => {
+                let search = self.stat_index().await?.craft_target(target, req.options)?;
+                let body = query::default_body(&search.filters);
+                (search.filters, search.skipped, body)
+            }
             // Edited filters already carry stat ids: no stat list needed, but they come
             // from the webview, so they are validated.
             RareSearch::Filters(filters) => {
@@ -961,6 +966,7 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            groups: Vec::new(),
         }
     }
 

@@ -41,7 +41,7 @@ All in `crates/domain` (mirrored for the UI in `src/lib/domain.ts`; a change to 
 | Item | `item_parser::Item` (reused, not wrapped) | price check (clipboard), PoB import | everything |
 | Character progress | `CharacterProgress` (class/ascendancy, level, area, area level; no character name) | shell, from `log_watcher::Progress` | guide; the agent only with the log sharing opt-in (`ProgressPermit`) |
 | Build | `BuildProfile` | `build::Build::profile()` | build cost, upgrades, crafting, agent |
-| Per-slot target | `SlotTarget`, `StatTarget` (template + minimum + weight; `hybrid` groups the lines of one hybrid mod) | `SlotTarget::from_item` | upgrades, crafting, guide (gear steps) |
+| Per-slot target | `SlotTarget`, `StatTarget` (template + minimum + weight; `hybrid` groups the lines of one hybrid mod) and `ItemEffect` (rune effects: affix caps, mod families that roll) | `SlotTarget::from_item` | upgrades, crafting, guide (gear steps) |
 | Slots | `slot::SLOT_ORDER`, `slot_rank`, `slots_for_item_class`, `item_class_for_slot` | — | price check links, upgrades, build cost |
 | Price | `Price` (display value + unit, **`base_value`** in the league's base currency, origin, range, listings, url) | `pricing::Quote::to_price` | upgrades, crafting, agent, UI |
 | Rates | trait `Rates` (base unit, divine price, currency values) | `pricing::Snapshot` via `Pricer::rates_snapshot()` | crafting, upgrades, agent |

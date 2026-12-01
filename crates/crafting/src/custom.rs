@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::domain::{CraftTarget, StatOrigin};
+use ::domain::{CraftTarget, ItemEffect, StatOrigin};
 use serde::Serialize;
 
 use crate::data::{Affix, ModDef, ModKind};
@@ -21,6 +21,8 @@ pub const MAX_ITEM_LEVEL: u32 = 100;
 pub const MAX_STATS: usize = 16;
 /// Longest text (base type, mod line) a custom target may carry.
 pub const MAX_TEXT: usize = 200;
+/// Most members one broadened group may list.
+pub const MAX_MEMBERS: usize = 64;
 
 /// A base type the data has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,6 +36,9 @@ pub struct CatalogBase {
 pub struct Catalog {
     pub classes: Vec<String>,
     pub bases: Vec<CatalogBase>,
+    /// The mod families a rune can let roll on an item ("Can roll <family> modifiers"), read
+    /// from the data. The data doesn't say which item class each rune goes in.
+    pub families: Vec<String>,
 }
 
 /// A mod group a base can roll at an item level, as one line the player can ask for.
@@ -58,15 +63,42 @@ pub struct PoolMod {
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum CustomIssue {
     UnknownBase,
-    ItemLevel { min: u32, max: u32 },
+    ItemLevel {
+        min: u32,
+        max: u32,
+    },
     NoStats,
-    TooMany { affix: Affix, max: u32, have: u32 },
-    SameGroup { a: String, b: String },
-    NotInPool { template: String },
-    TierUnreachable { template: String, best: u32 },
-    TooManyOrigin { origin: String, max: u32 },
-    TooManyStats { max: u32 },
-    TooLong { max: u32 },
+    TooMany {
+        affix: Affix,
+        max: u32,
+        have: u32,
+    },
+    SameGroup {
+        a: String,
+        b: String,
+    },
+    NotInPool {
+        template: String,
+    },
+    TierUnreachable {
+        template: String,
+        best: u32,
+    },
+    TooManyOrigin {
+        origin: String,
+        max: u32,
+    },
+    TooManyStats {
+        max: u32,
+    },
+    TooLong {
+        max: u32,
+    },
+    /// A broadened group asks for more mods than its members have mod groups to give.
+    GroupTooFew {
+        count: u32,
+        available: u32,
+    },
 }
 
 impl EnginePlanner {
@@ -94,13 +126,30 @@ impl EnginePlanner {
         Catalog {
             classes: classes.into_iter().collect(),
             bases,
+            families: self.engine().influence_families(),
         }
     }
 
     /// The mod groups `base` can roll at `item_level`, one line each (hybrids and mods only
     /// an essence gives are not listed), by name.
-    pub fn mod_pool(&self, base: &str, item_level: u32) -> Option<Vec<PoolMod>> {
-        let engine = self.engine();
+    pub fn mod_pool(
+        &self,
+        base: &str,
+        item_level: u32,
+        effects: &[ItemEffect],
+    ) -> Option<Vec<PoolMod>> {
+        let probe = CraftTarget {
+            slot: None,
+            item_class: None,
+            base_type: Some(base.to_string()),
+            min_item_level: None,
+            stats: Vec::new(),
+            groups: Vec::new(),
+            notes: Vec::new(),
+            effects: effects.to_vec(),
+        };
+        let (effective, _) = self.with_effects(&probe).ok()?;
+        let engine = effective.as_ref().unwrap_or(self).engine();
         let b = engine.data().bases.iter().find(|b| b.name == base)?;
         let tags = engine.base_tags(&b.id).ok()?;
         let tiers = engine.base_tiers(&b.id).ok()?;
@@ -109,8 +158,12 @@ impl EnginePlanner {
 
     /// What is wrong with a custom target, empty when it can be planned.
     pub fn validate_custom(&self, target: &CraftTarget) -> Vec<CustomIssue> {
-        let engine = self.engine();
-        if target.stats.len() > MAX_STATS {
+        // The item's runes change its caps and its pool.
+        let effective = self.with_effects(target).ok().and_then(|(p, _)| p);
+        let engine = effective.as_ref().unwrap_or(self).engine();
+        if target.stats.len() + target.groups.len() > MAX_STATS
+            || target.groups.iter().any(|g| g.members.len() > MAX_MEMBERS)
+        {
             return vec![CustomIssue::TooManyStats {
                 max: MAX_STATS as u32,
             }];
@@ -120,6 +173,11 @@ impl EnginePlanner {
             .as_deref()
             .is_some_and(|b| b.len() > MAX_TEXT)
             || target.stats.iter().any(|s| s.template.len() > MAX_TEXT)
+            || target
+                .groups
+                .iter()
+                .flat_map(|g| g.members.iter())
+                .any(|s| s.template.len() > MAX_TEXT)
         {
             return vec![CustomIssue::TooLong {
                 max: MAX_TEXT as u32,
@@ -140,7 +198,7 @@ impl EnginePlanner {
                 max: MAX_ITEM_LEVEL,
             });
         }
-        if target.stats.is_empty() {
+        if target.stats.is_empty() && target.groups.is_empty() {
             issues.push(CustomIssue::NoStats);
             return issues;
         }
@@ -186,6 +244,40 @@ impl EnginePlanner {
                     template: stat.template.clone(),
                     best: m.best_tier,
                 });
+            }
+        }
+        for group in &target.groups {
+            let mut found: Vec<&PoolMod> = Vec::new();
+            for member in &group.members {
+                let want = normalize(&member.template);
+                let desecrated = member.origin == StatOrigin::Desecrated;
+                match pool
+                    .iter()
+                    .find(|m| normalize(&m.template) == want && m.desecrated == desecrated)
+                {
+                    Some(m) => found.push(m),
+                    None => issues.push(CustomIssue::NotInPool {
+                        template: member.template.clone(),
+                    }),
+                }
+            }
+            let distinct: BTreeSet<&str> = found.iter().map(|m| m.group.as_str()).collect();
+            let count = group.count.max(1);
+            if found.is_empty() && !group.members.is_empty() {
+                continue;
+            }
+            if group.members.is_empty() {
+                issues.push(CustomIssue::NoStats);
+            } else if count as usize > distinct.len() {
+                issues.push(CustomIssue::GroupTooFew {
+                    count,
+                    available: distinct.len() as u32,
+                });
+            }
+            // The slots take affixes of one side only when every member is on it.
+            let sides: BTreeSet<Affix> = found.iter().map(|m| m.affix).collect();
+            if let (1, Some(side)) = (sides.len(), sides.iter().next()) {
+                *counts.entry(*side).or_default() += count;
             }
         }
         let rare = caps.top();

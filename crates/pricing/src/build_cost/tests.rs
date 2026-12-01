@@ -241,6 +241,7 @@ fn default_filters() -> TradeFilters {
         category: Some("accessory.ring".into()),
         rarity: TradeRarity::Nonunique,
         base_type: None,
+        groups: Vec::new(),
     }
 }
 

@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
-use crate::build::{SlotTarget, StatTarget};
+use crate::build::{ItemEffect, SlotTarget, StatTarget};
 use crate::price::Rates;
 use crate::telemetry::WeightsOrigin;
 
@@ -30,10 +30,20 @@ pub struct CraftTarget {
     /// desecration, one marked crafted from the essence that gives it (or it is left out, said
     /// in the plan's notes).
     pub stats: Vec<StatTarget>,
+    /// Broadened targets: each wants at least `count` mods out of its members, whichever they
+    /// are (change `craft-flexible-targets`). A stat in `stats` is the group of one mod;
+    /// old targets without this field load with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<CraftGroup>,
     /// What the target leaves out and why (runes, enchants, implicits, corruption;
     /// the planner adds what it did with a line marked crafted), for the view to say so.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// What the item's runes, enchants and implicits do to what it can hold (more affixes,
+    /// mod families that roll on it). Fixed on the item: the planner counts them in the
+    /// affix caps and the mod pool, and no currency removes them.
+    #[serde(default)]
+    pub effects: Vec<ItemEffect>,
 }
 
 impl CraftTarget {
@@ -80,7 +90,9 @@ impl CraftTarget {
             base_type: target.base_type.clone(),
             min_item_level: target.item_level,
             stats,
+            groups: Vec::new(),
             notes,
+            effects: target.effects.clone(),
         })
     }
 
@@ -94,6 +106,30 @@ impl CraftTarget {
         }
         Self::from_slot(&SlotTarget::from_item(Vec::new(), item))
     }
+}
+
+/// A broadened craft target: "at least `count` of these mods", any of the `members` (each
+/// with its own optional tier or minimum value). Each mod of the item counts for at most one
+/// group slot, and two members of the same mod group can't both roll, so `count` can't
+/// exceed the number of distinct mod groups among the members.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CraftGroup {
+    /// At least this many mods (1 = any one of the members).
+    #[serde(default = "one")]
+    pub count: u32,
+    pub members: Vec<StatTarget>,
+    /// The preset the members came from (`craft_presets`), for the UI; the planner reads
+    /// `members` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    /// How the plan's steps name the group, in the player's language; `None` = built from
+    /// the members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+fn one() -> u32 {
+    1
 }
 
 /// What the player asks of a craft plan beyond the target (Craft view: budget, the
@@ -657,6 +693,7 @@ mod tests {
             stats: Vec::new(),
             item_level: None,
             corrupted: false,
+            effects: Vec::new(),
         }
     }
 

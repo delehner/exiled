@@ -71,7 +71,9 @@ fn flask(base: &str, class: &str) -> CraftTarget {
             stat("#% of Recovery applied Instantly", StatKind::Prefix, 30.0),
             stat("#% increased Charges gained", StatKind::Suffix, 47.0),
         ],
+        groups: Vec::new(),
         notes: Vec::new(),
+        effects: Vec::new(),
     }
 }
 

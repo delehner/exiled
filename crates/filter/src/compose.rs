@@ -241,6 +241,7 @@ mod tests {
                 stats: Vec::new(),
                 item_level: None,
                 corrupted: false,
+                effects: Vec::new(),
             }],
             ..domain::BuildProfile::default()
         };
