@@ -905,4 +905,6 @@ export const ko: Catalog = {
   "upgrades.gauge": "{budget} 중 {spent} 사용",
   "upgrades.budgetLeft": "남은 예산",
   "upgrades.perDivine": "디바인당 이득",
+  "wealth.history": "기록 ({count})",
+  "wealth.sinceLast": "이전 기록 대비 변화",
 };

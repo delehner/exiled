@@ -905,4 +905,6 @@ export const ja: Catalog = {
   "upgrades.gauge": "{budget} 中 {spent} を使用",
   "upgrades.budgetLeft": "予算の残り",
   "upgrades.perDivine": "ディバイン当たりの上昇",
+  "wealth.history": "履歴（{count}）",
+  "wealth.sinceLast": "前回の記録からの変化",
 };

@@ -905,4 +905,6 @@ export const ptBR: Catalog = {
   "upgrades.gauge": "Gasto {spent} de {budget}",
   "upgrades.budgetLeft": "sobra do orçamento",
   "upgrades.perDivine": "Ganho por divine gasto",
+  "wealth.history": "Histórico ({count})",
+  "wealth.sinceLast": "Variação desde o registro anterior",
 };

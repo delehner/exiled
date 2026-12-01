@@ -905,6 +905,8 @@ export const en = {
   "upgrades.gauge": "Spent {spent} of {budget}",
   "upgrades.budgetLeft": "left in the budget",
   "upgrades.perDivine": "Gain per divine spent",
+  "wealth.history": "History ({count})",
+  "wealth.sinceLast": "Change since the previous record",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

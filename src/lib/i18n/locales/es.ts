@@ -905,4 +905,6 @@ export const es: Catalog = {
   "upgrades.gauge": "Gastado {spent} de {budget}",
   "upgrades.budgetLeft": "resto del presupuesto",
   "upgrades.perDivine": "Ganancia por divine gastado",
+  "wealth.history": "Historial ({count})",
+  "wealth.sinceLast": "Cambio desde el registro anterior",
 };

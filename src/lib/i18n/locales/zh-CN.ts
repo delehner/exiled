@@ -905,4 +905,6 @@ export const zhCN: Catalog = {
   "upgrades.gauge": "已花费 {spent} / {budget}",
   "upgrades.budgetLeft": "预算剩余",
   "upgrades.perDivine": "每神圣石收益",
+  "wealth.history": "历史记录（{count}）",
+  "wealth.sinceLast": "相比上一条记录的变化",
 };

@@ -905,4 +905,6 @@ export const ru: Catalog = {
   "upgrades.gauge": "Потрачено {spent} из {budget}",
   "upgrades.budgetLeft": "остаток бюджета",
   "upgrades.perDivine": "Прирост на божественную сферу",
+  "wealth.history": "История ({count})",
+  "wealth.sinceLast": "Изменение с прошлой записи",
 };
