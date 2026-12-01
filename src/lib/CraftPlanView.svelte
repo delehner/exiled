@@ -4,6 +4,7 @@
   import CraftCompare from "./CraftCompare.svelte";
   import CraftCostChart from "./CraftCostChart.svelte";
   import CraftFlow from "./CraftFlow.svelte";
+  import type { Snippet } from "svelte";
   import type { CraftPlanSummary, CraftTarget } from "./domain";
   // The interactive view of one plan: the diagram with its detail cards, the mods the plan
   // adds, and how the total cost spreads. The best policy has no fixed sequence: its diagram
@@ -13,12 +14,15 @@
     target,
     baseName,
     money,
+    amount,
     pct,
   }: {
     plan: CraftPlanSummary;
     target: CraftTarget;
     baseName: string;
     money: (v: number | null | undefined) => string;
+    /** An amount with its unit icon (CraftPanel). */
+    amount: Snippet<[number | null | undefined]>;
     pct: (p: number | null | undefined) => string;
   } = $props();
 
@@ -50,6 +54,7 @@
     p90={plan.p90}
     mean={plan.expected_cost}
     {money}
+    {amount}
   />
 </div>
 

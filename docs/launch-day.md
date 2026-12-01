@@ -52,6 +52,19 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 3. Price-related changes (a new currency category, a renamed league field) get a JSON fixture in `crates/pricing/tests/fixtures/` from the live answer, and an offline test.
 4. `Client.txt` lines → `crates/log_watcher/tests/fixtures/` with made-up character names (the file header says so), CRLF kept.
 
+## Loot filter: in-game checks (Denilson)
+
+The loot filter writes a new `.filter` that the player selects in the game; GGG does not document tools that write filters, so check these on Windows with the game open, and answer in the issue before relying on them:
+
+- [ ] **`Import`:** make `Test.filter` with `Import "NeverSink's filter 2 - 2-SEMI-STRICT.filter" Optional` (the original in the same folder), select it and see whether items are styled as the original does. If yes, set `"loot_filter": {"import_mode": true}` in `settings.json` to try it (the Filter view has no switch on purpose); if not, the copy mode stays (the default).
+- [ ] **The selector:** where the game lists filters: Options → Game → Item Filter, or the UI tab? Fix the wording in `src/lib/i18n/locales/*` (`filter.next.steps`) and `docs/install.md` if it is elsewhere.
+- [ ] **Reload:** is there a reload button, and does a changed file need the filter chosen again or a restart? Say so in `filter.next.steps`.
+- [ ] **A generated file loads:** save one with **Save filter** (with and without **hide useless**), select it, and check the build's bases glow, the currency tiers show, and nothing important is hidden. Pick the original again to go back.
+- [ ] **OneDrive:** with Documents redirected, the proposed folder is the one the game uses.
+- [ ] **FilterBlade:** upload the saved `.filter` there once (its "local filter" import) and note whether it accepts it.
+- [ ] **New patch:** regenerate and re-check after each patch (new item classes or conditions can make a filter line invalid; the generated blocks use only the allow-list in `crates/filter/src/syntax.rs`); when NeverSink releases a new version, update `crates/filter/src/neversink.rs` (tag, commit, sizes, SHA-256 of the seven files: download each from the commit, never trust a hash from elsewhere).
+- [ ] **Ask first (optional):** NeverSink (courtesy: the download feature and the FilterBlade link, and whether he has a preset link) and GGG (a tool that writes `.filter` files; the Item Filters API for 1.1).
+
 ## Cutting a patch (v0.3.x) in a few hours
 
 1. **Fix (rust-developer):** branch `agent/<issue>-<short>` from `origin/main`, fix plus fixture and test, run the [verification](../CLAUDE.md#verification), draft PR. Keep it to the launch-day breakage; anything else waits.

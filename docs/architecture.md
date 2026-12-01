@@ -6,7 +6,7 @@ Scope of the PoE 2 1.0 launch (Denilson, 2026-11-30): price check, build guide, 
 
 ```
                          src/ (Svelte UI)
-        views: price · build · guide · upgrades · craft · agent · settings
+        views: price · build · guide · upgrades (· filter) · craft · agent · settings
         one router: src/lib/nav.svelte.ts   shared TS types: src/lib/domain.ts
                                │ invoke / events
                                ▼
@@ -81,6 +81,10 @@ Server actions are marked **[trade]** (one search + one fetch through the trade 
 
 Player sends a message → shell creates `TurnBudget::for_user_message(TurnLimits::from_settings(trade_enabled, assistant_trade).with_progress_sharing(log_enabled, share_progress))` → `agent` loop: provider → tool calls parsed into `ToolCall` → `budget.admit(&call)` → `ToolBackend::call(&call, admission)` (shell) → `ToolOutput` JSON back to the model → streamed answer (`agent-message` events). See section 4.
 
+### 3.5 Loot filter
+
+`crates/filter` (pure) + `src-tauri/src/filter.rs`. The shell reads the player's filter (only from the folder confirmed in `settings.loot_filter`, through `filter::store`) or NeverSink's cached file (pinned commit and SHA-256, `filter::neversink`), asks `Pricer::price_lists` for poe2scout prices and the active build for its `BuildProfile`, and calls `filter::generate` (blocks) and `filter::compose` (header + blocks + a copy of the original, read back before it is offered). `filter_save` hands the text to the shared guarded writer `fs_save.rs` (native Save dialog, new file only; the same writer as the guide's `.build`). The feature never sends input to the game and never selects or reloads a filter; the agent has no filter tool (`ToolName` has none). Not in 1.0: GGG's Item Filters API (OAuth, `account:item_filter`), planned for 1.1.
+
 ## 4. Agent tools
 
 Every feature is one typed, read-only tool (`domain::tools`; names, descriptions and JSON schemas in `ToolName::spec`):
@@ -142,7 +146,7 @@ Rules: commands return data; events only notify. A view opened in the middle of 
 
 ## 6. UI navigation
 
-`src/lib/nav.svelte.ts`: `nav.route` is one of `price`, `build`, `guide`, `upgrades` (`slot?`, `compare?`), `craft` (`target`), `agent` (`prompt?`, pre-filled, never auto-sent) and `settings`, with a short back stack. A new price check always shows `price` and clears the stack (as today).
+`src/lib/nav.svelte.ts`: `nav.route` is one of `price`, `build`, `guide`, `upgrades` (`slot?`, `compare?`), `filter` (a sub-view of Upgrades, opened from its **Loot filter** button; the Upgrades tab stays lit), `craft` (`target`), `agent` (`prompt?`, pre-filled, never auto-sent) and `settings`, with a short back stack. A new price check always shows `price` and clears the stack (as today).
 
 | From | Link | To |
 |---|---|---|
@@ -175,10 +179,15 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Price this build (click) | — | — | N, sequential, rate-limited (ADR 0006) | snapshot | filters |
 | Navigate, compare, upgrades, guide | — | — | — | — | nothing |
 | Craft plan | — | — | — | snapshot | nothing (the league data bundle is downloaded from our site, `updates/crafting-data/`, with no player data) |
+| Loot filter: list/read folder (after the player confirmed it) | — | — | — | — | nothing (read-only, bounded) |
+| Loot filter: download NeverSink's (click) | — | — | — | — | one HTTPS GET to `raw.githubusercontent.com` (pinned commit and SHA-256), nothing about the player |
+| Loot filter: Save filter (click, Save dialog) | — | — | — | snapshot | nothing; one new `.filter` file where the player confirms; the game is never told (the player selects and reloads it) |
+| Open FilterBlade (click) | — | — | — | — | the browser opens a fixed URL; exiled sends nothing |
 | Log watcher (setting on) | — | — | — | — | nothing |
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
 | Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |
 | Aggregates download | — | — | — | — | nothing (download only) |
+| Game icons (views that show one) | — | — | — | — | one plain HTTPS GET per icon to `web.poecdn.com` (GGG's CDN, the address the trade site or poe2scout returned): the icon's address and the app's version in the request, nothing about the player |
 
 ## 8. Parallel work
 
@@ -196,6 +205,10 @@ The feature issues are split so up to four agents can work at once with little f
 Shared touch points: `Cargo.toml` (`members`), `src-tauri/Cargo.toml` (one dependency line), `src-tauri/src/lib.rs` (`mod`, one `State` field, the `generate_handler!` entries), `src/App.svelte` (one view branch), `CLAUDE.md`/`README.md` (one Layout line), `docs/install.md` (one section per feature). Changing a `domain` type is allowed in the PR that needs it, with `src/lib/domain.ts` updated in the same PR and called out in the description.
 
 Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. #68 (telemetry) follows #66 for `settings.rs`/`SettingsPanel.svelte`, and meets #57/#67 at the crafting `WeightSource`. The 1.0 integration PR merged them all and wired the agent's guide, upgrades and craft tools, the shared `last_check`, crafting as the upgrades' craft source, and telemetry's weights and inference into the crafting planner (section 6).
+
+## 8.1 Game icons
+
+Icons are never shipped or committed: the app fetches them at run time from the addresses GGG's own APIs return (the trade `item.icon`, poe2scout's `IconUrl`), on `web.poecdn.com` only. `crates/icons` (`IconCache`, used by `src-tauri/src/game_icons.rs`, command `get_icon`) accepts only `https://` URLs on that host, no credentials and no port, downloads at most 256 KB per image, checks the bytes are a PNG, JPEG, WebP or GIF (never SVG), stores them under the app cache dir (`icons/<sha256 of the URL>`) and keeps the cache under 32 MB, oldest files first. Redirects are not followed. The frontend (`src/lib/gameIcon.ts`, `GameIcon.svelte`, `Money.svelte`) asks only for the icons of the views on screen, three at a time, and shows the SVG glyph or the unit abbreviation when an icon is missing or offline. The icon's `data:` URL is what the page gets, so the CSP needs no remote `img-src`.
 
 ## 9. Telemetry
 

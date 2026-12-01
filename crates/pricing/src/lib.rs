@@ -185,6 +185,9 @@ pub struct Quote {
     /// Trade: the filters the search used, for the player to edit and search again.
     /// `None` for poe2scout.
     pub filters: Option<TradeFilters>,
+    /// Icon of the item on GGG's CDN (trade `item.icon`, poe2scout `IconUrl`), when the
+    /// source names one. The app fetches it through the icon cache, never directly.
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -205,6 +208,8 @@ pub struct Snapshot {
     pub divine_price: Option<f64>,
     pub(crate) currency: HashMap<String, Entry>,
     pub(crate) uniques: HashMap<String, Entry>,
+    /// Icon URL on GGG's CDN, by name (currency, unique, base unit), as poe2scout links them.
+    pub(crate) icons: HashMap<String, String>,
 }
 
 impl Snapshot {
@@ -230,10 +235,19 @@ impl Snapshot {
             volume: entry.volume,
             skipped_mods: Vec::new(),
             filters: None,
+            icon: self
+                .icon(&item.base_type)
+                .or_else(|| item.name.as_deref().and_then(|n| self.icon(n)))
+                .map(str::to_string),
         })
     }
 
     /// Price of one unit of a currency (by full name, e.g. "Regal Orb") in `self.unit`.
+    /// Icon URL of a currency or unique (or the base unit), when poe2scout links one.
+    pub fn icon(&self, name: &str) -> Option<&str> {
+        self.icons.get(name).map(String::as_str)
+    }
+
     pub fn currency_value(&self, name: &str) -> Option<f64> {
         if name == self.unit {
             return Some(1.0);
@@ -797,6 +811,7 @@ mod tests {
         let leagues: Vec<scout::League> =
             serde_json::from_str(&read("scout_leagues.json")).unwrap();
         let league = leagues.into_iter().find(|l| l.is_current).unwrap();
+        let unit = league.base_currency_text.clone().unwrap();
         let page = |f| {
             let p: scout::Page = serde_json::from_str(&read(f)).unwrap();
             p.items
@@ -806,11 +821,28 @@ mod tests {
         };
         Snapshot {
             league: league.value,
-            unit: league.base_currency_text.unwrap(),
+            unit: unit.clone(),
             divine_price: league.divine_price,
             currency: page("scout_currency.json"),
             uniques: page("scout_uniques.json"),
+            icons: league
+                .default_currency
+                .and_then(|c| c.icon_url)
+                .map(|url| (unit.clone(), url))
+                .into_iter()
+                .collect(),
         }
+    }
+
+    #[test]
+    fn base_unit_icon_comes_from_the_league_response() {
+        let snap = snapshot();
+        let url = snap.icon("Exalted Orb").unwrap();
+        assert!(url.starts_with("https://web.poecdn.com/"));
+        assert_eq!(
+            snap.rates().icons.get("Exalted Orb").map(String::as_str),
+            Some(url)
+        );
     }
 
     fn item(text: &str) -> Item {
@@ -877,6 +909,7 @@ mod tests {
             ));
             Box::pin(async move {
                 Ok(Quote {
+                    icon: None,
                     source: "fake".into(),
                     source_url: None,
                     league: req.league.to_string(),

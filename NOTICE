@@ -12,6 +12,16 @@ https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), licensed under
 the MIT License. No code or data was copied. The build test fixtures are a
 synthetic XML file and a build exported by the maintainer.
 
+The loot filter feature can download NeverSink's PoE 2 item filter
+(https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2, MIT License,
+Copyright (c) 2026 NeverSink) when the player clicks Download. It is fetched
+from the pinned GitHub commit, checked against a pinned SHA-256, kept in the
+app's cache folder and never bundled or committed here. A filter generated from
+it keeps its header and credits unchanged and names the author and license.
+exiled is not affiliated with NeverSink or FilterBlade (https://www.FilterBlade.xyz).
+The filter syntax was read from Grinding Gear Games' public item filter guide;
+the test filters in crates/filter/tests/fixtures are synthetic.
+
 Game data used by the app is listed in data/NOTICE: the passive tree for the
 build guide (Grinding Gear Games' official export) and the crafting league
 data (derived from the Path of Exile 2 game files through the RePoE export).

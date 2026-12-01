@@ -4,6 +4,7 @@
   import { textOf } from "./i18n/text";
   import { rows } from "./craftFlow";
   import CraftIcon from "./CraftIcon.svelte";
+  import { iconOf } from "./money.svelte";
   import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
   // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
   // the target. The main line is the happy path; branches the plan only takes after a miss are
@@ -35,6 +36,11 @@
   let root = $state<HTMLElement | null>(null);
 
   const method = (s: FlowStep) => (s.method ?? "").split(" + ").map(gameName).join(" + ");
+  // Only a single currency, essence or omen has its own icon; combined methods keep the glyph.
+  const nodeIcon = (s: FlowStep) =>
+    s.method && !s.method.includes(" + ") && (s.method_kind === "currency" || s.method_kind === "essence" || s.method_kind === "omen")
+      ? iconOf(s.method)
+      : null;
   const condition = (s: FlowStep) => (s.condition ? textOf(s.condition, "") : "");
   const num = (n: number) => formatNumber(n, { maximumFractionDigits: n >= 10 ? 0 : 1 });
 
@@ -162,7 +168,7 @@
         onkeydown={arrows}
       >
         <span class="head">
-          <CraftIcon kind={s.kind} method={s.method_kind} />
+          <CraftIcon kind={s.kind} method={s.method_kind} icon={nodeIcon(s)} />
           <span class="name">
             {#if r.number}<span class="num">{r.number}.</span>{/if}
             {#if s.method}{method(s)}{:else}{kindLabel(s)}{#if condition(s)}: <span class="cond">{condition(s)}</span>{/if}{/if}

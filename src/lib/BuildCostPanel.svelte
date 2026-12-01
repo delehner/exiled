@@ -20,7 +20,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { navigate } from "./nav.svelte";
-  import { fmtIn, fmtNum, money, short, unitOf } from "./money.svelte";
+  import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./money.svelte";
+  import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import {
     TIERS,
@@ -163,6 +164,11 @@
     return `${fmtNum(v)} ${short(c.unit ?? "")}`;
   }
 
+  /** The base-unit amount of a priced tier, else null. */
+  function baseOf(o: TierOutcome): number | null {
+    return o.status === "priced" ? o.base : null;
+  }
+
   function cell(o: TierOutcome, c: BuildCost): string {
     switch (o.status) {
       case "priced":
@@ -273,7 +279,7 @@
               {/if}
             </th>
             {#each TIERS as tier}
-              <td class="num {slot.tiers[tier].status}" title={title(slot.tiers[tier])}>{cell(slot.tiers[tier], cost)}</td>
+              <td class="num {slot.tiers[tier].status}" title={title(slot.tiers[tier])}>{#if money.rates && baseOf(slot.tiers[tier]) !== null}<Money {...moneyIn(baseOf(slot.tiers[tier]), unitOf("build_cost"), cost.unit)} />{:else}{cell(slot.tiers[tier], cost)}{/if}</td>
             {/each}
           </tr>
         {/each}
@@ -283,7 +289,7 @@
           <th scope="row">{t("cost.total")}</th>
           {#each TIERS as tier}
             <td class="num">
-              {cost.unit ? fmtBase(cost.totals[tier].value, cost) : "—"}
+              {#if money.rates && cost.unit}<Money {...moneyIn(cost.totals[tier].value, unitOf("build_cost"), cost.unit)} />{:else}{cost.unit ? fmtBase(cost.totals[tier].value, cost) : "—"}{/if}
               {#if cost.totals[tier].missing}<span class="missing" title={t("cost.missingSlots")}>+{cost.totals[tier].missing}?</span>{/if}
             </td>
           {/each}

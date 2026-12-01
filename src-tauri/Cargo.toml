@@ -23,6 +23,7 @@ file_log = { path = "../crates/file_log" }
 filter = { path = "../crates/filter" }
 guide = { path = "../crates/guide" }
 hotkey = { path = "../crates/hotkey" }
+icons = { path = "../crates/icons" }
 item_parser = { path = "../crates/item_parser" }
 log_watcher = { path = "../crates/log_watcher" }
 pricing = { path = "../crates/pricing" }

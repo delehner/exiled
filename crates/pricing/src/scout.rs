@@ -46,6 +46,17 @@ pub(crate) struct League {
     pub is_current: bool,
     pub divine_price: Option<f64>,
     pub base_currency_text: Option<String>,
+    /// The league's base currency, with its icon (on GGG's CDN).
+    #[serde(default)]
+    pub default_currency: Option<DefaultCurrency>,
+}
+
+/// poe2scout's `DefaultCurrency`: the league's base currency and its icon URL.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct DefaultCurrency {
+    #[serde(default)]
+    pub icon_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,6 +75,9 @@ pub(crate) struct ScoutItem {
     pub name: Option<String>,
     pub current_price: Option<f64>,
     pub current_quantity: Option<u32>,
+    /// Icon of the item on GGG's CDN, as poe2scout links it (`web.poecdn.com` only is used).
+    #[serde(default)]
+    pub icon_url: Option<String>,
     #[serde(default)]
     pub price_logs: Vec<Option<PriceLog>>,
 }
@@ -75,6 +89,13 @@ pub(crate) struct PriceLog {
 }
 
 impl ScoutItem {
+    /// The lookup key of the item (its name, for uniques) and its icon URL.
+    pub(crate) fn icon(&self) -> Option<(String, String)> {
+        let url = self.icon_url.clone()?;
+        let key = self.name.clone().unwrap_or_else(|| self.text.clone());
+        Some((key, url))
+    }
+
     pub(crate) fn into_entry(self) -> Option<(String, Entry)> {
         let price = self.current_price?;
         let history: Vec<f64> = self
@@ -162,24 +183,30 @@ impl Client {
     pub(crate) async fn snapshot(&self, league: League) -> Result<Snapshot, Error> {
         let path_league = encode(&league.value);
         let mut currency = HashMap::new();
+        let mut icons = HashMap::new();
         for cat in CURRENCY_CATEGORIES {
-            self.fetch_category(&path_league, "Currencies", cat, &mut currency)
+            self.fetch_category(&path_league, "Currencies", cat, &mut currency, &mut icons)
                 .await?;
         }
         let mut uniques = HashMap::new();
         for cat in UNIQUE_CATEGORIES {
-            self.fetch_category(&path_league, "Uniques", cat, &mut uniques)
+            self.fetch_category(&path_league, "Uniques", cat, &mut uniques, &mut icons)
                 .await?;
+        }
+        let unit = league
+            .base_currency_text
+            .unwrap_or_else(|| "Exalted Orb".into());
+        if let Some(url) = league.default_currency.and_then(|c| c.icon_url) {
+            icons.insert(unit.clone(), url);
         }
 
         Ok(Snapshot {
             league: league.value,
-            unit: league
-                .base_currency_text
-                .unwrap_or_else(|| "Exalted Orb".into()),
+            unit,
             divine_price: league.divine_price,
             currency,
             uniques,
+            icons,
         })
     }
 
@@ -189,6 +216,7 @@ impl Client {
         kind: &str,
         category: &str,
         into: &mut HashMap<String, Entry>,
+        icons: &mut HashMap<String, String>,
     ) -> Result<(), Error> {
         let mut page = 1;
         loop {
@@ -197,7 +225,10 @@ impl Client {
                     "/poe2/Leagues/{league}/{kind}/ByCategory?category={category}&page={page}&perPage=250"
                 ))
                 .await?;
-            into.extend(res.items.into_iter().filter_map(ScoutItem::into_entry));
+            for item in res.items {
+                icons.extend(item.icon());
+                into.extend(item.into_entry());
+            }
             if page >= res.pages {
                 return Ok(());
             }

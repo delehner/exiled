@@ -50,6 +50,9 @@ pub(crate) struct Online {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ListedItem {
+    /// The item's art on GGG's CDN.
+    #[serde(default)]
+    pub icon: Option<String>,
     pub ilvl: Option<u32>,
     #[serde(rename = "implicitMods", default)]
     pub implicit: Vec<String>,
@@ -119,6 +122,15 @@ pub(crate) fn currency_name(id: &str) -> Option<&'static str> {
         .iter()
         .find(|(i, _)| *i == id)
         .map(|(_, name)| *name)
+}
+
+/// The art of the first listed item that has one (the quote's icon).
+pub(crate) fn first_icon(fetch: &FetchResponse) -> Option<String> {
+    fetch
+        .result
+        .iter()
+        .flatten()
+        .find_map(|entry| entry.item.as_ref()?.icon.clone())
 }
 
 /// `[Tag|Text]` → `Text` and `[Text]` → `Text`: the trade site's markup for linked terms.
@@ -317,6 +329,7 @@ mod tests {
             volume: None,
         };
         Snapshot {
+            icons: std::collections::HashMap::new(),
             league: "Forbidden Rites".into(),
             unit: "Exalted Orb".into(),
             divine_price: Some(divine),

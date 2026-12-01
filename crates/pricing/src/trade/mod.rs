@@ -299,7 +299,7 @@ impl TradeSource {
         let (search, fetch) = self.search_and_fetch(req.league, body.clone(), n).await?;
         let summary = listings::summarize(&fetch, req.rates, n)?;
         let page = self.new_page(req.league, &search, &fetch);
-        let quote = trade_quote(req.league, &page.url, summary);
+        let quote = trade_quote(req.league, &page.url, summary, listings::first_icon(&fetch));
         // The same fetch also answers "Listings" for this search, without another request.
         self.remember_page((req.league.to_string(), body), page);
         self.remember(key, quote.clone());
@@ -329,7 +329,8 @@ impl TradeSource {
                 if usize::from(req.options.listings) == PAGE_SIZE
                     && let Ok(summary) = listings::summarize(&fetch, req.rates, PAGE_SIZE)
                 {
-                    let quote = trade_quote(req.league, &page.url, summary);
+                    let quote =
+                        trade_quote(req.league, &page.url, summary, listings::first_icon(&fetch));
                     self.remember(
                         (req.league.to_string(), format!("{PAGE_SIZE}:{body}")),
                         quote,
@@ -434,7 +435,7 @@ impl RarePriceSource for TradeSource {
     }
 }
 
-fn trade_quote(league: &str, url: &str, summary: listings::Summary) -> Quote {
+fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option<String>) -> Quote {
     Quote {
         source: "trade".into(),
         source_url: Some(url.to_string()),
@@ -446,6 +447,7 @@ fn trade_quote(league: &str, url: &str, summary: listings::Summary) -> Quote {
         volume: Some(summary.count),
         skipped_mods: Vec::new(),
         filters: None,
+        icon,
     }
 }
 
