@@ -65,3 +65,27 @@ test("tier and back to one mod", () => {
   assert.equal(toOne(g)?.template, FIRE.template);
   assert.equal(toOne({ ...g, members: [] }), null);
 });
+
+import { readFileSync } from "node:fs";
+import { PRESET_NAME } from "./craftGroups.ts";
+import { dropGroups, issueGroups, issueMessage, reduceTo } from "./craftIssues.ts";
+
+test("every preset the engine derives has a name", () => {
+  const src = readFileSync(new URL("../../crates/crafting/src/presets.rs", import.meta.url), "utf8");
+  const ids = [...src.matchAll(/^\s*\("([a-z_]+)",/gm)].map((m) => m[1]);
+  assert.ok(ids.length >= 10, `found ${ids.length} preset ids`);
+  for (const id of ids) assert.ok(PRESET_NAME[id], `no name for preset ${id}`);
+  assert.deepEqual(Object.keys(PRESET_NAME).sort(), [...ids].sort());
+});
+
+test("group issues point at groups, say what to drop and how far to lower the count", () => {
+  const issues = [
+    { code: "group_too_few", count: 3, available: 2, stats: [], drop: [], groups: [1], drop_groups: [] },
+    { code: "groups_shortage", slots: 4, mods: 3, stats: [0], drop: [], groups: [0, 1], drop_groups: [0] },
+  ];
+  assert.deepEqual(issueGroups(issues), [0, 1]);
+  assert.deepEqual(dropGroups(issues), [0]);
+  assert.equal(reduceTo(issues, 1), 2);
+  assert.equal(reduceTo(issues, 0), null);
+  assert.equal(issueMessage(issues[0]).key, "craft.issue.groupTooFew");
+});

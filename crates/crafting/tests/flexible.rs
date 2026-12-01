@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use crafting::{Alternative, Engine, EnginePlanner, Requirement, Target};
 use domain::{
-    CraftError, CraftGroup, CraftPlanner, CraftRequest, CraftTarget, Rates, StatKind, StatOrigin,
-    StatTarget,
+    CraftError, CraftGroup, CraftIssue, CraftPlanner, CraftRequest, CraftTarget, Rates, StatKind,
+    StatOrigin, StatTarget,
 };
 use serde_json::{Value, json};
 
@@ -174,15 +174,106 @@ fn a_group_maps_to_one_slot_per_wanted_mod() {
 #[test]
 fn a_group_cannot_want_more_than_its_mod_groups_can_give() {
     let p = planner();
-    let err = p
-        .map_target(&ring(&[], vec![group(3, &[FIRE, COLD])]), 0)
-        .unwrap_err();
-    assert!(matches!(err, CraftError::Unsupported(_)), "{err:?}");
+    let issues = |t: &CraftTarget| match p.map_target(t, 0) {
+        Err(CraftError::Infeasible(i)) => i,
+        other => panic!("expected issues, got {other:?}"),
+    };
+    let i = issues(&ring(&[], vec![group(3, &[FIRE, COLD])]));
+    assert!(
+        matches!(&i[..], [CraftIssue::GroupTooFew { count: 3, available: 2, groups, drop_groups, .. }]
+            if groups == &[0] && drop_groups == &[0]),
+        "{i:?}"
+    );
+    assert_eq!(
+        i[0].english(),
+        "a group wants 3 mods but only 2 of its mods can roll together"
+    );
     // The same mod group twice is one alternative.
-    let err = p
-        .map_target(&ring(&[], vec![group(2, &[FIRE, FIRE])]), 0)
-        .unwrap_err();
-    assert!(matches!(err, CraftError::Unsupported(_)), "{err:?}");
+    let i = issues(&ring(&[], vec![group(2, &[FIRE, FIRE])]));
+    assert!(
+        matches!(i[0], CraftIssue::GroupTooFew { available: 1, .. }),
+        "{i:?}"
+    );
+    // No member rolls on the base.
+    let i = issues(&ring(
+        &[],
+        vec![group(1, &[FIRE]), group(1, &["+# to Nothing", "+# to Zip"])],
+    ));
+    assert!(
+        matches!(i[..], [CraftIssue::GroupTooFew { available: 0, ref groups, .. }] if groups == &[1]),
+        "{i:?}"
+    );
+    // 0 and above 6 are refused, in the planner and in the custom check.
+    for count in [0, 7] {
+        let i = issues(&ring(&[], vec![group(count, &[FIRE, COLD])]));
+        assert!(
+            matches!(i[0], CraftIssue::GroupCount { max: 6, .. }),
+            "{i:?}"
+        );
+        assert!(
+            p.validate_custom(&ring(&[], vec![group(count, &[FIRE, COLD])]))
+                .iter()
+                .any(|x| matches!(x, crafting::custom::CustomIssue::GroupCount { max: 6, .. }))
+        );
+    }
+}
+
+#[test]
+fn slots_that_cannot_all_be_filled_by_different_mods_are_a_shortage() {
+    // Cold plain, and one of fire or... only cold: the two need two mods but one group gives one.
+    let p = planner();
+    let t = ring(&[COLD], vec![group(1, &[COLD, "+# to Nothing"])]);
+    let Err(CraftError::Infeasible(i)) = p.map_target(&t, 0) else {
+        panic!("expected a shortage");
+    };
+    assert!(
+        matches!(&i[..], [CraftIssue::GroupsShortage { slots: 2, mods: 1, groups, .. }] if groups == &[0]),
+        "{i:?}"
+    );
+    assert!(p.validate_custom(&t).iter().any(|x| matches!(
+        x,
+        crafting::custom::CustomIssue::GroupsShortage { slots: 2, mods: 1 }
+    )));
+}
+
+#[test]
+fn a_group_that_kept_one_alternative_still_counts_a_mod_once() {
+    // {fire, cold} where fire can't roll leaves one alternative (cold). Next to a plain cold
+    // requirement the two slots both want cold: with exclusivity that is a shortage, not a hit.
+    let engine = Engine::from_json(&build(true)).unwrap();
+    let alt = |g: &str| Alternative {
+        group: g.into(),
+        max_tier: None,
+        stat: None,
+        min_value: None,
+    };
+    let mut slot = Requirement::any_of(vec![alt("ColdRes")], None).unwrap();
+    slot.grouped = true;
+    let target = Target {
+        base: "iron_ring".into(),
+        requirements: vec![Requirement::group("ColdRes"), slot],
+    };
+    let item = crafting::Item {
+        base: "iron_ring".into(),
+        item_level: 40,
+        rarity: crafting::data::Rarity::Rare,
+        mods: vec![crafting::ItemMod {
+            id: "cold_t1".into(),
+            values: Vec::new(),
+            fractured: false,
+            desecrated: false,
+        }],
+    };
+    let mdp = engine
+        .mdp(&item, &target, &["chaos"], &NoPrices, 10_000)
+        .unwrap();
+    let s = &mdp.states[mdp.start];
+    assert!(!s.hit);
+    assert_eq!(
+        s.met.iter().filter(|m| **m).count(),
+        1,
+        "one cold mod fills one slot"
+    );
 }
 
 #[test]
@@ -347,7 +438,7 @@ fn custom_validation_checks_groups() {
     );
     let issues = p.validate_custom(&ring(&[], vec![group(1, &["+# to Nothing"])]));
     assert!(
-        matches!(issues[0], CustomIssue::NotInPool { .. }),
+        matches!(issues[0], CustomIssue::GroupTooFew { available: 0, .. }),
         "{issues:?}"
     );
     // Only groups: not "no stats".

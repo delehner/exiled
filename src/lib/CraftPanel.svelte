@@ -18,7 +18,7 @@
   import { navigate } from "./nav.svelte";
   import { customTarget } from "./craftCustomStore.svelte";
   import CraftGroupEditor from "./CraftGroupEditor.svelte";
-  import { broaden, presetOf, toOne } from "./craftGroups";
+  import { PRESET_NAME, broaden, maxCount, presetOf, toOne } from "./craftGroups";
   import { fmtIn, money as units, moneyIn, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import ListingsList from "./ListingsList.svelte";
@@ -33,7 +33,7 @@
   import { gameName } from "./i18n/gameNames.svelte";
   import { iconOf } from "./moneyStore.svelte";
   import CraftEffects from "./CraftEffects.svelte";
-  import { dropStats, issueMessage, issueStats, rowsOf } from "./craftIssues";
+  import { dropGroups, dropStats, issueGroups, issueMessage, issueStats, reduceTo, rowsOf } from "./craftIssues";
   import type {
     CraftError,
     CraftGroup,
@@ -138,6 +138,8 @@
    * with came from (the issues point at the sent stats). */
   let issues = $state<CraftIssue[]>([]);
   let sentRows = $state<number[]>([]);
+  /** Which chip of `groups` each group sent with the plan came from (issues point at the sent groups). */
+  let sentGroups = $state<EditGroup[]>([]);
   let itemLevel = $state<number | null>(null);
   let budget = $state<number | null>(null);
   /** Price of a base with the fractured target mod (base unit), when the player knows it. */
@@ -243,28 +245,15 @@
     if (!start?.target) return null;
     const sent = sentStats();
     sentRows = sent.rows;
+    sentGroups = groups.filter((g) => g.on && g.group.members.length);
     return {
       ...start.target,
       min_item_level: itemLevel && itemLevel > 0 ? Math.round(itemLevel) : null,
       stats: sent.stats,
       // The plan names a group in the overlay's language.
-      groups: groups.filter((g) => g.on && g.group.members.length).map((g) => ({ ...$state.snapshot(g.group), label: groupName(g.group) })),
+      groups: sentGroups.map((g) => ({ ...$state.snapshot(g.group), label: groupName(g.group) })),
     };
   }
-
-  const PRESET_NAME: Record<string, MessageKey> = {
-    elemental_resistance: "craft.preset.elemental_resistance",
-    resistance: "craft.preset.resistance",
-    attribute: "craft.preset.attribute",
-    flat_elemental_damage: "craft.preset.flat_elemental_damage",
-    flat_damage: "craft.preset.flat_damage",
-    skill_levels: "craft.preset.skill_levels",
-    elemental_damage_percent: "craft.preset.elemental_damage_percent",
-    damage_percent: "craft.preset.damage_percent",
-    life_and_energy_shield: "craft.preset.life_and_energy_shield",
-    defences: "craft.preset.defences",
-    critical: "craft.preset.critical",
-  };
 
   /** "Elemental resistance (any)" for a preset's own mods, else "any of N mods". */
   function groupName(g: CraftGroup): string {
@@ -334,6 +323,7 @@
   }
 
   async function plan() {
+    if (tooFewNow) return;
     const target = editedTarget();
     if (!target) return;
     const seq = ++requestSeq;
@@ -396,13 +386,30 @@
 
   /** The rows an issue of the last plan is about (marked in the list). */
   const badRows = $derived(new Set(issueStats(issues).map((k) => sentRows[k])));
-  const droppable = $derived(dropStats(issues).length > 0);
+  /** The group chips an issue is about, and the ones to leave out. */
+  const badGroups = $derived(new Set(issueGroups(issues).map((k) => sentGroups[k]?.id)));
+  const droppable = $derived(dropStats(issues).length > 0 || dropGroups(issues).length > 0);
+  /** Chips whose count is above what their ticked mods can give: Plan waits for the fix. */
+  const tooFewNow = $derived(groups.some((g) => g.on && g.group.members.length && g.group.count > maxCount(g.group, pool)));
+
+  /** Lowers a group's count to what its mods can give, and plans again. */
+  function reduceGroup(k: number) {
+    const to = reduceTo(issues, k);
+    const g = sentGroups[k];
+    if (g && to !== null) g.group = { ...g.group, count: to };
+    issues = [];
+    plan();
+  }
 
   /** "Plan without the impossible rows": unchecks the rows the issues say to leave out. */
   function planWithoutImpossible() {
     for (const k of dropStats(issues)) {
       const row = stats[sentRows[k]];
       if (row) row.on = false;
+    }
+    for (const k of dropGroups(issues)) {
+      const g = sentGroups[k];
+      if (g) g.on = false;
     }
     issues = [];
     plan();
@@ -704,7 +711,7 @@
       {/each}
       {#each groups as g (g.id)}
         {@const name = groupName(g.group)}
-        <li class="group" class:off={!g.on}>
+        <li class="group" class:off={!g.on} class:bad={g.on && badGroups.has(g.id)} title={g.on && badGroups.has(g.id) ? t("craft.issue.row") : undefined}>
           <label>
             <input type="checkbox" bind:checked={g.on} disabled={clickThrough} />
             {t("craft.group.chip", { count: g.group.count, name })}
@@ -777,7 +784,7 @@
       </div>
     {/if}
     <div class="actions">
-      <button class="primary" onclick={plan} disabled={running || clickThrough}>{running ? t("craft.planning") : t("craft.plan")}</button>
+      <button class="primary" onclick={plan} disabled={running || clickThrough || tooFewNow}>{running ? t("craft.planning") : t("craft.plan")}</button>
       {#if running}<button onclick={cancel}>{t("craft.cancel")}</button>{/if}
       {#if isSlot && slotName}
         <button class="link" onclick={() => navigate({ view: "upgrades", slot: slotName })}>{t("craft.upgradesForSlot")}</button>
@@ -793,6 +800,12 @@
       <ul class="issues">
         {#each issues as i}{@const m = issueMessage(i)}<li>{t(m.key, m.values)}</li>{/each}
       </ul>
+      {#each issueGroups(issues) as k}
+        {@const to = reduceTo(issues, k)}
+        {#if to !== null && sentGroups[k]}
+          <button class="text" onclick={() => reduceGroup(k)} disabled={running || clickThrough}>{t("craft.issue.reduceGroup", { name: groupName(sentGroups[k].group), count: to })}</button>
+        {/if}
+      {/each}
       {#if droppable}
         <button class="text" onclick={planWithoutImpossible} disabled={running || clickThrough}>{t("craft.issue.planWithout")}</button>
       {/if}
@@ -1044,6 +1057,7 @@
   .add-group {
     margin: 0 0 6px;
   }
+  .stats li.group.bad,
   .stats li.bad {
     border-color: var(--danger);
     color: var(--danger);

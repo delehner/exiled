@@ -448,6 +448,50 @@ pub enum CraftIssue {
         max: u32,
         stats: Vec<usize>,
         drop: Vec<usize>,
+        /// Broadened groups (indices into `CraftTarget.groups`) whose slots count here.
+        #[serde(default)]
+        groups: Vec<usize>,
+        /// The groups to leave out to fix it.
+        #[serde(default)]
+        drop_groups: Vec<usize>,
+    },
+    /// A broadened group wants more mods than its members have different mod groups to give
+    /// (two mods of one group never roll together); `available` is 0 when none can roll here.
+    GroupTooFew {
+        count: u32,
+        available: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+        groups: Vec<usize>,
+        drop_groups: Vec<usize>,
+    },
+    /// A group's count is 0 or above `max`.
+    GroupCount {
+        count: u32,
+        max: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+        groups: Vec<usize>,
+        drop_groups: Vec<usize>,
+    },
+    /// More broadened groups than the planner takes.
+    TooManyGroups {
+        have: u32,
+        max: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+        groups: Vec<usize>,
+        drop_groups: Vec<usize>,
+    },
+    /// The slots of the target (plain mods and groups) can't all be filled by different mods:
+    /// `slots` slots but only `mods` different mod groups can fill them.
+    GroupsShortage {
+        slots: u32,
+        mods: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+        groups: Vec<usize>,
+        drop_groups: Vec<usize>,
     },
     /// Two rows are mods of one group: an item can't have both.
     SameGroup {
@@ -491,6 +535,10 @@ impl CraftIssue {
     pub fn stats(&self) -> &[usize] {
         match self {
             Self::TooManyAffixes { stats, .. }
+            | Self::GroupTooFew { stats, .. }
+            | Self::GroupCount { stats, .. }
+            | Self::TooManyGroups { stats, .. }
+            | Self::GroupsShortage { stats, .. }
             | Self::SameGroup { stats, .. }
             | Self::NotInPool { stats, .. }
             | Self::LevelTooLow { stats, .. }
@@ -503,11 +551,39 @@ impl CraftIssue {
     pub fn drop(&self) -> &[usize] {
         match self {
             Self::TooManyAffixes { drop, .. }
+            | Self::GroupTooFew { drop, .. }
+            | Self::GroupCount { drop, .. }
+            | Self::TooManyGroups { drop, .. }
+            | Self::GroupsShortage { drop, .. }
             | Self::SameGroup { drop, .. }
             | Self::NotInPool { drop, .. }
             | Self::LevelTooLow { drop, .. }
             | Self::TierUnreachable { drop, .. }
             | Self::NoDesecration { drop, .. } => drop,
+        }
+    }
+
+    /// The broadened groups (indices into the target's `groups`) the issue is about.
+    pub fn groups(&self) -> &[usize] {
+        match self {
+            Self::TooManyAffixes { groups, .. }
+            | Self::GroupTooFew { groups, .. }
+            | Self::GroupCount { groups, .. }
+            | Self::TooManyGroups { groups, .. }
+            | Self::GroupsShortage { groups, .. } => groups,
+            _ => &[],
+        }
+    }
+
+    /// The groups to leave out to fix this issue.
+    pub fn drop_groups(&self) -> &[usize] {
+        match self {
+            Self::TooManyAffixes { drop_groups, .. }
+            | Self::GroupTooFew { drop_groups, .. }
+            | Self::GroupCount { drop_groups, .. }
+            | Self::TooManyGroups { drop_groups, .. }
+            | Self::GroupsShortage { drop_groups, .. } => drop_groups,
+            _ => &[],
         }
     }
 
@@ -521,6 +597,20 @@ impl CraftIssue {
                 IssueSide::Prefix => format!("{have} prefixes but a rare holds {max}"),
                 IssueSide::Suffix => format!("{have} suffixes but a rare holds {max}"),
             },
+            Self::GroupTooFew {
+                count, available, ..
+            } => format!(
+                "a group wants {count} mods but only {available} of its mods can roll together"
+            ),
+            Self::GroupCount { count, max, .. } => {
+                format!("a group wants {count} mods: it must be from 1 to {max}")
+            }
+            Self::TooManyGroups { have, max, .. } => {
+                format!("{have} broadened groups but at most {max} are planned")
+            }
+            Self::GroupsShortage { slots, mods, .. } => format!(
+                "the target needs {slots} different mods but only {mods} can fill its slots"
+            ),
             Self::SameGroup { a, b, .. } => format!("{a} and {b} share a mod group"),
             Self::NotInPool { template, base, .. } => format!("{template} can't roll on {base}"),
             Self::LevelTooLow {

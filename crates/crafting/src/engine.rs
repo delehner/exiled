@@ -259,6 +259,8 @@ pub(crate) struct ReqC {
     pub(crate) alts: Vec<AltC>,
     /// The side the groups' mods are on, when they all agree.
     pub(crate) affix: Option<Affix>,
+    /// The slot comes from a broadened group.
+    pub(crate) grouped: bool,
 }
 
 /// One mod a requirement accepts, with its group resolved.
@@ -275,7 +277,7 @@ pub(crate) struct AltC {
 /// hybrid mod meeting two plain requirements meets both, as it always did).
 pub(crate) fn exclusive_slots(reqs: &[ReqC], n_target: usize) -> u64 {
     let n = n_target.min(64);
-    if reqs.iter().take(n).any(|r| r.alts.len() > 1) {
+    if reqs.iter().take(n).any(|r| r.alts.len() > 1 || r.grouped) {
         if n == 64 { u64::MAX } else { (1u64 << n) - 1 }
     } else {
         0
@@ -943,6 +945,7 @@ impl Engine {
         Ok(ReqC {
             alts,
             affix: affix.flatten(),
+            grouped: r.grouped,
         })
     }
 
@@ -997,6 +1000,16 @@ impl Engine {
     /// (`..n_target`) filled by a different mod ([`assign_slots`]); later requirements, which
     /// conditions read on their own, are met by any mod.
     pub(crate) fn met_mask(&self, ctx: &Ctx, reqs: &[ReqC], n_target: usize, st: &State) -> u64 {
+        let exclusive = exclusive_slots(reqs, n_target);
+        if exclusive == 0 {
+            // No broadened slot: every mod meets every requirement it matches, no allocation.
+            return st.mods.iter().fold(0, |acc, i| {
+                reqs.iter()
+                    .enumerate()
+                    .filter(|(_, r)| self.req_met_by(ctx, r, i))
+                    .fold(acc, |acc, (k, _)| acc | (1 << k))
+            });
+        }
         let masks: Vec<u64> = st
             .mods
             .iter()
@@ -1007,7 +1020,7 @@ impl Engine {
                     .fold(0, |acc, (k, _)| acc | (1 << k))
             })
             .collect();
-        assign_slots(&masks, exclusive_slots(reqs, n_target))
+        assign_slots(&masks, exclusive)
     }
 
     pub(crate) fn req_met(&self, ctx: &Ctx, r: &ReqC, st: &State) -> bool {

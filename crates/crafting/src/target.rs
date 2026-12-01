@@ -80,6 +80,10 @@ pub struct Requirement {
     /// Other mods that fill the same slot (each with its own tier and value limits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub or: Vec<Alternative>,
+    /// The slot comes from a broadened group (even one that kept a single alternative): the
+    /// target then counts every mod for one slot only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
 }
 
 /// A mod that may fill a [`Requirement`] besides its own `group`.
@@ -118,6 +122,7 @@ impl Requirement {
             min_value: first.min_value,
             label,
             or: it.collect(),
+            grouped: false,
         })
     }
 
@@ -134,6 +139,7 @@ impl Requirement {
             min_value: None,
             label: None,
             or: Vec::new(),
+            grouped: false,
         }
     }
 

@@ -1136,4 +1136,11 @@ export const ptBR: Catalog = {
   "craft.preset.life_and_energy_shield": "Vida, escudo de energia (qualquer)",
   "craft.preset.defences": "Defesas (qualquer)",
   "craft.preset.critical": "Crítico (qualquer)",
+  "craft.issue.groupTooFew": "Um alvo mais amplo quer {count} mods, mas só {available} dos seus mods podem sair juntos.",
+  "craft.issue.groupCount": "Um alvo mais amplo quer {count} mods: tem que ser de 1 a {max}.",
+  "craft.issue.tooManyGroups": "Alvos mais amplos demais: {have}, no máximo {max}.",
+  "craft.issue.groupsShortage": "O alvo precisa de {slots} mods diferentes, mas só {mods} deles podem ser preenchidos (mods do mesmo grupo de mods nunca saem juntos).",
+  "craft.issue.reduceGroup": "Reduzir {name} para {count}",
+  "craft.custom.issue.groupCount": "Um alvo mais amplo quer {count} mods: tem que ser de 1 a {max}.",
+  "craft.custom.issue.groupsShortage": "O alvo precisa de {slots} mods diferentes, mas só {mods} podem ser preenchidos (mods do mesmo grupo de mods nunca saem juntos).",
 };

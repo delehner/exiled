@@ -463,6 +463,12 @@ impl<'a> Lumped<'a> {
 
     /// Requirements each class meets, for describing states.
     fn sat_of(&self, s: &LState) -> u64 {
+        if self.exclusive == 0 {
+            return s
+                .rel
+                .iter()
+                .fold(0, |acc, (c, _)| acc | self.classes[*c as usize].sat);
+        }
         let masks: Vec<u64> = s
             .rel
             .iter()

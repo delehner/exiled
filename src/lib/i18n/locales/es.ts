@@ -1136,4 +1136,11 @@ export const es: Catalog = {
   "craft.preset.life_and_energy_shield": "Vida, escudo de energía (cualquiera)",
   "craft.preset.defences": "Defensas (cualquiera)",
   "craft.preset.critical": "Crítico (cualquiera)",
+  "craft.issue.groupTooFew": "Un objetivo más amplio quiere {count} mods, pero solo {available} de sus mods pueden salir juntos.",
+  "craft.issue.groupCount": "Un objetivo más amplio quiere {count} mods: debe ser de 1 a {max}.",
+  "craft.issue.tooManyGroups": "Demasiados objetivos más amplios: {have}, como máximo {max}.",
+  "craft.issue.groupsShortage": "El objetivo necesita {slots} mods distintos, pero solo se pueden cubrir {mods} (los mods de un mismo grupo de mods nunca salen juntos).",
+  "craft.issue.reduceGroup": "Bajar {name} a {count}",
+  "craft.custom.issue.groupCount": "Un objetivo más amplio quiere {count} mods: debe ser de 1 a {max}.",
+  "craft.custom.issue.groupsShortage": "El objetivo necesita {slots} mods distintos, pero solo se pueden cubrir {mods} (los mods de un mismo grupo de mods nunca salen juntos).",
 };

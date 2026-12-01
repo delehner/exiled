@@ -1136,4 +1136,11 @@ export const ru: Catalog = {
   "craft.preset.life_and_energy_shield": "Здоровье, энергощит (любое)",
   "craft.preset.defences": "Защита (любая)",
   "craft.preset.critical": "Критический удар (любой)",
+  "craft.issue.groupTooFew": "Более широкой цели нужно модов: {count}, но вместе могут выпасть только {available} из её модов.",
+  "craft.issue.groupCount": "Более широкой цели нужно модов: {count}; должно быть от 1 до {max}.",
+  "craft.issue.tooManyGroups": "Слишком много более широких целей: {have}, не больше {max}.",
+  "craft.issue.groupsShortage": "Цели нужно {slots} разных модов, но заполнить можно только {mods} (моды одной группы модов не выпадают вместе).",
+  "craft.issue.reduceGroup": "Уменьшить «{name}» до {count}",
+  "craft.custom.issue.groupCount": "Более широкой цели нужно модов: {count}; должно быть от 1 до {max}.",
+  "craft.custom.issue.groupsShortage": "Цели нужно {slots} разных модов, но заполнить можно только {mods} (моды одной группы модов не выпадают вместе).",
 };

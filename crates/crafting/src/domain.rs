@@ -47,7 +47,7 @@ const DEFAULT_TIME_BUDGET: Duration = Duration::from_secs(20);
 /// Item level used when nothing narrows it (the highest a drop has in 1.0 endgame maps).
 const MAX_ITEM_LEVEL: u32 = 82;
 /// Most mods one broadened group may ask for (an item has six affixes).
-const MAX_GROUP_COUNT: u32 = 6;
+pub(crate) const MAX_GROUP_COUNT: u32 = 6;
 
 /// The crafting engine behind `domain::CraftPlanner`, with the label of its data.
 #[derive(Debug, Clone)]
@@ -77,6 +77,76 @@ pub struct MappedTarget {
     /// Rows the base rolls only from a higher item level than the target's. The mapping keeps
     /// them (their tier is still mapped); planning refuses them.
     pub too_low: Vec<CraftIssue>,
+}
+
+/// What one broadened group made.
+enum GroupSlots {
+    Empty,
+    Slots(Vec<Requirement>),
+    Issue(CraftIssue),
+}
+
+/// Whether the slots of the target (plain mods and groups) can all be filled by different
+/// mods (Hall's condition, by a bipartite matching of slots to mod groups). `None` when they
+/// can; else the issue, naming the groups whose slots stay empty.
+pub(crate) fn shortage(
+    requirements: &[Requirement],
+    group_reqs: &[(usize, usize)],
+    req_of_row: &[Option<usize>],
+) -> Option<CraftIssue> {
+    let options: Vec<Vec<String>> = requirements
+        .iter()
+        .map(|r| r.alternatives().map(|a| a.group).collect())
+        .collect();
+    let mut owner: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    fn fill<'a>(
+        slot: usize,
+        options: &'a [Vec<String>],
+        owner: &mut std::collections::HashMap<&'a str, usize>,
+        seen: &mut BTreeSet<&'a str>,
+    ) -> bool {
+        for g in &options[slot] {
+            if !seen.insert(g.as_str()) {
+                continue;
+            }
+            let free = match owner.get(g.as_str()).copied() {
+                None => true,
+                Some(other) => fill(other, options, owner, seen),
+            };
+            if free {
+                owner.insert(g.as_str(), slot);
+                return true;
+            }
+        }
+        false
+    }
+    let mut empty: Vec<usize> = Vec::new();
+    for slot in 0..options.len() {
+        if !fill(slot, &options, &mut owner, &mut BTreeSet::new()) {
+            empty.push(slot);
+        }
+    }
+    if empty.is_empty() {
+        return None;
+    }
+    let mut groups: Vec<usize> = group_reqs
+        .iter()
+        .filter(|(r, _)| empty.contains(r))
+        .map(|(_, g)| *g)
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    let stats: Vec<usize> = (0..req_of_row.len())
+        .filter(|&i| req_of_row[i].is_some_and(|r| empty.contains(&r)))
+        .collect();
+    Some(CraftIssue::GroupsShortage {
+        slots: options.len() as u32,
+        mods: (options.len() - empty.len()) as u32,
+        stats,
+        drop: Vec::new(),
+        drop_groups: groups.clone(),
+        groups,
+    })
 }
 
 /// `domain::Rates` as the engine's [`Prices`]: currencies by poe2scout name, in the base
@@ -210,9 +280,20 @@ impl EnginePlanner {
                 .iter()
                 .any(|g| g.members.len() > crate::custom::MAX_MEMBERS)
         {
-            return Err(CraftError::Unsupported(
-                "the target has too many broadened groups".into(),
-            ));
+            let over: Vec<usize> = (0..target.groups.len())
+                .filter(|&i| {
+                    i >= crate::custom::MAX_STATS
+                        || target.groups[i].members.len() > crate::custom::MAX_MEMBERS
+                })
+                .collect();
+            return Err(CraftError::Infeasible(vec![CraftIssue::TooManyGroups {
+                have: target.groups.len() as u32,
+                max: crate::custom::MAX_STATS as u32,
+                stats: Vec::new(),
+                drop: Vec::new(),
+                groups: over.clone(),
+                drop_groups: over,
+            }]));
         }
         let base_name = target.base_type.as_deref().ok_or(CraftError::UnknownBase)?;
         let base = data
@@ -392,18 +473,30 @@ impl EnginePlanner {
                 }
             }
         }
-        for group in &target.groups {
-            let slots = self.group_slots(
+        // (requirement index, group index) of every slot a broadened group made.
+        let mut group_reqs: Vec<(usize, usize)> = Vec::new();
+        for (gi, group) in target.groups.iter().enumerate() {
+            match self.group_slots(
                 tags,
                 &tiers,
                 group,
+                gi,
                 item_level,
                 tier_tolerance,
                 &mut unmatched,
-            )?;
-            if let Some(slots) = slots {
-                requirements.extend(slots);
+            )? {
+                GroupSlots::Empty => {}
+                GroupSlots::Issue(issue) => issues.push(issue),
+                GroupSlots::Slots(slots) => {
+                    for r in slots {
+                        group_reqs.push((requirements.len(), gi));
+                        requirements.push(r);
+                    }
+                }
             }
+        }
+        if issues.is_empty() && !group_reqs.is_empty() {
+            issues.extend(shortage(&requirements, &group_reqs, &req_of_row));
         }
         // Desecrated rows need a desecration method that applies to the base.
         let level = item_level.unwrap_or(MAX_ITEM_LEVEL);
@@ -418,7 +511,13 @@ impl EnginePlanner {
                 }
             }
         }
-        issues.extend(self.too_many(&base.id, &requirements, &req_of_row, &stat_rows)?);
+        issues.extend(self.too_many(
+            &base.id,
+            &requirements,
+            &req_of_row,
+            &stat_rows,
+            &group_reqs,
+        )?);
         if !issues.is_empty() {
             issues.append(&mut too_low);
             return Err(CraftError::Infeasible(issues));
@@ -478,15 +577,30 @@ impl EnginePlanner {
 
     /// The `count` identical slots of a broadened group: each filled by any member that can
     /// roll on the base. `None` when no member is in the data (listed in `unmatched`).
+    #[allow(clippy::too_many_arguments)]
     fn group_slots(
         &self,
         tags: &[String],
         tiers: &Tiers,
         group: &CraftGroup,
+        gi: usize,
         item_level: Option<u32>,
         tolerance: u32,
         unmatched: &mut Vec<String>,
-    ) -> Result<Option<Vec<Requirement>>, CraftError> {
+    ) -> Result<GroupSlots, CraftError> {
+        let issue = |f: &dyn Fn(Vec<usize>, Vec<usize>) -> CraftIssue| {
+            GroupSlots::Issue(f(vec![gi], vec![gi]))
+        };
+        if group.count == 0 || group.count > MAX_GROUP_COUNT {
+            return Ok(issue(&|groups, drop_groups| CraftIssue::GroupCount {
+                count: group.count,
+                max: MAX_GROUP_COUNT,
+                stats: Vec::new(),
+                drop: Vec::new(),
+                groups,
+                drop_groups,
+            }));
+        }
         let mut alts: Vec<Alternative> = Vec::new();
         let mut names: Vec<String> = Vec::new();
         for member in &group.members {
@@ -505,20 +619,19 @@ impl EnginePlanner {
                 Err(e) => return Err(e),
             }
         }
-        if alts.is_empty() {
-            if group.members.is_empty() {
-                return Ok(None);
-            }
-            return Err(CraftError::Unsupported(
-                "none of a broadened group's mods can roll on this base".into(),
-            ));
+        if group.members.is_empty() {
+            return Ok(GroupSlots::Empty);
         }
-        let count = group.count.clamp(1, MAX_GROUP_COUNT) as usize;
+        let count = group.count as usize;
         if count > alts.len() {
-            return Err(CraftError::Unsupported(format!(
-                "a group wants {count} mods but only {} of its members can roll together",
-                alts.len()
-            )));
+            return Ok(issue(&|groups, drop_groups| CraftIssue::GroupTooFew {
+                count: group.count,
+                available: alts.len() as u32,
+                stats: Vec::new(),
+                drop: Vec::new(),
+                groups,
+                drop_groups,
+            }));
         }
         let label = group
             .label
@@ -529,8 +642,9 @@ impl EnginePlanner {
                 [a, b, rest @ ..] => format!("{a} / {b} / +{}", rest.len()),
                 [] => String::new(),
             });
-        let slot = Requirement::any_of(alts, Some(label)).ok_or(CraftError::Unreachable)?;
-        Ok(Some(vec![slot; count]))
+        let mut slot = Requirement::any_of(alts, Some(label)).ok_or(CraftError::Unreachable)?;
+        slot.grouped = true;
+        Ok(GroupSlots::Slots(vec![slot; count]))
     }
 
     /// The requirement for one stat line and the tier its rolled values were mapped to
@@ -647,6 +761,7 @@ impl EnginePlanner {
             min_value,
             label: Some(label(stat, max_tier, min_value)),
             or: Vec::new(),
+            grouped: false,
         };
         // A minimum above every roll of the group on this base can't be met.
         let reachable = on_base.iter().any(|(d, _)| meets(tiers, d, &requirement));
@@ -718,6 +833,7 @@ impl EnginePlanner {
                 min_value: None,
                 label: Some(format!("{} (from {names})", stat.template)),
                 or: Vec::new(),
+                grouped: false,
             },
             names,
         ))
@@ -999,6 +1115,7 @@ impl EnginePlanner {
                 None => format!("{name} ({})", &origin[2..]),
             }),
             or: Vec::new(),
+            grouped: false,
         };
         if !on_base.iter().any(|(d, _)| meets(tiers, d, &requirement)) {
             return Err(CraftError::Unreachable);
@@ -1141,7 +1258,18 @@ impl EnginePlanner {
         requirements: &[Requirement],
         req_of_row: &[Option<usize>],
         rows: &[StatTarget],
+        group_reqs: &[(usize, usize)],
     ) -> Result<Vec<CraftIssue>, CraftError> {
+        let groups_of = |reqs: &[usize]| -> Vec<usize> {
+            let mut g: Vec<usize> = group_reqs
+                .iter()
+                .filter(|(r, _)| reqs.contains(r))
+                .map(|(_, g)| *g)
+                .collect();
+            g.sort_unstable();
+            g.dedup();
+            g
+        };
         let caps = self
             .engine
             .caps(base)
@@ -1172,6 +1300,8 @@ impl EnginePlanner {
                     max,
                     stats: rows_of(&mine),
                     drop: rows_of(&mine[max as usize..]),
+                    groups: groups_of(&mine),
+                    drop_groups: groups_of(&mine[max as usize..]),
                 });
             }
         }
@@ -1184,6 +1314,8 @@ impl EnginePlanner {
                 max: total,
                 stats: rows_of(&all),
                 drop: rows_of(&all[total as usize..]),
+                groups: groups_of(&all),
+                drop_groups: groups_of(&all[total as usize..]),
             });
         }
         Ok(issues)

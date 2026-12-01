@@ -21,7 +21,33 @@ export function issueMessage(i: CraftIssue): { key: MessageKey; values: Record<s
       return { key: "craft.issue.tierUnreachable", values: { template: i.template, best: i.best } };
     case "no_desecration":
       return { key: "craft.issue.noDesecration", values: { template: i.template } };
+    case "group_too_few":
+      return { key: "craft.issue.groupTooFew", values: { count: i.count, available: i.available } };
+    case "group_count":
+      return { key: "craft.issue.groupCount", values: { count: i.count, max: i.max } };
+    case "too_many_groups":
+      return { key: "craft.issue.tooManyGroups", values: { have: i.have, max: i.max } };
+    case "groups_shortage":
+      return { key: "craft.issue.groupsShortage", values: { slots: i.slots, mods: i.mods } };
   }
+}
+
+/** The sent groups (indices) any issue is about, once each. */
+export function issueGroups(issues: CraftIssue[]): number[] {
+  return [...new Set(issues.flatMap((i) => i.groups ?? []))].sort((a, b) => a - b);
+}
+
+/** The sent groups to leave out to plan what is possible, once each. */
+export function dropGroups(issues: CraftIssue[]): number[] {
+  return [...new Set(issues.flatMap((i) => i.drop_groups ?? []))].sort((a, b) => a - b);
+}
+
+/** What a sent group's count can be lowered to (the most mods its members can give), when an issue says so. */
+export function reduceTo(issues: CraftIssue[], group: number): number | null {
+  for (const i of issues) {
+    if (i.code === "group_too_few" && (i.groups ?? []).includes(group) && i.available >= 1) return i.available;
+  }
+  return null;
 }
 
 /** The sent stats (indices) any issue is about, once each. */

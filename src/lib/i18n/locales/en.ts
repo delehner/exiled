@@ -1136,6 +1136,13 @@ export const en = {
   "craft.preset.life_and_energy_shield": "Life, energy shield (any)",
   "craft.preset.defences": "Defences (any)",
   "craft.preset.critical": "Critical (any)",
+  "craft.issue.groupTooFew": "A broader target wants {count} mods, but only {available} of its mods can roll together.",
+  "craft.issue.groupCount": "A broader target wants {count} mods: it must be from 1 to {max}.",
+  "craft.issue.tooManyGroups": "Too many broader targets: {have}, at most {max}.",
+  "craft.issue.groupsShortage": "The target needs {slots} different mods, but only {mods} of them can be filled (mods of one mod group never roll together).",
+  "craft.issue.reduceGroup": "Lower {name} to {count}",
+  "craft.custom.issue.groupCount": "A broader target wants {count} mods: it must be from 1 to {max}.",
+  "craft.custom.issue.groupsShortage": "The target needs {slots} different mods, but only {mods} can be filled (mods of one mod group never roll together).",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

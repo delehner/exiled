@@ -1136,4 +1136,11 @@ export const ko: Catalog = {
   "craft.preset.life_and_energy_shield": "생명, 에너지 보호막 (아무거나)",
   "craft.preset.defences": "방어 (아무거나)",
   "craft.preset.critical": "치명타 (아무거나)",
+  "craft.issue.groupTooFew": "더 넓은 목표는 모드 {count}개를 원하지만, 함께 붙을 수 있는 것은 {available}개뿐입니다.",
+  "craft.issue.groupCount": "더 넓은 목표는 모드 {count}개를 원합니다: 1에서 {max} 사이여야 합니다.",
+  "craft.issue.tooManyGroups": "더 넓은 목표가 너무 많습니다: {have}개, 최대 {max}개.",
+  "craft.issue.groupsShortage": "목표는 서로 다른 모드 {slots}개가 필요하지만 채울 수 있는 것은 {mods}개뿐입니다(같은 모드 그룹의 모드는 함께 붙지 않습니다).",
+  "craft.issue.reduceGroup": "{name}을(를) {count}(으)로 줄이기",
+  "craft.custom.issue.groupCount": "더 넓은 목표는 모드 {count}개를 원합니다: 1에서 {max} 사이여야 합니다.",
+  "craft.custom.issue.groupsShortage": "목표는 서로 다른 모드 {slots}개가 필요하지만 채울 수 있는 것은 {mods}개뿐입니다(같은 모드 그룹의 모드는 함께 붙지 않습니다).",
 };

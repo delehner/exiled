@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::domain::{CraftTarget, ItemEffect, StatOrigin};
+use ::domain::{CraftIssue, CraftTarget, ItemEffect, StatOrigin};
 use serde::Serialize;
 
 use crate::data::{Affix, ModDef, ModKind, Rarity};
@@ -13,6 +13,7 @@ use crate::domain::EnginePlanner;
 use crate::engine::Engine;
 use crate::from_parsed::normalize;
 use crate::strategies::{Tiers, rollable};
+use crate::target::Requirement;
 
 /// Highest item level of a base.
 pub const MAX_ITEM_LEVEL: u32 = 100;
@@ -98,6 +99,16 @@ pub enum CustomIssue {
     GroupTooFew {
         count: u32,
         available: u32,
+    },
+    /// A group's count is 0 or above `max`.
+    GroupCount {
+        count: u32,
+        max: u32,
+    },
+    /// The target's slots can't all be filled by different mods: `slots` slots, `mods` fillable.
+    GroupsShortage {
+        slots: u32,
+        mods: u32,
     },
 }
 
@@ -212,6 +223,7 @@ impl EnginePlanner {
         let pool = pool(engine, tags, &tiers, level.clamp(1, MAX_ITEM_LEVEL));
         let mut counts: BTreeMap<Affix, u32> = BTreeMap::new();
         let mut seen: Vec<(&str, &[String])> = Vec::new();
+        let mut found_singles: Vec<&PoolMod> = Vec::new();
         for stat in &target.stats {
             let want = normalize(&stat.template);
             let desecrated = stat.origin == StatOrigin::Desecrated;
@@ -236,6 +248,7 @@ impl EnginePlanner {
                 continue;
             }
             seen.push((&stat.template, &m.groups));
+            found_singles.push(m);
             *counts.entry(m.affix).or_default() += 1;
             if let Some(t) = stat.max_tier
                 && t < m.best_tier
@@ -246,39 +259,71 @@ impl EnginePlanner {
                 });
             }
         }
-        for group in &target.groups {
-            let mut found: Vec<&PoolMod> = Vec::new();
-            for member in &group.members {
-                let want = normalize(&member.template);
-                let desecrated = member.origin == StatOrigin::Desecrated;
-                match pool
-                    .iter()
-                    .find(|m| normalize(&m.template) == want && m.desecrated == desecrated)
-                {
-                    Some(m) => found.push(m),
-                    None => issues.push(CustomIssue::NotInPool {
-                        template: member.template.clone(),
-                    }),
-                }
-            }
-            let distinct: BTreeSet<&str> = found.iter().map(|m| m.group.as_str()).collect();
-            let count = group.count.max(1);
-            if found.is_empty() && !group.members.is_empty() {
-                continue;
-            }
+        // Slots of the target as mod-group options, for the Hall check below.
+        let mut slots: Vec<Requirement> = Vec::new();
+        for m in &found_singles {
+            slots.push(Requirement::group(m.group.clone()));
+        }
+        let mut group_reqs: Vec<(usize, usize)> = Vec::new();
+        for (gi, group) in target.groups.iter().enumerate() {
             if group.members.is_empty() {
                 issues.push(CustomIssue::NoStats);
-            } else if count as usize > distinct.len() {
+                continue;
+            }
+            if group.count == 0 || group.count > crate::domain::MAX_GROUP_COUNT {
+                issues.push(CustomIssue::GroupCount {
+                    count: group.count,
+                    max: crate::domain::MAX_GROUP_COUNT,
+                });
+                continue;
+            }
+            // Members the base can't roll are left out, as the planner does.
+            let found: Vec<&PoolMod> = group
+                .members
+                .iter()
+                .filter_map(|member| {
+                    let want = normalize(&member.template);
+                    let desecrated = member.origin == StatOrigin::Desecrated;
+                    pool.iter()
+                        .find(|m| normalize(&m.template) == want && m.desecrated == desecrated)
+                })
+                .collect();
+            let distinct: BTreeSet<&str> = found.iter().map(|m| m.group.as_str()).collect();
+            let count = group.count;
+            if count as usize > distinct.len() {
                 issues.push(CustomIssue::GroupTooFew {
                     count,
                     available: distinct.len() as u32,
                 });
+                continue;
+            }
+            let alts: Vec<crate::target::Alternative> = distinct
+                .iter()
+                .map(|g| crate::target::Alternative {
+                    group: (*g).to_string(),
+                    max_tier: None,
+                    stat: None,
+                    min_value: None,
+                })
+                .collect();
+            if let Some(slot) = Requirement::any_of(alts, None) {
+                for _ in 0..count {
+                    group_reqs.push((slots.len(), gi));
+                    slots.push(slot.clone());
+                }
             }
             // The slots take affixes of one side only when every member is on it.
             let sides: BTreeSet<Affix> = found.iter().map(|m| m.affix).collect();
             if let (1, Some(side)) = (sides.len(), sides.iter().next()) {
                 *counts.entry(*side).or_default() += count;
             }
+        }
+        if issues.is_empty()
+            && !group_reqs.is_empty()
+            && let Some(CraftIssue::GroupsShortage { slots, mods, .. }) =
+                crate::domain::shortage(&slots, &group_reqs, &[])
+        {
+            issues.push(CustomIssue::GroupsShortage { slots, mods });
         }
         let rare = caps.get(Rarity::Rare);
         for affix in [Affix::Prefix, Affix::Suffix] {

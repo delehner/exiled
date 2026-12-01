@@ -1136,4 +1136,11 @@ export const zhCN: Catalog = {
   "craft.preset.life_and_energy_shield": "生命、能量护盾（任意）",
   "craft.preset.defences": "防御（任意）",
   "craft.preset.critical": "暴击（任意）",
+  "craft.issue.groupTooFew": "更宽泛的目标需要 {count} 个词缀，但其词缀中只有 {available} 个能同时出现。",
+  "craft.issue.groupCount": "更宽泛的目标需要 {count} 个词缀：必须在 1 到 {max} 之间。",
+  "craft.issue.tooManyGroups": "更宽泛的目标太多：{have} 个，最多 {max} 个。",
+  "craft.issue.groupsShortage": "目标需要 {slots} 个不同的词缀，但只能满足 {mods} 个（同一词缀组的词缀不会同时出现）。",
+  "craft.issue.reduceGroup": "将 {name} 降到 {count}",
+  "craft.custom.issue.groupCount": "更宽泛的目标需要 {count} 个词缀：必须在 1 到 {max} 之间。",
+  "craft.custom.issue.groupsShortage": "目标需要 {slots} 个不同的词缀，但只能满足 {mods} 个（同一词缀组的词缀不会同时出现）。",
 };

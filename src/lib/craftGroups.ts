@@ -1,4 +1,20 @@
 import type { CraftGroup, CraftPreset, PoolMod, StatTarget } from "./domain";
+import type { MessageKey } from "./i18n/locales/en";
+
+/** The name of each preset (`crates/crafting/src/presets.rs`): a test checks every preset has one. */
+export const PRESET_NAME: Record<string, MessageKey> = {
+  elemental_resistance: "craft.preset.elemental_resistance",
+  resistance: "craft.preset.resistance",
+  attribute: "craft.preset.attribute",
+  flat_elemental_damage: "craft.preset.flat_elemental_damage",
+  flat_damage: "craft.preset.flat_damage",
+  skill_levels: "craft.preset.skill_levels",
+  elemental_damage_percent: "craft.preset.elemental_damage_percent",
+  damage_percent: "craft.preset.damage_percent",
+  life_and_energy_shield: "craft.preset.life_and_energy_shield",
+  defences: "craft.preset.defences",
+  critical: "craft.preset.critical",
+};
 
 /** Most mods one group can ask for (an item has six affixes); the planner clamps the same. */
 export const MAX_COUNT = 6;

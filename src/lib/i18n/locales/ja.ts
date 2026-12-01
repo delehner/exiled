@@ -1136,4 +1136,11 @@ export const ja: Catalog = {
   "craft.preset.life_and_energy_shield": "ライフ・エナジーシールド（どれでも）",
   "craft.preset.defences": "防御（どれでも）",
   "craft.preset.critical": "クリティカル（どれでも）",
+  "craft.issue.groupTooFew": "より広い目標は {count} 個のモッドを求めていますが、同時に付けられるのは {available} 個だけです。",
+  "craft.issue.groupCount": "より広い目標は {count} 個のモッドを求めています：1 から {max} の間にしてください。",
+  "craft.issue.tooManyGroups": "より広い目標が多すぎます：{have} 個、最大 {max} 個。",
+  "craft.issue.groupsShortage": "目標は異なるモッドを {slots} 個必要としますが、満たせるのは {mods} 個だけです（同じモッドグループのモッドは同時に付きません）。",
+  "craft.issue.reduceGroup": "{name} を {count} に減らす",
+  "craft.custom.issue.groupCount": "より広い目標は {count} 個のモッドを求めています：1 から {max} の間にしてください。",
+  "craft.custom.issue.groupsShortage": "目標は異なるモッドを {slots} 個必要としますが、満たせるのは {mods} 個だけです（同じモッドグループのモッドは同時に付きません）。",
 };

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t, type MessageKey } from "./i18n/index.svelte";
+  import { t } from "./i18n/index.svelte";
   import InfoTip from "./InfoTip.svelte";
-  import { fromPreset, groupTier, maxCount, presetOf, setTier, toggleMember } from "./craftGroups";
+  import { PRESET_NAME, fromPreset, groupTier, maxCount, presetOf, setTier, toggleMember } from "./craftGroups";
   import type { CraftGroup, CraftPreset, PoolMod } from "./domain";
   // The editor of one broadened target ("at least N of these mods"): a preset or mods ticked
   // from the pool of the base, the count, and an optional worst tier for all of them. The
@@ -25,19 +25,6 @@
     onremove: () => void;
   } = $props();
 
-  const PRESET_NAME: Record<string, MessageKey> = {
-    elemental_resistance: "craft.preset.elemental_resistance",
-    resistance: "craft.preset.resistance",
-    attribute: "craft.preset.attribute",
-    flat_elemental_damage: "craft.preset.flat_elemental_damage",
-    flat_damage: "craft.preset.flat_damage",
-    skill_levels: "craft.preset.skill_levels",
-    elemental_damage_percent: "craft.preset.elemental_damage_percent",
-    damage_percent: "craft.preset.damage_percent",
-    life_and_energy_shield: "craft.preset.life_and_energy_shield",
-    defences: "craft.preset.defences",
-    critical: "craft.preset.critical",
-  };
   const presetName = (id: string) => (PRESET_NAME[id] ? t(PRESET_NAME[id]) : id);
 
   let query = $state("");
