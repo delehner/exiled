@@ -148,6 +148,7 @@ impl ToolBackend for FakeBackend {
                         level: Some(41),
                         area: Some("The Grelwood".into()),
                         area_level: Some(12),
+                        ..CharacterProgress::default()
                     })
                 }),
             }),

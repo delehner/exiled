@@ -32,6 +32,21 @@ pub enum Event {
     /// select screen (not on a zone change). The log never names the character picked
     /// afterwards, so whatever was known about the previous one is stale from here on.
     CharacterSelect,
+    /// `Successfully allocated passive skill id: <id>, name: <name>`: a passive of the
+    /// character tree or of the atlas tree (the line does not say which) was allocated in
+    /// this session. `at` is the log's own time stamp (`YYYY/MM/DD HH:MM:SS`, local time),
+    /// empty when the line has none.
+    PassiveAllocated {
+        id: String,
+        name: String,
+        at: String,
+    },
+    /// `Successfully unallocated passive skill id: <id>, name: <name>`.
+    PassiveUnallocated {
+        id: String,
+        name: String,
+        at: String,
+    },
 }
 
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
@@ -44,6 +59,51 @@ pub fn parse_line(line: &str) -> Option<Event> {
     scene(message)
         .or_else(|| generating(message))
         .or_else(|| login_server(message))
+        .or_else(|| passive(message, line))
+}
+
+/// `Successfully (un)allocated passive skill id: <id>, name: <name>`. Chat lines carry
+/// the sender's prefix before the message, so they never start with `Successfully`.
+fn passive(message: &str, line: &str) -> Option<Event> {
+    let (allocated, rest) =
+        if let Some(r) = message.strip_prefix("Successfully allocated passive skill id: ") {
+            (true, r)
+        } else {
+            (
+                false,
+                message.strip_prefix("Successfully unallocated passive skill id: ")?,
+            )
+        };
+    let (id, name) = rest.split_once(", name: ")?;
+    let valid_id = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    // Names have words, digits and punctuation (and a trailing space now and then).
+    let name = name.trim();
+    let valid_name =
+        !name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control);
+    if !valid_id || !valid_name {
+        return None;
+    }
+    let (id, name, at) = (id.to_owned(), name.to_owned(), time_stamp(line));
+    Some(if allocated {
+        Event::PassiveAllocated { id, name, at }
+    } else {
+        Event::PassiveUnallocated { id, name, at }
+    })
+}
+
+/// The `YYYY/MM/DD HH:MM:SS` the line starts with; empty when it has none.
+fn time_stamp(line: &str) -> String {
+    let Some(head) = line.get(..19) else {
+        return String::new();
+    };
+    let shape = b"dddd/dd/dd dd:dd:dd";
+    let ok = head.bytes().zip(shape).all(|(b, s)| match s {
+        b'd' => b.is_ascii_digit(),
+        other => b == *other,
+    });
+    if ok { head.to_owned() } else { String::new() }
 }
 
 fn login_server(message: &str) -> Option<Event> {
@@ -252,5 +312,55 @@ mod tests {
             parse_line(": Name (Ranger) is now level 3"),
             Some(Event::LevelUp { level: 3, .. })
         ));
+    }
+
+    #[test]
+    fn passive_lines() {
+        let at = "2026/11/29 18:23:45";
+        assert_eq!(
+            parse_line(&format!(
+                "{H} Successfully allocated passive skill id: ranged31, name: Careful Aim\r\n"
+            )),
+            Some(Event::PassiveAllocated {
+                id: "ranged31".into(),
+                name: "Careful Aim".into(),
+                at: at.into()
+            })
+        );
+        assert_eq!(
+            parse_line(&format!(
+                "{H} Successfully unallocated passive skill id: slow_mitigation4_, name: Movement Speed "
+            )),
+            Some(Event::PassiveUnallocated {
+                id: "slow_mitigation4_".into(),
+                name: "Movement Speed".into(),
+                at: at.into()
+            })
+        );
+        assert_eq!(
+            parse_line("[INFO Client 1] Successfully allocated passive skill id: a1, name: X"),
+            Some(Event::PassiveAllocated {
+                id: "a1".into(),
+                name: "X".into(),
+                at: String::new()
+            })
+        );
+    }
+
+    #[test]
+    fn passive_lines_cannot_be_faked_in_chat_or_malformed() {
+        for tail in [
+            "#Someone: Successfully allocated passive skill id: ranged31, name: Careful Aim",
+            "$Someone: Successfully allocated passive skill id: ranged31, name: Careful Aim",
+            "@From Someone: Successfully allocated passive skill id: ranged31, name: Careful Aim",
+            ": Successfully allocated passive skill id: ranged31, name: Careful Aim",
+            "Successfully allocated passive skill id: , name: Careful Aim",
+            "Successfully allocated passive skill id: bad id, name: Careful Aim",
+            "Successfully allocated passive skill id: ranged31, name: ",
+            "Successfully allocated passive skill id: ranged31",
+            "Successfully reset passive skill id: ranged31, name: Careful Aim",
+        ] {
+            assert_eq!(parse_line(&format!("{H} {tail}")), None, "{tail}");
+        }
     }
 }

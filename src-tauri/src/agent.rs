@@ -407,7 +407,7 @@ impl ToolBackend for Backend {
                     .await
                     .map(ToolOutput::PriceItem),
                 ToolCall::BuildSummary {} => {
-                    let profile = self.build().await?.profile();
+                    let profile = self.build(progress.is_some()).await?.profile();
                     let progress =
                         progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
                     Ok(ToolOutput::BuildSummary { profile, progress })
@@ -416,7 +416,7 @@ impl ToolBackend for Backend {
                     Ok(ToolOutput::BuildCost(self.state.builds.cost_summary()))
                 }
                 ToolCall::SlotTargets { slot } => {
-                    let targets = self.build().await?.profile().slots;
+                    let targets = self.build(progress.is_some()).await?.profile().slots;
                     let Some(slot) = slot else {
                         return Ok(ToolOutput::SlotTargets(targets));
                     };
@@ -477,16 +477,19 @@ impl ToolBackend for Backend {
 }
 
 impl Backend {
-    async fn build(&self) -> Result<Arc<build::Build>, ToolError> {
+    /// The build the tools read; the live passive tree only when `shared` (a
+    /// `ProgressPermit` was granted).
+    async fn build(&self, shared: bool) -> Result<Arc<build::Build>, ToolError> {
         self.state
             .builds
-            .active()
+            .active_for_provider(shared)
             .await
             .map_err(|message| ToolError::Failed { message })?
             .ok_or(ToolError::NoBuild)
     }
 
-    /// Level, class/ascendancy and zone from the game log, without the character name.
+    /// Level, class/ascendancy, zone and the last passives allocated or refunded, from the
+    /// game log, without the character name.
     /// Only reaches the provider through a `ProgressPermit`.
     fn log_progress(&self) -> Option<CharacterProgress> {
         match self.state.game_log.status() {
@@ -497,6 +500,7 @@ impl Backend {
                     level: p.level,
                     area: p.area,
                     area_level: p.area_level,
+                    passive_changes: self.state.passives.recent_changes(),
                 })
             }
             _ => None,
@@ -521,7 +525,7 @@ impl Backend {
                 check.item
             }
             ItemRef::Slot { slot } => self
-                .build()
+                .build(false)
                 .await?
                 .equipped_items()
                 .into_iter()

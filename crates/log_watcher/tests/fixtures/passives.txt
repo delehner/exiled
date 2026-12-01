@@ -1,0 +1,6 @@
+2026/11/29 18:30:00 100500000 cff94598 [INFO Client 4242] : Test_Char (Monk) is now level 3
+2026/11/29 18:30:01 100500001 cff94598 [INFO Client 4242] : You have received 2 Passive Skill Points.
+2026/11/29 18:30:02 100500002 cff94598 [INFO Client 4242] Successfully allocated passive skill id: ranged31, name: Careful Aim
+2026/11/29 18:30:02 100500003 cff94598 [INFO Client 4242] Successfully allocated passive skill id: AtlasBiomeForestNotable4_, name: Forest Mastery
+2026/11/29 18:30:03 100500004 cff94598 [INFO Client 4242] #Chatter: Successfully allocated passive skill id: ranged99, name: Fake
+2026/11/29 18:30:04 100500005 cff94598 [INFO Client 4242] Successfully unallocated passive skill id: ranged31, name: Careful Aim 

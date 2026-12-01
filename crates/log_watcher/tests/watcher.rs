@@ -275,3 +275,55 @@ fn live_switch_forgets_the_old_character_until_the_next_level_up() {
     assert_eq!(w.progress().level, Some(97));
     assert_eq!(w.progress().switches, 1);
 }
+
+#[test]
+fn passive_lines_are_events_and_chat_cannot_fake_them() {
+    let path = temp_file("passives");
+    fs::write(&path, include_str!("fixtures/passives.txt")).unwrap();
+    let mut w = LogWatcher::new(&path, TailOptions::default());
+    let events = w.poll().unwrap().unwrap();
+    let at = |s: &str| format!("2026/11/29 18:30:{s}");
+    assert_eq!(
+        events[1..],
+        [
+            Event::PassiveAllocated {
+                id: "ranged31".into(),
+                name: "Careful Aim".into(),
+                at: at("02")
+            },
+            Event::PassiveAllocated {
+                id: "AtlasBiomeForestNotable4_".into(),
+                name: "Forest Mastery".into(),
+                at: at("02")
+            },
+            Event::PassiveUnallocated {
+                id: "ranged31".into(),
+                name: "Careful Aim".into(),
+                at: at("04")
+            },
+        ]
+    );
+    assert_eq!(events.len(), 4, "{events:?}");
+}
+
+#[test]
+fn spawned_watcher_hands_over_events_with_the_backfill_flag() {
+    let path = temp_file("spawn-events");
+    fs::write(&path, include_str!("fixtures/passives.txt")).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let handle = log_watcher::spawn_with_events(
+        path.clone(),
+        TailOptions::default(),
+        Duration::from_millis(20),
+        |_| {},
+        move |events, backfill| tx.send((events.len(), backfill)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (4, true));
+    append(
+        &path,
+        &format!("{H} Successfully allocated passive skill id: ranged3, name: Stun Buildup\n"),
+    );
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (1, false));
+    drop(handle);
+}

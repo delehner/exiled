@@ -48,6 +48,7 @@ impl Progress {
             }
             Event::ZoneEntered { area } => self.area = Some(area.clone()),
             Event::AreaGenerated { area_level, .. } => self.area_level = Some(*area_level),
+            Event::PassiveAllocated { .. } | Event::PassiveUnallocated { .. } => {}
             Event::CharacterSelect => {
                 *self = Progress {
                     switches: self.switches.saturating_add(1),
@@ -125,10 +126,27 @@ pub fn spawn<F>(
     path: PathBuf,
     options: TailOptions,
     interval: Duration,
-    mut on_change: F,
+    on_change: F,
 ) -> std::io::Result<WatchHandle>
 where
     F: FnMut(Snapshot) + Send + 'static,
+{
+    spawn_with_events(path, options, interval, on_change, |_, _| {})
+}
+
+/// Like [`spawn`], and also calls `on_events` with the events of each poll that had any,
+/// in log order, and whether they are the first poll's backfill (history, not live).
+/// `on_events` runs before the snapshot of the same poll is reported.
+pub fn spawn_with_events<F, G>(
+    path: PathBuf,
+    options: TailOptions,
+    interval: Duration,
+    mut on_change: F,
+    mut on_events: G,
+) -> std::io::Result<WatchHandle>
+where
+    F: FnMut(Snapshot) + Send + 'static,
+    G: FnMut(&[Event], bool) + Send + 'static,
 {
     let (stop, stopped) = mpsc::channel::<()>();
     thread::Builder::new()
@@ -136,9 +154,16 @@ where
         .spawn(move || {
             let mut watcher = LogWatcher::new(path.clone(), options);
             let mut last: Option<Snapshot> = None;
+            let mut first = true;
             loop {
                 let status = match watcher.poll() {
-                    Ok(Some(_)) => WatchStatus::Reading,
+                    Ok(Some(events)) => {
+                        if !events.is_empty() {
+                            on_events(&events, first);
+                        }
+                        first = false;
+                        WatchStatus::Reading
+                    }
                     Ok(None) => WatchStatus::FileMissing,
                     Err(e) => WatchStatus::Error(e.to_string()),
                 };

@@ -600,6 +600,25 @@ export const COMMANDS: Record<string, unknown> = {
     progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79 },
   },
   get_build: BUILD,
+  // ?tree=none|diverged|dropped: the live passive tree states of the Build view.
+  get_live_tree: () => {
+    const state = new URLSearchParams(location.search).get("tree");
+    const recent = [
+      { allocate: true, name: "Careful Aim" },
+      { allocate: true, name: "Heavy Ammunition" },
+      { allocate: false, name: "Movement Speed" },
+      { allocate: true, name: "Adrenaline Rush" },
+      { allocate: true, name: "Stun Buildup" },
+    ];
+    return {
+      has_tree: true,
+      changes: state === "none" ? 0 : 12,
+      recent: state === "none" ? [] : recent,
+      diverged: state === "diverged",
+      pending: 0,
+      dropped: state === "dropped" ? 3 : 0,
+    };
+  },
   get_gear: () => {
     const done = { "Weapon 1": "Gale Thirst", Helmet: "Corpse Visor" };
     const session = (mismatch: boolean) => ({
