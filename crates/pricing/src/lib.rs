@@ -929,6 +929,37 @@ mod tests {
     }
 
     #[test]
+    fn quote_unit_direction_and_range_share_the_unit() {
+        let mut snap = snapshot();
+        snap.divine_price = Some(400.0);
+        let entry = |price, low, high| Entry {
+            price,
+            low: Some(low),
+            high: Some(high),
+            volume: Some(100),
+        };
+        snap.currency
+            .insert("Omen of Amelioration".into(), entry(200.0, 100.0, 300.0));
+        snap.currency
+            .insert("Fancy Omen".into(), entry(800.0, 600.0, 1000.0));
+        let omen = |name: &str| {
+            item(&format!(
+                "Item Class: Stackable Currency\nRarity: Currency\n{name}\n--------\nStack Size: 10/10"
+            ))
+        };
+        // Cheaper than a divine: stays in exalts, 200 ex is half a divine, never 2 or 200 div.
+        let cheap = snap.quote(&omen("Omen of Amelioration")).unwrap();
+        assert_eq!((cheap.value, cheap.unit.as_str()), (200.0, "Exalted Orb"));
+        assert_eq!((cheap.low, cheap.high), (Some(100.0), Some(300.0)));
+        // Dearer: divided by the divine price (ex per divine), range scaled the same way.
+        let dear = snap.quote(&omen("Fancy Omen")).unwrap();
+        assert_eq!((dear.value, dear.unit.as_str()), (2.0, "Divine Orb"));
+        assert_eq!((dear.low, dear.high), (Some(1.5), Some(2.5)));
+        // One unit's price times the stack gives the stack's total in the same unit.
+        assert_eq!(dear.value * 10.0, 20.0);
+    }
+
+    #[test]
     fn unique_quote_by_name() {
         let snap = snapshot();
         let q = snap

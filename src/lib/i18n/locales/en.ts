@@ -486,6 +486,8 @@ export const en = {
   "quote.notSearched": "Not searched: {mods}",
   "quote.notSearchedCount": { one: "Not searched: {count} mod", other: "Not searched: {count} mods" },
   "quote.range": "range {low}–{high} {unit}",
+  "quote.perUnit": "per unit",
+  "quote.stackTotal": "stack of {count}",
   "quote.spread": "cheapest to #{count}: {low}–{high} {unit}",
   "quote.tradeSite": "trade site",
   "quote.volume": "vol {volume}",

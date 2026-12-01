@@ -486,6 +486,8 @@ export const zhCN: Catalog = {
   "quote.notSearched": "未搜索：{mods}",
   "quote.notSearchedCount": { other: "未搜索：{count} 条词缀" },
   "quote.range": "范围 {low}–{high} {unit}",
+  "quote.perUnit": "每个",
+  "quote.stackTotal": "{count} 个一组",
   "quote.spread": "最便宜到第 {count} 条：{low}–{high} {unit}",
   "quote.tradeSite": "交易网站",
   "quote.volume": "成交量 {volume}",
