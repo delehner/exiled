@@ -19,6 +19,7 @@ mod compose;
 mod document;
 mod generate;
 mod info;
+mod known;
 pub mod neversink;
 pub mod store;
 mod syntax;
@@ -32,4 +33,5 @@ pub use generate::{
     WarningCode, generate,
 };
 pub use info::{FilterInfo, info};
+pub use known::{BUILTIN_CLASSES, Known, TextIssue, check_text};
 pub use syntax::{ACTIONS, BlockKind, CONDITIONS, Import, Line, Rule};

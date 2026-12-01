@@ -86,6 +86,7 @@ pub(crate) struct ScoutItem {
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct PriceLog {
     pub price: Option<f64>,
+    pub quantity: Option<u32>,
 }
 
 impl ScoutItem {
@@ -97,26 +98,72 @@ impl ScoutItem {
     }
 
     pub(crate) fn into_entry(self) -> Option<(String, Entry)> {
-        let price = self.current_price?;
-        let history: Vec<f64> = self
+        let current = self.current_price?;
+        let logs: Vec<(f64, u32)> = self
             .price_logs
             .iter()
             .flatten()
-            .filter_map(|l| l.price)
+            .filter_map(|l| Some((l.price?, l.quantity.unwrap_or(0))))
+            .filter(|(p, _)| p.is_finite())
             .collect();
-        let low = history.iter().copied().fold(f64::INFINITY, f64::min);
-        let high = history.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let key = self.name.unwrap_or(self.text);
+        let (price, low, high) = robust(current, self.current_quantity, &logs);
         Some((
             key,
             Entry {
                 price,
-                low: low.is_finite().then_some(low),
-                high: high.is_finite().then_some(high),
+                low,
+                high,
                 volume: self.current_quantity,
             },
         ))
     }
+}
+
+/// A price log needs this many traded units to count as a market price.
+const SOLID: u32 = 10;
+
+/// The price, and the low/high of the week, in the base unit. poe2scout's current price can
+/// come from a few units only (a stack of omens priced by one trade at several times the
+/// week's price); then the volume-weighted median of the well-traded days stands in for
+/// it. The range always contains the price and is made of well-traded days when there are
+/// any.
+fn robust(
+    current: f64,
+    quantity: Option<u32>,
+    logs: &[(f64, u32)],
+) -> (f64, Option<f64>, Option<f64>) {
+    // Well traded: at least SOLID units and a twentieth of the busiest day's.
+    let floor = logs
+        .iter()
+        .map(|(_, q)| *q / 20)
+        .max()
+        .unwrap_or(0)
+        .max(SOLID);
+    let solid: Vec<(f64, u32)> = logs.iter().copied().filter(|(_, q)| *q >= floor).collect();
+    let price = if quantity.unwrap_or(0) < SOLID && solid.len() >= 2 {
+        weighted_median(&solid)
+    } else {
+        current
+    };
+    let basis = if solid.is_empty() { logs } else { &solid };
+    let low = basis.iter().map(|(p, _)| *p).fold(price, f64::min);
+    let high = basis.iter().map(|(p, _)| *p).fold(price, f64::max);
+    (price, Some(low), Some(high))
+}
+
+fn weighted_median(logs: &[(f64, u32)]) -> f64 {
+    let mut sorted = logs.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = sorted.iter().map(|(_, q)| f64::from(*q)).sum();
+    let mut seen = 0.0;
+    for (price, q) in &sorted {
+        seen += f64::from(*q);
+        if seen * 2.0 >= total {
+            return *price;
+        }
+    }
+    sorted.last().map_or(0.0, |(p, _)| *p)
 }
 
 pub(crate) struct Client {
@@ -240,6 +287,32 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thin_current_price_does_not_beat_the_weeks_traded_price() {
+        // Omen of Amelioration: today's price from 4 units, the week from hundreds.
+        let logs = [
+            (524.4, 18),
+            (140.6, 868),
+            (121.3, 1662),
+            (112.9, 1332),
+            (100.1, 1084),
+        ];
+        let (price, low, high) = robust(881.2, Some(4), &logs);
+        assert!((price - 121.3).abs() < 1e-9, "{price}");
+        assert!(low.unwrap() <= price && price <= high.unwrap());
+        assert!(high.unwrap() < 200.0, "the thin day is not the range's top");
+    }
+
+    #[test]
+    fn a_well_traded_current_price_stands_and_the_range_contains_it() {
+        let logs = [(10.0, 50), (12.0, 60)];
+        let (price, low, high) = robust(30.0, Some(500), &logs);
+        assert_eq!(price, 30.0);
+        assert_eq!((low, high), (Some(10.0), Some(30.0)));
+        // No usable history: the price alone.
+        assert_eq!(robust(5.0, Some(1), &[]), (5.0, Some(5.0), Some(5.0)));
+    }
 
     #[test]
     fn encodes_league_names() {

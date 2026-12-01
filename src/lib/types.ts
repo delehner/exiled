@@ -392,6 +392,8 @@ export const SETTINGS_EVENT = "exiled:settings";
 /** Mirrors `builds::PriceState` (src-tauri/src/builds.rs). */
 export interface BuildPriceState {
   running: boolean;
+  /** The set the run prices. */
+  set: "build" | "gear";
   cancelling: boolean;
   progress: BuildProgress | null;
 }
@@ -415,7 +417,7 @@ export interface EquippedItem {
 }
 
 /** Guided gear capture (`gear.rs`, `domain::capture`). */
-export type StepState = "pending" | "current" | "captured" | "skipped";
+export type StepState = "pending" | "current" | "captured" | "skipped" | "empty";
 
 export interface CaptureStep {
   slot: string;
@@ -594,4 +596,19 @@ export interface LiveTreeInfo {
   pending: number;
   /** Changes dropped because the session ended before the character was known. */
   dropped: number;
+}
+
+/** One slot of the Build view's "current vs build" comparison (`gear::SlotCompare`). */
+export interface SlotCompare {
+  slot: string;
+  current: string | null;
+  current_rarity: string | null;
+  build: string | null;
+  build_rarity: string | null;
+  comparison: {
+    slot: string;
+    deltas: { template: string; current: number | null; candidate: number | null; target: number | null }[];
+    meets_target: boolean;
+    score: number;
+  } | null;
 }

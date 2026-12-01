@@ -633,6 +633,7 @@ export const COMMANDS: Record<string, unknown> = {
     if (GEAR_STATE === "mismatch") return savedGear(session(true));
     if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye" };
     if (GEAR_STATE === "saved") return savedGear(null);
+    if (GEAR_STATE === "both") return { ...savedGear(null), has_code: true };
     return { ...savedGear(null), active: null, characters: [], has_code: true };
   },
   capture_start: () => {
@@ -641,7 +642,37 @@ export const COMMANDS: Record<string, unknown> = {
   },
   item_slots: ["Ring 1", "Ring 2"],
   get_build_verdict: VERDICT,
-  get_build_cost: BUILD_COST,
+  get_build_cost: (args: unknown) => {
+    if ((args as { set?: string } | undefined)?.set !== "gear") return BUILD_COST;
+    const cheap = { ...BUILD_COST, slots: BUILD_COST.slots.slice(1, 4).map((sc) => ({ ...sc, name: "Worn " + sc.name })) };
+    return { ...cheap, totals: { budget: { value: 60, missing: 0 }, recommended: { value: 165, missing: 0 }, ideal: { value: 830, missing: 0 } } };
+  },
+  get_current_equipment: [
+    eq("Helmet", 101, "Worn Visor", "Trapper Hood", "rare"),
+    eq("Body Armour", 102, "Old Shell", "Hunter Hood Coat", "rare"),
+    eq("Gloves", 103, "Plain Bracers", "Firm Bracers", "magic"),
+    eq("Boots", 104, "Wanderlust", "Lattice Sandals", "unique"),
+  ],
+  compare_gear: [
+    { slot: "Weapon 1", current: null, current_rarity: null, build: "Gale Thirst", build_rarity: "rare", comparison: null },
+    {
+      slot: "Helmet",
+      current: "Worn Visor",
+      current_rarity: "rare",
+      build: "Corpse Visor",
+      build_rarity: "rare",
+      comparison: {
+        slot: "Helmet",
+        deltas: [
+          { template: "+# to maximum Life", current: 90, candidate: 62, target: 90 },
+          { template: "+#% to Lightning Resistance", current: 35, candidate: 12, target: 35 },
+        ],
+        meets_target: false,
+        score: -8,
+      },
+    },
+    { slot: "Boots", current: "Wanderlust", current_rarity: "unique", build: "Wanderlust", build_rarity: "unique", comparison: { slot: "Boots", deltas: [], meets_target: true, score: 0 } },
+  ],
   get_build_price_state: { running: false, cancelling: false, progress: null },
   get_game_names: { "Orb of Alchemy": "Orbe de Alquimia" },
   craft_start: { source: { kind: "slot", slot: "Weapon 1" }, name: "Gale Thrower", target: CRAFT_TARGET, reason: null },

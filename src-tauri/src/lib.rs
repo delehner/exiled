@@ -390,8 +390,12 @@ pub fn run() {
             open_trade_page,
             price_guide_gear,
             gear::get_gear,
+            gear::compare_gear,
+            gear::get_current_equipment,
             gear::capture_start,
             gear::capture_skip,
+            gear::capture_empty,
+            gear::gear_restore,
             gear::capture_back,
             gear::capture_redo,
             gear::capture_confirm,
@@ -1098,6 +1102,7 @@ fn price_check(app: &AppHandle) {
     });
 
     let item = match routed {
+        domain::capture::Routed::Capture(domain::capture::Offer::Ignored) => return,
         domain::capture::Routed::Capture(_) => {
             overlay::show(&window, &state);
             return;

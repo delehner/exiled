@@ -24,6 +24,8 @@ use crate::slot;
 pub const CAPTURE_SLOTS: &[&str] = &[
     "Weapon 1",
     "Weapon 2",
+    "Weapon 1 Swap",
+    "Weapon 2 Swap",
     "Helmet",
     "Body Armour",
     "Gloves",
@@ -42,6 +44,18 @@ pub const CAPTURE_SLOTS: &[&str] = &[
 /// Most characters kept; the oldest capture is dropped past this.
 pub const MAX_CHARACTERS: usize = 24;
 
+/// Seconds without a press, a click or a command after which a running capture is
+/// cancelled (the player walked away, or forgot it).
+pub const IDLE_SECS: u64 = 300;
+
+/// Biggest `gear.json` read; a bigger file is ignored.
+pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Whether a capture last touched at `last` (seconds) is idle at `now`.
+pub fn idle_expired(last: u64, now: u64) -> bool {
+    now.saturating_sub(last) >= IDLE_SECS
+}
+
 /// Classes that only fit the off-hand slot.
 const OFFHAND_ONLY: &[&str] = &["Shields", "Bucklers", "Foci", "Quivers"];
 
@@ -52,10 +66,12 @@ pub fn slot_fits(slot: &str, item_class: Option<&str>) -> bool {
     let Some(class) = item_class else {
         return false;
     };
-    if slot == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
+    // The weapon swap set (I/II in the game) takes what the main sets take.
+    let base = slot.trim_end_matches(" Swap");
+    if base == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
         return false;
     }
-    slot::slots_for_item_class(class).contains(&slot)
+    slot::slots_for_item_class(class).contains(&base)
 }
 
 /// Who the capture belongs to: the name and class the game log gave (or the player typed
@@ -104,8 +120,9 @@ pub struct CharacterGear {
     pub level: Option<u32>,
     /// Captured items by canonical slot name.
     pub slots: BTreeMap<String, CapturedItem>,
-    /// Slots the player said hold nothing (skipped in the walk): the Build view shows them
-    /// empty even when an imported build has an item there.
+    /// Slots the player said hold nothing (the explicit "empty slot" choice): the Build
+    /// view shows them empty even when an imported build has an item there. A slot that
+    /// was only skipped is in neither list and keeps what the imported build has.
     #[serde(default)]
     pub empty: BTreeSet<String>,
     /// When the player last finished or changed a capture.
@@ -150,9 +167,25 @@ pub struct GearStore {
 }
 
 impl GearStore {
-    /// A store read from disk made safe: at most [`MAX_CHARACTERS`] characters and an
-    /// active name that has a capture.
+    /// A store read from disk made safe: names and classes as `CharacterId::new` accepts,
+    /// only slots of the walk, no duplicate names, and at most [`MAX_CHARACTERS`] records
+    /// (the least recently updated go first); the active name must have a capture.
     pub fn sanitized(mut self) -> Self {
+        let mut seen = BTreeSet::new();
+        self.characters.retain_mut(|c| {
+            let Some(id) = CharacterId::new(&c.name, &c.class) else {
+                return false;
+            };
+            c.name = id.name;
+            c.class = id.class;
+            c.slots
+                .retain(|slot, _| CAPTURE_SLOTS.contains(&slot.as_str()));
+            c.empty
+                .retain(|slot| CAPTURE_SLOTS.contains(&slot.as_str()));
+            seen.insert(c.name.clone())
+        });
+        self.characters
+            .sort_by_key(|c| std::cmp::Reverse(c.updated_at));
         self.characters.truncate(MAX_CHARACTERS);
         if self
             .active
@@ -162,6 +195,15 @@ impl GearStore {
             self.active = None;
         }
         self
+    }
+
+    /// Takes `slot` back to what the imported build has: the capture (or the "empty"
+    /// mark) is dropped.
+    pub fn restore(&mut self, name: &str, slot: &str) {
+        if let Some(c) = self.characters.iter_mut().find(|c| c.name == name) {
+            c.slots.remove(slot);
+            c.empty.remove(slot);
+        }
     }
 
     pub fn character(&self, name: &str) -> Option<&CharacterGear> {
@@ -204,9 +246,9 @@ impl GearStore {
         }
     }
 
-    /// Applies a finished session: the captured slots replace the character's, the skipped
-    /// ones become empty (a full walk), and the character becomes the active one. A single
-    /// slot recapture leaves the other slots as they were.
+    /// Applies a finished session: the captured slots replace the character's, the ones
+    /// marked empty become empty, and the character becomes the active one. Skipped
+    /// slots and a single slot recapture leave everything else as it was.
     pub fn apply(&mut self, done: &SessionResult, level: Option<u32>, now: u64) {
         let existing = self
             .characters
@@ -236,11 +278,9 @@ impl GearStore {
             );
             gear.empty.remove(slot);
         }
-        for slot in &done.skipped {
-            if !done.captured.contains_key(slot) {
-                gear.slots.remove(slot);
-                gear.empty.insert(slot.clone());
-            }
+        for slot in &done.empty {
+            gear.slots.remove(slot);
+            gear.empty.insert(slot.clone());
         }
         gear.updated_at = now;
         self.active = Some(gear.name.clone());
@@ -269,7 +309,8 @@ impl GearStore {
 pub struct SessionResult {
     pub character: CharacterId,
     pub captured: BTreeMap<String, Item>,
-    pub skipped: BTreeSet<String>,
+    /// Slots the player marked empty.
+    pub empty: BTreeSet<String>,
 }
 
 /// Where one slot stands in a session.
@@ -279,7 +320,10 @@ pub enum StepState {
     Pending,
     Current,
     Captured,
+    /// Left as it is (an imported build's item stays).
     Skipped,
+    /// Marked empty.
+    Empty,
 }
 
 /// One slot of the walk, as the overlay shows it.
@@ -324,6 +368,9 @@ pub enum Offer {
     NotAnItem,
     /// The session was already finished or cancelled.
     Inactive,
+    /// The press failed in a way that says nothing to the player (no text copied at all):
+    /// same as outside a capture, silent.
+    Ignored,
 }
 
 /// A walk over some slots, collecting one item per slot.
@@ -333,7 +380,9 @@ pub struct CaptureSession {
     order: Vec<String>,
     pos: usize,
     captured: BTreeMap<String, Item>,
+    /// Left as they are: shown as skipped, never applied.
     skipped: BTreeSet<String>,
+    empty: BTreeSet<String>,
     mismatch: Option<(String, Item)>,
     single: bool,
 }
@@ -360,6 +409,7 @@ impl CaptureSession {
             pos: 0,
             captured: BTreeMap::new(),
             skipped: BTreeSet::new(),
+            empty: BTreeSet::new(),
             mismatch: None,
             single,
         }
@@ -395,8 +445,14 @@ impl CaptureSession {
         }
     }
 
-    fn store(&mut self, slot: &str, item: Item) {
+    fn clear(&mut self, slot: &str) {
+        self.captured.remove(slot);
         self.skipped.remove(slot);
+        self.empty.remove(slot);
+    }
+
+    fn store(&mut self, slot: &str, item: Item) {
+        self.clear(slot);
         self.captured.insert(slot.to_string(), item);
         self.pos += 1;
     }
@@ -417,12 +473,22 @@ impl CaptureSession {
         self.mismatch.take().is_some()
     }
 
-    /// Leaves the current slot empty and moves on.
+    /// Leaves the current slot as it is (an imported build's item stays) and moves on.
     pub fn skip(&mut self) {
         self.mismatch = None;
         if let Some(slot) = self.current().map(str::to_string) {
-            self.captured.remove(&slot);
+            self.clear(&slot);
             self.skipped.insert(slot);
+            self.pos += 1;
+        }
+    }
+
+    /// Says the current slot holds nothing and moves on.
+    pub fn mark_empty(&mut self) {
+        self.mismatch = None;
+        if let Some(slot) = self.current().map(str::to_string) {
+            self.clear(&slot);
+            self.empty.insert(slot);
             self.pos += 1;
         }
     }
@@ -433,8 +499,7 @@ impl CaptureSession {
         if self.pos > 0 {
             self.pos -= 1;
             let slot = self.order[self.pos].clone();
-            self.captured.remove(&slot);
-            self.skipped.remove(&slot);
+            self.clear(&slot);
         }
     }
 
@@ -446,8 +511,7 @@ impl CaptureSession {
         };
         self.mismatch = None;
         self.pos = i;
-        self.captured.remove(slot);
-        self.skipped.remove(slot);
+        self.clear(slot);
         true
     }
 
@@ -457,7 +521,7 @@ impl CaptureSession {
         self.is_done().then(|| SessionResult {
             character: self.character.clone(),
             captured: self.captured.clone(),
-            skipped: self.skipped.clone(),
+            empty: self.empty.clone(),
         })
     }
 
@@ -467,7 +531,7 @@ impl CaptureSession {
         SessionResult {
             character: self.character.clone(),
             captured: self.captured.clone(),
-            skipped: self.skipped.clone(),
+            empty: self.empty.clone(),
         }
     }
 
@@ -480,6 +544,8 @@ impl CaptureSession {
                 let item = self.captured.get(slot);
                 let state = if self.skipped.contains(slot) {
                     StepState::Skipped
+                } else if self.empty.contains(slot) {
+                    StepState::Empty
                 } else if item.is_some() {
                     StepState::Captured
                 } else if i == self.pos {
@@ -525,24 +591,39 @@ pub enum Routed<T, E> {
 
 /// Routes one press of the price-check hotkey. `read` is the whole capture of the press
 /// (the single Ctrl+C, the clipboard read, the parse) and is called exactly once, whether
-/// or not a capture is active: the flow never sends or reads anything extra.
+/// or not a capture is active: the flow never sends or reads anything extra. During a
+/// capture, a read error for which `silent` is true (nothing was copied at all) changes
+/// nothing and says nothing, as outside a capture.
 pub fn route_press<E>(
     session: Option<&mut CaptureSession>,
     read: impl FnOnce() -> Result<Item, E>,
+    silent: impl Fn(&E) -> bool,
 ) -> Routed<Item, E> {
     let parsed = read();
     match session {
         None => Routed::Hub(parsed),
         Some(session) => Routed::Capture(match parsed {
             Ok(item) => session.offer(item),
-            Err(_) => {
-                if session.is_done() {
-                    Offer::Inactive
-                } else {
-                    Offer::NotAnItem
-                }
-            }
+            Err(e) if silent(&e) => Offer::Ignored,
+            Err(_) if session.is_done() => Offer::Inactive,
+            Err(_) => Offer::NotAnItem,
         }),
+    }
+}
+
+/// Keeps the session a press worked on (`working`) only when nobody changed it meanwhile
+/// (`current` still equals `before`, the copy the press started from): a click on Skip
+/// during the clipboard wait wins, and the press is dropped. Returns whether it was kept.
+pub fn commit_press(
+    current: &mut Option<CaptureSession>,
+    before: &Option<CaptureSession>,
+    working: Option<CaptureSession>,
+) -> bool {
+    if current == before {
+        *current = working;
+        true
+    } else {
+        false
     }
 }
 
@@ -573,6 +654,9 @@ mod tests {
         assert!(slot_fits("Weapon 2", Some("Daggers")));
         assert!(!slot_fits("Weapon 1", Some("Shields")));
         assert!(!slot_fits("Weapon 1", Some("Foci")));
+        assert!(slot_fits("Weapon 1 Swap", Some("Crossbows")));
+        assert!(slot_fits("Weapon 2 Swap", Some("Shields")));
+        assert!(!slot_fits("Weapon 1 Swap", Some("Shields")));
         assert!(slot_fits("Flask 1", Some("Life Flasks")));
         assert!(slot_fits("Charm 3", Some("Charms")));
         assert!(!slot_fits("Belt", None));
@@ -591,6 +675,8 @@ mod tests {
         );
         assert_eq!(s.current(), Some("Weapon 2"));
         s.skip();
+        s.skip();
+        s.skip();
         assert_eq!(
             s.offer(item("Helmets", "H")),
             Offer::Stored {
@@ -604,8 +690,9 @@ mod tests {
     #[test]
     fn a_misfit_waits_for_confirmation_or_a_new_press() {
         let mut s = CaptureSession::full(me());
-        s.skip();
-        s.skip();
+        for _ in 0..4 {
+            s.skip();
+        }
         assert_eq!(s.current(), Some("Helmet"));
         assert_eq!(
             s.offer(item("Boots", "B")),
@@ -650,7 +737,7 @@ mod tests {
         assert!(s.is_done());
         let r = s.result().unwrap();
         assert_eq!(r.captured.len(), 1);
-        assert!(r.skipped.is_empty());
+        assert!(r.empty.is_empty());
         assert_eq!(s.offer(item("Helmets", "H2")), Offer::Inactive);
     }
 
@@ -658,10 +745,14 @@ mod tests {
     fn a_press_reads_exactly_once_and_goes_to_the_slot_during_capture() {
         let reads = Cell::new(0);
         let mut s = CaptureSession::full(me());
-        let routed = route_press(Some(&mut s), || {
-            reads.set(reads.get() + 1);
-            Ok::<_, ()>(item("Crossbows", "A"))
-        });
+        let routed = route_press(
+            Some(&mut s),
+            || {
+                reads.set(reads.get() + 1);
+                Ok::<_, ()>(item("Crossbows", "A"))
+            },
+            |_| false,
+        );
         assert_eq!(reads.get(), 1);
         assert_eq!(
             routed,
@@ -670,10 +761,14 @@ mod tests {
             })
         );
 
-        let routed = route_press::<()>(None, || {
-            reads.set(reads.get() + 1);
-            Ok(item("Crossbows", "A"))
-        });
+        let routed = route_press::<()>(
+            None,
+            || {
+                reads.set(reads.get() + 1);
+                Ok(item("Crossbows", "A"))
+            },
+            |_| false,
+        );
         assert_eq!(reads.get(), 2);
         assert!(matches!(routed, Routed::Hub(Ok(_))));
     }
@@ -681,18 +776,27 @@ mod tests {
     #[test]
     fn a_press_without_an_item_keeps_the_slot() {
         let mut s = CaptureSession::full(me());
-        let routed = route_press(Some(&mut s), || Err::<Item, _>("not an item"));
+        let routed = route_press(Some(&mut s), || Err::<Item, _>("not an item"), |_| false);
         assert_eq!(routed, Routed::Capture(Offer::NotAnItem));
+        let routed = route_press(
+            Some(&mut s),
+            || Err::<Item, _>("no text"),
+            |e| *e == "no text",
+        );
+        assert_eq!(routed, Routed::Capture(Offer::Ignored));
         assert_eq!(s.current(), Some("Weapon 1"));
-        let routed = route_press(None, || Err::<Item, _>("not an item"));
+        let routed = route_press(None, || Err::<Item, _>("not an item"), |_| false);
         assert_eq!(routed, Routed::Hub(Err("not an item")));
     }
 
     fn walk(character: CharacterId) -> CaptureSession {
         let mut s = CaptureSession::full(character);
         s.offer(item("Crossbows", "Bow"));
-        s.skip();
+        for _ in 0..3 {
+            s.skip();
+        }
         s.offer(item("Helmets", "Hat"));
+        s.mark_empty();
         while !s.is_done() {
             s.skip();
         }
@@ -710,8 +814,12 @@ mod tests {
         let g = store.character("Testchar").unwrap();
         assert_eq!(g.level, Some(96));
         assert_eq!(g.slots.len(), 2);
-        assert!(g.empty.contains("Weapon 2"));
-        assert!(g.empty.contains("Charm 3"));
+        assert!(
+            !g.empty.contains("Weapon 2"),
+            "skip keeps the imported item"
+        );
+        assert!(g.empty.contains("Body Armour"), "explicit empty is kept");
+        assert!(!g.empty.contains("Charm 3"));
         assert!(store.activate(Some("Testchar")));
         assert!(!store.activate(Some("Nobody")));
         assert_eq!(store.active_gear().unwrap().name, "Testchar");
@@ -781,5 +889,109 @@ mod tests {
         store.forget("Testchar");
         assert!(store.characters.is_empty());
         assert_eq!(store.active, None);
+    }
+
+    #[test]
+    fn skipping_leaves_the_slot_as_it_is_and_empty_is_explicit() {
+        let mut store = GearStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        // A second walk that only skips changes nothing.
+        let mut s = CaptureSession::full(me());
+        while !s.is_done() {
+            s.skip();
+        }
+        let before = store.clone();
+        let mut after = store.clone();
+        after.apply(&s.result().unwrap(), None, 2);
+        assert_eq!(after.characters[0].slots, before.characters[0].slots);
+        assert_eq!(after.characters[0].empty, before.characters[0].empty);
+        let v = s.view();
+        assert!(v.steps.iter().all(|x| x.state == StepState::Skipped));
+        // Capturing a slot that was marked empty clears the mark; restore drops both.
+        let mut one = CaptureSession::single(me(), "Body Armour");
+        one.offer(item("Body Armours", "Coat"));
+        store.apply(&one.result().unwrap(), None, 3);
+        assert!(
+            !store
+                .character("Testchar")
+                .unwrap()
+                .empty
+                .contains("Body Armour")
+        );
+        store.restore("Testchar", "Body Armour");
+        store.restore("Testchar", "Helmet");
+        let g = store.character("Testchar").unwrap();
+        assert!(!g.slots.contains_key("Body Armour") && !g.slots.contains_key("Helmet"));
+        assert!(g.slots.contains_key("Weapon 1"));
+    }
+
+    #[test]
+    fn idle_captures_expire() {
+        assert!(!idle_expired(1000, 1000 + IDLE_SECS - 1));
+        assert!(idle_expired(1000, 1000 + IDLE_SECS));
+        assert!(!idle_expired(2000, 1000));
+    }
+
+    #[test]
+    fn a_press_is_dropped_when_the_session_changed_meanwhile() {
+        let mut current = Some(CaptureSession::full(me()));
+        let before = current.clone();
+        let mut working = before.clone();
+        working.as_mut().unwrap().offer(item("Crossbows", "A"));
+        // The player clicked Skip while the press waited for the clipboard.
+        current.as_mut().unwrap().skip();
+        let skipped = current.clone();
+        assert!(!commit_press(&mut current, &before, working.clone()));
+        assert_eq!(current, skipped);
+        let mut untouched = before.clone();
+        assert!(commit_press(&mut untouched, &before, working.clone()));
+        assert_eq!(untouched, working);
+    }
+
+    #[test]
+    fn corrupt_files_are_cleaned_when_loaded() {
+        let text = r#"{"active":"Good","characters":[
+            {"name":"Good","class":"Monk","level":5,"slots":{},"empty":["Helmet","Bogus Slot"],"updated_at":5},
+            {"name":"Bad<name>","class":"Monk","level":5,"slots":{},"updated_at":9},
+            {"name":"Good","class":"Witch","slots":{},"updated_at":1},
+            {"name":"Noclass","class":"","slots":{},"updated_at":1}]}"#;
+        let store: GearStore = serde_json::from_str(text).unwrap();
+        let store = store.sanitized();
+        assert_eq!(store.characters.len(), 1);
+        assert_eq!(store.characters[0].empty.len(), 1);
+        assert_eq!(store.active.as_deref(), Some("Good"));
+    }
+
+    #[test]
+    fn too_many_records_drop_the_oldest_first() {
+        let mut store = GearStore::default();
+        for i in 0..(MAX_CHARACTERS as u64 + 5) {
+            let id = CharacterId::new(&format!("Char{i}"), "Monk").unwrap();
+            let mut s = CaptureSession::single(id, "Helmet");
+            s.offer(item("Helmets", "H"));
+            store.apply(&s.result().unwrap(), None, 100 + i);
+        }
+        assert_eq!(store.characters.len(), MAX_CHARACTERS);
+        assert!(store.character("Char0").is_none());
+        assert!(store.character("Char4").is_none());
+        assert!(store.character("Char5").is_some());
+        assert!(store.for_log("Char0", "Monk").is_none());
+        let shuffled = GearStore {
+            active: None,
+            characters: store
+                .characters
+                .iter()
+                .rev()
+                .cloned()
+                .chain(store.characters.iter().cloned().map(|mut c| {
+                    c.name.push('x');
+                    c.updated_at = 1;
+                    c
+                }))
+                .collect(),
+        };
+        let clean = shuffled.sanitized();
+        assert_eq!(clean.characters.len(), MAX_CHARACTERS);
+        assert!(clean.characters.iter().all(|c| !c.name.ends_with('x')));
     }
 }

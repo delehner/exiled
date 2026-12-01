@@ -407,7 +407,11 @@ impl ToolBackend for Backend {
                     .await
                     .map(ToolOutput::PriceItem),
                 ToolCall::BuildSummary {} => {
-                    let profile = self.build(progress.is_some()).await?.profile();
+                    let profile = self
+                        .build(progress.is_some())
+                        .await?
+                        .profile()
+                        .for_provider(self.state.builds.header_from_log(), progress.is_some());
                     let progress =
                         progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
                     Ok(ToolOutput::BuildSummary { profile, progress })

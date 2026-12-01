@@ -21,7 +21,8 @@
   import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import { CLASS_SUGGESTIONS } from "./lib/classes";
-import { gear, listenGear } from "./lib/gear.svelte";
+  import { gear, listenGear } from "./lib/gear.svelte";
+  import { currentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import GuidePanel from "./lib/GuidePanel.svelte";
@@ -92,6 +93,12 @@ import { gear, listenGear } from "./lib/gear.svelte";
   // the build should change too. The first value seen is the baseline (history is not news).
   let switchesSeen: number | null = null;
   let switchPrompt = $state(false);
+
+  // A guided gear capture belongs to the Build view: leaving it ends the walk (the backend also ends it
+  // when the overlay hides or sits idle), and while one runs a banner says so on every view.
+  $effect(() => {
+    if (nav.route.view !== "build" && gear.info?.session) invoke("capture_cancel").catch(() => {});
+  });
   $effect(() => {
     if (logStatus.kind !== "watching") return;
     const n = logStatus.progress.switches;
@@ -389,6 +396,18 @@ import { gear, listenGear } from "./lib/gear.svelte";
         >
       </p>
       <button onclick={dismissCopyNotice} aria-label={t("app.dismissCopyNotice")}>×</button>
+    </div>
+  {/if}
+
+  {#if gear.info?.session && (nav.route.view !== "build" || clickThrough)}
+    <div class="notice" role="status">
+      <p>
+        {t("gear.banner")}
+        {#if clickThrough}
+          {#if currentHotkeys.toggle_overlay}<Rich text={t("gear.bannerHide")}>{#snippet key()}<kbd>{currentHotkeys.toggle_overlay}</kbd>{/snippet}</Rich>{/if}
+        {/if}
+      </p>
+      {#if !clickThrough}<button onclick={() => invoke("capture_cancel")}>{t("gear.cancel")}</button>{/if}
     </div>
   {/if}
 

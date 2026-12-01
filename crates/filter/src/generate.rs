@@ -9,6 +9,8 @@
 use std::collections::BTreeSet;
 
 use domain::{BuildProfile, SlotTarget};
+
+use crate::known::Known;
 use serde::{Deserialize, Serialize};
 
 /// Prices of one league as poe2scout reports them, in its base unit.
@@ -138,6 +140,11 @@ pub enum WarningCode {
     UnknownClass,
     /// Hide-useless found nothing the build does not wear to hide.
     NothingToHide,
+    /// Base types left out because no known base could be found in them (see
+    /// [`Warning::names`]).
+    DroppedBases,
+    /// Item classes left out because they are not known classes.
+    DroppedClasses,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -145,6 +152,9 @@ pub struct Warning {
     pub code: WarningCode,
     /// The slot, for [`WarningCode::UnknownClass`].
     pub detail: Option<String>,
+    /// The names left out, for [`WarningCode::DroppedBases`] and
+    /// [`WarningCode::DroppedClasses`].
+    pub names: Vec<String>,
 }
 
 /// The result of [`generate`].
@@ -208,13 +218,19 @@ pub fn generate(
     build: Option<&BuildProfile>,
     prices: Option<&Prices>,
     options: &Options,
+    known: &Known,
 ) -> Generated {
     let options = options.clamped();
     let mut out = Generated::default();
     let palette = Palette::new(options.color_blind);
+    let mut dropped = Dropped::default();
 
-    let bases = build.map(bases_of).unwrap_or_default();
-    let classes = build.map(classes_of).unwrap_or_default();
+    let bases = build
+        .map(|b| bases_of(b, known, &mut dropped))
+        .unwrap_or_default();
+    let classes = build
+        .map(|b| classes_of(b, known, &mut dropped))
+        .unwrap_or_default();
     out.build_bases = bases.clone();
     out.build_classes = classes.clone();
 
@@ -227,7 +243,7 @@ pub fn generate(
         match prices.and_then(|p| p.thresholds().map(|t| (p, t))) {
             Some((p, t)) => {
                 out.thresholds = Some(t);
-                price_blocks(&mut out, p, t, build, &palette);
+                price_blocks(&mut out, p, t, build, &palette, known, &mut dropped);
             }
             None => out.warn(WarningCode::NoPrices, None),
         }
@@ -254,16 +270,45 @@ pub fn generate(
             rules.push(format!("MinimapIcon 2 {} Kite", palette.build_name));
             out.push(Reason::BuildClasses, "Show", rules, classes.len());
         }
-        if options.hide_useless {
+        if options.hide_useless && dropped.classes.is_empty() {
             hide_block(&mut out, build, &classes, options.hide_from_area_level);
         }
     }
+    dropped.report(&mut out);
     out
+}
+
+/// Names left out because they are not in the known lists, reported once each.
+#[derive(Default)]
+struct Dropped {
+    bases: BTreeSet<String>,
+    classes: BTreeSet<String>,
+}
+
+impl Dropped {
+    fn report(self, out: &mut Generated) {
+        for (code, names) in [
+            (WarningCode::DroppedBases, self.bases),
+            (WarningCode::DroppedClasses, self.classes),
+        ] {
+            if !names.is_empty() {
+                out.warnings.push(Warning {
+                    code,
+                    detail: None,
+                    names: names.into_iter().collect(),
+                });
+            }
+        }
+    }
 }
 
 impl Generated {
     fn warn(&mut self, code: WarningCode, detail: Option<String>) {
-        self.warnings.push(Warning { code, detail });
+        self.warnings.push(Warning {
+            code,
+            detail,
+            names: Vec::new(),
+        });
     }
 
     fn push(&mut self, reason: Reason, kind: &str, rules: Vec<String>, entries: usize) {
@@ -291,6 +336,8 @@ fn price_blocks(
     t: Thresholds,
     build: Option<&BuildProfile>,
     palette: &Palette,
+    known: &Known,
+    dropped: &mut Dropped,
 ) {
     // Priced uniques first: a unique base the build wears and that is worth money beats
     // the plain highlight of the same base.
@@ -298,7 +345,10 @@ fn price_blocks(
         let mut top = BTreeSet::new();
         let mut mid = BTreeSet::new();
         for slot in build.slots.iter().filter(|s| is_unique(s)) {
-            let (Some(name), Some(base)) = (slot.unique_name.as_deref(), safe_base(slot)) else {
+            let (Some(name), Some(base)) = (
+                slot.unique_name.as_deref(),
+                safe_base(slot, known).map(str::to_string),
+            ) else {
                 continue;
             };
             let Some(price) = prices
@@ -335,6 +385,13 @@ fn price_blocks(
         .currency
         .iter()
         .filter(|(n, p)| p.is_finite() && *p >= t.mid && safe(n).is_some())
+        .filter(|(n, _)| {
+            let ok = known.is_base(n);
+            if !ok {
+                dropped.bases.insert(n.clone());
+            }
+            ok
+        })
         .map(|(n, p)| (n.as_str(), *p))
         .collect();
     priced.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
@@ -408,21 +465,48 @@ fn is_unique(slot: &SlotTarget) -> bool {
         .is_some_and(|r| r.eq_ignore_ascii_case("unique"))
 }
 
-fn safe_base(slot: &SlotTarget) -> Option<String> {
-    slot.base_type.as_deref().and_then(safe)
+/// The slot's base type as the game names it: the slot's name line may be a magic item's
+/// (`Bright Thawing Charm of the Surgeon`), so the real base is found in the known list.
+fn safe_base<'k>(slot: &SlotTarget, known: &'k Known) -> Option<&'k str> {
+    let base = known.resolve_base(slot.base_type.as_deref()?)?;
+    safe(base).map(|_| base)
 }
 
-fn bases_of(build: &BuildProfile) -> Vec<String> {
-    let set: BTreeSet<String> = build.slots.iter().filter_map(safe_base).collect();
+fn bases_of(build: &BuildProfile, known: &Known, dropped: &mut Dropped) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for slot in &build.slots {
+        match safe_base(slot, known) {
+            Some(base) => {
+                set.insert(base.to_string());
+            }
+            None => {
+                if let Some(name) = slot
+                    .base_type
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                {
+                    dropped.bases.insert(name.to_string());
+                }
+            }
+        }
+    }
     set.into_iter().collect()
 }
 
-fn classes_of(build: &BuildProfile) -> Vec<String> {
-    let set: BTreeSet<String> = build
-        .slots
-        .iter()
-        .filter_map(|s| s.item_class.as_deref().and_then(safe))
-        .collect();
+fn classes_of(build: &BuildProfile, known: &Known, dropped: &mut Dropped) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for class in build.slots.iter().filter_map(|s| s.item_class.as_deref()) {
+        match known.resolve_class(class) {
+            Some(c) => {
+                set.insert(c.to_string());
+            }
+            None if !class.trim().is_empty() => {
+                dropped.classes.insert(class.trim().to_string());
+            }
+            None => {}
+        }
+    }
     set.into_iter().collect()
 }
 
@@ -536,6 +620,29 @@ mod tests {
     use super::*;
     use crate::{Document, validate};
 
+    fn known() -> Known {
+        let mut bases: Vec<String> = [
+            "Dualstring Bow",
+            "Broadhead Quiver",
+            "Hunter Hood",
+            "Gold Ring",
+            "Thawing Charm",
+            "Ultimate Life Flask",
+            "Gargantuan Mana Flask",
+            "Plate Vest",
+            "Some Base",
+            "Stout Mace",
+            "Divine Orb",
+            "Mirror of Kalandra",
+            "Chaos Orb",
+            "Transmutation Shard",
+        ]
+        .map(String::from)
+        .into();
+        bases.extend((0..200).map(|i| format!("Currency {i:03}")));
+        Known::new(bases, [])
+    }
+
     fn slot(name: &str, class: &str, base: &str, rarity: &str, unique: Option<&str>) -> SlotTarget {
         SlotTarget {
             slots: vec![name.to_string()],
@@ -588,7 +695,12 @@ mod tests {
 
     #[test]
     fn generates_every_kind_of_block() {
-        let g = generate(Some(&build()), Some(&prices()), &Options::default());
+        let g = generate(
+            Some(&build()),
+            Some(&prices()),
+            &Options::default(),
+            &known(),
+        );
         let reasons: Vec<_> = g.blocks.iter().map(|b| b.reason).collect();
         assert_eq!(
             reasons,
@@ -620,6 +732,7 @@ mod tests {
                 hide_useless: true,
                 ..Options::default()
             },
+            &known(),
         );
         let doc = Document::parse(&g.text()).unwrap();
         assert_eq!(doc.blocks().count(), g.blocks.len());
@@ -629,7 +742,7 @@ mod tests {
 
     #[test]
     fn hide_useless_is_off_by_default_and_conservative() {
-        let off = generate(Some(&build()), None, &Options::default());
+        let off = generate(Some(&build()), None, &Options::default(), &known());
         assert!(off.blocks.iter().all(|b| b.reason != Reason::HideUseless));
 
         let g = generate(
@@ -640,6 +753,7 @@ mod tests {
                 price_tiers: false,
                 ..Options::default()
             },
+            &known(),
         );
         let hide = g.blocks.last().unwrap();
         assert_eq!(hide.reason, Reason::HideUseless);
@@ -687,15 +801,14 @@ mod tests {
                 price_tiers: false,
                 ..Options::default()
             },
+            &known(),
         );
         assert!(g.blocks.iter().all(|x| x.reason != Reason::HideUseless));
-        assert_eq!(
-            g.warnings,
-            [Warning {
-                code: WarningCode::UnknownClass,
-                detail: Some("Weapon 1".into())
-            }]
-        );
+        assert!(g.warnings.contains(&Warning {
+            code: WarningCode::UnknownClass,
+            detail: Some("Weapon 1".into()),
+            names: Vec::new(),
+        }));
         // A ring without a class does not matter.
         let mut b = build();
         b.slots[3].item_class = None;
@@ -706,6 +819,7 @@ mod tests {
                 hide_useless: true,
                 ..Options::default()
             },
+            &known(),
         );
         assert!(g.blocks.iter().any(|x| x.reason == Reason::HideUseless));
     }
@@ -722,6 +836,7 @@ mod tests {
                 price_tiers: false,
                 ..Options::default()
             },
+            &known(),
         );
         let hide = g
             .blocks
@@ -744,6 +859,7 @@ mod tests {
                 price_tiers: false,
                 ..Options::default()
             },
+            &known(),
         );
         let text = g.text();
         assert!(!text.contains("One Hand Maces") && !text.contains("Two Hand Maces"));
@@ -765,6 +881,7 @@ mod tests {
                     price_tiers: false,
                     ..Options::default()
                 },
+                &known(),
             );
             for block in g.blocks.iter().filter(|x| x.reason == Reason::HideUseless) {
                 let line = block
@@ -793,6 +910,7 @@ mod tests {
                 hide_useless: true,
                 ..Options::default()
             },
+            &known(),
         );
         assert!(
             g.warnings
@@ -803,13 +921,13 @@ mod tests {
 
     #[test]
     fn without_a_build_or_prices_it_says_so() {
-        let g = generate(None, None, &Options::default());
+        let g = generate(None, None, &Options::default(), &known());
         assert!(g.blocks.is_empty());
         let codes: Vec<_> = g.warnings.iter().map(|w| w.code).collect();
         assert_eq!(codes, [WarningCode::NoBuild, WarningCode::NoPrices]);
 
         // Prices alone still give the currency tiers.
-        let g = generate(None, Some(&prices()), &Options::default());
+        let g = generate(None, Some(&prices()), &Options::default(), &known());
         assert!(g.blocks.iter().any(|b| b.reason == Reason::PriceTop));
     }
 
@@ -825,6 +943,7 @@ mod tests {
                 highlight_classes: false,
                 ..Options::default()
             },
+            &known(),
         );
         assert!(g.blocks.is_empty());
         assert_eq!(g.warnings[0].code, WarningCode::NoPrices);
@@ -845,9 +964,10 @@ mod tests {
                 min_item_level: true,
                 ..Options::default()
             },
+            &known(),
         );
         assert!(g.text().contains("ItemLevel >= 65"));
-        let g = generate(Some(&b), None, &Options::default());
+        let g = generate(Some(&b), None, &Options::default(), &known());
         assert!(!g.text().contains("ItemLevel"));
     }
 
@@ -857,7 +977,7 @@ mod tests {
         p.currency = (0..200)
             .map(|i| (format!("Currency {i:03}"), 1000.0 + f64::from(i)))
             .collect();
-        let g = generate(None, Some(&p), &Options::default());
+        let g = generate(None, Some(&p), &Options::default(), &known());
         let top: Vec<_> = g
             .blocks
             .iter()
@@ -874,6 +994,7 @@ mod tests {
                 color_blind: true,
                 ..Options::default()
             },
+            &known(),
         );
         assert_ne!(g.text(), cb.text());
         assert!(cb.text().contains("230 159 0"));
@@ -887,5 +1008,165 @@ mod tests {
         }
         .clamped();
         assert_eq!(o.hide_from_area_level, 100);
+    }
+
+    fn text_of(build: &BuildProfile, prices: Option<&Prices>) -> Generated {
+        generate(Some(build), prices, &Options::default(), &known())
+    }
+
+    #[test]
+    fn a_magic_name_line_becomes_its_real_base() {
+        let mut b = build();
+        b.slots = vec![
+            slot(
+                "Charm 1",
+                "Charms",
+                "Bright Thawing Charm of the Surgeon",
+                "Magic",
+                None,
+            ),
+            slot(
+                "Flask 1",
+                "Life Flasks",
+                "Bubbling Ultimate Life Flask of the Bottomless",
+                "Magic",
+                None,
+            ),
+            slot(
+                "Flask 2",
+                "Mana Flasks",
+                "Gargantuan Mana Flask",
+                "Normal",
+                None,
+            ),
+        ];
+        let g = text_of(&b, None);
+        let text = g.text();
+        assert!(text.contains(
+            "BaseType == \"Gargantuan Mana Flask\" \"Thawing Charm\" \"Ultimate Life Flask\""
+        ));
+        assert!(
+            !text.contains("Bright")
+                && !text.contains("Bubbling")
+                && !text.contains("Surgeon")
+                && !text.contains("Bottomless")
+        );
+        assert!(g.warnings.iter().all(|w| w.code == WarningCode::NoPrices));
+    }
+
+    #[test]
+    fn rare_gear_and_pob_shapes_resolve_too() {
+        let mut b = build();
+        // Rare: the item's own name is the first line, the base the second; PoB gives the
+        // base alone, with no item class (the class falls back from the slot).
+        b.slots = vec![
+            slot("Body Armour", "Body Armours", "Plate Vest", "Rare", None),
+            slot("Ring 1", "Rings", "Gold Ring", "Magic", None),
+        ];
+        b.slots[0].name = "Doom Carapace".into();
+        b.slots[1].base_type = Some("Sapphire Gold Ring of the Whale".into());
+        b.slots[1].item_class = None;
+        let text = text_of(&b, None).text();
+        assert!(text.contains("BaseType == \"Gold Ring\" \"Plate Vest\""));
+        assert!(!text.contains("Doom Carapace") && !text.contains("Whale"));
+    }
+
+    #[test]
+    fn unresolvable_bases_are_dropped_and_reported() {
+        let mut b = build();
+        b.slots = vec![
+            slot(
+                "Charm 1",
+                "Charms",
+                "Springing Charm of Nothing",
+                "Magic",
+                None,
+            ),
+            slot("Ring 1", "Rings", "Gold Ring", "Rare", None),
+        ];
+        let g = text_of(&b, None);
+        let text = g.text();
+        assert!(text.contains("BaseType == \"Gold Ring\"\n"));
+        assert!(!text.contains("Springing"));
+        let w = g
+            .warnings
+            .iter()
+            .find(|w| w.code == WarningCode::DroppedBases)
+            .expect("reported");
+        assert_eq!(w.names, ["Springing Charm of Nothing"]);
+    }
+
+    #[test]
+    fn unknown_classes_are_dropped_reported_and_never_hide_gear() {
+        let mut b = build();
+        b.slots[0].item_class = Some("Wombats".into());
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+            &known(),
+        );
+        assert!(!g.text().contains("Wombats"));
+        assert!(g.blocks.iter().all(|x| x.reason != Reason::HideUseless));
+        let w = g
+            .warnings
+            .iter()
+            .find(|w| w.code == WarningCode::DroppedClasses)
+            .expect("reported");
+        assert_eq!(w.names, ["Wombats"]);
+    }
+
+    #[test]
+    fn a_unique_is_filtered_by_its_base_never_its_name() {
+        let g = text_of(&build(), Some(&prices()));
+        let text = g.text();
+        assert!(text.contains("Rarity Unique\n  BaseType == \"Hunter Hood\""));
+        assert!(!text.contains("Fake Hood"));
+        // A unique whose base cannot be resolved is dropped, not written under its name.
+        let mut b = build();
+        b.slots[2].base_type = Some("Fake Hood".into());
+        let g = text_of(&b, Some(&prices()));
+        assert!(!g.text().contains("Fake Hood"));
+        assert!(g.blocks.iter().all(|x| x.reason != Reason::UniqueMid));
+    }
+
+    #[test]
+    fn priced_names_the_game_does_not_know_are_dropped() {
+        let mut p = prices();
+        p.currency.push(("Brand New Orb".into(), 5_000.0));
+        let g = text_of(&build(), Some(&p));
+        assert!(!g.text().contains("Brand New Orb"));
+        let w = g
+            .warnings
+            .iter()
+            .find(|w| w.code == WarningCode::DroppedBases)
+            .unwrap();
+        assert_eq!(w.names, ["Brand New Orb"]);
+    }
+
+    #[test]
+    fn everything_generated_passes_the_text_guard() {
+        let mut b = build();
+        b.slots.push(slot(
+            "Charm 1",
+            "Charms",
+            "Bright Thawing Charm of the Surgeon",
+            "Magic",
+            None,
+        ));
+        let g = generate(
+            Some(&b),
+            Some(&prices()),
+            &Options {
+                hide_useless: true,
+                ..Options::default()
+            },
+            &known(),
+        );
+        assert_eq!(crate::check_text(&g.text(), &known()), []);
     }
 }
