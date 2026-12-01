@@ -448,7 +448,9 @@ impl EnginePlanner {
             if group.members.is_empty() {
                 return Ok(None);
             }
-            return Err(CraftError::Unreachable);
+            return Err(CraftError::Unsupported(
+                "none of a broadened group's mods can roll on this base".into(),
+            ));
         }
         let count = group.count.clamp(1, MAX_GROUP_COUNT) as usize;
         if count > alts.len() {

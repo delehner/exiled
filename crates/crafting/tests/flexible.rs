@@ -115,6 +115,7 @@ fn stat(template: &str) -> StatTarget {
         kind: StatKind::Explicit,
         origin: StatOrigin::Rolled,
         weight: 1.0,
+        hybrid: None,
     }
 }
 

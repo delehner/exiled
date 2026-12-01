@@ -1577,6 +1577,7 @@ mod tests {
             values: Vec::new(),
             origin: domain::StatOrigin::Rolled,
             weight: 1.0,
+            hybrid: None,
         }
     }
 
