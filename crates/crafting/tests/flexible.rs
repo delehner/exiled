@@ -137,6 +137,7 @@ fn ring(stats: &[&str], groups: Vec<CraftGroup>) -> CraftTarget {
         stats: stats.iter().map(|t| stat(t)).collect(),
         groups,
         notes: Vec::new(),
+        effects: Vec::new(),
     }
 }
 
@@ -309,7 +310,7 @@ fn old_targets_and_settings_still_load() {
 
 #[test]
 fn presets_come_from_the_pool_tags() {
-    let presets = planner().presets("Iron Ring", 82).unwrap();
+    let presets = planner().presets("Iron Ring", 82, &[]).unwrap();
     let members = |id: &str| -> Vec<&str> {
         presets
             .iter()
@@ -325,7 +326,7 @@ fn presets_come_from_the_pool_tags() {
     assert_eq!(all, [CHAOS, COLD, FIRE, LIGHTNING]);
     // Nothing for a base whose pool has no such mods, and a preset needs two mods.
     assert!(members("attribute").is_empty());
-    assert!(planner().presets("Nonexistent", 82).is_none());
+    assert!(planner().presets("Nonexistent", 82, &[]).is_none());
 }
 
 #[test]
@@ -446,7 +447,7 @@ mod real {
     }
 
     fn members(p: &EnginePlanner, base: &str, level: u32, preset: &str) -> Vec<StatTarget> {
-        p.presets(base, level)
+        p.presets(base, level, &[])
             .unwrap()
             .into_iter()
             .find(|x| x.id == preset)
@@ -482,6 +483,7 @@ mod real {
             stats,
             groups,
             notes: Vec::new(),
+            effects: Vec::new(),
         };
         let life = StatTarget {
             max_tier: Some(2),

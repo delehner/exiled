@@ -527,7 +527,43 @@ fn generate(opts: &Options) -> Result<(), String> {
         .collect();
 
     // Mods that roll on at least one kept base.
-    let on_some_base: BTreeSet<&String> = eligible.values().flatten().copied().collect();
+    let mut on_some_base: BTreeSet<&String> = eligible.values().flatten().copied().collect();
+    // Mods a rune lets roll ("Can roll Marksman modifiers"): the soul cores named
+    // `RuneWarping<Family>Influence` name the families, and the family's mods (`<Family>Influence…`)
+    // are weighted on a tag no base has (the rune grants it). They roll on no base by
+    // themselves, so they are kept on top: the planner adds the tag to the base of an item
+    // that has the rune (`Engine::influence_tag`).
+    let all_base_tags: BTreeSet<&str> = bases
+        .values()
+        .filter_map(|b| b["tags"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let families: Vec<String> = bases
+        .keys()
+        .filter_map(|id| {
+            id.strip_prefix("Metadata/Items/SoulCores/RuneWarping")?
+                .strip_suffix("Influence")
+        })
+        .map(str::to_ascii_lowercase)
+        .collect();
+    for (id, _, domain, _) in &picked {
+        let Some(at) = id.find("Influence") else {
+            continue;
+        };
+        let name = id[..at].to_ascii_lowercase();
+        let named = families.iter().any(|f| {
+            *f == name
+                || (name.len() >= 4 && f.starts_with(&name))
+                || (f.len() >= 4 && name.starts_with(f.as_str()))
+        });
+        let granted = mod_weights[id]
+            .iter()
+            .any(|w| w.weight > 0 && w.tag != "default" && !all_base_tags.contains(w.tag.as_str()));
+        if *domain == "item" && named && granted {
+            on_some_base.insert(id);
+        }
+    }
     let mut mod_out = Vec::new();
     for (id, m, domain, affix) in &picked {
         if !on_some_base.contains(id) && !guaranteed.contains(id.as_str()) {

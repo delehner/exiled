@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
-use crate::build::{SlotTarget, StatTarget};
+use crate::build::{ItemEffect, SlotTarget, StatTarget};
 use crate::price::Rates;
 use crate::telemetry::WeightsOrigin;
 
@@ -39,6 +39,11 @@ pub struct CraftTarget {
     /// the planner adds what it did with a line marked crafted), for the view to say so.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// What the item's runes, enchants and implicits do to what it can hold (more affixes,
+    /// mod families that roll on it). Fixed on the item: the planner counts them in the
+    /// affix caps and the mod pool, and no currency removes them.
+    #[serde(default)]
+    pub effects: Vec<ItemEffect>,
 }
 
 impl CraftTarget {
@@ -87,6 +92,7 @@ impl CraftTarget {
             stats,
             groups: Vec::new(),
             notes,
+            effects: target.effects.clone(),
         })
     }
 
@@ -673,6 +679,7 @@ mod tests {
             stats: Vec::new(),
             item_level: None,
             corrupted: false,
+            effects: Vec::new(),
         }
     }
 

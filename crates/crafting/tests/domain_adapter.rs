@@ -72,6 +72,7 @@ fn ring(stats: Vec<StatTarget>) -> CraftTarget {
         stats,
         groups: Vec::new(),
         notes: Vec::new(),
+        effects: Vec::new(),
     }
 }
 
@@ -368,6 +369,7 @@ fn a_shared_planner_plans_build_slots_except_uniques() {
         )],
         item_level: None,
         corrupted: false,
+        effects: Vec::new(),
     };
     let unique = SlotTarget {
         slots: vec!["Ring 2".into()],
@@ -409,6 +411,7 @@ fn agent_tool_answers_from_the_planner() {
         stats: vec![stat("+# to maximum Life", StatKind::Prefix, None, None)],
         item_level: None,
         corrupted: false,
+        effects: Vec::new(),
     };
     let profile = BuildProfile {
         slots: vec![slot.clone()],
@@ -491,6 +494,7 @@ fn real_data_ring_plan() {
         ],
         groups: Vec::new(),
         notes: Vec::new(),
+        effects: Vec::new(),
     };
     let started = std::time::Instant::now();
     let plans = p.plans(&target, &r, Some(1.0), &CraftRequest::default());
@@ -673,4 +677,115 @@ fn the_same_group_twice_and_a_desecration_nobody_does_are_named() {
             .any(|i| matches!(i, CraftIssue::NoDesecration { stats, .. } if stats == &[1])),
         "{issues:?}"
     );
+}
+
+/// The synthetic league plus a family a rune lets roll: `Foo` mods, weighted on the tag `foo`
+/// that no base has (as the real `MarksmanInfluence…` mods are on `marksman`).
+fn with_influence() -> EnginePlanner {
+    let mut data: serde_json::Value = serde_json::from_str(SYNTHETIC).unwrap();
+    data["mods"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "FooInfluenceEnergy1", "name": "Fooish", "affix": "suffix", "groups": ["Energy"],
+            "text": "+# to maximum Energy", "tier": 1, "level": 1,
+            "stats": [{"id": "maximum_energy", "min": 5, "max": 9}],
+            "weights": [{"tag": "foo", "weight": 1}, {"tag": "default", "weight": 0}]
+        }));
+    data["rarities"]["rare"] = serde_json::json!({"prefixes": 1, "suffixes": 3});
+    EnginePlanner::new(
+        Engine::from_json(&data.to_string()).unwrap(),
+        "synthetic test data",
+    )
+}
+
+fn energy() -> StatTarget {
+    stat("+# to maximum Energy", StatKind::Suffix, None, None)
+}
+
+#[test]
+fn a_rune_family_adds_its_mods_to_the_base_pool() {
+    use domain::ItemEffect;
+    let p = with_influence();
+    assert_eq!(p.engine().influence_families(), ["Foo"]);
+    // Without the rune the base can't roll it (and an old target without effects reads as such).
+    let bare = ring(vec![energy()]);
+    assert!(matches!(
+        p.map_target(&bare, 0),
+        Err(CraftError::Infeasible(ref i)) if matches!(i[..], [CraftIssue::NotInPool { .. }])
+    ));
+    let old: CraftTarget = serde_json::from_value({
+        let mut v = serde_json::to_value(&bare).unwrap();
+        v.as_object_mut().unwrap().remove("effects");
+        v
+    })
+    .unwrap();
+    assert!(old.effects.is_empty());
+    // With it (the family by name, any case) the mod is a requirement.
+    let mut runed = ring(vec![energy()]);
+    runed.effects = vec![ItemEffect::CanRoll {
+        family: "foo".into(),
+    }];
+    let mapped = p.map_target(&runed, 0).unwrap();
+    assert_eq!(mapped.target.requirements[0].group, "Energy");
+    assert!(mapped.notes.is_empty());
+    // A family the data doesn't have: said, and the row is as impossible as before.
+    let mut unknown = ring(vec![energy()]);
+    unknown.effects = vec![ItemEffect::CanRoll {
+        family: "Nonesuch".into(),
+    }];
+    assert!(p.map_target(&unknown, 0).is_err());
+    let (none, notes) = p.with_effects(&unknown).unwrap();
+    assert!(none.is_none());
+    assert!(notes[0].contains("Nonesuch"), "{notes:?}");
+}
+
+#[test]
+fn rune_effects_move_the_affix_caps() {
+    use domain::{AffixSide, ItemEffect};
+    let p = with_influence();
+    let two = vec![
+        line("+# to maximum Life", 15.0, Some(0)),
+        line("+# to maximum Mana", 5.0, Some(1)),
+    ];
+    // One prefix allowed: two don't fit...
+    assert!(matches!(
+        p.map_target(&ring(two.clone()), 0),
+        Err(CraftError::Infeasible(ref i)) if matches!(i[..], [CraftIssue::TooManyAffixes { max: 1, .. }])
+    ));
+    // ...with "+1 Prefix Modifier allowed" they do, and "-1" takes it back.
+    let mut runed = ring(two);
+    runed.effects = vec![ItemEffect::AffixAllowed {
+        side: AffixSide::Prefix,
+        delta: 1,
+    }];
+    assert_eq!(
+        p.map_target(&runed, 0).unwrap().target.requirements.len(),
+        2
+    );
+    runed.effects.push(ItemEffect::AffixAllowed {
+        side: AffixSide::Prefix,
+        delta: -1,
+    });
+    assert!(p.map_target(&runed, 0).is_err());
+}
+
+#[test]
+fn rune_effects_are_kept_by_the_plan() {
+    use domain::ItemEffect;
+    let p = with_influence();
+    let mut target = ring(vec![line("+# to maximum Life", 15.0, Some(0)), energy()]);
+    target.effects = vec![
+        ItemEffect::CanRoll {
+            family: "Foo".into(),
+        },
+        ItemEffect::AffixAllowed {
+            side: domain::AffixSide::Prefix,
+            delta: 0,
+        },
+    ];
+    let plans = p.plans(&target, &rates(), Some(1.0), &quick()).unwrap();
+    // The planned target still carries the effects (they are fixed on the item).
+    assert_eq!(plans.target.effects, target.effects);
+    assert!(!plans.options.is_empty());
 }

@@ -512,7 +512,7 @@ fn real_crossbow_broadened_target_is_never_more_expensive() {
     let mut broad = narrow.clone();
     broad.stats.retain(|s| s.template != phys);
     let members = planner
-        .presets("Gemini Crossbow", 86)
+        .presets("Gemini Crossbow", 86, &[])
         .unwrap()
         .into_iter()
         .find(|p| p.id == "flat_damage")

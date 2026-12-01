@@ -584,6 +584,7 @@ export const COMMANDS: Record<string, unknown> = {
       { name: "Iron Ring", class: "Rings" },
       { name: "Ashen Staff", class: "Staves" },
     ],
+    families: ["Marksman", "Decay"],
   },
   craft_mod_pool: (args: unknown) => {
     const level = (args as { itemLevel?: number } | undefined)?.itemLevel ?? 82;

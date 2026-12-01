@@ -32,6 +32,7 @@
   import CraftIcon from "./CraftIcon.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import { iconOf } from "./moneyStore.svelte";
+  import CraftEffects from "./CraftEffects.svelte";
   import { dropStats, issueMessage, issueStats, rowsOf } from "./craftIssues";
   import type {
     CraftError,
@@ -283,10 +284,11 @@
       return;
     }
     let stale = false;
-    invoke<PoolMod[]>("craft_mod_pool", { base, itemLevel: level })
+    const effects = $state.snapshot(start?.target?.effects ?? []);
+    invoke<PoolMod[]>("craft_mod_pool", { base, itemLevel: level, effects })
       .then((p) => !stale && (pool = p))
       .catch((e) => !stale && ((pool = []), console.warn("could not read the mod pool", e)));
-    invoke<CraftPreset[]>("craft_presets", { base, itemLevel: level })
+    invoke<CraftPreset[]>("craft_presets", { base, itemLevel: level, effects })
       .then((p) => !stale && (presets = p))
       .catch((e) => !stale && ((presets = []), console.warn("could not read the presets", e)));
     return () => (stale = true);
@@ -676,6 +678,7 @@
         >{t("craft.ilvl")} <input type="number" min="1" max="100" bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
       >
     </p>
+    <CraftEffects effects={start.target.effects ?? []} />
     <ul class="stats">
       {#each stats as s, row}
         <li class:off={!s.on} class:bad={s.on && badRows.has(row)} title={s.on && badRows.has(row) ? t("craft.issue.row") : undefined}>

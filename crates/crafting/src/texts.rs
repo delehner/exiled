@@ -118,6 +118,11 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
     // Modelling notes.
     (
         "note",
+        "note_rune_family_unknown",
+        "The rune effect \"Can roll {family} modifiers\" is not in the crafting data: the planner leaves it out.",
+    ),
+    (
+        "note",
         "note_omen",
         "One omen per currency use (whether omens stack is unconfirmed).",
     ),

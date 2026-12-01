@@ -1590,6 +1590,7 @@ mod tests {
             stats,
             groups,
             notes: Vec::new(),
+            effects: Vec::new(),
         }
     }
 

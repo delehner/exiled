@@ -73,9 +73,26 @@ const RULES: &[(&str, Rule)] = &[
 impl EnginePlanner {
     /// The presets with at least two mods on `base` at `item_level` (by name), each with
     /// the pool lines it includes.
-    pub fn presets(&self, base: &str, item_level: u32) -> Option<Vec<Preset>> {
-        let pool = self.mod_pool(base, item_level)?;
-        let engine = self.engine();
+    pub fn presets(
+        &self,
+        base: &str,
+        item_level: u32,
+        effects: &[::domain::ItemEffect],
+    ) -> Option<Vec<Preset>> {
+        // The item's runes change what its base rolls.
+        let pool = self.mod_pool(base, item_level, effects)?;
+        let probe = ::domain::CraftTarget {
+            slot: None,
+            item_class: None,
+            base_type: Some(base.to_string()),
+            min_item_level: None,
+            stats: Vec::new(),
+            groups: Vec::new(),
+            notes: Vec::new(),
+            effects: effects.to_vec(),
+        };
+        let (effective, _) = self.with_effects(&probe).ok()?;
+        let engine = effective.as_ref().unwrap_or(self).engine();
         let b = engine.data().bases.iter().find(|b| b.name == base)?;
         let tags = engine.base_tags(&b.id).ok()?;
         // Facts per first mod group, over every regular single-line mod the base rolls.

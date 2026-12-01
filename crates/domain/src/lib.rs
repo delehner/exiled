@@ -48,7 +48,9 @@ pub mod tools;
 pub mod upgrade;
 pub mod vendor;
 
-pub use build::{BuildProfile, SlotTarget, StatKind, StatOrigin, StatTarget};
+pub use build::{
+    AffixSide, BuildProfile, ItemEffect, SlotTarget, StatKind, StatOrigin, StatTarget,
+};
 pub use craft::{
     CraftError, CraftGroup, CraftIssue, CraftPlanOption, CraftPlanSummary, CraftPlanner,
     CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind,
@@ -171,6 +173,7 @@ mod json_shape {
                 }],
                 item_level: None,
                 corrupted: false,
+                effects: Vec::new(),
             }],
         };
         let json = serde_json::to_value(&profile).unwrap();

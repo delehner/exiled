@@ -15,9 +15,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ::domain::{
-    BuildProfile, CraftError, CraftGroup, CraftIssue, CraftPlanOption, CraftPlanSummary,
+    AffixSide, BuildProfile, CraftError, CraftGroup, CraftIssue, CraftPlanOption, CraftPlanSummary,
     CraftPlanner, CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures,
-    IssueSide, Rates, StatKind, StatOrigin, StatTarget, ToolError, ToolOutput,
+    IssueSide, ItemEffect, Rates, StatKind, StatOrigin, StatTarget, ToolError, ToolOutput,
     WeightsOrigin as DomainWeights,
 };
 
@@ -138,6 +138,67 @@ impl EnginePlanner {
     /// the tier it falls in (`tier_tolerance` tiers below it accepted), the item level of
     /// the target (else the lowest that rolls every wanted tier).
     pub fn map_target(
+        &self,
+        target: &CraftTarget,
+        tier_tolerance: u32,
+    ) -> Result<MappedTarget, CraftError> {
+        let (effective, notes) = self.with_effects(target)?;
+        let planner = effective.as_ref().unwrap_or(self);
+        let mut mapped = planner.map_target_plain(target, tier_tolerance)?;
+        mapped.notes.extend(notes);
+        Ok(mapped)
+    }
+
+    /// The planner for an item whose runes and implicits change what it can hold
+    /// (`CraftTarget::effects`): the affix caps and the mod pool of its base are the data's
+    /// plus the effects', read from the data (`Engine::influence_tag`). `None` when there is
+    /// nothing to change. The notes say the effects the data has no family for (planned as if
+    /// the rune were not there).
+    pub fn with_effects(
+        &self,
+        target: &CraftTarget,
+    ) -> Result<(Option<EnginePlanner>, Vec<String>), CraftError> {
+        let Some(base) = target
+            .base_type
+            .as_deref()
+            .and_then(|n| self.engine.data().bases.iter().find(|b| b.name == n))
+        else {
+            return Ok((None, Vec::new()));
+        };
+        let (mut prefixes, mut suffixes) = (0, 0);
+        let mut tags: Vec<String> = Vec::new();
+        let mut notes = Vec::new();
+        for effect in &target.effects {
+            match effect {
+                ItemEffect::AffixAllowed { side, delta } => match side {
+                    AffixSide::Prefix => prefixes += delta,
+                    AffixSide::Suffix => suffixes += delta,
+                },
+                ItemEffect::CanRoll { family } => match self.engine.influence_tag(family) {
+                    Some(tag) => tags.push(tag.to_string()),
+                    None => notes.push(format!(
+                        "The rune effect \"Can roll {family} modifiers\" is not in the crafting data: the planner leaves it out."
+                    )),
+                },
+            }
+        }
+        if tags.is_empty() && prefixes == 0 && suffixes == 0 {
+            return Ok((None, notes));
+        }
+        let engine = self
+            .engine
+            .with_base_effects(&base.id, &tags, prefixes, suffixes)
+            .map_err(to_craft_error)?;
+        Ok((
+            Some(EnginePlanner {
+                engine,
+                data_version: self.data_version.clone(),
+            }),
+            notes,
+        ))
+    }
+
+    fn map_target_plain(
         &self,
         target: &CraftTarget,
         tier_tolerance: u32,
@@ -1152,7 +1213,10 @@ impl CraftPlanner for EnginePlanner {
         base_price: Option<f64>,
         request: &CraftRequest,
     ) -> Result<CraftPlans, CraftError> {
-        let mapped = self.map_target(target, request.tier_tolerance)?;
+        let (effective, effect_notes) = self.with_effects(target)?;
+        let planner = effective.as_ref().unwrap_or(self);
+        let mut mapped = planner.map_target_plain(target, request.tier_tolerance)?;
+        mapped.notes.extend(effect_notes);
         if !mapped.too_low.is_empty() {
             return Err(CraftError::Infeasible(mapped.too_low));
         }
@@ -1167,7 +1231,7 @@ impl CraftPlanner for EnginePlanner {
                 }
             },
         };
-        let optimized = self.optimize(&mapped, rates, base_price, request)?;
+        let optimized = planner.optimize(&mapped, rates, base_price, request)?;
         let cancelled = request
             .cancel
             .as_ref()
