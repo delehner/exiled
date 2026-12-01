@@ -15,6 +15,7 @@
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
   import Hint from "./Hint.svelte";
   import Chip from "./Chip.svelte";
+  import Icon from "./Icon.svelte";
   import type { StepState } from "./types";
 
   let { clickThrough, onimporttree }: { clickThrough: boolean; onimporttree: () => void } = $props();
@@ -131,7 +132,10 @@
 </script>
 
 <section class="gear" aria-labelledby="gear-title">
-  <h3 id="gear-title">{t("gear.title")}</h3>
+  <div class="head">
+    <h3 id="gear-title">{t("gear.title")}</h3>
+    {#if !session && !asking}<Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint>{/if}
+  </div>
 
   {#if session}
     <div class="walk" role="group" aria-label={t("gear.panelLabel")}>
@@ -181,8 +185,7 @@
       </div>
       {#if session.done && !session.single && !info?.has_code}
         <div class="tree">
-          <h4>{t("gear.treeTitle")}</h4>
-          <p class="muted"><Hint name={t("gear.treeTitle")}><p>{t("gear.treeBody")}</p></Hint></p>
+          <h4 class="head">{t("gear.treeTitle")} <Hint name={t("gear.treeTitle")}><p>{t("gear.treeBody")}</p></Hint></h4>
           <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
         </div>
       {/if}
@@ -195,8 +198,7 @@
         submitWho();
       }}
     >
-      <h4>{t("gear.who.title")}</h4>
-      <p class="muted">{t("gear.who.help")}</p>
+      <h4 class="head">{t("gear.who.title")} <Hint name={t("gear.who.title")}><p>{t("gear.who.help")}</p></Hint></h4>
       {#if info?.characters.length}
         <label for="gear-saved">{t("gear.who.saved")}</label>
         <select id="gear-saved" bind:value={chosen}>
@@ -220,33 +222,33 @@
     </form>
   {:else}
     {#if active}
-      <p class="who">{t("gear.character", { name: active.name, class: active.class })}</p>
-      {#if newest !== null && oldest !== null}
-        <p class="muted">
-          {t("gear.captured", { when: when(newest) })}{#if oldest !== newest}{" · "}{t("gear.oldest", { when: when(oldest) })}{/if}
-        </p>
-      {/if}
+      <div class="row who">
+        {#if info && info.characters.length > 1}
+          <select id="gear-active" aria-label={t("gear.active")} value={info.active ?? ""} onchange={(e) => call("set_active_character", { name: e.currentTarget.value || null })}>
+            {#each info.characters as c (c.name)}
+              <option value={c.name}>{t("gear.character", { name: c.name, class: c.class })}</option>
+            {/each}
+          </select>
+        {:else}
+          <strong>{t("gear.character", { name: active.name, class: active.class })}</strong>
+        {/if}
+        {#if newest !== null && oldest !== null}
+          <Chip tone="neutral">{t("gear.captured", { when: when(newest) })}</Chip>
+          {#if oldest !== newest}<Chip tone="caution" glyph="!">{t("gear.oldest", { when: when(oldest) })}</Chip>{/if}
+        {/if}
+      </div>
     {:else}
       <p class="muted">{t("gear.none")}</p>
     {/if}
-    <p class="muted"><Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint></p>
     <div class="row">
       <button class="primary" onclick={begin} disabled={clickThrough}>{active ? t("gear.captureAgain") : t("gear.capture")}</button>
       {#if active && !info?.has_code}
         <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
       {/if}
+      {#if active}
+        <button class="ico" aria-label={t("gear.forget")} title={t("gear.forget")} onclick={() => call("forget_character", { name: active.name })}><Icon name="close" size={14} /></button>
+      {/if}
     </div>
-    {#if info && info.characters.length > 1}
-      <label for="gear-active">{t("gear.active")}</label>
-      <select id="gear-active" value={info.active ?? ""} onchange={(e) => call("set_active_character", { name: e.currentTarget.value || null })}>
-        {#each info.characters as c (c.name)}
-          <option value={c.name}>{t("gear.character", { name: c.name, class: c.class })}</option>
-        {/each}
-      </select>
-    {/if}
-    {#if active}
-      <button class="link" onclick={() => call("forget_character", { name: active.name })}>{t("gear.forget")}</button>
-    {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
@@ -270,9 +272,22 @@
   p {
     margin: 0;
   }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
   .who {
+    align-items: center;
     font-weight: 700;
     color: var(--heading-fg);
+  }
+  .ico {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
   }
   .step {
     font-size: var(--fs-md);

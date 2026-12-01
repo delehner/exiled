@@ -8,6 +8,7 @@
   import { slotName } from "./i18n/names";
   import Chip from "./Chip.svelte";
   import Hint from "./Hint.svelte";
+  import Icon from "./Icon.svelte";
   import { CLASS_SUGGESTIONS } from "./classes";
   import { gear, activeCharacter } from "./gear.svelte";
   import type { BuildEdits, GemCheck, Item, KindInfo } from "./types";
@@ -87,22 +88,23 @@
 </script>
 
 {#if has("use_as_current") || has("set_build_target")}
-  <section class="kind" aria-label={t("kind.useTitle")}>
-    <label for="kind-slot">{t("kind.slot")}</label>
-    <select id="kind-slot" bind:value={slot}>
+  <section class="kind row" aria-label={t("kind.useTitle")}>
+    <select id="kind-slot" bind:value={slot} aria-label={t("kind.slot")}>
       {#each info.slots as s (s)}<option value={s}>{slotName(s)}</option>{/each}
     </select>
-    <div class="row">
-      {#if has("use_as_current")}
-        <button disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}>{t("kind.useAsCurrent")}</button>
-      {/if}
-      {#if has("set_build_target")}
-        <button disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))}>{t("kind.setTarget")}</button>
-      {/if}
-      {#if overridden.includes(slot)}
-        <button class="link" disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))}>{t("kind.restoreTarget")}</button>
-      {/if}
-    </div>
+    {#if has("use_as_current")}
+      {@const label = t("kind.useAsCurrent")}
+      <button class="ico" aria-label={label} title={label} disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}><Icon name="check" size={16} /></button>
+    {/if}
+    {#if has("set_build_target")}
+      {@const label = t("kind.setTarget")}
+      <button class="ico" aria-label={label} title={label} disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))}><Icon name="build" size={16} /></button>
+    {/if}
+    {#if overridden.includes(slot)}
+      {@const label = t("kind.restoreTarget")}
+      <button class="ico" aria-label={label} title={label} disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))}><Icon name="undo" size={16} /></button>
+    {/if}
+    <Hint name={t("kind.useTitle")}><p>{t("kind.useAsCurrent")}</p><p>{t("kind.setTarget")}</p></Hint>
   </section>
 {/if}
 
@@ -135,12 +137,12 @@
 {/if}
 
 {#if has("what_it_does")}
-  <section class="kind" aria-label={t("kind.doesTitle")}>
-    <h3>{t("kind.doesTitle")}</h3>
+  <details class="kind does">
+    <summary>{t("kind.doesTitle")}</summary>
     {#each effectProps as p}<p>{p.name}: {p.value}</p>{/each}
     {#each info.effect as line}<p>{line}</p>{/each}
     {#if !effectProps.length && !info.effect.length}<p class="muted">{t("kind.doesNone")}</p>{/if}
-  </section>
+  </details>
 {/if}
 
 {#if info.kind === "quest"}
@@ -188,13 +190,23 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
   }
-  h3,
   p {
     margin: 0;
   }
-  h3 {
+  .does summary {
+    cursor: pointer;
     font-family: var(--font-display);
     color: var(--heading-fg);
+  }
+  .does[open] summary {
+    margin-bottom: var(--space-2);
+  }
+  .ico {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
   }
   .row {
     display: flex;

@@ -3,11 +3,13 @@
   import { t } from "./i18n/index.svelte";
   import { checkPrice } from "./itemHubStore.svelte";
   import Hint from "./Hint.svelte";
+  import Icon from "./Icon.svelte";
   import type { Quote } from "./types";
 
   let { name, quote }: { name: string; quote: Quote } = $props();
 
   const UNITS = ["Exalted Orb", "Divine Orb"];
+  let open = $state(false);
   let amount = $state("");
   let unit = $state("Exalted Orb");
   let error = $state<string | null>(null);
@@ -18,6 +20,7 @@
     try {
       await invoke("set_price_pin", { name, value, unit });
       amount = "";
+      open = false;
       await checkPrice();
     } catch (e) {
       error = String(e);
@@ -35,39 +38,68 @@
   }
 </script>
 
-<form class="pin" onsubmit={submit}>
-  <label>
-    <span>{t("pin.label")}</span>
-    <input type="text" inputmode="decimal" bind:value={amount} autocomplete="off" />
-  </label>
-  <select bind:value={unit} aria-label={t("pin.unit")}>
-    {#each UNITS as u (u)}<option value={u}>{u}</option>{/each}
-  </select>
-  <button type="submit">{t("pin.save")}</button>
-  {#if pinned}<button type="button" onclick={() => save(null)}>{t("pin.clear")}</button>{/if}
-  <Hint tip={t("pin.tip")} />
-</form>
+<div class="pin">
+  <button
+    type="button"
+    class="edit"
+    class:on={pinned}
+    aria-label={t("pin.label")}
+    title={t("pin.label")}
+    aria-expanded={open}
+    onclick={() => (open = !open)}><Icon name="edit" size={14} /></button
+  >
+  {#if open}
+    <form onsubmit={submit}>
+      <input
+        type="text"
+        inputmode="decimal"
+        bind:value={amount}
+        placeholder={t("pin.label")}
+        aria-label={t("pin.label")}
+        autocomplete="off"
+      />
+      <select bind:value={unit} aria-label={t("pin.unit")}>
+        {#each UNITS as u (u)}<option value={u}>{u}</option>{/each}
+      </select>
+      <button type="submit">{t("pin.save")}</button>
+      {#if pinned}<button type="button" onclick={() => save(null)}>{t("pin.clear")}</button>{/if}
+      <Hint tip={t("pin.tip")} />
+    </form>
+  {/if}
+</div>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <style>
   .pin {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: var(--space-2);
-    justify-content: center;
-    margin-top: var(--space-2);
+    display: contents;
     font-size: var(--fs-sm);
   }
-  label {
-    display: grid;
-    gap: 2px;
-    color: var(--text-muted);
+  form {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+  }
+  .edit {
+    display: inline-grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .edit.on,
+  .edit[aria-expanded="true"] {
+    color: var(--primary);
+    border-color: var(--primary);
   }
   input {
-    width: 7rem;
+    width: 8rem;
   }
   .error {
+    flex-basis: 100%;
     margin: 2px 0 0;
     text-align: center;
     font-size: var(--fs-xs);
