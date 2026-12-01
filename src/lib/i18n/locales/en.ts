@@ -304,6 +304,7 @@ export const en = {
   "craft.custom.issue.notInPool": "\"{template}\" can't roll on this base at this item level.",
   "craft.custom.issue.tierUnreachable": "\"{template}\" can't reach that tier at this item level: the best is T{best}.",
   "craft.custom.issue.tooManyOrigin": "Only {max} {origin} mod can be marked.",
+  "rust.craft_not_craftable": "{class} can't be crafted with currency",
   "rust.custom_no_base": "no crafting data for the base {base}",
   "rust.custom_needs_target": "a custom item needs a target",
   "rust.custom_invalid": "the custom item can't be crafted as it is: change it and plan again",

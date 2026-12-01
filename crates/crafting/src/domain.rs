@@ -274,6 +274,14 @@ impl EnginePlanner {
         tier_tolerance: u32,
     ) -> Result<MappedTarget, CraftError> {
         let data = self.engine.data();
+        // Classes no currency crafts (relics) get their own message, not "no crafting data".
+        if let Some(label) = target
+            .item_class
+            .as_deref()
+            .and_then(::domain::uncraftable_class)
+        {
+            return Err(CraftError::NotCraftable(label.to_string()));
+        }
         if target.groups.len() > crate::custom::MAX_STATS
             || target
                 .groups
@@ -296,10 +304,10 @@ impl EnginePlanner {
             }]));
         }
         let base_name = target.base_type.as_deref().ok_or(CraftError::UnknownBase)?;
-        let base = data
-            .bases
-            .iter()
-            .find(|b| b.name == base_name)
+        // A magic item's name line has its affixes around the base (`Bubbling Ultimate Life
+        // Flask of the Bottomless`).
+        let base = crate::from_parsed::base_named(&data.bases, base_name)
+            .map(|i| &data.bases[i])
             .ok_or(CraftError::UnknownBase)?;
         let tags = self.engine.base_tags(&base.id).map_err(to_craft_error)?;
         // Tiers are re-ranked per base, as the optimizer compares them.
@@ -1270,11 +1278,7 @@ impl EnginePlanner {
             g.dedup();
             g
         };
-        let caps = self
-            .engine
-            .caps(base)
-            .map_err(to_craft_error)?
-            .get(Rarity::Rare);
+        let caps = self.engine.caps(base).map_err(to_craft_error)?.top();
         let rows_of = |reqs: &[usize]| -> Vec<usize> {
             (0..rows.len())
                 .filter(|&i| req_of_row[i].is_some_and(|r| reqs.contains(&r)))

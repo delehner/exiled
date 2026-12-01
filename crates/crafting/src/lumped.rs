@@ -418,6 +418,13 @@ impl<'a> Lumped<'a> {
                 | CEffect::Fracture
                 | CEffect::Foresee => {}
                 CEffect::SetRarity(r) => {
+                    // Same rule as `Engine::check`: a class can't reach a rarity with no room.
+                    if *r != Rarity::Normal
+                        && self.engine.rarity_limit(self.ctx, *r, Affix::Prefix) == 0
+                        && self.engine.rarity_limit(self.ctx, *r, Affix::Suffix) == 0
+                    {
+                        return Err(Blocked::Rarity);
+                    }
                     changed |= *r != probe.rarity;
                     probe.rarity = *r;
                 }

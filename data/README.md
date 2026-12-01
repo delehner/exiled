@@ -7,10 +7,10 @@ League-versioned crafting data, one folder per league (`data/<league>/`), read b
 | File | Written by | Holds |
 |---|---|---|
 | `manifest.json` | `cargo xtask crafting-data` | league, game version, extraction date, sources with their pinned commit, attribution |
-| `bases.json` | xtask | item classes and released bases with their tags |
+| `bases.json` | xtask | item classes and released bases with their tags (equipment, jewels, flasks and charms; waystones, tablets and relics are not in the data yet) |
 | `mods.json` | xtask | prefixes and suffixes (regular, crafted, desecrated; plus the `<Family>Influence…` mods a rune lets roll, weighted on a tag no base has): id, affix name, display text (`#` for values), groups, mod type, source tier, required level, stat ranges, spawn weights, mod tags (desecrated mods also carry `ulaman`/`amanamu`/`kurgal`) |
 | `pools.json` | xtask | per class: mod types and their tiers, lowest level first (an index, checked by the tests) |
-| `rules.json` | copied from `xtask/rules/<league>/`, by hand | affix caps (per class too: jewels 2+2), one crafted / one desecrated mod, the operations each currency runs; every entry cites its source |
+| `rules.json` | copied from `xtask/rules/<league>/`, by hand | affix caps (per class too: jewels 2+2; flasks and charms are magic-only, 1+1 and no rare, so no method that makes a rare is ever offered for them), one crafted / one desecrated mod, the operations each currency runs; every entry cites its source |
 | `currencies.json` | same | each currency: name (as poe2scout prices it), operation, minimum modifier level of Greater/Perfect orbs |
 | `essences.json` | same | each essence: operation and guaranteed mod per item kind |
 | `omens.json` | same (optional) | each crafting omen: the currencies it alters (`applies_to`) and how (`modifiers`: side only, count, lowest level, desecrated only, fill a side first, Abyssal tag, reroll the reveal) |

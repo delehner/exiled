@@ -1,5 +1,5 @@
 {
-  "source": "Hand-written from the official patch notes and in-game item texts; see docs/research/crafting-data.md (section 2). Each operation cites its source.",
+  "source": "Hand-written from the official patch notes and in-game item texts; see docs/research/crafting-data.md (section 2). Each operation cites its source. Flasks and charms (LifeFlask, ManaFlask, UtilityFlask) are magic-only: PoE2 never makes them rare (a rare has no room), so Regal, Exalted, Chaos, Alchemy, essences, fracturing and desecration can't be used on them, and a magic one holds 1 prefix + 1 suffix.",
   "since": "0.5.5",
   "rarities": {
     "normal": { "prefixes": 0, "suffixes": 0 },
@@ -11,6 +11,21 @@
       "normal": { "prefixes": 0, "suffixes": 0 },
       "magic": { "prefixes": 1, "suffixes": 1 },
       "rare": { "prefixes": 2, "suffixes": 2 }
+    },
+    "LifeFlask": {
+      "normal": { "prefixes": 0, "suffixes": 0 },
+      "magic": { "prefixes": 1, "suffixes": 1 },
+      "rare": { "prefixes": 0, "suffixes": 0 }
+    },
+    "ManaFlask": {
+      "normal": { "prefixes": 0, "suffixes": 0 },
+      "magic": { "prefixes": 1, "suffixes": 1 },
+      "rare": { "prefixes": 0, "suffixes": 0 }
+    },
+    "UtilityFlask": {
+      "normal": { "prefixes": 0, "suffixes": 0 },
+      "magic": { "prefixes": 1, "suffixes": 1 },
+      "rare": { "prefixes": 0, "suffixes": 0 }
     }
   },
   "limits": { "crafted": 1, "desecrated": 1 },

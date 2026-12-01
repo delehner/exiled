@@ -504,6 +504,30 @@ impl Engine {
         Ok(&self.base_tags[self.base(base)?])
     }
 
+    /// Whether `method` can ever be used on an item of `base`: the class can hold the rarity
+    /// it needs and the rarity it makes (flasks and charms never reach rare), and the item
+    /// kind matches (`any_tag`). Planners offer only such methods.
+    pub fn usable_on(&self, base: &str, method: &str) -> bool {
+        let (Ok(b), Ok(mi)) = (self.base(base), self.method(method)) else {
+            return false;
+        };
+        let caps = self.base_caps[b];
+        let holds = |r: Rarity| {
+            r == Rarity::Normal || {
+                let c = caps.get(r);
+                c.prefixes + c.suffixes > 0
+            }
+        };
+        let def = &self.methods[mi];
+        let req = &def.requires;
+        (req.rarity.is_empty() || req.rarity.iter().any(|r| holds(*r)))
+            && (req.any_tag.is_empty() || req.any_tag.iter().any(|t| self.base_tags[b].contains(t)))
+            && def
+                .effects
+                .iter()
+                .all(|e| !matches!(e, CEffect::SetRarity(r) if !holds(*r)))
+    }
+
     /// The spawn tag a family of mods rolls under when a rune or soul core grants it ("Can roll
     /// Marksman modifiers"), read from the data: a mod whose id is `<Family>Influence…` and
     /// whose weight is on a tag that no base or class has. The family matches by name without
@@ -1498,6 +1522,12 @@ impl Engine {
         for e in &def.effects {
             match e {
                 CEffect::SetRarity(r) => {
+                    // A rarity the class can't hold (flasks and charms are magic-only: a rare
+                    // has no affix room) is never a valid result of a method.
+                    let cap = ctx.caps.get(*r);
+                    if *r != Rarity::Normal && cap.prefixes == 0 && cap.suffixes == 0 {
+                        return Err(Blocked::Rarity);
+                    }
                     changed |= *r != probe.rarity;
                     probe.rarity = *r;
                 }

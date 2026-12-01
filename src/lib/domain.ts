@@ -394,7 +394,8 @@ export type CraftError =
   | { kind: "no_data" }
   | { kind: "unreachable" }
   | { kind: "infeasible"; detail: CraftIssue[] }
-  | { kind: "unsupported"; detail: string };
+  | { kind: "unsupported"; detail: string }
+  | { kind: "not_craftable"; detail: string };
 
 /** `domain::CraftIssue`: one reason a target can't be crafted. `stats` are the rows it is
  * about and `drop` the rows to leave out to fix it (indices into the target's stats). */

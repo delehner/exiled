@@ -304,6 +304,7 @@ export const ja: Catalog = {
   "craft.custom.issue.notInPool": "「{template}」はこのベース・このアイテムレベルでは付きません。",
   "craft.custom.issue.tierUnreachable": "「{template}」はこのアイテムレベルではそのティアに届きません：最高は T{best} です。",
   "craft.custom.issue.tooManyOrigin": "{origin}にできる MOD は {max} 個だけです。",
+  "rust.craft_not_craftable": "{class} はカレンシーでクラフトできません",
   "rust.custom_no_base": "ベース {base} のクラフトデータがありません",
   "rust.custom_needs_target": "カスタムアイテムにはターゲットが必要です",
   "rust.custom_invalid": "このカスタムアイテムは現状ではクラフトできません：変更してもう一度計画してください",

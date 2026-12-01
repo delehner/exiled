@@ -397,8 +397,9 @@ fn generate(opts: &Options) -> Result<(), String> {
     let mut picked: Vec<(&String, &Value, &'static str, &'static str)> = Vec::new();
     for (id, m) in mods {
         let domain = match m["domain"].as_str() {
-            // Jewel mods live in the `misc` domain; they are regular affixes.
-            Some("item") | Some("misc") => "item",
+            // Jewel mods live in the `misc` domain and flask and charm mods in `flask`; they
+            // are regular affixes.
+            Some("item") | Some("misc") | Some("flask") => "item",
             Some("crafted") => "crafted",
             Some("desecrated") => "desecrated",
             _ => continue,
@@ -442,9 +443,11 @@ fn generate(opts: &Options) -> Result<(), String> {
     let mut eligible: HashMap<&String, Vec<&String>> = HashMap::new(); // base id -> mod ids
     for (bid, b) in bases {
         let name = b["name"].as_str().unwrap_or_default();
-        // Equipment is `item`; jewels are `misc`.
-        if !matches!(b["domain"].as_str(), Some("item") | Some("misc"))
-            || b["release_state"].as_str() != Some("released")
+        // Equipment is `item`; jewels are `misc`; flasks and charms are `flask`.
+        if !matches!(
+            b["domain"].as_str(),
+            Some("item") | Some("misc") | Some("flask")
+        ) || b["release_state"].as_str() != Some("released")
             || name.is_empty()
         {
             continue;
