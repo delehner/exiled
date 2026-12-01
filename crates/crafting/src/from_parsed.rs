@@ -140,17 +140,10 @@ impl Engine {
     /// Base by exact name, else the longest base name inside the item's name line (magic
     /// items show affixes around the base).
     fn base_for(&self, parsed: &item_parser::Item) -> Option<usize> {
-        let bases = &self.data().bases;
-        if let Some(i) = bases.iter().position(|b| b.name == parsed.base_type) {
-            return Some(i);
-        }
         let hay = [Some(parsed.base_type.as_str()), parsed.name.as_deref()];
-        bases
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| hay.iter().flatten().any(|h| contains_word(h, &b.name)))
-            .max_by_key(|(_, b)| b.name.len())
-            .map(|(i, _)| i)
+        hay.iter()
+            .flatten()
+            .find_map(|h| base_named(&self.data().bases, h))
     }
 
     fn base_tags_of(&self, base: usize) -> Vec<String> {
@@ -255,6 +248,21 @@ enum Matched {
     None,
     One(usize, Vec<i32>),
     Many(Vec<usize>, Vec<i32>),
+}
+
+/// The base a name line is about: the base with exactly that name, else the longest base
+/// name inside it on word boundaries (a magic item's name line is `Bubbling Ultimate Life
+/// Flask of the Bottomless`: affixes around the base).
+pub(crate) fn base_named(bases: &[crate::data::Base], name: &str) -> Option<usize> {
+    if let Some(i) = bases.iter().position(|b| b.name == name) {
+        return Some(i);
+    }
+    bases
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| contains_word(name, &b.name))
+        .max_by_key(|(_, b)| b.name.len())
+        .map(|(i, _)| i)
 }
 
 /// `needle` appears in `hay` on word boundaries.

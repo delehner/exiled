@@ -141,10 +141,10 @@ impl EnginePlanner {
     ) -> Result<MappedTarget, CraftError> {
         let data = self.engine.data();
         let base_name = target.base_type.as_deref().ok_or(CraftError::UnknownBase)?;
-        let base = data
-            .bases
-            .iter()
-            .find(|b| b.name == base_name)
+        // A magic item's name line has its affixes around the base (`Bubbling Ultimate Life
+        // Flask of the Bottomless`).
+        let base = crate::from_parsed::base_named(&data.bases, base_name)
+            .map(|i| &data.bases[i])
             .ok_or(CraftError::UnknownBase)?;
         let tags = self.engine.base_tags(&base.id).map_err(to_craft_error)?;
         // Tiers are re-ranked per base, as the optimizer compares them.

@@ -1297,6 +1297,12 @@ impl Engine {
         for e in &def.effects {
             match e {
                 CEffect::SetRarity(r) => {
+                    // A rarity the class can't hold (flasks and charms are magic-only: a rare
+                    // has no affix room) is never a valid result of a method.
+                    let cap = ctx.caps.get(*r);
+                    if *r != Rarity::Normal && cap.prefixes == 0 && cap.suffixes == 0 {
+                        return Err(Blocked::Rarity);
+                    }
                     changed |= *r != probe.rarity;
                     probe.rarity = *r;
                 }
