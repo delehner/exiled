@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { FlowKind, FlowMethodKind } from "./domain";
   import GameIcon from "./GameIcon.svelte";
-  import { short } from "./money.svelte";
+  import { short } from "./moneyStore.svelte";
   // The glyph of a flow step: what kind of currency it uses, or what the step is.
   // A currency, essence or omen node shows the game's icon when the plan names one and the
   // icon is available (`icon`, a CDN URL from poe2scout); otherwise the glyph.
