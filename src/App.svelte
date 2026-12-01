@@ -241,6 +241,7 @@
         quit: t("tray.quit"),
         unavailable: t("tray.unavailable", { keys: "{keys}" }),
         tooltip_unavailable: t("tray.tooltipUnavailable", { keys: "{keys}" }),
+        waiting: t("tray.waiting"),
       },
     }).catch((e) => console.warn("could not translate the tray menu", e));
   });

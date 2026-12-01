@@ -92,6 +92,10 @@ pub struct Settings {
     /// Where the player left the launcher (`None` = the default place); only its position
     /// is used. Saved by the app, like `window`.
     pub launcher_position: Option<WindowGeometry>,
+    /// "Start with Windows": the app starts with Windows in the tray and waits for Path of
+    /// Exile 2 (`lifecycle.rs`). On by default, also for files from before it; once the
+    /// player turns it off, it stays off.
+    pub start_with_windows: bool,
     /// Currency units for money and budgets: the global default (Settings) and the last
     /// unit picked in each view (saved by `set_view_unit`, never by a settings save).
     /// Files from before units get the defaults (divines; the Craft budget in exalted, as
@@ -250,6 +254,7 @@ impl Default for Settings {
             window: None,
             launcher_enabled: true,
             launcher_position: None,
+            start_with_windows: true,
             currency_units: pricing::UnitPrefs::default(),
             ui_language: None,
             game_language: None,
@@ -432,6 +437,7 @@ mod tests {
                 "window": null,
                 "launcher_enabled": true,
                 "launcher_position": null,
+                "start_with_windows": true,
                 "currency_units": {
                     "default_unit": "Divine Orb",
                     "views": { "craft": "Exalted Orb" }
@@ -591,6 +597,10 @@ mod tests {
         // Files from before these fields: default scale, launcher on, default places.
         let s: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
         assert_eq!((s.ui_scale_pct, s.launcher_enabled), (100, true));
+        // Start with Windows: on for files from before it, and the player's "off" is kept.
+        assert!(s.start_with_windows);
+        let off: Settings = serde_json::from_str(r#"{"start_with_windows":false}"#).unwrap();
+        assert!(!off.start_with_windows);
         assert_eq!(s.text_size_pct, 100);
         assert_eq!((s.window, s.launcher_position), (None, None));
     }
@@ -754,6 +764,7 @@ mod tests {
                 width: 66,
                 height: 66,
             }),
+            start_with_windows: false,
             currency_units: pricing::UnitPrefs {
                 default_unit: "Chaos Orb".into(),
                 views: [(pricing::UnitView::Wealth, "Exalted Orb".to_string())].into(),

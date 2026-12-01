@@ -10,7 +10,10 @@
 //! is logged, shown in the tray and reported to the UI so the overlay can warn the player.
 //! Registration runs again when the player saves new hotkeys, and is paused while the
 //! settings record a new key combination (the old one would otherwise fire instead).
+//! Nothing registers while Path of Exile 2 is not running ([`Registry::set_armed`],
+//! `lifecycle.rs`): outside the game the keys belong to the other apps.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use hotkey::Action;
@@ -45,6 +48,9 @@ pub struct TrayLabels {
     pub quit: String,
     pub unavailable: String,
     pub tooltip_unavailable: String,
+    /// Tooltip and disabled menu line while Path of Exile 2 is not running.
+    #[serde(default)]
+    pub waiting: String,
 }
 
 impl Default for TrayLabels {
@@ -57,6 +63,7 @@ impl Default for TrayLabels {
             quit: "Quit".into(),
             unavailable: "{keys} unavailable (used by another app)".into(),
             tooltip_unavailable: "exiled - {keys} unavailable".into(),
+            waiting: "Waiting for Path of Exile 2".into(),
         }
     }
 }
@@ -88,12 +95,17 @@ impl TrayLabels {
             quit: pick(self.quit, english.quit, false),
             unavailable: pick(self.unavailable, english.unavailable, true),
             tooltip_unavailable: pick(self.tooltip_unavailable, english.tooltip_unavailable, true),
+            waiting: pick(self.waiting, english.waiting, false),
         }
     }
 }
 
-/// Tray tooltip: the app name, plus the unavailable keys when there are any.
-pub fn tooltip(issues: &[HotkeyIssue], labels: &TrayLabels) -> String {
+/// Tray tooltip: the app name, plus the unavailable keys when there are any, or that it is
+/// waiting for the game (`in_game` false: no hotkey is registered then).
+pub fn tooltip(issues: &[HotkeyIssue], labels: &TrayLabels, in_game: bool) -> String {
+    if !in_game {
+        return format!("exiled - {}", labels.waiting);
+    }
     if issues.is_empty() {
         return "exiled".into();
     }
@@ -112,6 +124,8 @@ pub struct Registry {
     issues: RwLock<Vec<HotkeyIssue>>,
     /// Serializes [`Registry::apply`] and [`Registry::pause`].
     changing: Mutex<()>,
+    /// Path of Exile 2 is running: only then does [`Registry::apply`] register anything.
+    armed: AtomicBool,
 }
 
 impl Registry {
@@ -132,9 +146,15 @@ impl Registry {
             .clone()
     }
 
-    /// Drops every hotkey exiled registered and registers `hotkeys`, one by one. Returns the
-    /// ones that failed. Blocks until the main thread has run each registration: never call
-    /// it from an async task without `spawn_blocking`.
+    /// Arms or disarms the hotkeys (the game started or closed). Takes effect on the next
+    /// [`Registry::apply`], which the caller runs right after.
+    pub fn set_armed(&self, armed: bool) {
+        self.armed.store(armed, Ordering::SeqCst);
+    }
+
+    /// Drops every hotkey exiled registered and, while armed, registers `hotkeys`, one by
+    /// one. Returns the ones that failed (none while disarmed). Blocks until the main thread
+    /// has run each registration: never call it from an async task without `spawn_blocking`.
     pub fn apply<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -144,7 +164,12 @@ impl Registry {
         self.unregister_all(app);
         let mut bound = Vec::new();
         let mut issues = Vec::new();
-        for (action, keys) in hotkeys.bindings() {
+        let bindings = if self.armed.load(Ordering::SeqCst) {
+            hotkeys.bindings()
+        } else {
+            Vec::new()
+        };
+        for (action, keys) in bindings {
             let keys = keys.to_string();
             // The canonical form of `crates/hotkey` is what the plugin parses.
             let registered = keys
@@ -208,7 +233,7 @@ mod tests {
 
     #[test]
     fn tooltip_is_the_app_name_without_issues() {
-        assert_eq!(tooltip(&[], &TrayLabels::default()), "exiled");
+        assert_eq!(tooltip(&[], &TrayLabels::default(), true), "exiled");
     }
 
     #[test]
@@ -217,10 +242,18 @@ mod tests {
         let click = issue("F4", "click-through");
         let en = TrayLabels::default();
         assert_eq!(
-            tooltip(std::slice::from_ref(&price), &en),
+            tooltip(std::slice::from_ref(&price), &en, true),
             "exiled - F2 unavailable"
         );
-        assert_eq!(tooltip(&[price, click], &en), "exiled - F2, F4 unavailable");
+        assert_eq!(
+            tooltip(&[price, click], &en, true),
+            "exiled - F2, F4 unavailable"
+        );
+        // Waiting for the game: no hotkey is registered, so the issues are not news.
+        assert_eq!(
+            tooltip(&[issue("F2", "price check")], &en, false),
+            "exiled - Waiting for Path of Exile 2"
+        );
     }
 
     #[test]

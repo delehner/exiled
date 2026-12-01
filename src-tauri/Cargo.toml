@@ -58,3 +58,6 @@ windows-native-keyring-store = "1"
 # The native Save dialog of "Save .build" and "Save filter" (IFileSaveDialog, `fs_save.rs`), and
 # the folder dialog of the loot filter (docs/dependencies.md).
 rfd = { version = "0.17", default-features = false }
+# The "Start with Windows" entry in the current user's Run key (`lifecycle.rs`). Already in
+# the tree through reqwest's hyper-util (system proxy), so it adds no crate.
+windows-registry = "0.6"

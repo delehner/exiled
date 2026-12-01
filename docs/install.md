@@ -41,7 +41,7 @@ Set Path of Exile 2 to **Windowed Fullscreen** (or **Windowed**) in Options → 
 
 ## 4. Use it
 
-Start exiled from the Start menu. A small exiled button (the launcher) appears at the left edge of the main screen; the overlay itself starts hidden and has no taskbar button.
+exiled starts with Windows, quietly in the system tray, and waits for Path of Exile 2 (turn off **Start with Windows** in the settings if you prefer to start it from the Start menu). While the game is running, a small exiled button (the launcher) appears at the left edge of the main screen and the hotkeys below work; the overlay itself starts hidden and has no taskbar button. When you close the game, the overlay and the launcher go away and the hotkeys are released, so F2 and the others reach your other apps again; exiled stays in the tray. Starting it from the Start menu while the game is closed only puts it in the tray (it says **Waiting for Path of Exile 2**), and starting it again while it already runs does nothing.
 
 | Key (default) | What it does |
 | --- | --- |
@@ -92,7 +92,7 @@ With a build imported, click the **Guide** tab. It shows the next steps of the b
 - **See the tree in game:** Path of Exile 2 has an in-game **Build Planner** that loads `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`. **Save .build** in the guide opens a Save dialog in that folder (in Documents when it does not exist; exiled creates no folder) with the build's name; nothing is written unless you click Save, and Windows asks before replacing a file. The file has the passive tree only (no skills or items, which need data from Path of Building); Path of Building 2's **Import/Export Build** → **Export to in-game build planner** writes a fuller one. The format follows Path of Building 2's exporter; the in-game steps may change with patches.
 - **Gear for your level:** the build's items (the last item set in Path of Building) are the long-term **Goal**. For your level (typed, from the game log, or the build's), **Gear for level N** suggests per slot an item you can wear now: rare or magic, same item class, with the slot's main stats (life and resistances first, at most three) at a share of the goal's values that grows with your level (20% early, 70% at the build's level, the budget tier). **Price it** runs one trade search for it (trade pricing on, nothing searched without the click); the goal shows its budget price from the last **Price this build**.
 
-exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit**.
+exiled puts an icon in the system tray (notification area; it may be under the ^ overflow arrow). Left-click it to show the overlay; right-click for **Show overlay**, **Settings**, **Check for updates**, **Open log folder** and **Quit** (plus **Waiting for Path of Exile 2** at the top while the game is closed). The tray works with or without the game.
 
 ### Upgrades
 
