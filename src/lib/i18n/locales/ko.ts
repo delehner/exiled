@@ -1002,4 +1002,5 @@ export const ko: Catalog = {
   "settings.tag.sends": "데이터 전송",
   "settings.tag.local": "로컬 전용",
   "filter.next.fileFallback": "exiled - <이름>.filter",
+  "range.median": "중앙값",
 };

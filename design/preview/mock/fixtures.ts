@@ -634,6 +634,11 @@ export const COMMANDS: Record<string, unknown> = {
   filter_save: "exiled - NeverSink's filter 2 - 2-SEMI-STRICT.filter",
   get_upgrade_context: { has_build: true, has_cost: true, slots: ["Weapon 1", "Helmet", "Body Armour", "Gloves", "Boots", "Ring 1", "Amulet"], checked: null },
   suggest_upgrades: UPGRADES,
+  get_upgrade_needs: [
+    { slot: "Body Armour", score: 1.8 },
+    { slot: "Gloves", score: 0.9 },
+    { slot: "Helmet", score: 0.6 },
+  ],
   vendor_search: VENDOR,
   get_leagues: [
     { name: LEAGUE, current: true },
@@ -664,18 +669,27 @@ export const COMMANDS: Record<string, unknown> = {
       { name: "Divine Orb", value: 260 },
     ],
     icons: {
-      "Exalted Orb": "https://web.poecdn.com/placeholder/exalted.png",
-      "Chaos Orb": "https://web.poecdn.com/placeholder/chaos.png",
-      "Divine Orb": "https://web.poecdn.com/placeholder/divine.png",
-      "Orb of Alchemy": "https://web.poecdn.com/placeholder/alchemy.png",
+      "Exalted Orb": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lBZGRNb2RUb1JhcmUiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/ad7c366789/CurrencyAddModToRare.png",
+      "Chaos Orb": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lSZXJvbGxSYXJlIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/c0ca392a78/CurrencyRerollRare.png",
+      "Divine Orb": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lNb2RWYWx1ZXMiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/2986e220b3/CurrencyModValues.png",
+      "Orb of Alchemy": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lVcGdyYWRlVG9SYXJlIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/9b80b44821/CurrencyUpgradeToRare.png",
       "Perfect Essence of Haste": "https://web.poecdn.com/placeholder/essence.png",
     },
   },
-  // Placeholder art only (a gold disc drawn for the preview), never GGG's images.
-  get_icon: (a: unknown) => {
+  // Real icons, as the app shows them: the preview server fetches the image from GGG's CDN once,
+  // keeps it only in ~/.cache/exiled-preview-icons (outside the repo) and serves it back; offline
+  // or unknown URLs fail like an uncached icon, so the abbreviation shows.
+  get_icon: async (a: unknown) => {
     const url = String((a as { url?: unknown }).url ?? "");
-    if (url.includes("/placeholder/")) return `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAVElEQVR4nGNgGBHg5CKv/9gwzQym2CJiDSbLInINJ9oSmlpAqeEELaGpBdQyHKcloxaMAAtonkzpYgE1LMFrOF0soMQSogwnxyKSDSbWIooNHhIAAKFAVl7vnQX7AAAAAElFTkSuQmCC`;
-    throw new Error("icon not cached");
+    const res = await fetch(`/__icon?url=${encodeURIComponent(url)}`);
+    if (!res.ok) throw new Error("icon not cached");
+    const blob = await res.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(new Error("icon not cached"));
+      r.readAsDataURL(blob);
+    });
   },
   get_unit_prefs: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),
