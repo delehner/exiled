@@ -259,3 +259,48 @@ fn the_size_of_a_custom_target_is_bounded() {
         vec![CustomIssue::TooLong { max: 200 }]
     );
 }
+
+#[test]
+fn runes_added_to_a_custom_item_extend_its_pool_and_caps() {
+    use domain::ItemEffect;
+    let mut data: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/synthetic_ops.json")).unwrap();
+    data["mods"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "FooInfluenceEnergy1", "name": "Fooish", "affix": "suffix", "groups": ["Energy"],
+            "text": "+# to maximum Energy", "tier": 1, "level": 1,
+            "stats": [{"id": "maximum_energy", "min": 5, "max": 9}],
+            "weights": [{"tag": "foo", "weight": 1}, {"tag": "default", "weight": 0}]
+        }));
+    let p = EnginePlanner::new(
+        Engine::from_json(&data.to_string()).unwrap(),
+        "synthetic test data",
+    );
+    assert_eq!(p.catalog().families, ["Foo"]);
+    let rune = [ItemEffect::CanRoll {
+        family: "Foo".into(),
+    }];
+    let plain = p.mod_pool("Iron Ring", 50, &[]).unwrap();
+    let runed = p.mod_pool("Iron Ring", 50, &rune).unwrap();
+    assert!(plain.iter().all(|m| m.template != "+# to maximum Energy"));
+    assert!(runed.iter().any(|m| m.template == "+# to maximum Energy"));
+    // The checks on the target use the same effects.
+    let mut t = target(
+        50,
+        vec![stat(
+            "+# to maximum Energy",
+            StatKind::Suffix,
+            None,
+            StatOrigin::Rolled,
+        )],
+    );
+    assert!(
+        p.validate_custom(&t)
+            .iter()
+            .any(|i| matches!(i, CustomIssue::NotInPool { .. }))
+    );
+    t.effects = rune.to_vec();
+    assert!(p.validate_custom(&t).is_empty());
+}
