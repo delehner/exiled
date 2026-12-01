@@ -20,7 +20,7 @@
 - [x] 3.4 Configurações "Ícones no inventário", tecla, Calibrar, Limpar nos 7 idiomas; estados `inventory` e `calibrate` no preview
 
 - [x] 3.5 Revisão: `apply`/`exited` em série com `watched_key` testado; F2 só lembra com o inventário aberto; reset das teclas no `watch`; calibração não fica presa numa falha; ACL por janela (`build.rs`, `permissions/overlay.toml`, capabilities)
-- [x] 3.6 Teste no Windows (tecla B, calibrado, ícones não apareciam): `domain::inventory::Panel` (estado presumido testado); F2 na grade lembra mesmo com o inventário aberto pelo baú ou com o estado fora de passo, e o recoloca em passo; célula sem seta nem preço mostra um ponto; log `debug` por decisão da tecla e `info` por item lembrado e ícones mostrados; campo da tecla grava a tecla apertada (letras)
+- [x] 3.6 Teste no Windows (tecla B, calibrado, ícones não apareciam): `domain::inventory::Panel` (estado presumido testado); F2 na grade lembra mesmo com o inventário aberto pelo baú ou com o estado fora de passo, e o recoloca em passo; célula sem seta nem preço mostra um ponto; log `debug` por decisão da tecla (sem o nome da tecla, ADR 0012) e `info` por item lembrado e ícones mostrados; campo da tecla grava a tecla apertada (letras)
 
 ## 4. Verificação
 
