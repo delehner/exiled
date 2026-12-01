@@ -385,6 +385,9 @@
       <div class="btns">
         {#if capturedAt.has(chosen.slots[0])}
           <button class="link" onclick={() => recapture(chosen.slots[0])} disabled={clickThrough}>{t("gear.recapture")}</button>
+          {#if gear.info?.has_code}
+            <button class="link" onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough}>{t("gear.restore")}</button>
+          {/if}
         {/if}
         <button class="link" onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })}>{t("app.tab.upgrades")}</button>
         {#if chosen.item && chosen.item.rarity !== "unique"}

@@ -1157,7 +1157,7 @@ export const en = {
   "gear.instruction": "Open the character panel (C), hover your {slot} and press {key}.",
   "gear.noHotkey": "Open the character panel (C), hover your {slot} and press the price check hotkey (set it in Settings).",
   "gear.step": "Slot {done} of {total}",
-  "gear.skip": "Skip (empty)",
+  "gear.skip": "Skip (keep as is)",
   "gear.back": "Back",
   "gear.cancel": "Cancel capture",
   "gear.save": "Save gear",
@@ -1187,6 +1187,14 @@ export const en = {
   "gear.doneTitle": "All slots visited. Save to use this gear.",
   "gear.error": "Could not start the capture: {message}",
   "gear.panelLabel": "Gear capture",
+  "gear.empty": "Empty slot",
+  "gear.state.empty": "empty",
+  "gear.restore": "Restore from PoB",
+  "gear.banner": "Gear capture is on: the price-check hotkey now fills slots.",
+  "gear.bannerHide": "Hiding the overlay ({key}) cancels it.",
+  "gear.retry": "The slot changed while you pressed: press the hotkey again.",
+  "gear.finishedHint": "All slots are done but not saved yet: press Save gear.",
+  "gear.notDetectedShort": "Exiled does not see the character panel: it only knows what you capture.",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

@@ -415,7 +415,7 @@ export interface EquippedItem {
 }
 
 /** Guided gear capture (`gear.rs`, `domain::capture`). */
-export type StepState = "pending" | "current" | "captured" | "skipped";
+export type StepState = "pending" | "current" | "captured" | "skipped" | "empty";
 
 export interface CaptureStep {
   slot: string;

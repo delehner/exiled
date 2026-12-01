@@ -24,3 +24,11 @@
 
 - [x] 5.1 Rota: a hotkey em captura vai ao slot, lê uma única vez; sem captura vai à view do item
 - [x] 5.2 Validação de classe por slot; persistência por personagem; compatibilidade (arquivo antigo, build sem equipamento)
+
+## 6. Revisão (guided-capture-fixes)
+
+- [x] 6.1 Privacidade: classe e nível do log só ao provedor com o `ProgressPermit`
+- [x] 6.2 Captura esquecida cancelada (overlay escondido, view, ociosa); aviso fora da view Build
+- [x] 6.3 Salvamento serializado e temp único; leitura limitada e validada
+- [x] 6.4 `active()` sem build composta velha; `follow_log` só quando o personagem do log muda
+- [x] 6.5 Pular mantém o slot; "Slot vazio" e "Restaurar do PoB"; avisos de aperto descartado e percurso não salvo

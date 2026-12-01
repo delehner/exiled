@@ -39,7 +39,7 @@ Código: `crates/domain/src/capture.rs` (`route_press`), `src-tauri/src/capture.
 
 ### Requirement: Classe compatível com o slot
 
-O item lido SHALL ser aceito só se a classe servir ao slot (anéis em qualquer anel, armas e off-hands em Arma 2, só armas em Arma 1). Se não servir, a interface MUST pedir para o jogador usar assim mesmo ou tentar de novo. O jogador SHALL poder pular um slot (fica vazio), voltar e refazer.
+O item lido SHALL ser aceito só se a classe servir ao slot (anéis em qualquer anel, armas e off-hands em Arma 2, só armas em Arma 1). Se não servir, a interface MUST pedir para o jogador usar assim mesmo ou tentar de novo. O jogador SHALL poder pular um slot (fica como está), marcá-lo como vazio, voltar e refazer.
 
 Código: `crates/domain/src/capture.rs` (`slot_fits`, `CaptureSession::offer`, `skip`, `back`, `redo`)
 
@@ -112,3 +112,84 @@ Código: `src/lib/CapturePanel.svelte`, `src/lib/BuildPanel.svelte`
 
 - **WHEN** o percurso termina e não há código do PoB
 - **THEN** a interface oferece "Importar a árvore", que abre a caixa de colagem do código
+
+### Requirement: Pular mantém o slot; vazio é uma escolha
+
+Pular um slot MUST deixá-lo como está: o item da build importada continua. Só a escolha explícita "Slot vazio" SHALL esvaziar o slot, e "Restaurar do PoB" SHALL devolver um slot capturado ou marcado vazio ao item da build importada.
+
+Código: `crates/domain/src/capture.rs` (`CaptureSession::skip`, `mark_empty`, `GearStore::restore`), `src-tauri/src/gear.rs` (`gear_restore`)
+
+#### Scenario: Percurso só com "Pular"
+
+- **WHEN** o jogador pula todos os slots de um personagem com build importada
+- **THEN** nada muda no equipamento salvo e os itens do PoB continuam
+
+#### Scenario: Slot vazio e restauração
+
+- **WHEN** o jogador marca o elmo como vazio e depois escolhe "Restaurar do PoB"
+- **THEN** o elmo deixa de estar vazio e volta a ser o da build importada
+
+### Requirement: Captura esquecida é cancelada
+
+Uma captura ativa SHALL ser cancelada quando o overlay é escondido, quando a view deixa de ser Build e após 5 minutos sem aperto, clique ou comando.
+
+Código: `src-tauri/src/gear.rs` (`cancel`, `watch_idle`), `src-tauri/src/overlay.rs` (`hide`), `src/App.svelte`, `crates/domain/src/capture.rs` (`idle_expired`)
+
+#### Scenario: Captura parada
+
+- **WHEN** passam 5 minutos sem nenhum aperto da hotkey nem comando
+- **THEN** a captura é cancelada e a hotkey volta à view do item
+
+#### Scenario: Overlay escondido
+
+- **WHEN** o jogador esconde o overlay durante a captura
+- **THEN** a captura é cancelada
+
+### Requirement: Aviso de captura ativa
+
+Enquanto uma captura roda, um aviso "Captura ativa" SHALL aparecer fora da view Build, com botão Cancelar; em click-through, onde o botão não recebe cliques, o aviso MUST dizer que esconder o overlay cancela.
+
+Código: `src/App.svelte`
+
+#### Scenario: Click-through
+
+- **WHEN** a captura está ativa e o click-through está ligado
+- **THEN** o aviso mostra a tecla de esconder o overlay em vez do botão
+
+### Requirement: Aperto que perde para um clique é descartado
+
+Se o estado da captura mudou durante o aperto (um clique em Pular, por exemplo), o item lido SHALL ser descartado e a interface SHALL pedir para apertar de novo. Um aperto sem nenhum texto copiado MUST ficar em silêncio, como fora da captura. Com o percurso terminado e não salvo, um aperto SHALL lembrar de salvar.
+
+Código: `crates/domain/src/capture.rs` (`commit_press`, `route_press`, `Offer::Ignored`), `src-tauri/src/gear.rs` (`Gear::route`)
+
+#### Scenario: Clique durante o aperto
+
+- **WHEN** o jogador clica em Pular enquanto a hotkey espera a área de transferência
+- **THEN** o item é descartado e aparece "pressione a hotkey de novo"
+
+### Requirement: Dados da captura nunca vão ao provedor sem permissão
+
+A classe, a ascendência e o nível de uma build feita só de equipamento capturado vêm do log ou da escolha do jogador e MUST NOT chegar ao provedor de IA sem o `ProgressPermit`; com a permissão, SHALL chegar como o progresso do log. O cabeçalho de uma build importada é do jogador e permanece.
+
+Código: `crates/domain/src/build.rs` (`BuildProfile::for_provider`), `src-tauri/src/agent.rs` (`BuildSummary`), `src-tauri/src/builds.rs` (`header_from_log`)
+
+#### Scenario: Assistente sem permissão
+
+- **WHEN** a build é só equipamento capturado e o assistente pede o resumo da build sem permissão de progresso
+- **THEN** o perfil não traz classe, ascendência nem nível
+
+### Requirement: Salvamento robusto de `gear.json`
+
+Os salvamentos SHALL ser serializados, com um snapshot mais antigo nunca sobrescrevendo um mais novo e com nome de arquivo temporário próprio a cada escrita. Ao carregar, um arquivo acima de 4 MiB MUST ser ignorado, nomes de personagem e slots inválidos descartados e, havendo mais de 24 registros, os menos recentes saem primeiro.
+
+Código: `src-tauri/src/gear.rs` (`Gear::save`, `Gear::load`), `src-tauri/src/builds.rs` (`write_atomic`), `crates/domain/src/capture.rs` (`GearStore::sanitized`)
+
+#### Scenario: Arquivo corrompido
+
+- **WHEN** `gear.json` tem um personagem com nome inválido e um slot que não existe
+- **THEN** o registro inválido e o slot são descartados e o resto é carregado
+
+#### Scenario: Registros demais
+
+- **WHEN** o arquivo tem mais de 24 personagens
+- **THEN** ficam os 24 atualizados mais recentemente
