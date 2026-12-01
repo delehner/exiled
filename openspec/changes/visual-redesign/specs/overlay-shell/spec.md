@@ -2,7 +2,7 @@
 
 ### Requirement: Números e estados à primeira vista
 
-Os painéis SHALL mostrar o número que responde à pergunta do jogador em destaque e os estados como chips, barras ou ícones, com explicações longas atrás de um botão (i). Cor MUST NOT ser o único sinal, e todo gráfico SHALL ter alternativa em texto.
+Os painéis SHALL mostrar o número que responde à pergunta do jogador em destaque e os estados como chips, barras ou ícones, com explicações longas atrás de um botão (i). Cor MUST NOT ser o único sinal, e todo gráfico SHALL ter alternativa em texto (a barra empilhada diz o total e as maiores partes e sempre preenche a largura toda).
 
 Código: `src/lib/BigNumber.svelte`, `src/lib/Chip.svelte`, `src/lib/InfoTip.svelte`, `src/lib/RangeBar.svelte`, `src/lib/StackedBar.svelte`
 
@@ -62,9 +62,14 @@ Código: `src/lib/BuildCostPanel.svelte`, `src/lib/SlotGrid.svelte`
 
 ### Requirement: Build: total e custo por espaço
 
-A visão Build SHALL mostrar o total em destaque, uma alternância Econômico/Recomendado/Ideal que reprecifica o boneco e uma barra empilhada com um trecho por espaço. A necessidade de melhoria SHALL vir das sugestões de melhoria já calculadas (nenhuma busca nova) e ser "desconhecida" sem preço da build.
+A visão Build SHALL mostrar o total em destaque, uma alternância Econômico/Recomendado/Ideal e uma barra empilhada por espaço. A necessidade de melhoria SHALL vir do último relatório de melhorias em memória (`get_upgrade_needs`), sem nunca calcular, planejar, baixar ou buscar; sem relatório ou sugestão, SHALL ser "desconhecida", nunca "ok".
 
-Código: `src/lib/BuildCostPanel.svelte`, `src/lib/StackedBar.svelte`
+Código: `src/lib/BuildCostPanel.svelte`, `src/lib/StackedBar.svelte`, `src-tauri/src/upgrades.rs`
+
+#### Scenario: Sem relatório de melhorias
+
+- **WHEN** a visão Build abre e nenhum relatório de melhorias foi calculado
+- **THEN** os espaços mostram necessidade "desconhecida" e nada é calculado nem buscado
 
 #### Scenario: Trocar o nível
 
@@ -117,7 +122,7 @@ Código: `src/lib/GuidePanel.svelte`
 
 ### Requirement: Assistant: status e perguntas sugeridas
 
-A visão Assistant SHALL mostrar chips de status (chave, busca no trade, compartilhamento de nível e zona), perguntas sugeridas quando o chat está vazio e as ferramentas usadas como chips pela origem. Uma pergunta sugerida SHALL só preencher a caixa de mensagem, nunca enviar.
+A visão Assistant SHALL manter visível o texto do que é enviado ao provedor de IA, mostrar chips de status (chave, busca no trade, compartilhamento de nível e zona), perguntas sugeridas quando o chat está vazio e as ferramentas usadas como chips pela origem. Uma pergunta sugerida SHALL só preencher a caixa de mensagem, nunca enviar.
 
 Código: `src/lib/AgentPanel.svelte`
 
@@ -128,14 +133,19 @@ Código: `src/lib/AgentPanel.svelte`
 
 ### Requirement: Settings: ajuda sob demanda e marcas de privacidade
 
-A visão Settings SHALL deixar o texto de ajuda de cada opção atrás de um (i) ao lado do controle, marcar as opções que enviam dados com "envia dados" e as que só leem localmente com "somente local" (glifo e palavra) e oferecer uma barra para saltar entre as seções.
+A visão Settings SHALL manter visível, junto do controle e ligado por `aria-describedby`, o texto de toda opção que lê ou envia dados (log do jogo, assistente, busca no trade, nível e zona, lançador), marcada "envia dados" ou "somente local"; só a ajuda das demais SHALL ficar atrás de um (i). Uma barra SHALL saltar entre as seções.
 
 Código: `src/lib/SettingsPanel.svelte`, `src/lib/AssistantSettings.svelte`, `src/lib/Setting.svelte`
 
 #### Scenario: Ajuda de uma opção
 
-- **WHEN** o jogador aciona o (i) de uma opção
+- **WHEN** o jogador aciona o (i) de uma opção que não lê nem envia dados
 - **THEN** o texto de ajuda dela abre logo abaixo do controle
+
+#### Scenario: Opção que lê ou envia dados
+
+- **WHEN** a visão Settings abre
+- **THEN** o texto que diz o que a opção lê ou envia já está visível junto do controle
 
 ### Requirement: Cabe de 340 a 520 px e respeita movimento reduzido
 

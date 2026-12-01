@@ -19,8 +19,9 @@
   // pending; "Re-price all" prices everything again (still one click, one search at a time).
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { tick } from "svelte";
   import { navigate } from "./nav.svelte";
-  import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./money.svelte";
+  import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
@@ -28,8 +29,7 @@
   import InfoTip from "./InfoTip.svelte";
   import SlotGrid, { type Need, type SlotCell } from "./SlotGrid.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
-  import type { UpgradeReport } from "./domain";
-  import {
+    import {
     TIERS,
     type BuildCost,
     type BuildPriceState,
@@ -144,29 +144,41 @@
   /** Which of the three prices the doll, the total and the bar show. */
   let tier = $state<Tier>("recommended");
   let selected = $state<string | null>(null);
+  let detail = $state<HTMLElement | null>(null);
+  async function choose(slot: string) {
+    selected = selected === slot ? null : slot;
+    if (selected) {
+      await tick();
+      detail?.focus();
+    }
+  }
 
-  /** How much each slot needs an upgrade, from the upgrade suggestions (memory only, no search). */
+  /** How much each slot needs an upgrade, from the last upgrades report kept in memory. It only
+   * reads that cache: it never computes a report, plans a craft or searches. A slot the report
+   * has no suggestion for is "unknown" (the missing data may be why), never "ok". */
   let needs = $state<Record<string, Need> | null>(null);
   let needSeq = 0;
   $effect(() => {
+    const slots = equipment.map((e) => e.slots[0]);
     if (!cost) {
       needs = null;
       return;
     }
     const seq = ++needSeq;
-    invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null })
+    invoke<{ slot: string; score: number }[] | null>("get_upgrade_needs")
       .then((r) => {
         if (seq !== needSeq) return;
-        const best: Record<string, number> = {};
-        for (const sug of r.suggestions) {
-          const slot = sug.comparison.slot;
-          best[slot] = Math.max(best[slot] ?? 0, sug.comparison.score);
+        if (!r) {
+          needs = null;
+          return;
         }
-        const top = Math.max(0, ...Object.values(best));
+        const best = new Map(r.map((x) => [x.slot, x.score]));
+        const top = Math.max(0, ...best.values());
         const out: Record<string, Need> = {};
-        for (const eq of equipment) {
-          const v = best[eq.slots[0]] ?? 0;
-          out[eq.slots[0]] = top > 0 && v >= top * 0.6 ? "high" : v > 0 ? "mid" : "ok";
+        for (const slot of slots) {
+          const v = best.get(slot);
+          if (v === undefined) continue;
+          out[slot] = top > 0 && v >= top * 0.6 ? "high" : v > 0 ? "mid" : "ok";
         }
         needs = out;
       })
@@ -200,6 +212,13 @@
       : [];
   });
   const total = $derived(cost ? cost.totals[tier] : null);
+  /** A slot's price as text, for the grid's accessible names. */
+  function cellText(c: SlotCell): string {
+    const sc = costOf(c.slot);
+    if (!sc || !cost) return "";
+    const v = baseOf(sc.tiers[tier]);
+    return v !== null ? fmtBase(v, cost) : cell(sc.tiers[tier], cost);
+  }
   const toDivine = (v: number, c: BuildCost) => (c.unit ? fmtIn(v, "Divine Orb", c.unit) : "");
 
   async function price(mode: PriceMode) {
@@ -267,13 +286,13 @@
 </script>
 
 <section class="cost" aria-labelledby="cost-title">
-  <h3 id="cost-title">
-    {t("cost.title")}
+  <div class="h3row">
+    <h3 id="cost-title">{t("cost.title")}</h3>
     {#if tradeEnabled}<InfoTip label={t("common.moreInfo")}>
         <p>{t("cost.intro")}</p>
         {#if cost}<p>{t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if} · {t("cost.searches", { count: cost.searches })}</p>{/if}
       </InfoTip>{/if}
-  </h3>
+  </div>
   {#if !tradeEnabled}
     <p class="note">
       {t("cost.tradeOff")}
@@ -294,9 +313,9 @@
         {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale")}</Chip>{/if}
         {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
       </div>
-      <div class="seg" role="radiogroup" aria-label={t("cost.tierLabel")}>
+      <div class="seg" role="group" aria-label={t("cost.tierLabel")}>
         {#each TIERS as tr}
-          <button type="button" role="radio" aria-checked={tier === tr} class:on={tier === tr} onclick={() => (tier = tr)}>
+          <button type="button" aria-pressed={tier === tr} class:on={tier === tr} onclick={() => (tier = tr)}>
             <span>{t(TIER_LABEL[tr])}</span>
             <b>{cost.unit ? fmtBase(cost.totals[tr].value, cost) : "—"}</b>
           </button>
@@ -304,11 +323,11 @@
       </div>
     </div>
     {#if parts.length}
-      <StackedBar {parts} summary={t("cost.share")} />
+      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(total.value, cost) : ""} />
     {/if}
   {/if}
 
-  <SlotGrid {cells} {selected} onselect={(slot) => (selected = selected === slot ? null : slot)}>
+  <SlotGrid {cells} {selected} onselect={choose} priceText={cellText}>
     {#snippet price(c)}
       {@const sc = costOf(c.slot)}
       {#if sc && cost}
@@ -325,10 +344,10 @@
 
   {#if chosen && chosenCell}
     {@const sc = costOf(chosen.slots[0])}
-    <div class="detail {chosenCell.need}" role="region" aria-label={slotName(chosen.slots[0])}>
+    <div class="detail {chosenCell.need}" role="region" tabindex="-1" bind:this={detail} aria-label={chosen.slots.map(slotName).join(" / ")}>
       <div class="dn">
         <strong class={chosen.item?.rarity ?? ""}>{chosen.name}</strong>
-        <span>{slotName(chosen.slots[0])}{#if chosen.item?.name && chosen.item.base_type}{" "}· {chosen.item.base_type}{/if}</span>
+        <span>{chosen.slots.map(slotName).join(" / ")}{#if chosen.item?.name && chosen.item.base_type}{" "}· {chosen.item.base_type}{/if}</span>
         <span>{t(`slotGrid.need.${chosenCell.need}`)}</span>
       </div>
       {#if sc && cost}
@@ -416,7 +435,15 @@
     border-top: 1px solid var(--line);
   }
   .cost h3 {
+    flex: 1;
+    min-width: 0;
     margin: 0;
+  }
+  .h3row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
   .note {
     margin: 0;

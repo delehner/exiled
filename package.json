@@ -7,9 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "node scripts/check-case-collisions.mjs && svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
-    "test": "node --test src/lib/i18n/i18n.test.mjs src/lib/craftFlow.test.mjs src/lib/craftIssues.test.mjs src/lib/listingText.test.mjs"
+    "test": "node --test scripts/check-case-collisions.test.mjs src/lib/i18n/i18n.test.mjs src/lib/craftFlow.test.mjs src/lib/craftIssues.test.mjs src/lib/listingText.test.mjs src/lib/stackedBar.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2"

@@ -16,7 +16,7 @@
   import { navigate, type ItemSource } from "./nav.svelte";
   import SlotCompare from "./SlotCompare.svelte";
   import VendorSearch from "./VendorSearch.svelte";
-  import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./money.svelte";
+  import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
@@ -130,20 +130,6 @@
     }
   }
 
-  /** Why: the stats that move most, as "life 0 → 61 (wants 68)". */
-  function reason(s: UpgradeSuggestion): string {
-    const moved = s.comparison.deltas
-      .map((d) => ({ d, change: (d.candidate ?? 0) - (d.current ?? 0) }))
-      .filter((x) => x.change !== 0)
-      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
-      .slice(0, 3)
-      .map(
-        ({ d }) =>
-          `${short(d.template)} ${fmt(d.current ?? 0)} → ${fmt(d.candidate ?? 0)}${d.target !== null ? ` (${t("upgrades.wants", { value: fmt(d.target) })})` : ""}`,
-      );
-    return moved.join(" · ") || t("upgrades.noChange");
-  }
-
   function short(template: string): string {
     return template.replace(/^\+?#%? (total )?(to )?/, "").replace(/maximum /, "");
   }
@@ -251,13 +237,13 @@
       {#each report.notes as note}<p class="muted">{note}</p>{/each}
 
       {#if plan}
-        <h3>
-          {t("upgrades.investFirst")}
+        <div class="h3row">
+          <h3>{t("upgrades.investFirst")}</h3>
           <InfoTip label={t("common.moreInfo")}>
             <p>{t(view === "conservative" ? "upgrades.solverP90" : "upgrades.solverMean", { solver: t(SOLVER[plan.solver]) })}</p>
             <p>{t("upgrades.gainNote")}</p>
           </InfoTip>
-        </h3>
+        </div>
         <div class="views" role="radiogroup" aria-label={t("upgrades.costView")}>
           <button role="radio" aria-checked={view === "expected"} class:active={view === "expected"} onclick={() => (view = "expected")}
             >{t("upgrades.expected")}</button
@@ -282,7 +268,7 @@
             {#if plan.fit_chance !== null}<Chip tone={plan.fit_chance >= 0.75 ? "good" : plan.fit_chance >= 0.5 ? "caution" : "bad"}>{t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}</Chip>{/if}
           </div>
           {#if gaugeParts.length}
-            <StackedBar parts={gaugeParts} summary={t("upgrades.gauge", { spent: money(plan.total_cost, plan.divine_price, plan.base_unit), budget: plan.budget !== null ? money(plan.budget, plan.divine_price, plan.base_unit) : "∞" })} />
+            <StackedBar parts={gaugeParts} summary={t("upgrades.gauge", { spent: money(plan.total_cost, plan.divine_price, plan.base_unit), budget: plan.budget !== null ? money(plan.budget, plan.divine_price, plan.base_unit) : t("upgrades.noLimit") })} total={money(plan.budget ?? plan.total_cost, plan.divine_price, plan.base_unit)} />
           {/if}
         </div>
         {#if plan.steps.length === 0}
@@ -374,6 +360,16 @@
     gap: 6px;
     margin: 6px 0;
     font-size: var(--fs-sm);
+  }
+  .h3row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .h3row h3 {
+    flex: 1;
+    min-width: 0;
   }
   .gauge {
     display: grid;

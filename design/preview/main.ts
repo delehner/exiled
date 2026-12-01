@@ -7,7 +7,7 @@ import "../../src/theme.css";
 import App from "../../src/App.svelte";
 import Launcher from "../../src/Launcher.svelte";
 import { navigate } from "../../src/lib/nav.svelte";
-import { hub, loadListings } from "../../src/lib/itemHub.svelte";
+import { hub, loadListings } from "../../src/lib/itemHubStore.svelte";
 import { setLocale } from "../../src/lib/i18n/index.svelte";
 
 const q = new URLSearchParams(location.search);

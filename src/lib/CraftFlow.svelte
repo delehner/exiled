@@ -6,7 +6,7 @@
   import CraftIcon from "./CraftIcon.svelte";
   import Chip from "./Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
-  import { iconOf } from "./money.svelte";
+  import { iconOf } from "./moneyStore.svelte";
   import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
   // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
   // the target. The main line is the happy path; branches the plan only takes after a miss are
@@ -173,7 +173,7 @@
         onkeydown={arrows}
       >
         <span class="head">
-          <CraftIcon kind={s.kind} method={s.method_kind} icon={nodeIcon(s)} />
+          <CraftIcon kind={s.kind} method={s.method_kind} icon={nodeIcon(s)} name={method(s)} />
           <span class="name">
             {#if r.number}<span class="num">{r.number}.</span>{/if}
             {#if s.method}{method(s)}{:else}{kindLabel(s)}{#if condition(s)}: <span class="cond">{condition(s)}</span>{/if}{/if}

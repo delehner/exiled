@@ -6,7 +6,6 @@
   import { invoke } from "@tauri-apps/api/core";
   import type { Settings } from "./types";
   import Chip from "./Chip.svelte";
-  import InfoTip from "./InfoTip.svelte";
   import Setting from "./Setting.svelte";
 
   interface Props {
@@ -82,7 +81,7 @@
 
 <h3 id="assistant-title">{t("assistant.title")}</h3>
 <div role="group" aria-labelledby="assistant-title">
-  <InfoTip label={t("common.moreInfo")}><p>{t("assistant.intro")}</p></InfoTip>
+  <p class="note">{t("assistant.intro")}</p>
 
   <div class="row">
     {#if hasKey === null}
@@ -127,9 +126,10 @@
     {#each MODELS as model (model.id)}<option value={model.id}>{t(model.label)}</option>{/each}
   </datalist>
 
-  <Setting>
+  <Setting visible id="assistant-trade-note">
     <label class="row">
       <input
+        aria-describedby="assistant-trade-note"
         type="checkbox"
         checked={settings.assistant_trade}
         disabled={!loaded}
@@ -141,9 +141,10 @@
     {#snippet note()}{t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
 
-  <Setting>
+  <Setting visible id="assistant-progress-note">
     <label class="row">
       <input
+        aria-describedby="assistant-progress-note"
         type="checkbox"
         checked={settings.assistant_share_progress}
         disabled={!loaded}

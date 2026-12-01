@@ -1078,4 +1078,5 @@ export const ru: Catalog = {
   "settings.tag.sends": "отправляет данные",
   "settings.tag.local": "только локально",
   "filter.next.fileFallback": "exiled - <имя>.filter",
+  "range.median": "медиана",
 };

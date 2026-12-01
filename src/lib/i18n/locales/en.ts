@@ -1078,6 +1078,7 @@ export const en = {
   "settings.tag.sends": "sends data",
   "settings.tag.local": "local only",
   "filter.next.fileFallback": "exiled - <name>.filter",
+  "range.median": "median",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

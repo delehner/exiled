@@ -1078,4 +1078,5 @@ export const es: Catalog = {
   "settings.tag.sends": "envía datos",
   "settings.tag.local": "solo local",
   "filter.next.fileFallback": "exiled - <nombre>.filter",
+  "range.median": "mediana",
 };
