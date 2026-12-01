@@ -11,11 +11,11 @@
 //! (`guide::active::Queue`), and a prompt never covers a price badge, the inventory icons
 //! or the calibration: it waits, and is dropped when it gets old.
 //!
-//! CPU: work happens only on a log poll that had events, and on a tick every few seconds
-//! that only compares numbers.
+//! CPU: work happens only on a log poll that had events, and, while the game runs, on a
+//! tick every few seconds that only compares numbers (the tick thread sleeps otherwise).
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use guide::active::{ActiveGuide, Body, CampaignView, Queue, Signal};
@@ -48,6 +48,9 @@ pub struct GuideState {
 
 pub struct ActiveGuideState {
     inner: Mutex<Inner>,
+    /// Whether Path of Exile 2 runs, for the tick thread: it sleeps on `wake` while not.
+    in_game: Mutex<bool>,
+    wake: Condvar,
     start: Instant,
     /// Bumped for every prompt shown (the HUD's pill id).
     next_id: AtomicU64,
@@ -68,6 +71,8 @@ impl Default for ActiveGuideState {
                 queue: Queue::default(),
                 pumping: false,
             }),
+            in_game: Mutex::new(false),
+            wake: Condvar::new(),
             start: Instant::now(),
             next_id: AtomicU64::new(1),
         }
@@ -101,20 +106,47 @@ pub fn signal(event: &log_watcher::Event) -> Option<Signal> {
     }
 }
 
-/// Registers the state and starts the idle tick (its own small thread).
+/// Registers the state and starts the idle tick: its own small thread, parked on a condvar
+/// while the game is not running (woken by `lifecycle` through [`set_in_game`]).
 pub fn init(app: &AppHandle) {
     app.manage(ActiveGuideState::default());
+    set_in_game(app, crate::lifecycle::in_game(app));
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("active-guide".into())
         .spawn(move || {
             loop {
-                std::thread::sleep(TICK);
-                tick(&app);
+                let Some(g) = guide_state(&app) else {
+                    return;
+                };
+                let playing = g.in_game.lock().unwrap_or_else(PoisonError::into_inner);
+                // Parked until the game runs; then one tick every TICK (woken early when the
+                // game closes, which parks it again).
+                let playing = g
+                    .wake
+                    .wait_while(playing, |p| !*p)
+                    .unwrap_or_else(PoisonError::into_inner);
+                let (playing, _) = g
+                    .wake
+                    .wait_timeout(playing, TICK)
+                    .unwrap_or_else(PoisonError::into_inner);
+                let tick_now = *playing;
+                drop(playing);
+                if tick_now {
+                    tick(&app);
+                }
             }
         });
     if let Err(e) = spawned {
         log::warn!("could not start the active guide's tick: {e}");
+    }
+}
+
+/// The game started (`true`) or closed: wakes or parks the tick thread.
+pub fn set_in_game(app: &AppHandle, playing: bool) {
+    if let Some(g) = guide_state(app) {
+        *g.in_game.lock().unwrap_or_else(PoisonError::into_inner) = playing;
+        g.wake.notify_all();
     }
 }
 
@@ -198,7 +230,10 @@ fn tick(app: &AppHandle) {
     }
 }
 
-/// Shows the next waiting prompt when the HUD is free, and schedules the one after it.
+/// Shows the next waiting prompt when the HUD is free, and schedules the one after it. The
+/// prompt leaves the queue only once the HUD showed it (`hud::guide` refuses while the F2
+/// badge, the inventory icons or the calibration are up); a refused one stays first and is
+/// tried again shortly, until it goes stale. Its cooldown starts when it is shown.
 fn pump(app: &AppHandle) {
     let Some(g) = guide_state(app) else {
         return;
@@ -207,31 +242,20 @@ fn pump(app: &AppHandle) {
         g.lock().queue.clear();
         return;
     }
-    let next = {
+    let candidate = {
         let mut inner = g.lock();
-        if inner.pumping || inner.queue.is_empty() {
+        if inner.pumping {
             return;
         }
-        match hud::showing(app) {
-            // A price badge, the inventory icons or the calibration: the player asked for
-            // them, so the prompt waits.
-            Some(Showing::Item | Showing::Inventory | Showing::Calibrate) => {
-                inner.pumping = true;
-                None
-            }
-            // A newer guide prompt replaces the visible one only when it is shown out; a
-            // toast is short.
-            Some(Showing::Guide | Showing::Toast) => {
-                inner.pumping = true;
-                None
-            }
-            None => {
-                let now = g.now();
-                inner.queue.pop(now).inspect(|_| inner.pumping = true)
-            }
-        }
+        let now = g.now();
+        let Some(head) = inner.queue.peek(now).cloned() else {
+            return;
+        };
+        inner.pumping = true;
+        // Another prompt (shown out first) or a short toast: wait.
+        (!matches!(hud::showing(app), Some(Showing::Guide | Showing::Toast))).then_some(head)
     };
-    let wait = match next {
+    let wait = match candidate {
         Some(prompt) => {
             let show_for = if matches!(prompt.body, Body::Map { .. }) {
                 SHOW_MAP_FOR
@@ -239,8 +263,17 @@ fn pump(app: &AppHandle) {
                 SHOW_FOR
             };
             let id = g.next_id.fetch_add(1, Ordering::SeqCst);
-            hud::guide(app, id, prompt, show_for);
-            show_for + GAP
+            if hud::guide(app, id, prompt.clone(), show_for) {
+                let now = g.now();
+                let mut inner = g.lock();
+                if inner.queue.peek(now).is_some_and(|p| p.key == prompt.key) {
+                    inner.queue.pop(now);
+                }
+                inner.guide.shown(&prompt, now);
+                show_for + GAP
+            } else {
+                RETRY
+            }
         }
         None => RETRY,
     };
@@ -256,6 +289,7 @@ fn pump(app: &AppHandle) {
 
 /// The game closed: nothing waits for the next session.
 pub fn exited(app: &AppHandle) {
+    set_in_game(app, false);
     if let Some(g) = guide_state(app) {
         g.lock().queue.clear();
     }

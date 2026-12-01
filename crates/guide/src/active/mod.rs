@@ -17,7 +17,8 @@
 //! objectives are checked off by the route (a zone is done once the player went past it),
 //! and the waypoint reminder is a question. An unknown area shows nothing. Lines of the
 //! backfill (history read when the watcher starts) update the state but never prompt. A
-//! cooldown keeps the same prompt from coming back, and reminders share one cooldown.
+//! cooldown, started when the HUD shows a prompt ([`ActiveGuide::shown`]), keeps the same
+//! prompt from coming back, and reminders share one cooldown.
 
 pub mod data;
 mod queue;
@@ -317,11 +318,16 @@ impl ActiveGuide {
         if !live {
             return Vec::new();
         }
+        // The cooldown starts when a prompt is shown (`shown`), not when it is made: one the
+        // HUD never showed (dropped while it waited) may come back.
         out.retain(|p| self.allowed(p, now, cfg));
-        for p in &out {
-            self.mark(p, now);
-        }
         out
+    }
+
+    /// The HUD showed `prompt` at `now`: its cooldown starts here (and, for a reminder, the
+    /// reminders' shared one).
+    pub fn shown(&mut self, prompt: &Prompt, now: u64) {
+        self.mark(prompt, now);
     }
 
     /// Called now and then (every few seconds): the idle-in-town reminder.
@@ -361,7 +367,6 @@ impl ActiveGuide {
         if !self.allowed(&prompt, now, &cfg) {
             return None;
         }
-        self.mark(&prompt, now);
         Some(prompt)
     }
 

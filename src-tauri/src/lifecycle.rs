@@ -95,6 +95,7 @@ fn started(app: &AppHandle) {
     // The league list may have changed while the game was closed.
     crate::league::on_game_start(state.inner().clone());
     crate::inventory::apply(app);
+    crate::active_guide::set_in_game(app, true);
 }
 
 /// The game is gone: hotkeys released, overlay and launcher hidden; the tray stays.
