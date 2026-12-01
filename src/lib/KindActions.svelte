@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Hint from "./Hint.svelte";
   // What F2 offers beyond the price, by kind of item (`domain::kind`): where to use a piece of
   // gear, what a gem means for the build, what a rune or omen does, and the note for things F2
   // cannot identify. Everything here works on the item the last press already read.
@@ -8,7 +7,7 @@
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   import Chip from "./Chip.svelte";
-  import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
   import { CLASS_SUGGESTIONS } from "./classes";
   import { gear, activeCharacter } from "./gear.svelte";
   import type { BuildEdits, GemCheck, Item, KindInfo } from "./types";
@@ -160,7 +159,7 @@
   <form class="kind" onsubmit={(e) => { e.preventDefault(); if (newName.trim() && newClass.trim()) void useAs({ name: newName.trim(), class: newClass.trim() }); }}>
     <p class="row">
       <strong>{t("gear.who.title")}</strong>
-      <InfoTip label={t("gear.who.title")}><p>{t("gear.who.help")}</p></InfoTip>
+      <Hint name={t("gear.who.title")}><p>{t("gear.who.help")}</p></Hint>
     </p>
     {#if gear.info?.characters.length}
       <div class="row">

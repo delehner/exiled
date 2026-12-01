@@ -86,7 +86,7 @@ export interface ToggleFilter {
   value: boolean;
 }
 
-export type TradeRarity = "normal" | "nonunique";
+export type TradeRarity = "normal" | "nonunique" | "unique";
 
 export interface TradeFilters {
   stats: StatFilter[];
@@ -99,6 +99,8 @@ export interface TradeFilters {
   category: string | null;
   rarity: TradeRarity;
   base_type: string | null;
+  /** Unique name (uniques only); fixed by the item. */
+  name?: string | null;
 }
 
 /** Error of the `search_again` command; `wait_secs` is set when rate-limited. */
@@ -395,8 +397,8 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 export type CheckEvent =
   /** Copied and parsed. `pricing`: "Check price" ran with the press (automatic); else the item waits for the player's choice. */
   | { status: "parsed"; item: Item; pricing: boolean }
-  | { status: "priced"; item: Item; quote: Quote }
-  | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null }
+  | { status: "priced"; item: Item; quote: Quote; base_price?: Quote }
+  | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null; base_price?: Quote }
   | { status: "not_an_item" }
   /** Item text from Tencent's client (mainland China), which exiled cannot price. */
   | { status: "unsupported_language"; language: ClientLanguage }

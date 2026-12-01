@@ -13,7 +13,7 @@
   import { CLASS_SUGGESTIONS } from "./classes";
   import { gear, listenGear, activeCharacter, ageDays } from "./gear.svelte";
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
-  import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
   import Chip from "./Chip.svelte";
   import type { StepState } from "./types";
 
@@ -139,12 +139,12 @@
         <p class="step" role="status">
           <b>{slotName(session.current)}</b> · {t("gear.line", { done: Math.min(done + 1, session.steps.length), total: session.steps.length })}
           {#if currentHotkeys.price_check}<kbd>{currentHotkeys.price_check}</kbd>{/if}
-          <InfoTip label={t("gear.tipLabel")}>
+          <Hint name={t("gear.tipLabel")}>
             <p>{t("gear.character", { name: session.character.name, class: session.character.class })}</p>
             <p>{t("gear.noHotkey", { slot: slotName(session.current) })}</p>
             <p>{t("gear.notDetectedShort")}</p>
             {#if !session.single}<p>{t("gear.hintClick")}</p>{/if}
-          </InfoTip>
+          </Hint>
         </p>
       {:else}
         <p class="step" role="status">{t("gear.doneTitle")}</p>
@@ -182,7 +182,7 @@
       {#if session.done && !session.single && !info?.has_code}
         <div class="tree">
           <h4>{t("gear.treeTitle")}</h4>
-          <p class="muted">{t("gear.treeBody")}</p>
+          <p class="muted"><Hint name={t("gear.treeTitle")}><p>{t("gear.treeBody")}</p></Hint></p>
           <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
         </div>
       {/if}
@@ -229,7 +229,7 @@
     {:else}
       <p class="muted">{t("gear.none")}</p>
     {/if}
-    <p class="muted"><InfoTip label={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></InfoTip></p>
+    <p class="muted"><Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint></p>
     <div class="row">
       <button class="primary" onclick={begin} disabled={clickThrough}>{active ? t("gear.captureAgain") : t("gear.capture")}</button>
       {#if active && !info?.has_code}

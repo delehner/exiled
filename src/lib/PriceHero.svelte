@@ -13,6 +13,7 @@
     points = [],
     edited = false,
     stack = 1,
+    stackable = true,
   }: {
     quote: Quote;
     /** Listing prices in the quote's unit, when the listings are loaded and share it. */
@@ -21,6 +22,8 @@
     edited?: boolean;
     /** Items in the stack that was price-checked (poe2scout prices one unit). */
     stack?: number;
+    /** The item stacks (currency): only then is the price "per unit" with a range. */
+    stackable?: boolean;
   } = $props();
 
   const trade = $derived(quote.source === "trade");
@@ -32,6 +35,8 @@
   <p class="sub">
     {#if trade}
       {t("quote.median", { count })}{#if edited}<span class="edited"> · {t("quote.edited")}</span>{/if}
+    {:else if !stackable}
+      {quote.source}
     {:else if quote.low !== null && quote.high !== null}
       {t("quote.perUnit")} · {t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}
     {:else}

@@ -721,3 +721,28 @@ fn a_filter_that_does_not_fit_leaves_no_alternatives_in_the_search() {
         );
     }
 }
+
+/// The unique helmet fixture with another life roll (the same unique as the build's helmet).
+fn helmet_with_life(life: u32) -> Item {
+    let path = format!(
+        "{}/tests/fixtures/unique_helmet.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path)
+        .unwrap()
+        .replace("+95(80-120)", &format!("+{life}(80-120)"));
+    item_parser::parse(&text).unwrap()
+}
+
+#[test]
+fn a_unique_the_build_uses_is_compared_by_its_rolls() {
+    // Better rolled than the build's own copy: an upgrade for the slot.
+    let better = verdict(&profile(), &helmet_with_life(118), &bases(None, None)).unwrap();
+    assert_eq!(better.kind, VerdictKind::Upgrade, "{}", better.reason);
+    assert_eq!(better.slot.as_deref(), Some("Helmet"));
+    // Worse rolled: never an upgrade, and the reason names the slot it was compared with.
+    let worse = verdict(&profile(), &helmet_with_life(82), &bases(None, None)).unwrap();
+    assert_ne!(worse.kind, VerdictKind::Upgrade, "{}", worse.reason);
+    assert_eq!(worse.slot.as_deref(), Some("Helmet"));
+    assert!(worse.reason.contains("Helmet"), "{}", worse.reason);
+}
