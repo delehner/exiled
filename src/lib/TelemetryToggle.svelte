@@ -5,7 +5,8 @@
   // goes through the terms screen; turning it off is immediate.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import type { TelemetryStatus } from "./types";
+  import type { TelemetryAuditLine, TelemetryStatus } from "./types";
+  import type { TelemetryDataType } from "./domain";
   import TelemetryTerms from "./TelemetryTerms.svelte";
 
   interface Props {
@@ -20,6 +21,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let deleted = $state(false);
+  let dataOpen = $state(false);
+  let lines = $state<TelemetryAuditLine[]>([]);
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -61,10 +64,29 @@
     }
   }
 
-  async function accept() {
+  async function accept(dataTypes: TelemetryDataType[]) {
     if (!status) return;
-    if (await run("accept_telemetry_terms", { version: status.terms_version })) termsOpen = false;
+    if (await run("accept_telemetry_terms", { version: status.terms_version, dataTypes })) termsOpen = false;
   }
+
+  async function loadLines() {
+    try {
+      lines = await invoke<TelemetryAuditLine[]>("get_telemetry_events");
+    } catch (e: unknown) {
+      error = errorText(e);
+    }
+  }
+
+  async function toggleData() {
+    dataOpen = !dataOpen;
+    if (dataOpen) await loadLines();
+  }
+
+  const typeNames = $derived(
+    (status?.data_types ?? [])
+      .map((k) => t(`telemetry.type.${k}` as const))
+      .join(", "),
+  );
 
   async function requestDeletion() {
     deleted = false;
@@ -84,6 +106,7 @@
     <input type="checkbox" checked={on} disabled={busy || !status} onchange={onToggle} />
     {t("telemetry.toggle")}
   </label>
+  <p class="hint">{t("telemetry.disclosure")}</p>
   {#if needsConsent}
     <p class="hint">
       {t("telemetry.termsChanged")}
@@ -92,7 +115,17 @@
   {/if}
 
   {#if termsOpen && status}
-    <TelemetryTerms version={status.terms_version} {busy} onaccept={accept} ondecline={() => (termsOpen = false)} />
+    <TelemetryTerms
+      version={status.terms_version}
+      offered={status.offered_data_types}
+      granted={status.state === "on" ? status.data_types : []}
+      installId={status.install_id}
+      canDelete={status.has_install_id}
+      {busy}
+      onaccept={accept}
+      ondecline={() => (termsOpen = false)}
+      ondelete={requestDeletion}
+    />
   {/if}
 
   {#if detailed && status}
@@ -100,13 +133,40 @@
       {#if on}
         {t("telemetry.onSince", { date: status.accepted_at ? formatDate(status.accepted_at) : "?", version: status.terms_version })}
         {#if status.last_sent_at}{t("telemetry.lastSent", { date: formatDate(status.last_sent_at, { dateStyle: "medium", timeStyle: "short" }) })}{/if}
+        {t("telemetry.types", { types: typeNames })}
         {#if status.queued}{t("telemetry.queued", { count: status.queued })}{/if}
+        {#if status.queued_events}{t("telemetry.queuedEvents", { count: status.queued_events })}{/if}
       {:else}
         {t("telemetry.off")}
       {/if}
       {t("telemetry.odds", { origin: originText[status.weights_origin] ?? status.weights_origin })}
     </p>
     {#if status.last_error}<p class="hint warn">{status.last_error}</p>{/if}
+    {#if on}
+      <button class="link" disabled={busy} onclick={() => (termsOpen = true)}>{t("telemetry.change")}</button>
+      <button class="link" aria-expanded={dataOpen} onclick={toggleData}>
+        {dataOpen ? t("telemetry.hideData") : t("telemetry.viewData")}
+      </button>
+    {/if}
+    {#if dataOpen && on}
+      <section class="data" aria-label={t("telemetry.viewData")}>
+        <p class="hint">{t("telemetry.dataIntro")}</p>
+        <button class="link" onclick={loadLines}>{t("telemetry.dataRefresh")}</button>
+        {#if lines.length === 0}
+          <p class="hint">{t("telemetry.dataEmpty")}</p>
+        {:else}
+          <ul class="lines">
+            {#each lines as line, i (i)}
+              <li>
+                <span class="kind">{t(`telemetry.kind.${line.kind}` as const)}</span>
+                {#if line.at}<time datetime={new Date(line.at * 1000).toISOString()}>{formatDate(new Date(line.at * 1000).toISOString(), { timeStyle: "medium" })}</time>{/if}
+                <code>{line.json}</code>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
     {#if status.has_install_id}
       <button class="link" disabled={busy} onclick={requestDeletion}>{t("telemetry.delete")}</button>
     {/if}
@@ -136,5 +196,32 @@
   }
   .warn {
     color: var(--warn);
+  }
+  .data {
+    margin: 4px 0;
+  }
+  .lines {
+    margin: 4px 0;
+    padding: 0;
+    list-style: none;
+    max-height: 40vh;
+    overflow-y: auto;
+    user-select: text;
+  }
+  .lines li {
+    padding: 3px 0;
+    border-top: 1px solid var(--line);
+  }
+  .lines code {
+    display: block;
+    font-family: var(--mono, ui-monospace, monospace);
+    overflow-wrap: anywhere;
+    color: var(--text);
+  }
+  .kind {
+    margin-right: 6px;
+    color: var(--accent);
+    text-transform: uppercase;
+    font-size: var(--fs-xs);
   }
 </style>

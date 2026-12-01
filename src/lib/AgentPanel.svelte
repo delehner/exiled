@@ -5,6 +5,7 @@
   // Answers stream in (`agent-message`); each tool the assistant used is listed under the
   // answer with where its numbers come from (`agent-tool`). Text is shown as plain text.
   import { invoke } from "@tauri-apps/api/core";
+  import { track } from "./telemetry";
   import { listen } from "@tauri-apps/api/event";
   import type { PriceOrigin } from "./domain";
   import { SETTINGS_EVENT, type Settings } from "./types";
@@ -100,6 +101,8 @@
     lines.push({ role: "user", text: message, tools: [] });
     lines.push({ role: "assistant", text: "", tools: [] });
     const answer = lines[lines.length - 1];
+    // Telemetry: how many questions this chat has had, never what was asked.
+    track({ type: "assistant_used", turns: Math.min(1000, lines.filter((l) => l.role === "user").length) });
     try {
       const reply = await invoke<AgentReply>("agent_send", { message });
       // The full answer (the streamed text also holds text written before tool calls).
@@ -110,7 +113,10 @@
     } catch (e: unknown) {
       answer.text = String(e);
       answer.error = true;
-      if (!answer.text.startsWith("cancelled")) input = message;
+      if (!answer.text.startsWith("cancelled")) {
+        input = message;
+        track({ type: "error_shown", code: "assistant" });
+      }
     } finally {
       running = false;
     }

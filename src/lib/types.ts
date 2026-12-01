@@ -330,14 +330,27 @@ export interface TelemetryStatus {
   state: TelemetryState;
   /** Terms version this app ships: the one the terms screen shows and accepts. */
   terms_version: number;
+  /** The toggles of the terms screen. */
+  offered_data_types: TelemetryDataType[];
+  /** What the player accepted (empty unless the state is `on`). */
   data_types: TelemetryDataType[];
   accepted_at: string | null;
   /** A deletion can be requested. */
   has_install_id: boolean;
+  /** The anonymous installation id (in use, or the one that would be made), shown in the terms. */
+  install_id: string | null;
   queued: number;
+  queued_events: number;
   last_sent_at: string | null;
   last_error: string | null;
   weights_origin: WeightsOrigin;
+}
+
+/** One line of "Ver dados enviados" (`get_telemetry_events`): what was queued, as the JSON that is sent. */
+export interface TelemetryAuditLine {
+  kind: "usage" | "gameplay" | "craft";
+  at: number | null;
+  json: string;
 }
 
 /** What the game log says (`log_watcher::Progress`). */

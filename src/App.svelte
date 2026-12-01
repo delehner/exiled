@@ -34,6 +34,7 @@
   import CraftSources from "./lib/CraftSources.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
+  import { trackView, trackVisible } from "./lib/telemetry";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
   import Icon, { type IconName } from "./lib/Icon.svelte";
@@ -93,6 +94,17 @@
   // the build should change too. The first value seen is the baseline (history is not news).
   let switchesSeen: number | null = null;
   let switchPrompt = $state(false);
+
+  // Usage telemetry (only with the "Uso do app" toggle on, enforced in Rust): the view opened and
+  // the time in it; time while the overlay is hidden is not counted.
+  $effect(() => {
+    trackView(nav.route.view);
+  });
+  $effect(() => {
+    const onVisibility = () => trackVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  });
 
   // A guided gear capture belongs to the Build view: leaving it ends the walk (the backend also ends it
   // when the overlay hides or sits idle), and while one runs a banner says so on every view.

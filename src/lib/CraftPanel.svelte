@@ -13,6 +13,7 @@
   // fetch, ADR 0005). The target is edited here only as a local filter. Every number is an
   // estimate from the crafting data, labelled with where its weights come from.
   import { invoke } from "@tauri-apps/api/core";
+  import { trackCraft } from "./telemetry";
   import { untrack } from "svelte";
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
@@ -351,9 +352,24 @@
       view = v;
       adoptTiers(v.plans.target.stats);
       open = v.plans.options[0]?.id ?? null;
+      // Usage telemetry: the class is mapped to a category in Rust; no stat, base or name goes.
+      trackCraft({
+        itemClass: target.item_class,
+        targetSize: target.stats.length,
+        groups: target.groups?.length ?? 0,
+        methodId: open,
+        result: v.plans.timed_out ? "timed_out" : open ? "planned" : "infeasible",
+      });
     } catch (e) {
       if (seq !== requestSeq) return;
       const f = e as CraftFailure;
+      trackCraft({
+        itemClass: target.item_class,
+        targetSize: target.stats.length,
+        groups: target.groups?.length ?? 0,
+        methodId: null,
+        result: f?.error?.kind === "infeasible" ? "infeasible" : "failed",
+      });
       issues = f?.error?.kind === "infeasible" ? f.error.detail : [];
       failure = f?.message_text ? textOf(f.message_text, f.message) : (f?.message ?? String(e));
       view = null;

@@ -261,7 +261,11 @@ pub fn run() {
                     let Some(registry) = app.try_state::<hotkeys::Registry>() else {
                         return;
                     };
-                    match registry.action(shortcut) {
+                    let action = registry.action(shortcut);
+                    if let Some(action) = action {
+                        telemetry::on_hotkey(app, action);
+                    }
+                    match action {
                         Some(hotkey::Action::PriceCheck) => on_price_check(app),
                         Some(hotkey::Action::ToggleOverlay) => on_toggle_overlay(app),
                         Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
@@ -323,6 +327,7 @@ pub fn run() {
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
+            telemetry::on_start(&state);
             // Looking for the default Client.txt locations touches the disk: off the main
             // thread.
             let log_state = state.clone();
@@ -485,10 +490,21 @@ pub fn run() {
             telemetry::accept_telemetry_terms,
             telemetry::turn_off_telemetry,
             telemetry::request_telemetry_deletion,
-            telemetry::get_crafting_weights
+            telemetry::get_crafting_weights,
+            telemetry::get_telemetry_events,
+            telemetry::telemetry_event,
+            telemetry::telemetry_view,
+            telemetry::telemetry_visible,
+            telemetry::telemetry_craft,
+            telemetry::copy_telemetry_id
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running exiled");
+        .build(tauri::generate_context!())
+        .expect("error while building exiled")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                telemetry::on_exit(app);
+            }
+        });
 }
 
 #[tauri::command]

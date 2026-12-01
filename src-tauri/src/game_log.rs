@@ -202,6 +202,7 @@ fn report_events(
     }
     drop(log);
     crate::passives::on_events(app, events, backfill);
+    crate::telemetry::on_log_events(app, events, backfill);
 }
 
 fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_watcher::Snapshot) {
@@ -222,6 +223,7 @@ fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_w
     drop(inner);
     // Not under the lock: it reads the log status itself.
     crate::gear::on_log_progress(app, &progress);
+    crate::telemetry::on_log_progress(app, &progress);
 }
 
 #[cfg(test)]

@@ -25,6 +25,7 @@
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
   import TelemetryToggle from "./TelemetryToggle.svelte";
+  import { trackSettingsChange } from "./telemetry";
   import { loadMoney, short, unitNames } from "./moneyStore.svelte";
 
   interface Props {
@@ -93,6 +94,7 @@
     settings = next;
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
+      trackSettingsChange(previous as unknown as Record<string, unknown>, settings as unknown as Record<string, unknown>);
       window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_EVENT, { detail: $state.snapshot(settings) }));
       rangeInput = settings.trade_range_pct;
       logPathInput = settings.log_path ?? "";

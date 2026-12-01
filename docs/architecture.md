@@ -186,7 +186,7 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Open FilterBlade (click) | — | — | — | — | the browser opens a fixed URL; exiled sends nothing |
 | Log watcher (setting on) | — | — | — | — | nothing |
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
-| Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |
+| Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields and enum/number events of the accepted data types (crafting, app usage, gameplay from `Client.txt`) to our backend; never account, character names, chat, item text, clipboard text or player names |
 | Aggregates download | — | — | — | — | nothing (download only) |
 | Game icons (views that show one) | — | — | — | — | one plain HTTPS GET per icon to `web.poecdn.com` (GGG's CDN, the address the trade site or poe2scout returned): the icon's address and the app's version in the request, nothing about the player. With trade on: one GET of the trade site's static item list (`/api/trade2/data/static`, no search) per session, for icon addresses |
 
@@ -215,11 +215,11 @@ Icons are never shipped or committed: the app fetches them at run time from the 
 
 Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
 
-- **Opt-in, always off by default.** Turning it on requires accepting a terms screen: what is collected, why, where it is kept, how to turn it off and how to request deletion. A toggle in the overlay opens the terms; nothing is sent without acceptance.
+- **Opt-in, always off by default.** Turning it on requires accepting a terms screen: what is collected, why, where it is kept, for how long, how to turn it off and how to request deletion by the anonymous installation id. A toggle in the overlay opens the terms; nothing is sent without acceptance. The terms have one toggle per data type (crafting, app usage, gameplay from `Client.txt`), all off by default, and an event is queued only with its own type's toggle (change `usage-telemetry`).
 - **Versioned consent.** `TelemetryConsent` stores the accepted terms version (`telemetry::TERMS_VERSION`) and data types. A new data type or terms change bumps the version; the state becomes `NeedsConsent` and nothing is sent until the player accepts again. Turning it off stops sending at once and clears the acceptance, so turning it back on always shows the terms screen again; the random installation id stays so the player can still request deletion, and deletion forgets it.
 - **Server-side only.** Data goes to our backend, which validates and aggregates; the app downloads aggregates (first: crafting weights per league). No feature reads another player's raw data.
 - **Local without telemetry.** Without consent the player uses only local data: `WeightsOrigin::Uniform` or `WeightsOrigin::Local` (learned from their own checks and crafts). Every craft estimate shows its `WeightsOrigin`.
-- **Never sent:** item names, account, character, clipboard text, `Client.txt` data. Records are built from parsed fields (base, item level, rarity, mod ids and tiers), never raw text.
+- **Never sent, under any consent:** account, character names, chat, item text, clipboard text, player names. Gameplay (level, zones, time per act, deaths, passive nodes) may be sent only under the gameplay consent, as numbers and enums, with the character as a random per-character UUID kept locally. Records and events are built from parsed fields and an enum allowlist (`domain::telemetry::events`), never raw text.
 - Collection piggybacks on what the player already does (the price-check hotkey); telemetry never adds a clipboard read, a game input or a trade request.
 - Implementation: `crates/telemetry` (records, craft detection, local counts, queue, client), `src-tauri/src/telemetry.rs` (consent commands, background sending, `get_crafting_weights` for the craft view), the backend in `exiled-site` (`api/`, `iac/`). Details and the terms text: [`telemetry.md`](telemetry.md).
 

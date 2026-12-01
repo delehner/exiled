@@ -8,6 +8,7 @@
   // skills and items per slot, and price it (BuildCostPanel). The code is pasted by the
   // player (Ctrl+V in the text box); build site links are not opened.
   import { invoke } from "@tauri-apps/api/core";
+  import { track } from "./telemetry";
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
   import CapturePanel from "./CapturePanel.svelte";
@@ -80,10 +81,13 @@
     importing = true;
     error = null;
     try {
+      const kind = /^https?:\/\//i.test(code.trim()) ? "link" : "pob_code";
       build = await invoke<BuildSummary>("import_build", { code });
+      track({ type: "build_imported", source: kind });
       code = "";
       changing = false;
     } catch (e: unknown) {
+      track({ type: "error_shown", code: "build_import" });
       const err = e as { message?: string; text?: RustText | null } | string;
       error = typeof err === "object" && err?.message ? textOf(err.text, err.message) : String(e);
     } finally {
