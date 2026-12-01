@@ -129,6 +129,17 @@ pub struct CurrencyRates {
     pub icons: BTreeMap<String, String>,
 }
 
+impl CurrencyRates {
+    /// Adds the icon URLs `extra` has for names the rates do not (never replaces one).
+    pub fn fill_icons(&mut self, extra: &std::collections::HashMap<String, String>) {
+        for (name, url) in extra {
+            self.icons
+                .entry(name.clone())
+                .or_insert_with(|| url.clone());
+        }
+    }
+}
+
 impl Snapshot {
     /// `amount` of `from` in `to` (full currency names), at this snapshot's prices. `None`
     /// when either has no price.
@@ -208,6 +219,14 @@ impl Pricer {
     }
 
     /// The units and their prices (poe2scout, refreshed when stale). No trade request.
+    /// Icon URLs of the trade site's static data (see [`RarePriceSource::static_icons`]). The
+    /// caller decides whether the trade site may be asked (the trade setting).
+    pub async fn static_icons(
+        &self,
+    ) -> Result<std::sync::Arc<std::collections::HashMap<String, String>>, Error> {
+        self.rare.static_icons().await
+    }
+
     pub async fn currency_rates(&self) -> Result<CurrencyRates, Error> {
         let snap = self.rates().await.ok_or_else(scout_down)?;
         Ok(snap.rates())

@@ -22,3 +22,11 @@
 - [x] 4.1 `README.md` e `docs/architecture.md`: o app baixa ícones do CDN da GGG
 - [x] 4.2 CSP sem mudança (`img-src 'self' data:` já permite as imagens servidas pelo cache)
 - [x] 4.3 Prévias pt-BR com ícones de placeholder em `~/.cache/exiled-shots/icons-game/`
+
+## 5. Revisão (game-icons-fixes)
+
+- [x] 5.1 Falha de ícone volta a ser pedida após 60 s; `invoke` que lança não trava a fila; `CraftIcon` mostra o glifo enquanto carrega ou falha
+- [x] 5.2 Cache: `.part` antigos removidos, LRU por mtime, despejo por arquivo, escrita que falha não esconde o ícone
+- [x] 5.3 Testes: IDN, IP literal, barra invertida, host com percent-encoding, servidor HTTP local (teto em streaming, sniffing, redirecionamento)
+- [x] 5.4 Lista estática da trade (`/api/trade2/data/static`) com trade ligada, uma vez por sessão, com teste sintético
+- [ ] 5.5 Ícones de classe e ascensão: o export oficial traz caminhos de arte (`Art/2DArt/...`), mas um caminho direto em `web.poecdn.com/image/` deu 404; sem mapeamento confirmado, não entram
