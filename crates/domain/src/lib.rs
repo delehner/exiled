@@ -41,6 +41,7 @@ pub mod capture;
 pub mod catalog;
 pub mod craft;
 pub mod guide;
+pub mod kind;
 pub mod price;
 pub mod progress;
 pub mod slot;

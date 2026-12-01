@@ -157,6 +157,21 @@ impl Gear {
         app.state::<Arc<State>>().inner().clone()
     }
 
+    /// "Use as my current item": `item` goes to `slot` of the active character's gear.
+    pub fn use_item(
+        &self,
+        app: &AppHandle,
+        state: &Arc<State>,
+        slot: &str,
+        item: item_parser::Item,
+    ) -> Result<(), domain::capture::UseError> {
+        lock(&self.inner).store.use_item(slot, item, now())?;
+        self.commit();
+        self.push_to_builds(state);
+        let _ = app.emit(GEAR_EVENT, self.info(state));
+        Ok(())
+    }
+
     /// The active character's name (`passives.rs` keys the live tree by it).
     pub(crate) fn active_name(&self) -> Option<String> {
         lock(&self.inner).store.active.clone()

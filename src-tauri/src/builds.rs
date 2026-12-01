@@ -58,6 +58,9 @@ pub struct Builds {
     current: Mutex<Option<Arc<build::Build>>>,
     /// The captured gear of the active character (`gear.rs`), put on the build.
     overlay: Mutex<Option<Overlay>>,
+    /// The player's own wanted items for slots of the imported build (`targets.rs`), with a
+    /// fingerprint for the price key.
+    targets: Mutex<(GearItems, String)>,
     /// The build with the overlay on it, until either changes.
     composed: Mutex<Option<Arc<build::Build>>>,
     /// The allocated tree nodes from the import plus the game log's changes, when there are
@@ -151,6 +154,7 @@ impl Builds {
             stored_code: Mutex::new(stored_code),
             current: Mutex::new(None),
             overlay: Mutex::new(None),
+            targets: Mutex::new((Vec::new(), String::new())),
             composed: Mutex::new(None),
             live: Mutex::new(None),
             live_built: Mutex::new(None),
@@ -190,7 +194,14 @@ impl Builds {
     /// code, of the captured gear that is then the build (never the code itself).
     fn price_key(&self) -> Option<String> {
         match (lock(&self.stored_code).clone(), self.gear_key()) {
-            (Some(code), _) => Some(pricing::code_hash(&code)),
+            (Some(code), _) => {
+                let fingerprint = lock(&self.targets).1.clone();
+                Some(pricing::code_hash(&if fingerprint.is_empty() {
+                    code
+                } else {
+                    format!("{code}\n#targets {fingerprint}")
+                }))
+            }
             (None, gear) => gear,
         }
     }
@@ -252,6 +263,19 @@ impl Builds {
     /// an export: captured gear alone. Such a header is level and class progress data.
     pub(crate) fn header_from_log(&self) -> bool {
         lock(&self.overlay).is_some() && !self.has_code()
+    }
+
+    /// Puts the player's wanted items on the imported build's slots (empty: none).
+    pub(crate) fn set_targets(&self, items: GearItems) {
+        let fingerprint = if items.is_empty() {
+            String::new()
+        } else {
+            pricing::code_hash(&serde_json::to_string(&items).unwrap_or_default())
+        };
+        *lock(&self.targets) = (items, fingerprint);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *lock(&self.composed) = None;
+        *lock(&self.cost) = None;
     }
 
     /// Whether the imported build has a code (so "Remove" and "Change" mean something).
@@ -340,8 +364,22 @@ impl Builds {
                 lock(&self.overlay).clone()
             };
             let Some(overlay) = overlay else {
+                // An imported build, with the player's wanted items on their slots.
+                let targets = lock(&self.targets).0.clone();
+                let Some(base) = imported.filter(|_| !targets.is_empty()) else {
+                    if self.generation.load(Ordering::SeqCst) == generation {
+                        return Ok(lock(&self.current).clone());
+                    }
+                    continue;
+                };
+                if let Some(composed) = lock(&self.composed).clone() {
+                    return Ok(Some(composed));
+                }
+                let composed = Arc::new((*base).clone().with_equipment(&targets, &[]));
+                let mut slot = lock(&self.composed);
                 if self.generation.load(Ordering::SeqCst) == generation {
-                    return Ok(imported);
+                    *slot = Some(composed.clone());
+                    return Ok(Some(composed));
                 }
                 continue;
             };
@@ -366,7 +404,8 @@ impl Builds {
     /// it meanwhile).
     fn is_active(&self, build: &Arc<build::Build>) -> bool {
         let gear_only = lock(&self.current).is_none() && lock(&self.overlay).is_some();
-        let held = if gear_only {
+        let targeted = lock(&self.current).is_some() && !lock(&self.targets).0.is_empty();
+        let held = if gear_only || targeted {
             lock(&self.composed).clone()
         } else {
             lock(&self.current).clone()
@@ -459,7 +498,12 @@ pub async fn get_build(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Option<build::BuildSummary>, String> {
     let state = state.inner().clone();
-    Ok(state.builds.active().await?.map(|b| b.summary()))
+    Ok(state.builds.active().await?.map(|b| {
+        let mut summary = b.summary();
+        // Gems the player added by hand show as one more skill group.
+        summary.skill_groups.extend(state.targets.gem_group());
+        summary
+    }))
 }
 
 /// Why an import failed: the English message, and the same as a code for the overlay's
