@@ -60,14 +60,29 @@ Código: `crates/build/src/live_tree.rs` (`LiveTrees::ingest`, `view`, `start_se
 
 ### Requirement: Divergência
 
-Uma devolução de nó que não está alocado, ou uma alocação de nó que já está alocado, SHALL marcar a árvore como possivelmente desatualizada, e a tela MUST mostrar "a árvore pode estar desatualizada, reimporte".
+A importação do PoB pode ser o plano, não a árvore atual: alocar um nó já alocado MUST NOT ser divergência. SHALL marcar a árvore como possivelmente desatualizada ("a árvore pode estar desatualizada, reimporte") só a devolução de nó não alocado, o estouro de 2000 mudanças e uma lacuna detectada na leitura do log.
 
-Código: `crates/build/src/live_tree.rs` (`LiveTrees::view`, `LiveView::diverged`), `src/lib/TreeLive.svelte`
+Código: `crates/build/src/live_tree.rs` (`LiveTrees::view`, `detect_gap`, `LiveView::diverged`), `src/lib/TreeLive.svelte`
 
 #### Scenario: Devolução de nó não alocado
 
 - **WHEN** o log devolve um nó que a árvore ao vivo não tem alocado
 - **THEN** o aviso de árvore desatualizada aparece
+
+#### Scenario: Alocação de nó já alocado
+
+- **WHEN** o log aloca um nó que a importação já tem
+- **THEN** nenhum aviso aparece
+
+#### Scenario: Limites conhecidos
+
+- **WHEN** o horário de verão vira ou o backfill de 512 KiB não alcança linhas antigas
+- **THEN** linhas podem ser tomadas por já lidas ou perdidas, e só a lacuna detectável (leitura que começa depois da posição guardada sem linha que a ligue) é avisada
+
+#### Scenario: Lacuna
+
+- **WHEN** o app abre e o backfill só traz linhas depois da posição guardada
+- **THEN** o aviso aparece
 
 ### Requirement: Persistência atômica e reimportação
 
@@ -103,16 +118,16 @@ Código: `src/lib/TreeLive.svelte`, `src/lib/BuildPanel.svelte`, `src-tauri/src/
 
 ### Requirement: Assistente só vê a árvore ao vivo com o opt-in
 
-As ferramentas do assistente SHALL ler a árvore ao vivo e os nomes das últimas mudanças só com um `ProgressPermit` concedido; sem ele, MUST ver só a árvore importada do PoB, e nenhum nome de passiva do `Client.txt` MUST sair da máquina.
+As ferramentas do assistente SHALL ler a árvore ao vivo e os nomes das últimas mudanças só com um `PassivePermit` concedido; sem ele (configuração própria, separada da de nível e zona), MUST ver só a árvore importada do PoB, e nenhum nome de passiva do `Client.txt` MUST sair da máquina.
 
-Código: `src-tauri/src/builds.rs` (`Builds::active_for_provider`), `src-tauri/src/agent.rs`, `src-tauri/src/guide.rs` (`agent_next_steps`), `crates/domain/src/progress.rs` (`PassiveChange`)
+Código: `src-tauri/src/builds.rs` (`Builds::active_for_provider`), `src-tauri/src/agent.rs`, `src-tauri/src/guide.rs` (`agent_next_steps`), `crates/domain/src/tools.rs` (`PassivePermit`)
 
 #### Scenario: Sem o compartilhamento
 
-- **WHEN** a leitura do log está ligada, o compartilhamento com o provedor não, e o assistente pede os próximos passos do guia
+- **WHEN** a leitura do log está ligada, "Share passive changes with the AI provider" não (mesmo com o de nível e zona ligado), e o assistente pede os próximos passos do guia
 - **THEN** os passos usam a árvore importada do PoB e a saída não traz mudanças de passivas
 
 #### Scenario: Com o compartilhamento
 
-- **WHEN** os dois estão ligados
+- **WHEN** a leitura do log e "Share passive changes with the AI provider" estão ligados
 - **THEN** os passos usam a árvore ao vivo e `progress.passive_changes` traz só os nomes das últimas mudanças (nunca o nome do personagem)

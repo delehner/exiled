@@ -724,6 +724,27 @@ mod tests {
     }
 
     #[test]
+    fn price_tiers_survive_when_the_league_bases_have_no_currency() {
+        // The real league data's `bases` are gear bases only (no "Divine Orb").
+        let gear_only = Known::new(["Dualstring Bow".to_string()], []);
+        let without = generate(None, Some(&prices()), &Options::default(), &gear_only);
+        assert!(!without.text().contains("Divine Orb"));
+        let currency = prices().currency.into_iter().map(|(n, _)| n);
+        let with = generate(
+            None,
+            Some(&prices()),
+            &Options::default(),
+            &gear_only.with_currency(currency),
+        );
+        let text = with.text();
+        assert!(
+            text.contains("BaseType == \"Mirror of Kalandra\" \"Divine Orb\""),
+            "{text}"
+        );
+        assert!(text.contains("BaseType == \"Chaos Orb\""));
+    }
+
+    #[test]
     fn output_parses_and_passes_the_allow_list() {
         let g = generate(
             Some(&build()),

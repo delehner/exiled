@@ -80,6 +80,13 @@ struct Saved {
     mark: Option<Mark>,
     #[serde(default)]
     characters: BTreeMap<String, Vec<Change>>,
+    /// Characters whose oldest changes were dropped (more than [`MAX_CHANGES`]).
+    #[serde(default)]
+    overflowed: BTreeSet<String>,
+    /// A read of the log started after the saved position with nothing to connect to it:
+    /// lines may have been missed.
+    #[serde(default)]
+    gap: bool,
 }
 
 /// The deltas of every character, and what is waiting for a character name.
@@ -159,6 +166,8 @@ impl LiveTrees {
             version: VERSION,
             mark: self.saved.mark.clone(),
             characters: self.saved.characters.clone(),
+            overflowed: self.saved.overflowed.clone(),
+            gap: self.saved.gap,
         };
         serde_json::to_string(&saved).unwrap_or_else(|_| "{}".into())
     }
@@ -181,6 +190,11 @@ impl LiveTrees {
         classify: &dyn Fn(&Change) -> Kind,
     ) -> bool {
         let mut changed = false;
+        // Decided once per batch: the first line moves the position.
+        let baseline = backfill && self.saved.mark.is_none();
+        if backfill && self.detect_gap(signals) {
+            changed = true;
+        }
         for signal in signals {
             match signal {
                 Signal::Character(name) => {
@@ -200,7 +214,6 @@ impl LiveTrees {
                     }
                     // No baseline yet (never imported or never read): the log's past is
                     // not this tree's past, only what happens from here on counts.
-                    let baseline = self.saved.mark.is_none() && backfill;
                     self.advance(&change.at);
                     changed = true;
                     if baseline || classify(change) == Kind::Atlas {
@@ -223,6 +236,8 @@ impl LiveTrees {
     /// already read are not applied to the new import.
     pub fn reset_after_import(&mut self) {
         self.saved.characters.clear();
+        self.saved.overflowed.clear();
+        self.saved.gap = false;
         self.pending.clear();
         self.dropped = 0;
     }
@@ -262,18 +277,20 @@ impl LiveTrees {
         for change in all {
             match classify(change) {
                 Kind::Node(id) => {
-                    let fits = if change.allocate {
-                        nodes.insert(id)
+                    // The import may be the build plan, not the current tree: allocating
+                    // what is already allocated is fine; refunding what is not, is not.
+                    if change.allocate {
+                        nodes.insert(id);
                     } else {
-                        nodes.remove(&id)
-                    };
-                    diverged |= !fits;
+                        diverged |= !nodes.remove(&id);
+                    }
                 }
                 Kind::Unknown => unresolved += 1,
                 Kind::Atlas => continue,
             }
             changes.push(change);
         }
+        diverged |= self.saved.gap || character.is_some_and(|c| self.saved.overflowed.contains(c));
         LiveView {
             character: character.map(str::to_owned),
             nodes: nodes.into_iter().collect(),
@@ -292,6 +309,29 @@ impl LiveTrees {
             pending: self.pending.len(),
             dropped: self.dropped,
         }
+    }
+
+    /// A backfill with lines after the saved position and none at or before it does not
+    /// connect to what was read: some lines may be missing. Returns whether it flagged one.
+    fn detect_gap(&mut self, signals: &[Signal]) -> bool {
+        let Some(mark) = &self.saved.mark else {
+            return false;
+        };
+        let times = signals.iter().filter_map(|s| match s {
+            Signal::Passive(c) if !c.at.is_empty() => Some(c.at.as_str()),
+            _ => None,
+        });
+        let (mut newer, mut connected) = (false, false);
+        for at in times {
+            if at > mark.at.as_str() {
+                newer = true;
+            } else {
+                connected = true;
+            }
+        }
+        let gap = newer && !connected && !self.saved.gap;
+        self.saved.gap |= gap;
+        gap
     }
 
     fn end_session(&mut self) -> bool {
@@ -316,6 +356,7 @@ impl LiveTrees {
         list.push(change);
         if list.len() > MAX_CHANGES {
             list.remove(0);
+            self.saved.overflowed.insert(character.to_owned());
         }
     }
 
@@ -560,8 +601,8 @@ mod tests {
             false,
             &classify,
         );
-        assert!(t.view(Some("Hero"), &[1], &classify).diverged);
-        assert!(!t.view(Some("Hero"), &[], &classify).diverged);
+        // The import may be the plan: allocating what is already allocated is fine.
+        assert!(!t.view(Some("Hero"), &[1], &classify).diverged);
     }
 
     #[test]
@@ -712,5 +753,79 @@ mod tests {
         assert_eq!(live.tree_nodes(), [2, 3]);
         assert_eq!(build.tree_nodes(), before);
         assert_eq!(live.items, build.items);
+    }
+
+    #[test]
+    fn a_first_backfill_with_many_lines_applies_none_of_them() {
+        let mut t = live();
+        t.ingest(
+            &[
+                passive(true, "a1", "2026/01/01 10:00:00"),
+                passive(true, "a2", "2026/01/01 10:00:01"),
+                passive(true, "a3", "2026/01/01 10:00:02"),
+            ],
+            true,
+            &classify,
+        );
+        assert_eq!(t.changes_of("Hero").len(), 0);
+        t.ingest(
+            &[passive(true, "a4", "2026/01/01 10:00:03")],
+            false,
+            &classify,
+        );
+        assert_eq!(t.changes_of("Hero").len(), 1);
+    }
+
+    #[test]
+    fn overflow_and_a_gap_mark_the_tree_as_possibly_out_of_date() {
+        let mut t = live();
+        for i in 0..=MAX_CHANGES {
+            let at = format!(
+                "2026/01/{:02} 10:{:02}:{:02}",
+                1 + i / 3600,
+                i / 60 % 60,
+                i % 60
+            );
+            t.ingest(&[passive(true, "a1", &at)], false, &classify);
+        }
+        assert!(t.view(Some("Hero"), &[], &classify).diverged);
+        t.reset_after_import();
+        assert!(!t.view(Some("Hero"), &[], &classify).diverged);
+
+        let mut t = live();
+        t.ingest(
+            &[passive(true, "a1", "2026/01/01 10:00:00")],
+            false,
+            &classify,
+        );
+        t.start_session();
+        // The read starts after the saved position and nothing connects to it.
+        t.ingest(
+            &[
+                Signal::Character("Hero".into()),
+                passive(true, "a2", "2026/01/02 10:00:00"),
+            ],
+            true,
+            &classify,
+        );
+        assert!(t.view(Some("Hero"), &[], &classify).diverged);
+        // A read that includes the saved position is connected.
+        let mut ok = live();
+        ok.ingest(
+            &[passive(true, "a1", "2026/01/01 10:00:00")],
+            false,
+            &classify,
+        );
+        ok.start_session();
+        ok.ingest(
+            &[
+                Signal::Character("Hero".into()),
+                passive(true, "a1", "2026/01/01 10:00:00"),
+                passive(true, "a2", "2026/01/02 10:00:00"),
+            ],
+            true,
+            &classify,
+        );
+        assert!(!ok.view(Some("Hero"), &[], &classify).diverged);
     }
 }

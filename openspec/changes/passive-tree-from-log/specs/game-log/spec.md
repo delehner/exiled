@@ -39,7 +39,7 @@ Código: `crates/log_watcher/src/parse.rs` (`parse_line`, `Event`), `crates/log_
 
 ### Requirement: Nada sai da máquina
 
-Os dados do log MUST ficar na máquina. A única exceção é uma segunda configuração (desligada por padrão, com o texto dizendo o que vai ao provedor de IA): nível, classe, zona, nível da área e os nomes das últimas passivas alocadas ou devolvidas, só por `domain::tools` (`ProgressPermit`), nunca com o nome do personagem.
+Os dados do log MUST ficar na máquina. As únicas exceções são duas configurações separadas (desligadas por padrão, com o texto dizendo o que vai ao provedor de IA): nível, classe, zona e nível da área (`ProgressPermit`), e os nomes das últimas passivas alocadas ou devolvidas (`PassivePermit`), nunca com o nome do personagem.
 
 Código: `src-tauri/src/game_log.rs`, `crates/domain/src/tools.rs` (`ProgressPermit`, `with_progress_sharing`), `src-tauri/src/settings.rs`
 

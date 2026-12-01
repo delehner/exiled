@@ -57,6 +57,18 @@ impl Known {
         known
     }
 
+    /// Adds currency and other stackable item names: the league's `bases` data has gear
+    /// bases only, so the names the price lists (poe2scout) and the crafting currencies
+    /// use are added here for the price-tier blocks, which are `BaseType` rules by name.
+    #[must_use]
+    pub fn with_currency(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        for n in names {
+            self.add_base(n);
+        }
+        self.sort();
+        self
+    }
+
     /// Adds the exact (`==`) `BaseType` and `Class` values of a filter the game loaded.
     /// A filter exiled generated is skipped: its names are the ones being checked.
     #[must_use]

@@ -246,8 +246,10 @@ export interface Settings {
   assistant_model: string;
   /** "Let the assistant search trade": one search per message, only with trade on. Off by default. */
   assistant_trade: boolean;
-  /** "Share level, zone and passive changes with the AI provider": only with the game log on. Off by default. */
+  /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
   assistant_share_progress: boolean;
+  /** "Share passive changes with the AI provider": its own opt-in, only with the game log on. Off by default. */
+  assistant_share_passives: boolean;
   /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
   telemetry: TelemetryConsent;
   /** UI scale of the overlay in percent (UI_SCALE_MIN..=UI_SCALE_MAX). */
@@ -299,6 +301,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant_model: "claude-sonnet-5-5",
   assistant_trade: false,
   assistant_share_progress: false,
+  assistant_share_passives: false,
   telemetry: { enabled: false, accepted_version: null, data_types: [], accepted_at: null, install_id: null },
   ui_scale_pct: 100,
   text_size_pct: 100,
