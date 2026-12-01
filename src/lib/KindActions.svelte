@@ -1,0 +1,159 @@
+<script lang="ts">
+  // What F2 offers beyond the price, by kind of item (`domain::kind`): where to use a piece of
+  // gear, what a gem means for the build, what a rune or omen does, and the note for things F2
+  // cannot identify. Everything here works on the item the last press already read.
+  import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import { t } from "./i18n/index.svelte";
+  import { slotName } from "./i18n/names";
+  import Chip from "./Chip.svelte";
+  import type { GemCheck, Item, KindInfo } from "./types";
+
+  let { item, info, clickThrough }: { item: Item; info: KindInfo; clickThrough: boolean } = $props();
+
+  const has = (a: KindInfo["actions"][number]) => info.actions.includes(a);
+
+  let slot = $state("");
+  $effect(() => {
+    slot = info.slots[0] ?? "";
+  });
+  let overridden = $state<string[]>([]);
+  let message = $state<string | null>(null);
+  let error = $state<string | null>(null);
+  let gem = $state<GemCheck | null>(null);
+
+  $effect(() => {
+    invoke<string[]>("get_build_targets").then((s) => (overridden = s)).catch(() => {});
+    const un = listen<string[]>("build-targets-changed", (e) => (overridden = e.payload));
+    return () => void un.then((f) => f());
+  });
+
+  async function loadGem() {
+    if (!has("gem_in_build") || info.uncut) {
+      gem = null;
+      return;
+    }
+    gem = await invoke<GemCheck>("gem_in_build", { item }).catch(() => null);
+  }
+  $effect(() => {
+    void item;
+    void info;
+    loadGem();
+  });
+
+  const ERRORS: Record<string, "kind.err.noCharacter" | "kind.err.misfit" | "kind.err.noItem"> = {
+    no_character: "kind.err.noCharacter",
+    misfit: "kind.err.misfit",
+    no_item: "kind.err.noItem",
+  };
+
+  async function run(cmd: string, args: Record<string, unknown>, done: string) {
+    message = null;
+    error = null;
+    try {
+      await invoke(cmd, args);
+      message = done;
+      await loadGem();
+    } catch (e) {
+      const key = ERRORS[String(e)];
+      error = key ? t(key) : String(e);
+    }
+  }
+
+  const effectProps = $derived((item.properties ?? []).filter((p) => !["Stack Size", "Limited to"].includes(p.name)));
+</script>
+
+{#if has("use_as_current") || has("set_build_target")}
+  <section class="kind" aria-label={t("kind.useTitle")}>
+    <label for="kind-slot">{t("kind.slot")}</label>
+    <select id="kind-slot" bind:value={slot}>
+      {#each info.slots as s (s)}<option value={s}>{slotName(s)}</option>{/each}
+    </select>
+    <div class="row">
+      {#if has("use_as_current")}
+        <button disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}>{t("kind.useAsCurrent")}</button>
+      {/if}
+      {#if has("set_build_target")}
+        <button disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))}>{t("kind.setTarget")}</button>
+      {/if}
+      {#if overridden.includes(slot)}
+        <button class="link" disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))}>{t("kind.restoreTarget")}</button>
+      {/if}
+    </div>
+  </section>
+{/if}
+
+{#if has("gem_info")}
+  <section class="kind" aria-label={t("kind.gemTitle")}>
+    {#if info.uncut}
+      <p class="muted">{t("kind.uncut")}</p>
+    {:else}
+      <p class="row">
+        {#if item.gem_level}<Chip tone="info">{t("kind.gemLevel", { level: item.gem_level })}</Chip>{/if}
+        {#if item.quality}<Chip tone="magic">{t("kind.gemQuality", { quality: item.quality })}</Chip>{/if}
+      </p>
+      {#if gem}
+        {#if gem.uses.length}
+          <p role="status">
+            <Chip tone="good" glyph="✓">{t("kind.inBuild")}</Chip>
+            {#each gem.uses as u}<span class="muted">{u.support ? t("kind.asSupport") : t("kind.asSkill")}: {u.skills.join(", ") || "—"}</span>{/each}
+          </p>
+        {:else if gem.local}
+          <p role="status"><Chip tone="info" glyph="+">{t("kind.addedLocal")}</Chip></p>
+        {:else}
+          <p role="status"><Chip tone="neutral" dashed>{t("kind.notInBuild")}</Chip></p>
+          {#if has("add_gem_to_build")}
+            <button disabled={clickThrough} onclick={() => run("add_gem_to_build", {}, t("kind.gemAdded"))}>{t("kind.addGem")}</button>
+          {/if}
+        {/if}
+      {/if}
+    {/if}
+  </section>
+{/if}
+
+{#if has("what_it_does")}
+  <section class="kind" aria-label={t("kind.doesTitle")}>
+    <h3>{t("kind.doesTitle")}</h3>
+    {#each effectProps as p}<p>{p.name}: {p.value}</p>{/each}
+    {#each info.effect as line}<p>{line}</p>{/each}
+    {#if !effectProps.length && !info.effect.length}<p class="muted">{t("kind.doesNone")}</p>{/if}
+  </section>
+{/if}
+
+{#if has("not_copyable")}
+  <section class="kind" role="status">
+    <p>{t("kind.notCopyable")}</p>
+  </section>
+{/if}
+
+{#if message}<p class="muted" role="status">{message}</p>{/if}
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+<style>
+  .kind {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  h3,
+  p {
+    margin: 0;
+  }
+  h3 {
+    font-family: var(--font-display);
+    color: var(--heading-fg);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .muted {
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+  }
+</style>

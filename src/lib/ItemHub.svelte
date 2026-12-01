@@ -4,7 +4,10 @@
   import { GAME_LANGUAGE_NAMES, slotName } from "./i18n/names";
   import { navigate } from "./nav.svelte";
   import { hub, checkPrice, loadDefaultSearch, loadListings } from "./itemHubStore.svelte";
-  import type { CheckEvent, Item, Quote, Rarity, Settings } from "./types";
+  import { invoke } from "@tauri-apps/api/core";
+  import type { CheckEvent, HubAction, Item, ItemKind, KindInfo, Quote, Rarity, Settings } from "./types";
+  import Chip from "./Chip.svelte";
+  import KindActions from "./KindActions.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Icon from "./Icon.svelte";
   import InfoTip from "./InfoTip.svelte";
@@ -42,6 +45,23 @@
   const TRADED: Rarity[] = ["normal", "magic", "rare"];
 
   const item = $derived(check.item);
+
+  // F2 only copies items: what kind this one is decides which actions the view offers.
+  let info = $state<KindInfo | null>(null);
+  $effect(() => {
+    const it = item;
+    invoke<KindInfo>("classify_item", { item: it })
+      .then((i) => (info = i))
+      .catch(() => (info = null));
+  });
+  const hasBar = $derived(!!info?.actions.some((a) => ["filters", "price", "listings", "craft", "buy"].includes(a)));
+  const can = (a: HubAction) => info?.actions.includes(a) ?? false;
+  const KIND_KEY: Record<ItemKind, `kind.${string}`> = {
+    gear: "kind.gear", flask: "kind.flask", charm: "kind.charm", jewel: "kind.jewel", currency: "kind.currency",
+    omen: "kind.omen", rune: "kind.rune", soul_core: "kind.soulCore", skill_gem: "kind.skillGem", support_gem: "kind.supportGem",
+    waystone: "kind.waystone", tablet: "kind.tablet", relic: "kind.relic", key: "kind.key", logbook: "kind.logbook",
+    quest: "kind.quest", unknown: "kind.unknown",
+  };
   const quote = $derived<Quote | null>(hub.edited ?? (check.status === "priced" ? check.quote : null));
   const search = $derived(
     hub.defaultSearch ??
@@ -99,6 +119,7 @@
   <header class="item">
     {#if quote?.icon}<GameIcon url={quote.icon} alt={t("icon.item")} size="40px" />{/if}
     <h2 class="name">{item.name ?? item.base_type}</h2>
+    {#if info}<p class="kindchip"><Chip tone="neutral" glyph={info.kind === "unknown" ? "?" : "◆"}>{t(KIND_KEY[info.kind] as never)}</Chip></p>{/if}
     <p class="meta">
       {#if item.name}<span>{item.base_type}</span>{/if}
       {#if item.item_class}<span>{item.item_class}</span>{/if}
@@ -161,27 +182,29 @@
     </ul>
   {/if}
 
+  {#if hasBar}
   <nav class="acts" aria-label={t("app.itemActions")}>
-    <button class="act" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters}
+    {#if can("filters")}<button class="act" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters}
       ><Icon name="filters" size={22} /><span>{t("hub.act.filters")}</span></button
-    >
-    <button class="act" disabled={!canAct || hub.pricing} onclick={checkPrice}
+    >{/if}
+    {#if can("price")}<button class="act" disabled={!canAct || hub.pricing} onclick={checkPrice}
       ><Icon name="price" size={22} /><span>{hub.pricing ? "…" : t("hub.act.price")}</span></button
-    >
-    <button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")}
+    >{/if}
+    {#if can("listings")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")}
       ><Icon name="listings" size={22} /><span>{t("hub.act.listings")}</span></button
-    >
-    <button
+    >{/if}
+    {#if can("craft")}<button
       class="act"
       disabled={!craftable}
       onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
       ><Icon name="craft" size={22} /><span>{t("hub.act.craft")}</span></button
-    >
-    <button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")}
+    >{/if}
+    {#if can("buy")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")}
       ><Icon name="buy" size={22} /><span>{t("hub.act.buy")}</span></button
-    >
+    >{/if}
   </nav>
-  <p class="muted fine">{t("hub.acts.note")} <InfoTip label={t("hub.acts.why")}><p>{t("hub.acts.explain")}</p></InfoTip></p>
+  {/if}
+  {#if hasBar}<p class="muted fine">{t("hub.acts.note")} <InfoTip label={t("hub.acts.why")}><p>{t("hub.acts.explain")}</p></InfoTip></p>{/if}
 
   {#if hub.panel === "filters"}
     {#if search}
@@ -208,7 +231,9 @@
     <p class="muted" role="status">{t("common.loading")}</p>
   {/if}
 
-  <WealthStack {item} {settings} {clickThrough} {onsettings} />
+  {#if info}<KindActions {item} {info} {clickThrough} />{/if}
+
+  {#if can("update_wealth")}<WealthStack {item} {settings} {clickThrough} {onsettings} />{/if}
 </section>
 
 <nav class="links" aria-label={t("hub.more")}>
@@ -274,6 +299,9 @@
     letter-spacing: 0.05em;
     color: var(--rarity, var(--text));
     background: none;
+  }
+  .kindchip {
+    margin: 2px 0;
   }
   .meta {
     display: flex;

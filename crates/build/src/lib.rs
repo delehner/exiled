@@ -16,7 +16,7 @@ mod summary;
 mod xml;
 
 pub use model::*;
-pub use summary::{BuildSummary, EquippedItem, SkillGroupSummary};
+pub use summary::{BuildSummary, EquippedItem, GemUse, SkillGroupSummary};
 
 use std::io::Read;
 

@@ -1,5 +1,5 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
-import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Settings, type WealthView } from "../../../src/lib/types";
+import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
 import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
 const LEAGUE = "Standard";
@@ -600,6 +600,14 @@ export const COMMANDS: Record<string, unknown> = {
     progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79 },
   },
   get_build: BUILD,
+  classify_item: (args: unknown) => {
+    const cls = (args as { item: { item_class: string | null } }).item.item_class ?? "";
+    const [kind, actions] = KIND_OF[cls] ?? ["gear", ["filters", "price", "listings", "craft", "buy", "use_as_current", "set_build_target"]];
+    const gear = kind === "gear";
+    return { kind, actions, uncut: false, slots: gear ? ["Ring 1", "Ring 2"] : [], effect: kind === "rune" ? [] : [] };
+  },
+  get_build_targets: ["Helmet"],
+  gem_in_build: { name: "Lightning Arrow", uses: [{ label: null, skills: ["Lightning Arrow"], main: true, support: false }], local: false },
   get_gear: () => {
     const done = { "Weapon 1": "Gale Thirst", Helmet: "Corpse Visor" };
     const session = (mismatch: boolean) => ({
@@ -852,6 +860,32 @@ export const COMMANDS: Record<string, unknown> = {
 
 const SELECTED_ONLY = new URLSearchParams(location.search).get("state") === "selected";
 
+// ?item=gem|rune|waystone|unknown|currency (with &state=selected): the hub for each kind of item.
+const ITEM_KIND = new URLSearchParams(location.search).get("item");
+const base = { ...ring, modifiers: [], item_level: null, stack_size: null, corrupted: false, unidentified: false };
+const OTHER_ITEMS: Record<string, Item> = {
+  gem: { ...base, item_class: "Skill Gems", rarity: "gem", name: null, base_type: "Lightning Arrow", gem_level: 18, quality: 12 } as Item,
+  rune: {
+    ...base,
+    item_class: "Augment",
+    rarity: "currency",
+    name: null,
+    base_type: "Farrul's Rune of the Hunt",
+    stack_size: { current: 2, max: 10 },
+    properties: [{ name: "Martial Weapon", value: "50% increased Attack Damage against Rare or Unique Enemies", augmented: false }],
+  } as Item,
+  waystone: { ...base, item_class: "Waystones", rarity: "rare", name: "Gloom Pit", base_type: "Waystone (Tier 6)", item_level: 76 } as Item,
+  currency: { ...base, item_class: "Stackable Currency", rarity: "currency", name: null, base_type: "Divine Orb", stack_size: { current: 3, max: 20 } } as Item,
+  unknown: { ...base, item_class: "Pieces of Cheese", rarity: "normal", name: null, base_type: "Old Cheese" } as Item,
+};
+const KIND_OF: Record<string, [string, string[]]> = {
+  "Skill Gems": ["skill_gem", ["price", "gem_info", "gem_in_build", "add_gem_to_build"]],
+  Augment: ["rune", ["price", "update_wealth", "what_it_does"]],
+  Waystones: ["waystone", ["filters", "price", "listings", "craft", "buy"]],
+  "Stackable Currency": ["currency", ["price", "update_wealth"]],
+  "Pieces of Cheese": ["unknown", ["not_copyable"]],
+};
+
 export const EVENTS: Record<string, unknown> = {
-  check: SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
+  check: ITEM_KIND && OTHER_ITEMS[ITEM_KIND] ? { status: "parsed", item: OTHER_ITEMS[ITEM_KIND], pricing: false } : SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
 };
