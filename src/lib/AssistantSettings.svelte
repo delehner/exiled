@@ -5,6 +5,9 @@
   // model, and the two opt-ins, both off by default (ADR 0009).
   import { invoke } from "@tauri-apps/api/core";
   import type { Settings } from "./types";
+  import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import Setting from "./Setting.svelte";
 
   interface Props {
     settings: Settings;
@@ -79,7 +82,7 @@
 
 <h3 id="assistant-title">{t("assistant.title")}</h3>
 <div role="group" aria-labelledby="assistant-title">
-  <p class="note flush">{t("assistant.intro")}</p>
+  <InfoTip label={t("common.moreInfo")}><p>{t("assistant.intro")}</p></InfoTip>
 
   <div class="row">
     {#if hasKey === null}
@@ -124,33 +127,33 @@
     {#each MODELS as model (model.id)}<option value={model.id}>{t(model.label)}</option>{/each}
   </datalist>
 
-  <label class="row">
-    <input
-      type="checkbox"
-      checked={settings.assistant_trade}
-      disabled={!loaded}
-      onchange={(e) => save({ ...settings, assistant_trade: e.currentTarget.checked })}
-      aria-describedby="assistant-trade-note"
-    />
-    {t("assistant.trade")}
-  </label>
-  <p id="assistant-trade-note" class="note">
-    {t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}
-  </p>
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.assistant_trade}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, assistant_trade: e.currentTarget.checked })}
+      />
+      {t("assistant.trade")}
+      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+    </label>
+    {#snippet note()}{t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+  </Setting>
 
-  <label class="row">
-    <input
-      type="checkbox"
-      checked={settings.assistant_share_progress}
-      disabled={!loaded}
-      onchange={(e) => save({ ...settings, assistant_share_progress: e.currentTarget.checked })}
-      aria-describedby="assistant-progress-note"
-    />
-    {t("assistant.progress")}
-  </label>
-  <p id="assistant-progress-note" class="note">
-    {t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}
-  </p>
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.assistant_share_progress}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, assistant_share_progress: e.currentTarget.checked })}
+      />
+      {t("assistant.progress")}
+      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+    </label>
+    {#snippet note()}{t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+  </Setting>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>

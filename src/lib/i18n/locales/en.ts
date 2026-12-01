@@ -994,6 +994,13 @@ export const en = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "FilterBlade is NeverSink's filter editor, a separate site: exiled sends nothing to it. You can upload the saved .filter there to customize it further.",
   "filter.blade.open": "Open FilterBlade",
+  "settings.jump": "Jump to a section",
+  "settings.section.general": "General",
+  "settings.section.assistant": "Assistant",
+  "settings.section.privacy": "Privacy",
+  "settings.section.updates": "Updates",
+  "settings.tag.sends": "sends data",
+  "settings.tag.local": "local only",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

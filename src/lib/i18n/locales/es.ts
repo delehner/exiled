@@ -994,4 +994,11 @@ export const es: Catalog = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "FilterBlade es el editor de filtros de NeverSink, un sitio aparte: exiled no le envía nada. Puedes subir allí el .filter guardado para personalizarlo más.",
   "filter.blade.open": "Abrir FilterBlade",
+  "settings.jump": "Ir a una sección",
+  "settings.section.general": "General",
+  "settings.section.assistant": "Asistente",
+  "settings.section.privacy": "Privacidad",
+  "settings.section.updates": "Actualizaciones",
+  "settings.tag.sends": "envía datos",
+  "settings.tag.local": "solo local",
 };

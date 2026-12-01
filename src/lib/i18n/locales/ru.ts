@@ -994,4 +994,11 @@ export const ru: Catalog = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "FilterBlade — редактор фильтров NeverSink, отдельный сайт: exiled ничего ему не отправляет. Сохранённый .filter можно загрузить туда для дальнейшей настройки.",
   "filter.blade.open": "Открыть FilterBlade",
+  "settings.jump": "Перейти к разделу",
+  "settings.section.general": "Общие",
+  "settings.section.assistant": "Ассистент",
+  "settings.section.privacy": "Конфиденциальность",
+  "settings.section.updates": "Обновления",
+  "settings.tag.sends": "отправляет данные",
+  "settings.tag.local": "только локально",
 };

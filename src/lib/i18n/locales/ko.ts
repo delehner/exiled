@@ -994,4 +994,11 @@ export const ko: Catalog = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "FilterBlade는 NeverSink의 필터 편집기이며 별도 사이트입니다. exiled는 아무것도 보내지 않습니다. 저장한 .filter를 그곳에 올려 더 다듬을 수 있습니다.",
   "filter.blade.open": "FilterBlade 열기",
+  "settings.jump": "섹션으로 이동",
+  "settings.section.general": "일반",
+  "settings.section.assistant": "어시스턴트",
+  "settings.section.privacy": "개인정보",
+  "settings.section.updates": "업데이트",
+  "settings.tag.sends": "데이터 전송",
+  "settings.tag.local": "로컬 전용",
 };
