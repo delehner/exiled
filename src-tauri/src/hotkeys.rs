@@ -9,7 +9,8 @@
 //! Each hotkey registers on its own: one that fails never stops the others or the app. It
 //! is logged, shown in the tray and reported to the UI so the overlay can warn the player.
 //! Registration runs again when the player saves new hotkeys, and is paused while the
-//! settings record a new key combination (the old one would otherwise fire instead).
+//! settings record a new key combination (the old one would otherwise fire instead): a
+//! save or a game start meanwhile waits for the end of the recording ([`Registry::resume`]).
 //! Nothing registers while Path of Exile 2 is not running ([`Registry::set_armed`],
 //! `lifecycle.rs`): outside the game the keys belong to the other apps.
 
@@ -122,8 +123,10 @@ pub struct Registry {
     /// that waits for the main thread.
     bound: RwLock<Vec<(Shortcut, Action)>>,
     issues: RwLock<Vec<HotkeyIssue>>,
-    /// Serializes [`Registry::apply`] and [`Registry::pause`].
-    changing: Mutex<()>,
+    /// Serializes [`Registry::apply`], [`Registry::pause`] and [`Registry::resume`]; holds
+    /// whether the settings are recording a key (paused: nothing registers until
+    /// [`Registry::resume`]).
+    changing: Mutex<bool>,
     /// Path of Exile 2 is running: only then does [`Registry::apply`] register anything.
     armed: AtomicBool,
 }
@@ -147,20 +150,59 @@ impl Registry {
     }
 
     /// Arms or disarms the hotkeys (the game started or closed). Takes effect on the next
-    /// [`Registry::apply`], which the caller runs right after.
+    /// [`Registry::apply`], which the caller runs right after (or on [`Registry::resume`]
+    /// while the settings record a key).
     pub fn set_armed(&self, armed: bool) {
         self.armed.store(armed, Ordering::SeqCst);
     }
 
-    /// Drops every hotkey exiled registered and, while armed, registers `hotkeys`, one by
-    /// one. Returns the ones that failed (none while disarmed). Blocks until the main thread
-    /// has run each registration: never call it from an async task without `spawn_blocking`.
+    /// Drops every hotkey exiled registered and, while armed, registers the ones `hotkeys`
+    /// returns, one by one. `hotkeys` runs under the registry's lock, so the settings it
+    /// reads are the latest: a save that lands meanwhile applies after this one, never
+    /// before. While the settings record a key ([`Registry::pause`]) nothing changes: the
+    /// next [`Registry::resume`] applies the state of then. Returns the ones that failed
+    /// (none while disarmed; the last ones while paused). Blocks until the main thread has
+    /// run each registration: never call it from an async task without `spawn_blocking`.
     pub fn apply<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        hotkeys: impl FnOnce() -> hotkey::Hotkeys,
+    ) -> Vec<HotkeyIssue> {
+        let paused = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        if *paused {
+            log::debug!("hotkeys not applied while a key is being recorded");
+            return self.issues();
+        }
+        self.register(app, &hotkeys())
+    }
+
+    /// Unregisters every hotkey while the settings record a new one, and keeps them off
+    /// (also when the game starts or the hotkeys are saved) until [`Registry::resume`].
+    /// The issues are kept.
+    pub fn pause<R: Runtime>(&self, app: &AppHandle<R>) {
+        let mut paused = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        *paused = true;
+        self.unregister_all(app);
+    }
+
+    /// The recording ended: registers what [`Registry::apply`] would now (the saved
+    /// hotkeys while the game runs, none otherwise).
+    pub fn resume<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        hotkeys: impl FnOnce() -> hotkey::Hotkeys,
+    ) -> Vec<HotkeyIssue> {
+        let mut paused = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        *paused = false;
+        self.register(app, &hotkeys())
+    }
+
+    /// The body of [`Registry::apply`]; the caller holds `changing`.
+    fn register<R: Runtime>(
         &self,
         app: &AppHandle<R>,
         hotkeys: &hotkey::Hotkeys,
     ) -> Vec<HotkeyIssue> {
-        let _changing = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         self.unregister_all(app);
         let mut bound = Vec::new();
         let mut issues = Vec::new();
@@ -195,13 +237,6 @@ impl Registry {
         *self.bound.write().unwrap_or_else(PoisonError::into_inner) = bound;
         *self.issues.write().unwrap_or_else(PoisonError::into_inner) = issues.clone();
         issues
-    }
-
-    /// Unregisters every hotkey while the settings record a new one. The issues are kept;
-    /// [`Registry::apply`] puts everything back.
-    pub fn pause<R: Runtime>(&self, app: &AppHandle<R>) {
-        let _changing = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.unregister_all(app);
     }
 
     /// Unregisters the hotkeys exiled registered. `unregister_multiple`, not the plugin's

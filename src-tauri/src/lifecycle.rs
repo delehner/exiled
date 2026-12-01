@@ -87,10 +87,13 @@ fn started(app: &AppHandle) {
     let Some(state) = app.try_state::<Arc<State>>() else {
         return;
     };
-    let settings = state.settings();
     app.state::<hotkeys::Registry>().set_armed(true);
-    crate::apply_hotkeys(app, &settings.registered_hotkeys());
-    overlay::apply_launcher(app, &settings);
+    // Reads the saved hotkeys under the registry's lock (a save meanwhile is never undone);
+    // while the settings record a key, they register when the recording ends.
+    crate::apply_hotkeys(app);
+    overlay::apply_launcher(app, &state.settings());
+    // The league list may have changed while the game was closed.
+    crate::league::on_game_start(state.inner().clone());
     crate::inventory::apply(app);
 }
 
@@ -98,11 +101,13 @@ fn started(app: &AppHandle) {
 fn exited(app: &AppHandle) {
     log::info!("Path of Exile 2 closed: releasing the hotkeys and hiding the overlay");
     set_in_game(app, false);
-    let Some(state) = app.try_state::<Arc<State>>() else {
+    if app.try_state::<Arc<State>>().is_none() {
         return;
-    };
+    }
     app.state::<hotkeys::Registry>().set_armed(false);
-    crate::apply_hotkeys(app, &state.settings().registered_hotkeys());
+    // While the settings record a key nothing is registered anyway; the end of the
+    // recording registers none, as the game is gone.
+    crate::apply_hotkeys(app);
     if let Some(window) = app.get_webview_window(OVERLAY)
         && window.is_visible().unwrap_or(false)
         && let Err(e) = overlay::hide(&window)
@@ -183,11 +188,15 @@ const HANDOVER_WAIT_MS: u32 = 3000;
 
 #[cfg(windows)]
 mod win {
+    use std::sync::{Mutex, PoisonError};
+
     use windows_sys::Win32::Foundation::{
-        ERROR_ALREADY_EXISTS, GetLastError, WAIT_ABANDONED, WAIT_OBJECT_0,
+        ERROR_ALREADY_EXISTS, GetLastError, HWND, WAIT_ABANDONED, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetClassNameW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+    };
 
     use crate::capture::{self, GAME_TITLE};
 
@@ -198,7 +207,49 @@ mod win {
         text.encode_utf16().chain(Some(0)).collect()
     }
 
+    /// The game window the last look found, with its process id, so the next looks only
+    /// check that it is still there (no process query every `POLL_INTERVAL`).
+    /// Only the game-watch thread uses it.
+    static FOUND: Mutex<Option<(usize, u32)>> = Mutex::new(None);
+
     pub fn game_window_exists() -> bool {
+        let mut found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((hwnd, pid)) = *found
+            && still_the_game(hwnd as HWND, pid)
+        {
+            return true;
+        }
+        *found = find_game_window().map(|hwnd| (hwnd as usize, process_id(hwnd)));
+        found.is_some()
+    }
+
+    /// The window found before is still the game's: it exists, belongs to the same process
+    /// (a handle can be reused by another window once the first is destroyed) and still
+    /// has the game's title.
+    fn still_the_game(hwnd: HWND, pid: u32) -> bool {
+        // SAFETY: `IsWindow` accepts any value, a stale handle included.
+        if unsafe { IsWindow(hwnd) } == 0 || process_id(hwnd) != pid {
+            return false;
+        }
+        let mut title = [0u16; 64];
+        // SAFETY: `title` is valid for `title.len()` UTF-16 units and the call writes at
+        // most that many, the terminating NUL included; a stale handle returns 0.
+        let len = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) };
+        capture::win::utf16(&title, len) == GAME_TITLE
+    }
+
+    /// The process that owns `hwnd`; 0 for a stale handle.
+    fn process_id(hwnd: HWND) -> u32 {
+        let mut pid = 0u32;
+        // SAFETY: `hwnd` is a window handle (a stale one makes the call return 0) and `pid`
+        // is a valid out pointer.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        pid
+    }
+
+    /// A top-level window with the game's exact title whose class is the game's, or,
+    /// when the class is another, whose executable is (only then is the process queried).
+    fn find_game_window() -> Option<HWND> {
         let title = wide(GAME_TITLE);
         let mut after = std::ptr::null_mut();
         for _ in 0..MAX_CANDIDATES {
@@ -214,20 +265,24 @@ mod win {
                 )
             };
             if hwnd.is_null() {
-                return false;
+                return None;
             }
             let mut class = [0u16; 64];
             // SAFETY: `class` is valid for `class.len()` UTF-16 units and the call writes at
             // most that many, the terminating NUL included.
             let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
             let class = capture::win::utf16(&class, len);
+            if capture::is_game_window(GAME_TITLE, &class, "") {
+                return Some(hwnd);
+            }
+            // Another class: only the executable can tell.
             let exe = capture::win::exe_name(hwnd).unwrap_or_default();
             if capture::is_game_window(GAME_TITLE, &class, &exe) {
-                return true;
+                return Some(hwnd);
             }
             after = hwnd;
         }
-        false
+        None
     }
 
     pub fn claim_single_instance() -> bool {
@@ -257,14 +312,17 @@ mod win {
 }
 
 /// The "start with Windows" entry: the `exiled` value of the current user's Run key, with
-/// the command line `"<exe>" --background`. The installer's uninstaller removes it.
+/// the command line `"<exe>" --background`. Tauri's default NSIS uninstaller removes it:
+/// its template (tauri-bundler 2.11.0, shipped with `@tauri-apps/cli` 2.13.0) deletes the
+/// HKCU Run value named after `productName` on an uninstall, and keeps it on an update.
+/// No installer hook is needed while the value is named after the product.
 #[cfg(windows)]
 mod autostart {
     use domain::lifecycle::{AutostartPlan, autostart_command, autostart_plan};
     use windows_registry::CURRENT_USER;
 
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    /// The product name, as the installer's uninstaller expects it.
+    /// `productName` in `tauri.conf.json`: the name the uninstaller deletes.
     const VALUE: &str = "exiled";
 
     pub fn apply(enabled: bool) -> Result<(), String> {

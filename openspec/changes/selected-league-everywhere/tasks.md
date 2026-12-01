@@ -7,6 +7,6 @@
 - [x] 1.5 Lista de ligas do poe.ninja (`economyLeagues`) junto com a do poe2scout; fallback para o poe2scout
 - [x] 1.6 Testes com o index-state real (recortado) e teste ao vivo ignorado
 - [x] 1.7 Lista de ligas do site de trade (`data/leagues`) como fonte principal, poe.ninja e poe2scout como reserva; sem ligas passadas, SSF ou privadas
-- [x] 1.8 Busca ao iniciar, a cada 30 min e ao abrir Settings (mais de 5 min); última lista salva em `leagues.json`; log por fonte
+- [x] 1.8 Busca ao abrir o jogo, a cada 30 min com o jogo aberto e ao abrir Settings (mais de 5 min); última lista salva em `leagues.json`; log por fonte
 - [x] 1.9 Seletor de liga com a lista inteira no lugar do `<datalist>` filtrado pelo valor atual
 - [x] 1.10 Testes com a lista real do trade (recortada) e testes ao vivo ignorados (`live_trade_leagues`, `live_league_list`)

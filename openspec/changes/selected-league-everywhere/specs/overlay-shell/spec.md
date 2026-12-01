@@ -37,9 +37,20 @@ Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/trade/mod.rs` (`do
 - **WHEN** o jogador está com o trade desligado
 - **THEN** o site de trade não é consultado e a lista vem do poe.ninja e do poe2scout
 
+### Requirement: Falha da lista do trade não atrasa o price check
+
+O pedido da lista de ligas ao site de trade SHALL ter o seu próprio bloqueio após falha no limitador do trade (`Policy::Leagues`); uma falha MUST NOT atrasar a lista de stats de que o price check de um raro precisa.
+
+Código: `crates/pricing/src/trade/mod.rs` (`download_leagues`), `crates/pricing/src/trade/rate_limit.rs` (`Policy::Leagues`)
+
+#### Scenario: Lista do trade falha
+
+- **WHEN** o pedido da lista de ligas ao site de trade falha e o jogador checa um raro logo em seguida
+- **THEN** a lista de stats é baixada na hora, sem esperar o bloqueio da lista de ligas
+
 ### Requirement: Lista de ligas sempre atualizada
 
-A lista SHALL ser pedida ao iniciar, a cada 30 min e ao abrir Settings com mais de 5 min; a última lista boa SHALL ir para `leagues.json` e valer quando nenhuma fonte responde. O poe.ninja MUST NOT ser pedido de novo por 1 min após falha. Cada busca SHALL logar uma linha por fonte (contagem ou falha).
+A lista SHALL ser pedida ao abrir o jogo (salvo busca nos últimos 5 min), a cada 30 min com ele aberto e ao abrir Settings com mais de 5 min; com o jogo fechado, o timer MUST NOT pedi-la. A última lista boa SHALL ir para `leagues.json` e valer quando nenhuma fonte responde. O poe.ninja MUST NOT ser pedido de novo por 1 min após falha. Cada busca SHALL logar uma linha por fonte (contagem ou falha).
 
 Código: `src-tauri/src/league.rs`, `crates/pricing/src/lib.rs` (`refresh_leagues`)
 
@@ -47,6 +58,11 @@ Código: `src-tauri/src/league.rs`, `crates/pricing/src/lib.rs` (`refresh_league
 
 - **WHEN** o app inicia e nenhuma fonte responde
 - **THEN** o seletor mostra a última lista salva
+
+#### Scenario: Jogo fechado o dia todo
+
+- **WHEN** o app fica no tray com o Path of Exile 2 fechado
+- **THEN** a lista não é pedida pelo timer, só ao abrir Settings com a lista com mais de 5 min, e é pedida de novo quando o jogo abre
 
 #### Scenario: poe.ninja fora do ar
 

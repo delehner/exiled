@@ -6,13 +6,17 @@
 //!
 //! The league list (the Settings picker, and the blank setting): the trade site's own list
 //! (`/api/trade2/data/leagues`, only while the player has trade on) merged with poe.ninja's
-//! economy leagues and poe2scout's running ones. Fetched at startup, every 30 minutes, and
-//! when Settings open with a list older than 5 minutes; the last good list is saved to
-//! `leagues.json` in the app config dir, so an offline start still shows it.
+//! economy leagues and poe2scout's running ones. Fetched when Path of Exile 2 starts (unless
+//! a fetch ran in the last 5 minutes), every 30 minutes while it runs, and when Settings
+//! open with a list older than 5 minutes; nothing while the game is closed. The last good
+//! list is saved to `leagues.json` in the app config dir, so an offline start still shows
+//! it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use tauri::AppHandle;
 
 use crate::State;
 
@@ -35,8 +39,10 @@ pub(crate) fn apply(state: &Arc<State>, league: Option<String>) {
     });
 }
 
-/// How often the league list is fetched in the background.
+/// How often the league list is fetched in the background while the game runs.
 const REFRESH_EVERY: Duration = Duration::from_secs(30 * 60);
+/// How often the background thread looks whether a fetch is due.
+const TICK: Duration = Duration::from_secs(60);
 /// Opening Settings fetches the list again when it is older than this.
 const STALE_ON_OPEN: Duration = Duration::from_secs(5 * 60);
 const LIST_FILE: &str = "leagues.json";
@@ -73,15 +79,19 @@ fn list_file(state: &State) -> PathBuf {
     state.settings_file.with_file_name(LIST_FILE)
 }
 
-/// Fetches the league list in the background now and every [`REFRESH_EVERY`], on a thread
-/// of its own (the app's runtime has no timer); ends with the app.
-pub(crate) fn start(state: Arc<State>) {
+/// Refreshes the league list every [`REFRESH_EVERY`] while Path of Exile 2 runs
+/// (`lifecycle::in_game`), on a thread of its own (the app's runtime has no timer); ends
+/// with the app. With the game closed nothing is fetched: the saved list (and Settings,
+/// [`get_leagues`]) covers that time, and [`on_game_start`] catches up when it opens.
+pub(crate) fn start(app: AppHandle, state: Arc<State>) {
     let spawned = std::thread::Builder::new()
         .name("league-list".into())
         .spawn(move || {
             loop {
-                tauri::async_runtime::block_on(refresh(&state));
-                std::thread::sleep(REFRESH_EVERY);
+                std::thread::sleep(TICK);
+                if crate::lifecycle::in_game(&app) && due(REFRESH_EVERY) {
+                    tauri::async_runtime::block_on(refresh(&state));
+                }
             }
         });
     if let Err(e) = spawned {
@@ -89,9 +99,30 @@ pub(crate) fn start(state: Arc<State>) {
     }
 }
 
+/// The game started: one fetch of the list in the background, unless one ran less than
+/// [`STALE_ON_OPEN`] ago (a quick restart of the game asks nothing).
+pub(crate) fn on_game_start(state: Arc<State>) {
+    if due(STALE_ON_OPEN) {
+        tauri::async_runtime::spawn(async move { refresh(&state).await });
+    }
+}
+
+/// When the last fetch started (any trigger), so the timer and the game start do not
+/// repeat one that just ran, also when it failed.
+static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// No fetch started in the last `every`.
+fn due(every: Duration) -> bool {
+    LAST_TRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_none_or(|at| at.elapsed() >= every)
+}
+
 /// One fetch of the league list (the trade site only with trade on); a list a source gave
 /// is saved for the next offline start.
 async fn refresh(state: &Arc<State>) {
+    *LAST_TRY.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     let with_trade = state.settings().trade_enabled;
     match state.pricer.refresh_leagues(with_trade).await {
         Ok(list) => {

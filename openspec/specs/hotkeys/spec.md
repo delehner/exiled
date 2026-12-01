@@ -114,7 +114,7 @@ Código: `src-tauri/src/hotkeys.rs` (`Registry::apply`, `tooltip`), `src-tauri/s
 
 Os atalhos SHALL ser registrados de novo quando o jogador salva atalhos diferentes. Enquanto um campo de atalho grava uma combinação, todos os atalhos do exiled MUST ficar desregistrados (`pause_hotkeys`) e SHALL voltar (`resume_hotkeys`) ao fim, ao cancelar (Esc, perda de foco) ou ao fechar as configurações.
 
-Código: `src-tauri/src/lib.rs` (`set_settings`, `pause_hotkeys`, `resume_hotkeys`), `src-tauri/src/hotkeys.rs` (`Registry::pause`), `src/lib/HotkeyField.svelte`
+Código: `src-tauri/src/lib.rs` (`set_settings`, `pause_hotkeys`, `resume_hotkeys`), `src-tauri/src/hotkeys.rs` (`Registry::pause`, `Registry::resume`), `src/lib/HotkeyField.svelte`
 
 #### Scenario: Gravar o atalho atual
 
