@@ -21,6 +21,13 @@
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
+  import BigNumber from "./BigNumber.svelte";
+  import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import RangeBar from "./RangeBar.svelte";
+  import CraftIcon from "./CraftIcon.svelte";
+  import { gameName } from "./i18n/gameNames.svelte";
+  import { iconOf } from "./money.svelte";
   import type {
     CraftError,
     CraftPlanOption,
@@ -440,6 +447,45 @@
   /** Guide lines that are decision points ("2. If …:", "Otherwise:", "Stop here", "Start over"). */
   const DECISION = /^\s*(?:[\d.]+\s+)?(If\b|Otherwise|Repeat until|Stop\b|Start over|If no preview)/;
 
+  /** Buy vs craft at a glance: which side is cheaper, and by how much, when both prices are known. */
+  const versus = $derived.by(() => {
+    const buy = bestBuy?.base_value ?? null;
+    const craft = bestCraft?.expected_cost ?? null;
+    if (buy === null || craft === null || unrealistic(craft)) return { buy, craft, winner: null as "buy" | "craft" | null, percent: 0 };
+    const winner = craft < buy ? "craft" : "buy";
+    const [low, high] = winner === "craft" ? [craft, buy] : [buy, craft];
+    return { buy, craft, winner, percent: high > 0 ? Math.round((1 - low / high) * 100) : 0 };
+  });
+
+  /** One log scale for every plan's range bar, so the cards can be compared by eye. */
+  const scale = $derived.by(() => {
+    const values: number[] = [];
+    for (const o of split.shown) for (const v of [o.plan.p10, o.plan.p50, o.plan.p90, o.plan.expected_cost]) if (v !== null && v > 0) values.push(v);
+    if (versus.buy !== null && versus.buy > 0) values.push(versus.buy);
+    if (!values.length) return { min: 1, max: 10 };
+    return { min: Math.min(...values) * 0.8, max: Math.max(...values) * 1.2 };
+  });
+
+  /** The currency, essence, omen and bones steps of a plan, in order, for the icon row. */
+  function stepIcons(p: CraftPlanOption["plan"]) {
+    return (p.flow ?? [])
+      .filter((s) => s.method)
+      .map((s) => {
+        const single = s.method && !s.method.includes(" + ");
+        const named = (s.method ?? "").split(" + ").map(gameName).join(" + ");
+        const icon = single && (s.method_kind === "currency" || s.method_kind === "essence" || s.method_kind === "omen") ? iconOf(s.method!) : null;
+        return { id: s.id, kind: s.kind, method_kind: s.method_kind, icon, name: named };
+      });
+  }
+  const MAX_ICONS = 7;
+
+  const RISK_TONE: Record<string, "good" | "caution" | "bad"> = { low: "good", medium: "caution", high: "bad" };
+  const RISK_GLYPH: Record<string, string> = { low: "●", medium: "◆", high: "▲" };
+
+  const dataWarn = $derived(
+    view ? (view.data_origin.kind === "bundled" ? "bundled" : view.data_origin.kind === "stale" ? "stale" : view.plans.timed_out ? "partial" : null) : null,
+  );
+
   const isSlot = $derived(source.kind === "slot");
   const slotName = $derived(source.kind === "slot" ? source.slot : null);
 </script>
@@ -483,9 +529,9 @@
       {/each}
     </ul>
     {#if start.target.notes.length}
-      <ul class="notes">
-        {#each textsOf(start.note_texts, start.target.notes) as n}<li>{n}</li>{/each}
-      </ul>
+      <InfoTip label={t("craft.notesLabel")}>
+        {#each textsOf(start.note_texts, start.target.notes) as n}<p>{n}</p>{/each}
+      </InfoTip>
     {/if}
     <div class="controls">
       <button class="text" onclick={loosenAll} disabled={clickThrough || !stats.some((s) => s.on && s.stat.max_tier !== null)}
@@ -540,53 +586,65 @@
 
   {#if view}
     {@const plans = view.plans}
-    <p class="label">
-      {t("craft.sources", { weights: t(WEIGHTS[plans.weights]), data: plans.data_version, league: view.league })}
-    </p>
-    {#if view.data_origin.kind === "bundled"}
-      <p class="error" role="alert">
-        {t("craft.bundledData", { reason: view.data_origin.reason })}
-      </p>
-    {:else if view.data_origin.kind === "stale"}
-      <p class="note">
-        {view.data_origin.since
-          ? t("craft.staleData", { date: formatDate(view.data_origin.since * 1000) })
-          : t("craft.staleDataUnknown")}
-      </p>
-    {/if}
-    {#if commonUnpriced.length}
-      <p class="note">{t("craft.unpriced", { names: commonUnpriced.join(", ") })}</p>
-    {/if}
-    {#if plans.unmatched.length}
-      <p class="note">{t("craft.unmatched", { stats: plans.unmatched.join("; ") })}</p>
-    {/if}
-    {#if plans.timed_out}
-      <p class="note">{t("craft.timedOut")}</p>
-    {/if}
+    <div class="meta">
+      {#if dataWarn === "bundled"}<span role="alert"><Chip tone="bad" glyph="!">{t("craft.chip.bundled")}</Chip></span>
+      {:else if dataWarn === "stale"}<Chip tone="caution" glyph="!">{t("craft.chip.stale")}</Chip>
+      {:else if dataWarn === "partial"}<Chip tone="caution" glyph="!">{t("craft.chip.partial")}</Chip>{/if}
+      <InfoTip label={t("craft.notesLabel")}>
+        <p>{t("craft.sources", { weights: t(WEIGHTS[plans.weights]), data: plans.data_version, league: view.league })}</p>
+        {#if view.data_origin.kind === "bundled"}
+          <p>{t("craft.bundledData", { reason: view.data_origin.reason })}</p>
+        {:else if view.data_origin.kind === "stale"}
+          <p>
+            {view.data_origin.since
+              ? t("craft.staleData", { date: formatDate(view.data_origin.since * 1000) })
+              : t("craft.staleDataUnknown")}
+          </p>
+        {/if}
+        {#if commonUnpriced.length}<p>{t("craft.unpriced", { names: commonUnpriced.join(", ") })}</p>{/if}
+        {#if plans.unmatched.length}<p>{t("craft.unmatched", { stats: plans.unmatched.join("; ") })}</p>{/if}
+        {#if plans.timed_out}<p>{t("craft.timedOut")}</p>{/if}
+      </InfoTip>
+    </div>
 
     <div class="buy">
       <h4>{t("craft.buyVsCraft")}</h4>
-      {#if view.buy.length}
-        <ul>
-          {#each view.buy as b}
-            <li>
-              {buyLabel(b.label)}: <strong>{@render amount(b.base_value)}</strong>
-              {#if b.origin}<span class="origin">{ORIGIN[b.origin]()}</span>{/if}
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="note">{isSlot ? t("craft.noBuyPriceSlot") : t("craft.noBuyPrice")}</p>
-      {/if}
-      {#if bestCraft}
-        <p>
-          <Rich text={t("craft.bestCraft", { method: textOf(bestCraft.method_text, bestCraft.method), p50: money(bestCraft.p50), p90: money(bestCraft.p90) })}
-            >{#snippet mean()}<strong>{money(bestCraft.expected_cost)}</strong>{/snippet}</Rich
-          >
-          <span class="origin">{t("upgrades.craftEstimate")}</span>
-        </p>
+      <div class="vs" role="group" aria-label={t("craft.buyVsCraft")}>
+        <BigNumber
+          label={t("craft.vs.buy")}
+          win={versus.winner === "buy"}
+          ribbon={versus.winner === "buy" ? t("craft.vs.cheaper") : ""}
+          note={bestBuy ? buyLabel(bestBuy.label) : isSlot ? t("craft.noBuyPriceSlot") : t("craft.noBuyPrice")}
+        >
+          {@render amount(bestBuy?.base_value ?? null)}
+        </BigNumber>
+        <span class="versus" aria-hidden="true">{t("craft.vs.versus")}</span>
+        <BigNumber
+          label={t("craft.vs.craft")}
+          win={versus.winner === "craft"}
+          ribbon={versus.winner === "craft" ? t("craft.vs.cheaper") : ""}
+          note={bestCraft ? t("craft.vs.craftNote") : ""}
+        >
+          {@render amount(bestCraft?.expected_cost ?? null)}
+        </BigNumber>
+      </div>
+      {#if versus.winner && versus.percent > 0}
+        <p class="save"><span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}</p>
       {/if}
       {#if verdict()}<p class="verdict">{verdict()}</p>{/if}
+      {#if view.buy.length > 1}
+        <details>
+          <summary>{t("craft.vs.otherPrices", { count: view.buy.length })}</summary>
+          <ul>
+            {#each view.buy as b}
+              <li>
+                {buyLabel(b.label)}: <strong>{@render amount(b.base_value)}</strong>
+                {#if b.origin}<span class="origin">{ORIGIN[b.origin]()}</span>{/if}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
       {#if tradeEnabled}
         <button onclick={searchBuyPrice} disabled={searching || clickThrough}
           >{searching ? t("craft.searching") : t("craft.searchBuy")}</button
@@ -601,42 +659,82 @@
       {#if searchError}<p class="error">{searchError}</p>{/if}
     </div>
 
-    {#snippet planItem(o: CraftPlanOption)}
+    {#snippet planItem(o: CraftPlanOption, rank: number)}
       {@const p = o.plan}
-      <li>
-            <button class="plan" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}>
-              <span class="name">{textOf(p.method_text, p.method)}{#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}</span>
-              <span class="cost">{@render amount(p.expected_cost)}</span>
-            </button>
-            <p class="figures">
-              {figures(o).join(" · ")}
-            </p>
-            {#if ownUnpriced(o).length}<p class="note">{t("craft.unpriced", { names: ownUnpriced(o).join(", ") })}</p>{/if}
-            {#if open === o.id}
-              <div class="tabs" role="group" aria-label={t("craft.flow.show")}>
-                <button class="text" aria-pressed={!writtenSteps} onclick={() => (writtenSteps = false)}>{t("craft.flow.tab.diagram")}</button>
-                <button class="text" aria-pressed={writtenSteps} onclick={() => (writtenSteps = true)}>{t("craft.flow.tab.text")}</button>
-              </div>
-              {#if writtenSteps}
-                <ol class="steps">
-                  {#each textsOf(p.step_texts, p.steps) as step, i}
-                    <li class:decision={DECISION.test(p.steps[i])}>{step}</li>
-                  {/each}
-                </ol>
-              {:else}
-                <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view?.name ?? ""} {money} {amount} {pct} />
-              {/if}
-              {#if o.notes.length}
-                <ul class="notes">
-                  {#each textsOf(o.note_texts, o.notes) as n}<li>{n}</li>{/each}
-                </ul>
-              {/if}
-            {/if}
-          </li>
+      {@const icons = stepIcons(p)}
+      <li class="plan" class:best={o.policy}>
+        <div class="top">
+          <span class="rank" aria-hidden="true">{rank}</span>
+          <span class="name">{textOf(p.method_text, p.method)}</span>
+          {#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}
+        </div>
+        <div class="row">
+          <span class="cost">{@render amount(p.expected_cost)}</span>
+          {#if icons.length}
+            <ul class="icons" aria-label={t("craft.steps.label", { names: icons.map((i) => i.name).join(", ") })}>
+              {#each icons.slice(0, MAX_ICONS) as ic (ic.id)}
+                <li title={ic.name}><CraftIcon kind={ic.kind} method={ic.method_kind} icon={ic.icon} name={ic.name} /></li>
+              {/each}
+              {#if icons.length > MAX_ICONS}<li class="more-icons" aria-hidden="true">+{icons.length - MAX_ICONS}</li>{/if}
+            </ul>
+          {/if}
+          {#if RISK[o.risk]}
+            <span class="risk"><Chip tone={RISK_TONE[o.risk] ?? "neutral"} glyph={RISK_GLYPH[o.risk] ?? ""}>{t("craft.risk", { risk: t(RISK[o.risk]) })}</Chip></span>
+          {/if}
+        </div>
+        {#if p.p10 !== null && p.p90 !== null}
+          <RangeBar
+            p10={p.p10}
+            p50={p.p50}
+            p90={p.p90}
+            mean={p.expected_cost}
+            reference={versus.buy}
+            min={scale.min}
+            max={scale.max}
+            fmt={money}
+            summary={t("craft.range.summary", { p10: money(p.p10), p50: money(p.p50), p90: money(p.p90), mean: money(p.expected_cost) })}
+          />
+        {/if}
+        <div class="chances">
+          {#if p.success_chance !== null}<Chip tone="info">{t("craft.perAttempt", { chance: pct(p.success_chance) })}</Chip>{/if}
+          {#if o.chance_within_budget !== null}<Chip tone="info">{t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}</Chip>{/if}
+        </div>
+        {#if ownUnpriced(o).length}<p class="note">{t("craft.unpriced", { names: ownUnpriced(o).join(", ") })}</p>{/if}
+        <button class="text more" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}
+          >{open === o.id ? t("craft.hideSteps") : t("craft.showSteps")}</button
+        >
+        {#if open === o.id}
+          <div class="tabs" role="group" aria-label={t("craft.flow.show")}>
+            <button class="text" aria-pressed={!writtenSteps} onclick={() => (writtenSteps = false)}>{t("craft.flow.tab.diagram")}</button>
+            <button class="text" aria-pressed={writtenSteps} onclick={() => (writtenSteps = true)}>{t("craft.flow.tab.text")}</button>
+          </div>
+          {#if writtenSteps}
+            <ol class="steps">
+              {#each textsOf(p.step_texts, p.steps) as step, i}
+                <li class:decision={DECISION.test(p.steps[i])}>{step}</li>
+              {/each}
+            </ol>
+          {:else}
+            <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view?.name ?? ""} {money} {amount} {pct} />
+          {/if}
+          {#if o.notes.length}
+            <ul class="notes">
+              {#each textsOf(o.note_texts, o.notes) as n}<li>{n}</li>{/each}
+            </ul>
+          {/if}
+        {/if}
+      </li>
     {/snippet}
     {#if plans.options.length}
+      <h4 class="plans-title">{t("craft.plans")} <span class="sc">{t("craft.scale")}</span></h4>
+      <ul class="legend" aria-hidden="true">
+        <li><i class="lg band"></i>p10 – p90</li>
+        <li><i class="lg med"></i>p50</li>
+        <li><i class="lg avg"></i>{t("craft.legend.avg")}</li>
+        {#if versus.buy !== null}<li><i class="lg buy"></i>{t("craft.legend.buy")}</li>{/if}
+      </ul>
       <ol class="plans">
-        {#each split.shown as o (o.id)}{@render planItem(o)}{/each}
+        {#each split.shown as o, i (o.id)}{@render planItem(o, i + 1)}{/each}
       </ol>
       {#if split.costly.length}
         <button class="text" onclick={() => (costlyOpen = !costlyOpen)} aria-expanded={costlyOpen}
@@ -644,8 +742,8 @@
         >
         {#if costlyOpen}
           <p class="note">{t("craft.costlyNote", { factor: COSTLY_FACTOR })}</p>
-          <ol class="plans" start={split.shown.length + 1}>
-            {#each split.costly as o (o.id)}{@render planItem(o)}{/each}
+          <ol class="plans">
+            {#each split.costly as o, i (o.id)}{@render planItem(o, split.shown.length + i + 1)}{/each}
           </ol>
         {/if}
       {/if}
@@ -689,19 +787,37 @@
     width: 44px;
   }
   .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
     margin: 0 0 6px;
     padding: 0;
     list-style: none;
   }
   .stats li {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: 6px;
-    padding: 1px 0;
+    max-width: 100%;
+    padding: 2px 8px;
+    border: 1px solid var(--r-magic);
+    border-radius: 99px;
+    font-size: var(--fs-xs);
     color: var(--r-magic);
+    background: color-mix(in srgb, var(--r-magic) 9%, transparent);
   }
   .stats li.off {
-    opacity: 0.5;
+    border-style: dashed;
+    background: transparent;
+    opacity: 0.6;
+  }
+  .stats label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .tier {
     color: var(--text-muted);
@@ -728,24 +844,50 @@
     gap: 4px;
     font-size: var(--fs-xs);
   }
-  .label,
+
   .note {
     margin: 4px 0;
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
   .buy {
-    margin: 6px 0;
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    display: grid;
+    gap: var(--space-2);
+    margin: var(--space-2) 0;
+  }
+  .buy h4 {
+    margin: 0;
   }
   .buy ul {
     margin: 0 0 4px;
     padding-left: 16px;
   }
   .buy p {
-    margin: 4px 0;
+    margin: 0;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+  }
+  .vs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+  .versus {
+    align-self: center;
+    font-family: var(--font-display);
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+  }
+  .save {
+    text-align: center;
+    font-weight: 700;
+    color: var(--success);
   }
   .origin {
     margin-left: 4px;
@@ -758,26 +900,151 @@
   .verdict {
     color: var(--text);
   }
-  .plans {
-    margin: 6px 0;
-    padding-left: 18px;
+  .plans-title {
+    margin: var(--space-3) 0 0;
   }
-  .plans > li {
-    margin-bottom: 6px;
+  .sc {
+    font-family: var(--font-ui);
+    font-weight: 400;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: 4px 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .lg {
+    display: inline-block;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  .lg.band {
+    width: 18px;
+    height: 8px;
+    background: color-mix(in srgb, var(--primary) 55%, transparent);
+    border: 1px solid var(--primary);
+    border-radius: 2px;
+  }
+  .lg.med {
+    width: 3px;
+    height: 14px;
+    background: var(--focus);
+  }
+  .lg.avg {
+    width: 8px;
+    height: 8px;
+    background: var(--text);
+    transform: rotate(45deg);
+  }
+  .lg.buy {
+    height: 14px;
+    border-left: 2px dashed var(--info);
+  }
+  .plans {
+    display: grid;
+    gap: var(--space-2);
+    margin: 6px 0;
+    padding: 0;
+    list-style: none;
   }
   .plan {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .plan.best {
+    border-color: var(--primary);
+    box-shadow: inset 3px 0 0 var(--primary);
+  }
+  .top {
     display: flex;
-    justify-content: space-between;
-    width: 100%;
-    text-align: left;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .rank {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid var(--line-strong);
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+  .cost {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-display);
+    font-size: var(--fs-xl);
+    font-weight: 700;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--text);
+  }
+  .icons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .icons li {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+    height: 28px;
+    color: var(--primary-strong);
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+  }
+  .more-icons {
+    padding: 0 4px;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .risk {
+    margin-left: auto;
+  }
+  .chances {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .more {
+    justify-self: start;
+    font-size: var(--fs-xs);
   }
   .badge {
-    margin-left: 6px;
-    padding: 0 4px;
-    font-size: var(--fs-2xs);
+    flex: none;
+    padding: 0 8px;
+    font-size: var(--fs-xs);
+    font-weight: 700;
     color: var(--on-accent);
     background: var(--accent);
-    border-radius: var(--radius-sm);
+    border-radius: 99px;
   }
   .tabs {
     display: flex;
@@ -787,11 +1054,6 @@
   .tabs button[aria-pressed="true"] {
     color: var(--accent);
     border-bottom: 2px solid var(--accent);
-  }
-  .figures {
-    margin: 2px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
   }
   .steps {
     margin: 4px 0;
