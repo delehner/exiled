@@ -938,4 +938,5 @@ export const ja: Catalog = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "FilterBladeはNeverSinkのフィルターエディターで、別サイトです。exiledは何も送信しません。保存した.filterをそこにアップロードしてさらにカスタマイズできます。",
   "filter.blade.open": "FilterBladeを開く",
+  "filter.next.fileFallback": "exiled - <名前>.filter",
 };

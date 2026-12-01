@@ -938,4 +938,5 @@ export const ptBR: Catalog = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "O FilterBlade é o editor de filtros do NeverSink, um site à parte: o exiled não envia nada a ele. Você pode enviar o .filter salvo para lá e personalizá-lo mais.",
   "filter.blade.open": "Abrir o FilterBlade",
+  "filter.next.fileFallback": "exiled - <nome>.filter",
 };
