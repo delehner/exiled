@@ -5,6 +5,7 @@
   // panel says what the app cannot do: it does not notice the character panel opening or
   // changing, so what it shows is only as fresh as the capture.
   import { invoke } from "@tauri-apps/api/core";
+  import { track, type UsageEvent } from "./telemetry";
   import { t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
@@ -37,10 +38,21 @@
     skipped: "gear.state.skipped",
   };
 
+  // Capture steps for usage telemetry (the step only, never the slot or the item).
+  const STEPS: Record<string, Extract<UsageEvent, { type: "capture_step" }>["step"]> = {
+    capture_confirm: "slot_captured",
+    capture_skip: "skipped",
+    capture_redo: "redone",
+    capture_finish: "finished",
+    capture_cancel: "cancelled",
+  };
+
   async function call(cmd: string, args?: Record<string, unknown>) {
     error = null;
     try {
       await invoke(cmd, args);
+      const step = STEPS[cmd];
+      if (step) track({ type: "capture_step", step });
     } catch (e) {
       error = String(e);
     }
@@ -50,6 +62,7 @@
     error = null;
     try {
       await invoke("capture_start", { name: who?.name ?? null, class: who?.class ?? null, slot: null });
+      track({ type: "capture_step", step: "started" });
       asking = false;
     } catch (e) {
       if (String(e) === "unknown_character") {

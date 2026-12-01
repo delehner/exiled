@@ -102,6 +102,11 @@ impl Client {
         self.post("/v1/batches", batch).await
     }
 
+    /// `POST /v1/events`: usage and gameplay events (schema 2).
+    pub async fn send_events(&self, batch: &crate::events::EventBatch) -> Result<(), SendError> {
+        self.post("/v1/events", batch).await
+    }
+
     /// `POST /v1/deletions`: deletes everything stored for the installation.
     pub async fn delete(&self, install_id: &str) -> Result<(), SendError> {
         self.post(
@@ -214,6 +219,23 @@ mod tests {
             unreachable.send(&batch()).await,
             Err(SendError::Failed(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn events_go_to_their_own_endpoint() {
+        let server = TestServer::start(|_, _, _| (202, "{}".into(), None));
+        let client = Client::new(&server.url, &server.url, "t");
+        let batch = crate::events::EventBatch {
+            schema: 2,
+            terms_version: 2,
+            data_types: vec![domain::TelemetryDataType::AppUsage],
+            install_id: "0123456789abcdef0123456789abcdef".into(),
+            app_version: "1.0.0".into(),
+            events: vec![],
+        };
+        client.send_events(&batch).await.unwrap();
+        assert_eq!(server.requests(), ["POST /v1/events"]);
+        assert!(server.bodies()[0].contains("\"schema\":2"));
     }
 
     #[tokio::test]

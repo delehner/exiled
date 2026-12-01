@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { track } from "./telemetry";
   import { i18n, t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
   import InfoTip from "./InfoTip.svelte";
@@ -82,6 +83,7 @@
     error = null;
     try {
       await invoke("copy_whisper", { searchId: page.search_id, listingId: id });
+      track({ type: "hub_action", action: "buy_copy_whisper" });
       copied = id;
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => (copied = null), 3000);
@@ -95,6 +97,7 @@
     error = null;
     try {
       await invoke("open_trade_page", { searchId: page.search_id });
+      track({ type: "hub_action", action: "open_trade" });
     } catch (e) {
       fail(e);
     }

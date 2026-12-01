@@ -39,6 +39,11 @@ impl Queue {
         self.items.is_empty()
     }
 
+    /// The records waiting, oldest first (for the player's own audit view).
+    pub fn pending(&self) -> impl Iterator<Item = &Pending> {
+        self.items.iter()
+    }
+
     pub fn push(&mut self, league: &str, record: Record) {
         if self.items.len() >= MAX_QUEUED {
             self.items.pop_front();

@@ -422,8 +422,11 @@ export type ToolError =
   | { error: "unknown_slot"; slot: string }
   | { error: "failed"; message: string };
 
-/** `domain::TelemetryDataType`. */
-export type TelemetryDataType = "crafting_outcomes";
+/** `domain::TelemetryDataType`: one toggle each in the terms (terms version 2). */
+export type TelemetryDataType = "crafting_outcomes" | "app_usage" | "gameplay";
+
+/** The toggles of the terms screen, in order (`domain::telemetry::OFFERED_DATA_TYPES`). */
+export const TELEMETRY_DATA_TYPES: TelemetryDataType[] = ["crafting_outcomes", "app_usage", "gameplay"];
 
 /** `domain::TelemetryState`. */
 export type TelemetryState = "off" | "needs_consent" | "on";

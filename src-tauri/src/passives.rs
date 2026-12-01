@@ -156,6 +156,22 @@ fn signal(event: &log_watcher::Event) -> Option<Signal> {
     })
 }
 
+/// The Path of Building node number of a passive the log reported, when it is a node of the
+/// character tree. For gameplay telemetry (change `usage-telemetry`): a number, never the id
+/// string or the name.
+pub fn node_number(state: &State, id: &str, name: &str) -> Option<u32> {
+    let change = build::Change {
+        allocate: true,
+        id: id.to_owned(),
+        name: name.to_owned(),
+        at: String::new(),
+    };
+    match state.passives.classifier().kind(&change) {
+        build::Kind::Node(n) => Some(n),
+        build::Kind::Atlas | build::Kind::Unknown => None,
+    }
+}
+
 /// A new import (or its removal): the tree is the import again.
 pub fn on_import(state: &State) {
     state.passives.store.lock().reset_after_import();
