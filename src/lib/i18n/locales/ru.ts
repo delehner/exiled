@@ -617,6 +617,8 @@ export const ru: Catalog = {
   "rust.skip_policy_unsettled": "значения стратегии не сошлись; шаблоны остаются в списке",
   "rust.skip_prefix_cap": "цели нужно {need} префиксов, а у редкого предмета их {cap}",
   "rust.skip_suffix_cap": "цели нужно {need} суффиксов, а у редкого предмета их {cap}",
+  "rust.skip_prefix_cap_magic": "цели нужно {need} префиксов, а у волшебного предмета их {cap}",
+  "rust.skip_suffix_cap_magic": "цели нужно {need} суффиксов, а у волшебного предмета их {cap}",
   "rust.skip_time": "время вышло",
   "rust.skip_unavailable": "`{id}` недоступно или не имеет цены",
   "rust.skip_wrong_base": "{label} — это `{base}`",

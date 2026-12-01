@@ -617,6 +617,8 @@ export const ptBR: Catalog = {
   "rust.skip_policy_unsettled": "os valores da política não convergiram; os modelos continuam no ranking",
   "rust.skip_prefix_cap": "o alvo precisa de {need} prefixos, um raro comporta {cap}",
   "rust.skip_suffix_cap": "o alvo precisa de {need} sufixos, um raro comporta {cap}",
+  "rust.skip_prefix_cap_magic": "o alvo precisa de {need} prefixos, um mágico comporta {cap}",
+  "rust.skip_suffix_cap_magic": "o alvo precisa de {need} sufixos, um mágico comporta {cap}",
   "rust.skip_time": "o tempo acabou",
   "rust.skip_unavailable": "`{id}` não está disponível ou não tem preço",
   "rust.skip_wrong_base": "{label} é um(a) `{base}`",

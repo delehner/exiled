@@ -234,7 +234,10 @@ impl Engine {
         };
 
         // A target no rare can hold is refused before anything else.
-        let caps = self.caps(&t.base)?.top();
+        let all_caps = self.caps(&t.base)?;
+        let caps = all_caps.top();
+        // Flasks and charms never reach rare: their cap is the magic item's.
+        let magic_only = caps == all_caps.magic && all_caps.rare != caps;
         for affix in [Affix::Prefix, Affix::Suffix] {
             let need = t
                 .requirements
@@ -245,8 +248,9 @@ impl Engine {
                 out.skipped.push(Skipped {
                     id: "*".into(),
                     reason: format!(
-                        "the target needs {need} {}es, a rare holds {}",
+                        "the target needs {need} {}es, {} holds {}",
                         affix.label(),
+                        if magic_only { "a magic item" } else { "a rare" },
                         caps.of(affix)
                     ),
                 });

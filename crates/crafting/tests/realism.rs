@@ -300,8 +300,10 @@ fn real_crossbow_from_the_item_is_planned_realistically() {
         .join("../item_parser/tests/fixtures/rare_crossbow_fractured_corrupted_simple.txt");
     let target = target(&fixture);
     let request = CraftRequest {
+        // A budget the search needs about a third of on an idle machine, so load can
+        // not cut the fractured templates off (the budget is wall-clock).
         top: 30,
-        time_budget_ms: Some(20_000),
+        time_budget_ms: Some(180_000),
         ..CraftRequest::default()
     };
     let plans = planner

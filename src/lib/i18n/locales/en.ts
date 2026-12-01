@@ -617,6 +617,8 @@ export const en = {
   "rust.skip_policy_unsettled": "the policy's values did not settle; the templates still rank",
   "rust.skip_prefix_cap": "the target needs {need} prefixes, a rare holds {cap}",
   "rust.skip_suffix_cap": "the target needs {need} suffixes, a rare holds {cap}",
+  "rust.skip_prefix_cap_magic": "the target needs {need} prefixes, a magic item holds {cap}",
+  "rust.skip_suffix_cap_magic": "the target needs {need} suffixes, a magic item holds {cap}",
   "rust.skip_time": "time budget ran out",
   "rust.skip_unavailable": "`{id}` is not available or has no price",
   "rust.skip_wrong_base": "{label} is a `{base}`",

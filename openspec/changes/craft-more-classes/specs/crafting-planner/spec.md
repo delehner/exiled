@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: Frascos e amuletos são craftáveis, só como mágicos
+### Requirement: Frascos e charms são craftáveis, só como mágicos
 
-Os dados SHALL ter frascos de vida, de mana e amuletos (do jogo), só mágicos (1 prefixo e 1 sufixo). O planner SHALL planejá-los. A base de um item mágico SHALL ser achada pelo nome dentro da linha de nome do item.
+Os dados SHALL ter frascos de vida, de mana e charms (do jogo), só mágicos (1 prefixo e 1 sufixo). O planner SHALL planejá-los. A base de um item mágico SHALL ser achada pelo nome dentro da linha de nome do item.
 
 Código: `xtask/src/main.rs`, `xtask/rules/forbidden-rites/rules.json`, `from_parsed.rs` (`base_named`)
 

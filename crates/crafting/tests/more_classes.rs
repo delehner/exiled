@@ -294,3 +294,89 @@ fn relics_say_they_cannot_be_crafted_with_currency() {
         Err(CraftError::NotCraftable("Relics".into()))
     );
 }
+
+/// Every method of the data that reaches a rare (orbs, essences, fracturing, desecration)
+/// is unusable on a flask: `usable_on` says no and a step on it is blocked.
+#[test]
+fn every_method_that_reaches_rare_is_blocked_on_flasks() {
+    use crafting::data::Effect;
+    let engine = Engine::from_json(FLASK).unwrap();
+    let methods = engine.methods();
+    let rare_ids: Vec<&str> = methods
+        .iter()
+        .filter(|m| {
+            m.requires.rarity == [Rarity::Rare]
+                || m.effects.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::SetRarity {
+                            rarity: Rarity::Rare
+                        }
+                    )
+                })
+        })
+        .map(|m| m.id.as_str())
+        .collect();
+    for needed in [
+        "regal",
+        "alchemy",
+        "exalt",
+        "chaos",
+        "essence_flask",
+        "perfect_essence_flask",
+        "fracturing",
+        "desecrate_flask",
+    ] {
+        assert!(
+            rare_ids.contains(&needed),
+            "{needed} missing from the fixture"
+        );
+    }
+    let magic = Item {
+        rarity: Rarity::Magic,
+        mods: vec![crafting::ItemMod {
+            id: "inst3".into(),
+            values: vec![],
+            fractured: false,
+            desecrated: false,
+        }],
+        ..Item::normal("f1", 80)
+    };
+    for id in &rare_ids {
+        assert!(
+            !engine.usable_on("f1", id),
+            "{id} must not be usable on a flask"
+        );
+        assert!(
+            engine.step(&magic, id, None).unwrap().blocked.is_some(),
+            "{id} must be blocked on a magic flask"
+        );
+        let normal = Item::normal("f1", 80);
+        assert!(
+            engine.step(&normal, id, None).unwrap().blocked.is_some(),
+            "{id} must be blocked on a normal flask"
+        );
+    }
+    for id in ["transmute", "augment", "annul", "divine"] {
+        assert!(engine.usable_on("f1", id), "{id} is usable on a flask");
+    }
+}
+
+#[test]
+fn a_desecrated_flask_mod_has_no_method() {
+    let planner = EnginePlanner::new(Engine::from_json(FLASK).unwrap(), "synthetic flask data");
+    let mut target = flask("Ultimate Life Flask", "Life Flasks");
+    target.stats = vec![StatTarget {
+        origin: domain::StatOrigin::Desecrated,
+        ..stat("Abyssal flask mod #%", StatKind::Suffix, 5.0)
+    }];
+    match planner.plan(&target, &rates(), Some(1.0)) {
+        Err(CraftError::Infeasible(issues)) => assert!(
+            issues
+                .iter()
+                .any(|i| matches!(i, domain::CraftIssue::NoDesecration { .. })),
+            "{issues:?}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}

@@ -617,6 +617,8 @@ export const ko: Catalog = {
   "rust.skip_policy_unsettled": "방침 값이 수렴하지 않았습니다. 템플릿은 계속 순위에 듭니다",
   "rust.skip_prefix_cap": "목표에 접두어 {need}개가 필요하지만 희귀 아이템은 {cap}개까지입니다",
   "rust.skip_suffix_cap": "목표에 접미어 {need}개가 필요하지만 희귀 아이템은 {cap}개까지입니다",
+  "rust.skip_prefix_cap_magic": "목표에 접두어 {need}개가 필요하지만 마법 아이템은 {cap}개까지입니다",
+  "rust.skip_suffix_cap_magic": "목표에 접미어 {need}개가 필요하지만 마법 아이템은 {cap}개까지입니다",
   "rust.skip_time": "시간 초과",
   "rust.skip_unavailable": "`{id}`을(를) 사용할 수 없거나 가격이 없습니다",
   "rust.skip_wrong_base": "{label}은(는) `{base}`입니다",

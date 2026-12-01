@@ -231,7 +231,8 @@ impl EnginePlanner {
         let Some(base) = target
             .base_type
             .as_deref()
-            .and_then(|n| self.engine.data().bases.iter().find(|b| b.name == n))
+            .and_then(|n| crate::from_parsed::base_named(&self.engine.data().bases, n))
+            .map(|i| &self.engine.data().bases[i])
         else {
             return Ok((None, Vec::new()));
         };
@@ -508,7 +509,7 @@ impl EnginePlanner {
         }
         // Desecrated rows need a desecration method that applies to the base.
         let level = item_level.unwrap_or(MAX_ITEM_LEVEL);
-        if !self.can_desecrate(tags, level) {
+        if !self.can_desecrate(&base.id, tags, level) {
             for (i, stat) in stat_rows.iter().enumerate() {
                 if stat.origin == StatOrigin::Desecrated && req_of_row[i].is_some() {
                     issues.push(CraftIssue::NoDesecration {
@@ -1240,9 +1241,10 @@ impl EnginePlanner {
     }
 
     /// Whether a desecration method of the data (bones) applies to a rare of the base.
-    fn can_desecrate(&self, tags: &[String], level: u32) -> bool {
+    fn can_desecrate(&self, base: &str, tags: &[String], level: u32) -> bool {
         self.engine.data().methods.iter().any(|m| {
-            m.requires.rarity.contains(&Rarity::Rare)
+            self.engine.usable_on(base, &m.id)
+                && m.requires.rarity.contains(&Rarity::Rare)
                 && (m.requires.any_tag.is_empty()
                     || m.requires.any_tag.iter().any(|t| tags.contains(t)))
                 && m.requires.max_item_level.is_none_or(|l| level <= l)

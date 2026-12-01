@@ -617,6 +617,8 @@ export const zhCN: Catalog = {
   "rust.skip_policy_unsettled": "策略的数值未收敛；模板仍参与排序",
   "rust.skip_prefix_cap": "目标需要 {need} 个前缀，稀有物品最多 {cap} 个",
   "rust.skip_suffix_cap": "目标需要 {need} 个后缀，稀有物品最多 {cap} 个",
+  "rust.skip_prefix_cap_magic": "目标需要 {need} 个前缀，魔法物品最多 {cap} 个",
+  "rust.skip_suffix_cap_magic": "目标需要 {need} 个后缀，魔法物品最多 {cap} 个",
   "rust.skip_time": "时间用完",
   "rust.skip_unavailable": "`{id}` 不可用或没有价格",
   "rust.skip_wrong_base": "{label} 是 `{base}`",

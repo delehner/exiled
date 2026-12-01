@@ -617,6 +617,8 @@ export const ja: Catalog = {
   "rust.skip_policy_unsettled": "方針の値が収束しませんでした。テンプレートは引き続き順位に入ります",
   "rust.skip_prefix_cap": "目標にはプレフィックスが {need} 必要ですが、レアは {cap} まで",
   "rust.skip_suffix_cap": "目標にはサフィックスが {need} 必要ですが、レアは {cap} まで",
+  "rust.skip_prefix_cap_magic": "目標にはプレフィックスが {need} 必要ですが、マジックは {cap} まで",
+  "rust.skip_suffix_cap_magic": "目標にはサフィックスが {need} 必要ですが、マジックは {cap} まで",
   "rust.skip_time": "時間切れ",
   "rust.skip_unavailable": "`{id}` は利用できないか価格がありません",
   "rust.skip_wrong_base": "{label} は `{base}` です",
