@@ -2,18 +2,18 @@
 
 ### Requirement: Todo preço vem da liga selecionada
 
-Todo preço, busca de trade, cache e download SHALL usar a liga selecionada em Settings, listada ou digitada como está. Em branco, o app SHALL usar a única liga softcore atual (nas `economyLeagues` do poe.ninja ou atual no poe2scout; Standard e Hardcore nunca); com mais de uma, MUST NOT escolher. Liga sem dados SHALL ser erro, nunca dados de outra liga.
+Todo preço, busca de trade, cache e download SHALL usar a liga selecionada em Settings, listada ou digitada como está. Em branco, SHALL usar a única liga softcore atual da lista de ligas (Standard e Hardcore nunca); com mais de uma, MUST NOT escolher. Liga sem dados SHALL ser erro, nunca dados de outra liga.
 
 Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/lib.rs` (`blank_league`, `refresh`), `src-tauri/src/league.rs`, `src/App.svelte`
 
 #### Scenario: Duas ligas atuais e campo em branco
 
-- **WHEN** o poe.ninja lista Forbidden Rites e Runes of Aldur (mesmo que o poe2scout só cite uma) e o campo League está em branco
+- **WHEN** o site de trade ou o poe.ninja lista Forbidden Rites e Runes of Aldur (mesmo que o poe2scout só cite uma) e o campo League está em branco
 - **THEN** o app não precifica e mostra `no_league`
 
 #### Scenario: Segunda liga começa com o app aberto
 
-- **WHEN** o campo League está em branco, o app precifica a única liga atual e o poe.ninja passa a listar uma segunda
+- **WHEN** o campo League está em branco, o app precifica a única liga atual e a lista de ligas passa a ter uma segunda
 - **THEN** na próxima checagem da lista o app para de precificar e mostra `no_league`
 
 #### Scenario: Trocar de liga
@@ -21,27 +21,59 @@ Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/lib.rs` (`blank_le
 - **WHEN** o jogador troca a liga em Settings
 - **THEN** o preço mostrado some, o preço do último check é descartado e o próximo check usa só a nova liga
 
-### Requirement: Lista de ligas do poe.ninja e do poe2scout
+### Requirement: Lista de ligas do site de trade, do poe.ninja e do poe2scout
 
-As sugestões do campo **League** SHALL juntar as `economyLeagues` do poe.ninja (`index-state`) com a lista do poe2scout, sem repetir nomes, ligas atuais primeiro. A do poe.ninja SHALL ficar em cache por 30 minutos e MUST NOT ser pedida de novo por 1 minuto após falha; sem ela, vale só a do poe2scout.
+A lista de ligas SHALL vir primeiro do site de trade (`trade2/data/leagues`, realm `poe2`), só com o trade ligado e pelo cliente e limitador do trade; poe.ninja (`economyLeagues`) e poe2scout (ligas atuais) SHALL ser reserva, sem repetir nomes. Ordem: desafio softcore, desafio HC, Standard, Hardcore. Ligas passadas, SSF e privadas MUST NOT entrar.
 
-Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/ninja.rs` (`Client::leagues`)
+Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/trade/mod.rs` (`download_leagues`)
 
-#### Scenario: poe2scout cita só uma liga
+#### Scenario: Duas ligas no ar
 
-- **WHEN** o poe2scout lista só Runes of Aldur como atual e o poe.ninja lista Forbidden Rites e Runes of Aldur
-- **THEN** o campo League sugere as duas, mais as HC, Standard e Hardcore
+- **WHEN** o site de trade lista Forbidden Rites, Runes of Aldur, as HC delas, Standard e Hardcore, e o poe2scout só cita Runes of Aldur
+- **THEN** o seletor mostra as seis, nesta ordem: Forbidden Rites, Runes of Aldur, HC Forbidden Rites, HC Runes of Aldur, Standard, Hardcore
+
+#### Scenario: Trade desligado
+
+- **WHEN** o jogador está com o trade desligado
+- **THEN** o site de trade não é consultado e a lista vem do poe.ninja e do poe2scout
+
+### Requirement: Lista de ligas sempre atualizada
+
+A lista SHALL ser pedida ao iniciar, a cada 30 min e ao abrir Settings com mais de 5 min; a última lista boa SHALL ir para `leagues.json` e valer quando nenhuma fonte responde. O poe.ninja MUST NOT ser pedido de novo por 1 min após falha. Cada busca SHALL logar uma linha por fonte (contagem ou falha).
+
+Código: `src-tauri/src/league.rs`, `crates/pricing/src/lib.rs` (`refresh_leagues`)
+
+#### Scenario: Início sem internet
+
+- **WHEN** o app inicia e nenhuma fonte responde
+- **THEN** o seletor mostra a última lista salva
 
 #### Scenario: poe.ninja fora do ar
 
 - **WHEN** o poe.ninja não responde
-- **THEN** as sugestões vêm só do poe2scout e o poe.ninja só é consultado de novo depois de 1 minuto
+- **THEN** a lista vem das outras fontes e o poe.ninja só é consultado de novo depois de 1 minuto
+
+### Requirement: Seletor de liga com a lista inteira
+
+O campo **League** em Settings SHALL ser um seletor com toda a lista de ligas, sem filtrar pelo valor atual, mais "Outra…" para digitar qualquer nome. A liga escolhida ou digitada SHALL ser sempre a usada.
+
+Código: `src/lib/SettingsPanel.svelte`
+
+#### Scenario: Seletor com todas as ligas
+
+- **WHEN** a liga Runes of Aldur está selecionada e o jogador abre o seletor
+- **THEN** o seletor mostra todas as ligas da lista, não só as que contêm "Runes of Aldur"
+
+#### Scenario: Liga digitada
+
+- **WHEN** o jogador escolhe "Outra…" e digita um nome que nenhuma fonte lista
+- **THEN** a liga digitada é salva e usada como foi digitada
 
 ## MODIFIED Requirements
 
 ### Requirement: Painel de configurações
 
-O painel SHALL oferecer: preço de raros pelo trade (com nota de API não oficial), faixa ±%, liga (sugestões do poe.ninja e do poe2scout, campo livre), ler o log do jogo (com nota do que é lido), caminho do `Client.txt`, os atalhos e "Copy the item for me" (com nota do Ctrl+C único). Uma falha ao salvar MUST restaurar os valores anteriores e mostrar o erro.
+O painel SHALL oferecer: preço de raros pelo trade (com nota de API não oficial), faixa ±%, liga (seletor com a lista de ligas e "Outra…"), ler o log do jogo (com nota do que é lido), caminho do `Client.txt`, os atalhos e "Copy the item for me" (com nota do Ctrl+C único). Uma falha ao salvar MUST restaurar os valores anteriores e mostrar o erro.
 
 Código: `src/lib/SettingsPanel.svelte`, `src/lib/HotkeyField.svelte`, `src/lib/types.ts`
 
@@ -49,3 +81,4 @@ Código: `src/lib/SettingsPanel.svelte`, `src/lib/HotkeyField.svelte`, `src/lib/
 
 - **WHEN** o backend recusa a gravação
 - **THEN** o painel volta aos valores anteriores e mostra `Could not save settings: <motivo>`
+

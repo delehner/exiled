@@ -2,7 +2,7 @@
 
 ### Requirement: Liga atual seguida sem reiniciar
 
-Sem liga definida, o app SHALL usar a única liga softcore atual (poe.ninja e poe2scout) e reconsultar a lista a cada 10 minutos; ao mudar a liga atual, SHALL baixar os preços da nova e MUST NOT servir preços de outra; com duas atuais, MUST NOT precificar. A configuração **League** SHALL fixar uma liga (em branco = atual), aplicada na próxima consulta sem reinício.
+Sem liga definida, o app SHALL usar a única liga softcore atual da lista de ligas, reconsultada a cada 10 minutos; ao mudar a liga atual, SHALL baixar os preços da nova e MUST NOT servir preços de outra; com duas atuais, MUST NOT precificar. **League** SHALL fixar uma liga (em branco = atual), sem reinício.
 
 Código: `crates/pricing/src/lib.rs` (`set_league`, `refresh`, `blank_league`), `src-tauri/src/league.rs`
 

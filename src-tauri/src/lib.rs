@@ -345,6 +345,7 @@ pub fn run() {
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             state.pricer.load_pins(pins::load(&config_dir));
+            state.pricer.seed_leagues(league::load_saved(&config_dir));
             state.gear.push_to_builds(&state);
             state.targets.push_to_builds(&state);
             app.manage(state.clone());
@@ -367,6 +368,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || {
                 log_state.game_log.apply(&log_app, &log_state.settings());
             });
+            league::start(state.clone());
             let warm = state.clone();
             tauri::async_runtime::spawn(async move {
                 let state = warm;
