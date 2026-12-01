@@ -616,6 +616,8 @@ export interface WealthSnapshot {
 
 /** `wealth::WealthView`. */
 export interface WealthView {
+  /** The league shown: the one selected in Settings (only its snapshots and counts). */
+  league: string;
   snapshots: WealthSnapshot[];
   currencies: string[];
   last_counts: Record<string, number>;

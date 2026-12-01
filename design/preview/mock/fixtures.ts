@@ -540,6 +540,7 @@ const snap = (ago: number, currency: number, gear: number, counts: Record<string
   gear_priced_at: NOW - ago * day,
 });
 const WEALTH: WealthView = {
+  league: LEAGUE,
   snapshots: [
     snap(6, 410, 520, { "Divine Orb": 1, "Exalted Orb": 150 }),
     snap(4, 690, 610, { "Divine Orb": 2, "Exalted Orb": 170 }),

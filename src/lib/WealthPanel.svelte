@@ -39,11 +39,11 @@
 
   const unit = $derived(unitOf("wealth"));
 
-  // One chart per league (prices and stashes don't carry over): the current league by
-  // default (poe2scout's, else the latest snapshot's), others from the selector.
+  // One league only (prices and stashes don't carry over): the backend sends just the
+  // league selected in Settings, so no other league's snapshots or counts reach here.
   let leagueChoice = $state<string | null>(null);
   const leagues = $derived([...new Set((data?.snapshots ?? []).map((s) => s.league ?? ""))]);
-  const league = $derived(leagueChoice ?? money.rates?.league ?? data?.snapshots.at(-1)?.league ?? "");
+  const league = $derived(data?.league ?? "");
   const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
   const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
 
