@@ -24,18 +24,18 @@ Código: `crates/pricing/src/wealth.rs` (`Snapshot::wealth_snapshot`), `src-taur
 
 ### Requirement: Snapshots locais e limitados
 
-Os snapshots SHALL ficar em `wealth.json` no diretório de configuração do app, em ordem de tempo, no máximo 500 (os mais antigos saem), e só ser criados no clique do jogador; o jogador SHALL poder apagar um snapshot. Arquivo inválido ou de versão mais nova SHALL ser ignorado (começa vazio) e um snapshot inválido SHALL ser descartado sozinho. Nada MUST sair da máquina.
+Os snapshots SHALL ficar em `wealth.json` na configuração do app, por liga, em ordem de tempo, no máximo 500 por liga (os mais antigos saem), criados só no clique do jogador, que SHALL poder apagar um da liga selecionada. Arquivo inválido ou mais novo SHALL ser ignorado (começa vazio); um snapshot inválido SHALL ser descartado sozinho. Nada MUST sair da máquina.
 
-Código: `crates/pricing/src/wealth.rs` (`WealthLog`, `WEALTH_CAP`, `WEALTH_VERSION`), `src-tauri/src/wealth.rs`
+Código: `crates/pricing/src/wealth.rs` (`WealthLog`, `LeagueWealth`, `WEALTH_CAP`, `WEALTH_VERSION`), `src-tauri/src/wealth.rs`
 
 #### Scenario: Limite
 
-- **WHEN** há 500 snapshots e o jogador adiciona outro
-- **THEN** o mais antigo sai e ficam 500
+- **WHEN** há 500 snapshots numa liga e o jogador adiciona outro nela
+- **THEN** o mais antigo dessa liga sai, ficam 500, e as outras ligas não mudam
 
 ### Requirement: Gráfico do valor
 
-A aba Wealth SHALL mostrar um gráfico SVG (sem biblioteca) por liga (a atual por padrão, as outras num seletor) com as linhas total, moeda e equipamento, na unidade escolhida: em divines pelo preço do divine de cada snapshot, nas outras unidades pelas taxas atuais; sem preço para a unidade em algum snapshot, o gráfico SHALL usar a moeda base e avisar.
+A aba Wealth SHALL mostrar um gráfico SVG (sem biblioteca) só da liga selecionada em Settings, com as linhas total, moeda e equipamento, na unidade escolhida: em divines pelo preço do divine de cada snapshot, nas outras unidades pelas taxas atuais; sem preço para a unidade em algum snapshot, o gráfico SHALL usar a moeda base e avisar.
 
 Código: `src/lib/WealthPanel.svelte`
 

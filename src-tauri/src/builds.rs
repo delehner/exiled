@@ -688,17 +688,16 @@ pub async fn get_build_cost(
     })
 }
 
-/// The league prices are for: the one set, else poe2scout's current one (asking it when
-/// not known yet). `None` when poe2scout is down and no league is set.
+/// The league prices are for: the one set, else the single current league (asking for it
+/// when not known yet). `None` when no league is set and none is decidable (two leagues
+/// running, or the league lists unavailable): never a cached snapshot's league.
 pub(crate) async fn current_league(state: &State) -> Option<String> {
     if let Some(league) = state.pricer.current_league() {
         return Some(league);
     }
-    let rates = state.pricer.rates_snapshot().await;
-    state
-        .pricer
-        .current_league()
-        .or_else(|| rates.map(|r| r.league.clone()))
+    // Refreshes `detected` when due; the snapshot itself is not a league source.
+    let _ = state.pricer.rates_snapshot().await;
+    state.pricer.current_league()
 }
 
 /// Prices the active build. Only the "Price this build" (`mode` all, the default) and

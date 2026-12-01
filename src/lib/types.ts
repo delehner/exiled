@@ -292,9 +292,12 @@ export interface Settings {
 /** Mirrors `settings::AssistantProvider`. */
 export type AssistantProvider = "anthropic";
 
-/** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
+/** A league of the picker (`get_leagues`): poe.ninja's economy leagues merged with
+ * poe2scout's, as a suggestion for the league field. */
 export interface LeagueInfo {
   name: string;
+  /** The league prices are of while the setting is blank: one at most, none when two
+   * leagues run at once. */
   current: boolean;
 }
 

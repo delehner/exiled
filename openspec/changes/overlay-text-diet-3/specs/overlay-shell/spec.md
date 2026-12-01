@@ -6,15 +6,21 @@ Toda ação SHALL ser um ícone com no máximo uma palavra; ação de ícone ine
 
 Código: `src/lib/ItemHub.svelte`, `src/lib/UpgradesPanel.svelte`, `src/lib/CraftPanel.svelte`, `src/lib/FilterPanel.svelte`
 
-#### Scenario: Barra de ações de um raro
-
-- **WHEN** o jogador confere um anel raro
-- **THEN** a barra mostra um funil (Filtros), "Preço", "Anúncios", uma bigorna (Guia de craft) e "Comprar" numa linha, e cada ícone sem palavra diz o nome no leitor de tela e no hover
-
 #### Scenario: Melhorias sem build
 
 - **WHEN** não há build importada
 - **THEN** a tela mostra "Nenhuma build importada.", uma dica com a explicação e o botão "Abrir Build"
+
+### Requirement: Barra de ações do item só com ícones
+
+A barra de ações do item (Filtros, Preço, Anúncios, Guia de craft, Comprar e o (i) no fim) SHALL mostrar só ícones, sem palavra, do mesmo tamanho e igualmente espaçados. Cada botão MUST ter `aria-label` e `title` no idioma do overlay e foco visível pelo teclado.
+
+Código: `src/lib/ItemHub.svelte`
+
+#### Scenario: Barra de ações de um raro
+
+- **WHEN** o jogador confere um anel raro
+- **THEN** a barra mostra numa linha só ícones (funil de Filtros, Preço, Anúncios, bigorna do Guia de craft, Comprar e o (i)), do mesmo tamanho e igualmente espaçados, e cada um diz o nome no leitor de tela e no hover
 
 ### Requirement: Ajuda das Configurações em dica
 

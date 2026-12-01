@@ -548,7 +548,11 @@
       />
     {/key}
   {:else if nav.route.view === "wealth"}
-    <WealthPanel {clickThrough} onopenbuild={() => navigate({ view: "build" })} />
+    <WealthPanel
+      {clickThrough}
+      onopenbuild={() => navigate({ view: "build" })}
+      onopensettings={() => navigate({ view: "settings" })}
+    />
   {:else if nav.route.view === "agent"}
     {#key nav.route}
       <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
