@@ -70,8 +70,8 @@ export function resetHub(pricing: boolean, autoListings: boolean) {
 }
 
 /** A "Search again" finished (`quote` null = no listings): its result replaces what was shown. */
-export function searchedAgain(quote: Quote | null, searched: TradeFilters, changed: boolean) {
-  applySearch(hub, quote, searched, changed);
+export function searchedAgain(seq: number, quote: Quote | null, searched: TradeFilters, changed: boolean) {
+  applySearch(hub, seq, quote, searched, changed);
 }
 
 /** A new price check of the item arrived. */

@@ -426,6 +426,12 @@ pub trait RarePriceSource: Send + Sync {
         None
     }
 
+    /// Splits a magic item's name line with the base list already in memory (never a
+    /// request): see [`item_parser::resolve_magic_base`]. `false` when nothing changed.
+    fn resolve_base(&self, _item: &mut Item) -> bool {
+        false
+    }
+
     /// How long until one more search and fetch would pass the source's rate limiter;
     /// zero when they would pass now.
     fn ready_in(&self) -> Duration {
@@ -923,6 +929,13 @@ impl Pricer {
             return None;
         }
         self.rare.editable_search(item, options.clamped())
+    }
+
+    /// The base of a magic item from simple text, from the trade site's base list when it
+    /// is already in memory (no request; the trade search loads it once a day). For the
+    /// item view; `false` when nothing changed.
+    pub fn resolve_base(&self, item: &mut Item) -> bool {
+        self.rare.resolve_base(item)
     }
 
     /// The item's default trade search as editable filters, for the item view's "Filters"

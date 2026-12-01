@@ -1114,3 +1114,41 @@ fn equipment_has_no_stack() {
     let item = parse(&fixture("rare_ring_simple")).unwrap();
     assert!(item.stack_size.is_none());
 }
+
+#[test]
+fn simple_magic_base_is_the_longest_known_base_in_the_line() {
+    let known = [
+        "Gauze Wraps",
+        "Runeforged Gauze Wraps",
+        "Ruby",
+        "Ruby Charm",
+    ];
+    let is_base = |b: &str| known.contains(&b);
+
+    let mut gloves = parse(&fixture("magic_gloves_simple")).unwrap();
+    assert!(item_parser::resolve_magic_base(&mut gloves, is_base));
+    assert_eq!(gloves.base_type, "Gauze Wraps");
+    assert_eq!(
+        gloves.name.as_deref(),
+        Some("Glinting Gauze Wraps of Skill")
+    );
+
+    let text = "Item Class: Gloves\nRarity: Magic\nGlinting Runeforged Gauze Wraps\n--------\nItem Level: 5\n--------\nAdds 2 to 3 Physical Damage to Attacks\n";
+    let mut longer = parse(text).unwrap();
+    assert!(item_parser::resolve_magic_base(&mut longer, is_base));
+    assert_eq!(longer.base_type, "Runeforged Gauze Wraps");
+
+    // Unknown base, or a base already split from advanced text: nothing changes.
+    let text = "Item Class: Gloves\nRarity: Magic\nGlinting Made Up Wraps\n--------\nItem Level: 5\n--------\nAdds 2 to 3 Physical Damage to Attacks\n";
+    let mut unknown = parse(text).unwrap();
+    assert!(!item_parser::resolve_magic_base(&mut unknown, is_base));
+    assert_eq!(unknown.base_type, "Glinting Made Up Wraps");
+    assert_eq!(unknown.name, None);
+    let mut advanced = parse(&fixture("magic_gloves_advanced")).unwrap();
+    let before = advanced.clone();
+    assert!(!item_parser::resolve_magic_base(&mut advanced, |_| true));
+    assert_eq!(advanced, before);
+    // Only magic items.
+    let mut normal = parse(&fixture("normal_gloves")).unwrap();
+    assert!(!item_parser::resolve_magic_base(&mut normal, is_base));
+}

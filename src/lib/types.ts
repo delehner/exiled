@@ -101,7 +101,7 @@ export interface ToggleFilter {
   value: boolean;
 }
 
-export type TradeRarity = "normal" | "nonunique" | "unique";
+export type TradeRarity = "normal" | "magic" | "nonunique" | "unique";
 
 export interface TradeFilters {
   stats: StatFilter[];
