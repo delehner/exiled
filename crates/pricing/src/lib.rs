@@ -1425,7 +1425,7 @@ mod tests {
 
     const OMEN: &str =
         "Item Class: Omens\nRarity: Currency\nOmen of Amelioration\n--------\nStack Size: 3/10";
-    const NINJA_RITUAL: &str = r#"{"core":{"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine"},"lines":[{"id":"omen-of-amelioration","primaryValue":0.0459,"volumePrimaryValue":46}],"items":[{"id":"omen-of-amelioration","name":"Omen of Amelioration","category":"Ritual"}]}"#;
+    const NINJA_RITUAL: &str = include_str!("fixtures/ninja_ritual.json");
     const NINJA_EMPTY: &str = r#"{"core":{"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine"},"lines":[],"items":[]}"#;
 
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
@@ -1462,7 +1462,7 @@ mod tests {
 
         let q = omen(&pricer).await;
         assert_eq!((q.source.as_str(), q.league.as_str()), ("poe.ninja", "B"));
-        assert!((q.value - 20.01).abs() < 0.01, "{}", q.value);
+        assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
         assert!(q.fetched_at.is_some() && !q.ninja_unreachable);
         assert!(seen.lock().unwrap().iter().all(|p| p.contains("league=B&")));
         let requests = seen.lock().unwrap().len();

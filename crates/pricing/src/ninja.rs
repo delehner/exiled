@@ -6,7 +6,8 @@
 //! is simply absent, never replaced by another league. A category that fails (429, 5xx,
 //! timeout) keeps what it had and is asked again on the next check; the whole download is
 //! capped at `TOTAL_CAP`. When poe.ninja cannot be reached (some ISPs block it) and there is
-//! nothing cached, it is left alone for `UNREACHABLE` and poe2scout answers as an estimate.
+//! nothing cached, it is left alone for `UNREACHABLE` (a minute, so a VPN turned on works on
+//! the next click; never saved to disk) and poe2scout answers as an estimate.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -33,7 +34,7 @@ pub(crate) const CATEGORIES: &[&str] = &[
     "Verisium",
 ];
 
-pub(crate) const UNREACHABLE: Duration = Duration::from_secs(30 * 60);
+pub(crate) const UNREACHABLE: Duration = Duration::from_secs(60);
 /// Cached prices older than this are not served.
 pub(crate) const FRESH: Duration = Duration::from_secs(3 * 60 * 60);
 const TOTAL_CAP: Duration = Duration::from_secs(8);
@@ -331,7 +332,10 @@ impl Client {
                     Some(cat) => {
                         state.categories.insert(category, cat);
                     }
-                    None => failed = true,
+                    None => {
+                        log::warn!("poe.ninja {category}: answer not understood");
+                        failed = true;
+                    }
                 },
                 Fetched::Nothing => {
                     state.categories.insert(category, Category::empty());
@@ -344,6 +348,11 @@ impl Client {
             }
         }
         state.failed_at = failed.then(Instant::now);
+        log::info!(
+            "poe.ninja prices for {league}: {} categories cached{}",
+            state.categories.len(),
+            if failed { " (some failed)" } else { "" }
+        );
         let has_data = Self::merged(&state).is_some();
         state.unreachable_since = (unreachable && !has_data).then(Instant::now);
         Self::answer(&state)
@@ -363,7 +372,7 @@ impl Client {
                 crate::encode(league)
             );
             let category = *category;
-            set.spawn(async move { (category, Self::one(&http, &url).await) });
+            set.spawn(async move { (category, Self::one(&http, &url, category).await) });
         }
         let mut done = Vec::new();
         let _ = tokio::time::timeout(TOTAL_CAP, async {
@@ -383,16 +392,28 @@ impl Client {
         done
     }
 
-    async fn one(http: &reqwest::Client, url: &str) -> Fetched {
+    async fn one(http: &reqwest::Client, url: &str, category: &str) -> Fetched {
         match http.get(url).send().await {
             Ok(res) if res.status().is_success() => match res.bytes().await {
                 Ok(body) => Fetched::Body(body.to_vec()),
-                Err(_) => Fetched::Failed,
+                Err(e) => {
+                    log::warn!("poe.ninja {category}: body not read ({})", e.without_url());
+                    Fetched::Failed
+                }
             },
             Ok(res) if res.status() == reqwest::StatusCode::NOT_FOUND => Fetched::Nothing,
-            Ok(_) => Fetched::Failed,
-            Err(e) if e.is_connect() || e.is_timeout() => Fetched::Unreachable,
-            Err(_) => Fetched::Failed,
+            Ok(res) => {
+                log::warn!("poe.ninja {category}: HTTP {}", res.status().as_u16());
+                Fetched::Failed
+            }
+            Err(e) if e.is_connect() || e.is_timeout() => {
+                log::warn!("poe.ninja {category}: not reached ({})", e.without_url());
+                Fetched::Unreachable
+            }
+            Err(e) => {
+                log::warn!("poe.ninja {category}: request failed ({})", e.without_url());
+                Fetched::Failed
+            }
         }
     }
 }
@@ -401,8 +422,8 @@ impl Client {
 mod tests {
     use super::*;
 
-    pub(crate) const CURRENCY: &str = r#"{"core":{"items":[],"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine","secondary":"chaos"},"lines":[{"id":"exalted-orb","primaryValue":0.0022935,"volumePrimaryValue":9000},{"id":"chaos-orb","primaryValue":0.05}],"items":[{"id":"exalted-orb","name":"Exalted Orb","category":"Currency"},{"id":"chaos-orb","name":"Chaos Orb","category":"Currency"}]}"#;
-    pub(crate) const RITUAL: &str = r#"{"core":{"items":[],"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine"},"lines":[{"id":"omen-of-amelioration","primaryValue":0.047,"volumePrimaryValue":47,"sparkline":{"totalChange":1,"data":[]}},{"id":"omen-of-light","primaryValue":1.5,"volumePrimaryValue":3}],"items":[{"id":"omen-of-amelioration","name":"Omen of Amelioration","category":"Ritual"},{"id":"omen-of-light","name":"Omen of Light","category":"Ritual"}]}"#;
+    pub(crate) const CURRENCY: &str = include_str!("fixtures/ninja_currency.json");
+    pub(crate) const RITUAL: &str = include_str!("fixtures/ninja_ritual.json");
 
     #[test]
     fn prices_per_unit_in_exalted_or_divine() {
@@ -412,13 +433,13 @@ mod tests {
         let l = Loaded::merge("Runes of Aldur", &cats);
         let q = l.quote("Omen of Amelioration").unwrap();
         assert_eq!(q.unit, "Exalted Orb");
-        assert!((q.value - 20.492).abs() < 1e-3, "{}", q.value);
-        assert_eq!(q.volume, Some(1000));
+        assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
+        assert_eq!(q.volume, Some(18));
         assert_eq!(q.source, "poe.ninja");
         assert!(q.fetched_at.is_some());
         let d = l.quote("omen of light").unwrap();
         assert_eq!(d.unit, "Divine Orb");
-        assert_eq!(d.value, 1.5);
+        assert_eq!(d.value, 9.55);
         assert_eq!(l.quote("Divine Orb").unwrap().unit, "Divine Orb");
         assert_eq!(l.quote("Exalted Orb").unwrap().value, 1.0);
         assert!(l.quote("Unknown").is_none());
@@ -429,5 +450,28 @@ mod tests {
         let body = RITUAL.replace("\"primary\":\"divine\"", "\"primary\":\"chaos\"");
         assert!(Category::parse(body.as_bytes()).is_none());
         assert!(Category::parse(b"<html>").is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "hits the live poe.ninja"]
+    async fn live_omen_price() {
+        let client = Client::new(
+            "https://poe.ninja",
+            "exiled/0.2.0 (+https://exiled.denilsonlehner.com)",
+            Duration::from_secs(1800),
+            Duration::from_secs(60),
+        );
+        let started = Instant::now();
+        let answer = client.get("Runes of Aldur").await;
+        eprintln!("took {:?}", started.elapsed());
+        match answer {
+            Answer::Prices(l) => {
+                let q = l.quote("Omen of Amelioration");
+                eprintln!("{q:?} categories={}", l.prices.len());
+                assert!(q.is_some());
+            }
+            Answer::Unreachable => panic!("unreachable"),
+            Answer::NoPrices => panic!("no prices"),
+        }
     }
 }
