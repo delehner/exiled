@@ -38,9 +38,6 @@ pub struct EventBatch {
 #[serde(default)]
 pub struct EventQueue {
     items: VecDeque<EventRecord>,
-    /// The last events queued, for the player's own audit; sent or not, they are only
-    /// here and never leave the machine twice.
-    recent: VecDeque<EventRecord>,
 }
 
 impl EventQueue {
@@ -56,10 +53,6 @@ impl EventQueue {
         if self.items.len() >= MAX_QUEUED {
             self.items.pop_front();
         }
-        if self.recent.len() >= AUDIT_LINES {
-            self.recent.pop_front();
-        }
-        self.recent.push_back(event.clone());
         self.items.push_back(event);
     }
 
@@ -79,15 +72,14 @@ impl EventQueue {
         }
     }
 
-    /// The last events queued, oldest first (at most [`AUDIT_LINES`]).
-    pub fn recent(&self) -> impl Iterator<Item = &EventRecord> {
-        self.recent.iter()
+    /// The events waiting to be sent, oldest first: what the audit view lists.
+    pub fn pending(&self) -> impl ExactSizeIterator<Item = &EventRecord> {
+        self.items.iter()
     }
 
-    /// Drops everything: the queue and the audit list.
+    /// Drops everything.
     pub fn clear(&mut self) {
         self.items.clear();
-        self.recent.clear();
     }
 
     /// Reads the file's JSON; an invalid file (or events that no longer pass the
@@ -95,7 +87,6 @@ impl EventQueue {
     pub fn from_json(json: &str) -> Self {
         let mut q: Self = serde_json::from_str(json).unwrap_or_default();
         q.items.retain(|e| e.validate().is_ok());
-        q.recent.retain(|e| e.validate().is_ok());
         q
     }
 }
@@ -198,20 +189,19 @@ mod tests {
     }
 
     #[test]
-    fn audit_list_keeps_the_last_events_and_clears_with_the_queue() {
+    fn the_audit_view_lists_what_waits_and_clears_with_the_queue() {
         let mut q = EventQueue::default();
         for i in 1..=(AUDIT_LINES as u32 + 3) {
             q.push(ev(i));
         }
-        let recent: Vec<_> = q.recent().collect();
-        assert_eq!(recent.len(), AUDIT_LINES);
-        assert_eq!(recent.last().unwrap().at, AUDIT_LINES as u64 + 3);
-        // Sending takes events out of the queue, not out of the audit list.
+        assert_eq!(q.pending().len(), AUDIT_LINES + 3);
+        assert_eq!(q.pending().last().unwrap().at, AUDIT_LINES as u64 + 3);
+        // What is sent leaves the list: it shows what is sent next, nothing already gone.
         q.take_batch();
-        assert_eq!(q.recent().count(), AUDIT_LINES);
+        assert_eq!(q.pending().len(), 0);
+        q.push(ev(1));
         q.clear();
-        assert_eq!(q.recent().count(), 0);
-        assert!(q.is_empty());
+        assert_eq!(q.pending().len(), 0);
     }
 
     #[test]
