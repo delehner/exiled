@@ -21,8 +21,8 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use crate::{
-    BoxFuture, Error, ItemSearch, Quote, RareOptions, RarePriceSource, RareRequest, RareSearch,
-    encode, http_reason,
+    BoxFuture, Error, ItemSearch, ListingsPage, Quote, RareOptions, RarePriceSource, RareRequest,
+    RareSearch, TradeFilters, encode, http_reason,
 };
 use item_parser::Item;
 use listings::{FetchResponse, SearchResponse};
@@ -37,6 +37,8 @@ const DEFAULT_BACKOFF: Duration = Duration::from_secs(60);
 /// After a failed stat list download, don't ask again on every key press.
 const STATS_BACKOFF: Duration = Duration::from_secs(60);
 const CACHE_CAP: usize = 256;
+/// Listings per fetch: the trade fetch endpoint returns at most ten.
+const PAGE_SIZE: usize = 10;
 
 pub(crate) struct TradeSource {
     http: reqwest::Client,
@@ -49,6 +51,10 @@ pub(crate) struct TradeSource {
     /// (league, listing count + search body) → quote without `skipped_mods` and `filters`
     /// (several filter sets give the same body, e.g. different disabled stats).
     cache: StdMutex<HashMap<(String, String), (Instant, Quote)>>,
+    /// (league, search body) → the listings fetched so far, for "Listings" and "Load more".
+    /// Same lifetime as `cache`; the ids of the whole search stay here, so "Load more" and
+    /// "Copy whisper" never take ids from the webview.
+    pages: StdMutex<HashMap<(String, String), (Instant, ListingsPage)>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,6 +82,7 @@ impl TradeSource {
             static_icons: Mutex::new(None),
             limiter: StdMutex::new(RateLimiter::default()),
             cache: StdMutex::new(HashMap::new()),
+            pages: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -177,7 +184,11 @@ impl TradeSource {
         cache.insert(key, (Instant::now(), quote));
     }
 
-    async fn quote_inner(&self, req: RareRequest<'_>) -> Result<Quote, Error> {
+    /// The filters, the lines left out and the search body of a request.
+    async fn prepare(
+        &self,
+        req: &RareRequest<'_>,
+    ) -> Result<(TradeFilters, Vec<String>, String), Error> {
         let (filters, skipped, body) = match req.search {
             RareSearch::Item(item) => {
                 let search = self.stat_index().await?.filters(item, req.options)?;
@@ -202,25 +213,26 @@ impl TradeSource {
                 (filters.clone(), Vec::new(), body)
             }
         };
-        let body = body.to_string();
-        let n = usize::from(req.options.listings);
-        let key = (req.league.to_string(), format!("{n}:{body}"));
-        if let Some(quote) = self.cached(&key) {
-            return Ok(Quote {
-                skipped_mods: skipped,
-                filters: Some(filters),
-                ..quote
-            });
-        }
+        Ok((filters, skipped, body.to_string()))
+    }
 
-        // Reserve the search and the fetch together: either both fit in the limits, or we
-        // send nothing.
+    /// One search and one fetch of the first `n` results, the pair reserved together in
+    /// the rate limiter: either both fit in the limits, or nothing is sent.
+    async fn search_and_fetch(
+        &self,
+        league: &str,
+        body: String,
+        n: usize,
+    ) -> Result<(SearchResponse, FetchResponse), Error> {
         self.lock_limiter()
             .acquire(&[Policy::Search, Policy::Fetch], Instant::now())
             .map_err(rate_limited)?;
 
-        let league = encode(req.league);
-        let url = format!("{}/api/trade2/search/poe2/{league}", self.base_url);
+        let url = format!(
+            "{}/api/trade2/search/poe2/{}",
+            self.base_url,
+            encode(league)
+        );
         let res = self
             .http
             .post(&url)
@@ -231,13 +243,20 @@ impl TradeSource {
             .map_err(unavailable)?;
         let res = check_status(res, Policy::Search, &self.limiter)
             .await
-            .map_err(|e| unknown_league(e, req.league))?;
+            .map_err(|e| unknown_league(e, league))?;
         let search: SearchResponse = res.json().await.map_err(unavailable)?;
         if search.result.is_empty() || search.total == Some(0) {
             return Err(Error::NoListings);
         }
+        let fetch = self
+            .fetch(&search.id, &search.result[..search.result.len().min(n)])
+            .await?;
+        Ok((search, fetch))
+    }
 
-        let ids = search.result[..search.result.len().min(n)]
+    /// One fetch of up to ten listings of a search. The caller reserved the rate limit.
+    async fn fetch(&self, search_id: &str, ids: &[String]) -> Result<FetchResponse, Error> {
+        let ids = ids
             .iter()
             .map(|id| encode(id))
             .collect::<Vec<_>>()
@@ -245,41 +264,166 @@ impl TradeSource {
         let url = format!(
             "{}/api/trade2/fetch/{ids}?query={}&realm=poe2",
             self.base_url,
-            encode(&search.id)
+            encode(search_id)
         );
         let res = self.http.get(&url).send().await.map_err(unavailable)?;
         let res = check_status(res, Policy::Fetch, &self.limiter).await?;
-        let fetch: FetchResponse = res.json().await.map_err(unavailable)?;
+        res.json().await.map_err(unavailable)
+    }
 
-        let summary = listings::summarize(&fetch, req.rates, n)?;
-        let icon = fetch
-            .result
+    fn page_url(&self, league: &str, search_id: &str) -> String {
+        format!(
+            "{}/trade2/search/poe2/{}/{}",
+            self.base_url,
+            encode(league),
+            encode(search_id)
+        )
+    }
+
+    fn remember_page(&self, key: (String, String), page: ListingsPage) {
+        let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        let ttl = self.cache_ttl;
+        pages.retain(|_, (at, _)| at.elapsed() < ttl);
+        if pages.len() >= CACHE_CAP {
+            pages.clear();
+        }
+        pages.insert(key, (Instant::now(), page));
+    }
+
+    fn page(&self, key: &(String, String)) -> Option<ListingsPage> {
+        let pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        pages
+            .get(key)
+            .filter(|(at, _)| at.elapsed() < self.cache_ttl)
+            .map(|(_, p)| p.clone())
+    }
+
+    fn page_by_search_id(&self, search_id: &str) -> Option<((String, String), ListingsPage)> {
+        let pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        pages
             .iter()
-            .flatten()
-            .find_map(|entry| entry.item.as_ref()?.icon.clone());
-        let quote = Quote {
-            source: "trade".into(),
-            source_url: Some(format!(
-                "{}/trade2/search/poe2/{league}/{}",
-                self.base_url,
-                encode(&search.id)
-            )),
-            league: req.league.to_string(),
-            value: summary.value,
-            unit: summary.unit,
-            low: Some(summary.low),
-            high: Some(summary.high),
-            volume: Some(summary.count),
-            skipped_mods: Vec::new(),
+            .find(|(_, (at, p))| p.search_id == search_id && at.elapsed() < self.cache_ttl)
+            .map(|(k, (_, p))| (k.clone(), p.clone()))
+    }
+
+    fn new_page(
+        &self,
+        league: &str,
+        search: &SearchResponse,
+        fetch: &FetchResponse,
+    ) -> ListingsPage {
+        let listings = listings::to_listings(fetch);
+        ListingsPage {
+            league: league.to_string(),
+            search_id: search.id.clone(),
+            total: search.total.unwrap_or(search.result.len() as u32),
+            has_more: search.result.len() > fetch.result.len(),
+            listings,
+            url: self.page_url(league, &search.id),
             filters: None,
-            icon,
-        };
+            skipped_mods: Vec::new(),
+            ids: search.result.clone(),
+            fetched: fetch.result.len(),
+        }
+    }
+
+    async fn quote_inner(&self, req: RareRequest<'_>) -> Result<Quote, Error> {
+        let (filters, skipped, body) = self.prepare(&req).await?;
+        let n = usize::from(req.options.listings);
+        let key = (req.league.to_string(), format!("{n}:{body}"));
+        if let Some(quote) = self.cached(&key) {
+            return Ok(Quote {
+                skipped_mods: skipped,
+                filters: Some(filters),
+                ..quote
+            });
+        }
+
+        let (search, fetch) = self.search_and_fetch(req.league, body.clone(), n).await?;
+        let summary = listings::summarize(&fetch, req.rates, n)?;
+        let page = self.new_page(req.league, &search, &fetch);
+        let quote = trade_quote(req.league, &page.url, summary, listings::first_icon(&fetch));
+        // The same fetch also answers "Listings" for this search, without another request.
+        self.remember_page((req.league.to_string(), body), page);
         self.remember(key, quote.clone());
         Ok(Quote {
             skipped_mods: skipped,
             filters: Some(filters),
             ..quote
         })
+    }
+
+    /// The first page of listings of a search (ten at most), from the page the last quote
+    /// of the same search fetched when there is one, else one search and one fetch.
+    async fn listings_inner(&self, req: RareRequest<'_>) -> Result<ListingsPage, Error> {
+        let (filters, skipped, body) = self.prepare(&req).await?;
+        let key = (req.league.to_string(), body.clone());
+        let page = match self.page(&key) {
+            Some(page) => page,
+            None => {
+                let (search, fetch) = self
+                    .search_and_fetch(req.league, body.clone(), PAGE_SIZE)
+                    .await?;
+                let page = self.new_page(req.league, &search, &fetch);
+                if page.listings.is_empty() {
+                    return Err(Error::NoConvertibleListings);
+                }
+                // A quote of the same search needs no request of its own.
+                if usize::from(req.options.listings) == PAGE_SIZE
+                    && let Ok(summary) = listings::summarize(&fetch, req.rates, PAGE_SIZE)
+                {
+                    let quote =
+                        trade_quote(req.league, &page.url, summary, listings::first_icon(&fetch));
+                    self.remember(
+                        (req.league.to_string(), format!("{PAGE_SIZE}:{body}")),
+                        quote,
+                    );
+                }
+                self.remember_page(key, page.clone());
+                page
+            }
+        };
+        Ok(ListingsPage {
+            filters: Some(filters),
+            skipped_mods: skipped,
+            ..page
+        })
+    }
+
+    /// The next ten listings of a search the cache still holds: one fetch, no search.
+    /// `Ok(None)` when the search is no longer cached (the player searches again).
+    async fn more_inner(&self, search_id: &str) -> Result<Option<ListingsPage>, Error> {
+        let Some((key, mut page)) = self.page_by_search_id(search_id) else {
+            return Ok(None);
+        };
+        let from = page.fetched;
+        if from >= page.ids.len() {
+            return Ok(Some(page));
+        }
+        let to = page.ids.len().min(from + PAGE_SIZE);
+        self.lock_limiter()
+            .acquire(&[Policy::Fetch], Instant::now())
+            .map_err(rate_limited)?;
+        let fetch = self.fetch(&page.search_id, &page.ids[from..to]).await?;
+        page.fetched = to;
+        page.has_more = to < page.ids.len();
+        page.listings.extend(listings::to_listings(&fetch));
+        self.remember_page(key, page.clone());
+        Ok(Some(page))
+    }
+
+    /// The listing's whisper text, from the cached search; `None` when the search expired
+    /// or the listing has none.
+    fn whisper_inner(&self, search_id: &str, listing_id: &str) -> Option<String> {
+        let (_, page) = self.page_by_search_id(search_id)?;
+        page.listings
+            .into_iter()
+            .find(|l| l.id == listing_id)?
+            .whisper
+    }
+
+    fn page_url_inner(&self, search_id: &str) -> Option<String> {
+        self.page_by_search_id(search_id).map(|(_, p)| p.url)
     }
 }
 
@@ -355,9 +499,44 @@ impl RarePriceSource for TradeSource {
         item_search(&index, item, options).ok()
     }
 
+    fn listings<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<ListingsPage, Error>> {
+        Box::pin(self.listings_inner(req))
+    }
+
+    fn more_listings<'a>(
+        &'a self,
+        search_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ListingsPage>, Error>> {
+        Box::pin(self.more_inner(search_id))
+    }
+
+    fn whisper(&self, search_id: &str, listing_id: &str) -> Option<String> {
+        self.whisper_inner(search_id, listing_id)
+    }
+
+    fn trade_page_url(&self, search_id: &str) -> Option<String> {
+        self.page_url_inner(search_id)
+    }
+
     fn ready_in(&self) -> Duration {
         self.lock_limiter()
             .wait_for(&[Policy::Search, Policy::Fetch], Instant::now())
+    }
+}
+
+fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option<String>) -> Quote {
+    Quote {
+        source: "trade".into(),
+        source_url: Some(url.to_string()),
+        league: league.to_string(),
+        value: summary.value,
+        unit: summary.unit,
+        low: Some(summary.low),
+        high: Some(summary.high),
+        volume: Some(summary.count),
+        skipped_mods: Vec::new(),
+        filters: None,
+        icon,
     }
 }
 
@@ -569,6 +748,64 @@ mod tests {
         );
         assert!(seen[1].starts_with("POST /api/trade2/search/poe2/Standard"));
         assert!(seen[2].starts_with("POST /api/trade2/search/poe2/Standard"));
+    }
+
+    #[tokio::test]
+    async fn listings_load_ten_at_a_time_and_reuse_the_search() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let fetch = include_str!("../../tests/fixtures/trade_fetch.json").to_string();
+        let more = r#"{"result":[{"id":"x1","listing":{"price":{"amount":3,"currency":"divine"},"whisper":"@seller Hi, I would like to buy your item"},"item":{"explicitMods":["+9 to [Strength|Strength]"]}},null]}"#.to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("200 OK", search),
+            ("200 OK", fetch),
+            ("200 OK", more),
+        ]);
+        let pricer = offline_pricer(&url);
+        let item = item_parser::parse(RING).unwrap();
+
+        let page = pricer
+            .listings(RareSearch::Item(&item), RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(page.listings.len(), 10);
+        assert!(page.has_more);
+        assert!(page.total >= 12);
+        assert!(page.url.contains("/trade2/search/poe2/Standard/"));
+        assert!(page.filters.is_some());
+
+        // The quote of the same search reuses the fetch: no new request.
+        let quote = pricer
+            .price_rare(&item, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(quote.volume, Some(8));
+        assert_eq!(seen.lock().unwrap().len(), 3);
+
+        let page = pricer
+            .more_listings(&page.search_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.listings.len(), 11);
+        assert!(!page.has_more);
+        let added = page.listings.last().unwrap();
+        assert_eq!(
+            pricer.whisper(&page.search_id, &added.id).as_deref(),
+            Some("@seller Hi, I would like to buy your item")
+        );
+        assert_eq!(pricer.whisper(&page.search_id, "unknown"), None);
+        assert_eq!(
+            pricer.trade_page_url(&page.search_id).as_deref(),
+            Some(page.url.as_str())
+        );
+        assert!(pricer.more_listings("expired").await.unwrap().is_none());
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 4);
+        assert!(seen[2].starts_with("GET /api/trade2/fetch/"));
+        assert!(seen[3].starts_with("GET /api/trade2/fetch/"));
     }
 
     #[test]

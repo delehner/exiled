@@ -17,7 +17,8 @@
     type Settings,
   } from "./lib/types";
   import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
-  import QuoteView from "./lib/QuoteView.svelte";
+  import ItemHub from "./lib/ItemHub.svelte";
+  import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
@@ -32,7 +33,6 @@
   import TelemetryToggle from "./lib/TelemetryToggle.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
-  import BuildVerdictLine from "./lib/BuildVerdictLine.svelte";
   import Icon, { type IconName } from "./lib/Icon.svelte";
 
   let check = $state<CheckEvent | null>(null);
@@ -64,13 +64,39 @@
     toastTimer = setTimeout(() => (toast = null), 4000);
   }
 
+  /**
+   * A press (its first event) shows the item view, whatever view was open, and starts only
+   * the actions the player turned on in the settings: by default the press just selects
+   * the item. The price and the wealth count are run by the backend on the press; the
+   * listings and the craft view are opened here, once, when the press arrives.
+   */
+  function onCheck(event: CheckEvent) {
+    check = event;
+    const first = event.status === "parsed" || !("item" in event);
+    if (first) {
+      showPriceCheck();
+      const pricing = event.status === "parsed" && event.pricing;
+      const wantsListings = "item" in event && settings.hotkey_show_listings;
+      resetHub(pricing, wantsListings && pricing);
+      if (wantsListings && !pricing) loadListings("listings");
+      if ("item" in event && settings.hotkey_open_craft && CRAFTABLE.includes(event.item.rarity)) {
+        navigate({ view: "craft", target: { kind: "last_checked" } });
+      }
+      return;
+    }
+    if (event.status === "priced" || event.status === "no_price") {
+      hub.pricing = false;
+      hub.edited = null;
+      if (hub.autoListings) {
+        hub.autoListings = false;
+        loadListings("listings");
+      }
+    }
+  }
+
   $effect(() => {
     const unlisten = [
-      listen<CheckEvent>("check", (e) => {
-        check = e.payload;
-        // A new check (its first event) shows the price view, whatever view was open.
-        if (e.payload.status === "parsed" || !("item" in e.payload)) showPriceCheck();
-      }),
+      listen<CheckEvent>("check", (e) => onCheck(e.payload)),
       listen<VendorToast>("vendor-hotkey", (e) => showToast(e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
@@ -372,89 +398,17 @@
   {:else if check.status === "unknown_language"}
     <p class="muted">{t("app.price.unknownLanguage")}</p>
   {:else}
-    {@const item = check.item}
-    <section class="result {item.rarity}" aria-label={t("app.price.section")}>
-      <header class="item">
-        <h2 class="name">{item.name ?? item.base_type}</h2>
-        <p class="meta">
-          {#if item.name}<span>{item.base_type}</span>{/if}
-          {#if item.item_class}<span>{item.item_class}</span>{/if}
-          {#if item.item_level}<span>{t("app.item.ilvl", { level: item.item_level })}</span>{/if}
-          {#if item.stack_size}<span>{t("app.item.stack", { current: item.stack_size.current, max: item.stack_size.max })}</span>{/if}
-          {#if item.corrupted}<span class="corrupted">{t("app.item.corrupted")}</span>{/if}
-          {#if item.language && item.language !== "en"}<span title={t("app.item.languageHint")}>{t("app.item.language", { language: GAME_LANGUAGE_NAMES[item.language] })}</span>{/if}
-        </p>
-      </header>
-      {#if check.status === "parsed"}
-        <p class="muted">{t("app.price.lookingUp")}</p>
-      {:else if check.status === "priced"}
-        {#key check}
-          <QuoteView
-            quote={check.quote}
-            filters={check.quote.filters}
-            skippedMods={check.quote.skipped_mods}
-            {clickThrough}
-          />
-        {/key}
-      {:else if check.reason === "trade_disabled"}
-        <p class="muted">{t("app.price.tradeOff")}</p>
-        <button class="link" onclick={() => navigate({ view: "settings" })}>{t("app.openSettings")}</button>
-      {:else if check.search}
-        <!-- A trade search was built but found no price: offer it for editing. -->
-        {#key check}
-          <QuoteView
-            filters={check.search.filters}
-            skippedMods={check.search.skipped_mods}
-            reason={reasonText(check.reason, check.code)}
-            {clickThrough}
-          />
-        {/key}
-      {:else}
-        <p class="muted">{reasonText(check.reason, check.code)}</p>
-      {/if}
-    </section>
-
-    <!-- Memory only: the build and this check; no request, no clipboard read. -->
-    <BuildVerdictLine {check} />
-
-    <nav class="links" aria-label={t("app.itemActions")}>
-      {#if compareSlots.length === 1}
-        <button
-          class="link"
-          onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-          ><Icon name="compare" size={14} />{t("app.compareTo", { slot: slotName(compareSlots[0]) })}</button
-        >
-      {:else if compareSlots.length}
-        <span class="muted">{t("app.compareToMy")}</span>
-        {#each compareSlots as slot (slot)}
-          <button class="link" onclick={() => navigate({ view: "upgrades", slot, compare: { kind: "last_checked" } })}
-            >{slotName(slot)}</button
-          >
-        {/each}
-      {/if}
-      {#if CRAFTABLE.includes(item.rarity)}
-        <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-          ><Icon name="craft" size={14} />{t("app.craftThis")}</button
-        >
-      {/if}
-      <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
-      <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt(item.name ?? item.base_type) })}
-        ><Icon name="agent" size={14} />{t("app.askAssistant")}</button
-      >
-    </nav>
-
-    {#if item.modifiers.length}
-      <ul class="mods" aria-label={t("app.modifiers")}>
-        {#each item.modifiers as mod}
-          {#each mod.lines as line}
-            <li class={mod.kind}>
-              {line.text}
-              {#if mod.tier}<span class="tier">T{mod.tier}</span>{/if}
-            </li>
-          {/each}
-        {/each}
-      </ul>
-    {/if}
+    {#key hub.seq}
+      <ItemHub
+        {check}
+        {settings}
+        {clickThrough}
+        {compareSlots}
+        onsettings={(s) => (settings = s)}
+        onopensettings={() => navigate({ view: "settings" })}
+        askPrompt={askPrompt(check.item.name ?? check.item.base_type)}
+      />
+    {/key}
   {/if}
 
   {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
@@ -616,19 +570,6 @@
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
   }
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin: 0 0 var(--space-3);
-  }
-  .links .muted {
-    margin: 0;
-  }
-  .links button {
-    font-size: var(--fs-xs);
-  }
   .notice,
   .warning {
     display: flex;
@@ -700,95 +641,6 @@
   }
   .log.missing {
     color: var(--warn);
-  }
-  /* The price check: framed like the site's panels (item-tooltip frame). */
-  .result {
-    position: relative;
-    margin: 0 0 var(--space-3);
-    padding: var(--space-3) var(--space-3) 10px;
-    background: linear-gradient(180deg, var(--surface-2), var(--surface));
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    box-shadow: var(--frame);
-  }
-  .result::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    pointer-events: none;
-    --c: var(--rarity, var(--primary));
-    background: linear-gradient(var(--c), var(--c)) top left / 12px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) top left / 1px 12px no-repeat,
-      linear-gradient(var(--c), var(--c)) top right / 12px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) top right / 1px 12px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom left / 12px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom left / 1px 12px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom right / 12px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom right / 1px 12px no-repeat;
-  }
-  .result.rare { --rarity: var(--r-rare); }
-  .result.unique { --rarity: var(--r-unique); }
-  .result.magic { --rarity: var(--r-magic); }
-  .result.currency { --rarity: var(--r-currency); }
-  .item {
-    margin: 0 0 var(--space-2);
-    padding-bottom: var(--space-2);
-    text-align: center;
-    background: linear-gradient(90deg, transparent, var(--line-strong), transparent) bottom / 100% 1px no-repeat;
-  }
-  .item .name {
-    margin: 0;
-    padding: 0;
-    font-size: var(--fs-lg);
-    letter-spacing: 0.05em;
-    color: var(--rarity, var(--text));
-    background: none;
-  }
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0 var(--space-2);
-    margin: 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .meta span + span::before {
-    content: "·";
-    margin-right: var(--space-2);
-  }
-  .corrupted {
-    color: var(--danger);
-  }
-  .mods {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    font-size: var(--fs-sm);
-    color: var(--r-magic);
-  }
-  .mods li {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding: 3px 0;
-    border-bottom: 1px solid var(--line-soft);
-  }
-  .mods .implicit,
-  .mods .rune,
-  .mods .enchant {
-    color: var(--text-2);
-  }
-  .tier {
-    flex: none;
-    min-width: 24px;
-    font-family: var(--font-display);
-    font-size: var(--fs-2xs);
-    font-weight: 700;
-    text-align: center;
-    color: var(--text-muted);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
   }
   footer {
     margin-top: var(--space-3);

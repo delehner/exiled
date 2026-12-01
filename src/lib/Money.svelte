@@ -2,7 +2,7 @@
   import GameIcon from "./GameIcon.svelte";
   import { formatNumber } from "./i18n/index.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
-  import { iconOf, loadMoney, short } from "./money.svelte";
+  import { iconOf, loadMoney, short } from "./moneyStore.svelte";
 
   // Decimals as the price check always showed them: 2 below 1, 1 below 100, none above.
   const fmt = (n: number) => {

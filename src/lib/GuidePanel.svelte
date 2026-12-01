@@ -381,10 +381,10 @@
     {/if}
 
     {#if guide.gear.length > 0}
-      <h3>
-        {t("guide.gear.title", { level: gearLevel ?? "?" })}
+      <div class="h3row">
+        <h3>{t("guide.gear.title", { level: gearLevel ?? "?" })}</h3>
         <InfoTip label={t("common.moreInfo")}><p>{t("guide.gear.intro")}</p></InfoTip>
-      </h3>
+      </div>
       <ul class="gear">
         {#each guide.gear as g (g.slots[0])}
           {@const slot = g.slots[0]}
@@ -512,6 +512,16 @@
   }
   .kind.gear {
     color: var(--r-rare);
+  }
+  .h3row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .h3row h3 {
+    flex: 1;
+    min-width: 0;
   }
   .progress {
     display: flex;

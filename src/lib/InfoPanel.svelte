@@ -10,6 +10,7 @@
 <style>
   .panel {
     display: block;
+    flex-basis: 100%;
     margin: var(--space-2) 0;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);

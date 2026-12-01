@@ -4,18 +4,24 @@
   import InfoPanel from "./InfoPanel.svelte";
   import InfoTip from "./InfoTip.svelte";
 
-  // One setting row: the control on the first line, its help one tap away behind (i).
-  let { note, children }: { note: Snippet; children: Snippet } = $props();
+  // One setting row: the control on the first line, its help below. Help that discloses what is
+  // read or sent (`visible`) stays on screen next to the control, as the control's
+  // `aria-describedby` target (`id`); any other help is one tap away behind (i).
+  let {
+    note,
+    children,
+    visible = false,
+    id = `note-${Math.random().toString(36).slice(2, 9)}`,
+  }: { note: Snippet; children: Snippet; visible?: boolean; id?: string } = $props();
   let open = $state(false);
-  const id = `note-${Math.random().toString(36).slice(2, 9)}`;
 </script>
 
 <div class="setting">
   <div class="line">
     {@render children()}
-    <InfoTip label={t("common.moreInfo")} bind:open panel={false} />
+    {#if !visible}<InfoTip label={t("common.moreInfo")} bind:open panel={false} controls={id} />{/if}
   </div>
-  {#if open}<InfoPanel {id}>{@render note()}</InfoPanel>{/if}
+  {#if visible}<p {id} class="note">{@render note()}</p>{:else if open}<InfoPanel {id}>{@render note()}</InfoPanel>{/if}
 </div>
 
 <style>
