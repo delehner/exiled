@@ -214,7 +214,8 @@ struct Placed {
 /// The current pill's anchor and drawn size. They arrive in either order: the anchor when
 /// the press shows the pill, the size when the page reports it (`hud_fit`). Each one
 /// places the window with what is known so far, so a size that comes first is kept until
-/// the anchor lands, and the window never stays click-through at the first size.
+/// the anchor lands (an unread cursor), and the window never stays click-through at the
+/// first size.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 struct PillFit {
     id: u64,
@@ -236,13 +237,12 @@ impl PillFit {
         self.placed()
     }
 
-    /// The page drew the pill of press `id` at `size` (logical pixels, bounded).
+    /// The page drew the pill of press `id` at `size` (logical pixels, bounded). Ignored
+    /// for another press: the anchor is stored before the page hears of a pill, so a size
+    /// of another id is an older press's, and must not drop a newer press's anchor.
     fn size(&mut self, id: u64, size: (f64, f64)) -> Option<Placed> {
         if self.id != id {
-            *self = Self {
-                id,
-                ..Self::default()
-            };
+            return None;
         }
         self.size = Some(size);
         self.placed()
@@ -991,12 +991,26 @@ mod tests {
     }
 
     #[test]
-    fn the_size_first_is_kept_until_the_anchor_lands() {
+    fn the_size_is_kept_until_the_anchor_lands() {
+        // The cursor could not be read: no anchor yet, the size waits for it.
         let mut fit = PillFit::default();
+        fit.anchor(7, None);
         assert_eq!(fit.size(7, (79.0, 24.0)), None);
         let placed = fit.anchor(7, Some(AT)).unwrap();
         assert_eq!(placed.size, (79, 24));
         assert!(placed.clickable);
+    }
+
+    #[test]
+    fn an_older_press_size_keeps_the_newer_anchor() {
+        // Press 8 lands between press 7's check and its size.
+        let mut fit = PillFit::default();
+        fit.anchor(7, Some(AT));
+        fit.anchor(8, Some(AT));
+        assert_eq!(fit.size(7, (79.0, 24.0)), None);
+        assert_eq!(fit.anchor, Some(AT));
+        assert_eq!(fit.size, None);
+        assert!(fit.size(8, (60.0, 24.0)).unwrap().clickable);
     }
 
     #[test]
