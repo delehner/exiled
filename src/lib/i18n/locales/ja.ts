@@ -967,6 +967,7 @@ export const ja: Catalog = {
   "settings.inventoryIcons": "インベントリのアイコン",
   "settings.inventoryIcons.note": "ゲームでインベントリを開くと（下のキー）、このセッションで「アイテムを選択」を押したアイテムのマスに ↑ = ↓ と短い価格を表示します。exiled は Path of Exile 2 の実行中にこのキーが押されたことだけを検知します。キーはそのままゲームに届き、ゲームには何も送らず、ほかのキーは見ません。マスはその押下時のマウス位置から求め、画面は読み取りません。もう一度キーを押すか、Esc、または 30 秒でアイコンは消え、ゲームを閉じるとアイテムは忘れます。",
   "settings.inventoryKey": "インベントリのキー",
+  "settings.inventoryKey.press": "キーを押してください…（Esc でキャンセル）",
   "settings.inventoryClear": "消去",
   "settings.inventoryCount": { other: "{count} 個のアイテムを記憶中" },
   "settings.inventoryCalibrate": "調整",

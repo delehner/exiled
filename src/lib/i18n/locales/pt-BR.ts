@@ -967,6 +967,7 @@ export const ptBR: Catalog = {
   "settings.inventoryIcons": "Ícones no inventário",
   "settings.inventoryIcons.note": "Quando você abre o inventário no jogo (a tecla abaixo), o exiled mostra ↑ = ↓ e um preço curto nas células dos itens em que você apertou Selecionar item nesta sessão. O exiled só percebe que a tecla foi apertada, enquanto o Path of Exile 2 roda: a tecla continua chegando ao jogo, nada é enviado a ele e nenhuma outra tecla é observada. A célula vem de onde o mouse estava naquele aperto; nada é lido da tela. Os ícones somem ao apertar a tecla de novo, com Esc ou depois de 30 segundos, e os itens são esquecidos quando o jogo fecha.",
   "settings.inventoryKey": "Tecla do inventário",
+  "settings.inventoryKey.press": "Pressione a tecla… (Esc cancela)",
   "settings.inventoryClear": "Limpar",
   "settings.inventoryCount": { one: "{count} item lembrado", many: "{count} itens lembrados", other: "{count} itens lembrados" },
   "settings.inventoryCalibrate": "Calibrar",

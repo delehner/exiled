@@ -967,6 +967,7 @@ export const es: Catalog = {
   "settings.inventoryIcons": "Iconos en el inventario",
   "settings.inventoryIcons.note": "Al abrir el inventario en el juego (su tecla abajo), exiled muestra ↑ = ↓ y un precio corto en las casillas de los objetos en los que pulsaste Seleccionar objeto en esta sesión. exiled solo nota que la tecla se pulsó, mientras Path of Exile 2 está abierto: la tecla sigue llegando al juego, no se le envía nada y no se observa ninguna otra tecla. La casilla sale de dónde estaba el ratón en esa pulsación; no se lee nada de la pantalla. Los iconos se ocultan al pulsar la tecla otra vez, con Esc o tras 30 segundos, y los objetos se olvidan al cerrar el juego.",
   "settings.inventoryKey": "Tecla del inventario",
+  "settings.inventoryKey.press": "Pulsa la tecla… (Esc cancela)",
   "settings.inventoryClear": "Limpiar",
   "settings.inventoryCount": { one: "{count} objeto recordado", many: "{count} objetos recordados", other: "{count} objetos recordados" },
   "settings.inventoryCalibrate": "Calibrar",

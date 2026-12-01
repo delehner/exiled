@@ -21,6 +21,7 @@
     type F2Opens,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
+  import InventoryKeyField from "./InventoryKeyField.svelte";
   import Setting from "./Setting.svelte";
   import Chip from "./Chip.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
@@ -432,18 +433,12 @@
     {#snippet note()}{t("settings.inventoryIcons.note")}{/snippet}
   </Setting>
   <div class="inventory-row">
-    <label>
-      {t("settings.inventoryKey")}
-      <input
-        class="key"
-        type="text"
-        maxlength="3"
-        spellcheck="false"
-        value={settings.inventory_key}
-        disabled={!loaded || !settings.inventory_icons}
-        onchange={(e) => save({ ...settings, inventory_key: e.currentTarget.value })}
-      />
-    </label>
+    <InventoryKeyField
+      label={t("settings.inventoryKey")}
+      value={settings.inventory_key}
+      disabled={!loaded || !settings.inventory_icons}
+      onsave={(key) => save({ ...settings, inventory_key: key })}
+    />
     <button disabled={!loaded || !settings.inventory_icons} onclick={calibrateInventory}>{t("settings.inventoryCalibrate")}</button>
     {#if settings.inventory_calibration.length > 0}
       <button class="link" onclick={resetCalibration}>{t("settings.inventoryCalibrate.reset")}</button>
@@ -631,10 +626,5 @@
     align-items: center;
     gap: var(--space-2);
     margin: 0 0 var(--space-2);
-  }
-  .inventory-row .key {
-    width: 3.5em;
-    margin-left: var(--space-1);
-    text-align: center;
   }
 </style>

@@ -2,6 +2,12 @@
 //! hotkey on, remembered at their inventory cell, and shown back as the mini HUD's arrow and
 //! a short price on those cells when the player opens the inventory.
 //!
+//! An F2 press on a grid cell remembers the item however the inventory opened (its key,
+//! the stash, a vendor) and marks the inventory open; the inventory key toggles that
+//! belief and shows the icons when its press opens the inventory (`domain::inventory::
+//! Panel`). Each key decision is logged at debug level (the watched key's name only), each
+//! remembered item and each showing of the icons at info level with a count.
+//!
 //! Policy (CLAUDE.md, ADRs 0007 and 0012):
 //! - Nothing is read from the game or the screen. A cell is computed from the cursor
 //!   position at the moment of the player's own F2 press, the game window's client area and
@@ -26,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use domain::GearTrend;
-use domain::inventory::{self as geo, Calibration, Cell, Remembered, ScreenRect};
+use domain::inventory::{self as geo, Calibration, Cell, Panel, Remembered, ScreenRect, Toggle};
 use item_parser::Item;
 use tauri::{AppHandle, Manager};
 
@@ -37,9 +43,6 @@ use crate::{OVERLAY, State, settings};
 const ICONS_FOR: Duration = Duration::from_secs(30);
 /// How long a calibration waits for the inventory key and then for the two clicks.
 const CALIBRATION_FOR: Duration = Duration::from_secs(90);
-/// The inventory counts as open this long after the inventory key opened it (the player may
-/// close it some other way exiled cannot see).
-const OPEN_FOR: Duration = Duration::from_secs(300);
 
 /// What is remembered about an item.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,16 +68,11 @@ pub struct Inventory {
     /// Held while the hook is started or stopped, so the last game start, game end or
     /// settings save always wins (`apply`).
     applying: Mutex<()>,
-    /// When the inventory key last opened the inventory (`None` = believed closed). A press
-    /// is remembered only while it is believed open: the same screen area also holds ground
-    /// labels and other panels.
-    opened: Mutex<Option<Instant>>,
-}
-
-impl Inventory {
-    fn believed_open(&self) -> bool {
-        lock(&self.opened).is_some_and(|at| at.elapsed() < OPEN_FOR)
-    }
+    /// Whether the inventory is believed open ([`Panel`]): the inventory key shows the
+    /// icons only when its press opens it. A Select item press on the grid stores the item
+    /// whatever the belief (the copied item came from that cell, so the inventory is open,
+    /// even when the stash or a vendor opened it) and puts the belief back in step.
+    panel: Mutex<Panel>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -125,17 +123,17 @@ pub fn remember(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64) {
     let Some(inv) = inventory(app) else {
         return;
     };
-    if !inv.believed_open() {
-        return;
-    }
     let Some(client) = game::client_rect() else {
+        log::debug!("inventory: press not remembered: the game is not in front");
         return;
     };
     let Ok(cursor) = app.cursor_position() else {
+        log::debug!("inventory: press not remembered: no cursor position");
         return;
     };
     let grid = geo::grid(client, &settings.inventory_calibration);
     let Some(cell) = grid.cell_at(cursor.x, cursor.y) else {
+        log::debug!("inventory: press not remembered: the cursor is off the inventory grid");
         return;
     };
     let entry = Remembered {
@@ -147,7 +145,19 @@ pub fn remember(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64) {
             price: None,
         },
     };
-    geo::remember(lock(&inv.entries).entry(key(state)).or_default(), entry);
+    let count = {
+        let mut entries = lock(&inv.entries);
+        let list = entries.entry(key(state)).or_default();
+        geo::remember(list, entry);
+        list.len()
+    };
+    // The item came from this cell: the inventory is open, whatever opened it.
+    lock(&inv.panel).seen_open(Instant::now());
+    log::info!(
+        "inventory: item remembered at cell ({}, {}); {count} remembered",
+        cell.column,
+        cell.row
+    );
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
     tauri::async_runtime::spawn(async move {
         if let Some(v) = hud::verdict(&state, &item).await {
@@ -201,6 +211,23 @@ pub fn apply(app: &AppHandle) {
         &settings.inventory_key,
     );
     inv.watching.store(key.is_some(), Ordering::SeqCst);
+    match key.and_then(hotkey::watch::key_name) {
+        Some(name) => log::info!("inventory icons: watching the inventory key {name}"),
+        None => log::info!(
+            "inventory icons: not watching (icons {}, game {}, key {:?})",
+            if settings.inventory_icons {
+                "on"
+            } else {
+                "off"
+            },
+            if crate::lifecycle::in_game(app) {
+                "running"
+            } else {
+                "not running"
+            },
+            settings.inventory_key
+        ),
+    }
     match key {
         Some(vk) => game::watch(app, vk),
         None => game::unwatch(),
@@ -215,7 +242,7 @@ pub fn exited(app: &AppHandle) {
     if let Some(inv) = inventory(app) {
         *lock(&inv.calibrating) = None;
         *lock(&inv.first_click) = None;
-        *lock(&inv.opened) = None;
+        lock(&inv.panel).close();
     }
 }
 
@@ -224,16 +251,20 @@ fn on_key(app: &AppHandle, vk: u16) {
     let Some(inv) = inventory(app) else {
         return;
     };
-    if !inv.watching.load(Ordering::SeqCst)
-        || !crate::lifecycle::in_game(app)
-        || !crate::capture::game_is_foreground()
-    {
+    let name = hotkey::watch::key_name(vk).unwrap_or_default();
+    if !inv.watching.load(Ordering::SeqCst) || !crate::lifecycle::in_game(app) {
+        log::debug!("inventory key {name}: ignored, not watching");
+        return;
+    }
+    if !crate::capture::game_is_foreground() {
+        log::debug!("inventory key {name}: ignored, the game is not in front");
         return;
     }
     let showing = hud::showing(app);
     if vk == hotkey::watch::VK_ESCAPE {
         // Escape closes the game's panels, the inventory included.
-        *lock(&inv.opened) = None;
+        log::debug!("inventory key {name}: inventory believed closed");
+        lock(&inv.panel).close();
         if matches!(
             showing,
             Some(hud::Showing::Inventory | hud::Showing::Calibrate)
@@ -245,26 +276,29 @@ fn on_key(app: &AppHandle, vk: u16) {
         return;
     }
     let Some(client) = game::client_rect() else {
+        log::debug!("inventory key {name}: ignored, no game window");
         return;
     };
-    let calibrating = lock(&inv.calibrating).is_some_and(|until| Instant::now() < until);
+    let now = Instant::now();
+    let calibrating = lock(&inv.calibrating).is_some_and(|until| now < until);
     if calibrating {
-        *lock(&inv.opened) = Some(Instant::now());
+        log::debug!("inventory key {name}: calibrating, inventory believed open");
+        lock(&inv.panel).seen_open(now);
         if showing != Some(hud::Showing::Calibrate) {
             *lock(&inv.first_click) = None;
             hud::show_calibration(app, client, 0);
         }
         return;
     }
-    // The key toggles the inventory: it was open, so this press closes it.
-    if inv.believed_open() {
-        *lock(&inv.opened) = None;
+    // The key toggles the inventory.
+    let toggle = lock(&inv.panel).key(now);
+    log::debug!("inventory key {name}: inventory believed {toggle:?}");
+    if toggle == Toggle::Closed {
         if showing == Some(hud::Showing::Inventory) {
             hud::hide(app);
         }
         return;
     }
-    *lock(&inv.opened) = Some(Instant::now());
     let Some(state) = app.try_state::<Arc<State>>() else {
         return;
     };
@@ -272,9 +306,11 @@ fn on_key(app: &AppHandle, vk: u16) {
     let cells: Vec<hud::IconCell> = lock(&inv.entries)
         .get(&key(&state))
         .map(|entries| {
+            // Every remembered cell, even one without an arrow or a price yet (no build,
+            // the price lookup failed or is off): the HUD marks it, so the player sees it
+            // was remembered.
             entries
                 .iter()
-                .filter(|e| e.data.trend.is_some() || e.data.price.is_some())
                 .map(|e| hud::IconCell {
                     column: e.cell.column,
                     row: e.cell.row,
@@ -285,9 +321,11 @@ fn on_key(app: &AppHandle, vk: u16) {
         })
         .unwrap_or_default();
     if cells.is_empty() {
+        log::debug!("inventory key {name}: no item remembered, no icons");
         return;
     }
     let grid = geo::grid(client, &settings.inventory_calibration);
+    log::info!("inventory: icons shown on {} cells", cells.len());
     hud::show_icons(app, grid.rect(), cells, ICONS_FOR);
 }
 

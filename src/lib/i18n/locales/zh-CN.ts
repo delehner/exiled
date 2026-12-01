@@ -967,6 +967,7 @@ export const zhCN: Catalog = {
   "settings.inventoryIcons": "背包图标",
   "settings.inventoryIcons.note": "在游戏中打开背包时（下面的按键），exiled 会在本次会话中你按过“选择物品”的物品格子上显示 ↑ = ↓ 和简短价格。exiled 只在流放之路 2 运行时察觉这个按键被按下：按键照常传给游戏，不会向游戏发送任何内容，也不会观察其他按键。格子由那次按键时鼠标的位置算出，不读取屏幕。再次按下该键、按 Esc 或 30 秒后图标隐藏，游戏关闭时会忘记这些物品。",
   "settings.inventoryKey": "背包按键",
+  "settings.inventoryKey.press": "按下按键…（Esc 取消）",
   "settings.inventoryClear": "清除",
   "settings.inventoryCount": { other: "已记住 {count} 件物品" },
   "settings.inventoryCalibrate": "校准",
