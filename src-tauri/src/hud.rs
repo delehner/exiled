@@ -11,6 +11,10 @@
 //!   its tooltip. A click on the pill, or the show/hide hotkey, opens the overlay on the
 //!   same item: the overlay already received the press's `check` events while hidden.
 //!
+//! - The active guide (change `active-guide`, `active_guide.rs`) shows its prompts here: a
+//!   one-line pill (two for a map's notes) at the top center of the game, with "see in the
+//!   guide" when the prompt has one; it fades on its own and never takes the focus.
+//!
 //! The window (`hud` in `tauri.conf.json`) is transparent, always on top, not focusable
 //! (a click on it never takes the focus from the game) and sized to what it shows: the
 //! pill's page reports its drawn size (`hud_fit`) and the window takes exactly that, so
@@ -51,6 +55,11 @@ const PILL_START: (f64, f64) = (96.0, 24.0);
 /// The sizes `hud_fit` accepts: an eye alone up to a long price at a large text size.
 const PILL_MIN: (f64, f64) = (20.0, 16.0);
 const PILL_MAX: (f64, f64) = (240.0, 40.0);
+/// The guide pill's first size (the page then fits the window to it, `hud_guide_fit`).
+const GUIDE_SIZE: (f64, f64) = (360.0, 30.0);
+const GUIDE_SIZE_TWO_LINES: (f64, f64) = (380.0, 50.0);
+/// The guide pill sits this far down the game's client area (a share of its height).
+const GUIDE_TOP: f64 = 0.07;
 /// Gap between the cursor and the HUD, in logical pixels.
 const CURSOR_GAP: f64 = 22.0;
 /// Gap between the inventory grid's edge and the pill, in logical pixels.
@@ -148,6 +157,16 @@ pub enum View {
         #[serde(skip)]
         client: ScreenRect,
     },
+    /// A prompt of the active guide (`active_guide.rs`).
+    Guide(GuidePill),
+}
+
+/// One prompt of the active guide in the HUD.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GuidePill {
+    /// A newer prompt replaces it; `hud_guide_fit` only fits this one.
+    pub id: u64,
+    pub prompt: guide::active::Prompt,
 }
 
 /// What the HUD shows, without the details.
@@ -157,6 +176,7 @@ pub enum Showing {
     Toast,
     Inventory,
     Calibrate,
+    Guide,
 }
 
 /// The event's payload: the view and the overlay's language (the HUD has no settings of
@@ -503,6 +523,7 @@ pub fn showing(app: &AppHandle) -> Option<Showing> {
         View::Toast { .. } => Showing::Toast,
         View::Inventory { .. } => Showing::Inventory,
         View::Calibrate { .. } => Showing::Calibrate,
+        View::Guide(_) => Showing::Guide,
     })
 }
 
@@ -586,6 +607,74 @@ fn hide_after(app: &AppHandle, after: Duration) {
 
 async fn sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+/// Places the window at the top center of the game's client area (or of the cursor's
+/// monitor when the game's area is unknown), sized for `logical`, without the focus.
+fn show_top_center(app: &AppHandle, logical: (f64, f64), clickable: bool) {
+    if !crate::lifecycle::in_game(app) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(HUD) else {
+        return;
+    };
+    let area = crate::inventory::game::client_rect()
+        .map(|c| (c.x, c.y, c.width, c.height))
+        .or_else(|| {
+            let c = app.cursor_position().ok()?;
+            let m = app.monitor_from_point(c.x, c.y).ok().flatten()?;
+            Some((
+                m.position().x,
+                m.position().y,
+                m.size().width,
+                m.size().height,
+            ))
+        });
+    if let Some((x, y, width, height)) = area {
+        let scale = app
+            .monitor_from_point(f64::from(x), f64::from(y))
+            .ok()
+            .flatten()
+            .map_or(1.0, |m| m.scale_factor());
+        let (w, h) = (
+            (logical.0 * scale).round() as u32,
+            (logical.1 * scale).round() as u32,
+        );
+        let (px, py) = top_center(x, y, width, height, (w, h));
+        let _ = window.set_position(PhysicalPosition::new(px, py));
+        let _ = window.set_size(PhysicalSize::new(w, h));
+    }
+    let _ = window.set_ignore_cursor_events(!clickable);
+    let _ = window.show();
+}
+
+/// Where a `size` window goes at the top center of an area (physical pixels).
+pub fn top_center(x: i32, y: i32, width: u32, height: u32, size: (u32, u32)) -> (i32, i32) {
+    let w = i64::from(size.0.min(width));
+    let px = i64::from(x) + (i64::from(width) - w) / 2;
+    let py = i64::from(y) + (f64::from(height) * GUIDE_TOP).round() as i64;
+    (px as i32, py as i32)
+}
+
+/// Shows an active guide prompt for `show_for`, then fades it. It takes clicks only when
+/// it has "see in the guide". `false` when the HUD is not ready.
+pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt, show_for: Duration) -> bool {
+    let clickable = prompt.guide;
+    let two_lines = matches!(prompt.body, guide::active::Body::Map { .. });
+    if !set_view(app, View::Guide(GuidePill { id, prompt })) {
+        return false;
+    }
+    show_top_center(
+        app,
+        if two_lines {
+            GUIDE_SIZE_TWO_LINES
+        } else {
+            GUIDE_SIZE
+        },
+        clickable,
+    );
+    hide_after(app, show_for);
+    true
 }
 
 /// Shows a toast for a couple of seconds; clicks go through it.
@@ -805,6 +894,49 @@ pub fn hud_fit(app: AppHandle, id: u64, width: f64, height: f64) {
     if let Some(placed) = placed {
         place_pill(&app, placed);
     }
+}
+
+/// A click on the guide pill's "see in the guide": the overlay opens on the Guide tab
+/// (`open-guide` event), never taking the focus from the game; the HUD hides.
+#[tauri::command]
+pub fn hud_open_guide(app: AppHandle) {
+    hide(&app);
+    if let (Some(window), Some(state)) = (
+        app.get_webview_window(OVERLAY),
+        app.try_state::<Arc<State>>(),
+    ) {
+        overlay::show(&window, &state);
+        let _ = app.emit_to(OVERLAY, "open-guide", ());
+    }
+}
+
+/// The guide pill's drawn size (logical pixels): the window takes it, keeping its top
+/// center, so no empty part of it covers the game. Only for the pill `id` still shown.
+#[tauri::command]
+pub fn hud_guide_fit(app: AppHandle, id: u64, width: f64, height: f64) {
+    let Some(hud) = hud_state(&app) else {
+        return;
+    };
+    if !matches!(lock(&hud.current).as_ref(), Some(View::Guide(g)) if g.id == id) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(HUD) else {
+        return;
+    };
+    if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
+        return;
+    }
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let (w, h) = (
+        (width.min(900.0) * scale).ceil() as u32,
+        (height.min(200.0) * scale).ceil() as u32,
+    );
+    let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+        return;
+    };
+    let x = pos.x + (i64::from(size.width) - i64::from(w)) as i32 / 2;
+    let _ = window.set_size(PhysicalSize::new(w, h));
+    let _ = window.set_position(PhysicalPosition::new(x, pos.y));
 }
 
 /// The pointer entered (`true`) or left the badge: the badge stays while the pointer is on
@@ -1033,6 +1165,34 @@ mod tests {
         let (x, y) = a.place((90, 24));
         assert!(x > 800 && y > 400);
         assert_eq!((x, y), (822, 422));
+    }
+
+    #[test]
+    fn guide_pill_at_the_top_center_of_the_game() {
+        assert_eq!(top_center(0, 0, 1920, 1080, (360, 30)), (780, 76));
+        // A window on a second monitor to the left, and a pill wider than the area.
+        assert_eq!(top_center(-2560, 0, 2560, 1440, (400, 30)), (-1480, 101));
+        assert_eq!(top_center(10, 10, 200, 100, (360, 30)), (10, 17));
+    }
+
+    #[test]
+    fn guide_pill_json_shape() {
+        let view = View::Guide(GuidePill {
+            id: 4,
+            prompt: guide::active::Prompt {
+                key: "zone:clearfell".into(),
+                category: guide::active::Category::Zone,
+                guide: true,
+                body: guide::active::Body::Town {
+                    area: "Clearfell Encampment".into(),
+                    next: Some("Clearfell".into()),
+                },
+            },
+        });
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(json["kind"], "guide");
+        assert_eq!(json["prompt"]["body"]["kind"], "town");
+        assert_eq!(json["prompt"]["category"], "zone");
     }
 
     #[test]

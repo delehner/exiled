@@ -1,6 +1,7 @@
 // The mini HUD's states for the preview:
 // ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate
 import type { HudShown, HudView } from "../../../src/lib/types";
+import { GUIDE_VIEWS } from "./activeGuide";
 
 const ring = (trend: "upgrade" | "same" | "worse", amount: number, unit: string): HudView => ({
   kind: "item",
@@ -49,6 +50,7 @@ const VIEWS: Record<string, HudView> = {
     ],
   },
   calibrate: { kind: "calibrate", step: 0 },
+  ...GUIDE_VIEWS,
 };
 
 export function hudFixture(name: string | null, locale: string | null): HudShown {

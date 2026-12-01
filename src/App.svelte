@@ -202,6 +202,8 @@
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => navigate({ view: "settings" })),
+      // The mini HUD's "see in the guide" (active guide).
+      listen("open-guide", () => navigate({ view: "guide" })),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;

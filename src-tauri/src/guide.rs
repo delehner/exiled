@@ -187,7 +187,7 @@ impl Guide {
         steps
     }
 
-    fn cached_steps(&self) -> Option<(Arc<build::Build>, Arc<Vec<GuideStep>>)> {
+    pub(crate) fn cached_steps(&self) -> Option<(Arc<build::Build>, Arc<Vec<GuideStep>>)> {
         lock(&self.cached)
             .as_ref()
             .map(|c| (c.build.clone(), c.steps.clone()))

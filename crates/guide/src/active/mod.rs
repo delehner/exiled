@@ -1,0 +1,700 @@
+//! The active guide (change `active-guide`): reads what the game log already shows (zone
+//! entered, level up, passive allocated, login) and decides which short prompt the mini HUD
+//! shows, without the overlay. Pure Rust and deterministic: the caller passes the time in
+//! seconds, so the event → prompt mapping is tested with synthetic log lines.
+//!
+//! - Zone entry: the zone's step of the campaign route ([`data::campaign`]): the first
+//!   objective, the waypoint, the next zone. A town says where to go next.
+//! - Level up: the passive point and the build's gems at that level.
+//! - Reminders: an ascendancy trial now open (`trials` of the data, while the class is
+//!   still a base class), a quest reward waiting in town, an optional zone skipped, the
+//!   waypoint of a zone the player comes back through, and, only while idle in town, what
+//!   is still pending (passive points, rewards, the trial).
+//! - Endgame: the notes of a map ([`data::maps`]) and a one-line reminder for content
+//!   areas (Breach, Delirium, Expedition, Ritual, Abyss, trials, citadels, pinnacles).
+//!
+//! What the log cannot say is never claimed: the log has no waypoint or quest lines, so
+//! objectives are checked off by the route (a zone is done once the player went past it),
+//! and the waypoint reminder is a question. An unknown area shows nothing. Lines of the
+//! backfill (history read when the watcher starts) update the state but never prompt. A
+//! cooldown keeps the same prompt from coming back, and reminders share one cooldown.
+
+pub mod data;
+mod queue;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use domain::{GemAction, GuideStep, GuideStepKind};
+use serde::Serialize;
+
+pub use data::{Gift, Layout, Mechanic, Task, normalize};
+pub use queue::Queue;
+
+use data::{Campaign, Maps};
+
+/// What the log said, as the guide needs it (the shell converts `log_watcher::Event`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Signal {
+    /// `: You have entered <area>.`
+    Zone(String),
+    /// `: <name> (<class>) is now level <n>`; the name is not kept.
+    Level { level: u32, class: String },
+    /// A passive point spent (`Successfully allocated passive skill ...`).
+    Allocated,
+    /// A passive point refunded.
+    Unallocated,
+    /// The client went to the login server: another character may be playing.
+    Login,
+}
+
+/// The player's settings for the active guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    pub zone: bool,
+    pub level: bool,
+    pub reminders: bool,
+    pub maps: bool,
+    /// The same prompt does not come back for this long; reminders share it.
+    pub cooldown_secs: u64,
+    /// Time in town without a zone change before an idle reminder.
+    pub idle_secs: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            zone: true,
+            level: true,
+            reminders: true,
+            maps: true,
+            cooldown_secs: DEFAULT_COOLDOWN_SECS,
+            idle_secs: IDLE_SECS,
+        }
+    }
+}
+
+pub const DEFAULT_COOLDOWN_SECS: u64 = 90;
+pub const MIN_COOLDOWN_SECS: u64 = 30;
+pub const MAX_COOLDOWN_SECS: u64 = 900;
+pub const IDLE_SECS: u64 = 120;
+
+/// Which setting a prompt belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    Zone,
+    Level,
+    Reminder,
+    Map,
+}
+
+/// What a prompt says. The overlay words it in the player's language (one line; a map
+/// note may take two).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Body {
+    /// A campaign zone: its first objective, whether it has a waypoint, where to go next.
+    Zone {
+        area: String,
+        act: u8,
+        task: Option<Task>,
+        waypoint: bool,
+        next: Option<String>,
+    },
+    /// A town: the next zone of the route.
+    Town { area: String, next: Option<String> },
+    LevelUp {
+        level: u32,
+        /// Passive skill points from this level.
+        points: u32,
+        /// Gems the imported build adds at this level.
+        gems: Vec<String>,
+    },
+    /// An ascendancy trial can be done.
+    Trial { area: String },
+    /// A quest reward waits in town.
+    Reward { npc: String, gift: Option<Gift> },
+    /// The player left `from` without the optional zone `side`.
+    SkippedSide { from: String, side: String },
+    /// The player left a zone they come back through: did they take its waypoint?
+    Waypoint { area: String },
+    /// Idle in town with passive points the log saw earned and not spent.
+    Passives { points: u32 },
+    /// Notes on an endgame map.
+    Map {
+        area: String,
+        layout: Option<Layout>,
+        boss: Option<String>,
+        like: Option<String>,
+        /// The tip per overlay language (`en` always).
+        tip: BTreeMap<String, String>,
+    },
+    /// A content area's goal or risk.
+    Content { area: String, mechanic: Mechanic },
+}
+
+/// One prompt for the mini HUD.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Prompt {
+    /// Same key = same prompt, for the cooldown and the queue.
+    pub key: String,
+    pub category: Category,
+    /// "See in the guide" opens the overlay on the Guide tab.
+    pub guide: bool,
+    pub body: Body,
+}
+
+/// One objective of a zone in the Guide tab, checked off from the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskView {
+    pub task: Task,
+    pub done: bool,
+}
+
+/// A zone of the current act in the Guide tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ZoneView {
+    pub area: String,
+    pub town: bool,
+    pub side: bool,
+    pub waypoint: bool,
+    /// The player is here now.
+    pub current: bool,
+    /// Went past it (the route says its objectives are behind).
+    pub done: bool,
+    pub visited: bool,
+    pub tasks: Vec<TaskView>,
+}
+
+/// The campaign as the Guide tab shows it: the act the player is in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CampaignView {
+    pub act: Option<u8>,
+    /// The area the log last named (also outside the campaign).
+    pub area: Option<String>,
+    pub zones: Vec<ZoneView>,
+    /// Level and class from the log.
+    pub level: Option<u32>,
+    pub class: Option<String>,
+    /// Passive points the log saw earned and not spent this session.
+    pub passives_pending: u32,
+    /// An ascendancy trial is open and the class has not ascended.
+    pub trial: Option<String>,
+}
+
+/// Classes before ascending; the log writes the ascendancy instead once there is one.
+const BASE_CLASSES: [&str; 12] = [
+    "Warrior",
+    "Ranger",
+    "Huntress",
+    "Mercenary",
+    "Monk",
+    "Sorceress",
+    "Witch",
+    "Druid",
+    "Templar",
+    "Shadow",
+    "Marauder",
+    "Duelist",
+];
+
+fn is_base_class(class: &str) -> bool {
+    BASE_CLASSES.iter().any(|c| c.eq_ignore_ascii_case(class))
+}
+
+/// A town or hideout (idle reminders, rewards).
+fn is_town(campaign: &Campaign, area: &str) -> bool {
+    let n = normalize(area);
+    campaign.find(area).is_some_and(|i| campaign.zone(i).town)
+        || n.ends_with("hideout")
+        || n == "ziggurat refuge"
+}
+
+/// The active guide's state for the character playing now.
+#[derive(Debug)]
+pub struct ActiveGuide {
+    campaign: &'static Campaign,
+    maps: &'static Maps,
+    area: Option<String>,
+    /// Campaign zone the player is in.
+    zone: Option<usize>,
+    /// When the player entered the current area.
+    since: u64,
+    visited: HashSet<usize>,
+    /// Zones the player went past (entered a later zone of the route after them).
+    done: HashSet<usize>,
+    reminded_waypoint: HashSet<usize>,
+    reminded_side: HashSet<usize>,
+    /// Zones with a town reward the player visited and has not taken to town yet.
+    rewards: Vec<usize>,
+    level: Option<u32>,
+    class: Option<String>,
+    earned: u32,
+    spent: u32,
+    /// Prompt key → when it was last shown (for the cooldown).
+    shown: HashMap<String, u64>,
+    last_reminder: Option<u64>,
+}
+
+impl Default for ActiveGuide {
+    fn default() -> Self {
+        Self::with_data(data::campaign(), data::maps())
+    }
+}
+
+impl ActiveGuide {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn with_data(campaign: &'static Campaign, maps: &'static Maps) -> Self {
+        Self {
+            campaign,
+            maps,
+            area: None,
+            zone: None,
+            since: 0,
+            visited: HashSet::new(),
+            done: HashSet::new(),
+            reminded_waypoint: HashSet::new(),
+            reminded_side: HashSet::new(),
+            rewards: Vec::new(),
+            level: None,
+            class: None,
+            earned: 0,
+            spent: 0,
+            shown: HashMap::new(),
+            last_reminder: None,
+        }
+    }
+
+    /// Takes one log signal. `live`: a new line (not the backfill); only live lines prompt.
+    /// `build`: the imported build's guide steps (for the gems at a level), empty without one.
+    pub fn observe(
+        &mut self,
+        signal: &Signal,
+        now: u64,
+        live: bool,
+        cfg: &Config,
+        build: &[GuideStep],
+    ) -> Vec<Prompt> {
+        let mut out = Vec::new();
+        match signal {
+            Signal::Login => {
+                // Nothing of the previous character carries over; the cooldowns stay, so a
+                // relog does not repeat what was just shown.
+                let shown = std::mem::take(&mut self.shown);
+                let last_reminder = self.last_reminder;
+                *self = Self::with_data(self.campaign, self.maps);
+                self.shown = shown;
+                self.last_reminder = last_reminder;
+            }
+            Signal::Allocated => self.spent = self.spent.saturating_add(1),
+            Signal::Unallocated => self.spent = self.spent.saturating_sub(1),
+            Signal::Level { level, class } => {
+                let up = self.level.is_some_and(|l| *level > l);
+                let gained = self.level.map_or(0, |l| level.saturating_sub(l));
+                self.level = Some(*level);
+                self.class = Some(class.clone());
+                if up && live {
+                    self.earned = self.earned.saturating_add(gained);
+                    if cfg.level {
+                        out.push(Prompt {
+                            key: format!("level:{level}"),
+                            category: Category::Level,
+                            guide: true,
+                            body: Body::LevelUp {
+                                level: *level,
+                                points: gained,
+                                gems: gems_at(build, *level),
+                            },
+                        });
+                    }
+                }
+            }
+            Signal::Zone(area) => self.enter(area, now, live, cfg, &mut out),
+        }
+        if !live {
+            return Vec::new();
+        }
+        out.retain(|p| self.allowed(p, now, cfg));
+        for p in &out {
+            self.mark(p, now);
+        }
+        out
+    }
+
+    /// Called now and then (every few seconds): the idle-in-town reminder.
+    pub fn tick(&mut self, now: u64, cfg: &Config) -> Option<Prompt> {
+        if !cfg.reminders {
+            return None;
+        }
+        let area = self.area.as_deref()?;
+        if !is_town(self.campaign, area) || now.saturating_sub(self.since) < cfg.idle_secs {
+            return None;
+        }
+        let body = if let Some(&z) = self.rewards.first() {
+            reward_body(self.campaign, z)?
+        } else if let Some(trial) = self.open_trial() {
+            Body::Trial {
+                area: trial.to_string(),
+            }
+        } else if self.pending_passives() > 0 {
+            Body::Passives {
+                points: self.pending_passives(),
+            }
+        } else {
+            return None;
+        };
+        let prompt = Prompt {
+            key: "idle".into(),
+            category: Category::Reminder,
+            guide: true,
+            body,
+        };
+        // Idle nudges are rarer: at least the idle time apart, whatever the cooldown.
+        let gap = cfg.cooldown_secs.max(cfg.idle_secs);
+        let cfg = Config {
+            cooldown_secs: gap,
+            ..*cfg
+        };
+        if !self.allowed(&prompt, now, &cfg) {
+            return None;
+        }
+        self.mark(&prompt, now);
+        Some(prompt)
+    }
+
+    /// The Guide tab's view of the act the player is in (or last was in).
+    pub fn view(&self) -> CampaignView {
+        let act = self
+            .zone
+            .or_else(|| self.last_zone())
+            .map(|i| self.campaign.zone(i).act);
+        let zones = match act {
+            Some(act) => self
+                .campaign
+                .zones
+                .iter()
+                .enumerate()
+                .filter(|(_, z)| z.act == act)
+                .map(|(i, z)| {
+                    let done = self.done.contains(&i);
+                    ZoneView {
+                        area: z.area.clone(),
+                        town: z.town,
+                        side: z.side,
+                        waypoint: z.waypoint,
+                        current: self.zone == Some(i),
+                        done,
+                        visited: self.visited.contains(&i),
+                        tasks: z
+                            .tasks
+                            .iter()
+                            .map(|t| TaskView {
+                                task: t.clone(),
+                                done,
+                            })
+                            .collect(),
+                    }
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        CampaignView {
+            act,
+            area: self.area.clone(),
+            zones,
+            level: self.level,
+            class: self.class.clone(),
+            passives_pending: self.pending_passives(),
+            trial: self.open_trial().map(str::to_string),
+        }
+    }
+
+    fn last_zone(&self) -> Option<usize> {
+        self.visited.iter().copied().max()
+    }
+
+    fn pending_passives(&self) -> u32 {
+        self.earned.saturating_sub(self.spent)
+    }
+
+    /// The trial the character can do now: one whose zone was passed, while the class is
+    /// still a base class.
+    fn open_trial(&self) -> Option<&str> {
+        let class = self.class.as_deref()?;
+        if !is_base_class(class) {
+            return None;
+        }
+        self.campaign
+            .trials
+            .iter()
+            .find(|t| {
+                self.campaign
+                    .find(&t.after)
+                    .is_some_and(|i| self.done.contains(&i))
+            })
+            .map(|t| t.area.as_str())
+    }
+
+    fn enter(&mut self, area: &str, now: u64, live: bool, cfg: &Config, out: &mut Vec<Prompt>) {
+        let same = self.area.as_deref().map(normalize) == Some(normalize(area));
+        if same {
+            return;
+        }
+        let previous = self.zone;
+        let entering = self.campaign.find(area);
+        self.area = Some(area.trim().to_string());
+        self.since = now;
+        self.zone = entering;
+
+        if let Some(to) = entering {
+            self.mark_progress(previous, to);
+            if let Some(from) = previous {
+                self.leave_reminders(from, to, cfg, out);
+            }
+            self.visited.insert(to);
+            let zone = self.campaign.zone(to);
+            // Only zones seen live: a reward of the backfill's history may be long taken.
+            if live
+                && zone.tasks.iter().any(|t| matches!(t, Task::Reward { .. }))
+                && !self.rewards.contains(&to)
+            {
+                self.rewards.push(to);
+            }
+            if zone.town {
+                self.town_prompts(to, cfg, out);
+            } else if cfg.zone {
+                out.push(Prompt {
+                    key: format!("zone:{}", normalize(&zone.area)),
+                    category: Category::Zone,
+                    guide: true,
+                    body: Body::Zone {
+                        area: zone.area.clone(),
+                        act: zone.act,
+                        task: zone.tasks.first().cloned(),
+                        waypoint: zone.waypoint,
+                        next: zone.next.clone(),
+                    },
+                });
+            }
+            return;
+        }
+        if is_town(self.campaign, area) {
+            // A hideout: rewards can be taken from the act's town only, so nothing to say.
+            return;
+        }
+        if !cfg.maps {
+            return;
+        }
+        if let Some(note) = self.maps.map(area) {
+            out.push(Prompt {
+                key: format!("map:{}", normalize(&note.area)),
+                category: Category::Map,
+                guide: false,
+                body: Body::Map {
+                    area: note.area.clone(),
+                    layout: note.layout,
+                    boss: note.boss.clone(),
+                    like: note.like.clone(),
+                    tip: note.tip.clone(),
+                },
+            });
+        } else if let Some(content) = self.maps.content(area) {
+            out.push(Prompt {
+                key: format!("content:{}", normalize(&content.area)),
+                category: Category::Map,
+                guide: false,
+                body: Body::Content {
+                    area: content.area.clone(),
+                    mechanic: content.mechanic,
+                },
+            });
+        }
+    }
+
+    /// Zones behind the player: in an ordered act, every route zone before the one entered;
+    /// in a free act (or across acts), the zone left when its `next` is entered.
+    fn mark_progress(&mut self, previous: Option<usize>, to: usize) {
+        let c = self.campaign;
+        let zone = c.zone(to);
+        if let Some(from) = previous {
+            let left = c.zone(from);
+            if left.next.as_deref().and_then(|n| c.find(n)) == Some(to) || (left.side && zone.town)
+            {
+                self.done.insert(from);
+            }
+        }
+        if zone.side || zone.town || c.free_acts.contains(&zone.act) {
+            return;
+        }
+        for (i, z) in c.zones.iter().enumerate().take(to) {
+            if z.act < zone.act || (z.act == zone.act && !z.side && !z.town) {
+                self.done.insert(i);
+            }
+        }
+    }
+
+    fn leave_reminders(&mut self, from: usize, to: usize, cfg: &Config, out: &mut Vec<Prompt>) {
+        if !cfg.reminders {
+            return;
+        }
+        let c = self.campaign;
+        let left = c.zone(from);
+        let entered = c.zone(to);
+        let forward = left.next.as_deref().and_then(|n| c.find(n)) == Some(to);
+        if forward {
+            for side in &left.sides {
+                let Some(s) = c.find(side) else { continue };
+                if !self.visited.contains(&s) && self.reminded_side.insert(s) {
+                    out.push(Prompt {
+                        key: format!("side:{}", normalize(side)),
+                        category: Category::Reminder,
+                        guide: true,
+                        body: Body::SkippedSide {
+                            from: left.area.clone(),
+                            side: c.zone(s).area.clone(),
+                        },
+                    });
+                }
+            }
+        }
+        // Leaving a hub (the player comes back through it) for somewhere new.
+        if left.hub
+            && left.waypoint
+            && !entered.town
+            && !self.visited.contains(&to)
+            && self.reminded_waypoint.insert(from)
+        {
+            out.push(Prompt {
+                key: format!("waypoint:{}", normalize(&left.area)),
+                category: Category::Reminder,
+                guide: false,
+                body: Body::Waypoint {
+                    area: left.area.clone(),
+                },
+            });
+        }
+    }
+
+    fn town_prompts(&mut self, town: usize, cfg: &Config, out: &mut Vec<Prompt>) {
+        let c = self.campaign;
+        if cfg.reminders {
+            for z in std::mem::take(&mut self.rewards) {
+                if let Some(body) = reward_body(c, z) {
+                    out.push(Prompt {
+                        key: format!("reward:{}", normalize(&c.zone(z).area)),
+                        category: Category::Reminder,
+                        guide: true,
+                        body,
+                    });
+                }
+            }
+            if let Some(trial) = self.open_trial() {
+                out.push(Prompt {
+                    key: format!("trial:{}", normalize(trial)),
+                    category: Category::Reminder,
+                    guide: true,
+                    body: Body::Trial {
+                        area: trial.to_string(),
+                    },
+                });
+            }
+        }
+        if cfg.zone {
+            let next = self.next_zone(town);
+            out.push(Prompt {
+                key: format!(
+                    "town:{}",
+                    next.as_deref().map(normalize).unwrap_or_default()
+                ),
+                category: Category::Zone,
+                guide: true,
+                body: Body::Town {
+                    area: c.zone(town).area.clone(),
+                    next,
+                },
+            });
+        }
+    }
+
+    /// The first zone of the town's act the player has not gone past.
+    fn next_zone(&self, town: usize) -> Option<String> {
+        let act = self.campaign.zone(town).act;
+        self.campaign
+            .zones
+            .iter()
+            .enumerate()
+            .find(|(i, z)| z.act == act && !z.town && !z.side && !self.done.contains(i))
+            .map(|(_, z)| z.area.clone())
+    }
+
+    fn allowed(&self, p: &Prompt, now: u64, cfg: &Config) -> bool {
+        let cooldown = cfg.cooldown_secs;
+        if self
+            .shown
+            .get(&p.key)
+            .is_some_and(|&t| now.saturating_sub(t) < cooldown)
+        {
+            return false;
+        }
+        // Reminders share one cooldown; the town's rewards and trial come together.
+        if p.category == Category::Reminder
+            && p.key == "idle"
+            && self
+                .last_reminder
+                .is_some_and(|t| now.saturating_sub(t) < cooldown)
+        {
+            return false;
+        }
+        true
+    }
+
+    fn mark(&mut self, p: &Prompt, now: u64) {
+        self.shown.insert(p.key.clone(), now);
+        if p.category == Category::Reminder {
+            self.last_reminder = Some(now);
+        }
+        // Keep the map small: forget what is long past any cooldown.
+        if self.shown.len() > 256 {
+            self.shown
+                .retain(|_, t| now.saturating_sub(*t) < MAX_COOLDOWN_SECS);
+        }
+    }
+}
+
+fn reward_body(c: &Campaign, zone: usize) -> Option<Body> {
+    c.zone(zone).tasks.iter().find_map(|t| match t {
+        Task::Reward { npc, gift } => Some(Body::Reward {
+            npc: npc.clone(),
+            gift: *gift,
+        }),
+        _ => None,
+    })
+}
+
+/// The gems the build adds (or swaps in) at exactly `level`.
+fn gems_at(build: &[GuideStep], level: u32) -> Vec<String> {
+    let mut carried = 1;
+    let mut gems = Vec::new();
+    for step in build {
+        if let Some(l) = step.level {
+            carried = l;
+        }
+        if carried != level {
+            continue;
+        }
+        if let GuideStepKind::Gem { name, action } = &step.kind
+            && matches!(action, GemAction::Add | GemAction::Swap)
+            && !gems.contains(name)
+        {
+            gems.push(name.clone());
+        }
+    }
+    gems.truncate(3);
+    gems
+}
+
+#[cfg(test)]
+mod tests;

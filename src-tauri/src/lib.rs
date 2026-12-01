@@ -29,6 +29,7 @@
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod active_guide;
 mod agent;
 mod builds;
 mod capture;
@@ -371,6 +372,7 @@ pub fn run() {
             // The launcher shows when the game starts (`lifecycle`), not here.
             hud::init(app.handle());
             inventory::init(app.handle());
+            active_guide::init(app.handle());
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
@@ -434,6 +436,9 @@ pub fn run() {
             hud::hud_open,
             hud::hud_hold,
             hud::hud_fit,
+            hud::hud_open_guide,
+            hud::hud_guide_fit,
+            active_guide::get_active_guide,
             inventory::inventory_calibrate_start,
             inventory::inventory_calibrate_click,
             inventory::inventory_calibrate_cancel,

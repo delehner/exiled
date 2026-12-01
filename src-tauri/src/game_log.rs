@@ -151,6 +151,7 @@ impl GameLog {
         // live passive tree starts over from the log, before the new watcher reports.
         inner.handle = None;
         crate::passives::on_log_restart(app);
+        crate::active_guide::on_log_restart(app);
         inner.manual = None;
         inner.status = match (settings.log_enabled, path) {
             (false, _) => LogStatus::Off,
@@ -203,6 +204,7 @@ fn report_events(
     drop(log);
     crate::passives::on_events(app, events, backfill);
     crate::telemetry::on_log_events(app, events, backfill);
+    crate::active_guide::on_events(app, events, backfill);
 }
 
 fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_watcher::Snapshot) {

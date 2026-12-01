@@ -8,6 +8,7 @@
   import { APP_ICON } from "./lib/appIcon";
   import { shortAmount, summary, TOAST_KEYS, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
   import type { HudShown } from "./lib/types";
+  import GuidePill from "./lib/GuidePill.svelte";
 
   // The mini HUD (src-tauri/src/hud.rs): the pill of an F2 press near the cursor (exiled's
   // eye, the gear arrow and the short price; the rest in its tooltip), the inventory icons,
@@ -134,6 +135,8 @@
       </span>
     {/each}
   </div>
+{:else if view?.kind === "guide"}
+  {#key view.id}<GuidePill id={view.id} prompt={view.prompt} {fading} />{/key}
 {:else if view?.kind === "calibrate"}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="calibrate" onclick={calibrateClick}>

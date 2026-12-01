@@ -258,6 +258,15 @@
   function openSupportPage() {
     invoke("open_support_page").catch(() => {});
   }
+
+  // The active guide's categories and cooldown steps (settings::ActiveGuideSettings).
+  const GUIDE_CATEGORIES: { key: "zone" | "level" | "reminders" | "maps"; label: MessageKey }[] = [
+    { key: "zone", label: "settings.activeGuide.zone" },
+    { key: "level", label: "settings.activeGuide.level" },
+    { key: "reminders", label: "settings.activeGuide.reminders" },
+    { key: "maps", label: "settings.activeGuide.maps" },
+  ];
+  const GUIDE_COOLDOWNS = [30, 60, 90, 180, 300, 600, 900];
 </script>
 
 <section id="settings" class="settings" aria-labelledby="settings-title">
@@ -432,6 +441,47 @@
     </label>
     {#snippet note()}{t("settings.inventoryIcons.note")}{/snippet}
   </Setting>
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.active_guide.enabled}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, active_guide: { ...settings.active_guide, enabled: e.currentTarget.checked } })}
+      />
+      {t("settings.activeGuide")}
+    </label>
+    {#snippet note()}{t("settings.activeGuide.note")}{/snippet}
+  </Setting>
+  <div class="guide-row" role="group" aria-label={t("settings.activeGuide")}>
+    {#each GUIDE_CATEGORIES as { key, label } (key)}
+      <label class="row">
+        <input
+          type="checkbox"
+          checked={settings.active_guide[key]}
+          disabled={!loaded || !settings.active_guide.enabled}
+          onchange={(e) => save({ ...settings, active_guide: { ...settings.active_guide, [key]: e.currentTarget.checked } })}
+        />
+        {t(label)}
+      </label>
+    {/each}
+    <label class="row">
+      {t("settings.activeGuide.cooldown")}
+      <select
+        value={String(settings.active_guide.cooldown_secs)}
+        disabled={!loaded || !settings.active_guide.enabled}
+        onchange={(e) => save({ ...settings, active_guide: { ...settings.active_guide, cooldown_secs: Number(e.currentTarget.value) } })}
+      >
+        {#each GUIDE_COOLDOWNS as secs (secs)}
+          <option value={String(secs)}>{secs}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
+  {#if settings.active_guide.enabled && !settings.log_enabled}
+    <p class="note flush">{t("settings.activeGuide.needsLog")}</p>
+  {/if}
+
   <div class="inventory-row">
     <InventoryKeyField
       label={t("settings.inventoryKey")}
@@ -619,6 +669,13 @@
   .hotkey-actions legend {
     padding: 0 var(--space-2);
     font-weight: 600;
+  }
+  .guide-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: 0 0 var(--space-2) var(--space-4);
   }
   .inventory-row {
     display: flex;

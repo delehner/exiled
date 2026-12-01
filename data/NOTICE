@@ -22,6 +22,15 @@ Crafting league data (crafting engine, Craft view, upgrades, assistant)
   Rights: the data belongs to Grinding Gear Games; it will be removed if they
           ask. data/synthetic/ is made-up test data, not game data.
 
+Active guide (campaign route and endgame map notes)
+  Source: written by exiled in crates/guide/data/campaign.json and maps.json,
+          checked against the community wiki (https://www.poe2wiki.net) and
+          the area list of the RePoE export.
+  Use:    only area, boss, NPC and item names come from the game (to match
+          what the game log writes); objectives, layouts and tips are our own
+          short words. No game art or text.
+  Rights: the names belong to Grinding Gear Games.
+
 Path of Exile and Path of Exile 2 are trademarks of Grinding Gear Games.
 exiled is not affiliated with or endorsed by Grinding Gear Games.
 No data or code from Path of Building is included.
