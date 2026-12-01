@@ -40,8 +40,13 @@ pub struct TradeFilters {
     pub category: Option<String>,
     /// Not editable.
     pub rarity: TradeRarity,
-    /// Searched base type, only for items without mods. Not editable.
+    /// Searched base type: for items without mods, and for uniques (name and base). Not
+    /// editable.
     pub base_type: Option<String>,
+    /// Searched unique name (uniques only). Not editable. Missing in filters from older UIs
+    /// = none.
+    #[serde(default)]
+    pub name: Option<String>,
     /// "At least N of these stats" (the trade API's `count` stat group): a broadened craft
     /// target. Missing in filters from older UIs = none.
     #[serde(default)]
@@ -94,6 +99,8 @@ pub struct ToggleFilter {
 pub enum TradeRarity {
     Normal,
     Nonunique,
+    /// A unique, searched by name and base.
+    Unique,
 }
 
 impl TradeRarity {
@@ -101,6 +108,7 @@ impl TradeRarity {
         match self {
             Self::Normal => "normal",
             Self::Nonunique => "nonunique",
+            Self::Unique => "unique",
         }
     }
 }
@@ -239,6 +247,7 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            name: None,
             groups: Vec::new(),
         }
     }

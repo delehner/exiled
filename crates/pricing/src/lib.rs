@@ -559,7 +559,10 @@ impl Pricer {
     /// Price of a normal, magic or rare item from the rare source (one search and one
     /// fetch at most). The poe2scout snapshot, when available, converts currencies.
     pub async fn price_rare(&self, item: &Item, options: RareOptions) -> Result<Quote, Error> {
-        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+        if !matches!(
+            item.rarity,
+            Rarity::Normal | Rarity::Magic | Rarity::Rare | Rarity::Unique
+        ) {
             return Err(Error::NotTradeable);
         }
         self.rare_quote(RareSearch::Item(item), options).await
@@ -601,7 +604,10 @@ impl Pricer {
     /// loosen it and search again. `None` for items the trade search doesn't price or
     /// when the search can't be built.
     pub fn editable_search(&self, item: &Item, options: RareOptions) -> Option<ItemSearch> {
-        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+        if !matches!(
+            item.rarity,
+            Rarity::Normal | Rarity::Magic | Rarity::Rare | Rarity::Unique
+        ) {
             return None;
         }
         self.rare.editable_search(item, options.clamped())
@@ -614,7 +620,10 @@ impl Pricer {
         item: &Item,
         options: RareOptions,
     ) -> Result<ItemSearch, Error> {
-        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+        if !matches!(
+            item.rarity,
+            Rarity::Normal | Rarity::Magic | Rarity::Rare | Rarity::Unique
+        ) {
             return Err(Error::NotTradeable);
         }
         self.rare.filters(item, options.clamped()).await
@@ -1433,6 +1442,7 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            name: None,
             groups: Vec::new(),
         };
         let q = pricer
@@ -1453,19 +1463,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn uniques_and_currency_never_reach_the_rare_source() {
+    async fn currency_never_reaches_the_rare_source_and_a_unique_does() {
         let fake = std::sync::Arc::new(FakeRare {
             seen: std::sync::Mutex::new(Vec::new()),
         });
         let pricer = offline_pricer(fake.clone());
-        let unique = item(
-            "Item Class: Body Armours\nRarity: Unique\nTemporalis\nSilk Robe\n--------\nItem Level: 80",
+        let currency = item(
+            "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 1/20",
         );
         assert!(matches!(
-            pricer.price_rare(&unique, RareOptions::default()).await,
+            pricer.price_rare(&currency, RareOptions::default()).await,
             Err(Error::NotTradeable)
         ));
         assert!(fake.seen.lock().unwrap().is_empty());
+        // A unique is priced by its rolls through the same source (one search, one fetch).
+        let unique = item(
+            "Item Class: Body Armours\nRarity: Unique\nTemporalis\nSilk Robe\n--------\nItem Level: 80",
+        );
+        let _ = pricer.price_rare(&unique, RareOptions::default()).await;
+        assert_eq!(fake.seen.lock().unwrap().len(), 1);
     }
 
     #[test]
