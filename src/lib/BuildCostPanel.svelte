@@ -229,6 +229,12 @@
       : [];
   });
   const total = $derived(cost ? cost.totals[tier] : null);
+  const sameTiers = $derived(
+    cost !== null &&
+      cost.totals.budget.value === cost.totals.recommended.value &&
+      cost.totals.recommended.value === cost.totals.ideal.value &&
+      cost.totals.recommended.missing > 0,
+  );
   /** A slot's price as text, for the grid's accessible names. */
   function cellText(c: SlotCell): string {
     const sc = costOf(c.slot);
@@ -338,6 +344,7 @@
           </button>
         {/each}
       </div>
+      {#if sameTiers}<p class="same">{t("cost.sameTiers")}</p>{/if}
     </div>
     {#if parts.length}
       <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(total.value, cost) : ""} />
@@ -636,5 +643,10 @@
     width: 100%;
     height: 8px;
     accent-color: var(--primary);
+  }
+  .same {
+    margin: var(--space-1) 0 0;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
   }
 </style>

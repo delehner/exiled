@@ -61,6 +61,20 @@
     picking = true;
   }
 
+  async function pickKnown(c: { class: string; level: number | null }) {
+    pickError = null;
+    try {
+      await invoke("set_log_character", { class: c.class, level: c.level });
+      picking = false;
+    } catch (e) {
+      pickError = t("app.log.picker.error", { message: String(e) });
+    }
+  }
+
+  $effect(() => {
+    listenGear();
+  });
+
   async function savePicker(clear: boolean) {
     pickError = null;
     const level = pickLevel === null || `${pickLevel}` === "" ? null : Math.round(Number(pickLevel));
@@ -82,9 +96,6 @@
 
   // A guided gear capture belongs to the Build view: leaving it ends the walk (the backend also ends it
   // when the overlay hides or sits idle), and while one runs a banner says so on every view.
-  $effect(() => {
-    listenGear();
-  });
   $effect(() => {
     if (nav.route.view !== "build" && gear.info?.session) invoke("capture_cancel").catch(() => {});
   });
@@ -434,6 +445,22 @@
           </span>
         {/if}
       </p>
+      {#if p.character === null && gear.info && gear.info.characters.length > 0}
+        <div class="known" role="group" aria-label={t("app.log.known")}>
+          <span class="muted">{t("app.log.known")}</span>
+          {#each gear.info.characters as c (c.name)}
+            <button
+              type="button"
+              aria-pressed={p.manual && p.class === c.class && p.level === c.level}
+              onclick={() => pickKnown(c)}
+              title={c.name}
+            >
+              {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
+            </button>
+          {/each}
+        </div>
+        {#if pickError && !picking}<p class="bad">{pickError}</p>{/if}
+      {/if}
       {#if picking && p.character === null}
         <form class="picker" onsubmit={(e) => { e.preventDefault(); savePicker(false); }}>
           <label>
@@ -761,6 +788,18 @@
     border-color: transparent;
     text-decoration: underline;
     cursor: pointer;
+  }
+  .known {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-xs);
+  }
+  .known button[aria-pressed="true"] {
+    border-color: var(--primary);
+    color: var(--accent);
   }
   .picker {
     display: flex;
