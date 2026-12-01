@@ -21,6 +21,7 @@
 
 - [x] 3.5 Revisão: `apply`/`exited` em série com `watched_key` testado; F2 só lembra com o inventário aberto; reset das teclas no `watch`; calibração não fica presa numa falha; ACL por janela (`build.rs`, `permissions/overlay.toml`, capabilities)
 - [x] 3.6 Teste no Windows (tecla B, calibrado, ícones não apareciam): `domain::inventory::Panel` (estado presumido testado); F2 na grade lembra mesmo com o inventário aberto pelo baú ou com o estado fora de passo, e o recoloca em passo; célula sem seta nem preço mostra um ponto; log `debug` por decisão da tecla (sem o nome da tecla, ADR 0012) e `info` por item lembrado e ícones mostrados; campo da tecla grava a tecla apertada (letras)
+- [x] 3.7 Selo compacto (teste 15): pílula com o olho do exiled, a seta e o preço curto, sem nome, total na dica; olho pulsando no lugar do spinner; janela do tamanho exato do selo (`hud_fit`); fora da grade do inventário sob a célula (`outside_grid`, testes); ícones do inventário no mesmo estilo; "Clique para abrir no exiled" nos 7 idiomas; capturas antes/depois
 
 ## 4. Verificação
 

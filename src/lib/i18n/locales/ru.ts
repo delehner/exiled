@@ -974,7 +974,7 @@ export const ru: Catalog = {
   "settings.inventoryCalibrate.note": "Если значки не совпадают с инвентарём (другой масштаб интерфейса), нажмите «Откалибровать», откройте инвентарь в игре и нажмите в центр левой верхней и правой нижней ячеек. Сохраняется для этого размера окна игры.",
   "settings.inventoryCalibrate.waiting": "Откройте инвентарь в игре",
   "settings.inventoryCalibrate.reset": "Обычная раскладка",
-  "hud.open": "Открыть в оверлее",
+  "hud.open": "Нажмите, чтобы открыть в exiled",
   "hud.loading": "Ищем цену",
   "hud.noPrice": "Нет цены",
   "hud.stackTotal": "Стопка из {count}: {total}",

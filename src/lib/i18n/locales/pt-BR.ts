@@ -974,7 +974,7 @@ export const ptBR: Catalog = {
   "settings.inventoryCalibrate.note": "Se os ícones não batem com o seu inventário (outra escala de interface), clique em Calibrar, abra o inventário no jogo e clique no centro da célula do canto superior esquerdo e da do canto inferior direito. Vale para este tamanho de janela do jogo.",
   "settings.inventoryCalibrate.waiting": "Abra o inventário no jogo",
   "settings.inventoryCalibrate.reset": "Usar o layout padrão",
-  "hud.open": "Abrir no overlay",
+  "hud.open": "Clique para abrir no exiled",
   "hud.loading": "Buscando o preço",
   "hud.noPrice": "Sem preço",
   "hud.stackTotal": "Pilha de {count}: {total}",

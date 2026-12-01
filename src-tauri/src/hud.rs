@@ -4,15 +4,20 @@
 //! - The vendor search hotkey (F6) shows its result as a toast here for a couple of
 //!   seconds; the overlay stays as it is.
 //! - The price-check hotkey (F2, "Select item"), with **F2 opens: mini badge** (the
-//!   default) and the overlay hidden, shows a badge near the cursor: the item's name, the
-//!   gear arrow (better, about the same or worse than the slot's item,
-//!   `upgrades::gear_trend`) and the price in Exalted or Divine Orbs with its source. A
-//!   click on the badge, or the show/hide hotkey, opens the overlay on the same item: the
-//!   overlay already received the press's `check` events while hidden.
+//!   default) and the overlay hidden, shows a compact pill near the cursor: exiled's eye
+//!   (a click opens the item in exiled), the gear arrow (better, about the same or worse
+//!   than the slot's item, `upgrades::gear_trend`) and the short price in Exalted or
+//!   Divine Orbs (one unit for a stack). The name, the source and a stack's total are in
+//!   its tooltip. A click on the pill, or the show/hide hotkey, opens the overlay on the
+//!   same item: the overlay already received the press's `check` events while hidden.
 //!
 //! The window (`hud` in `tauri.conf.json`) is transparent, always on top, not focusable
-//! (a click on it never takes the focus from the game) and sized to what it shows; a
-//! toast lets clicks through, the badge takes them. Nothing here sends input to the game
+//! (a click on it never takes the focus from the game) and sized to what it shows: the
+//! pill's page reports its drawn size (`hud_fit`) and the window takes exactly that, so
+//! nothing invisible blocks a click. A toast lets clicks through, the pill takes them.
+//! The pill goes below and to the right of the cursor, or, for a press on the inventory
+//! grid, just outside the grid under the pressed cell, so it never covers the item or the
+//! cells around it. Nothing here sends input to the game
 //! or reads the clipboard: the badge only shows what the press already read and priced
 //! (the one Ctrl+C of ADR 0007 is the press's). The price comes from the press's own
 //! lookup (`lib.rs`, `spawn_price`), in the league the pricer uses (the **League**
@@ -39,10 +44,17 @@ const EVENT: &str = "hud";
 const FADE_EVENT: &str = "hud-fade";
 
 /// Sizes in logical pixels (times the monitor's scale factor).
-const BADGE_SIZE: (f64, f64) = (248.0, 56.0);
 const TOAST_SIZE: (f64, f64) = (248.0, 40.0);
+/// The pill's size until its page reports the drawn one (`hud_fit`); the window lets clicks
+/// through until then.
+const PILL_START: (f64, f64) = (96.0, 24.0);
+/// The sizes `hud_fit` accepts: an eye alone up to a long price at a large text size.
+const PILL_MIN: (f64, f64) = (20.0, 16.0);
+const PILL_MAX: (f64, f64) = (240.0, 40.0);
 /// Gap between the cursor and the HUD, in logical pixels.
 const CURSOR_GAP: f64 = 22.0;
+/// Gap between the inventory grid's edge and the pill, in logical pixels.
+const GRID_GAP: f64 = 6.0;
 
 /// How long each view stays.
 const TOAST_FOR: Duration = Duration::from_millis(2500);
@@ -155,10 +167,38 @@ pub struct Shown {
     pub locale: Option<String>,
 }
 
+/// Where the pill of the current press goes, kept so the window can be placed again when
+/// the page reports the pill's drawn size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Anchor {
+    monitor: Rect,
+    scale: f64,
+    at: Spot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Spot {
+    /// Below and to the right of the cursor (physical pixels).
+    Cursor(i32, i32),
+    /// Just outside the inventory grid `grid`, under the pressed cell `cell`.
+    Grid { cell: ScreenRect, grid: ScreenRect },
+}
+
+impl Anchor {
+    fn place(&self, size: (u32, u32)) -> (i32, i32) {
+        match self.at {
+            Spot::Cursor(x, y) => near_cursor(x, y, self.monitor, self.scale, size),
+            Spot::Grid { cell, grid } => outside_grid(cell, grid, self.monitor, self.scale, size),
+        }
+    }
+}
+
 /// The HUD's state.
 #[derive(Default)]
 pub struct Hud {
     current: Mutex<Option<View>>,
+    /// Where the current pill goes (`None` for the other views).
+    anchor: Mutex<Option<Anchor>>,
     /// Bumped by every new hide timer, so only the latest one hides.
     timer: AtomicU64,
     /// The pointer is over the badge: it stays until the pointer leaves.
@@ -191,6 +231,58 @@ pub fn near_cursor(x: i32, y: i32, monitor: Rect, scale: f64, size: (u32, u32)) 
     (px as i32, py as i32)
 }
 
+/// Where the pill goes for a press on the inventory cell `cell` of the grid `grid` (both in
+/// physical pixels): just outside the grid, below it and centred under the cell's column,
+/// or above the grid when there is no room below. It never covers the pressed item (which
+/// may span several cells) nor the cells around it. Always inside `monitor`.
+pub fn outside_grid(
+    cell: ScreenRect,
+    grid: ScreenRect,
+    monitor: Rect,
+    scale: f64,
+    size: (u32, u32),
+) -> (i32, i32) {
+    let gap = (GRID_GAP * scale).round() as i64;
+    let (w, h) = (i64::from(size.0), i64::from(size.1));
+    let (left, top) = (i64::from(monitor.x), i64::from(monitor.y));
+    let right = left + i64::from(monitor.width);
+    let bottom = top + i64::from(monitor.height);
+    let centre = i64::from(cell.x) + i64::from(cell.width) / 2;
+    let px = (centre - w / 2).min(right - w).max(left);
+    let below = i64::from(grid.y) + i64::from(grid.height) + gap;
+    let py = if below + h <= bottom {
+        below
+    } else {
+        i64::from(grid.y) - gap - h
+    };
+    let py = py.min(bottom - h).max(top);
+    (px as i32, py as i32)
+}
+
+/// The pressed inventory cell and the grid, when the inventory icons are on and the cursor
+/// is on the grid of the game window in front (`domain::inventory`, from the cursor and the
+/// client area only).
+fn grid_spot(state: &State, cursor: (f64, f64)) -> Option<Spot> {
+    let settings = state.settings();
+    if !settings.inventory_icons {
+        return None;
+    }
+    let client = crate::inventory::game::client_rect()?;
+    let grid = domain::inventory::grid(client, &settings.inventory_calibration);
+    let cell = grid.cell_at(cursor.0, cursor.1)?;
+    let x = grid.left + grid.cell_width * f64::from(cell.column);
+    let y = grid.top + grid.cell_height * f64::from(cell.row);
+    Some(Spot::Grid {
+        cell: ScreenRect {
+            x: x.floor() as i32,
+            y: y.floor() as i32,
+            width: grid.cell_width.ceil() as u32,
+            height: grid.cell_height.ceil() as u32,
+        },
+        grid: grid.rect(),
+    })
+}
+
 /// Registers the HUD's state; the window starts hidden and lets clicks through.
 pub fn init(app: &AppHandle) {
     app.manage(Hud::default());
@@ -218,8 +310,9 @@ fn emit(app: &AppHandle, view: &View) {
 }
 
 /// Places the window near the cursor, on the cursor's monitor (the game's: the player is
-/// pointing at it), sized for `logical`, and shows it without taking the focus.
-fn show_at_cursor(app: &AppHandle, logical: (f64, f64), clickable: bool) {
+/// pointing at it), sized for `logical`, and shows it without taking the focus; clicks go
+/// through (toasts).
+fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
     // Only while Path of Exile 2 runs (`lifecycle`).
     if !crate::lifecycle::in_game(app) {
         return;
@@ -248,8 +341,68 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64), clickable: bool) {
         let _ = window.set_position(PhysicalPosition::new(x, y));
         let _ = window.set_size(PhysicalSize::new(w, h));
     }
-    let _ = window.set_ignore_cursor_events(!clickable);
+    let _ = window.set_ignore_cursor_events(true);
     let _ = window.show();
+}
+
+/// Shows the pill of a press: placed at its anchor (the cursor, or outside the inventory
+/// grid), at a first size that lets clicks through until the page reports the drawn one.
+fn show_pill(app: &AppHandle, state: &State) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
+    *lock(&hud.anchor) = None;
+    if !crate::lifecycle::in_game(app) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(HUD) else {
+        return;
+    };
+    let anchor = app.cursor_position().ok().and_then(|c| {
+        let monitor = app.monitor_from_point(c.x, c.y).ok().flatten()?;
+        let at = grid_spot(state, (c.x, c.y)).unwrap_or(Spot::Cursor(c.x as i32, c.y as i32));
+        Some(Anchor {
+            monitor: Rect {
+                x: monitor.position().x,
+                y: monitor.position().y,
+                width: monitor.size().width,
+                height: monitor.size().height,
+            },
+            scale: monitor.scale_factor(),
+            at,
+        })
+    });
+    *lock(&hud.anchor) = anchor;
+    if let Some(a) = anchor {
+        let size = physical(PILL_START, a.scale);
+        let (x, y) = a.place(size);
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+        let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+    }
+    let _ = window.set_ignore_cursor_events(true);
+    let _ = window.show();
+}
+
+fn physical(logical: (f64, f64), scale: f64) -> (u32, u32) {
+    (
+        (logical.0 * scale).round() as u32,
+        (logical.1 * scale).round() as u32,
+    )
+}
+
+/// The pill's drawn size in logical pixels, kept within the sizes a pill can have.
+fn pill_size(width: f64, height: f64) -> (f64, f64) {
+    let fit = |v: f64, min: f64, max: f64| {
+        if v.is_finite() {
+            v.ceil().clamp(min, max)
+        } else {
+            min
+        }
+    };
+    (
+        fit(width, PILL_MIN.0, PILL_MAX.0),
+        fit(height, PILL_MIN.1, PILL_MAX.1),
+    )
 }
 
 /// Places the window over `rect` (physical pixels) and shows it without taking the focus.
@@ -271,6 +424,7 @@ fn set_view(app: &AppHandle, view: View) -> bool {
         return false;
     };
     *lock(&hud.current) = Some(view.clone());
+    *lock(&hud.anchor) = None;
     hud.held.store(false, Ordering::SeqCst);
     emit(app, &view);
     true
@@ -332,6 +486,7 @@ pub fn hide(app: &AppHandle) {
         hud.timer.fetch_add(1, Ordering::SeqCst);
         hud.held.store(false, Ordering::SeqCst);
         *lock(&hud.current) = None;
+        *lock(&hud.anchor) = None;
     }
     if let Some(w) = app.get_webview_window(HUD) {
         let _ = w.set_ignore_cursor_events(true);
@@ -374,7 +529,7 @@ pub fn toast(app: &AppHandle, toast: Toast) {
     if !set_view(app, View::Toast { toast }) {
         return;
     }
-    show_at_cursor(app, TOAST_SIZE, false);
+    show_at_cursor(app, TOAST_SIZE);
     hide_after(app, TOAST_FOR);
 }
 
@@ -396,7 +551,7 @@ pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: 
     *lock(&hud.current) = Some(view.clone());
     hud.held.store(false, Ordering::SeqCst);
     emit(app, &view);
-    show_at_cursor(app, BADGE_SIZE, true);
+    show_pill(app, state);
     hide_after(app, if pricing { LOADING_FOR } else { BADGE_FOR });
 
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
@@ -551,6 +706,27 @@ pub fn hud_open(app: AppHandle) {
     }
 }
 
+/// The pill of press `id` is drawn `width` × `height` logical pixels: the window takes
+/// exactly that size, placed again at the pill's anchor, and takes clicks from now on.
+/// Ignored for another press or view; the size is kept within a pill's bounds.
+#[tauri::command]
+pub fn hud_fit(app: AppHandle, id: u64, width: f64, height: f64) {
+    let Some(hud) = hud_state(&app) else {
+        return;
+    };
+    if !matches!(lock(&hud.current).as_ref(), Some(View::Item(b)) if b.id == id) {
+        return;
+    }
+    let (Some(anchor), Some(window)) = (*lock(&hud.anchor), app.get_webview_window(HUD)) else {
+        return;
+    };
+    let size = physical(pill_size(width, height), anchor.scale);
+    let (x, y) = anchor.place(size);
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+    let _ = window.set_ignore_cursor_events(false);
+}
+
 /// The pointer entered (`true`) or left the badge: the badge stays while the pointer is on
 /// it, and hides a few seconds after it leaves.
 #[tauri::command]
@@ -614,6 +790,87 @@ mod tests {
             height: 50,
         };
         assert_eq!(near_cursor(100, 25, tiny, 1.0, (248, 56)), (0, 0));
+    }
+
+    #[test]
+    fn pill_size_is_bounded() {
+        assert_eq!(pill_size(87.3, 23.6), (88.0, 24.0));
+        assert_eq!(pill_size(5000.0, 900.0), PILL_MAX);
+        assert_eq!(pill_size(f64::NAN, -3.0), PILL_MIN);
+    }
+
+    /// The 1920×1080 grid of `domain::inventory`: 12×5 cells of 52.6 px from (1273, 586).
+    const GRID: ScreenRect = ScreenRect {
+        x: 1273,
+        y: 586,
+        width: 632,
+        height: 264,
+    };
+
+    fn cell(column: i32, row: i32) -> ScreenRect {
+        ScreenRect {
+            x: 1273 + (52.6 * f64::from(column)) as i32,
+            y: 586 + (52.6 * f64::from(row)) as i32,
+            width: 53,
+            height: 53,
+        }
+    }
+
+    fn overlaps(a: (i32, i32, u32, u32), b: ScreenRect) -> bool {
+        a.0 < b.x + b.width as i32
+            && b.x < a.0 + a.2 as i32
+            && a.1 < b.y + b.height as i32
+            && b.y < a.1 + a.3 as i32
+    }
+
+    #[test]
+    fn a_grid_press_puts_the_pill_outside_the_grid_under_the_cell() {
+        let (w, h) = (90, 24);
+        for (column, row) in [(0, 0), (5, 2), (11, 4)] {
+            let c = cell(column, row);
+            let (x, y) = outside_grid(c, GRID, FHD, 1.0, (w, h));
+            assert!(
+                !overlaps((x, y, w, h), GRID),
+                "covers the grid at {column},{row}"
+            );
+            assert_eq!(y, 586 + 264 + 6);
+            // Centred under the cell's column, inside the monitor.
+            assert!(x + (w as i32) <= 1920);
+            if column < 11 {
+                assert_eq!(x + (w as i32) / 2, c.x + 26);
+            }
+        }
+    }
+
+    #[test]
+    fn a_grid_press_goes_above_without_room_below() {
+        // A grid that reaches the monitor's bottom edge: the pill flips above it.
+        let grid = ScreenRect {
+            y: 1080 - 264,
+            ..GRID
+        };
+        let c = ScreenRect {
+            y: grid.y,
+            ..cell(3, 0)
+        };
+        let (x, y) = outside_grid(c, grid, FHD, 1.0, (90, 24));
+        assert_eq!(y, grid.y - 6 - 24);
+        assert!(!overlaps((x, y, 90, 24), grid));
+        // 150%: the gap scales.
+        let (_, y) = outside_grid(c, grid, FHD, 1.5, (135, 36));
+        assert_eq!(y, grid.y - 9 - 36);
+    }
+
+    #[test]
+    fn a_cursor_pill_does_not_cover_the_cursor() {
+        let a = Anchor {
+            monitor: FHD,
+            scale: 1.0,
+            at: Spot::Cursor(800, 400),
+        };
+        let (x, y) = a.place((90, 24));
+        assert!(x > 800 && y > 400);
+        assert_eq!((x, y), (822, 422));
     }
 
     #[test]
