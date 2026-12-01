@@ -1244,6 +1244,9 @@ fn price_check(app: &AppHandle) {
         return;
     };
     let state = app.state::<Arc<State>>().inner().clone();
+    // The inventory cell's inputs, now: once the overlay or the badge shows, the game may
+    // no longer be in front.
+    let spot = inventory::press_spot(app, &state);
 
     // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
     // view, or the slot a guided gear capture is waiting for (`gear.rs`).
@@ -1340,7 +1343,7 @@ fn price_check(app: &AppHandle) {
         hud::item(app, &state, &item, check_id, pricing);
     }
     // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
-    inventory::remember(app, &state, &item, check_id);
+    inventory::remember(app, &state, spot, &item, check_id);
     let _ = window.emit(
         "check",
         CheckEvent::Parsed {

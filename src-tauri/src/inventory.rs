@@ -112,28 +112,73 @@ pub fn init(app: &AppHandle) {
     app.manage(Inventory::default());
 }
 
-/// The F2 press `id` read `item`: remembers it at the inventory cell under the cursor, when
-/// the cursor is on the inventory grid of the game window in front. Its arrow is computed
-/// from memory right after; its price comes with the press's price lookup ([`set_price`]).
-pub fn remember(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64) {
-    let settings = state.settings();
-    if !settings.inventory_icons {
-        return;
+/// Where an F2 press happened: the game's client area and the cursor, taken the moment
+/// the hotkey fires, before the capture and before any exiled window shows. Taken later,
+/// the overlay (shown or brought up by the press) or the badge can be in front, so the game
+/// is no longer the foreground window and the press would be lost.
+#[derive(Debug, Clone, Copy)]
+pub struct PressSpot {
+    client: ScreenRect,
+    cursor: (f64, f64),
+}
+
+/// The press's [`PressSpot`], when the icons are on and the game is in front.
+pub fn press_spot(app: &AppHandle, state: &State) -> Option<PressSpot> {
+    if !state.settings().inventory_icons {
+        return None;
     }
+    let Some(client) = game::client_rect() else {
+        log::info!("inventory: press not remembered: the game is not in front");
+        return None;
+    };
+    let Ok(cursor) = app.cursor_position() else {
+        log::info!("inventory: press not remembered: no cursor position");
+        return None;
+    };
+    Some(PressSpot {
+        client,
+        cursor: (cursor.x, cursor.y),
+    })
+}
+
+/// The F2 press `id` read `item`: remembers it at the inventory cell under the cursor at
+/// the press (`spot`), when it was on the inventory grid. Its arrow is computed from memory
+/// right after; its price comes with the press's price lookup ([`set_price`]).
+pub fn remember(
+    app: &AppHandle,
+    state: &Arc<State>,
+    spot: Option<PressSpot>,
+    item: &Item,
+    id: u64,
+) {
+    let settings = state.settings();
+    let (Some(spot), true) = (spot, settings.inventory_icons) else {
+        return;
+    };
     let Some(inv) = inventory(app) else {
         return;
     };
-    let Some(client) = game::client_rect() else {
-        log::debug!("inventory: press not remembered: the game is not in front");
-        return;
-    };
-    let Ok(cursor) = app.cursor_position() else {
-        log::debug!("inventory: press not remembered: no cursor position");
-        return;
-    };
-    let grid = geo::grid(client, &settings.inventory_calibration);
-    let Some(cell) = grid.cell_at(cursor.x, cursor.y) else {
-        log::debug!("inventory: press not remembered: the cursor is off the inventory grid");
+    let grid = geo::grid(spot.client, &settings.inventory_calibration);
+    let Some(cell) = grid.cell_at(spot.cursor.0, spot.cursor.1) else {
+        // Where it was, relative to the client area, so a layout or calibration that does
+        // not line up shows in the log.
+        log::info!(
+            "inventory: press not remembered: off the grid ({:.0}, {:.0} in {}x{}, {})",
+            spot.cursor.0 - f64::from(spot.client.x),
+            spot.cursor.1 - f64::from(spot.client.y),
+            spot.client.width,
+            spot.client.height,
+            if settings
+                .inventory_calibration
+                .iter()
+                .any(|c| (c.client_width, c.client_height)
+                    == (spot.client.width, spot.client.height))
+            {
+                "calibrated"
+            } else {
+                "default layout"
+            }
+        );
         return;
     };
     let entry = Remembered {
