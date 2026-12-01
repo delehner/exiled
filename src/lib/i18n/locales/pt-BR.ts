@@ -1067,4 +1067,5 @@ export const ptBR: Catalog = {
   "settings.tag.sends": "envia dados",
   "settings.tag.local": "somente local",
   "filter.next.fileFallback": "exiled - <nome>.filter",
+  "range.median": "mediana",
 };

@@ -9,9 +9,11 @@
     children,
     open = $bindable(false),
     panel = true,
-  }: { label: string; children?: Snippet; open?: boolean; panel?: boolean } = $props();
+    controls,
+  }: { label: string; children?: Snippet; open?: boolean; panel?: boolean; controls?: string } = $props();
 
-  const id = `tip-${Math.random().toString(36).slice(2, 9)}`;
+  const ownId = `tip-${Math.random().toString(36).slice(2, 9)}`;
+  const id = $derived(controls ?? ownId);
 </script>
 
 <span class="infotip">
@@ -19,7 +21,7 @@
     type="button"
     class="i"
     aria-expanded={open}
-    aria-controls={id}
+    aria-controls={open ? (panel ? ownId : id) : undefined}
     aria-label={label}
     title={label}
     onclick={() => (open = !open)}
@@ -30,12 +32,12 @@
       }
     }}>i</button
   >
-  {#if open && panel && children}<InfoPanel {id}>{@render children()}</InfoPanel>{/if}
+  {#if open && panel && children}<InfoPanel id={ownId}>{@render children()}</InfoPanel>{/if}
 </span>
 
 <style>
   .infotip {
-    display: inline;
+    display: contents;
   }
   .i {
     width: 1.5rem;

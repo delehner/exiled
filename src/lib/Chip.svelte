@@ -14,7 +14,7 @@
   }: { tone?: ChipTone; glyph?: string; dashed?: boolean; label?: string; children: Snippet } = $props();
 </script>
 
-<span class="chip {tone}" class:dashed title={label}>
+<span class="chip {tone}" class:dashed>
   {#if glyph}<span class="g" aria-hidden="true">{glyph}</span>{/if}
   <span class="t">{@render children()}</span>
   {#if label}<span class="sr">{label}</span>{/if}

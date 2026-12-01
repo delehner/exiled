@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n/index.svelte";
 
   // Where a cost typically lands: the p10 to p90 band, the median tick, the mean diamond and
   // an optional dashed reference (the buy price), on a log scale shared by every bar that is
@@ -25,10 +26,12 @@
     summary: string;
   } = $props();
 
-  const span = $derived(Math.log(Math.max(max, min * 1.01)) - Math.log(min));
-  const pos = (v: number) => Math.min(100, Math.max(0, ((Math.log(Math.max(v, min)) - Math.log(min)) / span) * 100));
-  const lo = $derived(p10 !== null ? pos(p10) : null);
-  const hi = $derived(p90 !== null ? pos(p90) : null);
+  const floor = $derived(Number.isFinite(min) && min > 0 ? min : 1e-6);
+  const span = $derived(Math.log(Math.max(max, floor * 1.01)) - Math.log(floor));
+  const pos = (v: number) => Math.min(100, Math.max(0, ((Math.log(Math.max(v, floor)) - Math.log(floor)) / span) * 100));
+  const ordered = $derived(p10 !== null && p90 !== null && p10 > p90 ? [p90, p10] : [p10, p90]);
+  const lo = $derived(ordered[0] !== null ? pos(ordered[0]) : null);
+  const hi = $derived(ordered[1] !== null ? pos(ordered[1]) : null);
 </script>
 
 <div class="range">
@@ -40,9 +43,9 @@
     {#if reference !== null}<span class="ref" style:left="{pos(reference)}%"></span>{/if}
   </div>
   <p class="ends" aria-hidden="true">
-    <span>{p10 !== null ? fmt(p10) : "—"}</span>
-    {#if p50 !== null}<span class="mid">p50 {fmt(p50)}</span>{/if}
-    <span>{p90 !== null ? fmt(p90) : "—"}</span>
+    <span>{ordered[0] !== null ? fmt(ordered[0]) : "—"}</span>
+    {#if p50 !== null}<span class="mid">{t("range.median")} {fmt(p50)}</span>{/if}
+    <span>{ordered[1] !== null ? fmt(ordered[1]) : "—"}</span>
   </p>
 </div>
 

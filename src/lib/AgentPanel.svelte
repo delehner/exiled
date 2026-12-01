@@ -9,7 +9,6 @@
   import type { PriceOrigin } from "./domain";
   import { SETTINGS_EVENT, type Settings } from "./types";
   import Chip from "./Chip.svelte";
-  import InfoTip from "./InfoTip.svelte";
 
   interface Props {
     /** Pre-fills the message box (never sent without a click). */
@@ -182,13 +181,14 @@
       >
       <Chip tone={sharing ? "caution" : "good"} glyph={sharing ? "▲" : "●"}>{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</Chip>
     {/if}
-    <InfoTip label={t("agent.sentLabel")}>
-      <p>{sharing ? t("agent.sentWithProgress") : t("agent.sent")}</p>
-      <p>{t("agent.ownKey")}</p>
-    </InfoTip>
   </div>
+  <p class="sent">{sharing ? t("agent.sentWithProgress") : t("agent.sent")}</p>
+
   {#if hasKey === false}
-    <p class="muted"><button class="link" onclick={onopensettings}>{t("agent.addKey")}</button></p>
+    <p class="muted">
+      {t("agent.ownKey")}
+      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
+    </p>
   {/if}
 
   {#if !lines.length && hasKey}
@@ -250,6 +250,7 @@
     flex-direction: column;
     gap: 6px;
   }
+  .sent,
   .muted {
     margin: 0;
     font-size: var(--fs-xs);

@@ -400,6 +400,7 @@ pub fn run() {
             upgrades::get_upgrade_context,
             upgrades::compare_with_slot,
             upgrades::suggest_upgrades,
+            upgrades::get_upgrade_needs,
             vendor::vendor_search,
             vendor::copy_vendor_search,
             vendor::get_build_verdict,

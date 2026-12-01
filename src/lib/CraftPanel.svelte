@@ -285,19 +285,6 @@
   });
   const ownUnpriced = (o: CraftPlanOption) => o.plan.unpriced.filter((n) => !commonUnpriced.includes(n));
 
-  /** The figures line: only what is known, joined by the caller. */
-  function figures(o: CraftPlanOption): string[] {
-    const p = o.plan;
-    const out: string[] = [];
-    if (p.p50 !== null) out.push(`p50 ${money(p.p50)}`);
-    if (p.p90 !== null) out.push(`p90 ${money(p.p90)}`);
-    if (p.success_chance !== null) out.push(t("craft.perAttempt", { chance: pct(p.success_chance) }));
-    if (o.chance_within_budget !== null) out.push(t("craft.withinBudget", { chance: pct(o.chance_within_budget) }));
-    if (RISK[o.risk]) out.push(t("craft.risk", { risk: t(RISK[o.risk]) }));
-    out.push(p.figures);
-    return out;
-  }
-
   const RISK: Record<string, MessageKey> = {
     low: "craft.risk.low",
     medium: "craft.risk.medium",
@@ -714,7 +701,7 @@
             <span class="risk"><Chip tone={RISK_TONE[o.risk] ?? "neutral"} glyph={RISK_GLYPH[o.risk] ?? ""}>{t("craft.risk", { risk: t(RISK[o.risk]) })}</Chip></span>
           {/if}
         </div>
-        {#if p.p10 !== null && p.p90 !== null}
+        {#if p.p10 !== null || p.p50 !== null || p.p90 !== null}
           <RangeBar
             p10={p.p10}
             p50={p.p50}
@@ -728,6 +715,7 @@
           />
         {/if}
         <div class="chances">
+          <Chip tone="neutral">{t(p.figures === "exact" ? "rust.up_figures_exact" : "rust.up_figures_simulated")}</Chip>
           {#if p.success_chance !== null}<Chip tone="info">{t("craft.perAttempt", { chance: pct(p.success_chance) })}</Chip>{/if}
           {#if o.chance_within_budget !== null}<Chip tone="info">{t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}</Chip>{/if}
         </div>
@@ -761,7 +749,7 @@
       <h4 class="plans-title">{t("craft.plans")} <span class="sc">{t("craft.scale")}</span></h4>
       <ul class="legend" aria-hidden="true">
         <li><i class="lg band"></i>p10 – p90</li>
-        <li><i class="lg med"></i>p50</li>
+        <li><i class="lg med"></i>{t("range.median")}</li>
         <li><i class="lg avg"></i>{t("craft.legend.avg")}</li>
         {#if versus.buy !== null}<li><i class="lg buy"></i>{t("craft.legend.buy")}</li>{/if}
       </ul>

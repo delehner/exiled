@@ -173,7 +173,7 @@
         onkeydown={arrows}
       >
         <span class="head">
-          <CraftIcon kind={s.kind} method={s.method_kind} icon={nodeIcon(s)} />
+          <CraftIcon kind={s.kind} method={s.method_kind} icon={nodeIcon(s)} name={method(s)} />
           <span class="name">
             {#if r.number}<span class="num">{r.number}.</span>{/if}
             {#if s.method}{method(s)}{:else}{kindLabel(s)}{#if condition(s)}: <span class="cond">{condition(s)}</span>{/if}{/if}

@@ -36,6 +36,16 @@ pub struct Upgrades {
     running: tauri::async_runtime::Mutex<()>,
     /// Id of the view's latest report; an older one stops planning between slots.
     view_generation: AtomicU64,
+    /// Best gain per slot of the last full report (no slot filter), for the Build view's
+    /// upgrade-need colours. Read-only for the Build view: it never computes a report.
+    needs: Mutex<Option<Vec<SlotNeed>>>,
+}
+
+/// The best suggestion's gain for one slot in the last full report.
+#[derive(Clone, Serialize)]
+pub struct SlotNeed {
+    slot: String,
+    score: f64,
 }
 
 impl Default for Upgrades {
@@ -45,6 +55,7 @@ impl Default for Upgrades {
             plans: Mutex::default(),
             running: tauri::async_runtime::Mutex::new(()),
             view_generation: AtomicU64::new(0),
+            needs: Mutex::new(None),
         }
     }
 }
@@ -200,6 +211,19 @@ pub async fn compare_with_slot(
     })
 }
 
+/// The slots' best gains from the last full upgrades report, or `None` when there is none
+/// (nothing computed yet, or a report for one slot only). Reads memory: it never starts a
+/// report, a download or craft planning and does not touch the view's report state.
+#[tauri::command]
+pub fn get_upgrade_needs(state: tauri::State<'_, Arc<State>>) -> Option<Vec<SlotNeed>> {
+    state
+        .upgrades
+        .needs
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
 /// Suggestions and the build-wide plan for an optional budget and slot. The budget comes
 /// as `budget` in `budget_unit` (converted once to divines, the planner's unit, at the
 /// current poe2scout rates; refused when the unit has no price), or as `budget_divines`.
@@ -296,7 +320,9 @@ pub async fn report(
         }
         None => Vec::new(),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let full = slot.is_none();
+    let state_for_needs = state.clone();
+    let computed = tauri::async_runtime::spawn_blocking(move || {
         let rates_ref = rates.as_deref().map(|r| r as &dyn domain::Rates);
         let price = checked.as_ref().and_then(|c| c.price(rates_ref));
         upgrades::report(&upgrades::Inputs {
@@ -311,7 +337,25 @@ pub async fn report(
         })
     })
     .await
-    .map_err(|e| format!("could not compute the upgrades: {e}"))
+    .map_err(|e| format!("could not compute the upgrades: {e}"))?;
+    if full {
+        let mut best: Vec<SlotNeed> = Vec::new();
+        for s in &computed.suggestions {
+            match best.iter_mut().find(|n| n.slot == s.comparison.slot) {
+                Some(n) => n.score = n.score.max(s.comparison.score),
+                None => best.push(SlotNeed {
+                    slot: s.comparison.slot.clone(),
+                    score: s.comparison.score,
+                }),
+            }
+        }
+        *state_for_needs
+            .upgrades
+            .needs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(best);
+    }
+    Ok(computed)
 }
 
 fn item_name(item: &item_parser::Item) -> String {

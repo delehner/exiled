@@ -1067,4 +1067,5 @@ export const zhCN: Catalog = {
   "settings.tag.sends": "发送数据",
   "settings.tag.local": "仅本地",
   "filter.next.fileFallback": "exiled - <名称>.filter",
+  "range.median": "中位数",
 };

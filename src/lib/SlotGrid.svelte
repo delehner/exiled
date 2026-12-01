@@ -23,11 +23,14 @@
     selected = null,
     onselect,
     price,
+    priceText,
   }: {
     cells: SlotCell[];
     selected?: string | null;
     onselect: (slot: string) => void;
     price?: Snippet<[SlotCell]>;
+    /** The price as text, for the button's accessible name. */
+    priceText?: (cell: SlotCell) => string;
   } = $props();
 
   const CORE: Record<string, string> = {
@@ -74,7 +77,7 @@
       class:extra={!(c.slot in CORE)}
       style:grid-area={CORE[c.slot]}
       aria-pressed={selected === c.slot}
-      aria-label={empty ? `${slotName(c.slot)}: ${t("slotGrid.empty")}` : `${slotName(c.slot)}: ${c.item}, ${needText(c.need)}`}
+      aria-label={empty ? `${slotName(c.slot)}: ${t("slotGrid.empty")}` : [`${slotName(c.slot)}: ${c.item}`, needText(c.need), priceText?.(c)].filter(Boolean).join(", ")}
       onclick={() => onselect(c.slot)}
     >
       <span class="ico {c.rarity ?? ''}">

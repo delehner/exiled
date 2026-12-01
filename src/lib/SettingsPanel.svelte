@@ -231,9 +231,9 @@
     {#snippet note()}{t("settings.gameLanguage.note")}{/snippet}
   </Setting>
 
-  <Setting>
+  <Setting visible id="trade-note">
     <label class="row">
-      <input
+      <input aria-describedby="trade-note"
         type="checkbox"
         bind:this={toggle}
         checked={settings.trade_enabled}
@@ -284,9 +284,9 @@
     {#snippet note()}{t("settings.league.note")}{/snippet}
   </Setting>
 
-  <Setting>
+  <Setting visible id="log-note">
     <label class="row">
-      <input
+      <input aria-describedby="log-note"
         type="checkbox"
         checked={settings.log_enabled}
         disabled={!loaded}
@@ -298,10 +298,10 @@
     {#snippet note()}{t("settings.log.note")}{/snippet}
   </Setting>
 
-  <Setting>
+  <Setting visible id="log-path-note">
     <label class="row path">
       {t("settings.logPath")}
-      <input
+      <input aria-describedby="log-path-note"
         type="text"
         bind:value={logPathInput}
         disabled={!loaded || !settings.log_enabled}
@@ -412,9 +412,9 @@
     {#snippet note()}{t("settings.textSize.note")}{/snippet}
   </Setting>
 
-  <Setting>
+  <Setting visible id="launcher-note">
     <label class="row">
-      <input
+      <input aria-describedby="launcher-note"
         type="checkbox"
         checked={settings.launcher_enabled}
         disabled={!loaded}
