@@ -42,6 +42,7 @@ mod league;
 mod logging;
 mod money;
 mod overlay;
+mod passives;
 mod settings;
 mod telemetry;
 mod updater;
@@ -134,6 +135,8 @@ struct State {
     /// Wealth snapshots for the chart (`wealth.rs`).
     wealth: wealth::Wealth,
     game_log: Arc<game_log::GameLog>,
+    /// The passive tree kept up to date from the game log (`passives.rs`).
+    passives: passives::Passives,
     /// The last price check, already parsed (never the clipboard text), with its quote once
     /// priced. In memory only: a restart clears it. `None` until the first check, and after
     /// a check that found no item. The single source every feature reads: the links from
@@ -284,6 +287,7 @@ pub fn run() {
                 gear: gear::Gear::load(&config_dir),
                 wealth: wealth::Wealth::load(&config_dir),
                 game_log: Arc::default(),
+                passives: passives::Passives::load(&config_dir),
                 telemetry: telemetry::Telemetry::load(&data_dir),
                 last_check: Mutex::new(None),
                 vendor_selection: Mutex::new(vendor::Selection::default()),
@@ -401,6 +405,7 @@ pub fn run() {
             gear::set_active_character,
             gear::forget_character,
             builds::get_build,
+            passives::get_live_tree,
             builds::import_build,
             builds::clear_build,
             builds::get_build_cost,

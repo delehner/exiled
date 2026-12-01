@@ -60,6 +60,10 @@ pub struct Builds {
     overlay: Mutex<Option<Overlay>>,
     /// The build with the overlay on it, until either changes.
     composed: Mutex<Option<Arc<build::Build>>>,
+    /// The allocated tree nodes from the import plus the game log's changes, when there are
+    /// any (`passives.rs`), and the build that has them, until either changes.
+    live: Mutex<Option<Vec<u32>>>,
+    live_built: Mutex<Option<(Arc<build::Build>, Arc<build::Build>)>>,
     /// Bumped by every change of the imported build or the overlay: a build composed
     /// from older inputs is never stored.
     generation: AtomicU64,
@@ -148,6 +152,8 @@ impl Builds {
             current: Mutex::new(None),
             overlay: Mutex::new(None),
             composed: Mutex::new(None),
+            live: Mutex::new(None),
+            live_built: Mutex::new(None),
             generation: AtomicU64::new(0),
             cost: Mutex::new(cost),
             gear_cost: Mutex::new(None),
@@ -276,8 +282,53 @@ impl Builds {
         }
     }
 
-    /// The active build: the imported one with the captured gear on it, or the gear alone.
+    /// Puts the live tree on the build (`None`: the imported tree). Returns whether it
+    /// changed anything.
+    pub(crate) fn set_live_nodes(&self, nodes: Option<Vec<u32>>) -> bool {
+        let mut live = lock(&self.live);
+        if *live == nodes {
+            return false;
+        }
+        *live = nodes;
+        *lock(&self.live_built) = None;
+        true
+    }
+
+    /// The active build as every feature reads it: the imported one with the captured gear
+    /// and the passive tree the game log kept up to date on it.
     pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+        let Some(base) = self.gear_active().await? else {
+            return Ok(None);
+        };
+        let Some(nodes) = lock(&self.live).clone() else {
+            return Ok(Some(base));
+        };
+        if let Some((from, built)) = lock(&self.live_built).clone()
+            && Arc::ptr_eq(&from, &base)
+        {
+            return Ok(Some(built));
+        }
+        let built = Arc::new(base.with_tree_nodes(&nodes));
+        *lock(&self.live_built) = Some((base, built.clone()));
+        Ok(Some(built))
+    }
+
+    /// What the AI provider's tools see: the live tree only when the player shared the log
+    /// with the provider (`ProgressPermit`), the imported tree otherwise.
+    pub(crate) async fn active_for_provider(
+        &self,
+        shared: bool,
+    ) -> Result<Option<Arc<build::Build>>, String> {
+        if shared {
+            self.active().await
+        } else {
+            self.gear_active().await
+        }
+    }
+
+    /// The imported build with the captured gear on it, or the gear alone, with the
+    /// imported passive tree.
+    pub(crate) async fn gear_active(&self) -> Result<Option<Arc<build::Build>>, String> {
         loop {
             let generation = self.generation.load(Ordering::SeqCst);
             let imported = self.imported().await?;
@@ -463,6 +514,7 @@ pub async fn import_build(
     *lock(&builds.current) = Some(decoded);
     builds.generation.fetch_add(1, Ordering::SeqCst);
     *lock(&builds.composed) = None;
+    crate::passives::on_import(&state);
     let restored =
         lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
     *lock(&builds.cost) = restored;
@@ -489,6 +541,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     builds.generation.fetch_add(1, Ordering::SeqCst);
     *lock(&builds.composed) = None;
     *lock(&builds.cost) = None;
+    crate::passives::on_import(&state);
     state.crafting.on_build_changed();
     Ok(())
 }
@@ -617,8 +670,9 @@ async fn run_price(
     set: PriceSet,
 ) -> Result<pricing::BuildCost, String> {
     let builds = &state.builds;
+    // The price does not depend on the passive tree, and `is_active` compares this build.
     let build = builds
-        .active()
+        .gear_active()
         .await?
         .ok_or_else(|| "Import a build first".to_string())?;
     if builds.cancel.load(Ordering::SeqCst) {

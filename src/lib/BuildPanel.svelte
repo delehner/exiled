@@ -11,6 +11,7 @@
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
   import CapturePanel from "./CapturePanel.svelte";
+  import TreeLive from "./TreeLive.svelte";
   import GearCompare from "./GearCompare.svelte";
   import type { EquippedItem } from "./types";
   import { gear } from "./gear.svelte";
@@ -163,6 +164,8 @@
         <button onclick={() => (changing = true)}>{t("gear.treeImport")}</button>
       {/if}
     </div>
+
+    {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
     <details>
       <summary>{t("build.skills", { count: build.skill_groups.length })}</summary>

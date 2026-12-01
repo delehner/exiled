@@ -240,7 +240,7 @@ export interface Settings {
   assistant_model: string;
   /** "Let the assistant search trade": one search per message, only with trade on. Off by default. */
   assistant_trade: boolean;
-  /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
+  /** "Share level, zone and passive changes with the AI provider": only with the game log on. Off by default. */
   assistant_share_progress: boolean;
   /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
   telemetry: TelemetryConsent;
@@ -583,6 +583,20 @@ export interface WealthView {
 export type BuildProgress =
   | { kind: "searching"; slot: string; tier: Tier; done: number; total: number }
   | { kind: "waiting"; wait_secs: number; done: number; total: number };
+
+/** `passives::LiveTreeInfo`: the passive tree as imported from Path of Building plus the game log's changes. */
+export interface LiveTreeInfo {
+  has_tree: boolean;
+  changes: number;
+  /** Newest first. */
+  recent: { allocate: boolean; name: string }[];
+  /** A change did not fit the allocation: the tree may be out of date. */
+  diverged: boolean;
+  /** Changes read before the character was known, waiting for its name. */
+  pending: number;
+  /** Changes dropped because the session ended before the character was known. */
+  dropped: number;
+}
 
 /** One slot of the Build view's "current vs build" comparison (`gear::SlotCompare`). */
 export interface SlotCompare {

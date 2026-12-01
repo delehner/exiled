@@ -193,6 +193,26 @@ impl Guide {
             .map(|c| (c.build.clone(), c.steps.clone()))
     }
 
+    /// The tree data when it is in memory or in the cache dir; never downloads (the live
+    /// passive tree reads it for lines of the game log).
+    pub(crate) async fn tree_offline(&self) -> Option<Arc<guide::TreeData>> {
+        let mut state = self.tree.lock().await;
+        if let TreeState::Loaded(tree) = &*state {
+            return Some(tree.clone());
+        }
+        let manifest = manifest().ok()?;
+        let file = self.cache_dir.join(&manifest.file);
+        let tree = tauri::async_runtime::spawn_blocking(move || {
+            let bytes = std::fs::read(&file).ok()?;
+            guide::TreeData::from_verified_bytes(&bytes, &manifest).ok()
+        })
+        .await
+        .ok()??;
+        let tree = Arc::new(tree);
+        *state = TreeState::Loaded(tree.clone());
+        Some(tree)
+    }
+
     /// The tree data: from memory, else from the cache dir, else downloaded once (then
     /// not again for [`RETRY_AFTER`] after a failure).
     async fn tree(&self) -> (Option<Arc<guide::TreeData>>, TreeStatus) {
@@ -272,9 +292,11 @@ pub async fn agent_next_steps(
     count: Option<u8>,
     shared: Option<SharedProgress>,
 ) -> Result<ToolOutput, domain::ToolError> {
+    // The live passive tree (kept up to date from the game log) only with the log sharing
+    // opt-in: `shared` exists only through a `ProgressPermit`.
     let build = state
         .builds
-        .active()
+        .active_for_provider(shared.is_some())
         .await
         .map_err(|message| domain::ToolError::Failed { message })?
         .ok_or(domain::ToolError::NoBuild)?;
@@ -298,6 +320,7 @@ fn log_progress(state: &State) -> Option<CharacterProgress> {
                 level: p.level,
                 area: p.area,
                 area_level: p.area_level,
+                ..CharacterProgress::default()
             })
         }
         game_log::LogStatus::Off | game_log::LogStatus::NotFound => None,
