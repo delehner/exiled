@@ -18,10 +18,10 @@
 
 ## 4. Documentação
 
-- [ ] 4.1 Inegociáveis em `CLAUDE.md` e `openspec/config.yaml`
-- [ ] 4.2 README, `docs/install.md`, `docs/architecture.md`, `docs/dependencies.md`, `NOTICE`, `docs/launch-day.md`
+- [x] 4.1 Inegociáveis em `CLAUDE.md` e `openspec/config.yaml`
+- [x] 4.2 README, `docs/install.md`, `docs/architecture.md`, `docs/dependencies.md`, `NOTICE`, `docs/launch-day.md`
 
 ## 5. Verificação
 
-- [ ] 5.1 fmt/clippy/test, clippy do app para Windows, `npm run check && npm run build && npm test`, `openspec validate`
+- [x] 5.1 fmt/clippy/test, clippy do app para Windows, `npm run check && npm run build && npm test`, `openspec validate`
 - [ ] 5.2 No jogo (Denilson): `Import "x.filter"` funciona no PoE 2; onde fica o seletor de filtro; botão de recarregar; recarregar sem reiniciar
