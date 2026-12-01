@@ -15,3 +15,12 @@ Código: `xtask/src/main.rs`, `xtask/rules/forbidden-rites/rules.json`
 
 - **WHEN** o Craft recebe um tablet raro com 2 prefixos e 2 sufixos
 - **THEN** a base do tipo do tablet é achada, a linha implícita fica de fora do alvo e o limite é 2+2
+
+### Requirement: Métodos que a classe não usa
+
+As regras SHALL poder listar métodos que uma classe não usa (`class_excluded_methods`, com nota de fonte), e o planner MUST NOT propô-los: o Fracturing Orb não vale em waystones nem tablets; o Divine Orb vale.
+
+#### Scenario: Waystone
+
+- **WHEN** o planner monta um plano para uma waystone rara
+- **THEN** nenhum passo usa o Fracturing Orb nem osso de profanação, e o Divine Orb pode aparecer
