@@ -7,6 +7,8 @@
 import type { ListingsPage, Quote, TradeFilters } from "./types";
 
 export interface SearchState {
+  /** Counts the presses: a result for an older item is dropped. */
+  seq: number;
   /** The quote of the last "Search again"; replaces the check's quote. */
   edited: Quote | null;
   /** The last "Search again" ran with filters other than the item's default search. */
@@ -23,13 +25,19 @@ export function changedFrom(searched: TradeFilters, initial: TradeFilters): bool
   return JSON.stringify(searched) !== JSON.stringify(initial);
 }
 
-/** "Search again" finished: `quote` null = it found no listings. */
-export function applySearch(s: SearchState, quote: Quote | null, searched: TradeFilters, changed: boolean) {
+/**
+ * "Search again" finished: `quote` null = it found no listings. `seq` is the press the
+ * search started on; a result for an older press is dropped (`false`), so another item's
+ * search never lands on this one.
+ */
+export function applySearch(s: SearchState, seq: number, quote: Quote | null, searched: TradeFilters, changed: boolean): boolean {
+  if (s.seq !== seq) return false;
   s.edited = quote;
   s.changed = changed;
   s.filters = searched;
   s.page = null;
   s.error = quote ? null : "no_listings";
+  return true;
 }
 
 /** A new price check of the item: its default search is shown again, nothing of an earlier search. */

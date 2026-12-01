@@ -13,7 +13,7 @@
   // limiter. While rate-limited the button counts down and stays disabled. Editing needs
   // the overlay to take clicks, so it is disabled while click-through is on.
   import { invoke } from "@tauri-apps/api/core";
-  import type { Quote, RangeFilter, SearchError, StatFilter, TradeFilters } from "./types";
+  import type { Quote, RangeFilter, SearchError, StatFilter, TradeFilters, TradeRarity } from "./types";
 
   let {
     initial,
@@ -33,11 +33,15 @@
      * to show the same search) and `changed` whether they differ from the item's default
      * search (only then is the price an "edited search").
      */
-    onquote: (quote: Quote, searched: TradeFilters, changed: boolean) => void;
+    onquote: (quote: Quote, searched: TradeFilters, changed: boolean, token: number) => void;
     /** "Search again" ran and found no listings; the edited filters stay as they are. */
-    onnolistings: (searched: TradeFilters, changed: boolean) => void;
-    /** A "Search again" started: the previous outcome no longer applies. */
-    onsearch: () => void;
+    onnolistings: (searched: TradeFilters, changed: boolean, token: number) => void;
+    /**
+     * A "Search again" started: the previous outcome no longer applies. Returns a token
+     * (the press it belongs to) handed back with the result, so the parent can drop a
+     * result that arrives after another item was pressed.
+     */
+    onsearch: () => number;
   } = $props();
 
   /** A fresh, deep copy of the item's default search. */
@@ -95,16 +99,16 @@
     if (!canSearch) return;
     busy = true;
     error = null;
-    onsearch();
+    const token = onsearch();
     const searched = $state.snapshot(filters) as TradeFilters;
     const changed = changedFrom(searched, fresh());
     try {
-      onquote(await invoke<Quote>("search_again", { filters: searched }), searched, changed);
+      onquote(await invoke<Quote>("search_again", { filters: searched }), searched, changed, token);
     } catch (e: unknown) {
       const err = e as Partial<SearchError> | string;
       if (typeof err === "object" && err !== null && typeof err.message === "string") {
         if (err.no_listings) {
-          onnolistings(searched, changed);
+          onnolistings(searched, changed, token);
           return;
         }
         if (typeof err.wait_secs === "number" && err.wait_secs > 0) {
@@ -200,6 +204,27 @@
         />
       </div>
     {/each}
+
+    <!-- Rarity: the default is magic for a magic item with its few mods; the player can
+         widen it to any non-unique (rares with the same mods too). A unique stays one. -->
+    <div class="row">
+      <span class="name">{t("trade.rarity")}</span>
+      <select
+        class="wide"
+        aria-label={t("trade.rarity")}
+        disabled={filters.rarity === "unique"}
+        value={filters.rarity}
+        onchange={(e) => (filters.rarity = e.currentTarget.value as TradeRarity)}
+      >
+        {#if filters.rarity === "unique"}
+          <option value="unique">{t("trade.rarity.unique")}</option>
+        {:else}
+          <option value="normal">{t("trade.rarity.normal")}</option>
+          <option value="magic">{t("trade.rarity.magic")}</option>
+          <option value="nonunique">{t("trade.rarity.nonunique")}</option>
+        {/if}
+      </select>
+    </div>
 
     <div class="row" class:off={!filters.corrupted.enabled}>
       <label class="name">

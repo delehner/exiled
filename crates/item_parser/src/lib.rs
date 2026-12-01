@@ -198,6 +198,40 @@ fn split_magic_name(item: &mut Item) {
     }
 }
 
+/// The base of a magic item whose name line [`parse`] could not split (simple text, which
+/// names no affixes): the longest run of whole words of the line that `is_base` knows, as
+/// "Gauze Wraps" in "Glinting Gauze Wraps of Skill". Takes it as `base_type` and the line as
+/// `name`; `false` (item unchanged) when the item is not such a magic item or no run is a
+/// known base.
+pub fn resolve_magic_base(item: &mut Item, is_base: impl Fn(&str) -> bool) -> bool {
+    if item.rarity != Rarity::Magic || item.name.is_some() {
+        return false;
+    }
+    let line = item.base_type.trim().to_string();
+    let words: Vec<&str> = line.split(' ').filter(|w| !w.is_empty()).collect();
+    let mut best: Option<String> = None;
+    for start in 0..words.len() {
+        for end in (start + 1..=words.len()).rev() {
+            let run = words[start..end].join(" ");
+            if best.as_ref().is_some_and(|b| b.len() >= run.len()) {
+                break;
+            }
+            if is_base(&run) {
+                best = Some(run);
+                break;
+            }
+        }
+    }
+    let Some(base) = best else {
+        return false;
+    };
+    if base != line {
+        item.name = Some(line);
+    }
+    item.base_type = base;
+    true
+}
+
 fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
     let mut item_class = None;
     let mut rarity = None;

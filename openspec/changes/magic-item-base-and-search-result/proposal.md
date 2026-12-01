@@ -12,11 +12,15 @@ Causas:
 
 - Item mágico do texto avançado (Ctrl+Alt+C): o nome do prefixo e o do sufixo saem das pontas da linha; o resto é a base (`base_type`) e a linha inteira vira o `name`. Texto simples, que não nomeia afixos, continua com a linha inteira como base (nada é adivinhado).
 - Em armaduras (menos aljavas), a variante "(Local)" só é tentada para defesas (armadura, evasão, escudo de energia, bloqueio); velocidade de ataque e precisão de luvas e elmos são buscadas pelo stat global. Armas continuam preferindo "(Local)".
-- A tela do item mostra um resultado de busca por vez: preço, confiança e anúncios vêm da última busca; uma busca sem anúncios esconde o preço anterior e mostra um único estado vazio com a ação "Relax filters" (abre os filtros). "Listings" busca com os filtros da última busca feita (não com edições ainda não buscadas). "edited search" só aparece quando os filtros buscados diferem da busca padrão do item.
+- Texto simples de item mágico: a base é o trecho mais longo da linha (palavras inteiras) que está na lista de bases do site de trade (`/api/trade2/data/items`). A lista é baixada só com o trade ligado, sob demanda (na primeira busca ou "Filters" de um item mágico que precisa dela, nunca no aperto da tecla em si), no máximo uma vez por dia, com a mesma política de limite e o mesmo recuo da lista de stats. Sem a lista, tudo fica como antes. O texto avançado continua pelos nomes dos afixos, com a lista como reserva.
+- Joias, frascos, amuletos de carga (charms) e waystones normais ou mágicos são buscados com `type` = base (quando conhecida); equipamento continua por categoria e mods, sem `type`.
+- Item mágico com até 2 mods é buscado com raridade `magic` (antes `nonunique`, que trazia raros com os mesmos mods e mais, inflando o preço). O editor mostra a raridade e o jogador pode trocar (normal, mágico, qualquer não único).
+- A tela do item mostra um resultado de busca por vez: preço, confiança e anúncios vêm da última busca; uma busca sem anúncios esconde o preço anterior e mostra um único estado vazio com a ação "Relax filters" (abre os filtros). "Listings" busca com os filtros da última busca feita (não com edições ainda não buscadas); um "Listings" vazio na busca padrão mostra o mesmo estado vazio. O resultado de um "Search again" que chega depois de outro item ser apertado é descartado. "edited search" só aparece quando os filtros buscados diferem da busca padrão do item.
 
 ## Impact
 
 - `crates/item_parser/src/lib.rs` (`split_magic_name`), `model.rs`
 - `crates/pricing/src/trade/query.rs` (`Local`)
 - `src/lib/searchResult.ts`, `src/lib/itemHubStore.svelte.ts`, `src/lib/ItemHub.svelte`, `src/lib/TradeFilterEditor.svelte`, `src/App.svelte`, catálogos (`quote.relax`)
-- Sem requisição nova: a mesma busca e o mesmo fetch por clique, na liga selecionada; nada é enviado ao jogo.
+- `crates/pricing/src/trade/mod.rs` (`base_list`, `with_base`, `resolve_base`), `src-tauri/src/lib.rs` (base na tela a partir da lista em memória)
+- Uma requisição nova, de dados e não de busca: `data/items`, no máximo uma vez por dia, sob demanda, só com o trade ligado. Continua uma busca e um fetch por clique, na liga selecionada; nada é enviado ao jogo.

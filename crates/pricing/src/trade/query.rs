@@ -260,14 +260,22 @@ impl StatIndex {
                 rarity: match item.rarity {
                     Rarity::Normal => TradeRarity::Normal,
                     Rarity::Unique => TradeRarity::Unique,
+                    // Rares with the same mods and more would price a cheap magic item.
+                    Rarity::Magic if explicit_count(item) <= 2 => TradeRarity::Magic,
                     _ => TradeRarity::Nonunique,
                 },
                 name: if unique { item.name.clone() } else { None },
-                // Without mods to search on, the base type is what sets the price. A magic
-                // item is searched by its mods, never by type: from simple text its base
-                // line still carries the affix names.
-                base_type: ((lines == 0 || unique) && item.rarity != Rarity::Magic)
-                    .then(|| item.base_type.clone()),
+                // Without mods to search on, the base type is what sets the price; so it
+                // does for normal and magic jewels, flasks, charms and waystones (a Ruby is
+                // not a Sapphire, a tier 15 waystone not a tier 1). Gear is searched by
+                // category and mods. A magic base is only searched once known: from simple
+                // text without the base list its line still carries the affix names.
+                base_type: ((lines == 0
+                    || unique
+                    || (typed_by_base(category)
+                        && matches!(item.rarity, Rarity::Normal | Rarity::Magic)))
+                    && (item.rarity != Rarity::Magic || item.name.is_some()))
+                .then(|| item.base_type.clone()),
                 groups: Vec::new(),
             },
             skipped,
@@ -524,6 +532,25 @@ fn blocks(item: &Item) -> Vec<Block<'_>> {
         }
     }
     blocks
+}
+
+/// Categories priced by their base as much as by their mods: jewels, flasks, charms and
+/// waystones.
+fn typed_by_base(category: Option<&str>) -> bool {
+    category.is_some_and(|c| c == "jewel" || c.starts_with("flask.") || c == "map.waystone")
+}
+
+/// Prefixes and suffixes (or explicit lines of simple text) of the item.
+fn explicit_count(item: &Item) -> usize {
+    item.modifiers
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.kind,
+                ModKind::Prefix | ModKind::Suffix | ModKind::Explicit
+            )
+        })
+        .count()
 }
 
 /// Which stats of an item are local, so their "(Local)" trade variant is searched first.
@@ -987,11 +1014,12 @@ mod tests {
                 q["filters"]["type_filters"]["filters"]["category"]["option"],
                 "armour.gloves"
             );
+            // Magic with two mods: magic listings, not rares that have them and more.
             assert_eq!(
                 q["filters"]["type_filters"]["filters"]["rarity"]["option"],
-                "nonunique"
+                "magic"
             );
-            // Searched by its mods: no type, no item level.
+            // Gear is searched by its mods: no type, no item level.
             assert!(q.get("type").is_none(), "{fixture}");
             assert!(
                 q["filters"]["type_filters"]["filters"]
@@ -1041,6 +1069,49 @@ mod tests {
             )
             .unwrap();
         filter(&built, "explicit.stat_681332047");
+    }
+
+    /// Jewels, flasks, charms and waystones are searched with their base as type once it
+    /// is known; a magic one from simple text without the base list is not.
+    #[test]
+    fn jewels_flasks_and_waystones_search_their_base() {
+        for (fixture, base) in [
+            ("magic_jewel_ruby.txt", "Ruby"),
+            ("magic_life_flask.txt", "Ultimate Life Flask"),
+            ("magic_waystone.txt", "Waystone (Tier 6)"),
+        ] {
+            let built = real_index()
+                .filters(&fixture_item(fixture), RareOptions::default())
+                .unwrap();
+            assert_eq!(built.filters.base_type.as_deref(), Some(base), "{fixture}");
+            assert_eq!(built.filters.rarity, TradeRarity::Magic, "{fixture}");
+            assert_eq!(default_body(&built.filters)["query"]["type"], base);
+            // The same search passes the edit rules ("Search again" with magic rarity).
+            let edited = body(&built.filters).unwrap();
+            assert_eq!(
+                edited["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"],
+                "magic"
+            );
+        }
+        let simple = with_mods("Jewels", "Magic", "10% increased Physical Damage");
+        let built = index().build(&simple, RareOptions::default()).unwrap();
+        assert!(built.body["query"].get("type").is_none());
+        let mut known = simple.clone();
+        assert!(item_parser::resolve_magic_base(&mut known, |b| b == "Thing"));
+        let built = index().build(&known, RareOptions::default()).unwrap();
+        assert_eq!(built.body["query"]["type"], "Thing");
+        // A rare jewel is still searched by its mods only.
+        let built = index()
+            .build(
+                &with_mods("Jewels", "Rare", "10% increased Physical Damage"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        assert!(built.body["query"].get("type").is_none());
+        assert_eq!(
+            built.body["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"],
+            "nonunique"
+        );
     }
 
     /// A normal item has no mods: it is searched by its base type and the normal rarity.

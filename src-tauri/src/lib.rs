@@ -1166,13 +1166,16 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
 }
 
 /// The trade search of a rare or a unique, as a check event.
-async fn trade_event(state: &State, item: item_parser::Item) -> CheckEvent {
+async fn trade_event(state: &State, mut item: item_parser::Item) -> CheckEvent {
     let settings = state.settings();
     if !settings.trade_enabled {
         return no_price(item, TRADE_DISABLED.into(), None, None);
     }
     let options = rare_options(&settings);
-    match state.pricer.price_rare(&item, options).await {
+    let result = state.pricer.price_rare(&item, options).await;
+    // The search may have loaded the trade base list: the view shows the item's base.
+    state.pricer.resolve_base(&mut item);
+    match result {
         Ok(quote) => CheckEvent::Priced {
             item,
             quote: Box::new(quote),
@@ -1306,7 +1309,10 @@ fn price_check(app: &AppHandle) {
             let _ = window.emit("check", event);
             return;
         }
-        domain::capture::Routed::Hub(Ok(item)) => {
+        domain::capture::Routed::Hub(Ok(mut item)) => {
+            // A magic item from simple text: its base from the trade base list when it is
+            // in memory (no request).
+            state.pricer.resolve_base(&mut item);
             if !mini {
                 overlay::show(&window, &state);
             }

@@ -12,7 +12,8 @@ mod listings;
 pub(crate) mod query;
 mod rate_limit;
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,10 @@ pub(crate) struct TradeSource {
     base_url: String,
     cache_ttl: Duration,
     stats: Mutex<Option<(Instant, Arc<StatIndex>)>>,
+    /// Base type names of `/api/trade2/data/items`, to split a magic item's name line.
+    /// Same refresh, rate-limit policy and backoff as the stat list; downloaded only by a
+    /// trade search or "Filters" of a magic item that needs it.
+    bases: Mutex<Option<(Instant, Arc<HashSet<String>>)>>,
     /// Item art of `/api/trade2/data/static`, kept for the session once downloaded.
     static_icons: Mutex<Option<Arc<HashMap<String, String>>>>,
     limiter: StdMutex<RateLimiter>,
@@ -79,6 +84,7 @@ impl TradeSource {
             base_url: base_url.trim_end_matches('/').to_string(),
             cache_ttl,
             stats: Mutex::new(None),
+            bases: Mutex::new(None),
             static_icons: Mutex::new(None),
             limiter: StdMutex::new(RateLimiter::default()),
             cache: StdMutex::new(HashMap::new()),
@@ -111,6 +117,70 @@ impl TradeSource {
                         .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
                 }
                 Err(e)
+            }
+        }
+    }
+
+    /// The trade site's base names, downloaded on first need and kept for a day like the
+    /// stat list (same policy and backoff).
+    async fn base_list(&self) -> Result<Arc<HashSet<String>>, Error> {
+        let mut bases = self.bases.lock().await;
+        if let Some((at, list)) = bases.as_ref()
+            && at.elapsed() < STATS_REFRESH
+        {
+            return Ok(list.clone());
+        }
+        self.lock_limiter()
+            .acquire(&[Policy::Stats], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        let url = format!("{}/api/trade2/data/items", self.base_url);
+        let downloaded = async {
+            let res = self.http.get(&url).send().await.map_err(unavailable)?;
+            let res = check_status(res, Policy::Stats, &self.limiter).await?;
+            let list = base_names(read_json::<ItemsResponse>(res).await?);
+            if list.is_empty() {
+                return Err(Error::Rejected("empty item list".into()));
+            }
+            Ok(Arc::new(list))
+        }
+        .await;
+        match downloaded {
+            Ok(list) => {
+                *bases = Some((Instant::now(), list.clone()));
+                Ok(list)
+            }
+            Err(e) => {
+                if !matches!(e, Error::RateLimited { .. }) {
+                    self.lock_limiter()
+                        .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The base list already in memory, without waiting.
+    fn cached_bases(&self) -> Option<Arc<HashSet<String>>> {
+        let bases = self.bases.try_lock().ok()?;
+        bases
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < STATS_REFRESH)
+            .map(|(_, list)| list.clone())
+    }
+
+    /// The item with its magic base split, loading the base list only when the item needs
+    /// it. Without the list (failed download, rate limit) the item is searched as it is.
+    async fn with_base<'a>(&self, item: &'a Item) -> Cow<'a, Item> {
+        if !needs_base(item) {
+            return Cow::Borrowed(item);
+        }
+        match self.base_list().await {
+            Ok(list) => resolved(item, &list),
+            Err(e) => {
+                log::debug!("trade base list unavailable: {e}");
+                Cow::Borrowed(item)
             }
         }
     }
@@ -221,7 +291,9 @@ impl TradeSource {
     ) -> Result<(TradeFilters, Vec<String>, String), Error> {
         let (filters, skipped, body) = match req.search {
             RareSearch::Item(item) => {
-                let search = self.stat_index().await?.filters(item, req.options)?;
+                let index = self.stat_index().await?;
+                let item = self.with_base(item).await;
+                let search = index.filters(&item, req.options)?;
                 // Built from the stat list: not held to the edit rules, never fails.
                 let body = query::default_body(&search.filters);
                 (search.filters, search.skipped, body)
@@ -563,14 +635,27 @@ impl RarePriceSource for TradeSource {
     ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
         Box::pin(async move {
             let index = self.stat_index().await?;
-            item_search(&index, item, options)
+            let item = self.with_base(item).await;
+            item_search(&index, &item, options)
         })
     }
 
     fn editable_search(&self, item: &Item, options: RareOptions) -> Option<ItemSearch> {
         // Only a stat list already in memory: no download, no wait on one in progress.
         let index = self.stats.try_lock().ok()?.as_ref()?.1.clone();
-        item_search(&index, item, options).ok()
+        let item = match self.cached_bases() {
+            Some(list) => resolved(item, &list),
+            None => Cow::Borrowed(item),
+        };
+        item_search(&index, &item, options).ok()
+    }
+
+    fn resolve_base(&self, item: &mut Item) -> bool {
+        if !needs_base(item) {
+            return false;
+        }
+        self.cached_bases()
+            .is_some_and(|list| item_parser::resolve_magic_base(item, |b| list.contains(b)))
     }
 
     fn listings<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<ListingsPage, Error>> {
@@ -614,6 +699,51 @@ fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option
         fetched_at: None,
         ninja_unreachable: false,
         ninja_pair: None,
+    }
+}
+
+/// `/api/trade2/data/items`: item categories, each with its entries (base types; uniques
+/// add a `name`).
+#[derive(Debug, Deserialize)]
+struct ItemsResponse {
+    result: Vec<ItemGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ItemGroup {
+    id: String,
+    entries: Vec<ItemEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ItemEntry {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// The base type names a magic item can have: every category but currency and gems.
+fn base_names(res: ItemsResponse) -> HashSet<String> {
+    res.result
+        .into_iter()
+        .filter(|g| g.id != "currency" && g.id != "gem")
+        .flat_map(|g| g.entries)
+        .map(|e| e.kind)
+        .filter(|k| !k.is_empty())
+        .collect()
+}
+
+/// A magic item whose name line was not split (simple text, or affix names that did not
+/// match).
+fn needs_base(item: &Item) -> bool {
+    item.rarity == item_parser::Rarity::Magic && item.name.is_none()
+}
+
+fn resolved<'a>(item: &'a Item, list: &HashSet<String>) -> Cow<'a, Item> {
+    let mut owned = item.clone();
+    if item_parser::resolve_magic_base(&mut owned, |b| list.contains(b)) {
+        Cow::Owned(owned)
+    } else {
+        Cow::Borrowed(item)
     }
 }
 
@@ -968,6 +1098,91 @@ mod tests {
         assert_eq!(seen.len(), 4);
         assert!(seen[2].starts_with("GET /api/trade2/fetch/"));
         assert!(seen[3].starts_with("GET /api/trade2/fetch/"));
+    }
+
+    const RUBY: &str = "Item Class: Jewels\nRarity: Magic\nHaemorrhaging Ruby\n--------\nItem Level: 81\n--------\n10% increased Physical Damage";
+    const ITEMS: &str = r#"{"result":[
+        {"id":"jewel","label":"Jewels","entries":[{"type":"Ruby"},{"type":"Sapphire"}]},
+        {"id":"currency","label":"Currency","entries":[{"type":"Haemorrhaging Ruby"}]}
+    ]}"#;
+
+    /// `data/items` is downloaded once, on the first search of a magic item that needs it,
+    /// and then kept: the next magic item and the item view use it without a request. A
+    /// rare never asks for it.
+    #[tokio::test]
+    async fn the_base_list_is_loaded_once_on_first_need() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let fetch = include_str!("../../tests/fixtures/trade_fetch.json").to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("200 OK", search.clone()),
+            ("200 OK", fetch.clone()),
+            ("200 OK", ITEMS.to_string()),
+            ("200 OK", search),
+            ("200 OK", fetch),
+        ]);
+        let pricer = offline_pricer(&url);
+
+        // A rare: stats, search, fetch; no item list.
+        pricer
+            .price_rare(&item_parser::parse(RING).unwrap(), RareOptions::default())
+            .await
+            .unwrap();
+        let mut ruby = item_parser::parse(RUBY).unwrap();
+        // Nothing in memory yet: the item view keeps the line, no request.
+        assert!(!pricer.resolve_base(&mut ruby));
+        assert_eq!(seen.lock().unwrap().len(), 3);
+
+        let quote = pricer
+            .price_rare(&ruby, RareOptions::default())
+            .await
+            .unwrap();
+        let filters = quote.filters.unwrap();
+        assert_eq!(filters.base_type.as_deref(), Some("Ruby"));
+        assert_eq!(filters.rarity, crate::TradeRarity::Magic);
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 6, "{seen:?}");
+            assert!(
+                seen[3].starts_with("GET /api/trade2/data/items"),
+                "{seen:?}"
+            );
+        }
+
+        // Kept: the item view and the editable search split it with no request.
+        assert!(pricer.resolve_base(&mut ruby));
+        assert_eq!(ruby.base_type, "Ruby");
+        assert_eq!(ruby.name.as_deref(), Some("Haemorrhaging Ruby"));
+        let again = item_parser::parse(RUBY).unwrap();
+        let search = pricer
+            .editable_search(&again, RareOptions::default())
+            .unwrap();
+        assert_eq!(search.filters.base_type.as_deref(), Some("Ruby"));
+        assert_eq!(seen.lock().unwrap().len(), 6);
+    }
+
+    /// Without the list (here the trade site fails it), the magic item is searched as it
+    /// was before: by its mods, no type.
+    #[tokio::test]
+    async fn no_base_list_searches_without_a_type() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let fetch = include_str!("../../tests/fixtures/trade_fetch.json").to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("503 Service Unavailable", "{}".to_string()),
+            ("200 OK", search),
+            ("200 OK", fetch),
+        ]);
+        let pricer = offline_pricer(&url);
+        let ruby = item_parser::parse(RUBY).unwrap();
+        let quote = pricer
+            .price_rare(&ruby, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(quote.filters.unwrap().base_type, None);
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 
     #[test]

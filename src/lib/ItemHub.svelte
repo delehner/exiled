@@ -157,7 +157,7 @@
   {:else if check.status === "no_price"}
     <div class="empty">
       <p class="muted">{reasonText(check.reason, check.code)}</p>
-      {#if check.code?.code === "no_listings" && search && hub.panel !== "filters" && can("filters")}<button class="link" onclick={toggleFilters}>{t("quote.relax")}</button>{/if}
+      {#if check.code?.code === "no_listings" && search && hub.panel !== "filters" && can("filters")}<button class="link" disabled={!tradable} onclick={toggleFilters}>{t("quote.relax")}</button>{/if}
     </div>
   {:else}
     <Hint tip={t("hub.selected")} />
@@ -240,9 +240,12 @@
           initial={search.filters}
           {clickThrough}
           open={true}
-          onquote={(q, searched, changed) => searchedAgain(q, searched, changed)}
-          onnolistings={(searched, changed) => searchedAgain(null, searched, changed)}
-          onsearch={() => (hub.error = null)}
+          onquote={(q, searched, changed, seq) => searchedAgain(seq, q, searched, changed)}
+          onnolistings={(searched, changed, seq) => searchedAgain(seq, null, searched, changed)}
+          onsearch={() => {
+            hub.error = null;
+            return hub.seq;
+          }}
         />
       {/key}
     {:else if hub.loading}

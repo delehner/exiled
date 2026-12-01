@@ -1,9 +1,9 @@
 //! Editable trade search filters.
 //!
 //! A rare price check returns the filters its search used ([`crate::Quote::filters`]); the
-//! player can include or exclude each one, change its bounds, add item level, quality and
-//! corrupted, and search again with [`crate::Pricer::search_rare`]. The filters carry the
-//! fixed part of the search (category, rarity, base type) too, so searching again needs no
+//! player can include or exclude each one, change its bounds and the rarity, add item
+//! level, quality and corrupted, and search again with [`crate::Pricer::search_rare`]. The filters carry the
+//! fixed part of the search (category, base type) too, so searching again needs no
 //! copy of the item. Everything that comes back from the UI is validated before it becomes
 //! a request body.
 
@@ -38,10 +38,11 @@ pub struct TradeFilters {
     pub corrupted: ToggleFilter,
     /// Trade category (e.g. "accessory.ring"), from the item class. Not editable.
     pub category: Option<String>,
-    /// Not editable.
+    /// The player can change it in the editor (normal, magic, any non-unique); a unique
+    /// stays a unique.
     pub rarity: TradeRarity,
-    /// Searched base type: for items without mods, and for uniques (name and base). Not
-    /// editable.
+    /// Searched base type: for items without mods, uniques (name and base), and normal or
+    /// magic jewels, flasks, charms and waystones. Not editable.
     pub base_type: Option<String>,
     /// Searched unique name (uniques only). Not editable. Missing in filters from older UIs
     /// = none.
@@ -98,6 +99,8 @@ pub struct ToggleFilter {
 #[serde(rename_all = "snake_case")]
 pub enum TradeRarity {
     Normal,
+    /// A magic item with its own few mods: rares with the same mods (and more) cost more.
+    Magic,
     Nonunique,
     /// A unique, searched by name and base.
     Unique,
@@ -107,6 +110,7 @@ impl TradeRarity {
     pub(crate) fn option(self) -> &'static str {
         match self {
             Self::Normal => "normal",
+            Self::Magic => "magic",
             Self::Nonunique => "nonunique",
             Self::Unique => "unique",
         }
