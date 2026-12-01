@@ -378,7 +378,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || {
                 log_state.game_log.apply(&log_app, &log_state.settings());
             });
-            league::start(state.clone());
+            league::start(app.handle().clone(), state.clone());
             let warm = state.clone();
             tauri::async_runtime::spawn(async move {
                 let state = warm;
@@ -637,29 +637,54 @@ async fn pause_hotkeys(app: AppHandle) -> Result<(), String> {
     .map_err(|e| format!("could not pause the hotkeys: {e}"))
 }
 
-/// Registers the saved hotkeys again (after `pause_hotkeys`); returns the ones that failed.
+/// Ends the recording (after `pause_hotkeys`): registers the saved hotkeys again (none
+/// while the game is not running); returns the ones that failed.
 #[tauri::command]
-async fn resume_hotkeys(
-    app: AppHandle,
-    state: tauri::State<'_, Arc<State>>,
-) -> Result<Vec<HotkeyIssue>, String> {
-    let hotkeys = state.settings().registered_hotkeys();
-    tauri::async_runtime::spawn_blocking(move || apply_hotkeys(&app, &hotkeys))
-        .await
-        .map_err(|e| format!("could not register the hotkeys: {e}"))
+async fn resume_hotkeys(app: AppHandle) -> Result<Vec<HotkeyIssue>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let issues = app
+            .state::<hotkeys::Registry>()
+            .resume(&app, || saved_hotkeys(&app));
+        report_hotkeys(&app, &issues);
+        issues
+    })
+    .await
+    .map_err(|e| format!("could not register the hotkeys: {e}"))
 }
 
-/// Registers `hotkeys`, then updates the tray and tells the overlay which ones failed.
-/// Blocking (waits for the main thread): call it from `spawn_blocking`.
-fn apply_hotkeys(app: &AppHandle, hotkeys: &hotkey::Hotkeys) -> Vec<HotkeyIssue> {
-    let issues = app.state::<hotkeys::Registry>().apply(app, hotkeys);
-    if let Err(e) = refresh_tray(app, &issues) {
+/// The hotkeys to register per the saved settings (none before the state is managed).
+fn saved_hotkeys(app: &AppHandle) -> hotkey::Hotkeys {
+    app.try_state::<Arc<State>>().map_or(
+        hotkey::Hotkeys {
+            price_check: None,
+            toggle_overlay: None,
+            click_through: None,
+            vendor_search: None,
+        },
+        |state| state.settings().registered_hotkeys(),
+    )
+}
+
+/// Registers the saved hotkeys (read under the registry's lock, so the latest save wins;
+/// nothing changes while the settings record a key), then updates the tray and tells the
+/// overlay which ones failed. Blocking (waits for the main thread): call it from
+/// `spawn_blocking`.
+fn apply_hotkeys(app: &AppHandle) -> Vec<HotkeyIssue> {
+    let issues = app
+        .state::<hotkeys::Registry>()
+        .apply(app, || saved_hotkeys(app));
+    report_hotkeys(app, &issues);
+    issues
+}
+
+/// Updates the tray and tells the overlay which hotkeys failed.
+fn report_hotkeys(app: &AppHandle, issues: &[HotkeyIssue]) {
+    if let Err(e) = refresh_tray(app, issues) {
         log::warn!("could not update the tray menu: {e}");
     }
     if let Some(window) = app.get_webview_window(OVERLAY) {
-        let _ = window.emit("hotkey-issues", &issues);
+        let _ = window.emit("hotkey-issues", issues);
     }
-    issues
 }
 
 /// Game log watcher state, for the overlay's level and zone line. Async so it never runs
@@ -775,10 +800,10 @@ async fn set_settings(
         tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
     }
     if previous.hotkeys != settings.hotkeys || previous.vendor_hotkey != settings.vendor_hotkey {
-        let state = state.clone();
-        // Reads the settings when it runs, so the last of two quick saves wins.
+        // Reads the settings under the registry's lock, so the last of two quick saves (or
+        // a save racing a game start) wins.
         tauri::async_runtime::spawn_blocking(move || {
-            apply_hotkeys(&app, &state.settings().registered_hotkeys());
+            apply_hotkeys(&app);
         });
     }
     if settings.trade_enabled && !previous.trade_enabled {
