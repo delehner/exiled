@@ -206,6 +206,8 @@ Global hotkeys work in every app while exiled runs (F2 renames files in Explorer
 
 With **Read game log (Client.txt)** on, the overlay shows a small line under the header with your character's level and class, the current zone and its area level, e.g. "Level 12 Monk · Clearfell (area level 8)".
 
+The log names your character only when it levels up. When you log in or go back to the character select screen, exiled forgets the previous character: the line shows "Level ?" until your next level-up. Meanwhile **Set class and level** lets you type them in; the next level-up line from the game replaces what you typed, and so does the next login. Your imported build is not tied to a character, so after a switch exiled asks whether to import a build for the new one.
+
 What exiled does with the log:
 
 - It reads the game's own log file, `Client.txt`, once a second while the setting is on. Turn it off and reading stops.

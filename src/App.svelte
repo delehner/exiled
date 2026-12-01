@@ -46,6 +46,62 @@
   // Plain variable: only read in callbacks, not rendered.
   let logEventSeen = false;
 
+  // Class names offered by the picker; any text the log would write is accepted.
+  const CLASS_SUGGESTIONS = [
+    "Warrior", "Titan", "Warbringer", "Smith of Kitava",
+    "Monk", "Invoker", "Acolyte of Chayula",
+    "Mercenary", "Witch Hunter", "Gemling Legionnaire",
+    "Ranger", "Deadeye", "Pathfinder",
+    "Sorceress", "Stormweaver", "Chronomancer",
+    "Witch", "Infernalist", "Blood Mage",
+    "Huntress", "Amazon", "Ritualist",
+    "Druid", "Oracle", "Shaman",
+  ];
+  let picking = $state(false);
+  let pickClass = $state("");
+  let pickLevel = $state<number | null>(null);
+  let pickError = $state<string | null>(null);
+
+  function openPicker(p: { class: string | null; level: number | null }) {
+    pickClass = p.class ?? "";
+    pickLevel = p.level;
+    pickError = null;
+    picking = true;
+  }
+
+  async function savePicker(clear: boolean) {
+    pickError = null;
+    const level = pickLevel === null || `${pickLevel}` === "" ? null : Math.round(Number(pickLevel));
+    try {
+      await invoke("set_log_character", {
+        class: clear ? null : pickClass.trim() || null,
+        level: clear ? null : level,
+      });
+      picking = false;
+    } catch (e) {
+      pickError = t("app.log.picker.error", { message: String(e) });
+    }
+  }
+
+  // The log never names the character picked after a login, so a new login asks whether
+  // the build should change too. The first value seen is the baseline (history is not news).
+  let switchesSeen: number | null = null;
+  let switchPrompt = $state(false);
+  $effect(() => {
+    if (logStatus.kind !== "watching") return;
+    const n = logStatus.progress.switches;
+    if (switchesSeen === null) {
+      switchesSeen = n;
+      return;
+    }
+    if (n <= switchesSeen) return;
+    switchesSeen = n;
+    picking = false;
+    invoke<BuildSummary | null>("get_build")
+      .then((b) => (switchPrompt = b !== null))
+      .catch((e) => console.warn("could not read the build", e));
+  });
+
   // The result of a vendor search hotkey press, shown briefly.
   type VendorToast = "filled" | "no_build" | "empty" | "failed" | "busy";
   const TOAST_KEYS: Record<VendorToast, MessageKey> = {
@@ -76,7 +132,9 @@
     if (first) {
       showPriceCheck();
       const pricing = event.status === "parsed" && event.pricing;
-      const wantsListings = "item" in event && settings.hotkey_show_listings;
+      // Listings only exist for the rarities the trade search prices.
+      const wantsListings =
+        "item" in event && settings.hotkey_show_listings && CRAFTABLE.includes(event.item.rarity);
       resetHub(pricing, wantsListings && pricing);
       if (wantsListings && !pricing) loadListings("listings");
       if ("item" in event && settings.hotkey_open_craft && CRAFTABLE.includes(event.item.rarity)) {
@@ -329,6 +387,19 @@
     </div>
   {/if}
 
+  {#if switchPrompt}
+    <div class="notice" role="status">
+      <p>{t("app.charSwitch")}</p>
+      <button
+        onclick={() => {
+          switchPrompt = false;
+          navigate({ view: "build" });
+        }}>{t("app.charSwitch.open")}</button
+      >
+      <button onclick={() => (switchPrompt = false)} aria-label={t("app.charSwitch.dismiss")}>×</button>
+    </div>
+  {/if}
+
   {#if logStatus.kind === "not_found"}
     <p class="log missing">{t("app.log.notFound")}</p>
   {:else if logStatus.kind === "watching"}
@@ -341,7 +412,34 @@
       <p class="log" title={logStatus.path}>
         <span class="lvl">{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</span>{#if p.class}<span>{p.class}</span>{/if}
         <span>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</span>
+        {#if p.character === null}
+          <span>
+            {#if !p.class && !p.level}<span class="muted">{t("app.log.characterUnknown")}</span>{/if}
+            <button class="link" onclick={() => openPicker(p)} title={p.manual ? t("app.log.character.manual") : undefined}>
+              {p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
+            </button>
+          </span>
+        {/if}
       </p>
+      {#if picking && p.character === null}
+        <form class="picker" onsubmit={(e) => { e.preventDefault(); savePicker(false); }}>
+          <label>
+            {t("app.log.picker.class")}
+            <input type="text" list="class-suggestions" bind:value={pickClass} maxlength="40" />
+          </label>
+          <datalist id="class-suggestions">
+            {#each CLASS_SUGGESTIONS as c (c)}<option value={c}></option>{/each}
+          </datalist>
+          <label>
+            {t("app.log.picker.level")}
+            <input type="number" min="1" max="100" bind:value={pickLevel} />
+          </label>
+          <button type="submit">{t("app.log.picker.save")}</button>
+          <button type="button" onclick={() => savePicker(true)}>{t("app.log.picker.clear")}</button>
+          <button type="button" onclick={() => (picking = false)}>{t("app.log.picker.cancel")}</button>
+          {#if pickError}<span class="bad">{pickError}</span>{/if}
+        </form>
+      {/if}
     {/if}
   {/if}
 
@@ -640,6 +738,35 @@
     color: var(--text-2);
   }
   .log.missing {
+    color: var(--warn);
+  }
+  .log .link {
+    padding: 0 4px;
+    font-size: inherit;
+    color: var(--primary);
+    background: none;
+    border-color: transparent;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-xs);
+  }
+  .picker label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--text-muted);
+  }
+  .picker input[type="number"] {
+    width: 5em;
+  }
+  .picker .bad {
     color: var(--warn);
   }
   footer {

@@ -124,6 +124,36 @@ fn advanced_text_with_unknown_headers_reads_as_simple() {
     }
 }
 
+/// Stacks above the cap: thousands separators differ per client language (`.` in Spanish,
+/// a no-break space in Russian), and a plain space or `,` must work too.
+#[test]
+fn overstacked_currency_with_localized_thousands_separators() {
+    let dicts = dictionaries();
+    for code in ["es", "ru"] {
+        let item = parse_localized(
+            &fixture(&format!("{code}_currency_overstacked.txt")),
+            &dicts,
+        )
+        .unwrap_or_else(|e| panic!("{code}: {e}"));
+        assert_eq!(item.rarity, Rarity::Currency, "{code}");
+        assert_eq!(
+            item.stack_size.map(|s| (s.current, s.max)),
+            Some((1041, 40)),
+            "{code}"
+        );
+    }
+    let base = fixture("es_currency_overstacked.txt");
+    for separator in [",", " ", "\u{a0}", "\u{202f}"] {
+        let text = base.replace("1.041", &format!("1{separator}041"));
+        let item = parse_localized(&text, &dicts).unwrap();
+        assert_eq!(
+            item.stack_size.map(|s| (s.current, s.max)),
+            Some((1041, 40)),
+            "{separator:?}"
+        );
+    }
+}
+
 #[test]
 fn currency_by_name() {
     let dicts = dictionaries();

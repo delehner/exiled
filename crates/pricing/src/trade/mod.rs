@@ -39,6 +39,8 @@ const STATS_BACKOFF: Duration = Duration::from_secs(60);
 const CACHE_CAP: usize = 256;
 /// Listings per fetch: the trade fetch endpoint returns at most ten.
 const PAGE_SIZE: usize = 10;
+/// Extra fetches (ten listings each) when none of the first page could be priced or shown.
+const MAX_EXTRA_FETCHES: usize = 2;
 
 pub(crate) struct TradeSource {
     http: reqwest::Client,
@@ -211,13 +213,13 @@ impl TradeSource {
         Ok((filters, skipped, body.to_string()))
     }
 
-    /// One search and one fetch of the first `n` results, the pair reserved together in
-    /// the rate limiter: either both fit in the limits, or nothing is sent.
+    /// One search and one fetch of the first ten results (a whole listings page, whatever
+    /// the quote needs), the pair reserved together in the rate limiter: either both fit
+    /// in the limits, or nothing is sent.
     async fn search_and_fetch(
         &self,
         league: &str,
         body: String,
-        n: usize,
     ) -> Result<(SearchResponse, FetchResponse), Error> {
         self.lock_limiter()
             .acquire(&[Policy::Search, Policy::Fetch], Instant::now())
@@ -244,9 +246,42 @@ impl TradeSource {
             return Err(Error::NoListings);
         }
         let fetch = self
-            .fetch(&search.id, &search.result[..search.result.len().min(n)])
+            .fetch(
+                &search.id,
+                &search.result[..search.result.len().min(PAGE_SIZE)],
+            )
             .await?;
         Ok((search, fetch))
+    }
+
+    /// While `enough` says the listings fetched so far are not usable (none could be
+    /// converted to a price), fetches the next ten of the search, at most
+    /// [`MAX_EXTRA_FETCHES`] times and each one through the rate limiter. Stops when the
+    /// search has no more results. A rate limit after the first page is not an error:
+    /// the caller then reports that nothing could be converted.
+    async fn fetch_until(
+        &self,
+        search: &SearchResponse,
+        fetch: &mut FetchResponse,
+        enough: impl Fn(&FetchResponse) -> bool,
+    ) -> Result<(), Error> {
+        for _ in 0..MAX_EXTRA_FETCHES {
+            let from = fetch.result.len();
+            if enough(fetch) || from >= search.result.len() {
+                break;
+            }
+            let to = search.result.len().min(from + PAGE_SIZE);
+            if self
+                .lock_limiter()
+                .acquire(&[Policy::Fetch], Instant::now())
+                .is_err()
+            {
+                break;
+            }
+            let more = self.fetch(&search.id, &search.result[from..to]).await?;
+            fetch.result.extend(more.result);
+        }
+        Ok(())
     }
 
     /// One fetch of up to ten listings of a search. The caller reserved the rate limit.
@@ -334,7 +369,14 @@ impl TradeSource {
             });
         }
 
-        let (search, fetch) = self.search_and_fetch(req.league, body.clone(), n).await?;
+        let (search, mut fetch) = self.search_and_fetch(req.league, body.clone()).await?;
+        // Every listing of the page is fetched, so the page cached below is whole whatever
+        // `n` is; the quote still uses the cheapest `n`. When none of the first ten has a
+        // price that converts but the search has more, look further.
+        self.fetch_until(&search, &mut fetch, |f| {
+            listings::summarize(f, req.rates, n).is_ok()
+        })
+        .await?;
         let summary = listings::summarize(&fetch, req.rates, n)?;
         let page = self.new_page(req.league, &search, &fetch);
         let quote = trade_quote(req.league, &page.url, summary, listings::first_icon(&fetch));
@@ -356,9 +398,12 @@ impl TradeSource {
         let page = match self.page(&key) {
             Some(page) => page,
             None => {
-                let (search, fetch) = self
-                    .search_and_fetch(req.league, body.clone(), PAGE_SIZE)
-                    .await?;
+                let (search, mut fetch) = self.search_and_fetch(req.league, body.clone()).await?;
+                // None of the first ten could be shown but the search has more: keep going.
+                self.fetch_until(&search, &mut fetch, |f| {
+                    !listings::to_listings(f).is_empty()
+                })
+                .await?;
                 let page = self.new_page(req.league, &search, &fetch);
                 if page.listings.is_empty() {
                     return Err(Error::NoConvertibleListings);
@@ -677,6 +722,60 @@ mod tests {
             config.trade_cache_ttl,
         );
         Pricer::with_rare_source(config, Box::new(rare))
+    }
+
+    #[tokio::test]
+    async fn a_smaller_quote_still_caches_a_whole_page() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let fetch = include_str!("../../tests/fixtures/trade_fetch.json").to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("200 OK", search),
+            ("200 OK", fetch),
+        ]);
+        let pricer = offline_pricer(&url);
+        let item = item_parser::parse(RING).unwrap();
+        let few = RareOptions {
+            listings: 3,
+            ..RareOptions::default()
+        };
+
+        let quote = pricer.price_rare(&item, few).await.unwrap();
+        assert_eq!(quote.volume, Some(3));
+        let requests = seen.lock().unwrap().len();
+        // "Listings" reuses that fetch: ten listings, no new request.
+        let page = pricer
+            .listings(RareSearch::Item(&item), RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(page.listings.len(), 10);
+        assert!(page.has_more);
+        assert_eq!(seen.lock().unwrap().len(), requests);
+    }
+
+    #[tokio::test]
+    async fn keeps_fetching_while_nothing_on_the_page_has_a_price() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let gone = format!(r#"{{"result":[{}]}}"#, ["null"; 10].join(","));
+        let more = r#"{"result":[{"id":"x1","listing":{"price":{"amount":3,"currency":"divine"}},"item":{}},null]}"#.to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("200 OK", search),
+            ("200 OK", gone),
+            ("200 OK", more),
+        ]);
+        let pricer = offline_pricer(&url);
+        let item = item_parser::parse(RING).unwrap();
+
+        let page = pricer
+            .listings(RareSearch::Item(&item), RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(page.listings.len(), 1);
+        assert!(!page.has_more);
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 
     #[tokio::test]
