@@ -102,6 +102,18 @@ Click the **Upgrades** tab (with a build imported), or **Compare to my …** on 
 
 Gain is a stat score against what the build wants, not simulated damage: each stat counts up to 125% of the build's value (life counts 1.5×), and resistances and attributes count only up to the build's total, so extra fire resistance on a ring can cover the boots but nothing beyond what the build needs. Until exiled can read your equipped gear, slots count as empty, so the plan says where to spend first to reach the build. Without a build price there are no buy options: open **Build** and click **Price this build**. Craft options come from the same planner as the Craft view (the first time, exiled loads the crafting data, which can take a few seconds; each slot gets a shorter search than the Craft view, so its plan may differ slightly from **Craft** for that slot).
 
+### Loot filter
+
+**Upgrades → Loot filter** helps you build a loot filter for Path of Exile 2 and optimizes the one you use. Windows only for saving.
+
+1. **Your filter folder.** The first time, exiled proposes `Documents\My Games\Path of Exile 2` (Windows' Documents folder, so a OneDrive-redirected one is followed) and reads nothing until you click **Use this folder** (or **Choose another…**). The choice is saved in `settings.json`. exiled lists the `*.filter` files at the top of that folder (not `OnlineFilters`), reading them read-only and without locking, at most 5 MiB each; nothing from them leaves your machine.
+2. **Start from.** **My filter** (one of your files) or **NeverSink's filter**: his PoE 2 filter (MIT license, [GitHub](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2)) at the strictness you pick, downloaded only when you click **Download**, checked against a hash built into exiled and kept in the app's cache folder (never in the game folder). His credits stay in the file. Styles other than the default and custom sounds are in FilterBlade.
+3. **What exiled adds**, at the top of a copy of that filter: your build's bases and the rare items of its item classes (colours that do not clash with NeverSink's), currency price tiers (top from 1 Divine Orb, mid from 10 Exalted Orbs, poe2scout prices of that day) and your build's uniques worth a tier, and, only if you turn it on, **hide useless**: Normal and Magic weapons and armour of classes your build does not wear, from the area level you set (65 by default), never currency, uniques, rares, gems or maps. Check the **preview** (each block's text) before saving. Filters cannot tell uniques on the same base apart, so a unique base is highlighted for all of them. Without an imported build or without poe2scout prices, the blocks that need them are left out, with a note.
+4. **Save filter** opens a Save dialog in your filter folder with `exiled - <original name>.filter`; nothing is written unless you confirm, Windows asks before replacing a file, and exiled creates no folder. The original file is never modified. Generate again to refresh prices or after a new build.
+5. **In the game** (exiled does not do this for you and sends nothing to the game): **Options → Game → Item Filter**, choose the new filter and reload it. To go back, choose your original again. The game's own item filter rules apply: if something looks wrong, select the original.
+
+**Open FilterBlade** opens [FilterBlade](https://www.FilterBlade.xyz?game=Poe2), NeverSink's filter editor (a separate site, not ours): exiled sends it nothing; you can upload the saved `.filter` there to customize it. GGG's Item Filters API (an account-synced filter over OAuth) is planned for 1.1.
+
 ### Vendor search and "For your build"
 
 At the bottom of **Upgrades**, **Vendor** makes a search for a vendor window from your build:
