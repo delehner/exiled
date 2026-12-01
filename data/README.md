@@ -7,7 +7,7 @@ League-versioned crafting data, one folder per league (`data/<league>/`), read b
 | File | Written by | Holds |
 |---|---|---|
 | `manifest.json` | `cargo xtask crafting-data` | league, game version, extraction date, sources with their pinned commit, attribution |
-| `bases.json` | xtask | item classes and released bases with their tags (equipment, jewels, flasks and charms; waystones, tablets and relics are not in the data yet) |
+| `bases.json` | xtask | item classes and released bases with their tags (equipment, jewels, flasks and charms, waystones and tablets; relics are not in the data) |
 | `mods.json` | xtask | prefixes and suffixes (regular, crafted, desecrated; plus the `<Family>Influence…` mods a rune lets roll, weighted on a tag no base has): id, affix name, display text (`#` for values), groups, mod type, source tier, required level, stat ranges, spawn weights, mod tags (desecrated mods also carry `ulaman`/`amanamu`/`kurgal`) |
 | `pools.json` | xtask | per class: mod types and their tiers, lowest level first (an index, checked by the tests) |
 | `rules.json` | copied from `xtask/rules/<league>/`, by hand | affix caps (per class too: jewels 2+2; flasks and charms are magic-only, 1+1 and no rare, so no method that makes a rare is ever offered for them), one crafted / one desecrated mod, the operations each currency runs; every entry cites its source |
