@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { textOf, type RustText } from "./i18n/text";
   import { t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
@@ -119,7 +120,7 @@
   {/if}
   {#if loaded && (!build || changing)}
     <label for="pob-code" class="muted">
-      {t("build.paste")}
+      {t("build.paste.short")} <Hint tip={t("build.paste")} />
     </label>
     <textarea
       id="pob-code"
@@ -137,11 +138,7 @@
       {#if build}<button onclick={() => (changing = false)}>{t("app.back")}</button>{/if}
     </div>
     {#if clickThrough}
-      <p class="muted">
-        {#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}
-            >{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich
-          >{:else}{t("build.clickThroughTray")}{/if}
-      </p>
+      <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
     {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}

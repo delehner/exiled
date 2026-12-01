@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
@@ -34,7 +35,7 @@
       {info.changes > 0 ? t("build.tree.summary", { count: info.changes }) : t("build.tree.imported")}
     </p>
     {#if info.recent.length > 0}
-      <p class="muted recent-title">{t("build.tree.recent")}</p>
+      <Hint tip={t("build.tree.recent")} />
       <ul class="recent">
         {#each info.recent as change}
           <li>
@@ -70,10 +71,6 @@
   .summary {
     margin: 0;
     color: var(--heading-fg);
-  }
-  .recent-title {
-    margin: var(--space-1) 0 0;
-    font-size: var(--fs-xs);
   }
   .recent {
     display: flex;

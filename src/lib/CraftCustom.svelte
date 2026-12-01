@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount, tick } from "svelte";
   import { textOf, type RustText } from "./i18n/text";
@@ -253,11 +254,11 @@
       {/if}
     </div>
     <CraftEffects effects={custom.effects} onremove={removeRune} />
-    <p class="note">{t("craft.custom.runes.note")}</p>
+    <Hint tip={t("craft.custom.runes.note")} />
 
     <h4>{t("craft.custom.mods")}</h4>
     {#if !custom.base}
-      <p class="note">{t("craft.custom.modPick")}</p>
+      <Hint tip={t("craft.custom.modPick")} />
     {:else}
       <label class="field">
         {t("craft.custom.modSearch")}

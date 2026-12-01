@@ -96,13 +96,13 @@
   --ember: #f07a2c;
   --ember-glow: var(--glow);
 
-  --danger: #f39c80;
+  --danger: #e57f7a;
   --warn: #f0c070;
   --warn-bg: rgb(142 42 28 / 0.22);
   --warn-line: rgb(224 122 90 / 0.55);
-  --success: #dcc690;
-  --caution: #e0a458;
-  --info: #bfb4a2;
+  --success: #92ae98;
+  --caution: #d58e55;
+  --info: #92a0b3;
 
   /* Item rarities, readable on the panel (>= 4.5:1) */
   --r-rare: #f0da70;

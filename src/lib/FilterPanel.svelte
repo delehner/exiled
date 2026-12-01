@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { track } from "./telemetry";
@@ -217,8 +218,7 @@
 
 <section class="filter" aria-labelledby="filter-title">
   <button class="link back" onclick={back}>← {t("filter.back")}</button>
-  <h2 id="filter-title">{t("filter.title")}</h2>
-  <p class="muted">{t("filter.intro")}</p>
+  <h2 id="filter-title">{t("filter.title")} <Hint tip={t("filter.intro")} /></h2>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if !folder}
@@ -273,7 +273,7 @@
         <p class="muted">{t("filter.own.none")}</p>
       {/if}
     {:else if neversink}
-      <p class="muted">{t("filter.neversink.note", { version: neversink.version, license: neversink.license })}</p>
+      <Hint tip={t("filter.neversink.note", { version: neversink.version, license: neversink.license })} />
       <div class="row">
         <label class="field">
           {t("filter.neversink.strictness")}
@@ -310,7 +310,7 @@
       <li>
         <label><input type="checkbox" bind:checked={options.hide_useless} /> {t("filter.option.hide")}</label>
         {#if options.hide_useless}
-          <p class="muted">{t("filter.option.hideNote")}</p>
+          <Hint tip={t("filter.option.hideNote")} />
           <label class="field">
             {t("filter.option.hideLevel")}
             <input type="number" min="1" max="100" bind:value={options.hide_from_area_level} />
@@ -333,7 +333,7 @@
       {#if preview.output_name}<p class="muted">{t("filter.preview.file", { file: preview.output_name })}</p>{/if}
       {#each preview.generated.warnings as w}<p class="warn" role="alert">{warningText(w)}</p>{/each}
       {#if preview.price_league && preview.generated.thresholds}
-        <p class="muted">{t("filter.prices.note", { league: preview.price_league })}</p>
+        <Hint tip={t("filter.prices.note", { league: preview.price_league })} />
       {/if}
       {#if !preview.generated.blocks.length}
         <p class="muted">{t("filter.preview.empty")}</p>
@@ -357,11 +357,9 @@
     </div>
     {#if saveNote}<p class:error={saveError} class="note" role={saveError ? "alert" : "status"}>{saveNote}</p>{/if}
 
-    <h3>{t("filter.next.title")}</h3>
-    <p class="muted">{t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? t("filter.next.fileFallback") })}</p>
+    <h3>{t("filter.next.title")} <Hint tip={t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? t("filter.next.fileFallback") })} /></h3>
 
-    <h3>{t("filter.blade.title")}</h3>
-    <p class="muted">{t("filter.blade.note")}</p>
+    <h3>{t("filter.blade.title")} <Hint tip={t("filter.blade.note")} /></h3>
     <div class="row"><button onclick={openBlade}>{t("filter.blade.open")}</button></div>
   {/if}
 </section>

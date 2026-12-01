@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { formatDate, t } from "./i18n/index.svelte";
   // Opt-in crafting telemetry (issue #68): the visible toggle, the terms screen and, in the
   // settings, the status and the deletion request. Off by default. Turning it on always
@@ -106,7 +107,7 @@
     <input type="checkbox" checked={on} disabled={busy || !status} onchange={onToggle} />
     {t("telemetry.toggle")}
   </label>
-  <p class="hint">{t("telemetry.disclosure")}</p>
+  <p class="hint">{t("telemetry.disclosure.short")} <Hint tip={t("telemetry.disclosure")} name={t("common.moreInfo")} /></p>
   {#if needsConsent}
     <p class="hint">
       {t("telemetry.termsChanged")}
@@ -150,7 +151,7 @@
     {/if}
     {#if dataOpen && on}
       <section class="data" aria-label={t("telemetry.viewData")}>
-        <p class="hint">{t("telemetry.dataIntro")}</p>
+        <Hint tip={t("telemetry.dataIntro")} />
         <button class="link" onclick={loadLines}>{t("telemetry.dataRefresh")}</button>
         {#if audit}
           <p class="hint">{t("telemetry.dataEnvelope")}</p>
