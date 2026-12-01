@@ -401,8 +401,10 @@ mod tests {
         let ring = parse("Rings", "Rare", "Doom Loop", Some("Ruby Ring"));
         assert_eq!(use_slots(&ring), ["Ring 1", "Ring 2"]);
         let bow = parse("Bows", "Rare", "Doom Bow", Some("Short Bow"));
+        assert_eq!(use_slots(&bow), ["Weapon 1", "Weapon 1 Swap"]);
+        let dagger = parse("Daggers", "Rare", "Doom Edge", Some("Glass Shank"));
         assert_eq!(
-            use_slots(&bow),
+            use_slots(&dagger),
             ["Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap"]
         );
         let shield = parse("Shields", "Rare", "Doom Guard", Some("Tower Shield"));

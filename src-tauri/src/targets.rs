@@ -250,7 +250,7 @@ fn checked(state: &State) -> Result<item_parser::Item, String> {
 
 fn gear_error(e: domain::capture::UseError) -> String {
     match e {
-        domain::capture::UseError::NoCharacter => "no_character".into(),
+        domain::capture::UseError::NoCharacter => "unknown_character".into(),
         domain::capture::UseError::Misfit => "misfit".into(),
     }
 }
@@ -263,11 +263,17 @@ pub fn use_as_current(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
     slot: String,
+    name: Option<String>,
+    class: Option<String>,
 ) -> Result<(), String> {
     let item = checked(&state)?;
+    let who = match (name.as_deref(), class.as_deref()) {
+        (Some(n), Some(c)) => domain::capture::CharacterId::new(n, c),
+        _ => None,
+    };
     state
         .gear
-        .use_item(&app, &state, &slot, item)
+        .use_item(&app, &state, &slot, item, who)
         .map_err(gear_error)
 }
 

@@ -127,13 +127,14 @@
   });
 
   // The result of a vendor search hotkey press, shown briefly.
-  type VendorToast = "filled" | "no_build" | "empty" | "failed" | "busy";
+  type VendorToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game";
   const TOAST_KEYS: Record<VendorToast, MessageKey> = {
     filled: "vendor.hotkey.filled",
     no_build: "vendor.hotkey.noBuild",
     empty: "vendor.hotkey.empty",
     failed: "vendor.hotkey.failed",
     busy: "vendor.hotkey.busy",
+    not_game: "f2.notGame",
   };
   let toast = $state<VendorToast | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -180,6 +181,8 @@
     const unlisten = [
       listen<CheckEvent>("check", (e) => onCheck(e.payload)),
       listen<VendorToast>("vendor-hotkey", (e) => showToast(e.payload)),
+      // F2 read nothing because the game was not the foreground window (no Ctrl+C was sent).
+      listen<VendorToast>("f2-notice", (e) => showToast(e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => navigate({ view: "settings" })),

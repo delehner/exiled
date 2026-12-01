@@ -29,6 +29,26 @@ const COPY_POLL: Duration = Duration::from_millis(10);
 /// (`vendor_hotkey.rs`). Whichever starts second is dropped, so two never overlap.
 pub static INPUT: hotkey::press::Busy = hotkey::press::Busy::new();
 
+/// Which window is in front. A trait so the decision "why was the press empty" is tested
+/// without a desktop; the real one asks Windows.
+pub trait Foreground {
+    fn game_in_front(&self) -> bool;
+}
+
+/// The real foreground window.
+pub struct SystemForeground;
+
+impl Foreground for SystemForeground {
+    fn game_in_front(&self) -> bool {
+        game_is_foreground()
+    }
+}
+
+/// Why a press produced no item, asked of `fg`.
+pub fn empty_cause(fg: &dyn Foreground, copy_item: bool) -> domain::capture::EmptyCause {
+    domain::capture::why_empty(copy_item, fg.game_in_front())
+}
+
 /// The clipboard text for one price-check key press, after one Ctrl+C to the game when
 /// `copy_item` is on and the game is in front. `None` when another press that uses the
 /// clipboard or the keyboard is still running. Blocks up to [`COPY_TIMEOUT`]: call it off
@@ -291,6 +311,21 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Fake(bool);
+    impl Foreground for Fake {
+        fn game_in_front(&self) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    fn the_cause_of_an_empty_press_follows_the_foreground_window() {
+        use domain::capture::EmptyCause::*;
+        assert_eq!(empty_cause(&Fake(false), true), GameNotInFront);
+        assert_eq!(empty_cause(&Fake(true), true), NoItem);
+        assert_eq!(empty_cause(&Fake(false), false), NoItem);
+    }
 
     #[test]
     fn only_the_game_client_counts_as_the_game_window() {

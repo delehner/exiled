@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::capture::{
     CaptureSession, CharacterGear, CharacterId, GearStore, MAX_FILE_BYTES, Offer, SessionView,
-    commit_press, idle_expired, route_press,
+    commit_press, idle_expired, panel_alive, route_press,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -31,6 +31,7 @@ const FILE: &str = "gear.json";
 /// Event with the session's [`SessionView`] (`null` when it ended).
 const SESSION_EVENT: &str = "capture-state";
 /// Event with a short code when a press changed nothing: no item read (`not_item`), the
+/// game was not in front (`not_game`: click the game and press again), the
 /// slot changed during the press so it was dropped (`retry`), or the walk is already
 /// finished and only waits to be saved (`finished`); the view shows the matching text.
 const NOTICE_EVENT: &str = "capture-notice";
@@ -52,8 +53,12 @@ struct Inner {
     session: Option<CaptureSession>,
     /// Numbers the snapshots of `store` handed to [`Gear::save`].
     seq: u64,
-    /// Seconds of the last press, click or command of the running capture.
+    /// Seconds of the last press that gave an item, click or command of the running capture
+    /// (a press that read nothing does not keep it alive).
     touched: u64,
+    /// Seconds of the capture panel's last beat: while the panel is not on screen, F2 goes to
+    /// the item view.
+    beat: u64,
     /// Numbers the sessions, so an idle watcher serves only the one it was started for.
     session_id: u64,
     /// The character the game log named at the last report; the saved gear follows the log
@@ -63,8 +68,11 @@ struct Inner {
 
 /// What a press made of: the error of a press that read no item.
 pub enum PressError {
-    /// The copy was not allowed or produced no text (game not in front, setting off...).
+    /// Another press that uses the clipboard or keyboard was still running.
     NoText,
+    /// The copy gave nothing and the game was not the foreground window, so no Ctrl+C was
+    /// sent: the overlay (or another window) has the focus.
+    GameNotInFront,
     Parse(item_parser::ParseError),
 }
 
@@ -119,9 +127,19 @@ impl Gear {
     ) -> domain::capture::Routed<item_parser::Item, PressError> {
         // The read can take a while (the clipboard wait): not under the lock. The session
         // is worked on as a copy and kept only if it was not changed meanwhile.
+        self.drop_if_panel_gone(app);
         let before = lock(&self.inner).session.clone();
         let mut working = before.clone();
-        let routed = route_press(working.as_mut(), read, |e| matches!(e, PressError::NoText));
+        let not_game = std::cell::Cell::new(false);
+        let routed = route_press(
+            working.as_mut(),
+            || {
+                let r = read();
+                not_game.set(matches!(r, Err(PressError::GameNotInFront)));
+                r
+            },
+            |e| matches!(e, PressError::NoText),
+        );
         if let domain::capture::Routed::Capture(offer) = &routed {
             if matches!(offer, Offer::Ignored) {
                 return routed;
@@ -132,14 +150,23 @@ impl Gear {
                 let _ = app.emit(NOTICE_EVENT, "retry");
                 return routed;
             }
-            inner.touched = now();
+            if matches!(offer, Offer::Stored { .. } | Offer::Mismatch { .. }) {
+                inner.touched = now();
+            }
             let view = inner.session.as_ref().map(CaptureSession::view);
             let single_done = view.as_ref().is_some_and(|v| v.single && v.done);
             drop(inner);
             let _ = app.emit(SESSION_EVENT, view);
             match offer {
                 Offer::NotAnItem => {
-                    let _ = app.emit(NOTICE_EVENT, "not_item");
+                    let _ = app.emit(
+                        NOTICE_EVENT,
+                        if not_game.get() {
+                            "not_game"
+                        } else {
+                            "not_item"
+                        },
+                    );
                 }
                 Offer::Inactive => {
                     let _ = app.emit(NOTICE_EVENT, "finished");
@@ -153,6 +180,23 @@ impl Gear {
         routed
     }
 
+    /// A capture whose panel stopped beating is not visibly active: end it, so the press goes
+    /// to the item view.
+    fn drop_if_panel_gone(&self, app: &AppHandle) {
+        let gone = {
+            let mut inner = lock(&self.inner);
+            let gone = inner.session.is_some() && !panel_alive(inner.beat, now());
+            if gone {
+                inner.session = None;
+            }
+            gone
+        };
+        if gone {
+            set_hud(app, false);
+            let _ = app.emit(SESSION_EVENT, None::<SessionView>);
+        }
+    }
+
     fn state(&self, app: &AppHandle) -> Arc<State> {
         app.state::<Arc<State>>().inner().clone()
     }
@@ -164,8 +208,21 @@ impl Gear {
         state: &Arc<State>,
         slot: &str,
         item: item_parser::Item,
+        who: Option<CharacterId>,
     ) -> Result<(), domain::capture::UseError> {
-        lock(&self.inner).store.use_item(slot, item, now())?;
+        {
+            let mut inner = lock(&self.inner);
+            // The active character, else the one the player named, else the log's: the gear
+            // can be built item by item with no capture before.
+            let id = inner
+                .store
+                .active_gear()
+                .map(CharacterGear::id)
+                .or(who)
+                .or_else(|| log_character(state).map(|(id, _)| id))
+                .ok_or(domain::capture::UseError::NoCharacter)?;
+            inner.store.use_item_for(&id, slot, item, now())?;
+        }
         self.commit();
         self.push_to_builds(state);
         let _ = app.emit(GEAR_EVENT, self.info(state));
@@ -393,6 +450,7 @@ fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
     }
     gear.commit();
     gear.push_to_builds(state);
+    set_hud(app, false);
     let _ = app.emit(SESSION_EVENT, None::<SessionView>);
     let _ = app.emit(GEAR_EVENT, gear.info(state));
 }
@@ -498,12 +556,21 @@ pub fn capture_start(
         let mut inner = lock(&state.gear.inner);
         inner.session = Some(session);
         inner.touched = now();
+        inner.beat = now();
         inner.session_id += 1;
         inner.session_id
     };
+    set_hud(&app, true);
     let _ = app.emit(SESSION_EVENT, Some(&view));
     watch_idle(app, id);
     Ok(view)
+}
+
+/// The capture panel is on screen: F2 keeps going to the capture. Without these beats the
+/// capture ends at the next press.
+#[tauri::command]
+pub fn capture_heartbeat(state: tauri::State<'_, Arc<State>>) {
+    lock(&state.gear.inner).beat = now();
 }
 
 /// How often the idle watcher looks at the running capture.
@@ -537,6 +604,16 @@ async fn tokio_sleep(d: std::time::Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
+/// While a capture runs the overlay must not take the keyboard focus: the single Ctrl+C of
+/// each press goes to the game only while the game is the foreground window, and a click on
+/// the overlay's buttons (Skip, Back) would otherwise make the overlay the foreground. A
+/// non-focusable window takes clicks without being activated. Nothing is sent to the game.
+fn set_hud<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    if let Some(w) = app.get_webview_window("overlay") {
+        let _ = w.set_focusable(!on);
+    }
+}
+
 /// Ends the running capture without saving (the overlay was hidden, the player left the
 /// Build view, the capture sat idle).
 pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
@@ -545,6 +622,7 @@ pub fn cancel<R: Runtime>(app: &AppHandle<R>) {
     };
     let had = lock(&state.gear.inner).session.take().is_some();
     if had {
+        set_hud(app, false);
         let _ = app.emit(SESSION_EVENT, None::<SessionView>);
     }
 }

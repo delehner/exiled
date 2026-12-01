@@ -188,3 +188,19 @@ Código: `src-tauri/src/gear.rs` (`Gear::save`, `Gear::load`), `src-tauri/src/bu
 
 - **WHEN** o arquivo tem mais de 24 personagens
 - **THEN** ficam os 24 atualizados mais recentemente
+
+### Requirement: A captura só toma o F2 enquanto o painel está na tela
+
+O F2 SHALL ir à captura só enquanto o painel da captura estiver na tela (sinal de vida a cada segundo e meio); sem o sinal por mais de 4 segundos a captura MUST terminar e o aperto ir para a view do item. Enquanto a captura roda, o overlay SHALL ficar sem foco de teclado, para o Ctrl+C único de cada aperto ir ao jogo.
+
+Código: `crates/domain/src/capture.rs` (`panel_alive`), `src-tauri/src/gear.rs` (`capture_heartbeat`, `drop_if_panel_gone`, `set_hud`)
+
+#### Scenario: Painel fora da tela
+
+- **WHEN** o jogador troca de view com uma captura ativa e aperta F2
+- **THEN** a captura termina e o item abre na view do item
+
+#### Scenario: Jogo sem foco
+
+- **WHEN** o aperto não copia nada e a janela em primeiro plano não é o jogo
+- **THEN** a interface diz que o jogo não está em foco, sem nenhuma entrada enviada
