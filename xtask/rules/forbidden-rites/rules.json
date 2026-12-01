@@ -12,6 +12,16 @@
       "magic": { "prefixes": 1, "suffixes": 1 },
       "rare": { "prefixes": 2, "suffixes": 2 }
     },
+    "Map": {
+      "normal": { "prefixes": 0, "suffixes": 0 },
+      "magic": { "prefixes": 1, "suffixes": 1 },
+      "rare": { "prefixes": 3, "suffixes": 3 }
+    },
+    "TowerAugmentation": {
+      "normal": { "prefixes": 0, "suffixes": 0 },
+      "magic": { "prefixes": 1, "suffixes": 1 },
+      "rare": { "prefixes": 2, "suffixes": 2 }
+    },
     "LifeFlask": {
       "normal": { "prefixes": 0, "suffixes": 0 },
       "magic": { "prefixes": 1, "suffixes": 1 },
@@ -30,6 +40,8 @@
   },
   "class_limits_sources": {
     "Jewel": "In-game item text and patch notes: basic jewels hold 2 prefixes + 2 suffixes as rares (docs/research/crafting-data.md, section 2).",
+    "Map": "Waystones: rare 3+3 confirmed by an in-game item, 2026-12-01; magic 1+1 standard.",
+    "TowerAugmentation": "Tablets: rare 2+2 observed on one in-game item 2026-12-01; may be a lower bound, re-check with 1.0 data. Magic 1+1 standard.",
     "LifeFlask": "In-game behaviour of PoE2: life flasks drop and craft only as Normal or Magic (no orb makes them rare); a magic flask holds 1 prefix + 1 suffix (Magic-item rule of the Orb of Transmutation and Augmentation texts). Unconfirmed against a patch note: re-check when a patch changes flasks.",
     "ManaFlask": "Same as LifeFlask.",
     "UtilityFlask": "Charms (the only UtilityFlask bases in PoE2): same as LifeFlask."
