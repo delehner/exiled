@@ -30,6 +30,21 @@ pub struct Settings {
     /// The overlay told the player once that "Copy the item for me" is on (shown after an
     /// update or a first install, until dismissed), so they know exiled presses Ctrl+C.
     pub copy_item_notice_seen: bool,
+    /// "When I press the price-check hotkey": by default the key only copies and selects
+    /// the item; each of these runs one more action on the press. All off by default,
+    /// also for installs from before them (the file has no such fields).
+    ///
+    /// Check the price (one trade search and fetch, or the poe2scout lookup).
+    pub hotkey_check_price: bool,
+    /// Show the trade listings (the same search as the price).
+    pub hotkey_show_listings: bool,
+    /// Open the Craft tab with the item as the source.
+    pub hotkey_open_craft: bool,
+    /// Set the copied currency stack's count in Wealth.
+    pub hotkey_update_wealth: bool,
+    /// A copied stack is added to the Wealth count instead of replacing it (the stack in
+    /// one stash cell is only part of the total).
+    pub wealth_add_stacks: bool,
     /// "Vendor search hotkey": one press, with Path of Exile 2 in front, fills the game's
     /// search box with the vendor search (Ctrl+F, Ctrl+A, Ctrl+V once, clipboard restored;
     /// `vendor_hotkey.rs`). Off by default; its key is `hotkeys.vendor_search`.
@@ -212,6 +227,11 @@ impl Default for Settings {
             league: None,
             copy_item: true,
             copy_item_notice_seen: false,
+            hotkey_check_price: false,
+            hotkey_show_listings: false,
+            hotkey_open_craft: false,
+            hotkey_update_wealth: false,
+            wealth_add_stacks: false,
             vendor_hotkey: false,
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
@@ -377,6 +397,11 @@ mod tests {
                 "league": null,
                 "copy_item": true,
                 "copy_item_notice_seen": false,
+                "hotkey_check_price": false,
+                "hotkey_show_listings": false,
+                "hotkey_open_craft": false,
+                "hotkey_update_wealth": false,
+                "wealth_add_stacks": false,
                 "vendor_hotkey": false,
                 "hotkeys": {
                     "price_check": "F2",
@@ -429,6 +454,13 @@ mod tests {
         assert_eq!(s.trade_range_pct, 15);
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
+        assert!(
+            !s.hotkey_check_price
+                && !s.hotkey_show_listings
+                && !s.hotkey_open_craft
+                && !s.hotkey_update_wealth,
+            "an old file gets the hotkey that only selects the item"
+        );
         assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         assert_eq!(
@@ -677,6 +709,11 @@ mod tests {
             league: Some("Dawn of the Hunt".into()),
             copy_item: false,
             copy_item_notice_seen: true,
+            hotkey_check_price: true,
+            hotkey_show_listings: true,
+            hotkey_open_craft: true,
+            hotkey_update_wealth: true,
+            wealth_add_stacks: true,
             vendor_hotkey: true,
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),

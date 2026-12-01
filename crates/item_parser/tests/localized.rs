@@ -132,7 +132,7 @@ fn currency_by_name() {
             .unwrap_or_else(|e| panic!("{code}: {e}"));
         assert_eq!(item.rarity, Rarity::Currency, "{code}");
         assert_eq!(item.base_type, "Exalted Orb", "{code}");
-        assert_eq!(item.stack_size.map(|s| s.current), Some(3), "{code}");
+        assert_eq!(item.stack_size.map(|s| (s.current, s.max)), Some((3, 5000)), "{code}");
     }
 }
 

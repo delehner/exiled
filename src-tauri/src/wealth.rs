@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pricing::{WealthLog, WealthSnapshot};
+use pricing::{HeldCount, WealthLog, WealthSnapshot};
 use serde::Serialize;
 
 use crate::State;
@@ -74,22 +74,63 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct WealthView {
     snapshots: Vec<WealthSnapshot>,
     /// Currencies the form offers.
-    currencies: Vec<&'static str>,
-    /// The last snapshot's counts, to prefill the form.
+    currencies: Vec<String>,
+    /// The counts to prefill the form with (the last snapshot's, then what was set since).
     last_counts: BTreeMap<String, u64>,
+    /// When each count was last set (typed, or taken from a copied stack).
+    held: BTreeMap<String, HeldCount>,
+    /// The gear value the next snapshot takes, from the last build price (automatic).
+    gear: Option<GearLine>,
 }
 
-fn view(log: &WealthLog) -> WealthView {
+/// The gear line of Wealth: nothing to type, it comes from "Price this build".
+#[derive(Serialize)]
+pub struct GearLine {
+    /// Recommended total, in `unit`.
+    value: f64,
+    unit: String,
+    /// Slots without a price in `value`.
+    missing: usize,
+    /// When the build price ended (Unix seconds).
+    priced_at: Option<u64>,
+}
+
+fn view(log: &WealthLog, gear: Option<GearLine>) -> WealthView {
+    let mut currencies: Vec<String> = pricing::wealth_currencies().map(String::from).collect();
+    // Currencies set from a copied stack (essences, omens...) join the form.
+    currencies.extend(
+        log.held
+            .keys()
+            .filter(|name| !currencies.contains(name))
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
     WealthView {
         snapshots: log.snapshots.clone(),
-        currencies: pricing::wealth_currencies().collect(),
+        currencies,
         last_counts: log.last_counts(),
+        held: log.held.clone(),
+        gear,
     }
 }
 
+async fn gear_line(state: &Arc<State>) -> Option<GearLine> {
+    let league = crate::builds::current_league(state).await;
+    let cost = state.builds.current_cost(league.as_deref())?;
+    Some(GearLine {
+        value: cost.totals.recommended.value,
+        unit: cost.unit.clone()?,
+        missing: cost.totals.recommended.missing,
+        priced_at: Some(cost.priced_at).filter(|t| *t > 0),
+    })
+}
+
 #[tauri::command]
-pub fn get_wealth(state: tauri::State<'_, Arc<State>>) -> WealthView {
-    view(&lock(&state.wealth.log))
+pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthView, String> {
+    let state = state.inner().clone();
+    let gear = gear_line(&state).await;
+    let log = lock(&state.wealth.log).clone();
+    Ok(view(&log, gear))
 }
 
 /// Takes a snapshot now: the typed `counts` at poe2scout's prices and the last build
@@ -107,8 +148,129 @@ pub async fn add_wealth_snapshot(
         .wealth_snapshot(counts, gear.as_ref())
         .await
         .map_err(|e| e.to_string())?;
-    let log = state.wealth.update(|log| log.push(snapshot)).await?;
-    Ok(view(&log))
+    let log = state
+        .wealth
+        .update(|log| {
+            log.hold_snapshot_counts(&snapshot.counts, snapshot.at);
+            log.push(snapshot);
+        })
+        .await?;
+    Ok(view(&log, gear_line(&state).await))
+}
+
+/// The copied item as a Wealth currency: a stackable currency (a `Stack Size: N/M` line)
+/// by its English name, which is the key of the counts. What the item view offers.
+#[derive(Serialize)]
+pub struct WealthTarget {
+    currency: String,
+    stack: u64,
+    held: Option<HeldCount>,
+}
+
+/// The currency and stack of an item, when it is a stackable currency.
+pub(crate) fn stack_of(item: &item_parser::Item) -> Option<(String, u64)> {
+    let stack = item.stack_size?;
+    if item.rarity != item_parser::Rarity::Currency || item.base_type.len() > 64 {
+        return None;
+    }
+    let name = item.base_type.trim();
+    (!name.is_empty() && stack.current > 0).then(|| (name.to_string(), u64::from(stack.current)))
+}
+
+/// Memory only: whether the last checked item can update Wealth, and what Wealth holds of
+/// it now. No request, no clipboard.
+#[tauri::command]
+pub fn get_wealth_target(state: tauri::State<'_, Arc<State>>) -> Option<WealthTarget> {
+    let (currency, stack) = stack_of(&state.last_check()?)?;
+    let held = lock(&state.wealth.log).held.get(&currency).copied();
+    Some(WealthTarget {
+        currency,
+        stack,
+        held,
+    })
+}
+
+/// A count set from a copied stack, with what it was before, for the undo toast.
+#[derive(Clone, Serialize)]
+pub struct StackApplied {
+    currency: String,
+    stack: u64,
+    previous: Option<HeldCount>,
+    now: HeldCount,
+    add: bool,
+}
+
+/// Sets the Wealth count of the item's currency to its stack (`add` = adds it to the count
+/// instead). The name must be a currency poe2scout prices (or one the form already
+/// offers), so a typo-like name never lands in Wealth. No request beyond the poe2scout
+/// snapshot a price check also uses; never a trade search or a clipboard read.
+pub(crate) async fn apply_stack(
+    state: &Arc<State>,
+    item: &item_parser::Item,
+    add: bool,
+) -> Result<StackApplied, String> {
+    let (currency, stack) = stack_of(item).ok_or("not a stackable currency")?;
+    if !pricing::wealth_currencies().any(|c| c == currency) {
+        let priced = match state.pricer.rates_snapshot().await {
+            Some(rates) => rates.currency_value(&currency).is_some(),
+            None => false,
+        };
+        if !priced {
+            return Err("Wealth has no price for this currency".into());
+        }
+    }
+    let mode = if add {
+        pricing::StackMode::Add
+    } else {
+        pricing::StackMode::Replace
+    };
+    let at = pricing::now_secs();
+    let mut applied = None;
+    state
+        .wealth
+        .update(|log| {
+            let before = log.held.get(&currency).copied();
+            let count = WealthLog::stacked(before, stack, mode);
+            let previous = log.set_held(&currency, count, at);
+            applied = Some(StackApplied {
+                currency: currency.clone(),
+                stack,
+                previous,
+                now: HeldCount { count, at },
+                add,
+            });
+        })
+        .await?;
+    applied.ok_or_else(|| "could not update Wealth".into())
+}
+
+/// "Update in Wealth" on the player's click, in the mode chosen in the item view.
+#[tauri::command]
+pub async fn wealth_apply_stack(
+    state: tauri::State<'_, Arc<State>>,
+    add: bool,
+) -> Result<StackApplied, String> {
+    let state = state.inner().clone();
+    let item = state.last_check().ok_or("no item")?;
+    apply_stack(&state, &item, add).await
+}
+
+/// Undo of a count set from a stack: puts back what the currency held before.
+#[tauri::command]
+pub async fn wealth_undo_stack(
+    state: tauri::State<'_, Arc<State>>,
+    currency: String,
+    previous: Option<HeldCount>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    if currency.is_empty() || currency.len() > 64 {
+        return Err("invalid currency".into());
+    }
+    state
+        .wealth
+        .update(|log| log.restore_held(&currency, previous))
+        .await?;
+    Ok(())
 }
 
 /// Deletes the snapshot taken at `at` (Unix seconds).
@@ -124,5 +286,5 @@ pub async fn delete_wealth_snapshot(
             log.remove(at);
         })
         .await?;
-    Ok(view(&log))
+    Ok(view(&log, gear_line(&state).await))
 }

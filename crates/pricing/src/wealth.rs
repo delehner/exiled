@@ -59,12 +59,35 @@ impl WealthSnapshot {
     }
 }
 
+/// How much of one currency the player says they hold, and when they said so (typed in
+/// Wealth, or taken from the stack the price check copied).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldCount {
+    pub count: u64,
+    /// Unix seconds.
+    pub at: u64,
+}
+
+/// How a copied stack changes the held count: the stack replaces it, or is added to it (a
+/// stash cell holds only part of the total).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackMode {
+    #[default]
+    Replace,
+    Add,
+}
+
 /// What `wealth.json` holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WealthLog {
     pub version: u32,
     /// Oldest first.
     pub snapshots: Vec<WealthSnapshot>,
+    /// The counts the player holds now, by currency name, each with the time it was last
+    /// set. Missing in files from before the item view.
+    #[serde(default)]
+    pub held: BTreeMap<String, HeldCount>,
 }
 
 impl Default for WealthLog {
@@ -72,6 +95,7 @@ impl Default for WealthLog {
         Self {
             version: WEALTH_VERSION,
             snapshots: Vec::new(),
+            held: BTreeMap::new(),
         }
     }
 }
@@ -95,9 +119,21 @@ impl WealthLog {
             .filter_map(|v| serde_json::from_value(v.clone()).ok())
             .collect();
         snapshots.sort_by_key(|s| s.at);
+        let held = match map.get("held") {
+            Some(Value::Object(raw)) => raw
+                .iter()
+                .filter_map(|(name, v)| {
+                    let held: HeldCount = serde_json::from_value(v.clone()).ok()?;
+                    (!name.is_empty() && name.len() <= 64 && held.count <= MAX_COUNT)
+                        .then(|| (name.clone(), held))
+                })
+                .collect(),
+            _ => BTreeMap::new(),
+        };
         let mut log = Self {
             version: WEALTH_VERSION,
             snapshots,
+            held,
         };
         log.cap();
         (log, true)
@@ -122,12 +158,62 @@ impl WealthLog {
         self.snapshots.len() != before
     }
 
-    /// The counts of the latest snapshot, to prefill the form.
+    /// The counts to prefill the form with: the latest snapshot's, then what was set
+    /// since (typed or taken from a copied stack), which wins.
     pub fn last_counts(&self) -> BTreeMap<String, u64> {
-        self.snapshots
+        let mut counts = self
+            .snapshots
             .last()
             .map(|s| s.counts.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for (name, held) in &self.held {
+            counts.insert(name.clone(), held.count);
+        }
+        counts.retain(|_, c| *c > 0);
+        counts
+    }
+
+    /// The count after a copied `stack` of `name`: replaces the held one, or adds to it
+    /// (`held` is the count before). Capped like a typed count.
+    pub fn stacked(held: Option<HeldCount>, stack: u64, mode: StackMode) -> u64 {
+        match mode {
+            StackMode::Replace => stack,
+            StackMode::Add => held.map_or(0, |h| h.count).saturating_add(stack),
+        }
+        .min(MAX_COUNT)
+    }
+
+    /// Sets the held count of `name` at `at`; returns what it was.
+    pub fn set_held(&mut self, name: &str, count: u64, at: u64) -> Option<HeldCount> {
+        self.held.insert(name.to_string(), HeldCount { count, at })
+    }
+
+    /// Puts back what `name` was before a [`WealthLog::set_held`] (undo).
+    pub fn restore_held(&mut self, name: &str, previous: Option<HeldCount>) {
+        match previous {
+            Some(held) => {
+                self.held.insert(name.to_string(), held);
+            }
+            None => {
+                self.held.remove(name);
+            }
+        }
+    }
+
+    /// Records the counts of a snapshot as held: those that changed get the snapshot's
+    /// time, and a currency that dropped out of the counts is held at zero.
+    pub fn hold_snapshot_counts(&mut self, counts: &BTreeMap<String, u64>, at: u64) {
+        for (name, count) in counts {
+            if self.held.get(name).map(|h| h.count) != Some(*count) {
+                self.held
+                    .insert(name.clone(), HeldCount { count: *count, at });
+            }
+        }
+        for (name, held) in self.held.iter_mut() {
+            if !counts.contains_key(name) && held.count > 0 {
+                *held = HeldCount { count: 0, at };
+            }
+        }
     }
 
     fn cap(&mut self) {
@@ -341,6 +427,38 @@ mod tests {
         let (back, ok) = WealthLog::from_json(&log.to_json());
         assert!(ok);
         assert_eq!(back, log);
+    }
+
+    #[test]
+    fn stack_replaces_or_adds_and_undo_restores() {
+        let mut log = WealthLog::default();
+        let held = |c| Some(HeldCount { count: c, at: 1 });
+        assert_eq!(WealthLog::stacked(held(10), 7, StackMode::Replace), 7);
+        assert_eq!(WealthLog::stacked(held(10), 7, StackMode::Add), 17);
+        assert_eq!(WealthLog::stacked(None, 7, StackMode::Add), 7);
+        assert_eq!(
+            WealthLog::stacked(held(MAX_COUNT), 7, StackMode::Add),
+            MAX_COUNT
+        );
+        assert_eq!(log.set_held("Exalted Orb", 7, 100), None);
+        let before = log.set_held("Exalted Orb", 9, 200);
+        assert_eq!(before, Some(HeldCount { count: 7, at: 100 }));
+        log.restore_held("Exalted Orb", before);
+        assert_eq!(log.held["Exalted Orb"].count, 7);
+        log.restore_held("Exalted Orb", None);
+        assert!(log.held.is_empty());
+    }
+
+    #[test]
+    fn held_counts_survive_the_file_and_win_the_prefill() {
+        let mut log = WealthLog::default();
+        log.set_held("Chaos Orb", 12, 300);
+        let (back, ok) = WealthLog::from_json(&log.to_json());
+        assert!(ok);
+        assert_eq!(back.last_counts()["Chaos Orb"], 12);
+        // A file from before the item view has no `held`.
+        let (old, ok) = WealthLog::from_json(r#"{"version":1,"snapshots":[]}"#);
+        assert!(ok && old.held.is_empty());
     }
 
     #[test]

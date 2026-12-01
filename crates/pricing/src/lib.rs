@@ -10,6 +10,7 @@
 
 mod build_cost;
 mod filters;
+mod page;
 mod scout;
 #[cfg(test)]
 mod test_server;
@@ -26,8 +27,9 @@ pub use build_cost::{
     progression_fraction,
 };
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
+pub use page::{ListedMod, ListingsPage, SellerStatus, TradeListing};
 pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
-pub use wealth::{WealthLog, WealthSnapshot, wealth_currencies};
+pub use wealth::{HeldCount, StackMode, WealthLog, WealthSnapshot, wealth_currencies};
 
 use std::collections::HashMap;
 
@@ -347,6 +349,31 @@ pub trait RarePriceSource: Send + Sync {
         None
     }
 
+    /// The first page of listings (ten at most) of a search; one search and one fetch at
+    /// most, none when the same search was just priced.
+    fn listings<'a>(&'a self, _req: RareRequest<'a>) -> BoxFuture<'a, Result<ListingsPage, Error>> {
+        Box::pin(async { Err(Error::NotTradeable) })
+    }
+
+    /// The next ten listings of a search listed before: one fetch. `None` when the search
+    /// is no longer remembered.
+    fn more_listings<'a>(
+        &'a self,
+        _search_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ListingsPage>, Error>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// The whisper text of a listing of a search listed before.
+    fn whisper(&self, _search_id: &str, _listing_id: &str) -> Option<String> {
+        None
+    }
+
+    /// The trade site page of a search listed before.
+    fn trade_page_url(&self, _search_id: &str) -> Option<String> {
+        None
+    }
+
     /// How long until one more search and fetch would pass the source's rate limiter;
     /// zero when they would pass now.
     fn ready_in(&self) -> Duration {
@@ -535,6 +562,43 @@ impl Pricer {
             return None;
         }
         self.rare.editable_search(item, options.clamped())
+    }
+
+    /// The listings of the item's default search, or of the filters the player edited:
+    /// ten at most, one search and one fetch at most (none when the same search was just
+    /// priced), through the same rate limiter and cache as [`Pricer::price_rare`]. Only
+    /// on the player's click (or on the hotkey with "show listings" on).
+    pub async fn listings(
+        &self,
+        search: RareSearch<'_>,
+        options: RareOptions,
+    ) -> Result<ListingsPage, Error> {
+        let snapshot = self.rates().await;
+        let league = self.league(snapshot.as_deref()).ok_or(Error::NoLeague)?;
+        self.rare
+            .listings(RareRequest {
+                search,
+                league: &league,
+                rates: snapshot.as_deref(),
+                options: options.clamped(),
+            })
+            .await
+    }
+
+    /// "Load more": the next ten listings of a search listed before, one fetch. `None`
+    /// when the search expired from the cache.
+    pub async fn more_listings(&self, search_id: &str) -> Result<Option<ListingsPage>, Error> {
+        self.rare.more_listings(search_id).await
+    }
+
+    /// The whisper text of a listing, for the player's "Copy whisper" click.
+    pub fn whisper(&self, search_id: &str, listing_id: &str) -> Option<String> {
+        self.rare.whisper(search_id, listing_id)
+    }
+
+    /// The official trade page of a search listed before.
+    pub fn trade_page_url(&self, search_id: &str) -> Option<String> {
+        self.rare.trade_page_url(search_id)
     }
 
     /// Searches again with filters the player edited, from a previous trade quote. One
