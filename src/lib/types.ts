@@ -279,6 +279,8 @@ export interface Settings {
   launcher_enabled: boolean;
   /** Where the launcher was left; saved by the app. */
   launcher_position: WindowGeometry | null;
+  /** Start with Windows, in the tray, and follow Path of Exile 2. On by default. */
+  start_with_windows: boolean;
   /** Currency units: the global default (here) and the last unit per view (saved by the views). */
   currency_units: UnitPrefs;
   /** Overlay language (BCP 47); null = the system's, English when it is not translated. */
@@ -328,6 +330,7 @@ export const DEFAULT_SETTINGS: Settings = {
   window: null,
   launcher_enabled: true,
   launcher_position: null,
+  start_with_windows: true,
   currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   ui_language: null,
   game_language: null,

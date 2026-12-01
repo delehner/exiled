@@ -133,11 +133,11 @@ pub fn send_chord(letter: u8) -> std::io::Result<()> {
 /// The game window's title (Exiled Exchange 2 matches the same one). Path of Exile 1 is
 /// "Path of Exile" and browsers append their own name.
 #[cfg_attr(not(windows), allow(dead_code))]
-const GAME_TITLE: &str = "Path of Exile 2";
+pub(crate) const GAME_TITLE: &str = "Path of Exile 2";
 /// Window class of the Path of Exile clients (the one PoE 1 tools match). Confirm in game
 /// for Path of Exile 2; the executable name below also identifies it.
 #[cfg_attr(not(windows), allow(dead_code))]
-const GAME_CLASS: &str = "POEWindowClass";
+pub(crate) const GAME_CLASS: &str = "POEWindowClass";
 /// The client executables start with this (`PathOfExile.exe`, `PathOfExile_x64.exe`,
 /// `PathOfExileSteam.exe`), compared without case.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -147,14 +147,14 @@ const GAME_EXE_PREFIX: &str = "pathofexile";
 /// name is the game's. A title alone is not enough: an Explorer folder named "Path of Exile
 /// 2" has that title, but neither the class nor the executable.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn is_game_window(title: &str, class: &str, exe: &str) -> bool {
+pub(crate) fn is_game_window(title: &str, class: &str, exe: &str) -> bool {
     let exe = exe.to_ascii_lowercase();
     title == GAME_TITLE
         && (class == GAME_CLASS || (exe.starts_with(GAME_EXE_PREFIX) && exe.ends_with(".exe")))
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use hotkey::press::{Held, Vk, chord};
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
@@ -197,13 +197,13 @@ mod win {
         game
     }
 
-    fn utf16(buf: &[u16], len: i32) -> String {
+    pub fn utf16(buf: &[u16], len: i32) -> String {
         let len = usize::try_from(len).unwrap_or(0).min(buf.len());
         String::from_utf16_lossy(&buf[..len])
     }
 
     /// File name of the executable that owns `hwnd` (`PathOfExileSteam.exe`), if readable.
-    fn exe_name(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<String> {
+    pub fn exe_name(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<String> {
         let mut pid = 0u32;
         // SAFETY: `hwnd` is a window handle (possibly stale: the call then returns 0) and
         // `pid` is a valid out pointer.

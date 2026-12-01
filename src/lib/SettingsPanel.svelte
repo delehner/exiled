@@ -152,6 +152,10 @@
     save({ ...settings, launcher_enabled: e.currentTarget.checked });
   }
 
+  function onStartWithWindowsToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, start_with_windows: e.currentTarget.checked });
+  }
+
   function onLogToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, log_enabled: e.currentTarget.checked });
   }
@@ -424,6 +428,19 @@
       {t("settings.launcher")}
     </label>
     {#snippet note()}{t("settings.launcher.note")}{/snippet}
+  </Setting>
+
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.start_with_windows}
+        disabled={!loaded}
+        onchange={onStartWithWindowsToggle}
+      />
+      {t("settings.startWithWindows")}
+    </label>
+    {#snippet note()}{t("settings.startWithWindows.note")}{/snippet}
   </Setting>
 
   <div id="settings-assistant" tabindex="-1"><AssistantSettings {settings} {loaded} {save} /></div>

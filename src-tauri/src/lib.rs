@@ -23,6 +23,9 @@
 //! turns on through the terms screen, reuses the item each price check already parsed,
 //! and sends from its own thread.
 //!
+//! The overlay follows the game ([`lifecycle`]): the app starts with Windows in the tray,
+//! and the launcher and the hotkeys only exist while Path of Exile 2 runs.
+//!
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
@@ -39,6 +42,7 @@ mod guide;
 mod hotkeys;
 mod item_text;
 mod league;
+mod lifecycle;
 mod logging;
 mod money;
 mod overlay;
@@ -279,6 +283,12 @@ impl LastCheck {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // One exiled per Windows session: a second start (the Start menu while the one started
+    // with Windows runs) leaves at once.
+    if !lifecycle::claim_single_instance() {
+        return;
+    }
+    let background = domain::lifecycle::launched_in_background(std::env::args().skip(1));
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(updater::plugin())
@@ -355,7 +365,7 @@ pub fn run() {
                 let placed = overlay::restore(&window, state.settings().window);
                 state.overlay_placed.store(placed, Ordering::SeqCst);
             }
-            overlay::apply_launcher(app.handle(), &state.settings());
+            // The launcher shows when the game starts (`lifecycle`), not here.
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
@@ -383,19 +393,19 @@ pub fn run() {
             });
 
             // One by one, so a hotkey owned by another app does not block the others or
-            // the app itself.
+            // the app itself; only while the game runs (`lifecycle`).
             app.manage(hotkeys::Registry::default());
             app.manage(TrayText::default());
-            let issues = app
-                .state::<hotkeys::Registry>()
-                .apply(app.handle(), &state.settings().registered_hotkeys());
+            app.manage(lifecycle::Lifecycle::default());
 
             // Without a tray the overlay still works by hotkey; don't abort over it.
-            if let Err(e) = build_tray(app, &issues) {
+            if let Err(e) = build_tray(app, &[]) {
                 log::warn!("could not create the tray icon: {e}");
             }
 
             updater::init(app.handle());
+            // Last: arms the hotkeys and shows the launcher when the game runs.
+            lifecycle::start(app.handle(), background);
             Ok(())
         })
         // The UI scale is the overlay's webview zoom; set again on each load.
@@ -750,7 +760,12 @@ async fn set_settings(
         overlay::apply_scale(&window, settings.ui_scale_pct);
     }
     if previous.launcher_enabled != settings.launcher_enabled {
-        overlay::apply_launcher(&app, &settings);
+        lifecycle::apply_launcher(&app, &settings);
+    }
+    if previous.start_with_windows != settings.start_with_windows {
+        let enabled = settings.start_with_windows;
+        // Touches the registry: off the async runtime.
+        tauri::async_runtime::spawn_blocking(move || lifecycle::apply_autostart(enabled));
     }
     if previous.game_language != settings.game_language {
         let state = state.clone();
@@ -1347,7 +1362,11 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip(hotkeys::tooltip(issues, &tray_labels(app)))
+        .tooltip(hotkeys::tooltip(
+            issues,
+            &tray_labels(app),
+            lifecycle::in_game(app),
+        ))
         .on_menu_event(on_tray_menu)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -1367,11 +1386,16 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Show overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
+/// "Waiting for Path of Exile 2" (disabled, only while the game is not running), Show
+/// overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
 /// (disabled) and Quit.
 fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
     let labels = tray_labels(app);
     let menu = Menu::new(app)?;
+    if !lifecycle::in_game(app) {
+        menu.append(&MenuItem::new(app, &labels.waiting, false, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
     menu.append(&MenuItem::with_id(
         app,
         MENU_SHOW,
@@ -1422,13 +1446,18 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
     Ok(menu)
 }
 
-/// Rebuilds the tray menu and tooltip after the hotkeys changed.
+/// Rebuilds the tray menu and tooltip after the hotkeys changed (and when the game starts
+/// or closes, which re-applies the hotkeys).
 fn refresh_tray(app: &AppHandle, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id(TRAY) else {
         return Ok(());
     };
     tray.set_menu(Some(tray_menu(app, issues)?))?;
-    tray.set_tooltip(Some(hotkeys::tooltip(issues, &tray_labels(app))))
+    tray.set_tooltip(Some(hotkeys::tooltip(
+        issues,
+        &tray_labels(app),
+        lifecycle::in_game(app),
+    )))
 }
 
 fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
