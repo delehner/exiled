@@ -898,6 +898,9 @@ export const en = {
   "slotGrid.need.mid": "some upgrade possible",
   "slotGrid.need.ok": "fine for now",
   "slotGrid.need.unknown": "upgrade need unknown",
+  "cost.tierLabel": "Gear level",
+  "cost.share": "Where the cost goes",
+  "cost.needLegend": "Upgrade need",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

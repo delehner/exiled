@@ -898,4 +898,7 @@ export const ru: Catalog = {
   "slotGrid.need.mid": "возможно улучшение",
   "slotGrid.need.ok": "пока достаточно",
   "slotGrid.need.unknown": "потребность в улучшении неизвестна",
+  "cost.tierLabel": "Уровень экипировки",
+  "cost.share": "На что уходят расходы",
+  "cost.needLegend": "Потребность в улучшении",
 };

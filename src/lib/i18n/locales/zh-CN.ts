@@ -898,4 +898,7 @@ export const zhCN: Catalog = {
   "slotGrid.need.mid": "可小幅升级",
   "slotGrid.need.ok": "暂时够用",
   "slotGrid.need.unknown": "升级需求未知",
+  "cost.tierLabel": "装备档位",
+  "cost.share": "成本构成",
+  "cost.needLegend": "升级需求",
 };

@@ -23,21 +23,30 @@
   import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./money.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
+  import BigNumber from "./BigNumber.svelte";
+  import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import SlotGrid, { type Need, type SlotCell } from "./SlotGrid.svelte";
+  import StackedBar, { type BarPart } from "./StackedBar.svelte";
+  import type { UpgradeReport } from "./domain";
   import {
     TIERS,
     type BuildCost,
     type BuildPriceState,
     type BuildProgress,
+    type EquippedItem,
     type PriceMode,
+    type SlotCost,
     type Tier,
     type TierOutcome,
   } from "./types";
 
   let {
+    equipment,
     clickThrough,
     tradeEnabled,
     onopensettings,
-  }: { clickThrough: boolean; tradeEnabled: boolean; onopensettings: () => void } = $props();
+  }: { equipment: EquippedItem[]; clickThrough: boolean; tradeEnabled: boolean; onopensettings: () => void } = $props();
 
   let cost = $state<BuildCost | null>(null);
   let busy = $state(false);
@@ -132,6 +141,67 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
+  /** Which of the three prices the doll, the total and the bar show. */
+  let tier = $state<Tier>("recommended");
+  let selected = $state<string | null>(null);
+
+  /** How much each slot needs an upgrade, from the upgrade suggestions (memory only, no search). */
+  let needs = $state<Record<string, Need> | null>(null);
+  let needSeq = 0;
+  $effect(() => {
+    if (!cost) {
+      needs = null;
+      return;
+    }
+    const seq = ++needSeq;
+    invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null })
+      .then((r) => {
+        if (seq !== needSeq) return;
+        const best: Record<string, number> = {};
+        for (const sug of r.suggestions) {
+          const slot = sug.comparison.slot;
+          best[slot] = Math.max(best[slot] ?? 0, sug.comparison.score);
+        }
+        const top = Math.max(0, ...Object.values(best));
+        const out: Record<string, Need> = {};
+        for (const eq of equipment) {
+          const v = best[eq.slots[0]] ?? 0;
+          out[eq.slots[0]] = top > 0 && v >= top * 0.6 ? "high" : v > 0 ? "mid" : "ok";
+        }
+        needs = out;
+      })
+      .catch(() => {
+        if (seq === needSeq) needs = null;
+      });
+  });
+
+  const costOf = (slot: string): SlotCost | null => cost?.slots.find((s) => s.slots.includes(slot)) ?? null;
+  const cells = $derived<SlotCell[]>(
+    equipment.map((eq) => ({
+      slot: eq.slots[0],
+      item: eq.name,
+      icon: null,
+      rarity: eq.item?.rarity ?? null,
+      need: needs?.[eq.slots[0]] ?? "unknown",
+    })),
+  );
+  const chosen = $derived(selected ? (equipment.find((e) => e.slots[0] === selected) ?? null) : null);
+  const chosenCell = $derived(cells.find((c) => c.slot === selected) ?? null);
+  const parts = $derived.by<BarPart[]>(() => {
+    const k = cost;
+    return k
+      ? cells.flatMap((c) => {
+          const sc = costOf(c.slot);
+          const v = sc ? baseOf(sc.tiers[tier]) : null;
+          return v !== null && v > 0
+            ? [{ id: c.slot, value: v, tone: c.need === "high" ? "bad" : c.need === "mid" ? "caution" : c.need === "ok" ? "good" : "neutral", label: `${slotName(c.slot)}: ${fmtBase(v, k)}` } satisfies BarPart]
+            : [];
+        })
+      : [];
+  });
+  const total = $derived(cost ? cost.totals[tier] : null);
+  const toDivine = (v: number, c: BuildCost) => (c.unit ? fmtIn(v, "Divine Orb", c.unit) : "");
+
   async function price(mode: PriceMode) {
     if (busy || clickThrough) return;
     busy = true;
@@ -197,14 +267,95 @@
 </script>
 
 <section class="cost" aria-labelledby="cost-title">
-  <h3 id="cost-title">{t("cost.title")}</h3>
+  <h3 id="cost-title">
+    {t("cost.title")}
+    {#if tradeEnabled}<InfoTip label={t("common.moreInfo")}>
+        <p>{t("cost.intro")}</p>
+        {#if cost}<p>{t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if} · {t("cost.searches", { count: cost.searches })}</p>{/if}
+      </InfoTip>{/if}
+  </h3>
   {#if !tradeEnabled}
     <p class="note">
       {t("cost.tradeOff")}
       <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
     </p>
-  {:else}
-    <p class="note">{t("cost.intro")}</p>
+  {/if}
+
+  {#if cost}
+    <div class="total">
+      <BigNumber label={t("cost.total")} win note={oldest !== null ? t("cost.priced", { age: age(now - oldest) }) : ""}>
+        {#if total && cost.unit}
+          {#if money.rates}<Money {...moneyIn(total.value, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.value, cost)}{/if}
+        {:else}—{/if}
+      </BigNumber>
+      {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.value, cost)}</p>{/if}
+      <div class="chips">
+        {#if total?.missing}<Chip tone="caution" glyph="?">+{total.missing} {t("cost.missingSlots")}</Chip>{/if}
+        {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale")}</Chip>{/if}
+        {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
+      </div>
+      <div class="seg" role="radiogroup" aria-label={t("cost.tierLabel")}>
+        {#each TIERS as tr}
+          <button type="button" role="radio" aria-checked={tier === tr} class:on={tier === tr} onclick={() => (tier = tr)}>
+            <span>{t(TIER_LABEL[tr])}</span>
+            <b>{cost.unit ? fmtBase(cost.totals[tr].value, cost) : "—"}</b>
+          </button>
+        {/each}
+      </div>
+    </div>
+    {#if parts.length}
+      <StackedBar {parts} summary={t("cost.share")} />
+    {/if}
+  {/if}
+
+  <SlotGrid {cells} {selected} onselect={(slot) => (selected = selected === slot ? null : slot)}>
+    {#snippet price(c)}
+      {@const sc = costOf(c.slot)}
+      {#if sc && cost}
+        {@const v = baseOf(sc.tiers[tier])}
+        {#if v !== null}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}<span class="faint">{cell(sc.tiers[tier], cost)}</span>{/if}
+      {/if}
+    {/snippet}
+  </SlotGrid>
+  <ul class="legend" aria-label={t("cost.needLegend")}>
+    <li class="high"><i aria-hidden="true"></i>{t("slotGrid.need.high")}</li>
+    <li class="mid"><i aria-hidden="true"></i>{t("slotGrid.need.mid")}</li>
+    <li class="ok"><i aria-hidden="true"></i>{t("slotGrid.need.ok")}</li>
+  </ul>
+
+  {#if chosen && chosenCell}
+    {@const sc = costOf(chosen.slots[0])}
+    <div class="detail {chosenCell.need}" role="region" aria-label={slotName(chosen.slots[0])}>
+      <div class="dn">
+        <strong class={chosen.item?.rarity ?? ""}>{chosen.name}</strong>
+        <span>{slotName(chosen.slots[0])}{#if chosen.item?.name && chosen.item.base_type} · {chosen.item.base_type}{/if}</span>
+        <span>{t(`slotGrid.need.${chosenCell.need}`)}</span>
+      </div>
+      {#if sc && cost}
+        <ul class="tiers">
+          {#each TIERS as tr}
+            {@const v = baseOf(sc.tiers[tr])}
+            {@const max = Math.max(0, ...TIERS.map((x) => baseOf(sc.tiers[x]) ?? 0))}
+            <li class:on={tier === tr} title={title(sc.tiers[tr])}>
+              <span class="bar" style:height="{v !== null && max > 0 ? Math.max(8, (v / max) * 36) : 4}px"></span>
+              <span class="tl">{t(TIER_LABEL[tr])}</span>
+              <span class="tv">{#if money.rates && v !== null}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{cell(sc.tiers[tr], cost)}{/if}</span>
+            </li>
+          {/each}
+        </ul>
+        {#if sc.skipped_mods.length}<p class="note">{t("quote.notSearched", { mods: sc.skipped_mods.join("; ") })}</p>{/if}
+      {/if}
+      <div class="btns">
+        <button class="link" onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })}>{t("app.tab.upgrades")}</button>
+        {#if chosen.item && chosen.item.rarity !== "unique"}
+          <button
+            class="link"
+            onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: chosen.slots[0] } })}
+            aria-label={t("cost.craftVsBuyFor", { slot: slotName(chosen.slots[0]) })}>{t("cost.craftVsBuy")}</button
+          >
+        {/if}
+      </div>
+    </div>
   {/if}
 
   <div class="actions">
@@ -232,155 +383,207 @@
   {/if}
 
   {#if busy}
-    <p class="progress" role="status">
-      {#if progress?.kind === "waiting"}
-        {t("cost.waiting", { seconds: progress.wait_secs, done: progress.done, total: progress.total })}
-      {:else if progress?.kind === "searching"}
-        {t("cost.searching", { slot: slotName(progress.slot), tier: t(TIER_LABEL[progress.tier as Tier] ?? "cost.tier.recommended"), done: progress.done, total: progress.total })}
-      {:else}
-        {t("cost.preparing")}
-      {/if}
-    </p>
+    <div class="progress" role="status">
+      {#if progress && progress.total > 0}<progress max={progress.total} value={progress.done} aria-hidden="true"></progress>{/if}
+      <span>
+        {#if progress?.kind === "waiting"}
+          {t("cost.waiting", { seconds: progress.wait_secs, done: progress.done, total: progress.total })}
+        {:else if progress?.kind === "searching"}
+          {t("cost.searching", { slot: slotName(progress.slot), tier: t(TIER_LABEL[progress.tier as Tier] ?? "cost.tier.recommended"), done: progress.done, total: progress.total })}
+        {:else}
+          {t("cost.preparing")}
+        {/if}
+      </span>
+    </div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if cancelledEarly && !busy}<p class="note">{t("cost.cancelledEarly")}</p>{/if}
-
   {#if cost}
-    {#if oldest !== null}
-      <p class="note" class:stale>
-        {t("cost.priced", { age: age(now - oldest) })}{#if cost.reused}{" "}· {t("cost.reused", { count: cost.reused })}{/if}{#if stale}{" "}· {t("cost.stale")}{/if}
-      </p>
-    {/if}
     {#if cost.stopped === "cancelled"}
       <p class="note">{t("cost.cancelled")}</p>
     {:else if cost.stopped}
       <p class="error">{t("cost.stopped", { reason: textOf(cost.stopped_text, cost.stopped) })}</p>
     {/if}
-    <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">{t("cost.slot")}</th>
-          {#each TIERS as tier}<th scope="col" class="num">{t(TIER_LABEL[tier])}</th>{/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each cost.slots as slot}
-          <tr>
-            <th scope="row" class={slot.rarity} title={slot.skipped_mods.length ? t("quote.notSearched", { mods: slot.skipped_mods.join("; ") }) : ""}>
-              <span class="slot">{slotName(slot.slots[0])}</span>
-              {slot.name}
-              {#if slot.rarity !== "unique"}
-                <button
-                  class="link craft"
-                  onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: slot.slots[0] } })}
-                  aria-label={t("cost.craftVsBuyFor", { slot: slotName(slot.slots[0]) })}>{t("cost.craftVsBuy")}</button
-                >
-              {/if}
-            </th>
-            {#each TIERS as tier}
-              <td class="num {slot.tiers[tier].status}" title={title(slot.tiers[tier])}>{#if money.rates && baseOf(slot.tiers[tier]) !== null}<Money {...moneyIn(baseOf(slot.tiers[tier]), unitOf("build_cost"), cost.unit)} />{:else}{cell(slot.tiers[tier], cost)}{/if}</td>
-            {/each}
-          </tr>
-        {/each}
-      </tbody>
-      <tfoot>
-        <tr>
-          <th scope="row">{t("cost.total")}</th>
-          {#each TIERS as tier}
-            <td class="num">
-              {#if money.rates && cost.unit}<Money {...moneyIn(cost.totals[tier].value, unitOf("build_cost"), cost.unit)} />{:else}{cost.unit ? fmtBase(cost.totals[tier].value, cost) : "—"}{/if}
-              {#if cost.totals[tier].missing}<span class="missing" title={t("cost.missingSlots")}>+{cost.totals[tier].missing}?</span>{/if}
-            </td>
-          {/each}
-        </tr>
-      </tfoot>
-    </table>
-    </div>
-    <p class="source">
-      {t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if}
-      · {t("cost.searches", { count: cost.searches })}
-    </p>
   {/if}
 </section>
 
 <style>
   .cost {
+    display: grid;
+    gap: var(--space-3);
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid var(--line);
   }
-  .note,
-  .source {
-    margin: 4px 0;
+  .cost h3 {
+    margin: 0;
+  }
+  .note {
+    margin: 0;
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
-    margin: 6px 0;
   }
-  .link.craft {
-    display: block;
-    margin-top: 2px;
-    font-size: var(--fs-2xs);
+  .total {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: center;
   }
-  .note.stale {
-    color: var(--accent);
-  }
-  .progress {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--accent);
-  }
-  .table-wrap {
-    overflow-x: auto;
-  }
-  table {
+  .total > :global(.big) {
     width: 100%;
-    border-collapse: collapse;
-    font-size: var(--fs-xs);
   }
-  th,
-  td {
-    padding: 2px 3px;
-    text-align: left;
-    font-weight: 400;
-    border-bottom: 1px solid var(--line);
-  }
-  thead th {
-    color: var(--text-faint);
-    font-size: var(--fs-2xs);
-  }
-  tfoot th,
-  tfoot td {
-    font-weight: 600;
-    border-bottom: none;
-  }
-  .num {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .slot {
-    display: block;
-    font-family: var(--font-display);
-    font-size: var(--fs-2xs);
-    font-weight: 700;
-    letter-spacing: 0.04em;
+  .alt {
+    margin: 0;
+    font-size: var(--fs-sm);
     color: var(--text-muted);
   }
-  th.rare { color: var(--r-rare); }
-  th.unique { color: var(--r-unique); }
-  th.magic { color: var(--r-magic); }
-  td.failed,
-  td.trade_disabled,
-  td.pending {
-    color: var(--text-faint);
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
   }
-  .missing {
-    font-size: var(--fs-2xs);
-    font-weight: 400;
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+  }
+  .seg button {
+    display: grid;
+    gap: 0;
+    min-height: 48px;
+    padding: 4px 2px;
+    font-size: var(--fs-xs);
+  }
+  .seg button b {
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .seg button.on {
+    border-color: var(--focus);
+    background: var(--surface-active);
+    outline: 1px solid var(--focus);
+  }
+  .legend {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .legend li {
+    --c: var(--line-strong);
+  }
+  .legend .high {
+    --c: var(--danger);
+  }
+  .legend .mid {
+    --c: var(--warn);
+  }
+  .legend .ok {
+    --c: var(--success);
+  }
+  .legend i {
+    display: inline-block;
+    width: 18px;
+    height: 4px;
+    margin-right: 6px;
+    vertical-align: middle;
+    background: var(--c);
+  }
+  .detail {
+    --c: var(--line-strong);
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--c);
+    border-radius: var(--radius);
+  }
+  .detail.high {
+    --c: var(--danger);
+  }
+  .detail.mid {
+    --c: var(--warn);
+  }
+  .detail.ok {
+    --c: var(--success);
+  }
+  .dn {
+    display: grid;
+    font-size: var(--fs-sm);
+  }
+  .dn span {
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .dn strong.rare {
+    color: var(--r-rare);
+  }
+  .dn strong.unique {
+    color: var(--r-unique);
+  }
+  .dn strong.magic {
+    color: var(--r-magic);
+  }
+  .tiers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tiers li {
+    display: grid;
+    justify-items: center;
+    align-content: end;
+    gap: 2px;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+  .tiers .bar {
+    width: 14px;
+    background: var(--line-strong);
+    border-radius: 2px 2px 0 0;
+  }
+  .tiers li.on .bar {
+    background: var(--primary-strong);
+  }
+  .tiers .tv {
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .faint {
     color: var(--text-faint);
+    font-weight: 400;
+  }
+  .progress {
+    display: grid;
+    gap: 4px;
+    font-size: var(--fs-xs);
+    color: var(--accent);
+  }
+  .progress progress {
+    width: 100%;
+    height: 8px;
+    accent-color: var(--primary);
   }
 </style>

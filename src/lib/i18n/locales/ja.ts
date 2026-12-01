@@ -898,4 +898,7 @@ export const ja: Catalog = {
   "slotGrid.need.mid": "多少の強化が可能",
   "slotGrid.need.ok": "今のところ十分",
   "slotGrid.need.unknown": "強化の必要性は不明",
+  "cost.tierLabel": "装備の水準",
+  "cost.share": "コストの内訳",
+  "cost.needLegend": "強化の必要性",
 };

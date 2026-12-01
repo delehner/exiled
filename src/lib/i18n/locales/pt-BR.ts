@@ -898,4 +898,7 @@ export const ptBR: Catalog = {
   "slotGrid.need.mid": "alguma melhoria possível",
   "slotGrid.need.ok": "ok por enquanto",
   "slotGrid.need.unknown": "necessidade de melhoria desconhecida",
+  "cost.tierLabel": "Nível do equipamento",
+  "cost.share": "Para onde vai o custo",
+  "cost.needLegend": "Necessidade de melhoria",
 };

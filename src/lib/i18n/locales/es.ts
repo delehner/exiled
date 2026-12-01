@@ -898,4 +898,7 @@ export const es: Catalog = {
   "slotGrid.need.mid": "mejora posible",
   "slotGrid.need.ok": "bien por ahora",
   "slotGrid.need.unknown": "mejora desconocida",
+  "cost.tierLabel": "Nivel del equipo",
+  "cost.share": "A dónde va el coste",
+  "cost.needLegend": "Necesidad de mejora",
 };

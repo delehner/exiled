@@ -898,4 +898,7 @@ export const ko: Catalog = {
   "slotGrid.need.mid": "어느 정도 업그레이드 가능",
   "slotGrid.need.ok": "당분간 충분",
   "slotGrid.need.unknown": "업그레이드 필요 여부 모름",
+  "cost.tierLabel": "장비 등급",
+  "cost.share": "비용 구성",
+  "cost.needLegend": "업그레이드 필요",
 };
