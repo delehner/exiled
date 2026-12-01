@@ -52,9 +52,9 @@ pub use build::{
     AffixSide, BuildProfile, ItemEffect, SlotTarget, StatKind, StatOrigin, StatTarget,
 };
 pub use craft::{
-    CraftError, CraftIssue, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
-    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind, FlowMethodKind, FlowMod,
-    FlowOutcome, FlowStep, IssueSide,
+    CraftError, CraftGroup, CraftIssue, CraftPlanOption, CraftPlanSummary, CraftPlanner,
+    CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind,
+    FlowMethodKind, FlowMod, FlowOutcome, FlowStep, IssueSide,
 };
 pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};

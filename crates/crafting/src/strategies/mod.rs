@@ -175,19 +175,21 @@ pub(crate) type Tiers = std::collections::HashMap<String, u32>;
 /// the minimum).
 pub(crate) fn meets(tiers: &Tiers, def: &ModDef, r: &Requirement) -> bool {
     let tier = tiers.get(&def.id).copied().unwrap_or(def.tier);
-    if !def.groups.contains(&r.group) || r.max_tier.is_some_and(|t| tier > t) {
-        return false;
-    }
-    match r.min_value {
-        None => true,
-        Some(min) => {
-            let stat = match &r.stat {
-                None => def.stats.first(),
-                Some(id) => def.stats.iter().find(|s| &s.id == id),
-            };
-            stat.is_some_and(|s| s.max >= min)
+    r.alternatives().any(|a| {
+        if !def.groups.contains(&a.group) || a.max_tier.is_some_and(|t| tier > t) {
+            return false;
         }
-    }
+        match a.min_value {
+            None => true,
+            Some(min) => {
+                let stat = match &a.stat {
+                    None => def.stats.first(),
+                    Some(id) => def.stats.iter().find(|s| &s.id == id),
+                };
+                stat.is_some_and(|s| s.max >= min)
+            }
+        }
+    })
 }
 
 /// Whether a mod can roll at random on an item with `tags` at `item_level`.

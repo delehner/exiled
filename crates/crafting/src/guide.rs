@@ -212,6 +212,10 @@ impl Engine {
                 best.text.clone()
             }
         };
+        // A broadened slot carries its own wording; tiers and values belong to each member.
+        if r.is_broad() && r.label.is_some() {
+            return Ok(text);
+        }
         let mut notes = Vec::new();
         match r.max_tier {
             Some(1) => notes.push("tier 1".to_string()),
@@ -455,6 +459,9 @@ impl Engine {
     /// [`Engine::label`] as a code: the mod text stays as the data has it.
     pub fn label_text(&self, r: &Requirement) -> Result<Text, Error> {
         let label = self.label(r)?;
+        if r.is_broad() && r.label.is_some() {
+            return Ok(Text::plain(label));
+        }
         let mut notes = Vec::new();
         match r.max_tier {
             Some(1) => notes.push(Text::new("craft_tier_1", &[])),

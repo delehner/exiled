@@ -176,6 +176,8 @@
         return t("craft.custom.issue.tooManyStats", { max: i.max });
       case "too_long":
         return t("craft.custom.issue.tooLong", { max: i.max });
+      case "group_too_few":
+        return t("craft.custom.issue.groupTooFew", { count: i.count, available: i.available });
       case "too_many_origin":
         return t("craft.custom.issue.tooManyOrigin", { origin: t(ORIGIN[i.origin]), max: i.max });
     }

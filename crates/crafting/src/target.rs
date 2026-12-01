@@ -55,7 +55,11 @@ pub struct Target {
     pub requirements: Vec<Requirement>,
 }
 
-/// One wanted modifier: a mod of `group`, optionally with a minimum tier and value.
+/// One slot of the wanted item: a mod of `group`, optionally with a minimum tier and value,
+/// or of any of the `or` alternatives (a broadened target: "any elemental resistance").
+/// A requirement without `or` is the plain single mod; "at least N of these" is N identical
+/// requirements, and each mod of the item fills at most one of them (a matching, never
+/// counted twice).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Requirement {
@@ -73,9 +77,55 @@ pub struct Requirement {
     /// How the guide names it; `None` = built from the mod text in the data.
     #[serde(default)]
     pub label: Option<String>,
+    /// Other mods that fill the same slot (each with its own tier and value limits).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub or: Vec<Alternative>,
+}
+
+/// A mod that may fill a [`Requirement`] besides its own `group`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alternative {
+    pub group: String,
+    #[serde(default)]
+    pub max_tier: Option<u32>,
+    #[serde(default)]
+    pub stat: Option<String>,
+    #[serde(default)]
+    pub min_value: Option<i32>,
 }
 
 impl Requirement {
+    /// Every mod that fills the slot: the requirement's own, then the `or` ones.
+    pub fn alternatives(&self) -> impl Iterator<Item = Alternative> + '_ {
+        std::iter::once(Alternative {
+            group: self.group.clone(),
+            max_tier: self.max_tier,
+            stat: self.stat.clone(),
+            min_value: self.min_value,
+        })
+        .chain(self.or.iter().cloned())
+    }
+
+    /// A slot any of `alternatives` fills (the first is the requirement's own).
+    pub fn any_of(alternatives: Vec<Alternative>, label: Option<String>) -> Option<Self> {
+        let mut it = alternatives.into_iter();
+        let first = it.next()?;
+        Some(Self {
+            group: first.group,
+            max_tier: first.max_tier,
+            stat: first.stat,
+            min_value: first.min_value,
+            label,
+            or: it.collect(),
+        })
+    }
+
+    /// True when more than one mod fills the slot.
+    pub fn is_broad(&self) -> bool {
+        !self.or.is_empty()
+    }
+
     pub fn group(group: impl Into<String>) -> Self {
         Self {
             group: group.into(),
@@ -83,6 +133,7 @@ impl Requirement {
             stat: None,
             min_value: None,
             label: None,
+            or: Vec::new(),
         }
     }
 
