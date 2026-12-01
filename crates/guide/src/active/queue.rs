@@ -42,7 +42,20 @@ impl Queue {
         }
     }
 
-    /// The next prompt to show, skipping stale ones.
+    /// The next prompt to show, without taking it (stale ones are dropped first): it stays
+    /// at the head until [`Queue::pop`] confirms the HUD showed it.
+    pub fn peek(&mut self, now: u64) -> Option<&Prompt> {
+        while self
+            .items
+            .front()
+            .is_some_and(|(at, _)| now.saturating_sub(*at) > STALE_SECS)
+        {
+            self.items.pop_front();
+        }
+        self.items.front().map(|(_, p)| p)
+    }
+
+    /// Takes the next prompt to show, skipping stale ones.
     pub fn pop(&mut self, now: u64) -> Option<Prompt> {
         while let Some((at, p)) = self.items.pop_front() {
             if now.saturating_sub(at) <= STALE_SECS {

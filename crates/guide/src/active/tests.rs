@@ -28,6 +28,8 @@ struct Run {
     cfg: Config,
     now: u64,
     build: Vec<GuideStep>,
+    /// Whether the prompts made are shown (the HUD was free).
+    show: bool,
 }
 
 impl Run {
@@ -37,6 +39,7 @@ impl Run {
             cfg: Config::default(),
             now: 1_000,
             build: Vec::new(),
+            show: true,
         }
     }
 
@@ -57,10 +60,16 @@ impl Run {
                 continue;
             };
             let Some(s) = signal(event) else { continue };
-            out.extend(
-                self.guide
-                    .observe(&s, self.now, live, &self.cfg, &self.build),
-            );
+            let made = self
+                .guide
+                .observe(&s, self.now, live, &self.cfg, &self.build);
+            // As the HUD does: each prompt is shown (starting its cooldown).
+            if self.show {
+                for p in &made {
+                    self.guide.shown(p, self.now);
+                }
+            }
+            out.extend(made);
         }
         out
     }
@@ -377,6 +386,9 @@ fn idle_in_town_nudges_only_with_something_pending_and_not_too_often() {
     assert!(r.guide.tick(entered + 10, &r.cfg).is_none());
     let p = r.guide.tick(entered + IDLE_SECS + 1, &r.cfg).unwrap();
     assert_eq!(p.body, Body::Passives { points: 1 });
+    // Not shown yet (the HUD was busy): the next tick offers it again.
+    assert!(r.guide.tick(entered + IDLE_SECS + 11, &r.cfg).is_some());
+    r.guide.shown(&p, entered + IDLE_SECS + 11);
     // Not again right away.
     assert!(r.guide.tick(entered + IDLE_SECS + 20, &r.cfg).is_none());
     // Out of town: never.
@@ -395,6 +407,22 @@ fn the_same_prompt_waits_for_the_cooldown() {
     r.live(&[": You have entered Clearfell Encampment."]);
     r.now += DEFAULT_COOLDOWN_SECS;
     assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+}
+
+#[test]
+fn the_cooldown_starts_only_when_a_prompt_is_shown() {
+    let mut r = Run::new();
+    r.show = false;
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    // Never shown (the HUD was busy and it went stale): it comes back.
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.show = true;
+    r.live(&[": You have entered Clearfell Encampment."]);
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    // Shown now: cooling down.
+    assert!(r.live(&[": You have entered Clearfell."]).is_empty());
 }
 
 #[test]
@@ -539,5 +567,27 @@ fn the_queue_keeps_one_place_and_a_few_reminders() {
     );
     // Stale ones are skipped.
     assert!(q.pop(5 + queue::STALE_SECS + 10).is_none());
+    assert!(q.is_empty());
+}
+
+#[test]
+fn a_prompt_the_hud_refused_stays_at_the_head_until_stale() {
+    let mut q = Queue::default();
+    let p = |k: &str| Prompt {
+        key: k.into(),
+        category: Category::Level,
+        guide: true,
+        body: Body::Passives { points: 1 },
+    };
+    q.push(0, p("a"));
+    q.push(1, p("b"));
+    // Peeked (the HUD refused it): still first, nothing lost.
+    assert_eq!(q.peek(2).unwrap().key, "a");
+    assert_eq!(q.peek(3).unwrap().key, "a");
+    assert_eq!(q.len(), 2);
+    // Shown: taken.
+    assert_eq!(q.pop(4).unwrap().key, "a");
+    // Too old to show: dropped by the peek.
+    assert!(q.peek(1 + queue::STALE_SECS + 1).is_none());
     assert!(q.is_empty());
 }

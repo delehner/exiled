@@ -90,14 +90,19 @@ Código: `crates/guide/src/active/mod.rs` (`tick`)
 
 ### Requirement: Sem repetição
 
-O mesmo aviso MUST NOT voltar antes do intervalo configurado ("Não repetir por"), também depois de um novo login.
+O mesmo aviso MUST NOT voltar antes do intervalo configurado ("Não repetir por"), também depois de um novo login. O intervalo SHALL contar a partir de quando o aviso aparece no HUD, não de quando entra na fila.
 
-Código: `crates/guide/src/active/mod.rs` (`allowed`, `mark`)
+Código: `crates/guide/src/active/mod.rs` (`allowed`, `shown`), `src-tauri/src/active_guide.rs` (`pump`)
 
 #### Scenario: Volta à mesma zona
 
-- **WHEN** o jogador volta a Clearfell 20 s depois de entrar nela
+- **WHEN** o jogador volta a Clearfell 20 s depois de o aviso dela aparecer
 - **THEN** nada aparece
+
+#### Scenario: Aviso que não chegou a aparecer
+
+- **WHEN** o aviso de uma zona foi descartado na fila sem aparecer e o jogador volta à zona
+- **THEN** o aviso aparece
 
 ### Requirement: Notas dos mapas do endgame
 
@@ -145,7 +150,7 @@ Código: `src-tauri/src/hud.rs` (`guide`, `top_center`, `hud_open_guide`, `hud_g
 
 ### Requirement: Fila de avisos
 
-Só um aviso SHALL ficar visível; até 3 esperam, e um aviso sobre o lugar novo substitui os de lugares antigos. Um aviso MUST NOT cobrir o selo do F2, os ícones do inventário ou a calibração: espera, e é descartado depois de 30 s.
+Só um aviso SHALL ficar visível; até 3 esperam, e um aviso sobre o lugar novo substitui os de lugares antigos. Um aviso MUST NOT cobrir o selo do F2, os ícones do inventário ou a calibração (o HUD recusa na mesma trava em que troca a vista): fica no início da fila, é tentado de novo e é descartado depois de 30 s.
 
 Código: `crates/guide/src/active/queue.rs`, `src-tauri/src/active_guide.rs` (`pump`)
 

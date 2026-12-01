@@ -437,12 +437,38 @@ pub fn top_center(x: i32, y: i32, width: u32, height: u32, size: (u32, u32)) -> 
     (px as i32, py as i32)
 }
 
+/// Sets the guide's view unless the HUD shows something the player asked for (the F2
+/// badge, the inventory icons, the calibration): the check and the change happen under one
+/// lock, so a press never loses its badge to a prompt.
+fn set_guide_view(app: &AppHandle, view: View) -> bool {
+    let Some(hud) = hud_state(app) else {
+        return false;
+    };
+    {
+        let mut current = lock(&hud.current);
+        if matches!(
+            current.as_ref(),
+            Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. })
+        ) {
+            return false;
+        }
+        *current = Some(view.clone());
+        hud.held.store(false, Ordering::SeqCst);
+    }
+    emit(app, &view);
+    true
+}
+
 /// Shows an active guide prompt for `show_for`, then fades it. It takes clicks only when
-/// it has "see in the guide". `false` when the HUD is not ready.
+/// it has "see in the guide". `false` (nothing shown) when the HUD is not ready, the game
+/// is not running or the HUD shows the F2 badge, the inventory icons or the calibration.
 pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt, show_for: Duration) -> bool {
+    if !crate::lifecycle::in_game(app) {
+        return false;
+    }
     let clickable = prompt.guide;
     let two_lines = matches!(prompt.body, guide::active::Body::Map { .. });
-    if !set_view(app, View::Guide(GuidePill { id, prompt })) {
+    if !set_guide_view(app, View::Guide(GuidePill { id, prompt })) {
         return false;
     }
     show_top_center(
