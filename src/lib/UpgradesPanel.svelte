@@ -1,4 +1,7 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
+  import EmptyState from "./ui/EmptyState.svelte";
   import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
@@ -20,7 +23,7 @@
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
@@ -186,18 +189,16 @@
 </script>
 
 <section class="upgrades" aria-labelledby="upgrades-title">
-  <div class="h3row">
-    <h2 id="upgrades-title">{t("upgrades.title")}</h2>
-    <button onclick={() => navigate({ view: "filter" })}>{t("filter.open")}</button>
-  </div>
+  <Section level={2} id="upgrades-title" title={t("upgrades.title")}>
+    {#snippet actions()}<IconAction icon="filters" label={t("filter.open")} onclick={() => navigate({ view: "filter" })} />{/snippet}
+  </Section>
 
   {#if !context}
     <p class="muted">{t("common.loading")}</p>
   {:else if !context.has_build}
-    <p class="actions muted">
-      {t("upgrades.noBuildShort")} <Hint tip={t("upgrades.noBuild")} />
-      <button onclick={onopenbuild}>{t("upgrades.openBuild")}</button>
-    </p>
+    <EmptyState icon="build" text={t("upgrades.noBuildShort")} detail={t("upgrades.noBuild")}>
+      <button class="primary" onclick={onopenbuild}>{t("upgrades.openBuild")}</button>
+    </EmptyState>
   {:else}
     {#if context.checked && context.checked.slots.length && (compare?.kind === "last_checked" || !slot)}
       <SlotCompare slots={context.checked.slots} initial={slot} />
@@ -211,7 +212,7 @@
       <p class="actions notice">
         {t("upgrades.noCostShort")}
         <Hint><p><Rich text={t("upgrades.noCost")}>{#snippet button()}<strong>{t("cost.priceBuild")}</strong>{/snippet}</Rich></p></Hint>
-        <button onclick={onopenbuild}>{t("upgrades.openBuild")}</button>
+        <IconAction icon="build" label={t("upgrades.openBuild")} onclick={onopenbuild} />
       </p>
     {/if}
 
@@ -270,8 +271,8 @@
             {#if units.rates && plan.total_cost != null}<Money {...moneyIn(plan.total_cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(plan.total_cost, plan.divine_price, plan.base_unit)}{/if}
           </BigNumber>
           <div class="chips">
-            <Chip tone="good" glyph="▲">{t("upgrades.gain", { gain: formatNumber(plan.total_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</Chip>
-            {#if plan.fit_chance !== null}<Chip tone={plan.fit_chance >= 0.75 ? "good" : plan.fit_chance >= 0.5 ? "caution" : "bad"}>{t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}</Chip>{/if}
+            <Chip tone="ok" glyph="▲">{t("upgrades.gain", { gain: formatNumber(plan.total_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</Chip>
+            {#if plan.fit_chance !== null}<Chip tone={plan.fit_chance >= 0.75 ? "ok" : plan.fit_chance >= 0.5 ? "warn" : "error"}>{t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}</Chip>{/if}
           </div>
           {#if gaugeParts.length}
             <StackedBar parts={gaugeParts} summary={t("upgrades.gauge", { spent: money(plan.total_cost, plan.divine_price, plan.base_unit), budget: plan.budget !== null ? money(plan.budget, plan.divine_price, plan.base_unit) : t("upgrades.noLimit") })} total={money(plan.budget ?? plan.total_cost, plan.divine_price, plan.base_unit)} />
@@ -286,7 +287,7 @@
               <li>
                 <div class="row">
                   <span class="slot">{slotName(s.comparison.slot)}</span>
-                  <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip>{#if s.source.kind === "craft"}{" "}<Hint name={t("upgrades.how")}><p>{textOf(s.source.plan.method_text, s.source.plan.method)}</p></Hint>{/if}</span>
+                  <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "ok"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip>{#if s.source.kind === "craft"}{" "}<Hint name={t("upgrades.how")}><p>{textOf(s.source.plan.method_text, s.source.plan.method)}</p></Hint>{/if}</span>
                   <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(s.cost, plan.divine_price, plan.base_unit)}{/if} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
@@ -319,7 +320,7 @@
             <li class:negative={s.comparison.score <= 0}>
               <div class="row">
                 <span class="slot">{slotName(s.comparison.slot)}</span>
-                <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "good"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip>{#if s.source.kind === "craft"}{" "}<Hint name={t("upgrades.how")}><p>{textOf(s.source.plan.method_text, s.source.plan.method)}</p></Hint>{/if}</span>
+                <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "ok"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip>{#if s.source.kind === "craft"}{" "}<Hint name={t("upgrades.how")}><p>{textOf(s.source.plan.method_text, s.source.plan.method)}</p></Hint>{/if}</span>
                 <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), unit())} />{:else}{money(s.cost, divinePrice(), unit())}{/if} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
@@ -370,11 +371,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-  }
-  .h3row h2,
-  .h3row h3 {
-    flex: 1;
-    min-width: 0;
   }
   .gauge {
     display: grid;

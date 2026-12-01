@@ -41,9 +41,9 @@
   --pad-x: 14px;
   --pad-y: 10px;
 
-  --radius-sm: 3px;
-  --radius: 4px;
-  --radius-lg: 4px;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
 
   /* Site palette */
   --bg-solid: #0e0c0a;
@@ -111,6 +111,29 @@
   --r-currency: #dcc894;
 
   --dur: 0.2s;
+
+  /* One visual language (change overlay-visual-consistency): the anatomy of the guide's map pill,
+     shared by the overlay's rows, cards, tiles, chips and icon actions (src/lib/ui/) and by the
+     mini HUD's pills (Hud.svelte, GuidePill.svelte). A dark surface, a thin border, round corners,
+     a leading icon, a bright title over a muted detail, icon-only actions on the right. */
+  --ui-surface: linear-gradient(180deg, var(--surface-2), var(--surface));
+  --ui-surface-flat: var(--surface);
+  --ui-surface-hot: var(--surface-active);
+  --ui-border: var(--line-strong);
+  --ui-border-soft: var(--line);
+  --ui-border-hot: var(--primary);
+  --ui-radius: var(--radius-lg);
+  --ui-radius-pill: 999px;
+  --ui-pad-y: 6px;
+  --ui-pad-x: 10px;
+  --ui-gap: 8px;
+  --ui-stack: 6px;
+  --ui-title-fs: var(--fs-sm);
+  --ui-detail-fs: var(--fs-xs);
+  --ui-title: var(--text);
+  --ui-detail: var(--text-muted);
+  --ui-icon: 18px;
+  --ui-action: 24px;
 }
 
 /*

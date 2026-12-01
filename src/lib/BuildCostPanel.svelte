@@ -27,7 +27,10 @@
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
+  import Tile from "./ui/Tile.svelte";
   import InfoTip from "./InfoTip.svelte";
   import SlotGrid, { type Need, type SlotCell } from "./SlotGrid.svelte";
   import { gear, activeCharacter, ageDays } from "./gear.svelte";
@@ -335,13 +338,14 @@
 </script>
 
 <section class="cost" aria-labelledby="cost-title">
-  <div class="h3row">
-    <h3 id="cost-title">{t("cost.title")}</h3>
-    {#if tradeEnabled}<InfoTip label={t("common.moreInfo")}>
-        <p>{t("cost.intro")}</p>
-        {#if cost}<p>{t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if} · {t("cost.searches", { count: cost.searches })}</p>{/if}
-      </InfoTip>{/if}
-  </div>
+  <Section id="cost-title" title={t("cost.title")}>
+    {#snippet info()}
+      {#if tradeEnabled}<InfoTip label={t("common.moreInfo")}>
+          <p>{t("cost.intro")}</p>
+          {#if cost}<p>{t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if} · {t("cost.searches", { count: cost.searches })}</p>{/if}
+        </InfoTip>{/if}
+    {/snippet}
+  </Section>
   {#if !tradeEnabled}
     <p class="note">
       {t("cost.tradeOff")}
@@ -372,18 +376,18 @@
         </p>
       {/if}
       <div class="chips">
-        {#if excluded > 0}<Chip tone="caution" glyph="?">+{excluded} {t("cost.missingSlots")}</Chip> <Hint tip={t("cost.comparedTip", { count: cost.compared_slots, total: cost.slots.length })} />{/if}
-        {#if cost.mixed_runs && oldest !== null && cost.newest_price_at !== null}<Chip tone="caution" glyph="≠">{t("cost.mixed.short")}</Chip> <Hint tip={t("cost.mixed", { from: age(now - oldest), to: age(now - cost.newest_price_at) })} />{/if}
-        {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
+        {#if excluded > 0}<Chip tone="warn" glyph="!">+{excluded} {t("cost.missingSlots")}</Chip> <Hint tip={t("cost.comparedTip", { count: cost.compared_slots, total: cost.slots.length })} />{/if}
+        {#if cost.mixed_runs && oldest !== null && cost.newest_price_at !== null}<Chip tone="warn" glyph="!">{t("cost.mixed.short")}</Chip> <Hint tip={t("cost.mixed", { from: age(now - oldest), to: age(now - cost.newest_price_at) })} />{/if}
+        {#if stale}<Chip tone="warn" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
         {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
         {#if sameTiers}<Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} />{/if}
       </div>
       <div class="seg" role="group" aria-label={t("cost.tierLabel")}>
         {#each TIERS as tr}
-          <button type="button" aria-pressed={tier === tr} class:on={tier === tr} onclick={() => (tier = tr)}>
+          <Tile aria-pressed={tier === tr} selected={tier === tr} onclick={() => (tier = tr)}>
             <span>{t(TIER_LABEL[tr])}</span>
             <b>{cost.unit ? atLeast(fmtBase(cost.totals[tr].compared, cost)) : "—"}</b>
-          </button>
+          </Tile>
         {/each}
       </div>
     </div>
@@ -432,18 +436,18 @@
       {#if ago(chosen.slots[0])}<p class="note">{t("gear.captured", { when: ago(chosen.slots[0]) ?? "" })}</p>{/if}
       <div class="btns">
         {#if capturedAt.has(chosen.slots[0])}
-          <button class="link" onclick={() => recapture(chosen.slots[0])} disabled={clickThrough}>{t("gear.recapture")}</button>
+          <IconAction icon="refresh" label={t("gear.recapture")} onclick={() => recapture(chosen.slots[0])} disabled={clickThrough} />
           {#if gear.info?.has_code}
-            <button class="link" onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough}>{t("gear.restore")}</button>
+            <IconAction icon="undo" label={t("gear.restore")} onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough} />
           {/if}
         {/if}
-        <button class="link" onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })}>{t("app.tab.upgrades")}</button>
+        <IconAction icon="upgrades" label={t("app.tab.upgrades")} onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })} />
         {#if chosen.item && chosen.item.rarity !== "unique"}
-          <button
-            class="link"
+          <IconAction
+            icon="craft"
             onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: chosen.slots[0] } })}
-            aria-label={t("cost.craftVsBuyFor", { slot: slotName(chosen.slots[0]) })}>{t("cost.craftVsBuy")}</button
-          >
+            label={t("cost.craftVsBuyFor", { slot: slotName(chosen.slots[0]) })}
+          />
         {/if}
       </div>
     </div>
@@ -454,7 +458,7 @@
       <button class="primary" onclick={() => price("missing")} disabled={busy || clickThrough} title={t("cost.missingTitle", { count: missing })}>
         {t("cost.priceMissing", { count: missing })}
       </button>
-      <button onclick={() => price("all")} disabled={busy || clickThrough}>{t("cost.repriceAll")}</button>
+      <IconAction icon="refresh" label={t("cost.repriceAll")} onclick={() => price("all")} disabled={busy || clickThrough} />
     {:else}
       <button class="primary" onclick={() => price("all")} disabled={busy || clickThrough}>
         {cost ? t("cost.repriceAll") : set === "gear" ? t("cmp.priceCurrent") : t("cost.priceBuild")}
@@ -462,7 +466,7 @@
     {/if}
     <UnitSelect view="build_cost" />
     {#if busy}
-      <button onclick={cancel} disabled={cancelling}>{cancelling ? t("common.cancelling") : t("common.cancel")}</button>
+      <IconAction icon="stop" tone="danger" label={cancelling ? t("common.cancelling") : t("common.cancel")} onclick={cancel} disabled={cancelling} />
     {/if}
   </div>
   {#if clickThrough}
@@ -501,17 +505,6 @@
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid var(--line);
-  }
-  .cost h3 {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-  }
-  .h3row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
   }
   .note {
     margin: 0;
@@ -555,21 +548,12 @@
     width: 100%;
     gap: 4px;
   }
-  .seg button {
-    display: grid;
-    gap: 0;
+  .seg :global(.tile) {
     min-height: 48px;
-    padding: 4px 2px;
-    font-size: var(--fs-xs);
   }
-  .seg button b {
-    font-size: var(--fs-sm);
+  .seg b {
+    font-size: var(--ui-title-fs);
     font-variant-numeric: tabular-nums;
-  }
-  .seg button.on {
-    border-color: var(--focus);
-    background: var(--surface-active);
-    outline: 1px solid var(--focus);
   }
   .legend {
     display: flex;
@@ -606,11 +590,11 @@
     --c: var(--line-strong);
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--c);
-    border-radius: var(--radius);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-left: 3px solid var(--c);
+    border-radius: var(--ui-radius);
   }
   .detail.high {
     --c: var(--danger);
@@ -623,11 +607,11 @@
   }
   .dn {
     display: grid;
-    font-size: var(--fs-sm);
+    font-size: var(--ui-title-fs);
   }
   .dn span {
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
+    font-size: var(--ui-detail-fs);
+    color: var(--ui-detail);
   }
   .dn strong.rare {
     color: var(--r-rare);
@@ -670,7 +654,8 @@
   .btns {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    justify-content: flex-end;
+    gap: 2px;
   }
   .faint {
     color: var(--text-faint);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import { t } from "./i18n/index.svelte";
   // "Check for updates" row of the settings panel (ADR 0003). A found update shows up in the
   // banner, which is where it is installed.
@@ -37,9 +38,7 @@
 
 <div class="row">
   <span>{t("update.version", { version: current ?? "…" })}</span>
-  <button class="link" onclick={check} disabled={checking}>
-    {checking ? t("update.checking") : t("update.check")}
-  </button>
+  <IconAction icon="refresh" label={checking ? t("update.checking") : t("update.check")} onclick={check} disabled={checking} />
 </div>
 {#if result}<p class="note" role="status">{result}</p>{/if}
 

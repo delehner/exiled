@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { formatDate, formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
@@ -27,7 +28,7 @@
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
   import BigNumber from "./BigNumber.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import Icon from "./Icon.svelte";
   import InfoTip from "./InfoTip.svelte";
   import RangeBar from "./RangeBar.svelte";
@@ -672,7 +673,7 @@
   }
   const MAX_ICONS = 7;
 
-  const RISK_TONE: Record<string, "good" | "caution" | "bad"> = { low: "good", medium: "caution", high: "bad" };
+  const RISK_TONE: Record<string, "ok" | "warn" | "error"> = { low: "ok", medium: "warn", high: "error" };
   const RISK_GLYPH: Record<string, string> = { low: "●", medium: "◆", high: "▲" };
 
   const dataWarn = $derived(
@@ -689,7 +690,7 @@
   <h3>
     {#if start}{t("craft.titleOf", { name: start.name })}{:else}{t("craft.title")}{/if}
     {#if slotName}<span class="slot">{slotLabel(slotName)}</span>{/if}
-    <button class="link change" onclick={() => navigate({ view: "craft" })}>{t("craft.changeItem")}</button>
+    <IconAction class="change" icon="swap" label={t("craft.changeItem")} onclick={() => navigate({ view: "craft" })} />
   </h3>
 
   {#if startError}
@@ -803,11 +804,9 @@
     {/if}
     <div class="actions">
       <button class="primary" onclick={plan} disabled={running || clickThrough || tooFewNow}>{running ? t("craft.planning") : t("craft.plan")}</button>
-      {#if running}<button onclick={cancel}>{t("craft.cancel")}</button>{/if}
+      {#if running}<IconAction icon="stop" tone="danger" label={t("craft.cancel")} onclick={cancel} />{/if}
       {#if isSlot && slotName}
-        <button class="link" title={t("craft.upgradesForSlot")} onclick={() => navigate({ view: "upgrades", slot: slotName })}
-          ><Icon name="upgrades" size={14} />{t("upgrades.title")}</button
-        >
+        <IconAction icon="upgrades" label={t("upgrades.title")} tip={t("craft.upgradesForSlot")} onclick={() => navigate({ view: "upgrades", slot: slotName })} />
       {/if}
     </div>
   {:else}
@@ -837,9 +836,9 @@
   {#if view}
     {@const plans = view.plans}
     <div class="meta">
-      {#if dataWarn === "bundled"}<span role="alert"><Chip tone="bad" glyph="!">{t("craft.chip.bundled")}</Chip></span>
-      {:else if dataWarn === "stale"}<Chip tone="caution" glyph="!">{t("craft.chip.stale")}</Chip>
-      {:else if dataWarn === "partial"}<Chip tone="caution" glyph="!">{t("craft.chip.partial")}</Chip>{/if}
+      {#if dataWarn === "bundled"}<span role="alert"><Chip tone="error" glyph="!">{t("craft.chip.bundled")}</Chip></span>
+      {:else if dataWarn === "stale"}<Chip tone="warn" glyph="!">{t("craft.chip.stale")}</Chip>
+      {:else if dataWarn === "partial"}<Chip tone="warn" glyph="!">{t("craft.chip.partial")}</Chip>{/if}
       <InfoTip label={t("craft.notesLabel")}>
         <p>{t("craft.sources", { weights: t(WEIGHTS[plans.weights]), data: plans.data_version, league: view.league })}</p>
         {#if view.data_origin.kind === "bundled"}
@@ -880,7 +879,7 @@
       </div>
       {#if (versus.winner && versus.percent > 0) || verdict()}
         <p class="save">
-          {#if isUnrealistic}<Chip tone="caution" glyph="!">{t("craft.verdict.unrealisticShort")}</Chip>
+          {#if isUnrealistic}<Chip tone="warn" glyph="!">{t("craft.verdict.unrealisticShort")}</Chip>
           {:else if versus.winner && versus.percent > 0}<span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}{/if}
           {#if verdict()}<Hint tip={verdict() ?? ""} />{/if}
         </p>
@@ -910,7 +909,7 @@
       {:else}
         <p class="note actions">
           {t("craft.tradeOff")}
-          <button class="ico" onclick={onopensettings} aria-label={t("craft.openSettings")} title={t("craft.openSettings")}><Icon name="settings" size={16} /></button>
+          <IconAction icon="settings" label={t("craft.openSettings")} onclick={onopensettings} />
         </p>
       {/if}
       {#if searchError}<p class="error">{searchError}</p>{/if}
@@ -1027,10 +1026,6 @@
   .craft {
     margin-top: 8px;
     font-size: var(--fs-sm);
-  }
-  .change {
-    margin-left: 8px;
-    font-size: var(--fs-xs);
   }
   .slot {
     margin-left: 6px;
@@ -1184,13 +1179,6 @@
     gap: var(--space-2);
     font-weight: 700;
     color: var(--success);
-  }
-  .ico {
-    display: inline-grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0;
   }
   .origin {
     margin-left: 4px;

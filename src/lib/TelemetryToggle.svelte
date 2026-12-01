@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { formatDate, t } from "./i18n/index.svelte";
   // Opt-in crafting telemetry (issue #68): the visible toggle, the terms screen and, in the
@@ -152,7 +153,7 @@
     {#if dataOpen && on}
       <section class="data" aria-label={t("telemetry.viewData")}>
         <Hint tip={t("telemetry.dataIntro")} />
-        <button class="link" onclick={loadLines}>{t("telemetry.dataRefresh")}</button>
+        <IconAction icon="refresh" label={t("telemetry.dataRefresh")} onclick={loadLines} />
         {#if audit}
           <p class="hint">{t("telemetry.dataEnvelope")}</p>
           <code class="envelope">{audit.envelope}</code>

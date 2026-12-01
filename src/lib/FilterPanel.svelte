@@ -1,6 +1,6 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
-  import Icon from "./Icon.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { track } from "./telemetry";
@@ -219,7 +219,7 @@
 
 <section class="filter" aria-labelledby="filter-title">
   <div class="head">
-    <button class="ico" onclick={back} aria-label={t("filter.back")} title={t("filter.back")}><Icon name="back" size={16} /></button>
+    <IconAction icon="back" label={t("filter.back")} onclick={back} />
     <h2 id="filter-title">{t("filter.title")} <Hint tip={t("filter.intro")} /></h2>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -241,9 +241,7 @@
     {:else}
       <div class="row">
         <code class="path inline" title={t("filter.folder.reading", { folder: folder.confirmed })}>{folder.confirmed}</code>
-        <button class="ico" onclick={() => chooseFolder("pick")} disabled={!folder.can_save} aria-label={t("filter.folder.change")} title={t("filter.folder.change")}
-          ><Icon name="edit" size={14} /></button
-        >
+        <IconAction icon="folder" label={t("filter.folder.change")} onclick={() => chooseFolder("pick")} disabled={!folder.can_save} />
       </div>
       {#if !folder.confirmed_exists}<p class="error" role="alert">{t("filter.folder.missing")}</p>{/if}
     {/if}
@@ -386,13 +384,6 @@
   }
   .head h2 {
     margin: 0;
-  }
-  .ico {
-    display: inline-grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0;
   }
   .row {
     display: flex;

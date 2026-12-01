@@ -9,6 +9,7 @@
   import { shortAmount, summary, TOAST_KEYS, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
   import type { HudShown } from "./lib/types";
   import GuidePill from "./lib/GuidePill.svelte";
+  import IconAction from "./lib/ui/IconAction.svelte";
 
   // The mini HUD (src-tauri/src/hud.rs): the pill of an F2 press near the cursor (exiled's
   // eye, the gear arrow and the short price; the rest in its tooltip), the inventory icons,
@@ -143,7 +144,7 @@
     <div class="ask">
       <span class="step">{view.step + 1}/2</span>
       <span>{t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last")}</span>
-      <button onclick={cancelCalibration}>{t("hud.calibrate.cancel")}</button>
+      <IconAction icon="close" label={t("hud.calibrate.cancel")} onclick={cancelCalibration} />
     </div>
   </div>
 {/if}
@@ -170,9 +171,9 @@
   .toast {
     width: 100vw;
     height: 100vh;
-    background: linear-gradient(180deg, var(--surface-2), var(--surface));
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
     box-shadow: var(--frame-sm);
   }
   /* The pill: drawn at its own size in the top-left corner, and the window takes exactly
@@ -189,13 +190,13 @@
     white-space: nowrap;
     font-size: var(--fs-sm);
     line-height: 1;
-    background: linear-gradient(180deg, var(--surface-2), var(--surface));
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
     cursor: pointer;
   }
   .pill:hover {
-    border-color: var(--primary);
+    border-color: var(--ui-border-hot);
     box-shadow: inset 0 0 6px -1px var(--glow);
   }
   .pill:focus-visible {
@@ -305,9 +306,9 @@
     white-space: nowrap;
     font-size: var(--fs-2xs);
     line-height: 1;
-    background: linear-gradient(180deg, var(--surface-2), var(--surface));
-    border: 1px solid var(--line-strong);
-    border-radius: 9px;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
   }
   .tag .eye {
     width: 12px;
@@ -351,9 +352,9 @@
     padding: var(--space-2) var(--space-3);
     font-size: var(--fs-md);
     color: var(--text);
-    background: linear-gradient(180deg, var(--surface-2), var(--surface));
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
     box-shadow: var(--frame-sm);
     cursor: default;
   }

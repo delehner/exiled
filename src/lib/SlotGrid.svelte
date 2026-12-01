@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import GameIcon from "./GameIcon.svelte";
+  import Tile from "./ui/Tile.svelte";
   import { slotName } from "./i18n/names";
   import { t } from "./i18n/index.svelte";
 
@@ -74,14 +75,12 @@
 <div class="doll" role="group" aria-label={t("slotGrid.label")}>
   {#each all as c (c.slot)}
     {@const empty = c.item === null}
-    <button
-      type="button"
-      class="slot {empty ? 'none' : c.need}"
-      class:sel={selected === c.slot}
-      class:cur={c.capture === "current"}
-      class:skip={c.capture === "skipped" || c.capture === "empty"}
-      class:extra={!(c.slot in CORE)}
-      style:grid-area={CORE[c.slot]}
+    <Tile
+      tone={empty || c.need === "unknown" ? "none" : c.need}
+      dashed={empty}
+      selected={selected === c.slot}
+      class={["slot", c.capture === "current" && "cur", (c.capture === "skipped" || c.capture === "empty") && "skip", !(c.slot in CORE) && "extra", !empty && c.need].filter(Boolean).join(" ")}
+      style="grid-area: {CORE[c.slot] ?? 'auto'}"
       aria-pressed={selected === c.slot}
       aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? null : needText(c.need), c.note, priceText?.(c)].filter(Boolean).join(", ")}
       onclick={() => onselect(c.slot)}
@@ -96,7 +95,7 @@
           >{#if c.need !== "unknown"}<span class="arrows" aria-hidden="true">{ARROWS[c.need]}</span>{/if}{#if price}{@render price(c)}{/if}</span
         >
       {/if}
-    </button>
+    </Tile>
   {/each}
 </div>
 
@@ -120,50 +119,19 @@
     max-width: 380px;
     margin: 0 auto;
   }
-  .slot {
-    --c: var(--line-strong);
-    display: grid;
-    justify-items: center;
-    align-content: center;
-    gap: 2px;
-    min-width: 0;
+  .doll > :global(.slot) {
     min-height: 96px;
     padding: 8px 4px 6px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-bottom: 4px solid var(--c);
-    border-radius: var(--radius);
-    color: var(--text-2);
   }
-  .slot.high {
-    --c: var(--danger);
-  }
-  .slot.mid {
-    --c: var(--warn);
-  }
-  .slot.ok {
-    --c: var(--success);
-  }
-  .slot.none {
-    border-bottom-color: var(--line);
-    border-style: dashed;
-    background: transparent;
-    color: var(--text-muted);
-  }
-  .slot.cur {
+  .doll > :global(.slot.cur) {
     border-color: var(--focus);
     border-bottom-color: var(--focus);
     border-style: solid;
-    background: var(--surface-active);
+    background: var(--ui-surface-hot);
     color: var(--text);
   }
-  .slot.skip {
+  .doll > :global(.slot.skip) {
     opacity: 0.6;
-  }
-  .slot.sel {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
-    background: var(--surface-active);
   }
   .ico {
     --rc: var(--text-muted);

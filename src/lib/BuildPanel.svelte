@@ -18,7 +18,8 @@
   import BuildEditsList from "./BuildEditsList.svelte";
   import type { EquippedItem } from "./types";
   import { gear } from "./gear.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
 
@@ -135,7 +136,7 @@
       <button class="primary" onclick={importCode} disabled={clickThrough || importing || !code.trim()}>
         {importing ? t("build.importing") : t("build.import")}
       </button>
-      {#if build}<button onclick={() => (changing = false)}>{t("app.back")}</button>{/if}
+      {#if build}<IconAction icon="back" label={t("app.back")} onclick={() => (changing = false)} />{/if}
     </div>
     {#if clickThrough}
       <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
@@ -157,15 +158,15 @@
           {#if build.main_skill}<Chip tone="info" glyph="★" label={t("build.main")}>{build.main_skill}</Chip>{/if}
         </p>
       </div>
+      <span class="acts">
+        {#if hasCode}
+          <IconAction icon="swap" label={t("build.change")} onclick={() => (changing = true)} />
+          <IconAction icon="trash" tone="danger" label={t("build.remove")} onclick={clear} />
+        {:else}
+          <IconAction icon="tree" label={t("gear.treeImport")} onclick={() => (changing = true)} />
+        {/if}
+      </span>
     </header>
-    <div class="actions">
-      {#if hasCode}
-        <button onclick={() => (changing = true)}>{t("build.change")}</button>
-        <button onclick={clear}>{t("build.remove")}</button>
-      {:else}
-        <button onclick={() => (changing = true)}>{t("gear.treeImport")}</button>
-      {/if}
-    </div>
 
     {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
@@ -219,6 +220,16 @@
     gap: var(--space-3);
     margin: var(--space-2) 0;
   }
+  .id {
+    flex: 1;
+    min-width: 0;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    align-self: flex-start;
+    gap: 2px;
+  }
   .emblem {
     display: grid;
     place-items: center;
@@ -228,7 +239,7 @@
     color: var(--r-unique);
     background: var(--surface);
     border: 1px solid var(--r-unique);
-    border-radius: var(--radius);
+    border-radius: var(--ui-radius);
   }
   .head {
     margin: 0;
@@ -253,6 +264,9 @@
     display: flex;
     gap: 4px;
     margin: var(--space-2) 0;
+  }
+  .modes button {
+    border-radius: var(--ui-radius-pill);
   }
   .modes button.on {
     background: var(--surface-active);
@@ -279,11 +293,8 @@
     opacity: 0.5;
   }
   .tag {
-    font-size: var(--fs-2xs);
+    font-size: var(--ui-detail-fs);
     margin-left: 4px;
-    padding: 0 4px;
-    border-radius: var(--radius-sm);
-    background: var(--chip-bg);
-    color: var(--text-muted);
+    color: var(--ui-detail);
   }
 </style>

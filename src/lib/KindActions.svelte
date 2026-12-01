@@ -6,9 +6,9 @@
   import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
-  import Icon from "./Icon.svelte";
   import { CLASS_SUGGESTIONS } from "./classes";
   import { gear, activeCharacter } from "./gear.svelte";
   import type { BuildEdits, GemCheck, Item, KindInfo } from "./types";
@@ -94,15 +94,15 @@
     </select>
     {#if has("use_as_current")}
       {@const label = t("kind.useAsCurrent")}
-      <button class="ico" aria-label={label} title={label} disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}><Icon name="check" size={16} /></button>
+      <IconAction icon="check" {label} disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))} />
     {/if}
     {#if has("set_build_target")}
       {@const label = t("kind.setTarget")}
-      <button class="ico" aria-label={label} title={label} disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))}><Icon name="build" size={16} /></button>
+      <IconAction icon="build" {label} disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))} />
     {/if}
     {#if overridden.includes(slot)}
       {@const label = t("kind.restoreTarget")}
-      <button class="ico" aria-label={label} title={label} disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))}><Icon name="undo" size={16} /></button>
+      <IconAction icon="undo" {label} disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))} />
     {/if}
     <Hint name={t("kind.useTitle")}><p>{t("kind.useAsCurrent")}</p><p>{t("kind.setTarget")}</p></Hint>
   </section>
@@ -120,7 +120,7 @@
       {#if gem}
         {#if gem.uses.length}
           <p role="status">
-            <Chip tone="good" glyph="✓">{t("kind.inBuild")}</Chip>
+            <Chip tone="ok" glyph="✓">{t("kind.inBuild")}</Chip>
             {#each gem.uses as u}<span class="muted">{u.support ? t("kind.asSupport") : t("kind.asSkill")}: {u.skills.join(", ") || "—"}</span>{/each}
           </p>
         {:else if gem.local}
@@ -178,8 +178,8 @@
     </div>
   </form>
 {/if}
-{#if message}<p class="row" role="status"><Chip tone="good" glyph="✓">{message}</Chip></p>{/if}
-{#if error}<p class="row" role="alert"><Chip tone="bad" glyph="!">{error}</Chip></p>{/if}
+{#if message}<p class="row" role="status"><Chip tone="ok" glyph="✓">{message}</Chip></p>{/if}
+{#if error}<p class="row" role="alert"><Chip tone="error" glyph="!">{error}</Chip></p>{/if}
 
 <style>
   .kind {
@@ -200,13 +200,6 @@
   }
   .does[open] summary {
     margin-bottom: var(--space-2);
-  }
-  .ico {
-    display: inline-grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
   }
   .row {
     display: flex;

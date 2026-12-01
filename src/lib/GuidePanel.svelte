@@ -21,6 +21,8 @@
   import { navigate } from "./nav.svelte";
   import type { Quote, SearchError } from "./types";
   import InfoTip from "./InfoTip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
   import CampaignStep from "./CampaignStep.svelte";
 
   /** `guide::GuideView` (src-tauri/src/guide.rs). */
@@ -322,9 +324,9 @@
     <form class="level" onsubmit={submitLevel}>
       <label for="guide-level">{t("guide.myLevel")}</label>
       <input id="guide-level" inputmode="numeric" maxlength="3" bind:value={levelText} placeholder="—" />
-      <button type="submit">{t("guide.set")}</button>
+      <IconAction icon="check" tone="ok" type="submit" label={t("guide.set")} />
       {#if guide.typed_level !== null}
-        <button type="button" onclick={() => setLevel(null)}>{t("guide.follow")}</button>
+        <IconAction icon="undo" label={t("guide.follow")} onclick={() => setLevel(null)} />
       {/if}
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -350,11 +352,9 @@
             </label>
             {#if slot}
               <span class="links">
-                <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>{t("guide.findUpgrade")}</button>
+                <IconAction icon="upgrades" label={t("guide.findUpgrade")} onclick={() => navigate({ view: "upgrades", slot })} />
                 {#if step.kind.kind === "gear" && !step.kind.target.unique_name}
-                  <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })}
-                    >{t("guide.craftIt")}</button
-                  >
+                  <IconAction icon="craft" label={t("guide.craftIt")} onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })} />
                 {/if}
               </span>
             {/if}
@@ -397,15 +397,26 @@
     {/if}
 
     {#if guide.gear.length > 0}
-      <div class="h3row">
-        <h3>{t("guide.gear.title", { level: gearLevel ?? "?" })}</h3>
-        <InfoTip label={t("common.moreInfo")}><p>{t("guide.gear.intro")}</p></InfoTip>
-      </div>
+      <Section title={t("guide.gear.title", { level: gearLevel ?? "?" })}>
+        {#snippet info()}<InfoTip label={t("common.moreInfo")}><p>{t("guide.gear.intro")}</p></InfoTip>{/snippet}
+      </Section>
       <ul class="gear">
         {#each guide.gear as g (g.slots[0])}
           {@const slot = g.slots[0]}
           {@const price = prices[slot]}
           <li>
+            <span class="gacts">
+              <IconAction
+                icon="price"
+                disabled={price?.state === "busy"}
+                label={price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}
+                onclick={() => priceGear(slot)}
+              />
+              <IconAction icon="upgrades" label={t("guide.findUpgrade")} onclick={() => navigate({ view: "upgrades", slot })} />
+              {#if !g.goal.unique_name}
+                <IconAction icon="craft" label={t("guide.craftIt")} onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })} />
+              {/if}
+            </span>
             <span class="slot">{g.slots.map(slotName).join(" / ")}</span>
             {#if g.goal_wearable}
               <span class="now">{t("guide.gear.wearable", { level: g.goal_level ?? "?" })}</span>
@@ -415,9 +426,6 @@
               ><progress max="100" value={Math.round(g.fraction * 100)} aria-hidden="true"></progress>{t("guide.gear.fraction", { percent: Math.round(g.fraction * 100) })}</span
             >
             <span class="actions">
-              <button class="link" disabled={price?.state === "busy"} onclick={() => priceGear(slot)}
-                >{price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}</button
-              >
               {#if price?.state === "priced"}
                 <span class="price"
                   >{t("guide.gear.about", { price: money(price.quote.value, price.quote.unit) })}{price.quote.volume
@@ -433,14 +441,6 @@
                 ? `, ${t("build.level", { level: g.goal_level })}`
                 : ""}{g.goal_budget !== null ? ` · ${t("guide.gear.budget", { price: money(g.goal_budget, g.goal_unit) })}` : ""}</span
             >
-            <span class="links">
-              <button class="link" onclick={() => navigate({ view: "upgrades", slot })}>{t("guide.findUpgrade")}</button>
-              {#if !g.goal.unique_name}
-                <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })}
-                  >{t("guide.craftIt")}</button
-                >
-              {/if}
-            </span>
           </li>
         {/each}
       </ul>
@@ -469,9 +469,9 @@
     padding: 1px 4px;
     font: inherit;
     color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    background: var(--surface-sunken);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--radius-sm);
   }
   .steps {
     margin: 6px 0;
@@ -479,11 +479,20 @@
     list-style: none;
   }
   .steps li {
-    margin: 3px 0;
-    font-size: var(--fs-sm);
+    display: flex;
+    align-items: center;
+    gap: var(--ui-gap);
+    margin: 0 0 var(--ui-stack);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
   }
   .steps label {
     display: flex;
+    flex: 1;
+    min-width: 0;
     gap: 6px;
     align-items: center;
     cursor: pointer;
@@ -506,9 +515,8 @@
     width: 24px;
     height: 24px;
     color: var(--text-2);
-    background: var(--surface-sunken);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    background: transparent;
+    border: 0;
   }
   .kind.gem {
     color: var(--info);
@@ -526,16 +534,6 @@
     gap: var(--space-2);
   }
   .h2row h2 {
-    flex: 1;
-    min-width: 0;
-  }
-  .h3row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .h3row h3 {
     flex: 1;
     min-width: 0;
   }
@@ -599,15 +597,27 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    margin: 6px 0;
-    font-size: var(--fs-sm);
+    margin: 0 0 var(--ui-stack);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
+  }
+  .gacts {
+    float: right;
+    display: flex;
+    gap: 2px;
+    align-self: flex-end;
+    margin-bottom: -24px;
   }
   .gear .slot {
     color: var(--accent);
   }
-  .gear .goal {
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
+  .gear .goal,
+  .gear .now {
+    color: var(--ui-detail);
+    font-size: var(--ui-detail-fs);
   }
   .gear .actions {
     display: flex;
@@ -615,12 +625,9 @@
     align-items: baseline;
     font-size: var(--fs-xs);
   }
-  .gear .links {
-    margin-left: 0;
-  }
   .links {
+    flex: none;
     display: flex;
-    gap: 8px;
-    margin-left: calc(2em + 24px);
+    gap: 2px;
   }
 </style>
