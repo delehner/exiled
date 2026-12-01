@@ -30,8 +30,10 @@
   import CraftIcon from "./CraftIcon.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import { iconOf } from "./moneyStore.svelte";
+  import { dropStats, issueMessage, issueStats, rowsOf } from "./craftIssues";
   import type {
     CraftError,
+    CraftIssue,
     CraftPlanOption,
     CraftPlans,
     CraftRequest,
@@ -101,15 +103,21 @@
     wait_secs: number | null;
     no_listings: boolean;
   }
-  /** A target stat as the view edits it. */
+  /** A target mod as the view edits it: one stat line, or the lines of a hybrid mod (`stat` is
+   * the first, `extra` the others; one tier and one checkbox for all). */
   interface EditStat {
     stat: StatTarget;
+    extra: StatTarget[];
     on: boolean;
   }
 
   let start = $state<CraftStart | null>(null);
   let startError = $state<string | null>(null);
   let stats = $state<EditStat[]>([]);
+  /** Why the last plan was refused, and which row of `stats` each stat the plan was sent
+   * with came from (the issues point at the sent stats). */
+  let issues = $state<CraftIssue[]>([]);
+  let sentRows = $state<number[]>([]);
   let itemLevel = $state<number | null>(null);
   let budget = $state<number | null>(null);
   /** Price of a base with the fractured target mod (base unit), when the player knows it. */
@@ -171,7 +179,13 @@
           ? { source: src, name: customTarget().base_type ?? "", target: customTarget(), reason: null }
           : await invoke<CraftStart>("craft_start", { source: src });
       start = s;
-      stats = (s.target?.stats ?? []).map((stat) => ({ stat: { ...stat }, on: true }));
+      const lines = s.target?.stats ?? [];
+      stats = rowsOf(lines).map((row) => ({
+        stat: { ...lines[row[0]] },
+        extra: row.slice(1).map((i) => ({ ...lines[i] })),
+        on: true,
+      }));
+      issues = [];
       itemLevel = s.target?.min_item_level ?? null;
       fracturedPrice = null;
       fracturedError = null;
@@ -186,12 +200,31 @@
     }
   }
 
+  /** The stats the plan is sent with: every line of the checked rows, a hybrid's lines
+   * with the tier of its row; `rows[k]` is the row the k-th stat comes from. */
+  function sentStats(): { stats: StatTarget[]; rows: number[] } {
+    const out: StatTarget[] = [];
+    const rows: number[] = [];
+    stats.forEach((s, row) => {
+      if (!s.on) return;
+      out.push({ ...s.stat });
+      rows.push(row);
+      for (const e of s.extra) {
+        out.push({ ...e, max_tier: s.stat.max_tier, min: s.stat.min });
+        rows.push(row);
+      }
+    });
+    return { stats: out, rows };
+  }
+
   function editedTarget(): CraftTarget | null {
     if (!start?.target) return null;
+    const sent = sentStats();
+    sentRows = sent.rows;
     return {
       ...start.target,
       min_item_level: itemLevel && itemLevel > 0 ? Math.round(itemLevel) : null,
-      stats: stats.filter((s) => s.on).map((s) => ({ ...s.stat })),
+      stats: sent.stats,
     };
   }
 
@@ -201,6 +234,7 @@
     const seq = ++requestSeq;
     running = true;
     failure = null;
+    issues = [];
     clearWatchdog();
     watchdog = setTimeout(() => {
       cancel();
@@ -225,6 +259,7 @@
     } catch (e) {
       if (seq !== requestSeq) return;
       const f = e as CraftFailure;
+      issues = f?.error?.kind === "infeasible" ? f.error.detail : [];
       failure = f?.message_text ? textOf(f.message_text, f.message) : (f?.message ?? String(e));
       view = null;
     } finally {
@@ -239,7 +274,7 @@
   function adoptTiers(planned: StatTarget[]) {
     for (const s of stats) {
       if (s.stat.max_tier !== null) continue;
-      const p = planned.find((x) => x.template === s.stat.template && x.max_tier !== null);
+      const p = planned.find((x) => x.template === s.stat.template && x.origin === s.stat.origin && x.max_tier !== null);
       if (p) {
         s.stat.max_tier = p.max_tier;
         s.stat.min = null;
@@ -252,6 +287,20 @@
     for (const s of stats) {
       if (s.on && s.stat.max_tier !== null) s.stat.max_tier += 1;
     }
+  }
+
+  /** The rows an issue of the last plan is about (marked in the list). */
+  const badRows = $derived(new Set(issueStats(issues).map((k) => sentRows[k])));
+  const droppable = $derived(dropStats(issues).length > 0);
+
+  /** "Plan without the impossible rows": unchecks the rows the issues say to leave out. */
+  function planWithoutImpossible() {
+    for (const k of dropStats(issues)) {
+      const row = stats[sentRows[k]];
+      if (row) row.on = false;
+    }
+    issues = [];
+    plan();
   }
 
   const ORIGIN_LABEL: Partial<Record<StatTarget["origin"], [MessageKey, MessageKey]>> = {
@@ -525,11 +574,14 @@
       >
     </p>
     <ul class="stats">
-      {#each stats as s}
-        <li class:off={!s.on}>
+      {#each stats as s, row}
+        <li class:off={!s.on} class:bad={s.on && badRows.has(row)} title={s.on && badRows.has(row) ? t("craft.issue.row") : undefined}>
           <label>
             <input type="checkbox" bind:checked={s.on} disabled={clickThrough} />
-            {s.stat.template}
+            <span class="lines">
+              <span>{s.stat.template}</span>
+              {#each s.extra as e}<span>{e.template}</span>{/each}
+            </span>
             {#if ORIGIN_LABEL[s.stat.origin]}{@const o = ORIGIN_LABEL[s.stat.origin]!}<span class="origin" title={t(o[1])}>{t(o[0])}</span>{/if}
           </label>
           {#if s.stat.max_tier !== null}
@@ -594,7 +646,17 @@
     <p class="note">{t("common.loading")}</p>
   {/if}
 
-  {#if failure}
+  {#if issues.length}
+    <div class="error" role="alert">
+      <p>{t("craft.noPlan", { reason: t("craft.issue.intro") })}</p>
+      <ul class="issues">
+        {#each issues as i}{@const m = issueMessage(i)}<li>{t(m.key, m.values)}</li>{/each}
+      </ul>
+      {#if droppable}
+        <button class="text" onclick={planWithoutImpossible} disabled={running || clickThrough}>{t("craft.issue.planWithout")}</button>
+      {/if}
+    </div>
+  {:else if failure}
     <p class="error">{t("craft.noPlan", { reason: failure })}</p>
   {/if}
 
@@ -825,6 +887,19 @@
     font-size: var(--fs-xs);
     color: var(--r-magic);
     background: color-mix(in srgb, var(--r-magic) 9%, transparent);
+  }
+  .stats li.bad {
+    border-color: var(--danger);
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  }
+  .lines {
+    display: flex;
+    flex-direction: column;
+  }
+  .issues {
+    margin: 2px 0 4px;
+    padding-left: 18px;
   }
   .stats li.off {
     border-style: dashed;

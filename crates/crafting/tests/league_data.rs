@@ -543,3 +543,62 @@ fn two_checks_of_one_item_infer_the_method() {
     let total: f64 = found.iter().map(|f| f.posterior).sum();
     assert!((total - 1.0).abs() < 1e-9);
 }
+
+/// The gloves of `rare_gloves_fractured.txt` (advanced text, a rune that adds a suffix and
+/// lets Marksman mods roll): the hybrid "Stag's" is one mod, and the Projectile mods the rune
+/// allows are not in the base's pool, so the plan says which rows are impossible.
+#[test]
+fn real_gloves_with_a_hybrid_name_the_impossible_rows() {
+    let Some((league, _)) = real() else { return };
+    let planner = crafting::EnginePlanner::from_league(&league).unwrap();
+    let item = parse_fixture("rare_gloves_fractured.txt");
+    let target = domain::CraftTarget::from_item(&item).unwrap();
+    assert_eq!(target.stats.len(), 8);
+    // Stag's: evasion and life, one modifier.
+    assert_eq!(target.stats[0].hybrid, target.stats[1].hybrid);
+    assert!(target.stats[0].hybrid.is_some());
+    assert_ne!(target.stats[1].hybrid, target.stats[2].hybrid);
+
+    let Err(domain::CraftError::Infeasible(issues)) = planner.map_target(&target, 0) else {
+        panic!("the Projectile rows can't roll on gloves");
+    };
+    let rows: Vec<usize> = issues.iter().flat_map(|i| i.drop().to_vec()).collect();
+    assert_eq!(rows, [3, 4], "{issues:?}");
+    assert!(issues.iter().all(
+        |i| matches!(i, domain::CraftIssue::NotInPool { base, .. } if base == "Stalking Bracers")
+    ));
+
+    // Without them: the hybrid is one requirement and a rare holds the rest.
+    let mut rest = target.clone();
+    rest.stats = target
+        .stats
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !rows.contains(i))
+        .map(|(_, s)| s.clone())
+        .collect();
+    let mapped = planner.map_target(&rest, 0).unwrap();
+    assert_eq!(mapped.target.requirements.len(), 5, "{:?}", mapped.target);
+    assert_eq!(
+        mapped.target.requirements[0].group, "BaseLocalDefencesAndLife",
+        "the hybrid is one mod of its own group"
+    );
+    assert_eq!(mapped.desecrated.len(), 1);
+}
+
+/// Simple text (no headers, as a PoB item has): the same hybrid is found by its lines.
+#[test]
+fn real_gloves_in_simple_text_find_the_hybrid_by_its_lines() {
+    let Some((league, _)) = real() else { return };
+    let planner = crafting::EnginePlanner::from_league(&league).unwrap();
+    let text = "Item Class: Gloves\nRarity: Rare\nBlood Talons\nStalking Bracers\n--------\nItem Level: 81\n--------\n41% increased Evasion Rating\n+47 to maximum Life\n+22 to Dexterity\n";
+    let item = item_parser::parse(text).unwrap();
+    let target = domain::CraftTarget::from_item(&item).unwrap();
+    assert!(target.stats.iter().all(|s| s.hybrid.is_none()));
+    let mapped = planner.map_target(&target, 0).unwrap();
+    assert_eq!(mapped.target.requirements.len(), 2, "{:?}", mapped.target);
+    assert_eq!(
+        mapped.target.requirements[0].group,
+        "BaseLocalDefencesAndLife"
+    );
+}

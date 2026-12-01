@@ -15,12 +15,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ::domain::{
-    BuildProfile, CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
-    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, StatKind, StatOrigin,
-    StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
+    BuildProfile, CraftError, CraftIssue, CraftPlanOption, CraftPlanSummary, CraftPlanner,
+    CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, IssueSide, Rates,
+    StatKind, StatOrigin, StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
 };
 
-use crate::data::{Affix, Effect, ModDef, ModKind};
+use crate::data::{Affix, Effect, ModDef, ModKind, Rarity};
 use crate::engine::{Engine, Error};
 use crate::evaluate::Prices;
 use crate::from_parsed::normalize;
@@ -71,6 +71,9 @@ pub struct MappedTarget {
     pub desecrated: Vec<usize>,
     /// What the mapping decided that the player should know (a line marked crafted).
     pub notes: Vec<String>,
+    /// Rows the base rolls only from a higher item level than the target's. The mapping keeps
+    /// them (their tier is still mapped); planning refuses them.
+    pub too_low: Vec<CraftIssue>,
 }
 
 /// `domain::Rates` as the engine's [`Prices`]: currencies by poe2scout name, in the base
@@ -148,89 +151,192 @@ impl EnginePlanner {
         let tiers = self.engine.base_tiers(&base.id).map_err(to_craft_error)?;
         let item_level = target.min_item_level.map(|l| l.clamp(1, 100));
 
+        let mut stat_rows = target.stats.clone();
+        self.group_hybrids(&mut stat_rows, tags);
         let mut requirements: Vec<Requirement> = Vec::new();
+        // The requirement each row (stat line) was mapped to, for the checks below.
+        let mut req_of_row: Vec<Option<usize>> = vec![None; stat_rows.len()];
         let mut unmatched = Vec::new();
-        let mut stats = Vec::new();
+        let mut planned: Vec<Option<StatTarget>> = vec![None; stat_rows.len()];
         let mut fractured = Vec::new();
         let mut desecrated = Vec::new();
         let mut notes = Vec::new();
-        for stat in &target.stats {
-            // An essence-only mod: no tier, no value (the essence gives its one mod).
-            let mut from_essence = false;
-            let found = if stat.origin == StatOrigin::Crafted {
-                // Marked crafted on the source (PoB marks essence mods so): the mod it is
-                // when it rolls, else the essence that gives it, else left out.
-                match self.requirement(tags, &tiers, stat, item_level, tier_tolerance) {
-                    Ok(Some(found)) => {
-                        notes.push(format!(
-                            "\"{}\" is marked crafted on the source item: planned as the mod it is (rolled or from an essence).",
-                            stat.template
-                        ));
-                        Some(found)
-                    }
-                    Ok(None) | Err(CraftError::Unreachable) => {
-                        match self.essence_requirement(tags, stat) {
-                            Some((r, names)) => {
-                                notes.push(format!(
-                                    "\"{}\" is marked crafted on the source item: only {names} gives it, so the plans use that essence.",
-                                    stat.template
-                                ));
-                                from_essence = true;
-                                Some((r, None))
+        let mut issues: Vec<CraftIssue> = Vec::new();
+        // Mods the base rolls only from a higher item level than the target's: said by `plans`.
+        let mut too_low: Vec<CraftIssue> = Vec::new();
+        for unit in units(&stat_rows) {
+            // The lines of one hybrid mod are one requirement: one affix, one tier.
+            if unit.len() > 1 {
+                let rows: Vec<&StatTarget> = unit.iter().map(|&i| &stat_rows[i]).collect();
+                if rows.iter().all(|s| s.origin != StatOrigin::Crafted) {
+                    match self.hybrid_requirement(tags, &tiers, &rows, item_level, tier_tolerance) {
+                        Ok(Some((r, tier))) => {
+                            if let Some(issue) =
+                                self.too_low(tags, &tiers, rows[0], &r, item_level, &unit)
+                            {
+                                too_low.push(issue);
                             }
-                            None => {
-                                notes.push(format!(
-                                    "Crafted mod left out: {} (no essence in the crafting data gives it).",
-                                    stat.template
-                                ));
-                                continue;
+                            let index = add_requirement(
+                                &mut requirements,
+                                r,
+                                &req_of_row,
+                                &mut issues,
+                                &unit,
+                                &stat_rows,
+                            );
+                            for &i in &unit {
+                                let stat = &stat_rows[i];
+                                req_of_row[i] = Some(index);
+                                planned[i] = Some(StatTarget {
+                                    max_tier: tier.or(stat.max_tier),
+                                    min: if tier.is_some() || stat.max_tier.is_some() {
+                                        None
+                                    } else {
+                                        stat.min
+                                    },
+                                    ..stat.clone()
+                                });
+                            }
+                            match rows[0].origin {
+                                StatOrigin::Fractured if !fractured.contains(&index) => {
+                                    fractured.push(index)
+                                }
+                                StatOrigin::Desecrated if !desecrated.contains(&index) => {
+                                    desecrated.push(index)
+                                }
+                                _ => {}
+                            }
+                            continue;
+                        }
+                        Ok(None) => {} // not a hybrid of the data: line by line
+                        Err(CraftError::Unreachable) => {
+                            issues.push(
+                                self.explain(&base.name, tags, &tiers, &rows, item_level, &unit),
+                            );
+                            continue;
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            for &i in &unit {
+                let stat = &stat_rows[i];
+                // An essence-only mod: no tier, no value (the essence gives its one mod).
+                let mut from_essence = false;
+                let found = if stat.origin == StatOrigin::Crafted {
+                    // Marked crafted on the source (PoB marks essence mods so): the mod it is
+                    // when it rolls, else the essence that gives it, else left out.
+                    match self.requirement(tags, &tiers, stat, item_level, tier_tolerance) {
+                        Ok(Some(found)) => {
+                            notes.push(format!(
+                                "\"{}\" is marked crafted on the source item: planned as the mod it is (rolled or from an essence).",
+                                stat.template
+                            ));
+                            Some(found)
+                        }
+                        Ok(None) | Err(CraftError::Unreachable) => {
+                            match self.essence_requirement(tags, stat) {
+                                Some((r, names)) => {
+                                    notes.push(format!(
+                                        "\"{}\" is marked crafted on the source item: only {names} gives it, so the plans use that essence.",
+                                        stat.template
+                                    ));
+                                    from_essence = true;
+                                    Some((r, None))
+                                }
+                                None => {
+                                    notes.push(format!(
+                                        "Crafted mod left out: {} (no essence in the crafting data gives it).",
+                                        stat.template
+                                    ));
+                                    continue;
+                                }
                             }
                         }
+                        Err(e) => return Err(e),
                     }
-                    Err(e) => return Err(e),
-                }
-            } else {
-                self.requirement(tags, &tiers, stat, item_level, tier_tolerance)?
-            };
-            match found {
-                Some((r, tier)) => {
-                    // Two lines of one hybrid mod are one requirement.
-                    let index = match requirements.iter().position(|x| x.group == r.group) {
-                        Some(i) => i,
-                        None => {
-                            requirements.push(r);
-                            requirements.len() - 1
+                } else {
+                    match self.requirement(tags, &tiers, stat, item_level, tier_tolerance) {
+                        Ok(found) => found,
+                        Err(CraftError::Unreachable) => {
+                            issues.push(self.explain(
+                                &base.name,
+                                tags,
+                                &tiers,
+                                &[stat],
+                                item_level,
+                                &[i],
+                            ));
+                            continue;
                         }
-                    };
-                    match stat.origin {
-                        StatOrigin::Fractured if !fractured.contains(&index) => {
-                            fractured.push(index)
-                        }
-                        StatOrigin::Desecrated if !desecrated.contains(&index) => {
-                            desecrated.push(index)
-                        }
-                        _ => {}
+                        Err(e) => return Err(e),
                     }
-                    stats.push(StatTarget {
-                        max_tier: if from_essence {
-                            None
-                        } else {
-                            tier.or(stat.max_tier)
-                        },
-                        min: if from_essence || tier.is_some() || stat.max_tier.is_some() {
-                            None
-                        } else {
-                            stat.min
-                        },
-                        ..stat.clone()
-                    });
-                }
-                None => {
-                    unmatched.push(stat.template.clone());
-                    stats.push(stat.clone());
+                };
+                match found {
+                    Some((r, tier)) => {
+                        if let Some(issue) = self.too_low(tags, &tiers, stat, &r, item_level, &[i])
+                        {
+                            too_low.push(issue);
+                        }
+                        // Two lines of one hybrid mod are one requirement.
+                        let index = add_requirement(
+                            &mut requirements,
+                            r,
+                            &req_of_row,
+                            &mut issues,
+                            &[i],
+                            &stat_rows,
+                        );
+                        req_of_row[i] = Some(index);
+                        match stat.origin {
+                            StatOrigin::Fractured if !fractured.contains(&index) => {
+                                fractured.push(index)
+                            }
+                            StatOrigin::Desecrated if !desecrated.contains(&index) => {
+                                desecrated.push(index)
+                            }
+                            _ => {}
+                        }
+                        planned[i] = Some(StatTarget {
+                            max_tier: if from_essence {
+                                None
+                            } else {
+                                tier.or(stat.max_tier)
+                            },
+                            min: if from_essence || tier.is_some() || stat.max_tier.is_some() {
+                                None
+                            } else {
+                                stat.min
+                            },
+                            ..stat.clone()
+                        });
+                    }
+                    None => {
+                        unmatched.push(stat.template.clone());
+                        planned[i] = Some(stat.clone());
+                    }
                 }
             }
         }
+        // Desecrated rows need a desecration method that applies to the base.
+        let level = item_level.unwrap_or(MAX_ITEM_LEVEL);
+        if !self.can_desecrate(tags, level) {
+            for (i, stat) in stat_rows.iter().enumerate() {
+                if stat.origin == StatOrigin::Desecrated && req_of_row[i].is_some() {
+                    issues.push(CraftIssue::NoDesecration {
+                        template: stat.template.clone(),
+                        stats: vec![i],
+                        drop: vec![i],
+                    });
+                }
+            }
+        }
+        issues.extend(self.too_many(&base.id, &requirements, &req_of_row, &stat_rows)?);
+        if !issues.is_empty() {
+            issues.append(&mut too_low);
+            return Err(CraftError::Infeasible(issues));
+        }
+        let stats: Vec<StatTarget> = planned.into_iter().flatten().collect();
         if requirements.is_empty() {
             return Err(CraftError::Unsupported(if target.stats.is_empty() {
                 "pick at least one stat to craft for".into()
@@ -277,6 +383,7 @@ impl EnginePlanner {
             fractured,
             desecrated,
             notes,
+            too_low,
         })
     }
 
@@ -505,6 +612,430 @@ impl EnginePlanner {
     }
 }
 
+/// The rows of the target as the mods they are: the rows with one `hybrid` number are the
+/// lines of one modifier, every other row is a mod of its own.
+fn units(rows: &[StatTarget]) -> Vec<Vec<usize>> {
+    let mut units: Vec<Vec<usize>> = Vec::new();
+    for (i, s) in rows.iter().enumerate() {
+        match s.hybrid {
+            Some(h) => match units.iter_mut().find(|u| rows[u[0]].hybrid == Some(h)) {
+                Some(u) => u.push(i),
+                None => units.push(vec![i]),
+            },
+            None => units.push(vec![i]),
+        }
+    }
+    units
+}
+
+/// Adds `r` unless a requirement of its group is there already (lines of one hybrid mod that
+/// the data maps to one group), and returns its index. The same line asked for twice in one
+/// group is an item that can't exist: an issue.
+fn add_requirement(
+    requirements: &mut Vec<Requirement>,
+    r: Requirement,
+    req_of_row: &[Option<usize>],
+    issues: &mut Vec<CraftIssue>,
+    unit: &[usize],
+    rows: &[StatTarget],
+) -> usize {
+    let Some(index) = requirements.iter().position(|x| x.group == r.group) else {
+        requirements.push(r);
+        return requirements.len() - 1;
+    };
+    let mine = normalize(&rows[unit[0]].template);
+    if let Some(other) = req_of_row
+        .iter()
+        .position(|x| *x == Some(index))
+        .filter(|&j| normalize(&rows[j].template) == mine && !unit.contains(&j))
+    {
+        issues.push(CraftIssue::SameGroup {
+            a: rows[other].template.clone(),
+            b: rows[unit[0]].template.clone(),
+            stats: vec![other, unit[0]],
+            drop: unit.to_vec(),
+        });
+    }
+    index
+}
+
+/// What the rows of one mod are called in an issue: the lines of a hybrid joined.
+fn name_of(rows: &[&StatTarget]) -> String {
+    rows.iter()
+        .map(|s| s.template.as_str())
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+impl EnginePlanner {
+    /// The kinds of mod a row can be (desecration reveals regular mods as well).
+    fn kinds_of(origin: StatOrigin) -> &'static [ModKind] {
+        if origin == StatOrigin::Desecrated {
+            &[ModKind::Regular, ModKind::Desecrated]
+        } else {
+            &[ModKind::Regular]
+        }
+    }
+
+    /// Rows marked as the lines of one hybrid mod, for text that doesn't say where a mod ends
+    /// (simple Ctrl+C text, PoB): two adjacent lines are one hybrid when a hybrid mod of
+    /// the data on this base has exactly those two lines and their values fit one tier of it.
+    /// Rows that already say (`hybrid` set) are left alone.
+    pub fn group_hybrids(&self, rows: &mut [StatTarget], tags: &[String]) {
+        let mut next = u32::MAX;
+        let mut i = 0;
+        while i + 1 < rows.len() {
+            if self.is_hybrid_pair(tags, &rows[i], &rows[i + 1]) {
+                rows[i].hybrid = Some(next);
+                rows[i + 1].hybrid = Some(next);
+                next -= 1;
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    fn is_hybrid_pair(&self, tags: &[String], a: &StatTarget, b: &StatTarget) -> bool {
+        if a.hybrid.is_some()
+            || b.hybrid.is_some()
+            || a.kind != b.kind
+            || a.origin != b.origin
+            || a.origin == StatOrigin::Crafted
+            || a.values.len() != 1
+            || b.values.len() != 1
+        {
+            return false;
+        }
+        let side = match a.kind {
+            StatKind::Prefix => Some(Affix::Prefix),
+            StatKind::Suffix => Some(Affix::Suffix),
+            StatKind::Explicit => None,
+            _ => return false,
+        };
+        let (ta, tb) = (normalize(&a.template), normalize(&b.template));
+        let kinds = Self::kinds_of(a.origin);
+        self.engine.data().mods.iter().any(|d| {
+            let lines: Vec<String> = d.text.split('\n').map(normalize).collect();
+            let fits = |line: usize, v: f64| {
+                d.stats.get(line).is_some_and(|s| {
+                    let v = v.round();
+                    v >= f64::from(s.min.min(s.max)) && v <= f64::from(s.min.max(s.max))
+                })
+            };
+            let order = if lines == [ta.clone(), tb.clone()] {
+                Some((0, 1))
+            } else if lines == [tb.clone(), ta.clone()] {
+                Some((1, 0))
+            } else {
+                None
+            };
+            kinds.iter().any(|&k| rollable(d, tags, u32::MAX, k))
+                && side.is_none_or(|s| d.affix == s)
+                && d.stats.len() == 2
+                && order.is_some_and(|(la, lb)| fits(la, a.values[0]) && fits(lb, b.values[0]))
+        })
+    }
+
+    /// The mods of the data whose lines are exactly the rows' templates (a hybrid), any order.
+    fn hybrid_mods(&self, rows: &[&StatTarget]) -> Vec<(&ModDef, Vec<usize>)> {
+        let mut want: Vec<String> = rows.iter().map(|s| normalize(&s.template)).collect();
+        want.sort();
+        let kinds = Self::kinds_of(rows[0].origin);
+        let side = match rows[0].kind {
+            StatKind::Prefix => Some(Affix::Prefix),
+            StatKind::Suffix => Some(Affix::Suffix),
+            _ => None,
+        };
+        self.engine
+            .data()
+            .mods
+            .iter()
+            .filter(|d| kinds.contains(&d.kind) && side.is_none_or(|a| d.affix == a))
+            .filter_map(|d| {
+                let lines: Vec<String> = d.text.split('\n').map(normalize).collect();
+                let mut sorted = lines.clone();
+                sorted.sort();
+                if sorted != want {
+                    return None;
+                }
+                // The line of the mod each row is.
+                let at: Option<Vec<usize>> = rows
+                    .iter()
+                    .map(|s| lines.iter().position(|l| *l == normalize(&s.template)))
+                    .collect();
+                at.map(|at| (d, at))
+            })
+            .collect()
+    }
+
+    /// The requirement for the lines of one hybrid mod and the tier their rolled values map
+    /// to (`None` when the lines have a tier of their own). `Ok(None)` when the data has no
+    /// such hybrid, [`CraftError::Unreachable`] when it has one the base can't roll.
+    fn hybrid_requirement(
+        &self,
+        tags: &[String],
+        tiers: &Tiers,
+        rows: &[&StatTarget],
+        item_level: Option<u32>,
+        tolerance: u32,
+    ) -> Result<Option<(Requirement, Option<u32>)>, CraftError> {
+        let found = self.hybrid_mods(rows);
+        if found.is_empty() {
+            return Ok(None);
+        }
+        let kinds = Self::kinds_of(rows[0].origin);
+        let on_base_kind =
+            |d: &ModDef, level: u32| kinds.iter().any(|&k| rollable(d, tags, level, k));
+        let on_base: Vec<&(&ModDef, Vec<usize>)> = found
+            .iter()
+            .filter(|(d, _)| on_base_kind(d, u32::MAX))
+            .collect();
+        let Some((def, lines)) = on_base.iter().copied().min_by(|a, b| {
+            let tiers = |d: &ModDef| {
+                on_base
+                    .iter()
+                    .filter(|(x, _)| x.groups.first() == d.groups.first())
+                    .count()
+            };
+            a.0.kind
+                .cmp(&b.0.kind)
+                .then(tiers(b.0).cmp(&tiers(a.0)))
+                .then(a.0.groups.first().cmp(&b.0.groups.first()))
+        }) else {
+            return Err(CraftError::Unreachable);
+        };
+        let Some(group) = def.groups.first() else {
+            return Ok(None);
+        };
+        // The tier the item text shows, else the worst tier any line's roll falls in.
+        let max_tier = rows.iter().find_map(|s| s.max_tier);
+        let rolled = if max_tier.is_some() || rows.iter().any(|s| s.values.is_empty()) {
+            None
+        } else {
+            let same: Vec<&ModDef> = on_base
+                .iter()
+                .filter(|(d, _)| d.groups.first() == Some(group))
+                .map(|(d, _)| *d)
+                .collect();
+            let at_level: Vec<&ModDef> = same
+                .iter()
+                .copied()
+                .filter(|d| item_level.is_none_or(|lvl| on_base_kind(d, lvl)))
+                .collect();
+            let pool = if at_level.is_empty() {
+                &same
+            } else {
+                &at_level
+            };
+            rows.iter()
+                .zip(lines)
+                .filter_map(|(s, &line)| tier_of_roll(tiers, pool, line, &s.values, tolerance))
+                .max()
+        };
+        let max_tier = max_tier.or(rolled);
+        let name = name_of(rows);
+        let origin = match rows[0].origin {
+            StatOrigin::Fractured => ", fractured",
+            StatOrigin::Desecrated => ", desecrated",
+            _ => "",
+        };
+        let requirement = Requirement {
+            group: group.clone(),
+            max_tier,
+            stat: None,
+            min_value: None,
+            label: Some(match max_tier {
+                Some(t) => format!("{name} (tier {t} or better{origin})"),
+                None if origin.is_empty() => name,
+                None => format!("{name} ({})", &origin[2..]),
+            }),
+        };
+        if !on_base.iter().any(|(d, _)| meets(tiers, d, &requirement)) {
+            return Err(CraftError::Unreachable);
+        }
+        Ok(Some((requirement, rolled)))
+    }
+
+    /// Why `rows` (the lines of one mod) can't be rolled on the base: no mod of the data
+    /// for it, a level the item hasn't, or a tier the base never has.
+    fn explain(
+        &self,
+        base: &str,
+        tags: &[String],
+        tiers: &Tiers,
+        rows: &[&StatTarget],
+        item_level: Option<u32>,
+        unit: &[usize],
+    ) -> CraftIssue {
+        let template = name_of(rows);
+        let kinds = Self::kinds_of(rows[0].origin);
+        let want = normalize(&rows[0].template);
+        let mods: Vec<&ModDef> = if rows.len() > 1 {
+            self.hybrid_mods(rows).into_iter().map(|(d, _)| d).collect()
+        } else {
+            self.engine
+                .data()
+                .mods
+                .iter()
+                .filter(|d| kinds.contains(&d.kind))
+                .filter(|d| d.text.split('\n').any(|l| normalize(l) == want))
+                .collect()
+        };
+        let on_base: Vec<&ModDef> = mods
+            .iter()
+            .copied()
+            .filter(|d| kinds.iter().any(|&k| rollable(d, tags, u32::MAX, k)))
+            .collect();
+        let (stats, drop) = (unit.to_vec(), unit.to_vec());
+        if on_base.is_empty() {
+            return CraftIssue::NotInPool {
+                template,
+                base: base.to_string(),
+                stats,
+                drop,
+            };
+        }
+        if let Some(level) = item_level {
+            let reachable = on_base
+                .iter()
+                .any(|d| kinds.iter().any(|&k| rollable(d, tags, level, k)));
+            if !reachable {
+                let needs = on_base.iter().map(|d| d.level).min().unwrap_or(level);
+                return CraftIssue::LevelTooLow {
+                    template,
+                    level,
+                    needs,
+                    stats,
+                    drop,
+                };
+            }
+        }
+        let best = on_base
+            .iter()
+            .map(|d| tiers.get(&d.id).copied().unwrap_or(d.tier))
+            .min()
+            .unwrap_or(1);
+        CraftIssue::TierUnreachable {
+            template,
+            best,
+            stats,
+            drop,
+        }
+    }
+
+    /// An issue when no mod that meets `r` rolls at the item level (the base rolls the mod, only
+    /// from a higher level). A fractured row is exempt: the source item has it already.
+    fn too_low(
+        &self,
+        tags: &[String],
+        tiers: &Tiers,
+        stat: &StatTarget,
+        r: &Requirement,
+        item_level: Option<u32>,
+        unit: &[usize],
+    ) -> Option<CraftIssue> {
+        let level = item_level?;
+        if stat.origin == StatOrigin::Fractured {
+            return None;
+        }
+        let kinds = Self::kinds_of(stat.origin);
+        let meeting: Vec<&ModDef> = self
+            .engine
+            .data()
+            .mods
+            .iter()
+            .filter(|d| kinds.contains(&d.kind) && meets(tiers, d, r))
+            .filter(|d| kinds.iter().any(|&k| rollable(d, tags, u32::MAX, k)))
+            .collect();
+        if meeting.is_empty()
+            || meeting
+                .iter()
+                .any(|d| kinds.iter().any(|&k| rollable(d, tags, level, k)))
+        {
+            return None;
+        }
+        let needs = meeting.iter().map(|d| d.level).min()?;
+        Some(CraftIssue::LevelTooLow {
+            template: stat.template.clone(),
+            level,
+            needs,
+            stats: unit.to_vec(),
+            drop: unit.to_vec(),
+        })
+    }
+
+    /// Whether a desecration method of the data (bones) applies to a rare of the base.
+    fn can_desecrate(&self, tags: &[String], level: u32) -> bool {
+        self.engine.data().methods.iter().any(|m| {
+            m.requires.rarity.contains(&Rarity::Rare)
+                && (m.requires.any_tag.is_empty()
+                    || m.requires.any_tag.iter().any(|t| tags.contains(t)))
+                && m.requires.max_item_level.is_none_or(|l| level <= l)
+                && m.effects.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::AddRandom {
+                            pool: ModKind::Desecrated,
+                            ..
+                        }
+                    )
+                })
+        })
+    }
+
+    /// More mods than a rare of the base holds, per side and in all (a hybrid counts once).
+    /// The rows to leave out are those of the last mods over the cap.
+    fn too_many(
+        &self,
+        base: &str,
+        requirements: &[Requirement],
+        req_of_row: &[Option<usize>],
+        rows: &[StatTarget],
+    ) -> Result<Vec<CraftIssue>, CraftError> {
+        let caps = self
+            .engine
+            .caps(base)
+            .map_err(to_craft_error)?
+            .get(Rarity::Rare);
+        let rows_of = |reqs: &[usize]| -> Vec<usize> {
+            (0..rows.len())
+                .filter(|&i| req_of_row[i].is_some_and(|r| reqs.contains(&r)))
+                .collect()
+        };
+        let mut issues = Vec::new();
+        for (side, affix, max) in [
+            (IssueSide::Prefix, Affix::Prefix, caps.prefixes),
+            (IssueSide::Suffix, Affix::Suffix, caps.suffixes),
+        ] {
+            let mine: Vec<usize> = (0..requirements.len())
+                .filter(|&i| self.engine.group_affix(&requirements[i].group) == Some(affix))
+                .collect();
+            if mine.len() as u32 > max {
+                issues.push(CraftIssue::TooManyAffixes {
+                    side,
+                    have: mine.len() as u32,
+                    max,
+                    stats: rows_of(&mine),
+                    drop: rows_of(&mine[max as usize..]),
+                });
+            }
+        }
+        let all: Vec<usize> = (0..requirements.len()).collect();
+        let total = caps.prefixes + caps.suffixes;
+        if issues.is_empty() && all.len() as u32 > total {
+            issues.push(CraftIssue::TooManyAffixes {
+                side: IssueSide::Total,
+                have: all.len() as u32,
+                max: total,
+                stats: rows_of(&all),
+                drop: rows_of(&all[total as usize..]),
+            });
+        }
+        Ok(issues)
+    }
+}
+
 impl CraftPlanner for EnginePlanner {
     fn plan(
         &self,
@@ -529,6 +1060,9 @@ impl CraftPlanner for EnginePlanner {
         request: &CraftRequest,
     ) -> Result<CraftPlans, CraftError> {
         let mapped = self.map_target(target, request.tier_tolerance)?;
+        if !mapped.too_low.is_empty() {
+            return Err(CraftError::Infeasible(mapped.too_low));
+        }
         let mut unpriced = Vec::new();
         let base_price = match base_price.filter(|p| p.is_finite() && *p >= 0.0) {
             Some(p) => p,

@@ -388,6 +388,130 @@ impl CraftPlanSummary {
     }
 }
 
+/// A side of the item an affix count is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueSide {
+    Prefix,
+    Suffix,
+    /// Prefixes and suffixes together.
+    Total,
+}
+
+/// One reason a target can't be crafted, with the rows of the target it is about (`stats`:
+/// indices into [`CraftTarget::stats`]) and the rows to leave out to fix it (`drop`), so the
+/// view can mark them and offer to plan without them. The overlay writes the sentence from
+/// the code and the values; [`CraftIssue::english`] is for logs and the agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum CraftIssue {
+    /// More mods than a rare holds (a hybrid counts once).
+    TooManyAffixes {
+        side: IssueSide,
+        have: u32,
+        max: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+    },
+    /// Two rows are mods of one group: an item can't have both.
+    SameGroup {
+        a: String,
+        b: String,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+    },
+    /// The base can't roll the mod at all.
+    NotInPool {
+        template: String,
+        base: String,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+    },
+    /// The base rolls it, but only from a higher item level.
+    LevelTooLow {
+        template: String,
+        level: u32,
+        needs: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+    },
+    /// The base rolls it, but never at the tier asked (`best` is the best there is).
+    TierUnreachable {
+        template: String,
+        best: u32,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+    },
+    /// The row is a desecrated mod and no desecration method of the data applies to the base.
+    NoDesecration {
+        template: String,
+        stats: Vec<usize>,
+        drop: Vec<usize>,
+    },
+}
+
+impl CraftIssue {
+    /// The rows the issue is about.
+    pub fn stats(&self) -> &[usize] {
+        match self {
+            Self::TooManyAffixes { stats, .. }
+            | Self::SameGroup { stats, .. }
+            | Self::NotInPool { stats, .. }
+            | Self::LevelTooLow { stats, .. }
+            | Self::TierUnreachable { stats, .. }
+            | Self::NoDesecration { stats, .. } => stats,
+        }
+    }
+
+    /// The rows to leave out to fix this issue.
+    pub fn drop(&self) -> &[usize] {
+        match self {
+            Self::TooManyAffixes { drop, .. }
+            | Self::SameGroup { drop, .. }
+            | Self::NotInPool { drop, .. }
+            | Self::LevelTooLow { drop, .. }
+            | Self::TierUnreachable { drop, .. }
+            | Self::NoDesecration { drop, .. } => drop,
+        }
+    }
+
+    /// The issue in English.
+    pub fn english(&self) -> String {
+        match self {
+            Self::TooManyAffixes {
+                side, have, max, ..
+            } => match side {
+                IssueSide::Total => format!("{have} affixes but a rare holds {max}"),
+                IssueSide::Prefix => format!("{have} prefixes but a rare holds {max}"),
+                IssueSide::Suffix => format!("{have} suffixes but a rare holds {max}"),
+            },
+            Self::SameGroup { a, b, .. } => format!("{a} and {b} share a mod group"),
+            Self::NotInPool { template, base, .. } => format!("{template} can't roll on {base}"),
+            Self::LevelTooLow {
+                template,
+                level,
+                needs,
+                ..
+            } => format!("{template} needs item level {needs} (the item is {level})"),
+            Self::TierUnreachable { template, best, .. } => {
+                format!("{template} never rolls that tier here: the best is T{best}")
+            }
+            Self::NoDesecration { template, .. } => {
+                format!("no supported method adds desecrated {template}")
+            }
+        }
+    }
+
+    /// Several issues in English, joined.
+    pub fn english_all(issues: &[CraftIssue]) -> String {
+        issues
+            .iter()
+            .map(CraftIssue::english)
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
 /// Why no plan came out.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
@@ -398,6 +522,10 @@ pub enum CraftError {
     NoData,
     #[error("the target can't be reached with the supported methods")]
     Unreachable,
+    /// The target can't be crafted, and why, row by row (`stats` of every issue are indices
+    /// into the target's stats).
+    #[error("the target can't be reached: {}", CraftIssue::english_all(.0))]
+    Infeasible(Vec<CraftIssue>),
     #[error("not supported yet: {0}")]
     Unsupported(String),
 }
@@ -485,6 +613,7 @@ mod tests {
             kind,
             origin: StatOrigin::Rolled,
             weight: 1.0,
+            hybrid: None,
         }
     }
 

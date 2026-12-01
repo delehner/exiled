@@ -245,6 +245,7 @@ fn stat(template: &str, min: f64) -> StatTarget {
         kind: StatKind::Explicit,
         origin: Default::default(),
         weight: 1.0,
+        hybrid: None,
     }
 }
 
