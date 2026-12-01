@@ -8,6 +8,7 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ### Added
 
+- **Capture gear** (Build tab): a guided walk over the character's slots. Open the character panel (C), hover each item and press the price-check hotkey; the items are saved per character and become the gear the Build, Upgrades and Craft tabs use. Each slot shows how old its capture is and can be captured again. Exiled cannot see the character panel, so nothing updates until you capture again; the passive tree still comes from your Path of Building code.
 - A **Craft** tab: choose what to craft from the last price-checked item, a slot of your build, or a custom item you build by hand (class, base type, item level, mods with a tier each, optionally one fractured or desecrated), with the checks on what an item can hold. "Change item" goes back to the choice.
 
 ### Changed

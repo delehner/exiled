@@ -414,6 +414,49 @@ export interface EquippedItem {
   item: Item | null;
 }
 
+/** Guided gear capture (`gear.rs`, `domain::capture`). */
+export type StepState = "pending" | "current" | "captured" | "skipped";
+
+export interface CaptureStep {
+  slot: string;
+  state: StepState;
+  item: string | null;
+  rarity: string | null;
+}
+
+export interface CaptureSession {
+  character: { name: string; class: string };
+  steps: CaptureStep[];
+  current: string | null;
+  mismatch: { slot: string; item: string; item_class: string | null } | null;
+  done: boolean;
+  /** A recapture of one slot (it finishes by itself). */
+  single: boolean;
+}
+
+export interface GearCharacter {
+  name: string;
+  class: string;
+  level: number | null;
+  updated_at: number;
+  slots: { slot: string; captured_at: number }[];
+  empty: string[];
+}
+
+export interface GearInfo {
+  active: string | null;
+  characters: GearCharacter[];
+  session: CaptureSession | null;
+  /** The character the game log names now. */
+  log_character: { name: string; class: string } | null;
+  /** The class the log or the hand-set picker shows while no character is named. */
+  log_class: string | null;
+  /** The build has an imported Path of Building code. */
+  has_code: boolean;
+  /** Seconds since the Unix epoch. */
+  now: number;
+}
+
 export interface BuildSummary {
   class_name: string | null;
   ascendancy: string | null;

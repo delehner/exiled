@@ -44,8 +44,12 @@ pub struct Builds {
     file: PathBuf,
     /// Code read from `build.json` at startup, decoded on first use.
     stored_code: Mutex<Option<String>>,
-    /// The decoded active build.
+    /// The decoded imported build (Path of Building), without the captured gear.
     current: Mutex<Option<Arc<build::Build>>>,
+    /// The captured gear of the active character (`gear.rs`), put on the build.
+    overlay: Mutex<Option<Overlay>>,
+    /// The build with the overlay on it, until either changes.
+    composed: Mutex<Option<Arc<build::Build>>>,
     /// Last build price result (also partial ones), until the build changes.
     cost: Mutex<Option<pricing::BuildCost>>,
     /// `build-price.json`: the last result per build and league.
@@ -57,6 +61,17 @@ pub struct Builds {
     running: AtomicBool,
     progress: Mutex<Option<pricing::BuildProgress>>,
     cancel: AtomicBool,
+}
+
+/// The captured gear of the active character, as the build sees it. Its fingerprint is part
+/// of the key the build's price is saved under, so a price is never shown for other gear.
+#[derive(Clone)]
+pub(crate) struct Overlay {
+    pub class: String,
+    pub level: Option<u32>,
+    pub items: Vec<(String, item_parser::Item)>,
+    pub empty: Vec<String>,
+    pub fingerprint: String,
 }
 
 /// Whether a build price runs, for a view that opens in the middle of it.
@@ -102,6 +117,8 @@ impl Builds {
             file,
             stored_code: Mutex::new(stored_code),
             current: Mutex::new(None),
+            overlay: Mutex::new(None),
+            composed: Mutex::new(None),
             cost: Mutex::new(cost),
             price_file,
             saved: Mutex::new(saved),
@@ -124,15 +141,44 @@ impl Builds {
     /// so every reader (upgrades, agent, wealth) sees the same one. `league` = `None` (not
     /// known yet) never restores a saved result.
     pub(crate) fn current_cost(&self, league: Option<&str>) -> Option<pricing::BuildCost> {
-        let hash = lock(&self.stored_code).as_deref().map(pricing::code_hash);
+        let hash = self.price_key();
         let mut cost = lock(&self.cost);
         let current = lock(&self.saved).current(cost.as_ref(), hash.as_deref(), league);
         cost.clone_from(&current);
         current
     }
 
-    /// The active build, decoding the saved code the first time.
-    pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+    /// The key the build's price is saved under: a hash of the imported code, and of the
+    /// captured gear when there is some (never the code itself).
+    fn price_key(&self) -> Option<String> {
+        let code = lock(&self.stored_code).clone();
+        let overlay = lock(&self.overlay).clone();
+        match (code, overlay) {
+            (None, None) => None,
+            (Some(code), None) => Some(pricing::code_hash(&code)),
+            (code, Some(o)) => Some(pricing::code_hash(&format!(
+                "{}\n#gear {}",
+                code.unwrap_or_default(),
+                o.fingerprint
+            ))),
+        }
+    }
+
+    /// Puts the captured gear of the active character on the build (or takes it off), and
+    /// forgets what was computed for the old one.
+    pub(crate) fn set_overlay(&self, overlay: Option<Overlay>) {
+        *lock(&self.overlay) = overlay;
+        *lock(&self.composed) = None;
+        *lock(&self.cost) = None;
+    }
+
+    /// Whether the imported build has a code (so "Remove" and "Change" mean something).
+    pub(crate) fn has_code(&self) -> bool {
+        lock(&self.stored_code).is_some()
+    }
+
+    /// The imported build, decoding the saved code the first time.
+    async fn imported(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();
         if current.is_some() {
             return Ok(current);
@@ -152,6 +198,36 @@ impl Builds {
                 Err(e)
             }
         }
+    }
+
+    /// The active build: the imported one with the captured gear on it, or the gear alone.
+    pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+        let imported = self.imported().await?;
+        let Some(overlay) = lock(&self.overlay).clone() else {
+            return Ok(imported);
+        };
+        if let Some(composed) = lock(&self.composed).clone() {
+            return Ok(Some(composed));
+        }
+        let base = match imported {
+            Some(b) => (*b).clone(),
+            None => build::Build::from_character(&overlay.class, overlay.level),
+        };
+        let composed = Arc::new(base.with_equipment(&overlay.items, &overlay.empty));
+        *lock(&self.composed) = Some(composed.clone());
+        Ok(Some(composed))
+    }
+
+    /// Whether `build` is still the active one (an overlay or an import did not replace
+    /// it meanwhile).
+    fn is_active(&self, build: &Arc<build::Build>) -> bool {
+        let overlay = lock(&self.overlay).is_some();
+        let held = if overlay {
+            lock(&self.composed).clone()
+        } else {
+            lock(&self.current).clone()
+        };
+        held.is_some_and(|b| Arc::ptr_eq(&b, build))
     }
 }
 
@@ -281,10 +357,11 @@ pub async fn import_build(
     let summary = decoded.summary();
     // The same build imported again gets its saved price of the current league back.
     let league = state.pricer.current_league();
-    let restored =
-        lock(&builds.saved).current(None, Some(&pricing::code_hash(&code)), league.as_deref());
     *lock(&builds.stored_code) = Some(code);
     *lock(&builds.current) = Some(decoded);
+    *lock(&builds.composed) = None;
+    let restored =
+        lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
     *lock(&builds.cost) = restored;
     state.crafting.on_build_changed();
     Ok(summary)
@@ -306,6 +383,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
         .map_err(|e| format!("could not remove the build: {e}"))?;
     *lock(&builds.stored_code) = None;
     *lock(&builds.current) = None;
+    *lock(&builds.composed) = None;
     *lock(&builds.cost) = None;
     state.crafting.on_build_changed();
     Ok(())
@@ -472,16 +550,13 @@ async fn run_price(
     );
     // Import and removal are refused while busy, so the build can't have changed; check
     // anyway before keeping the result.
-    let same = lock(&builds.current)
-        .as_ref()
-        .is_some_and(|current| Arc::ptr_eq(current, &build));
+    let same = builds.is_active(&build);
     if same {
         *lock(&builds.cost) = Some(cost.clone());
-        let code = lock(&builds.stored_code).clone();
-        if let Some(code) = code {
+        if let Some(key) = builds.price_key() {
             let text = {
                 let mut saved = lock(&builds.saved);
-                saved.put(&pricing::code_hash(&code), cost.clone());
+                saved.put(&key, cost.clone());
                 saved.to_json()
             };
             let file = builds.price_file.clone();

@@ -28,6 +28,7 @@
   import Chip from "./Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
   import SlotGrid, { type Need, type SlotCell } from "./SlotGrid.svelte";
+  import { gear, activeCharacter, ageDays } from "./gear.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
     import {
     TIERS,
@@ -188,6 +189,14 @@
   });
 
   const costOf = (slot: string): SlotCost | null => cost?.slots.find((s) => s.slots.includes(slot)) ?? null;
+  /** When each slot of the active character's gear was captured (items from the imported build have none). */
+  const capturedAt = $derived(new Map(activeCharacter(gear.info)?.slots.map((s) => [s.slot, s.captured_at]) ?? []));
+  function ago(slot: string): string | null {
+    const at = capturedAt.get(slot);
+    if (at === undefined || !gear.info) return null;
+    const days = ageDays(gear.info.now, at);
+    return days === 0 ? t("gear.today") : t("gear.ago", { count: days });
+  }
   const cells = $derived<SlotCell[]>(
     equipment.map((eq) => ({
       slot: eq.slots[0],
@@ -195,8 +204,16 @@
       icon: null,
       rarity: eq.item?.rarity ?? null,
       need: needs?.[eq.slots[0]] ?? "unknown",
+      note: ago(eq.slots[0]) ?? undefined,
     })),
   );
+  async function recapture(slot: string) {
+    try {
+      await invoke("capture_start", { name: null, class: null, slot });
+    } catch (e) {
+      error = t("gear.error", { message: String(e) });
+    }
+  }
   const chosen = $derived(selected ? (equipment.find((e) => e.slots[0] === selected) ?? null) : null);
   const chosenCell = $derived(cells.find((c) => c.slot === selected) ?? null);
   const parts = $derived.by<BarPart[]>(() => {
@@ -364,7 +381,11 @@
         </ul>
         {#if sc.skipped_mods.length}<p class="note">{t("quote.notSearched", { mods: sc.skipped_mods.join("; ") })}</p>{/if}
       {/if}
+      {#if ago(chosen.slots[0])}<p class="note">{t("gear.captured", { when: ago(chosen.slots[0]) ?? "" })}</p>{/if}
       <div class="btns">
+        {#if capturedAt.has(chosen.slots[0])}
+          <button class="link" onclick={() => recapture(chosen.slots[0])} disabled={clickThrough}>{t("gear.recapture")}</button>
+        {/if}
         <button class="link" onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })}>{t("app.tab.upgrades")}</button>
         {#if chosen.item && chosen.item.rarity !== "unique"}
           <button
