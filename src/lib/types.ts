@@ -246,7 +246,7 @@ export interface Settings {
   assistant_model: string;
   /** "Let the assistant search trade": one search per message, only with trade on. Off by default. */
   assistant_trade: boolean;
-  /** "Share level, zone and passive changes with the AI provider": only with the game log on. Off by default. */
+  /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
   assistant_share_progress: boolean;
   /** "Share passive changes with the AI provider": its own opt-in, only with the game log on. Off by default. */
   assistant_share_passives: boolean;
