@@ -418,6 +418,7 @@ pub fn run() {
             filter::open_filterblade,
             crafting::craft_start,
             crafting::craft_plan,
+            crafting::craft_presets,
             crafting::cancel_craft_plan,
             crafting::get_craft_state,
             crafting::craft_currencies,

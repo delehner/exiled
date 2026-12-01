@@ -1247,6 +1247,29 @@ pub async fn craft_mod_pool(
         .ok_or_else(|| CustomError::new(format!("no crafting data for the base {base}")))
 }
 
+/// The presets of broadened targets ("any elemental resistance") on `base` at `item_level`,
+/// each with the pool lines it includes, derived from the crafting data's mod tags.
+#[tauri::command]
+pub async fn craft_presets(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    base: String,
+    item_level: u32,
+) -> Result<Vec<::crafting::presets::Preset>, CustomError> {
+    if base.len() > ::crafting::custom::MAX_TEXT {
+        return Err(CustomError::new("the base is too long to look up"));
+    }
+    let state = state.inner().clone();
+    let loaded = loaded_for_catalog(&app, &state).await?;
+    loaded
+        .planner
+        .presets(
+            &base,
+            item_level.clamp(1, ::crafting::custom::MAX_ITEM_LEVEL),
+        )
+        .ok_or_else(|| CustomError::new(format!("no crafting data for the base {base}")))
+}
+
 /// What is wrong with a custom target (empty = it can be planned).
 #[tauri::command]
 pub async fn craft_validate_custom(
@@ -1272,11 +1295,14 @@ async fn loaded_for_catalog(app: &AppHandle, state: &Arc<State>) -> Result<Loade
 
 /// "Search buy price": one trade search + one fetch for the source's item, on the player's
 /// click only (ADR 0005), through the rate limiter; only with trade pricing on. The result
-/// joins the buy prices of this source.
+/// joins the buy prices of this source. With an edited `target` that has broadened groups
+/// (change `craft-flexible-targets`) the search is for that target instead: its stats plus
+/// each group as a trade `count` group, so the listings match what the craft would accept.
 #[tauri::command]
 pub async fn craft_buy_price(
     state: tauri::State<'_, Arc<State>>,
     source: CraftSource,
+    target: Option<CraftTarget>,
 ) -> Result<Price, SearchError> {
     let state = state.inner().clone();
     let settings = state.settings();
@@ -1288,27 +1314,44 @@ pub async fn craft_buy_price(
         CraftSource::LastChecked => state.last_checked(),
         CraftSource::Slot { .. } | CraftSource::Custom => None,
     };
+    // The webview sends the target: bounded before it becomes a search.
+    let broadened = target.filter(|t| !t.groups.is_empty());
+    if broadened.as_ref().is_some_and(|t| {
+        t.groups.len() > ::crafting::custom::MAX_STATS
+            || t.stats.len() > ::crafting::custom::MAX_STATS
+            || t.groups
+                .iter()
+                .any(|g| g.members.len() > ::crafting::custom::MAX_MEMBERS)
+    }) {
+        return Err(SearchError::new("the target is too large to search for"));
+    }
     let item = match &source {
         CraftSource::LastChecked => checked.as_ref().map(|c| c.item.clone()),
         CraftSource::Slot { slot } => slot_item(&state, slot).await.map_err(SearchError::new)?.2,
         CraftSource::Custom => None,
-    }
-    .ok_or_else(|| SearchError::new("no item to search for"))?;
-    if item.rarity == item_parser::Rarity::Unique {
-        return Err(SearchError::new("uniques are priced by the price check"));
+    };
+    if broadened.is_none() {
+        let item = item
+            .as_ref()
+            .ok_or_else(|| SearchError::new("no item to search for"))?;
+        if item.rarity == item_parser::Rarity::Unique {
+            return Err(SearchError::new("uniques are priced by the price check"));
+        }
     }
     if state.crafting.search_busy.swap(true, Ordering::SeqCst) {
         return Err(SearchError::new("A search is already running"));
     }
     let _busy = BusyGuard(&state.crafting.search_busy);
-    let quote = state
-        .pricer
-        .price_rare(&item, crate::rare_options(&settings))
-        .await
-        .map_err(|e| {
-            log::warn!("craft buy price search failed: {e}");
-            SearchError::from(e)
-        })?;
+    let options = crate::rare_options(&settings);
+    let quote = match (&broadened, &item) {
+        (Some(target), _) => state.pricer.price_craft_target(target, options).await,
+        (None, Some(item)) => state.pricer.price_rare(item, options).await,
+        (None, None) => return Err(SearchError::new("no item to search for")),
+    }
+    .map_err(|e| {
+        log::warn!("craft buy price search failed: {e}");
+        SearchError::from(e)
+    })?;
     let rates = state.pricer.rates_snapshot().await;
     let price = quote.to_price(rates.as_ref().map(|r| r.as_ref() as &dyn Rates));
     // Checked under the lock `on_check` clears: either the check is still current and the

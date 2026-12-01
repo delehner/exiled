@@ -139,6 +139,16 @@ impl EnginePlanner {
         tier_tolerance: u32,
     ) -> Result<MappedTarget, CraftError> {
         let data = self.engine.data();
+        if target.groups.len() > crate::custom::MAX_STATS
+            || target
+                .groups
+                .iter()
+                .any(|g| g.members.len() > crate::custom::MAX_MEMBERS)
+        {
+            return Err(CraftError::Unsupported(
+                "the target has too many broadened groups".into(),
+            ));
+        }
         let base_name = target.base_type.as_deref().ok_or(CraftError::UnknownBase)?;
         let base = data
             .bases
