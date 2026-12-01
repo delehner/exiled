@@ -3,7 +3,7 @@
   import { reasonText } from "./i18n/errors";
   import { GAME_LANGUAGE_NAMES, slotName } from "./i18n/names";
   import { navigate } from "./nav.svelte";
-  import { hub, checkPrice, loadDefaultSearch, loadListings } from "./itemHub.svelte";
+  import { hub, checkPrice, loadDefaultSearch, loadListings } from "./itemHubStore.svelte";
   import type { CheckEvent, Item, Quote, Rarity, Settings } from "./types";
   import GameIcon from "./GameIcon.svelte";
   import Icon from "./Icon.svelte";

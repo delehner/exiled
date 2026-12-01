@@ -17,7 +17,7 @@
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
   import { customTarget } from "./craftCustomStore.svelte";
-  import { fmtIn, money as units, moneyIn, unitOf } from "./money.svelte";
+  import { fmtIn, money as units, moneyIn, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import ListingsList from "./ListingsList.svelte";
   import { describeSearchError } from "./searchError";
@@ -29,7 +29,7 @@
   import RangeBar from "./RangeBar.svelte";
   import CraftIcon from "./CraftIcon.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
-  import { iconOf } from "./money.svelte";
+  import { iconOf } from "./moneyStore.svelte";
   import type {
     CraftError,
     CraftPlanOption,

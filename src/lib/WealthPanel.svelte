@@ -10,7 +10,7 @@
   // backend values the counts with poe2scout's rates (no trade search, no clipboard) and
   // keeps the snapshots locally (wealth.json, capped). The chart is a small SVG, no library.
   import { invoke } from "@tauri-apps/api/core";
-  import { fmtNum, iconOf, loadMoney, money, short, unitOf, unitValue } from "./money.svelte";
+  import { fmtNum, iconOf, loadMoney, money, short, unitOf, unitValue } from "./moneyStore.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";

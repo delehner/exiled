@@ -25,7 +25,7 @@
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
   import TelemetryToggle from "./TelemetryToggle.svelte";
-  import { loadMoney, short, unitNames } from "./money.svelte";
+  import { loadMoney, short, unitNames } from "./moneyStore.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */

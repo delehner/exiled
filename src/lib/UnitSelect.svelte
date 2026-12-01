@@ -3,7 +3,7 @@
   // Currency unit picker of one view: money there is shown in this unit and budgets are
   // typed in it. The choice is remembered per view (settings.json); Settings has the
   // default. Changing it sends nothing to the game and starts no trade search.
-  import { iconOf, loadMoney, money, setUnit, short, unitNames, unitOf } from "./money.svelte";
+  import { iconOf, loadMoney, money, setUnit, short, unitNames, unitOf } from "./moneyStore.svelte";
   import GameIcon from "./GameIcon.svelte";
   import type { UnitView } from "./types";
 
