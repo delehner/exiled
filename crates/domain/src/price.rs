@@ -72,11 +72,27 @@ pub struct BuildCostSummary {
     pub unit: Option<String>,
     pub divine_price: Option<f64>,
     pub slots: Vec<SlotCostSummary>,
-    /// Totals per tier, in `unit`, over the priced slots only.
+    /// Totals per tier, in `unit`, compared on the same slots: only the
+    /// `compared_slots` priced in all three tiers, so budget ≤ recommended ≤ ideal. With
+    /// `not_compared > 0` they are a lower bound of the build's price.
     pub budget: Option<f64>,
     pub recommended: Option<f64>,
     pub ideal: Option<f64>,
-    /// Slots left out of each total (not priced, or in a currency that can't be
+    /// Slots priced in all three tiers (the ones the totals above sum).
+    #[serde(default)]
+    pub compared_slots: usize,
+    /// Slots left out of the totals above: not priced in every tier.
+    #[serde(default)]
+    pub not_compared: usize,
+    /// Each tier's own sum, over every slot it has a price for. Tiers may sum different
+    /// slots, so these are never compared with one another.
+    #[serde(default)]
+    pub budget_own: Option<f64>,
+    #[serde(default)]
+    pub recommended_own: Option<f64>,
+    #[serde(default)]
+    pub ideal_own: Option<f64>,
+    /// Slots left out of each tier's own sum (not priced, or in a currency that can't be
     /// converted).
     pub budget_missing: usize,
     pub recommended_missing: usize,

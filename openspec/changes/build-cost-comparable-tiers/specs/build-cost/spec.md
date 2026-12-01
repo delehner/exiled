@@ -2,7 +2,7 @@
 
 ### Requirement: Totais por tier
 
-Cada tier SHALL ter, na moeda base do poe2scout, o total próprio (seus slots com preço; os outros em `missing`) e o comparado (só slots com preço nos três tiers). A view SHALL comparar os tiers só pelo comparado, com "≥" e "+N" quando algum slot fica de fora, e mostrar o próprio à parte. Sem poe2scout, sem total.
+Cada tier SHALL ter, na moeda base do poe2scout, o total próprio (seus slots com preço; os outros em `missing`) e o comparado (só slots com preço nos três tiers). A view SHALL comparar os tiers só pelo comparado, com "≥" e "+N" quando algum slot fica de fora, e mostrar o próprio à parte. Sem poe2scout, sem total. A captura não lê a área de transferência nem envia nada ao jogo.
 
 Código: `crates/pricing/src/build_cost.rs` (`TierTotal`, `BuildCost::settle`), `src/lib/BuildCostPanel.svelte`
 

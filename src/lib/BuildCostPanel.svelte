@@ -239,7 +239,8 @@
     return k
       ? cells.flatMap((c) => {
           const sc = costOf(c.slot);
-          const v = sc ? sc.price[tier] : null;
+          // Only the slots priced in every tier: the bar splits the compared total.
+          const v = sc && TIERS.every((x) => sc.price[x] !== null) ? sc.price[tier] : null;
           return v !== null && v > 0
             ? [{ id: c.slot, value: v, tone: c.need === "high" ? "bad" : c.need === "mid" ? "caution" : c.need === "ok" ? "good" : "neutral", label: `${slotName(c.slot)}: ${fmtBase(v, k)}` } satisfies BarPart]
             : [];
@@ -387,7 +388,7 @@
       </div>
     </div>
     {#if parts.length}
-      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(parts.reduce((n, p) => n + p.value, 0), cost) : ""} />
+      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? atLeast(fmtBase(total.compared, cost)) : ""} />
     {/if}
   {/if}
 

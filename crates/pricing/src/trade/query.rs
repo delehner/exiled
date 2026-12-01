@@ -158,6 +158,14 @@ impl StatIndex {
         let mut skipped = Vec::new();
         let mut lines = 0;
 
+        // Desecrated lines: the trade list keeps them in their own `desecrated` group,
+        // so they are not summed into an explicit filter (see [`merge`]).
+        let desecrated = |line: &ModLine| {
+            item.modifiers
+                .iter()
+                .filter(|m| m.desecrated)
+                .any(|m| m.lines.iter().any(|l| std::ptr::eq(l, line)))
+        };
         for block in blocks(item) {
             let group = block.group;
             lines += block.lines.len();
@@ -176,7 +184,8 @@ impl StatIndex {
                         .map(|l| l.text.as_str())
                         .collect::<Vec<_>>()
                         .join(", ");
-                    merge(&mut stats, id, &label, value);
+                    let state = block.lines[i..i + n].iter().all(|l| desecrated(l));
+                    merge(&mut stats, id, &label, value, state);
                     i += n;
                     continue;
                 }
@@ -187,7 +196,7 @@ impl StatIndex {
                     continue;
                 }
                 match self.match_lines(group, &[line], local) {
-                    Some((id, value)) => merge(&mut stats, id, &line.text, value),
+                    Some((id, value)) => merge(&mut stats, id, &line.text, value, desecrated(line)),
                     None => skipped.push(line.text.clone()),
                 }
             }
@@ -592,22 +601,38 @@ struct Matched {
     id: String,
     labels: Vec<String>,
     value: Option<f64>,
+    /// Every line behind `value` is desecrated.
+    desecrated: bool,
 }
 
 /// Same stat twice (e.g. two lines of one hybrid): one filter with the summed value.
-fn merge(stats: &mut Vec<Matched>, id: String, label: &str, value: Option<f64>) {
+///
+/// A desecrated line is not summed with plain lines of the same stat: the trade list keeps
+/// desecrated mods in their own group (`desecrated.stat_…`), and whether an explicit
+/// filter counts them is not known, so a summed minimum could miss the very same item.
+/// The filter keeps the plain lines' value (the desecrated line stays in the label);
+/// a stat with only desecrated lines keeps theirs.
+fn merge(stats: &mut Vec<Matched>, id: String, label: &str, value: Option<f64>, desecrated: bool) {
     match stats.iter_mut().find(|m| m.id == id) {
         Some(existing) => {
             existing.labels.push(label.to_string());
-            existing.value = match (existing.value, value) {
-                (Some(a), Some(b)) => Some(a + b),
-                (a, b) => a.or(b),
-            }
+            existing.value = match (existing.desecrated, desecrated) {
+                // A desecrated line next to plain ones: left out of the value.
+                (false, true) => existing.value,
+                // The first plain line replaces the desecrated value.
+                (true, false) => value,
+                _ => match (existing.value, value) {
+                    (Some(a), Some(b)) => Some(a + b),
+                    (a, b) => a.or(b),
+                },
+            };
+            existing.desecrated &= desecrated;
         }
         None => stats.push(Matched {
             id,
             labels: vec![label.to_string()],
             value,
+            desecrated,
         }),
     }
 }
@@ -1273,13 +1298,39 @@ mod tests {
     #[test]
     fn same_stat_twice_joins_labels_and_sums() {
         let mut stats = Vec::new();
-        merge(&mut stats, "explicit.a".into(), "+5 to X", Some(5.0));
-        merge(&mut stats, "explicit.a".into(), "+3 to X", Some(3.0));
-        merge(&mut stats, "explicit.b".into(), "Y", None);
+        merge(&mut stats, "explicit.a".into(), "+5 to X", Some(5.0), false);
+        merge(&mut stats, "explicit.a".into(), "+3 to X", Some(3.0), false);
+        merge(&mut stats, "explicit.b".into(), "Y", None, false);
         assert_eq!(stats.len(), 2);
         assert_eq!(stats[0].labels.join(" / "), "+5 to X / +3 to X");
         assert_eq!(stats[0].value, Some(8.0));
         assert_eq!(stats[1].value, None);
+    }
+
+    #[test]
+    fn a_desecrated_line_is_not_summed_with_plain_ones() {
+        // Either order: the plain lines' value, both labels.
+        for order in [[false, true], [true, false]] {
+            let mut stats = Vec::new();
+            for desecrated in order {
+                let (label, v) = if desecrated {
+                    ("94% desecrated", 94.0)
+                } else {
+                    ("41%", 41.0)
+                };
+                merge(&mut stats, "explicit.ev".into(), label, Some(v), desecrated);
+            }
+            assert_eq!(stats.len(), 1);
+            assert_eq!(stats[0].value, Some(41.0), "{order:?}");
+            assert_eq!(stats[0].labels.len(), 2);
+            assert!(!stats[0].desecrated);
+        }
+        // Only desecrated lines: their own (summed) value.
+        let mut stats = Vec::new();
+        merge(&mut stats, "explicit.ev".into(), "a", Some(10.0), true);
+        merge(&mut stats, "explicit.ev".into(), "b", Some(5.0), true);
+        assert_eq!(stats[0].value, Some(15.0));
+        assert!(stats[0].desecrated);
     }
 
     #[test]
