@@ -33,6 +33,18 @@ pub fn virtual_key(name: &str) -> Option<u16> {
     }
 }
 
+/// The key the inventory hook must observe now, or `None` for no hook: only while the
+/// game runs and the **Inventory icons** setting is on, and only for a usable key. The shell
+/// recomputes it under one lock on every change (game start and end, settings save), so the
+/// last change always wins.
+pub fn watched_key(icons_on: bool, in_game: bool, key: &str) -> Option<u16> {
+    if icons_on && in_game {
+        virtual_key(key)
+    } else {
+        None
+    }
+}
+
 /// Escape, which closes the game's panels: the icons hide with it.
 pub const VK_ESCAPE: u16 = 0x1B;
 
@@ -49,6 +61,15 @@ mod tests {
         assert_eq!(virtual_key("F12"), Some(0x7B));
         assert_eq!(virtual_key("tab"), Some(0x09));
         assert_eq!(virtual_key(DEFAULT_INVENTORY_KEY), Some(0x49));
+    }
+
+    #[test]
+    fn hook_only_with_the_game_and_the_setting() {
+        assert_eq!(watched_key(true, true, "I"), Some(0x49));
+        assert_eq!(watched_key(false, true, "I"), None);
+        assert_eq!(watched_key(true, false, "I"), None);
+        assert_eq!(watched_key(false, false, "I"), None);
+        assert_eq!(watched_key(true, true, "Ctrl+I"), None);
     }
 
     #[test]

@@ -126,7 +126,7 @@ Código: `src-tauri/src/settings.rs` (`F2Opens`, testes), `src/lib/SettingsPanel
 
 ### Requirement: Itens lembrados por célula do inventário
 
-Com "Ícones no inventário" ligado, cada aperto do Selecionar item com o cursor sobre a grade 12×5 do inventário SHALL lembrar o item na célula sob o cursor, com a seta e o preço quando chegarem. A célula MUST vir só da posição do cursor no aperto, da área cliente da janela do jogo e do layout; nada é lido da tela e nenhuma entrada nova é enviada.
+Com "Ícones no inventário" ligado e o inventário aberto pela sua tecla (há menos de 5 min, sem Esc nem a tecla de novo), cada F2 sobre a grade 12×5 SHALL lembrar o item na célula sob o cursor. A célula MUST vir só do cursor no aperto, da área cliente do jogo e do layout; nada é lido da tela.
 
 Código: `src-tauri/src/inventory.rs` (`remember`, `set_price`), `crates/domain/src/inventory.rs` (`grid`, `Grid::cell_at`)
 
@@ -138,6 +138,11 @@ Código: `src-tauri/src/inventory.rs` (`remember`, `set_price`), `crates/domain/
 #### Scenario: Aperto fora do inventário
 
 - **WHEN** o cursor está no baú ou no vendedor
+- **THEN** nada é lembrado
+
+#### Scenario: Inventário fechado
+
+- **WHEN** o jogador não abriu o inventário pela tecla e aperta F2 num rótulo do chão na área da grade
 - **THEN** nada é lembrado
 
 ### Requirement: Entradas velhas saem
@@ -171,7 +176,12 @@ Código: `crates/domain/src/inventory.rs`, `src-tauri/src/inventory.rs` (`invent
 
 A tecla do inventário (padrão `I`) SHALL ser observada por um hook de baixo nível que MUST sempre passá-la adiante, nunca registrada como atalho. O hook SHALL repassar só ela e Esc, só o primeiro key-down, nunca teclas injetadas, e existir só com o jogo rodando e a opção ligada (ADR 0012).
 
-Código: `src-tauri/src/inventory.rs` (`hook`, `apply`), `crates/hotkey/src/watch.rs`
+Código: `src-tauri/src/inventory.rs` (`hook`, `apply`), `crates/hotkey/src/watch.rs` (`watched_key`)
+
+#### Scenario: Corrida entre o fim do jogo e um salvamento
+
+- **WHEN** o jogo fecha enquanto o jogador desliga "Ícones no inventário"
+- **THEN** o hook fica desligado: início, fim do jogo e salvamento recalculam o estado em série (`hotkey::watch::watched_key`)
 
 #### Scenario: O jogo recebe a tecla
 

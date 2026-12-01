@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "hud",
-  "description": "Mini HUD: listens to the hud and hud-fade events. Its UI only calls get_hud, hud_open and hud_hold (and reads currency icons and rates like the overlay); it never moves, resizes or shows itself (Rust does).",
+  "description": "Mini HUD: listens to the hud and hud-fade events and calls only its own commands (the badge, the calibration clicks) and the currency icons and rates its prices are drawn with. It never moves, resizes or shows itself (Rust does).",
   "windows": ["hud"],
-  "permissions": ["core:event:default"]
+  "permissions": [
+    "core:event:default",
+    "allow-get-hud",
+    "allow-hud-open",
+    "allow-hud-hold",
+    "allow-inventory-calibrate-click",
+    "allow-inventory-calibrate-cancel",
+    "allow-get-currency-rates",
+    "allow-get-unit-prefs",
+    "allow-get-icon"
+  ]
 }

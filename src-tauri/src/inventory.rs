@@ -37,6 +37,9 @@ use crate::{OVERLAY, State, settings};
 const ICONS_FOR: Duration = Duration::from_secs(30);
 /// How long a calibration waits for the inventory key and then for the two clicks.
 const CALIBRATION_FOR: Duration = Duration::from_secs(90);
+/// The inventory counts as open this long after the inventory key opened it (the player may
+/// close it some other way exiled cannot see).
+const OPEN_FOR: Duration = Duration::from_secs(300);
 
 /// What is remembered about an item.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +62,19 @@ pub struct Inventory {
     /// Bumped by each calibration, so an old timeout does not end a new one.
     calibration_id: AtomicU64,
     watching: AtomicBool,
+    /// Held while the hook is started or stopped, so the last game start, game end or
+    /// settings save always wins (`apply`).
+    applying: Mutex<()>,
+    /// When the inventory key last opened the inventory (`None` = believed closed). A press
+    /// is remembered only while it is believed open: the same screen area also holds ground
+    /// labels and other panels.
+    opened: Mutex<Option<Instant>>,
+}
+
+impl Inventory {
+    fn believed_open(&self) -> bool {
+        lock(&self.opened).is_some_and(|at| at.elapsed() < OPEN_FOR)
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -106,7 +122,13 @@ pub fn remember(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64) {
     if !settings.inventory_icons {
         return;
     }
-    let (Some(inv), Some(client)) = (inventory(app), game::client_rect()) else {
+    let Some(inv) = inventory(app) else {
+        return;
+    };
+    if !inv.believed_open() {
+        return;
+    }
+    let Some(client) = game::client_rect() else {
         return;
     };
     let Ok(cursor) = app.cursor_position() else {
@@ -163,28 +185,37 @@ pub fn forget_all(app: &AppHandle) {
 
 /// Starts or stops observing the inventory key: only while the game runs and the setting
 /// is on. Called at the game's start and end and when the settings change.
+///
+/// Every caller (game start, game end, settings save) goes through here under one lock and
+/// reads the settings and the game state inside it, after the caller changed them: two
+/// calls racing can no longer leave the hook on with the setting off or the game gone.
 pub fn apply(app: &AppHandle) {
-    let Some(state) = app.try_state::<Arc<State>>() else {
+    let (Some(state), Some(inv)) = (app.try_state::<Arc<State>>(), inventory(app)) else {
         return;
     };
+    let _one_at_a_time = lock(&inv.applying);
     let settings = state.settings();
-    let on = settings.inventory_icons && crate::lifecycle::in_game(app);
-    if let Some(inv) = inventory(app) {
-        inv.watching.store(on, Ordering::SeqCst);
-    }
-    match hotkey::watch::virtual_key(&settings.inventory_key).filter(|_| on) {
+    let key = hotkey::watch::watched_key(
+        settings.inventory_icons,
+        crate::lifecycle::in_game(app),
+        &settings.inventory_key,
+    );
+    inv.watching.store(key.is_some(), Ordering::SeqCst);
+    match key {
         Some(vk) => game::watch(app, vk),
         None => game::unwatch(),
     }
 }
 
-/// The game is gone: the key is no longer observed and the session's items are forgotten.
+/// The game is gone (`lifecycle` already set it so): the hook stops through [`apply`] and
+/// the session's items are forgotten.
 pub fn exited(app: &AppHandle) {
-    game::unwatch();
+    apply(app);
     forget_all(app);
     if let Some(inv) = inventory(app) {
         *lock(&inv.calibrating) = None;
         *lock(&inv.first_click) = None;
+        *lock(&inv.opened) = None;
     }
 }
 
@@ -201,6 +232,8 @@ fn on_key(app: &AppHandle, vk: u16) {
     }
     let showing = hud::showing(app);
     if vk == hotkey::watch::VK_ESCAPE {
+        // Escape closes the game's panels, the inventory included.
+        *lock(&inv.opened) = None;
         if matches!(
             showing,
             Some(hud::Showing::Inventory | hud::Showing::Calibrate)
@@ -216,16 +249,22 @@ fn on_key(app: &AppHandle, vk: u16) {
     };
     let calibrating = lock(&inv.calibrating).is_some_and(|until| Instant::now() < until);
     if calibrating {
+        *lock(&inv.opened) = Some(Instant::now());
         if showing != Some(hud::Showing::Calibrate) {
             *lock(&inv.first_click) = None;
             hud::show_calibration(app, client, 0);
         }
         return;
     }
-    if showing == Some(hud::Showing::Inventory) {
-        hud::hide(app);
+    // The key toggles the inventory: it was open, so this press closes it.
+    if inv.believed_open() {
+        *lock(&inv.opened) = None;
+        if showing == Some(hud::Showing::Inventory) {
+            hud::hide(app);
+        }
         return;
     }
+    *lock(&inv.opened) = Some(Instant::now());
     let Some(state) = app.try_state::<Arc<State>>() else {
         return;
     };
@@ -270,12 +309,16 @@ pub fn inventory_calibrate_start(app: AppHandle) -> Result<(), String> {
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(CALIBRATION_FOR)).await;
+        // Ends this calibration even when its flag was already cleared (a failed save):
+        // the view never stays over the game.
         if let Some(inv) = inventory(&app2)
             && inv.calibration_id.load(Ordering::SeqCst) == id
-            && lock(&inv.calibrating).take().is_some()
-            && hud::showing(&app2) == Some(hud::Showing::Calibrate)
         {
-            hud::hide(&app2);
+            *lock(&inv.calibrating) = None;
+            *lock(&inv.first_click) = None;
+            if hud::showing(&app2) == Some(hud::Showing::Calibrate) {
+                hud::hide(&app2);
+            }
         }
     });
     Ok(())
@@ -305,7 +348,12 @@ pub async fn inventory_calibrate_click(
         return Ok(false);
     };
     *lock(&inv.calibrating) = None;
-    save_calibration(state.inner(), Some(calibration), client).await?;
+    if let Err(e) = save_calibration(state.inner(), Some(calibration), client).await {
+        // The view must not stay over the game waiting for clicks that do nothing.
+        hud::hide(&app);
+        log::warn!("could not save the inventory calibration: {e}");
+        return Err(e);
+    }
     hud::toast(&app, hud::Toast::Calibrated);
     Ok(true)
 }
@@ -504,6 +552,10 @@ mod game {
 
         pub fn watch(app: &AppHandle, vk: u16) {
             KEY.store(vk, Ordering::SeqCst);
+            // A key-up missed while the hook was off (or the key changed) must not swallow
+            // the next press as a repeat.
+            KEY_DOWN.store(false, Ordering::SeqCst);
+            ESC_DOWN.store(false, Ordering::SeqCst);
             TX.get_or_init(|| {
                 let (tx, rx) = sync_channel::<u16>(8);
                 let app = app.clone();
