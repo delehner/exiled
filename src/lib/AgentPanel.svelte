@@ -8,6 +8,8 @@
   import { listen } from "@tauri-apps/api/event";
   import type { PriceOrigin } from "./domain";
   import { SETTINGS_EVENT, type Settings } from "./types";
+  import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
 
   interface Props {
     /** Pre-fills the message box (never sent without a click). */
@@ -155,31 +157,64 @@
     return where ? `${tool.name} · ${where}` : tool.name;
   }
 
+  const SUGGESTIONS = ["agent.suggest.upgrade", "agent.suggest.craft", "agent.suggest.spend"] as const;
+  let box = $state<HTMLTextAreaElement | null>(null);
+  function suggest(text: string) {
+    input = text;
+    box?.focus();
+  }
+  const NETWORK_GLYPH: Record<string, string> = { local: "●", aggregated: "◆", trade: "▲" };
+  const NETWORK_TONE: Record<string, "good" | "info" | "caution"> = { local: "good", aggregated: "info", trade: "caution" };
+
   const sharing = $derived(settings?.assistant_share_progress && settings?.log_enabled);
 </script>
 
 <section class="agent" aria-label={t("app.tab.agent")}>
-  <p class="sent">{sharing ? t("agent.sentWithProgress") : t("agent.sent")}</p>
-
+  <div class="status">
+    {#if hasKey === false}
+      <Chip tone="bad" glyph="×">{t("agent.chip.noKey")}</Chip>
+    {:else if hasKey}
+      <Chip tone="good" glyph="✓">{t("agent.chip.keySet")}</Chip>
+    {/if}
+    {#if settings}
+      <Chip tone={settings.trade_enabled ? "caution" : "good"} glyph={settings.trade_enabled ? "▲" : "●"}
+        >{settings.trade_enabled ? t("agent.chip.tradeOn") : t("agent.chip.tradeOff")}</Chip
+      >
+      <Chip tone={sharing ? "caution" : "good"} glyph={sharing ? "▲" : "●"}>{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</Chip>
+    {/if}
+    <InfoTip label={t("agent.sentLabel")}>
+      <p>{sharing ? t("agent.sentWithProgress") : t("agent.sent")}</p>
+      <p>{t("agent.ownKey")}</p>
+    </InfoTip>
+  </div>
   {#if hasKey === false}
-    <p class="muted">
-      {t("agent.ownKey")}
-      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
-    </p>
+    <p class="muted"><button class="link" onclick={onopensettings}>{t("agent.addKey")}</button></p>
+  {/if}
+
+  {#if !lines.length && hasKey}
+    <ul class="suggest" aria-label={t("agent.suggest.label")}>
+      {#each SUGGESTIONS as key}
+        <li><button type="button" onclick={() => suggest(t(key))}>{t(key)}</button></li>
+      {/each}
+    </ul>
   {/if}
 
   <div class="lines" bind:this={list} aria-live="polite">
     {#each lines as line, i (i)}
       <div class="line {line.role}" class:error={line.error}>
         {#if line.role === "assistant" && !line.text && running && i === lines.length - 1}
-          <span class="muted">{t("agent.thinking")}</span>
+          <span class="muted"><span class="spin" aria-hidden="true"></span>{t("agent.thinking")}</span>
         {:else}
           <p>{line.text}</p>
         {/if}
         {#if line.tools.length}
           <ul class="tools" aria-label={t("agent.tools")}>
             {#each line.tools as tool}
-              <li class:failed={!tool.ok} title={tool.error ?? ""}>{toolLabel(tool)}</li>
+              <li title={tool.error ?? ""}>
+                <Chip tone={tool.ok ? (NETWORK_TONE[tool.network ?? ""] ?? "info") : "bad"} glyph={tool.ok ? (NETWORK_GLYPH[tool.network ?? ""] ?? "◆") : "×"}
+                  >{toolLabel(tool)}</Chip
+                >
+              </li>
             {/each}
           </ul>
         {/if}
@@ -190,6 +225,7 @@
 
   <div class="compose">
     <textarea
+      bind:this={box}
       bind:value={input}
       onkeydown={onKey}
       rows="2"
@@ -214,7 +250,6 @@
     flex-direction: column;
     gap: 6px;
   }
-  .sent,
   .muted {
     margin: 0;
     font-size: var(--fs-xs);
@@ -248,16 +283,40 @@
     margin: 4px 0 0;
     padding: 0;
   }
-  .tools li {
-    font-size: var(--fs-2xs);
-    padding: 0 4px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    color: var(--accent);
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
   }
-  .tools li.failed {
-    color: var(--text-muted);
-    text-decoration: line-through;
+  .suggest {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .suggest button {
+    padding: 4px 12px;
+    border-radius: 16px;
+    font-size: var(--fs-sm);
+    text-align: left;
+  }
+  .spin {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 6px;
+    border: 2px solid var(--line-strong);
+    border-top-color: var(--primary-strong);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .compose {
     display: flex;

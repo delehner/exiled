@@ -4,6 +4,8 @@
   import { textOf } from "./i18n/text";
   import { rows } from "./craftFlow";
   import CraftIcon from "./CraftIcon.svelte";
+  import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import { iconOf } from "./money.svelte";
   import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
   // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
@@ -136,7 +138,10 @@
 </script>
 
 <div class="flow" bind:this={root} role="group" aria-label={t("craft.flow.label")}>
-  {#if plan.flow_approximate}<p class="approx" role="note">{t("craft.flow.approx")}</p>{/if}
+  {#if plan.flow_approximate}<p class="approx">
+      <Chip tone="caution" glyph="!">{t("craft.flow.approxShort")}</Chip>
+      <InfoTip label={t("common.moreInfo")}>{t("craft.flow.approx")}</InfoTip>
+    </p>{/if}
   {#if isPolicy}<p class="policy" role="note">{t("craft.flow.policyNote")}</p>{/if}
   <div class="end base">
     <strong>{t("craft.flow.start")}</strong>
@@ -263,12 +268,11 @@
     font-size: var(--fs-xs);
   }
   .approx {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
     margin: 0 0 6px;
-    padding: 4px 8px;
-    color: var(--warn);
-    background: var(--warn-bg);
-    border: 1px solid var(--warn-line);
-    border-radius: var(--radius);
   }
   .policy {
     margin: 0 0 6px;
