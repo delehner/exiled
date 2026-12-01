@@ -1085,3 +1085,224 @@ fn stop_reasons_carry_a_code() {
     assert_eq!(text.params["wait"], "5");
     assert_eq!(cancelled().1.code, "cost_cancelled");
 }
+
+// --- test17: Budget looked dearer than Recommended and Ideal --------------------------
+//
+// The saved result of that run (`build_price_test17.json`, trade search links removed):
+// Budget 22 191 ex (Weapon 1 142 ex, Gloves 22.5 div, Boots 1 ex plus the uniques),
+// Recommended and Ideal 12 889 ex (the uniques only: their Weapon 1 and Gloves searches
+// found no listings, Boots and the rest stayed pending when the rate limit stopped the
+// run). Each tier summed only the slots it had a price for.
+
+fn test17() -> BuildCost {
+    let (saved, note) = saved::SavedBuildPrices::from_json(&read("build_price_test17.json"));
+    assert_eq!(note, None);
+    saved.entries[0].cost.clone()
+}
+
+#[test]
+fn test17_own_sums_are_not_comparable() {
+    let cost = test17();
+    // The bug as seen: each tier's own sum has Budget above the others...
+    assert!(cost.totals.budget.value > cost.totals.recommended.value);
+    assert_eq!(cost.totals.recommended.value, cost.totals.ideal.value);
+    assert_eq!(cost.totals.budget.missing, 4);
+    assert_eq!(cost.totals.recommended.missing, 7);
+    // ...because they sum different slots: Weapon 1, Gloves and Boots only in Budget.
+    for name in ["Weapon 1", "Gloves", "Boots"] {
+        let s = slot(&cost, name);
+        assert!(s.price.budget.is_some(), "{name}");
+        assert!(s.price.recommended.is_none(), "{name}");
+        assert!(s.price.ideal.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn test17_tiers_are_compared_on_the_same_slots() {
+    let cost = test17();
+    // Only the 7 uniques have a price in every tier; the comparison sums those.
+    assert_eq!(cost.compared_slots, 7);
+    let t = &cost.totals;
+    assert!((t.budget.compared - 12_889.497_703_610_87).abs() < 1e-6);
+    assert!(t.budget.compared <= t.recommended.compared);
+    assert!(t.recommended.compared <= t.ideal.compared);
+    // Ideal equals Recommended because both priced exactly the uniques, not a fallback.
+    assert_eq!(t.recommended.compared, t.ideal.compared);
+    assert_eq!(t.recommended.value, t.recommended.compared);
+}
+
+#[test]
+fn test17_mixed_runs_are_marked() {
+    let cost = test17();
+    // 7 tiers kept from the run before (Weapon 1, Gloves, Boots's budget), uniques priced
+    // again ~6 minutes later.
+    assert_eq!(cost.reused, 7);
+    assert!(cost.mixed_runs);
+    let oldest = cost.oldest_price_at().unwrap();
+    let newest = cost.newest_price_at.unwrap();
+    assert_eq!(newest - oldest, 1_796_143_506 - 1_796_143_164);
+}
+
+/// One slot with the given base prices per tier (None: no listings).
+fn tiered(budget: Option<f64>, recommended: Option<f64>, ideal: Option<f64>) -> SlotCost {
+    let outcome = |v: Option<f64>| match v {
+        Some(v) => TierOutcome::Priced {
+            value: v,
+            unit: "Exalted Orb".into(),
+            base: Some(v),
+            listings: Some(3),
+            url: None,
+            at: Some(1_000),
+        },
+        None => TierOutcome::Failed {
+            reason: "no listings".into(),
+            transient: false,
+        },
+    };
+    SlotCost {
+        slots: vec!["Gloves".into()],
+        name: "Blood Talons".into(),
+        rarity: Rarity::Rare,
+        source: PriceSource::Trade,
+        tiers: PerTier {
+            budget: outcome(budget),
+            recommended: outcome(recommended),
+            ideal: outcome(ideal),
+        },
+        skipped_mods: Vec::new(),
+        price: PerTier::default(),
+        capped: PerTier::default(),
+    }
+}
+
+fn settled(slots: Vec<SlotCost>, reused: usize) -> BuildCost {
+    let mut cost = test17();
+    cost.slots = slots;
+    cost.reused = reused;
+    cost.settle();
+    cost
+}
+
+#[test]
+fn a_tier_above_a_stricter_one_is_capped_and_flagged() {
+    // Gloves at 22.5 div in Budget (10 listings) and 9 div in Recommended (3 listings:
+    // the median of fewer, cheaper ones): Budget is shown at Recommended's price.
+    let cost = settled(vec![tiered(Some(9_159.0), Some(3_663.0), Some(5_000.0))], 0);
+    let s = &cost.slots[0];
+    assert_eq!(s.price.budget, Some(3_663.0));
+    assert!(s.capped.budget);
+    assert_eq!(s.price.recommended, Some(3_663.0));
+    assert!(!s.capped.recommended && !s.capped.ideal);
+    // The listing price itself is kept for the detail.
+    assert!(matches!(s.tiers.budget, TierOutcome::Priced { base: Some(b), .. } if b == 9_159.0));
+    assert_eq!(cost.totals.budget.compared, 3_663.0);
+
+    // Ideal cheaper than Recommended: both lower tiers come down to it.
+    let cost = settled(vec![tiered(Some(9_159.0), Some(3_663.0), Some(2_000.0))], 0);
+    let s = &cost.slots[0];
+    assert_eq!(s.price.budget, Some(2_000.0));
+    assert_eq!(s.price.recommended, Some(2_000.0));
+    assert!(s.capped.budget && s.capped.recommended && !s.capped.ideal);
+
+    // Recommended with no listings: Budget is checked against Ideal.
+    let cost = settled(vec![tiered(Some(9_159.0), None, Some(5_000.0))], 0);
+    assert_eq!(cost.slots[0].price.budget, Some(5_000.0));
+    assert!(cost.slots[0].capped.budget);
+    // In order already: nothing changes.
+    let cost = settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 0);
+    assert_eq!(cost.slots[0].capped, PerTier::default());
+    assert_eq!(cost.slots[0].price.budget, Some(1.0));
+}
+
+#[test]
+fn compared_totals_keep_the_tier_order_whatever_is_priced() {
+    let cost = settled(
+        vec![
+            tiered(Some(9_159.0), None, None),
+            tiered(Some(10.0), Some(20.0), Some(30.0)),
+            tiered(Some(50.0), Some(40.0), None),
+            tiered(Some(5.0), Some(4.0), Some(6.0)),
+        ],
+        0,
+    );
+    assert_eq!(cost.compared_slots, 2);
+    let t = &cost.totals;
+    assert_eq!(
+        (t.budget.compared, t.recommended.compared, t.ideal.compared),
+        (14.0, 24.0, 36.0)
+    );
+    // Own sums: budget has every slot, ideal two.
+    assert_eq!(
+        (t.budget.missing, t.recommended.missing, t.ideal.missing),
+        (0, 1, 2)
+    );
+    assert_eq!(t.budget.value, 9_159.0 + 10.0 + 40.0 + 4.0);
+}
+
+#[test]
+fn prices_far_apart_are_mixed_runs() {
+    let mut late = tiered(Some(1.0), Some(2.0), Some(3.0));
+    if let TierOutcome::Priced { at, .. } = &mut late.tiers.ideal {
+        *at = Some(1_000 + CACHE_TTL.as_secs());
+    }
+    assert!(settled(vec![late], 0).mixed_runs);
+    // One run, minutes apart and nothing kept: not mixed.
+    let cost = settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 0);
+    assert!(!cost.mixed_runs);
+    // Kept from an earlier run: mixed, however close.
+    assert!(settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 1).mixed_runs);
+}
+
+#[test]
+fn test17_gear_searches_nest_from_budget_to_ideal() {
+    // The searches behind those prices: no bug made Budget's gloves dear. Budget keeps
+    // the gloves' main mods (life, dexterity and the +2 to Level of all Projectile
+    // Skills, at least +1), and gloves with a projectile skill level (a Marksman
+    // modifier) are rare on trade. Every tier asks for at least what the tier below asks,
+    // so its listings are a subset of the lower tier's.
+    let xml = read("pob_test17_gear.xml");
+    let build = build::parse_xml(&xml).unwrap();
+    let fake = FakeTrade::new();
+    let mut seen = 0;
+    for e in build.equipped_items() {
+        let mut item = e.item.expect("parses");
+        item.item_class = item_class(&e.slots[0], &item.base_type).map(str::to_string);
+        let search = fake.index.filters(&item, RareOptions::default()).unwrap();
+        let tiers = PerTier::from_fn(|t| tier_filters(&search.filters, t));
+        let on = |f: &TradeFilters| -> Vec<(String, Option<f64>)> {
+            f.stats
+                .iter()
+                .filter(|s| s.enabled)
+                .map(|s| (s.id.clone(), s.min))
+                .collect()
+        };
+        for (lower, upper) in [
+            (&tiers.budget, &tiers.recommended),
+            (&tiers.recommended, &tiers.ideal),
+        ] {
+            assert_eq!(lower.category, upper.category);
+            assert_eq!(lower.rarity, upper.rarity);
+            for (id, min) in on(lower) {
+                let up = on(upper).into_iter().find(|(u, _)| *u == id);
+                let (_, up_min) = up.unwrap_or_else(|| panic!("{id} dropped above"));
+                assert!(min.unwrap_or(0.0) <= up_min.unwrap_or(0.0), "{id}");
+            }
+        }
+        if e.slots[0] == "Gloves" {
+            assert_eq!(
+                on(&tiers.budget)
+                    .iter()
+                    .map(|(id, min)| (id.as_str(), *min))
+                    .collect::<Vec<_>>(),
+                vec![
+                    ("pseudo.pseudo_total_life", Some(32.0)),
+                    ("pseudo.pseudo_total_dexterity", Some(15.0)),
+                    ("explicit.stat_1202301673", Some(1.0)),
+                ]
+            );
+            assert_eq!(tiers.budget.category.as_deref(), Some("armour.gloves"));
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 3);
+}

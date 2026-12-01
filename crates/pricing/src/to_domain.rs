@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 
-use crate::{BuildCost, PriceSource, Pricer, Quote, Snapshot, TierOutcome};
+use crate::{BuildCost, PriceSource, Pricer, Quote, Snapshot};
 
 impl Pricer {
     /// The poe2scout snapshot, for features that need [`Rates`] (craft costs, upgrade
@@ -73,9 +73,10 @@ impl BuildCost {
                         PriceSource::Trade => Some(PriceOrigin::Trade),
                         PriceSource::None => None,
                     },
-                    budget: base(&slot.tiers.budget),
-                    recommended: base(&slot.tiers.recommended),
-                    ideal: base(&slot.tiers.ideal),
+                    // As shown: a tier never above a higher one (`BuildCost::settle`).
+                    budget: slot.price.budget,
+                    recommended: slot.price.recommended,
+                    ideal: slot.price.ideal,
                 })
                 .collect(),
             budget: total(self.totals.budget.value),
@@ -117,19 +118,12 @@ impl QuoteSource {
     }
 }
 
-fn base(outcome: &TierOutcome) -> Option<f64> {
-    match outcome {
-        TierOutcome::Priced { base, .. } => *base,
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::{Entry, PerTier, SlotCost, TierTotal};
+    use crate::{Entry, PerTier, SlotCost, TierOutcome, TierTotal};
 
     fn snapshot() -> Snapshot {
         let mut currency = HashMap::new();
@@ -196,10 +190,12 @@ mod tests {
                 budget: TierTotal {
                     value: 10.0,
                     missing: 0,
+                    compared: 0.0,
                 },
                 recommended: TierTotal {
                     value: 10.0,
                     missing: 2,
+                    compared: 0.0,
                 },
                 ideal: TierTotal::default(),
             },
@@ -209,6 +205,9 @@ mod tests {
             stopped_text: None,
             priced_at: 0,
             reused: 0,
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
         };
         let summary = cost.summary();
         assert!(summary.partial);
@@ -246,7 +245,7 @@ mod tests {
             url: None,
             at: None,
         };
-        let cost = BuildCost {
+        let mut cost = BuildCost {
             league: Some("Standard".into()),
             unit: Some("Exalted Orb".into()),
             divine_price: Some(200.0),
@@ -261,11 +260,14 @@ mod tests {
                     ideal: TierOutcome::TradeDisabled,
                 },
                 skipped_mods: Vec::new(),
+                price: PerTier::default(),
+                capped: PerTier::default(),
             }],
             totals: PerTier {
                 budget: TierTotal {
                     value: 200.0,
                     missing: 0,
+                    compared: 0.0,
                 },
                 ..PerTier::default()
             },
@@ -275,7 +277,11 @@ mod tests {
             stopped_text: None,
             priced_at: 0,
             reused: 0,
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
         };
+        cost.settle();
         let summary = cost.summary();
         assert!(summary.partial);
         assert_eq!(summary.budget_missing, 0);

@@ -140,6 +140,8 @@ const slotCost = (slot: string, name: string, rarity: "rare" | "unique", b: numb
     ideal: priced(i, "Exalted Orb", i),
   },
   skipped_mods: [],
+  price: { budget: b, recommended: r, ideal: i } as { budget: number; recommended: number; ideal: number | null },
+  capped: { budget: false, recommended: false, ideal: false },
 });
 
 export const BUILD_COST: BuildCost = {
@@ -155,18 +157,22 @@ export const BUILD_COST: BuildCost = {
     {
       ...slotCost("Ring 1", "Storm Loop", "rare", 40, 160, 900),
       tiers: { budget: priced(40, "Exalted Orb", 40), recommended: priced(160, "Exalted Orb", 160), ideal: { status: "failed", reason: "no listings" } },
+      price: { budget: 40, recommended: 160, ideal: null },
     },
   ],
   totals: {
-    budget: { value: 268, missing: 0 },
-    recommended: { value: 948, missing: 0 },
-    ideal: { value: 3233, missing: 1 },
+    budget: { value: 268, missing: 0, compared: 228 },
+    recommended: { value: 948, missing: 0, compared: 788 },
+    ideal: { value: 3233, missing: 1, compared: 3233 },
   },
   trade_enabled: true,
   searches: 15,
   stopped: null,
   priced_at: NOW - 600,
   reused: 0,
+  compared_slots: 5,
+  newest_price_at: NOW - 600,
+  mixed_runs: false,
 };
 
 const craftPlan = (method: string, mean: number, p50: number, p90: number, chance: number, steps: string[]): CraftPlanSummary => ({

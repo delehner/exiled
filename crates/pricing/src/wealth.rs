@@ -518,6 +518,7 @@ mod tests {
                 recommended: TierTotal {
                     value: 1_000.0,
                     missing: 2,
+                    compared: 0.0,
                 },
                 ..PerTier::default()
             },
@@ -527,6 +528,9 @@ mod tests {
             stopped_text: None,
             priced_at: 42,
             reused: 0,
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
         }
     }
 
