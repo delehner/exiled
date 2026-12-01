@@ -41,6 +41,8 @@ pub struct Lifecycle {
     in_game: AtomicBool,
     /// The game window is minimized: no exiled window shows (read from any thread).
     minimized: AtomicBool,
+    /// The player closed the overlay while the game was minimized.
+    overlay_closed: AtomicBool,
     /// What hid at the minimize. Only taken off the main thread ([`sync_minimized`]): it is
     /// held across window calls, which wait for the main thread.
     watch: Mutex<MinimizeWatch>,
@@ -98,6 +100,11 @@ fn watch(app: &AppHandle) {
             Some(Change::Started) => started(app),
             Some(Change::Exited) => exited(app),
             None => {}
+        }
+        // A restarted game (another process) gets its own minimize hook.
+        #[cfg(windows)]
+        if in_game(app) {
+            win::rearm_minimize(app);
         }
         // The fallback of the minimize hook: a look at the game window's state.
         sync_minimized(app);
@@ -175,55 +182,43 @@ fn forget_minimize(app: &AppHandle) {
     if let Some(lifecycle) = app.try_state::<Lifecycle>() {
         lock(&lifecycle.watch).reset();
         lifecycle.minimized.store(false, Ordering::SeqCst);
+        lifecycle.overlay_closed.store(false, Ordering::SeqCst);
     }
 }
 
 /// Looks whether the game window is minimized now and, on a change, hides what is on
 /// screen or brings back what hid. Called by the minimize hook and by every look of the
-/// game watch (a repeat does nothing); never on the main thread (it waits for it).
+/// game watch (a repeat does nothing); never on the main thread (it waits for it). A look
+/// that does not find the game window (closed from the taskbar while minimized) changes
+/// nothing: the windows stay hidden until the game watch calls the game closed.
 pub(crate) fn sync_minimized(app: &AppHandle) {
     let Some(lifecycle) = app.try_state::<Lifecycle>() else {
         return;
     };
     let mut watch = lock(&lifecycle.watch);
-    let minimized = in_game(app) && game_iconic();
-    if minimized == watch.minimized() {
+    let look = if in_game(app) { game_iconic() } else { None };
+    if look.is_none_or(|minimized| minimized == watch.minimized()) {
         return;
     }
-    if minimized {
+    if look == Some(true) {
         // First, so nothing shows by itself from now on.
         lifecycle.minimized.store(true, Ordering::SeqCst);
-        let visible = |label: &str| {
-            app.get_webview_window(label)
-                .is_some_and(|w| w.is_visible().unwrap_or(false))
-        };
-        let showing = Windows {
-            overlay: visible(OVERLAY),
-            launcher: visible(overlay::LAUNCHER),
-            // Hides the HUD's window and keeps its view for the restore.
-            hud: crate::hud::suspend(app),
-        };
-        if let Some(Minimize::Hide(hide)) = watch.observe(true, showing, Windows::default()) {
+        lifecycle.overlay_closed.store(false, Ordering::SeqCst);
+        let showing = on_screen(app);
+        if let Some(Minimize::Hide(hide)) = watch.observe(look, showing, Windows::default()) {
             log::info!("Path of Exile 2 minimized: hiding {}", names(hide));
-            for (label, on) in [(OVERLAY, hide.overlay), (overlay::LAUNCHER, hide.launcher)] {
-                // A plain hide: the overlay's state (a gear capture, the view) stays.
-                if on
-                    && let Some(w) = app.get_webview_window(label)
-                    && let Err(e) = w.hide()
-                {
-                    log::warn!("could not hide the {label} window: {e}");
-                }
-            }
+            hide_windows(app, hide);
         }
     } else {
         let wanted = Windows {
-            overlay: true,
+            // Closed by the player while the game was minimized (tray, close button).
+            overlay: !lifecycle.overlay_closed.swap(false, Ordering::SeqCst),
             launcher: app
                 .try_state::<Arc<State>>()
                 .is_some_and(|s| s.settings().launcher_enabled),
             hud: crate::hud::resumable(app),
         };
-        let restored = watch.observe(false, Windows::default(), wanted);
+        let restored = watch.observe(look, Windows::default(), wanted);
         lifecycle.minimized.store(false, Ordering::SeqCst);
         if let Some(Minimize::Restore(back)) = restored {
             log::info!("Path of Exile 2 restored: showing {}", names(back));
@@ -231,6 +226,74 @@ pub(crate) fn sync_minimized(app: &AppHandle) {
         }
         // A guide prompt that waited while the game was minimized may show now.
         crate::active_guide::hud_free(app);
+    }
+}
+
+/// The exiled windows on screen now; the HUD's window is hidden on the way, keeping its
+/// view for the restore (`hud::suspend`).
+fn on_screen(app: &AppHandle) -> Windows {
+    let visible = |label: &str| {
+        app.get_webview_window(label)
+            .is_some_and(|w| w.is_visible().unwrap_or(false))
+    };
+    Windows {
+        overlay: visible(OVERLAY),
+        launcher: visible(overlay::LAUNCHER),
+        hud: crate::hud::suspend(app),
+    }
+}
+
+/// Hides the overlay and the launcher in `hide` (the HUD is hidden by [`on_screen`]). A
+/// plain hide: the overlay's state (a gear capture, the view) stays.
+fn hide_windows(app: &AppHandle, hide: Windows) {
+    for (label, on) in [(OVERLAY, hide.overlay), (overlay::LAUNCHER, hide.launcher)] {
+        if on
+            && let Some(w) = app.get_webview_window(label)
+            && let Err(e) = w.hide()
+        {
+            log::warn!("could not hide the {label} window: {e}");
+        }
+    }
+}
+
+/// After a hotkey's action (on the main thread): if the game was minimized meanwhile (its
+/// check ran just before the minimize), what the action showed hides too, on a thread of
+/// its own (the watch's lock is never taken on the main thread).
+pub fn after_hotkey(app: &AppHandle) {
+    if !game_minimized(app) {
+        return;
+    }
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("minimize-late".into())
+        .spawn(move || hide_late(&app));
+    if let Err(e) = spawned {
+        log::warn!("could not hide a window shown while minimizing: {e}");
+    }
+}
+
+fn hide_late(app: &AppHandle) {
+    let Some(lifecycle) = app.try_state::<Lifecycle>() else {
+        return;
+    };
+    let mut watch = lock(&lifecycle.watch);
+    if !watch.minimized() {
+        return;
+    }
+    let hide = watch.also_hide(on_screen(app));
+    if hide.any() {
+        log::info!("Path of Exile 2 minimized: also hiding {}", names(hide));
+        hide_windows(app, hide);
+    }
+}
+
+/// The overlay was closed (`overlay::hide`): while the game is minimized, the restore
+/// leaves it closed.
+pub fn overlay_closed<R: Runtime, M: Manager<R>>(app: &M) {
+    if let Some(lifecycle) = app.try_state::<Lifecycle>()
+        && lifecycle.minimized.load(Ordering::SeqCst)
+    {
+        lifecycle.overlay_closed.store(true, Ordering::SeqCst);
     }
 }
 
@@ -299,15 +362,16 @@ pub fn apply_autostart(enabled: bool) {
     let _ = enabled;
 }
 
-/// The game window the watch found is minimized. Always false outside Windows.
-fn game_iconic() -> bool {
+/// Whether the game window the watch found is minimized; `None` when it is gone. Never
+/// minimized outside Windows.
+fn game_iconic() -> Option<bool> {
     #[cfg(windows)]
     {
         win::game_window_minimized()
     }
     #[cfg(not(windows))]
     {
-        false
+        Some(false)
     }
 }
 
@@ -410,10 +474,34 @@ mod win {
         *FOUND.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The game window the watch found is minimized. Reads its state only (`IsIconic`).
-    pub fn game_window_minimized() -> bool {
-        // SAFETY: `IsIconic` accepts any value, a stale handle included (it returns 0).
-        found().is_some_and(|(hwnd, _)| unsafe { IsIconic(hwnd as HWND) } != 0)
+    /// Whether the game window the watch found is minimized; `None` when there is none or
+    /// it is gone (destroyed since the last look). Reads its state only (`IsIconic`).
+    pub fn game_window_minimized() -> Option<bool> {
+        let (hwnd, _) = found()?;
+        let hwnd = hwnd as HWND;
+        // SAFETY: `IsWindow` and `IsIconic` accept any value, a stale handle included.
+        if unsafe { IsWindow(hwnd) } == 0 {
+            return None;
+        }
+        // SAFETY: as above.
+        Some(unsafe { IsIconic(hwnd) } != 0)
+    }
+
+    /// The process the minimize hook watches (0 = none), so a new game process (a restart
+    /// between two looks) gets a new hook.
+    static HOOK_PID: AtomicU32 = AtomicU32::new(0);
+
+    /// The hook watches the game process the last look found; a restarted game (another
+    /// process) gets a new one. One try per process: a refused hook is not retried, the
+    /// poll covers it.
+    pub fn rearm_minimize(app: &AppHandle) {
+        let Some((_, pid)) = found() else {
+            return;
+        };
+        if HOOK_PID.load(Ordering::SeqCst) != pid {
+            unhook_minimize();
+            hook_minimize(app);
+        }
     }
 
     /// The minimize hook thread's id while it runs ([`STARTING`] while it starts, 0 = none).
@@ -453,6 +541,7 @@ mod win {
             return;
         };
         APP.get_or_init(|| app.clone());
+        HOOK_PID.store(pid, Ordering::SeqCst);
         if HOOK_THREAD
             .compare_exchange(0, STARTING, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
@@ -515,6 +604,7 @@ mod win {
 
     /// Stops the minimize hook (the game closed).
     pub fn unhook_minimize() {
+        HOOK_PID.store(0, Ordering::SeqCst);
         let thread = HOOK_THREAD.swap(0, Ordering::SeqCst);
         if thread != 0 && thread != STARTING {
             // SAFETY: posts WM_QUIT to the hook thread's queue; a gone thread fails.

@@ -720,7 +720,8 @@ pub fn suspend(app: &AppHandle) -> bool {
 }
 
 /// The HUD still has something to show after a minimize: its view did not time out (a
-/// badge, a toast, the icons) or is a guide pill that was already shown.
+/// badge, the icons) or is a guide pill that was already shown. A toast never comes back
+/// (its place, at the cursor of its press, is stale); its timer clears it.
 pub fn resumable(app: &AppHandle) -> bool {
     let Some(hud) = hud_state(app) else {
         return false;
@@ -729,6 +730,8 @@ pub fn resumable(app: &AppHandle) -> bool {
     match current.as_ref() {
         None => false,
         Some(View::Guide(_)) => lock(&hud.guide).is_some_and(|p| p.shown),
+        // A toast is placed at the cursor of its press: stale after a minimize.
+        Some(View::Toast { .. }) => false,
         Some(_) => true,
     }
 }

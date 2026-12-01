@@ -21,10 +21,20 @@ Código: `domain::lifecycle::MinimizeWatch`, `src-tauri/src/lifecycle.rs` (`sync
 - **WHEN** o jogador troca de janela com alt-tab sem minimizar o jogo
 - **THEN** as janelas do exiled ficam como estavam
 
+#### Scenario: Fechar o jogo minimizado
+
+- **WHEN** o jogador fecha o jogo pela barra de tarefas com ele minimizado
+- **THEN** nenhuma janela do exiled volta a aparecer na área de trabalho
+
+#### Scenario: Overlay fechado com o jogo minimizado
+
+- **WHEN** o jogador fecha o overlay (pelo botão de fechar) com o jogo minimizado e depois restaura o jogo
+- **THEN** o overlay continua fechado
+
 #### Scenario: Badge que expirou
 
 - **WHEN** o badge do F2 estava na tela ao minimizar e o jogo fica minimizado mais que o tempo do badge
-- **THEN** ao restaurar o badge não volta
+- **THEN** ao restaurar o badge não volta; um toast nunca volta
 
 ### Requirement: Minimizar visto sem tocar no jogo
 
