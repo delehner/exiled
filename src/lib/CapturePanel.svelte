@@ -14,8 +14,8 @@
   import { gear, listenGear, activeCharacter, ageDays } from "./gear.svelte";
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
   import Hint from "./Hint.svelte";
-  import Chip from "./Chip.svelte";
-  import Icon from "./Icon.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import type { StepState } from "./types";
 
   let { clickThrough, onimporttree }: { clickThrough: boolean; onimporttree: () => void } = $props();
@@ -136,7 +136,7 @@
     <h3 id="gear-title">{t("gear.title")}</h3>
     {#if !session && !asking}<Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint>{/if}
     {#if active && !session && !asking}
-      <button class="ico forget" aria-label={t("gear.forget")} title={t("gear.forget")} onclick={() => call("forget_character", { name: active.name })}><Icon name="close" size={14} /></button>
+      <IconAction class="forget" icon="trash" tone="danger" label={t("gear.forget")} onclick={() => call("forget_character", { name: active.name })} />
     {/if}
   </div>
 
@@ -161,35 +161,38 @@
         <div class="alert" role="alert">
           <p>{t("gear.mismatch", { item: session.mismatch.item, class: session.mismatch.item_class ?? "?", slot: slotName(session.mismatch.slot) })}</p>
           <div class="row">
-            <button onclick={() => call("capture_confirm")}>{t("gear.mismatchKeep")}</button>
-            <button onclick={() => call("capture_reject")}>{t("gear.mismatchRetry")}</button>
+            <IconAction icon="check" tone="ok" label={t("gear.mismatchKeep")} onclick={() => call("capture_confirm")} />
+            <IconAction icon="refresh" label={t("gear.mismatchRetry")} onclick={() => call("capture_reject")} />
           </div>
         </div>
       {:else if gear.notice}
         <p class="row" role="status">
-          <Chip tone="caution" glyph="!">{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : t("gear.finishedHint")}</Chip>
+          <Chip tone="warn" glyph="!">{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : t("gear.finishedHint")}</Chip>
         </p>
       {/if}
 
       <SlotGrid {cells} selected={session.current} onselect={(slot) => call("capture_redo", { slot })} />
 
-      <div class="row">
-        {#if session.current}
-          <button onclick={() => call("capture_skip")}>{t("gear.skip")}</button>
-          <button onclick={() => call("capture_empty")}>{t("gear.empty")}</button>
-        {/if}
-        <button onclick={() => call("capture_back")} disabled={!anyCaptured}>{t("gear.back")}</button>
+      <div class="row bar">
         {#if session.done}
           <button class="primary" onclick={() => call("capture_finish", { early: false })}>{t("gear.save")}</button>
-        {:else if anyCaptured && !session.single}
-          <button onclick={() => call("capture_finish", { early: true })}>{t("gear.saveSoFar")}</button>
         {/if}
-        <button onclick={() => call("capture_cancel")}>{t("gear.cancel")}</button>
+        <span class="acts">
+          <IconAction icon="back" label={t("gear.back")} onclick={() => call("capture_back")} disabled={!anyCaptured} />
+          {#if session.current}
+            <IconAction icon="skip" label={t("gear.skip")} onclick={() => call("capture_skip")} />
+            <IconAction icon="empty" label={t("gear.empty")} onclick={() => call("capture_empty")} />
+          {/if}
+          {#if !session.done && anyCaptured && !session.single}
+            <IconAction icon="save" tone="ok" label={t("gear.saveSoFar")} onclick={() => call("capture_finish", { early: true })} />
+          {/if}
+          <IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => call("capture_cancel")} />
+        </span>
       </div>
       {#if session.done && !session.single && !info?.has_code}
         <div class="tree">
           <h4 class="head">{t("gear.treeTitle")} <Hint name={t("gear.treeTitle")}><p>{t("gear.treeBody")}</p></Hint></h4>
-          <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
+          <span><IconAction icon="tree" label={t("gear.treeImport")} onclick={onimporttree} disabled={clickThrough} /></span>
         </div>
       {/if}
     </div>
@@ -220,7 +223,7 @@
       {/if}
       <div class="row">
         <button class="primary" type="submit" disabled={!canStart || clickThrough}>{t("gear.who.start")}</button>
-        <button type="button" onclick={() => (asking = false)}>{t("gear.cancel")}</button>
+        <IconAction icon="close" label={t("gear.cancel")} onclick={() => (asking = false)} />
       </div>
     </form>
   {:else}
@@ -237,7 +240,7 @@
         {/if}
         {#if newest !== null && oldest !== null}
           <Chip tone="neutral">{t("gear.captured", { when: when(newest) })}</Chip>
-          {#if oldest !== newest}<Chip tone="caution" glyph="!">{t("gear.oldest", { when: when(oldest) })}</Chip>{/if}
+          {#if oldest !== newest}<Chip tone="warn" glyph="!">{t("gear.oldest", { when: when(oldest) })}</Chip>{/if}
         {/if}
       </div>
     {:else}
@@ -246,7 +249,7 @@
     <div class="row">
       <button class="primary" onclick={begin} disabled={clickThrough}>{active ? t("gear.captureAgain") : t("gear.capture")}</button>
       {#if active && !info?.has_code}
-        <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
+        <IconAction icon="tree" label={t("gear.treeImport")} onclick={onimporttree} disabled={clickThrough} />
       {/if}
     </div>
   {/if}
@@ -258,10 +261,10 @@
     display: grid;
     gap: var(--space-2);
     margin: var(--space-2) 0 var(--space-3);
-    padding: var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    padding: var(--ui-pad-x);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
   }
   h3,
   h4 {
@@ -282,15 +285,16 @@
     font-weight: 700;
     color: var(--heading-fg);
   }
-  .ico {
-    display: inline-grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0;
-  }
   /* Top right of the panel, so it never wraps under the actions at narrow widths. */
-  .forget {
+  .head :global(.forget) {
+    margin-left: auto;
+  }
+  .bar {
+    align-items: center;
+  }
+  .acts {
+    display: flex;
+    gap: 2px;
     margin-left: auto;
   }
   .step {
@@ -299,14 +303,15 @@
   .row {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
   }
   .alert {
     display: grid;
     gap: 6px;
     padding: var(--space-2);
-    border: 1px solid var(--warn);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--ui-radius);
   }
   .ask {
     display: grid;

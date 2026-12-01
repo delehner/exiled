@@ -1,10 +1,13 @@
+<script lang="ts" module>
+  export type ChipTone = "neutral" | "info" | "warn" | "error" | "ok" | "magic";
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  export type ChipTone = "neutral" | "good" | "caution" | "bad" | "info" | "magic";
-
-  // A small pill: a state, a mod, a tag. Colour is always paired with a glyph or the text itself
-  // (`glyph` is decorative; put the meaning in the text or in `label`). `dashed` marks "not yet".
+  // The one chip style: a state, a tag, a warning. Colour is always paired with a glyph or the
+  // text itself (`glyph` is decorative; put the meaning in the text or in `label`). `dashed`
+  // marks "not yet". Tones: info, warn, error, ok, plus neutral and magic (a support gem).
   let {
     tone = "neutral",
     glyph = "",
@@ -25,28 +28,30 @@
     position: relative;
     --c: var(--text-2);
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 5px;
     max-width: 100%;
-    padding: 1px 10px;
-    border: 1px solid var(--c);
-    border-radius: 14px;
-    font-size: var(--fs-xs);
-    line-height: 1.4;
+    min-height: 22px;
+    padding: 1px var(--ui-pad-x) 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--c) 70%, transparent);
+    border-radius: var(--ui-radius-pill);
+    font-size: var(--ui-detail-fs);
+    line-height: 1.3;
     color: var(--c);
-    background: color-mix(in srgb, var(--c) 9%, transparent);
+    background: color-mix(in srgb, var(--c) 9%, var(--surface));
+    vertical-align: middle;
   }
   .chip.dashed {
     border-style: dashed;
     background: transparent;
   }
-  .good {
+  .ok {
     --c: var(--success);
   }
-  .caution {
+  .warn {
     --c: var(--caution);
   }
-  .bad {
+  .error {
     --c: var(--danger);
   }
   .info {
@@ -57,6 +62,17 @@
   }
   .g {
     flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 2px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--surface);
+    background: var(--c);
+    border-radius: var(--ui-radius-pill);
   }
   .t {
     min-width: 0;

@@ -5,7 +5,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import { gear } from "./gear.svelte";
   import type { SlotCompare } from "./types";
 
@@ -47,10 +47,10 @@
           {#if r.comparison}
             <span class="diff">
               {#if r.comparison.meets_target}
-                <Chip tone="good" glyph="✓">{t("cmp.meets")}</Chip>
+                <Chip tone="ok" glyph="✓">{t("cmp.meets")}</Chip>
               {:else}
                 {#each short(r) as d}
-                  <Chip tone="caution" glyph="!">{d.template}: {fmt(d.candidate)} / {fmt(d.target)}</Chip>
+                  <Chip tone="warn" glyph="!">{d.template}: {fmt(d.candidate)} / {fmt(d.target)}</Chip>
                 {/each}
               {/if}
             </span>

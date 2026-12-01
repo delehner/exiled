@@ -1,6 +1,6 @@
 <script lang="ts">
   import Hint from "./Hint.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import { formatNumber, t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { reasonText } from "./i18n/errors";

@@ -23,8 +23,10 @@
   import HotkeyField from "./HotkeyField.svelte";
   import InventoryKeyField from "./InventoryKeyField.svelte";
   import Setting from "./Setting.svelte";
-  import Chip from "./Chip.svelte";
-  import Icon, { type IconName } from "./Icon.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
+  import type { IconName } from "./Icon.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
   import TelemetryToggle from "./TelemetryToggle.svelte";
@@ -273,7 +275,7 @@
   <h2 id="settings-title">{t("settings.title")}</h2>
   <nav class="jump" aria-label={t("settings.jump")}>
     {#each SECTIONS as sec (sec.id)}
-      <button type="button" onclick={() => jump(sec.id)}><Icon name={sec.icon} size={14} />{t(sec.label)}</button>
+      <IconAction icon={sec.icon} size={16} label={t(sec.label)} onclick={() => jump(sec.id)} />
     {/each}
   </nav>
 
@@ -314,7 +316,7 @@
         onchange={onToggle}
       />
       {t("settings.trade")}
-      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
     </label>
     {#snippet note()}
     <Rich text={t("settings.trade.note")}
@@ -369,7 +371,7 @@
         onchange={onLogToggle}
       />
       {t("settings.log")}
-      <Chip tone="good" glyph="●">{t("settings.tag.local")}</Chip>
+      <Chip tone="ok" glyph="●">{t("settings.tag.local")}</Chip>
     </label>
     {#snippet note()}{t("settings.log.note")}{/snippet}
   </Setting>
@@ -391,16 +393,14 @@
   {/snippet}
   </Setting>
 
-  <h3 id="hotkeys-title">{t("settings.hotkeys")}</h3>
+  <Section id="hotkeys-title" title={t("settings.hotkeys")}>
+    {#snippet actions()}<IconAction icon="reset" label={t("settings.hotkeys.reset")} tip={`${t("settings.hotkeys.reset")}: ${t("settings.hotkeys.note")}`} disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })} />{/snippet}
+  </Section>
   <div role="group" aria-labelledby="hotkeys-title">
     {#each HOTKEY_ACTIONS as { action, label } (action)}
       <HotkeyField {action} label={t(label)} hotkeys={settings.hotkeys} disabled={!loaded} onsave={saveHotkeys} />
     {/each}
   </div>
-  <p class="note flush">
-    <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>{t("settings.hotkeys.reset")}</button>
-    <Hint tip={t("settings.hotkeys.note")} name={t("common.moreInfo")} />
-  </p>
 
   <label class="row">
     <input
@@ -489,14 +489,21 @@
       disabled={!loaded || !settings.inventory_icons}
       onsave={(key) => save({ ...settings, inventory_key: key })}
     />
-    <button disabled={!loaded || !settings.inventory_icons} onclick={calibrateInventory}>{t("settings.inventoryCalibrate")}</button>
-    {#if settings.inventory_calibration.length > 0}
-      <button class="link" onclick={resetCalibration}>{t("settings.inventoryCalibrate.reset")}</button>
-    {/if}
-    <Hint tip={t("settings.inventoryCalibrate.note")} name={t("common.moreInfo")} />
-    <button disabled={inventoryCount === 0} onclick={clearInventory} title={t("settings.inventoryCount", { count: inventoryCount })}
-      >{t("settings.inventoryClear")}{#if inventoryCount > 0}{" "}({inventoryCount}){/if}</button
-    >
+    <span class="acts">
+      <IconAction icon="target" label={t("settings.inventoryCalibrate")} disabled={!loaded || !settings.inventory_icons} onclick={calibrateInventory} />
+      {#if settings.inventory_calibration.length > 0}
+        <IconAction icon="undo" label={t("settings.inventoryCalibrate.reset")} onclick={resetCalibration} />
+      {/if}
+      <IconAction
+        icon="trash"
+        tone="danger"
+        label={inventoryCount > 0 ? `${t("settings.inventoryClear")} (${inventoryCount})` : t("settings.inventoryClear")}
+        tip={`${t("settings.inventoryClear")}: ${t("settings.inventoryCount", { count: inventoryCount })}`}
+        disabled={inventoryCount === 0}
+        onclick={clearInventory}
+      />
+      <Hint tip={t("settings.inventoryCalibrate.note")} name={t("common.moreInfo")} />
+    </span>
   </div>
 
   <fieldset class="hotkey-actions">
@@ -538,7 +545,7 @@
   />
   <p id="vendor-hotkey-note" class="note">{t("settings.vendorHotkey.short")} <Hint tip={t("settings.vendorHotkey.note")} name={t("common.moreInfo")} /></p>
 
-  <h3 id="settings-currency" tabindex="-1">{t("settings.currency")}</h3>
+  <Section id="settings-currency" tabindex={-1} title={t("settings.currency")} />
   <Setting>
     <label class="row">
       {t("settings.currency.unit")}
@@ -549,7 +556,7 @@
     {#snippet note()}{t("settings.currency.note")}{/snippet}
   </Setting>
 
-  <h3>{t("settings.window")}</h3>
+  <Section title={t("settings.window")} />
   <Setting>
     <label class="row">
       {t("settings.scale")}
@@ -599,7 +606,7 @@
 
   <div id="settings-assistant" tabindex="-1"><AssistantSettings {settings} {loaded} {save} /></div>
 
-  <h3 id="settings-privacy" tabindex="-1">{t("settings.telemetry")}</h3>
+  <Section id="settings-privacy" tabindex={-1} title={t("settings.telemetry")} />
   <TelemetryToggle detailed />
   <p class="note">{t("settings.prices.disclosure")}</p>
 
@@ -615,9 +622,9 @@
 <style>
   .settings {
     margin-bottom: 8px;
-    padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    padding: var(--ui-pad-x);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
     background: var(--surface);
   }
   .note.flush {
@@ -640,9 +647,18 @@
     padding: 4px 0;
     background: var(--surface);
   }
-  .jump button {
-    padding: 2px 8px;
-    font-size: var(--fs-xs);
+  .settings :global([id][tabindex="-1"]),
+  .settings :global(#hotkeys-title) {
+    scroll-margin-top: 44px;
+  }
+  .jump {
+    gap: 2px;
+    border-bottom: 1px solid var(--ui-border-soft);
+  }
+  .acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
   }
   .aa {
     font-family: var(--font-display);
@@ -662,9 +678,9 @@
   }
   .hotkey-actions {
     margin: var(--space-3) 0 0;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
   }
   .hotkey-actions legend {
     padding: 0 var(--space-2);

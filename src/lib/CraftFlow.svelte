@@ -4,7 +4,7 @@
   import { textOf } from "./i18n/text";
   import { rows } from "./craftFlow";
   import CraftIcon from "./CraftIcon.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
   import { iconOf } from "./moneyStore.svelte";
@@ -141,7 +141,7 @@
 <div class="flow" bind:this={root} role="group" aria-label={t("craft.flow.label")}>
   {#if plan.flow_approximate || isPolicy}<p class="approx">
       {#if plan.flow_approximate}
-        <Chip tone="caution" glyph="!">{t("craft.flow.approxShort")}</Chip>
+        <Chip tone="warn" glyph="!">{t("craft.flow.approxShort")}</Chip>
         <InfoTip label={t("common.moreInfo")}
           ><p>{t("craft.flow.approx")}</p>{#if isPolicy}<p>{t("craft.flow.policyNote")}</p>{/if}</InfoTip
         >

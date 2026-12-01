@@ -1,7 +1,8 @@
 <script lang="ts">
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
-  import Chip from "./lib/Chip.svelte";
+  import Chip from "./lib/ui/Chip.svelte";
+  import IconAction from "./lib/ui/IconAction.svelte";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
@@ -422,7 +423,7 @@
           </li>
         {/each}
       </ul>
-      <button onclick={() => (hotkeyWarningDismissed = true)} aria-label={t("app.dismissHotkeyWarning")}>×</button>
+      <IconAction icon="close" label={t("app.dismissHotkeyWarning")} onclick={() => (hotkeyWarningDismissed = true)} />
     </div>
   {/if}
 
@@ -445,7 +446,7 @@
           ></Hint
         >
       </p>
-      <button onclick={dismissCopyNotice} aria-label={t("app.dismissCopyNotice")}>×</button>
+      <IconAction icon="close" label={t("app.dismissCopyNotice")} onclick={dismissCopyNotice} />
     </div>
   {/if}
 
@@ -457,7 +458,7 @@
           {#if currentHotkeys.toggle_overlay}<Rich text={t("gear.bannerHide")}>{#snippet key()}<kbd>{currentHotkeys.toggle_overlay}</kbd>{/snippet}</Rich>{/if}
         {/if}
       </p>
-      {#if !clickThrough}<button onclick={() => invoke("capture_cancel")}>{t("gear.cancel")}</button>{/if}
+      {#if !clickThrough}<IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => invoke("capture_cancel")} />{/if}
     </div>
   {/if}
 
@@ -470,7 +471,7 @@
           navigate({ view: "build" });
         }}><span aria-hidden="true">↻</span> {t("app.charSwitch.short")} · {t("app.charSwitch.open")}</button
       >
-      <button class="x" onclick={() => (switchPrompt = false)} aria-label={t("app.charSwitch.dismiss")}>×</button>
+      <IconAction icon="close" label={t("app.charSwitch.dismiss")} onclick={() => (switchPrompt = false)} />
     </div>
   {/if}
 
@@ -529,9 +530,11 @@
             {t("app.log.picker.level")}
             <input type="number" min="1" max="100" bind:value={pickLevel} />
           </label>
-          <button type="submit">{t("app.log.picker.save")}</button>
-          <button type="button" onclick={() => savePicker(true)}>{t("app.log.picker.clear")}</button>
-          <button type="button" onclick={() => (picking = false)}>{t("app.log.picker.cancel")}</button>
+          <span class="picker-acts">
+            <IconAction icon="check" tone="ok" type="submit" label={t("app.log.picker.save")} />
+            <IconAction icon="trash" tone="danger" label={t("app.log.picker.clear")} onclick={() => savePicker(true)} />
+            <IconAction icon="close" label={t("app.log.picker.cancel")} onclick={() => (picking = false)} />
+          </span>
           {#if pickError}<span class="bad">{pickError}</span>{/if}
         </form>
       {/if}
@@ -773,23 +776,24 @@
     align-items: flex-start;
     gap: 6px;
     margin: 0 0 var(--space-2);
-    padding: 6px 8px;
-    font-size: var(--fs-sm);
-    border-radius: var(--radius-sm);
+    align-items: center;
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
+    border-radius: var(--ui-radius);
   }
   .notice {
     color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
   }
   .toast {
     margin: 0 0 var(--space-2);
-    padding: 6px 8px;
-    font-size: var(--fs-sm);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
     color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
   }
   .sr-live {
     position: absolute;
@@ -820,13 +824,7 @@
     margin: 0;
     padding: 0;
   }
-  .warning button,
-  .notice button {
-    padding: 0 4px;
-    color: inherit;
-    background: none;
-    border-color: transparent;
-  }
+
   .log {
     display: flex;
     flex-wrap: wrap;
@@ -844,11 +842,11 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-height: 24px;
-    padding: 1px 8px;
-    font-size: var(--fs-xs);
-    line-height: 1.4;
-    border-radius: 14px;
+    min-height: 22px;
+    padding: 1px var(--ui-pad-x) 1px 8px;
+    font-size: var(--ui-detail-fs);
+    line-height: 1.3;
+    border-radius: var(--ui-radius-pill);
   }
   .chipbtn {
     color: var(--primary);
@@ -861,25 +859,23 @@
   }
   .switch {
     margin: 0 0 var(--space-2);
-    padding: 0;
+    padding: 0 2px 0 0;
     color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
   }
-  .switch button {
-    min-height: 24px;
-    font-size: var(--fs-xs);
+  .switch .go {
+    min-height: 22px;
+    font-size: var(--ui-detail-fs);
     color: inherit;
     background: none;
     border-color: transparent;
-    border-radius: 14px;
+    border-radius: var(--ui-radius-pill);
+    box-shadow: none;
   }
   .switch .go {
     padding: 1px 4px 1px 10px;
     color: var(--primary);
-  }
-  .switch .x {
-    padding: 1px 8px 1px 4px;
   }
   .known {
     display: flex;
@@ -888,6 +884,14 @@
     gap: var(--space-2);
     margin: 0 0 var(--space-3);
     font-size: var(--fs-xs);
+  }
+  .known button {
+    border-radius: var(--ui-radius-pill);
+    font-size: var(--ui-detail-fs);
+  }
+  .picker-acts {
+    display: flex;
+    gap: 2px;
   }
   .known button[aria-pressed="true"] {
     border-color: var(--primary);

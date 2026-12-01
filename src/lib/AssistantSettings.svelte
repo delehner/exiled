@@ -1,4 +1,6 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
   import Hint from "./Hint.svelte";
   import { t, type MessageKey } from "./i18n/index.svelte";
   // The assistant's section of the settings: the player's own API key (BYOK, kept in the
@@ -6,7 +8,7 @@
   // model, and the two opt-ins, both off by default (ADR 0009).
   import { invoke } from "@tauri-apps/api/core";
   import type { Settings } from "./types";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import Setting from "./Setting.svelte";
 
   interface Props {
@@ -80,7 +82,7 @@
   }
 </script>
 
-<h3 id="assistant-title">{t("assistant.title")}</h3>
+<Section id="assistant-title" title={t("assistant.title")} />
 <div role="group" aria-labelledby="assistant-title">
   <p class="note">{t("assistant.intro.short")} <Hint tip={t("assistant.intro")} name={t("common.moreInfo")} /></p>
 
@@ -89,10 +91,10 @@
       <span class="muted">{t("assistant.checkingKey")}</span>
     {:else if hasKey}
       <span>{t("assistant.keySaved")}</span>
-      <button class="link" disabled={busy} onclick={removeKey}>{t("assistant.removeKey")}</button>
+      <IconAction icon="trash" tone="danger" label={t("assistant.removeKey")} disabled={busy} onclick={removeKey} />
     {:else}
       <span class="muted">{t("assistant.noKey")}</span>
-      <button class="link" onclick={openKeysPage}>{t("assistant.getKey")}</button>
+      <IconAction icon="external" label={t("assistant.getKey")} onclick={openKeysPage} />
     {/if}
   </div>
   {#if hasKey === false}
@@ -107,7 +109,7 @@
         placeholder={t("assistant.pasteKey")}
         onkeydown={(e) => e.key === "Enter" && saveKey()}
       />
-      <button class="small" disabled={busy || !keyInput.trim()} onclick={saveKey}>{t("assistant.save")}</button>
+      <IconAction icon="check" tone="ok" label={t("assistant.save")} disabled={busy || !keyInput.trim()} onclick={saveKey} />
     </label>
   {/if}
 
@@ -137,7 +139,7 @@
         onchange={(e) => save({ ...settings, assistant_trade: e.currentTarget.checked })}
       />
       {t("assistant.trade")}
-      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
     </label>
     {#snippet note()}{t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
@@ -152,7 +154,7 @@
         onchange={(e) => save({ ...settings, assistant_share_progress: e.currentTarget.checked })}
       />
       {t("assistant.progress")}
-      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
     </label>
     {#snippet note()}{t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
@@ -167,7 +169,7 @@
         onchange={(e) => save({ ...settings, assistant_share_passives: e.currentTarget.checked })}
       />
       {t("assistant.passives")}
-      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
     </label>
     {#snippet note()}{t("assistant.passives.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
@@ -192,15 +194,5 @@
     background: var(--surface-sunken);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
-  }
-  .small {
-    padding: 1px 8px;
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: var(--accent);
-    background: var(--chip-bg);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
   }
 </style>

@@ -8,7 +8,8 @@
   import { isEdited, shownQuote } from "./searchResult";
   import { invoke } from "@tauri-apps/api/core";
   import type { CheckEvent, HubAction, Item, ItemKind, KindInfo, Quote, Rarity, Settings } from "./types";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import KindActions from "./KindActions.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Icon from "./Icon.svelte";
@@ -264,9 +265,7 @@
 
 <nav class="links" aria-label={t("hub.more")}>
   {#if compareSlots.length === 1}
-    <button class="link" onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-      ><Icon name="compare" size={14} />{t("app.compareTo", { slot: slotName(compareSlots[0]) })}</button
-    >
+    <IconAction icon="compare" label={t("app.compareTo", { slot: slotName(compareSlots[0]) })} onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })} />
   {:else if compareSlots.length}
     <span class="muted">{t("app.compareToMy")}</span>
     {#each compareSlots as slot (slot)}
@@ -274,9 +273,7 @@
     {/each}
   {/if}
   <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
-  <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt })}
-    ><Icon name="agent" size={14} />{t("app.askAssistant")}</button
-  >
+  <IconAction icon="agent" label={t("app.askAssistant")} onclick={() => navigate({ view: "agent", prompt: askPrompt })} />
 </nav>
 
 <style>

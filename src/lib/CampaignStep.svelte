@@ -3,6 +3,8 @@
   import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
   import Hint from "./Hint.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Row from "./ui/Row.svelte";
   import { actName, promptLines, taskText, type GuideState } from "./activeGuide";
 
   // The campaign step of the active guide (change `active-guide`) on the Guide tab: the act
@@ -53,11 +55,13 @@
         <h4 title={t("activeGuide.openHint")}>{t("activeGuide.open")}</h4>
         <ul>
           {#each open as p (p.key)}
-            <li>
-              <span class="what">{promptLines(p).join(" · ")}</span>
-              <button class="act" onclick={() => done(p.key)} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>✓</button>
-              <button class="act" onclick={() => dismiss(p.key)} title={t("activeGuide.dismissHint")} aria-label={t("activeGuide.dismiss")}>✕</button>
-            </li>
+            {@const lines = promptLines(p)}
+            <Row as="li" icon="guide" title={lines[0]} detail={lines.slice(1).join(" · ") || undefined}>
+              {#snippet actions()}
+                <IconAction icon="check" tone="ok" label={t("activeGuide.done")} tip={t("activeGuide.doneHint")} onclick={() => done(p.key)} />
+                <IconAction icon="close" label={t("activeGuide.dismiss")} tip={t("activeGuide.dismissHint")} onclick={() => dismiss(p.key)} />
+              {/snippet}
+            </Row>
           {/each}
         </ul>
       </div>
@@ -96,10 +100,10 @@
 <style>
   .campaign {
     margin: 0 0 var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+    padding: var(--ui-pad-y) var(--ui-pad-x) var(--ui-pad-x);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
   }
   .head {
     display: flex;
@@ -143,37 +147,7 @@
     padding: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
-  .open li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-size: var(--fs-sm);
-  }
-  .open .what {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .open .act {
-    flex: none;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    min-height: 0;
-    line-height: 1;
-    color: var(--text-muted);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-    cursor: pointer;
-  }
-  .open .act:hover {
-    color: var(--text);
-    border-color: var(--line-strong);
+    gap: var(--ui-stack);
   }
   .zones {
     list-style: none;

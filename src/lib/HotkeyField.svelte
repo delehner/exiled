@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import { t } from "./i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import type { HotkeyAction, HotkeyCheck, HotkeyProblem, Hotkeys } from "./types";
@@ -182,9 +183,7 @@
     {/if}
   </button>
   {#if current && !recording}
-    <button class="clear" disabled={disabled || busy} onclick={() => finish(null)} aria-label={t("hotkey.turnOff", { label })}
-      >×</button
-    >
+    <IconAction icon="close" tone="danger" size={14} disabled={disabled || busy} onclick={() => finish(null)} label={t("hotkey.turnOff", { label })} />
   {/if}
 </div>
 {#if problem}
@@ -218,14 +217,6 @@
   .keys.recording {
     border-color: var(--accent);
     color: var(--accent);
-  }
-  .clear {
-    padding: 0 4px;
-    font: inherit;
-    color: var(--text-muted);
-    background: none;
-    border: none;
-    cursor: pointer;
   }
   .problem {
     margin: 0 0 6px;

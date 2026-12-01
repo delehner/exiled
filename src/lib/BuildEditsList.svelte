@@ -6,6 +6,7 @@
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   import type { BuildEdits } from "./types";
+  import IconAction from "./ui/IconAction.svelte";
 
   let { clickThrough }: { clickThrough: boolean } = $props();
   let edits = $state<BuildEdits>({ targets: [], gems: [] });
@@ -22,13 +23,13 @@
     {#each edits.targets as e (e.slot)}
       <li title={t("edits.targetTip", { slot: slotName(e.slot), name: e.name })}>
         <span>{slotName(e.slot)}: {e.name}</span>
-        <button class="link" disabled={clickThrough} aria-label={t("edits.restore")} onclick={() => invoke("restore_build_target", { slot: e.slot })}>↺</button>
+        <IconAction icon="undo" size={14} disabled={clickThrough} label={t("edits.restore")} onclick={() => invoke("restore_build_target", { slot: e.slot })} />
       </li>
     {/each}
     {#each edits.gems as g (g.name)}
       <li title={t("edits.gemTip", { name: g.name })}>
         <span>+ {g.name}</span>
-        <button class="link" disabled={clickThrough} aria-label={t("edits.remove")} onclick={() => invoke("remove_local_gem", { name: g.name })}>×</button>
+        <IconAction icon="close" size={14} tone="danger" disabled={clickThrough} label={t("edits.remove")} onclick={() => invoke("remove_local_gem", { name: g.name })} />
       </li>
     {/each}
   </ul>
@@ -44,14 +45,16 @@
     list-style: none;
   }
   li {
+    --ui-action: 20px;
     display: inline-flex;
     gap: 4px;
     align-items: center;
-    padding: 0 6px;
-    font-size: var(--fs-xs);
+    min-height: 22px;
+    padding: 0 2px 0 var(--ui-pad-x);
+    font-size: var(--ui-detail-fs);
     color: var(--text-2);
-    background: var(--chip-bg);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
   }
 </style>

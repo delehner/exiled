@@ -2,7 +2,7 @@
   import { t } from "./i18n/index.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import { rows } from "./craftFlow";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import type { CraftPlanSummary, StatTarget } from "./domain";
   // What the base already has and what the plan adds, mod by mod, with the step that adds it.
   let {
@@ -42,7 +42,7 @@
   <ul>
     {#each lines as l}
       <li>
-        <Chip tone={l.have ? "good" : "magic"} glyph={l.have ? "✓" : "+"} dashed={!l.have} label={l.have ? t("craft.cmp.haveWord") : t("craft.cmp.addWord")}>{l.stat.template}</Chip>
+        <Chip tone={l.have ? "ok" : "magic"} glyph={l.have ? "✓" : "+"} dashed={!l.have} label={l.have ? t("craft.cmp.haveWord") : t("craft.cmp.addWord")}>{l.stat.template}</Chip>
         {#if l.step !== null}
           <button class="link how" onclick={() => onselect(l.step!)}>{l.how}</button>
         {:else}

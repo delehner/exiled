@@ -15,6 +15,9 @@
   import Money from "./Money.svelte";
   import BigNumber from "./BigNumber.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
   import Hint from "./Hint.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import { commandErrorText, errorCode } from "./i18n/errors";
@@ -181,10 +184,9 @@
 </script>
 
 <section class="wealth" aria-labelledby="wealth-title">
-  <div class="h2row">
-    <h2 id="wealth-title">{t("wealth.title")}</h2>
-    <InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>
-  </div>
+  <Section level={2} id="wealth-title" title={t("wealth.title")}>
+    {#snippet info()}<InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>{/snippet}
+  </Section>
 
   {#if noLeague}
   <p class="note" role="alert">
@@ -266,7 +268,7 @@
   {/if}
 
   <p class="gear-line">
-    <span class="auto">{t("wealth.auto")}</span>
+    <Chip tone="ok">{t("wealth.auto")}</Chip>
     {#if data?.gear}
       {t("wealth.gearAuto", { value: fmtNum(data.gear.value), unit: short(data.gear.unit) })}
       {#if data.gear.missing}· {t("wealth.gearMissing", { count: data.gear.missing })}{/if}
@@ -295,7 +297,7 @@
     {/each}
     <div class="actions">
       <button class="primary" type="submit" disabled={busy || clickThrough || !parsed}>{busy ? "…" : t("wealth.add")}</button>
-      <button type="button" class="link" onclick={onopenbuild}>{t("wealth.buildPrice")}</button>
+      <IconAction icon="build" label={t("wealth.buildPrice")} onclick={onopenbuild} />
     </div>
     {#if !parsed}<p class="error">{t("wealth.countsError")}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -320,7 +322,7 @@
               <Money amount={val(s.gear, s)} unit={shownUnit} fineDivines />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
             </td>
             <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} fineDivines /></td>
-            <td><button class="link" onclick={() => remove(s.at)} aria-label={t("wealth.delete", { date: dateTime(s.at) })}>×</button></td>
+            <td><IconAction icon="trash" tone="danger" size={14} label={t("wealth.delete", { date: dateTime(s.at) })} onclick={() => remove(s.at)} /></td>
           </tr>
         {/each}
       </tbody>
@@ -332,16 +334,6 @@
 </section>
 
 <style>
-  .h2row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .h2row h2 {
-    flex: 1;
-    min-width: 0;
-  }
   .note,
   .legend {
     margin: 4px 0;
@@ -379,7 +371,8 @@
     min-width: 2.5rem;
     min-height: 2.25rem;
     padding: 2px 6px;
-    font-size: var(--fs-xs);
+    font-size: var(--ui-detail-fs);
+    border-radius: var(--ui-radius);
   }
   .chips button.on {
     background: var(--surface-active);
@@ -484,7 +477,7 @@
   .counts {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 2px 8px;
+    gap: var(--ui-stack) var(--ui-gap);
     margin: 8px 0;
   }
   .counts label {
@@ -493,12 +486,12 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    padding: 4px 8px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    font-size: var(--fs-xs);
-    color: var(--text);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
+    font-size: var(--ui-detail-fs);
+    color: var(--ui-title);
   }
   .counts .name {
     flex: 1 1 0;
@@ -526,14 +519,15 @@
     width: 64px;
     font: inherit;
     color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    background: var(--surface-sunken);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--radius-sm);
     text-align: right;
   }
   .actions {
     grid-column: 1 / -1;
     display: flex;
+    align-items: center;
     gap: 6px;
     margin-top: 4px;
   }
@@ -566,19 +560,13 @@
   }
   .age {
     display: block;
-    font-size: var(--fs-2xs);
-    color: var(--text-faint);
+    font-size: var(--ui-detail-fs);
+    color: var(--ui-detail);
   }
   .gear-line {
     margin: var(--space-2) 0;
     font-size: var(--fs-sm);
     color: var(--text-2);
   }
-  .gear-line .auto {
-    padding: 0 6px;
-    border: 1px solid var(--success);
-    border-radius: 99px;
-    font-size: var(--fs-2xs);
-    color: var(--success);
-  }
+
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
   import { t } from "./i18n/index.svelte";
   import { effectMessage } from "./craftEffects";

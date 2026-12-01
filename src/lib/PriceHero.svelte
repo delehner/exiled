@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import Hint from "./Hint.svelte";
   import ListingStrip from "./ListingStrip.svelte";
   import ConfidenceBar from "./ConfidenceBar.svelte";
