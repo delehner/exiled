@@ -1047,6 +1047,7 @@ export const ja: Catalog = {
   "hub.listings.title": "出品一覧",
   "hub.listings.shown": "{shown} / {total} 件を表示",
   "hub.listings.more": "さらに読み込む",
+  "hub.listings.noPrices": "このページに価格付きの出品はありません。",
   "hub.listings.why": "この出品一覧について",
   "hub.listings.explain": "トレードサイトの並び順で安い順です（異なる通貨も比較されます）。ハイライトされた MOD は検索で指定したものです。出品は 10 件ずつ、クリックしたときだけ取得します。",
   "hub.listings.expired": "この出品一覧はもうメモリにありません。もう一度検索してください。",
