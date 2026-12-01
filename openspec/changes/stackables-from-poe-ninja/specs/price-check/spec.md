@@ -24,7 +24,7 @@ Código: `crates/pricing/src/ninja.rs`, `crates/pricing/src/lib.rs` (`Pricer::pr
 
 ### Requirement: poe.ninja inacessível
 
-Quando a conexão com o poe.ninja falhar, o app SHALL deixá-lo de lado por 30 minutos e usar o poe2scout rotulado "poe2scout (estimativa)", com uma dica de que o poe.ninja não respondeu e de que alguns provedores o bloqueiam (VPN ou Cloudflare WARP resolve). Liga sem dados no poe.ninja SHALL cair no poe2scout da mesma liga, nunca em outra liga.
+Quando a conexão com o poe.ninja falhar, o app SHALL deixá-lo de lado por 1 minuto (nada é gravado em disco) e usar o poe2scout rotulado "poe2scout (estimativa)", com uma dica de que o poe.ninja não respondeu e de que alguns provedores o bloqueiam (VPN ou Cloudflare WARP resolve). Liga sem dados no poe.ninja SHALL cair no poe2scout da mesma liga, nunca em outra liga.
 
 Código: `crates/pricing/src/ninja.rs` (`Answer::Unreachable`), `src/lib/PriceHero.svelte`
 

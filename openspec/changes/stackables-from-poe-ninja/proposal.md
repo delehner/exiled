@@ -5,7 +5,7 @@ O preço do poe2scout para empilháveis atrasa em relação à Currency Exchange
 ## What Changes
 
 - Empilháveis (`Rarity: Currency`) passam a ser precificados pelo poe.ninja (PoE2), liga selecionada em Settings, uma requisição por categoria no máximo a cada 30 min, só quando um empilhável é precificado.
-- Sem resposta do poe.ninja (conexão falha), ele fica de lado por 30 min e vale o poe2scout, rotulado "poe2scout (estimativa)" com uma dica sobre VPN ou Cloudflare WARP.
+- Sem resposta do poe.ninja (conexão falha), ele fica de lado por 1 min e vale o poe2scout, rotulado "poe2scout (estimativa)" com uma dica sobre VPN ou Cloudflare WARP.
 - Preço digitado pelo jogador ("seu preço"), por item e por liga, guardado só no computador, vale mais que qualquer fonte.
 - A linha de fonte mostra "poe.ninja · <liga> · há X min".
 - Texto de privacidade e `CLAUDE.md` passam a citar o poe.ninja; ADR 0011 substitui o ponto 5 do ADR 0004.

@@ -18,3 +18,7 @@ poe2scout's price for stackables lags the in-game Currency Exchange: Omen of Ame
 
 - One more external service and its terms: the docs say misbehaving or excessive clients are blocked and ask desktop apps to prefer a caching proxy; we keep the request volume low and cache for 30 minutes.
 - The first stackable price after each refresh costs 13 sequential requests (a few seconds).
+
+## Update (2026-12-01)
+
+The pause after a connect failure is 1 minute, not 30, and is never saved to disk, so turning on a VPN or WARP works on the next click. Failures are logged in `exiled.log` (`poe.ninja <category>: ...`).
