@@ -907,4 +907,11 @@ export const ru: Catalog = {
   "upgrades.perDivine": "Прирост на божественную сферу",
   "wealth.history": "История ({count})",
   "wealth.sinceLast": "Изменение с прошлой записи",
+  "guide.kind.passives": "Очки умений",
+  "guide.kind.ascendancy": "Вознесение",
+  "guide.kind.gem": "Камень",
+  "guide.kind.gear": "Экипировка",
+  "guide.kind.note": "Заметка",
+  "guide.progress": "{done} из {total} шагов",
+  "guide.gear.fraction": "{percent}% характеристик цели",
 };

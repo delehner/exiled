@@ -907,4 +907,11 @@ export const ko: Catalog = {
   "upgrades.perDivine": "디바인당 이득",
   "wealth.history": "기록 ({count})",
   "wealth.sinceLast": "이전 기록 대비 변화",
+  "guide.kind.passives": "패시브",
+  "guide.kind.ascendancy": "승천",
+  "guide.kind.gem": "젬",
+  "guide.kind.gear": "장비",
+  "guide.kind.note": "메모",
+  "guide.progress": "{done} / {total} 단계",
+  "guide.gear.fraction": "목표 능력치의 {percent}%",
 };

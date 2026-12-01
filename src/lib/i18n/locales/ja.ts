@@ -907,4 +907,11 @@ export const ja: Catalog = {
   "upgrades.perDivine": "ディバイン当たりの上昇",
   "wealth.history": "履歴（{count}）",
   "wealth.sinceLast": "前回の記録からの変化",
+  "guide.kind.passives": "パッシブ",
+  "guide.kind.ascendancy": "アセンダンシー",
+  "guide.kind.gem": "ジェム",
+  "guide.kind.gear": "装備",
+  "guide.kind.note": "メモ",
+  "guide.progress": "{done} / {total} ステップ",
+  "guide.gear.fraction": "目標ステータスの {percent}%",
 };

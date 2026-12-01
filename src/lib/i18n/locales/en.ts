@@ -907,6 +907,13 @@ export const en = {
   "upgrades.perDivine": "Gain per divine spent",
   "wealth.history": "History ({count})",
   "wealth.sinceLast": "Change since the previous record",
+  "guide.kind.passives": "Passive points",
+  "guide.kind.ascendancy": "Ascendancy",
+  "guide.kind.gem": "Gem",
+  "guide.kind.gear": "Gear",
+  "guide.kind.note": "Note",
+  "guide.progress": "{done} of {total} steps",
+  "guide.gear.fraction": "{percent}% of the goal's stats",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

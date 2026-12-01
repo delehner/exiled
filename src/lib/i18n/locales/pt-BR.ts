@@ -907,4 +907,11 @@ export const ptBR: Catalog = {
   "upgrades.perDivine": "Ganho por divine gasto",
   "wealth.history": "Histórico ({count})",
   "wealth.sinceLast": "Variação desde o registro anterior",
+  "guide.kind.passives": "Pontos de passiva",
+  "guide.kind.ascendancy": "Ascendência",
+  "guide.kind.gem": "Gema",
+  "guide.kind.gear": "Equipamento",
+  "guide.kind.note": "Nota",
+  "guide.progress": "{done} de {total} passos",
+  "guide.gear.fraction": "{percent}% dos atributos da meta",
 };

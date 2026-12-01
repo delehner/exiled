@@ -907,4 +907,11 @@ export const es: Catalog = {
   "upgrades.perDivine": "Ganancia por divine gastado",
   "wealth.history": "Historial ({count})",
   "wealth.sinceLast": "Cambio desde el registro anterior",
+  "guide.kind.passives": "Puntos de pasiva",
+  "guide.kind.ascendancy": "Ascendencia",
+  "guide.kind.gem": "Gema",
+  "guide.kind.gear": "Equipo",
+  "guide.kind.note": "Nota",
+  "guide.progress": "{done} de {total} pasos",
+  "guide.gear.fraction": "{percent}% de los atributos del objetivo",
 };

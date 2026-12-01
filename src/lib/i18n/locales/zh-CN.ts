@@ -907,4 +907,11 @@ export const zhCN: Catalog = {
   "upgrades.perDivine": "每神圣石收益",
   "wealth.history": "历史记录（{count}）",
   "wealth.sinceLast": "相比上一条记录的变化",
+  "guide.kind.passives": "天赋点",
+  "guide.kind.ascendancy": "升华",
+  "guide.kind.gem": "技能石",
+  "guide.kind.gear": "装备",
+  "guide.kind.note": "备注",
+  "guide.progress": "{done} / {total} 步",
+  "guide.gear.fraction": "目标属性的 {percent}%",
 };
