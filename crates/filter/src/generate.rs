@@ -547,6 +547,7 @@ mod tests {
             stats: Vec::new(),
             item_level: Some(80),
             corrupted: false,
+            effects: Vec::new(),
         }
     }
 

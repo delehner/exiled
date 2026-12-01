@@ -4,7 +4,9 @@
   import { textOf, type RustText } from "./i18n/text";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import { custom, customTarget, statOf, type CustomStat } from "./craftCustomStore.svelte";
-  import type { CraftCatalog, CustomIssue, PoolMod } from "./domain";
+  import type { CraftCatalog, CustomIssue, ItemEffect, PoolMod } from "./domain";
+  import CraftEffects from "./CraftEffects.svelte";
+  import { addEffect } from "./craftEffects";
   // The custom item builder: pick a base type and item level, add mods from the pool that base
   // and level allow (a tier for each, optionally one fractured or desecrated), and plan. The
   // data (bases, pool, the checks on the target) comes from the crafting data in the backend;
@@ -50,12 +52,13 @@
   $effect(() => {
     const base = custom.base;
     const lvl = level;
+    void custom.effects.length;
     if (!base) {
       pool = [];
       return;
     }
     let stale = false;
-    invoke<PoolMod[]>("craft_mod_pool", { base, itemLevel: lvl })
+    invoke<PoolMod[]>("craft_mod_pool", { base, itemLevel: lvl, effects: $state.snapshot(custom.effects) })
       .then((p) => {
         if (stale) return;
         pool = p;
@@ -110,6 +113,10 @@
       });
     return () => (stale = true);
   });
+
+  let family = $state("");
+  const addRune = (e: ItemEffect) => (custom.effects = addEffect(custom.effects, e));
+  const removeRune = (i: number) => (custom.effects = custom.effects.filter((_, j) => j !== i));
 
   function pickBase(name: string, itemClass: string) {
     if (custom.base !== name) custom.stats = [];
@@ -217,6 +224,30 @@
       <p class="note">{t("craft.custom.baseNone")}</p>
     {/if}
     {#if custom.base}<p class="chosen">{t("craft.custom.chosen", { base: custom.base, level })}</p>{/if}
+
+    <h4>{t("craft.custom.runes")}</h4>
+    <div class="row">
+      <button class="text" onclick={() => addRune({ kind: "affix_allowed", side: "prefix", delta: 1 })} disabled={clickThrough}>{t("craft.custom.runes.prefix")}</button>
+      <button class="text" onclick={() => addRune({ kind: "affix_allowed", side: "suffix", delta: 1 })} disabled={clickThrough}>{t("craft.custom.runes.suffix")}</button>
+      {#if catalog.families.length}
+        <label class="field">
+          <span class="sr">{t("craft.custom.runes.family")}</span>
+          <select
+            bind:value={family}
+            disabled={clickThrough}
+            onchange={() => {
+              if (family) addRune({ kind: "can_roll", family });
+              family = "";
+            }}
+          >
+            <option value="">{t("craft.custom.runes.family")}</option>
+            {#each catalog.families as f}<option value={f}>{f}</option>{/each}
+          </select>
+        </label>
+      {/if}
+    </div>
+    <CraftEffects effects={custom.effects} onremove={removeRune} />
+    <p class="note">{t("craft.custom.runes.note")}</p>
 
     <h4>{t("craft.custom.mods")}</h4>
     {#if !custom.base}

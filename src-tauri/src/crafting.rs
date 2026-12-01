@@ -1112,6 +1112,7 @@ async fn run_plan(
             item_class: own.item_class.clone(),
             base_type: own.base_type.clone(),
             notes: own.notes.clone(),
+            effects: own.effects.clone(),
             ..t
         },
         None => own,
@@ -1235,6 +1236,7 @@ pub async fn craft_mod_pool(
     state: tauri::State<'_, Arc<State>>,
     base: String,
     item_level: u32,
+    effects: Option<Vec<::domain::ItemEffect>>,
 ) -> Result<Vec<::crafting::custom::PoolMod>, CustomError> {
     if base.len() > ::crafting::custom::MAX_TEXT {
         return Err(CustomError::new("the custom item is too large to check"));
@@ -1246,6 +1248,7 @@ pub async fn craft_mod_pool(
         .mod_pool(
             &base,
             item_level.clamp(1, ::crafting::custom::MAX_ITEM_LEVEL),
+            &effects.unwrap_or_default(),
         )
         .ok_or_else(|| CustomError::new(format!("no crafting data for the base {base}")))
 }

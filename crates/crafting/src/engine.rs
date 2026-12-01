@@ -435,6 +435,89 @@ impl Engine {
         Ok(&self.base_tags[self.base(base)?])
     }
 
+    /// The spawn tag a family of mods rolls under when a rune or soul core grants it ("Can roll
+    /// Marksman modifiers"), read from the data: a mod whose id is `<Family>Influence…` and
+    /// whose weight is on a tag that no base or class has. The family matches by name without
+    /// case, or by prefix either way (`Berserker` / `Berserk`). `None` when the data has no
+    /// such family (the rune effect is then not planned).
+    pub fn influence_tag(&self, family: &str) -> Option<&str> {
+        let want = family.trim().to_ascii_lowercase();
+        if want.is_empty() {
+            return None;
+        }
+        let owned: std::collections::HashSet<&str> = self
+            .base_tags
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        self.data.mods.iter().find_map(|m| {
+            let name = m.id[..m.id.find("Influence")?].to_ascii_lowercase();
+            let same = name == want
+                || (name.len() >= 4 && want.starts_with(&name))
+                || (want.len() >= 4 && name.starts_with(&want));
+            if !same {
+                return None;
+            }
+            m.weights
+                .iter()
+                .find(|w| w.weight > 0 && w.tag != "default" && !owned.contains(w.tag.as_str()))
+                .map(|w| w.tag.as_str())
+        })
+    }
+
+    /// The families a rune can let roll (`<Family>` of the data's `<Family>Influence…` mods with
+    /// a granted tag), by name.
+    pub fn influence_families(&self) -> Vec<String> {
+        let owned: std::collections::HashSet<&str> = self
+            .base_tags
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        let mut out: Vec<String> = self
+            .data
+            .mods
+            .iter()
+            .filter_map(|m| {
+                let name = &m.id[..m.id.find("Influence")?];
+                m.weights
+                    .iter()
+                    .any(|w| w.weight > 0 && w.tag != "default" && !owned.contains(w.tag.as_str()))
+                    .then(|| name.to_string())
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The engine for one item whose runes change what its base can hold: `tags` join the
+    /// base's tags (mods weighted on them roll) and the rare caps move by `prefixes` and
+    /// `suffixes`. The effects live in the engine, not in the item, so no method removes them.
+    pub fn with_base_effects(
+        &self,
+        base: &str,
+        tags: &[String],
+        prefixes: i32,
+        suffixes: i32,
+    ) -> Result<Engine, Error> {
+        let i = self.base(base)?;
+        let mut out = self.clone();
+        for t in tags {
+            if !out.base_tags[i].contains(t) {
+                out.base_tags[i].push(t.clone());
+            }
+        }
+        let rare = &mut out.base_caps[i].rare;
+        let moved = |cap: u32, by: i32| {
+            (i64::from(cap) + i64::from(by)).clamp(0, i64::from(u32::MAX)) as u32
+        };
+        rare.prefixes = moved(rare.prefixes, prefixes);
+        rare.suffixes = moved(rare.suffixes, suffixes);
+        Ok(out)
+    }
+
     /// Affix caps of a base (its class's when the class overrides the dataset's).
     pub fn caps(&self, base: &str) -> Result<RarityLimits, Error> {
         Ok(self.base_caps[self.base(base)?])

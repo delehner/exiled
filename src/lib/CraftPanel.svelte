@@ -30,6 +30,7 @@
   import CraftIcon from "./CraftIcon.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
   import { iconOf } from "./moneyStore.svelte";
+  import CraftEffects from "./CraftEffects.svelte";
   import { dropStats, issueMessage, issueStats, rowsOf } from "./craftIssues";
   import type {
     CraftError,
@@ -573,6 +574,7 @@
         >{t("craft.ilvl")} <input type="number" min="1" max="100" bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
       >
     </p>
+    <CraftEffects effects={start.target.effects ?? []} />
     <ul class="stats">
       {#each stats as s, row}
         <li class:off={!s.on} class:bad={s.on && badRows.has(row)} title={s.on && badRows.has(row) ? t("craft.issue.row") : undefined}>

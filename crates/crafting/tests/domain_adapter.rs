@@ -71,6 +71,7 @@ fn ring(stats: Vec<StatTarget>) -> CraftTarget {
         min_item_level: None,
         stats,
         notes: Vec::new(),
+        effects: Vec::new(),
     }
 }
 
@@ -367,6 +368,7 @@ fn a_shared_planner_plans_build_slots_except_uniques() {
         )],
         item_level: None,
         corrupted: false,
+        effects: Vec::new(),
     };
     let unique = SlotTarget {
         slots: vec!["Ring 2".into()],
@@ -408,6 +410,7 @@ fn agent_tool_answers_from_the_planner() {
         stats: vec![stat("+# to maximum Life", StatKind::Prefix, None, None)],
         item_level: None,
         corrupted: false,
+        effects: Vec::new(),
     };
     let profile = BuildProfile {
         slots: vec![slot.clone()],
@@ -489,6 +492,7 @@ fn real_data_ring_plan() {
             stat("+#% to Fire Resistance", StatKind::Suffix, None, None),
         ],
         notes: Vec::new(),
+        effects: Vec::new(),
     };
     let started = std::time::Instant::now();
     let plans = p.plans(&target, &r, Some(1.0), &CraftRequest::default());

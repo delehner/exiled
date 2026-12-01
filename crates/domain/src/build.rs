@@ -55,6 +55,10 @@ pub struct SlotTarget {
     /// The PoB item is corrupted (a crafted copy never is).
     #[serde(default)]
     pub corrupted: bool,
+    /// What its runes, enchants and implicits do to what the item can hold (more affixes,
+    /// mod families that roll on it): fixed on the item, so a crafted copy has them too.
+    #[serde(default)]
+    pub effects: Vec<ItemEffect>,
 }
 
 impl SlotTarget {
@@ -98,6 +102,7 @@ impl SlotTarget {
             stats,
             item_level: item.item_level,
             corrupted: item.corrupted,
+            effects: ItemEffect::of_item(item),
         }
     }
 
@@ -108,6 +113,64 @@ impl SlotTarget {
 
     pub fn is_unique(&self) -> bool {
         self.unique_name.is_some()
+    }
+}
+
+/// A side of the item an affix cap is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AffixSide {
+    Prefix,
+    Suffix,
+}
+
+/// What a rune, soul core, enchant or implicit does to what the item can hold. The effect is
+/// fixed on the item: crafting keeps it and no currency removes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ItemEffect {
+    /// "+1 Suffix Modifier allowed": the cap of that side changes by `delta` (negative for
+    /// "-1 Suffix Modifier allowed").
+    AffixAllowed { side: AffixSide, delta: i32 },
+    /// "Can roll Marksman modifiers": the mods of that family roll on the item.
+    CanRoll { family: String },
+}
+
+impl ItemEffect {
+    /// The effect of a mod line as the game words it, `None` for any other line.
+    pub fn parse(line: &str) -> Option<Self> {
+        let line = line.trim();
+        let lower = line.to_ascii_lowercase();
+        if let Some(family) = lower
+            .strip_prefix("can roll ")
+            .and_then(|r| r.strip_suffix(" modifiers"))
+        {
+            let start = "can roll ".len();
+            let family = line[start..start + family.len()].trim();
+            return (!family.is_empty()).then(|| Self::CanRoll {
+                family: family.to_string(),
+            });
+        }
+        let mut words = lower.split_whitespace();
+        let delta: i32 = words.next()?.trim_start_matches('+').parse().ok()?;
+        let side = match words.next()? {
+            "prefix" => AffixSide::Prefix,
+            "suffix" => AffixSide::Suffix,
+            _ => return None,
+        };
+        let rest: Vec<&str> = words.collect();
+        matches!(rest[..], ["modifier", "allowed"] | ["modifiers", "allowed"])
+            .then_some(Self::AffixAllowed { side, delta })
+    }
+
+    /// The effects of an item's runes, enchants and implicits, in the order of the text.
+    pub fn of_item(item: &Item) -> Vec<Self> {
+        item.modifiers
+            .iter()
+            .filter(|m| matches!(m.kind, ModKind::Rune | ModKind::Enchant | ModKind::Implicit))
+            .flat_map(|m| m.lines.iter())
+            .filter_map(|l| Self::parse(&l.text))
+            .collect()
     }
 }
 
@@ -260,6 +323,58 @@ Item Level: 80
             .unwrap();
         assert_eq!(fire.min, Some(32.0));
         assert_eq!(target.stats.len(), 3);
+    }
+
+    #[test]
+    fn rune_effects_are_read_from_the_lines() {
+        assert_eq!(
+            ItemEffect::parse("+1 Suffix Modifier allowed"),
+            Some(ItemEffect::AffixAllowed {
+                side: AffixSide::Suffix,
+                delta: 1
+            })
+        );
+        assert_eq!(
+            ItemEffect::parse("-1 Suffix Modifier allowed"),
+            Some(ItemEffect::AffixAllowed {
+                side: AffixSide::Suffix,
+                delta: -1
+            })
+        );
+        assert_eq!(
+            ItemEffect::parse("+2 Prefix Modifiers allowed"),
+            Some(ItemEffect::AffixAllowed {
+                side: AffixSide::Prefix,
+                delta: 2
+            })
+        );
+        assert_eq!(
+            ItemEffect::parse("Can roll Marksman modifiers"),
+            Some(ItemEffect::CanRoll {
+                family: "Marksman".into()
+            })
+        );
+        assert_eq!(ItemEffect::parse("+40% to Fire Resistance"), None);
+        assert_eq!(ItemEffect::parse("Can roll modifiers"), None);
+        assert_eq!(ItemEffect::parse("+1 Gem Modifier allowed"), None);
+    }
+
+    #[test]
+    fn effects_come_from_runes_in_advanced_and_simple_text() {
+        let advanced = "Item Class: Gloves\nRarity: Rare\nBlood Talons\nStalking Bracers\n--------\nItem Level: 81\n--------\n+1 Suffix Modifier allowed (rune)\nCan roll Marksman modifiers (rune)\n--------\n{ Prefix Modifier \"Stag's\" (Tier: 1) - Life }\n+47(42-49) to maximum Life\n";
+        let simple = "Item Class: Gloves\nRarity: Rare\nBlood Talons\nStalking Bracers\n--------\nItem Level: 81\n--------\n+1 Suffix Modifier allowed (rune)\nCan roll Marksman modifiers (rune)\n--------\n+47 to maximum Life\n";
+        for text in [advanced, simple] {
+            let item = item_parser::parse(text).unwrap();
+            let target = SlotTarget::from_item(vec![], &item);
+            assert_eq!(target.effects.len(), 2, "{text}");
+            assert!(matches!(
+                target.effects[1],
+                ItemEffect::CanRoll { ref family } if family == "Marksman"
+            ));
+        }
+        // Without runes: nothing, and an old saved target without the field still reads.
+        let item = item_parser::parse(RARE_BOOTS).unwrap();
+        assert!(SlotTarget::from_item(vec![], &item).effects.is_empty());
     }
 
     #[test]

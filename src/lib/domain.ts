@@ -115,7 +115,14 @@ export interface CraftTarget {
   stats: StatTarget[];
   /** What the target leaves out and why (runes, corruption) and what the planner did with a line marked crafted. */
   notes: string[];
+  /** What the item's runes, enchants and implicits do to what it can hold. */
+  effects?: ItemEffect[];
 }
+
+/** `domain::ItemEffect`: a rune or implicit changing the affix caps or the mods that roll. */
+export type ItemEffect =
+  | { kind: "affix_allowed"; side: "prefix" | "suffix"; delta: number }
+  | { kind: "can_roll"; family: string };
 
 /** `domain::Figures`. */
 export type Figures = "exact" | "simulated";
@@ -458,6 +465,8 @@ export interface Text {
 export interface CraftCatalog {
   classes: string[];
   bases: { name: string; class: string }[];
+  /** The mod families a rune can let roll ("Can roll <family> modifiers"), from the data. */
+  families: string[];
 }
 
 /** `crafting::custom::PoolMod`: a mod group a base can roll at an item level. */

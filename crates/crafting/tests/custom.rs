@@ -33,6 +33,7 @@ fn target(level: u32, stats: Vec<StatTarget>) -> CraftTarget {
         min_item_level: Some(level),
         stats,
         notes: Vec::new(),
+        effects: Vec::new(),
     }
 }
 
@@ -58,14 +59,14 @@ fn the_catalog_lists_classes_and_bases() {
 #[test]
 fn the_pool_follows_the_base_and_the_item_level() {
     let p = planner();
-    let low = p.mod_pool("Iron Ring", 10).unwrap();
+    let low = p.mod_pool("Iron Ring", 10, &[]).unwrap();
     let life = low.iter().find(|m| m.template == LIFE).unwrap();
     // Tier 1 life needs item level 40.
     assert_eq!(
         (life.tiers, life.best_tier, life.affix),
         (2, 2, Affix::Prefix)
     );
-    let high = p.mod_pool("Iron Ring", 50).unwrap();
+    let high = p.mod_pool("Iron Ring", 50, &[]).unwrap();
     assert_eq!(
         high.iter().find(|m| m.template == LIFE).unwrap().best_tier,
         1
@@ -73,7 +74,7 @@ fn the_pool_follows_the_base_and_the_item_level() {
     // Jewel-only mods and essence-only mods are not on a ring; desecrated ones are marked.
     assert!(!high.iter().any(|m| m.template.contains("Attack Speed")));
     assert!(high.iter().any(|m| m.desecrated));
-    assert!(p.mod_pool("No Such Base", 50).is_none());
+    assert!(p.mod_pool("No Such Base", 50, &[]).is_none());
     // A desecrated mod above the item level is not offered.
     assert!(!low.iter().any(|m| m.template.contains("Ward")));
 }

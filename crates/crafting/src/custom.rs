@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::domain::{CraftTarget, StatOrigin};
+use ::domain::{CraftTarget, ItemEffect, StatOrigin};
 use serde::Serialize;
 
 use crate::data::{Affix, ModDef, ModKind, Rarity};
@@ -34,6 +34,9 @@ pub struct CatalogBase {
 pub struct Catalog {
     pub classes: Vec<String>,
     pub bases: Vec<CatalogBase>,
+    /// The mod families a rune can let roll on an item ("Can roll <family> modifiers"), read
+    /// from the data. The data doesn't say which item class each rune goes in.
+    pub families: Vec<String>,
 }
 
 /// A mod group a base can roll at an item level, as one line the player can ask for.
@@ -94,13 +97,29 @@ impl EnginePlanner {
         Catalog {
             classes: classes.into_iter().collect(),
             bases,
+            families: self.engine().influence_families(),
         }
     }
 
     /// The mod groups `base` can roll at `item_level`, one line each (hybrids and mods only
     /// an essence gives are not listed), by name.
-    pub fn mod_pool(&self, base: &str, item_level: u32) -> Option<Vec<PoolMod>> {
-        let engine = self.engine();
+    pub fn mod_pool(
+        &self,
+        base: &str,
+        item_level: u32,
+        effects: &[ItemEffect],
+    ) -> Option<Vec<PoolMod>> {
+        let probe = CraftTarget {
+            slot: None,
+            item_class: None,
+            base_type: Some(base.to_string()),
+            min_item_level: None,
+            stats: Vec::new(),
+            notes: Vec::new(),
+            effects: effects.to_vec(),
+        };
+        let (effective, _) = self.with_effects(&probe).ok()?;
+        let engine = effective.as_ref().unwrap_or(self).engine();
         let b = engine.data().bases.iter().find(|b| b.name == base)?;
         let tags = engine.base_tags(&b.id).ok()?;
         let tiers = engine.base_tiers(&b.id).ok()?;
@@ -109,7 +128,9 @@ impl EnginePlanner {
 
     /// What is wrong with a custom target, empty when it can be planned.
     pub fn validate_custom(&self, target: &CraftTarget) -> Vec<CustomIssue> {
-        let engine = self.engine();
+        // The item's runes change its caps and its pool.
+        let effective = self.with_effects(target).ok().and_then(|(p, _)| p);
+        let engine = effective.as_ref().unwrap_or(self).engine();
         if target.stats.len() > MAX_STATS {
             return vec![CustomIssue::TooManyStats {
                 max: MAX_STATS as u32,

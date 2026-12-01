@@ -1,4 +1,4 @@
-import type { CraftTarget, PoolMod, StatOrigin, StatTarget } from "./domain";
+import type { CraftTarget, ItemEffect, PoolMod, StatOrigin, StatTarget } from "./domain";
 
 /** One mod of the custom target, with what the pool says about it. */
 export interface CustomStat {
@@ -23,7 +23,9 @@ export const custom = $state<{
   base: string;
   level: number;
   stats: CustomStat[];
-}>({ itemClass: "", base: "", level: 82, stats: [] });
+  /** Runes and soul cores socketed in the base: their effects are fixed on the item. */
+  effects: ItemEffect[];
+}>({ itemClass: "", base: "", level: 82, stats: [], effects: [] });
 
 export function statOf(m: PoolMod): CustomStat {
   return {
@@ -56,5 +58,6 @@ export function customTarget(): CraftTarget {
     min_item_level: Math.round(custom.level),
     stats,
     notes: [],
+    effects: custom.effects.map((e) => ({ ...e })),
   };
 }
