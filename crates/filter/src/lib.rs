@@ -1,7 +1,9 @@
 //! Loot filters for Path of Exile 2 (change `loot-filter`): a lossless parser for the
 //! filter syntax, the blocks exiled adds for a build and its prices, and the composer
 //! that puts them in front of a copy of the player's filter. Pure Rust: no Tauri, no
-//! network, no file access; the shell reads and saves the files (`src-tauri/src/filter`).
+//! network, and no writes: the only file access is [`store`], a read-only, bounded look at
+//! the player's filter folder; the shell downloads NeverSink's filter ([`neversink`] has
+//! the pinned hashes) and saves the result through the Save dialog (`src-tauri/src/filter.rs`).
 //!
 //! - [`Document`]: every line of a filter kept as read (comments, blank lines, line
 //!   endings, unknown syntax), grouped in text, [`Block`]s and imports; `to_text` gives
@@ -17,6 +19,8 @@ mod compose;
 mod document;
 mod generate;
 mod info;
+pub mod neversink;
+pub mod store;
 mod syntax;
 
 pub use compose::{ComposeError, Issue, Meta, Mode, compose, output_file_name, utc_date, validate};

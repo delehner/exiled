@@ -9,6 +9,9 @@ publish.workspace = true
 [dependencies]
 domain = { path = "../domain" }
 serde = { version = "1", features = ["derive"] }
+# Integrity of the downloaded NeverSink filter (the hash is pinned in `neversink.rs`).
+# Already in the tree through the guide crate and Tauri.
+sha2 = "0.11"
 thiserror = "2"
 
 [dev-dependencies]

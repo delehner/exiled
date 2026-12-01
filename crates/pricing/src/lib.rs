@@ -26,7 +26,7 @@ pub use build_cost::{
     progression_fraction,
 };
 pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
-pub use units::{CurrencyRates, UnitPrefs, UnitView};
+pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
 pub use wealth::{WealthLog, WealthSnapshot, wealth_currencies};
 
 use std::collections::HashMap;

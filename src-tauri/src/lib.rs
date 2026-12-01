@@ -30,6 +30,8 @@ mod agent;
 mod builds;
 mod capture;
 mod crafting;
+mod filter;
+mod fs_save;
 mod game_log;
 mod guide;
 mod hotkeys;
@@ -384,6 +386,14 @@ pub fn run() {
             guide::get_guide,
             guide::set_guide_level,
             guide::save_build_file,
+            filter::filter_folder_status,
+            filter::filter_set_folder,
+            filter::filter_list,
+            filter::filter_neversink_status,
+            filter::filter_download_neversink,
+            filter::filter_preview,
+            filter::filter_save,
+            filter::open_filterblade,
             crafting::craft_start,
             crafting::craft_plan,
             crafting::cancel_craft_plan,
@@ -575,6 +585,8 @@ async fn set_settings(
     settings.launcher_position = state.settings().launcher_position;
     // Per-view units only change through `set_view_unit`; the default comes from the UI.
     settings.currency_units.views = state.settings().currency_units.views;
+    // The loot filter folder is only confirmed through the filter commands.
+    settings.loot_filter = state.settings().loot_filter;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
