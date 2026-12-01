@@ -14,6 +14,7 @@ pub(crate) fn apply(state: &Arc<State>, league: Option<String>) {
     if !state.pricer.set_league(league) {
         return;
     }
+    state.forget_last_price();
     match state.pricer.league_setting() {
         Some(name) => log::info!("league set to {name}"),
         None => log::info!("league set to poe2scout's current league"),

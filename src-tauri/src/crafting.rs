@@ -497,8 +497,8 @@ fn load_bundled(dirs: &[PathBuf]) -> Result<::crafting::League, ::crafting::Load
 }
 
 /// The published league id for the poe2scout league: the index entry with that league name
-/// (exact, else the one the name contains, e.g. "Hardcore Forbidden Rites"), else the
-/// first one. Offline: the cached league folder with that name, else any cached one.
+/// (exact, else the one the name contains, e.g. "Hardcore Forbidden Rites"); never another
+/// league's data. Offline: the cached league folder with that name.
 fn league_id(fetch: &dyn Fetch, cache: &Path, league: &str) -> Option<String> {
     let index = fetch
         .get(
@@ -519,7 +519,6 @@ fn league_id(fetch: &dyn Fetch, cache: &Path, league: &str) -> Option<String> {
                     .iter()
                     .find(|e| !e.league.is_empty() && wanted.contains(&e.league.to_lowercase()))
             })
-            .or_else(|| index.leagues.first())
             .map(|e| e.id.clone());
     }
     let slug: String = league
@@ -537,7 +536,6 @@ fn league_id(fetch: &dyn Fetch, cache: &Path, league: &str) -> Option<String> {
     cached
         .iter()
         .find(|id| slug.ends_with(id.as_str()))
-        .or_else(|| cached.iter().max())
         .cloned()
 }
 
@@ -1543,6 +1541,26 @@ pub async fn craft_plan_for_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct IndexOnly(&'static str);
+
+    impl Fetch for IndexOnly {
+        fn get(&self, _: &str, _: u64) -> Result<Vec<u8>, String> {
+            Ok(self.0.as_bytes().to_vec())
+        }
+    }
+
+    #[test]
+    fn a_league_missing_from_the_index_never_gets_another_leagues_data() {
+        let index = r#"{"format":1,"leagues":[{"id":"forbidden-rites","league":"Forbidden Rites","game_version":"0.4","path":"p","sha256":"x","size":1}]}"#;
+        let dir = std::env::temp_dir().join("exiled-league-test-none");
+        let fetch = IndexOnly(index);
+        assert_eq!(
+            league_id(&fetch, &dir, "Forbidden Rites").as_deref(),
+            Some("forbidden-rites")
+        );
+        assert_eq!(league_id(&fetch, &dir, "Runes of Aldur"), None);
+    }
 
     #[test]
     fn the_budget_is_converted_to_the_planner_unit_or_refused() {

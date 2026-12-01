@@ -259,6 +259,16 @@
   // Settings loaded from the backend (not the defaults placeholder) before showing the notice.
   let settingsLoaded = $state(false);
 
+  // A price shown is of the league selected when it was checked: another league in Settings
+  // drops it, and the next check prices again.
+  let shownLeague: string | null | undefined;
+  $effect(() => {
+    if (!settingsLoaded) return;
+    const league = (settings.league ?? "").toLowerCase();
+    if (shownLeague !== undefined && shownLeague !== league) check = null;
+    shownLeague = league;
+  });
+
   /** Hides the one-time "Copy the item for me is on" notice for good. */
   async function dismissCopyNotice() {
     const next = { ...settings, copy_item_notice_seen: true };
