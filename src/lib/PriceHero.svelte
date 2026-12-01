@@ -12,12 +12,15 @@
     quote,
     points = [],
     edited = false,
+    stack = 1,
   }: {
     quote: Quote;
     /** Listing prices in the quote's unit, when the listings are loaded and share it. */
     points?: number[];
     /** The search has edits: the price is not the item's default search's. */
     edited?: boolean;
+    /** Items in the stack that was price-checked (poe2scout prices one unit). */
+    stack?: number;
   } = $props();
 
   const trade = $derived(quote.source === "trade");
@@ -30,12 +33,19 @@
     {#if trade}
       {t("quote.median", { count })}{#if edited}<span class="edited"> · {t("quote.edited")}</span>{/if}
     {:else if quote.low !== null && quote.high !== null}
-      {t("quote.range", { low: quote.low.toFixed(1), high: quote.high.toFixed(1), unit: quote.unit })}
+      {t("quote.perUnit")} · {t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}
+    {:else}
+      {t("quote.perUnit")}
     {/if}
     <InfoTip label={t("hub.price.why")}
       ><p>{trade ? t("hub.price.explainTrade") : t("hub.price.explainScout")}</p></InfoTip
     >
   </p>
+  {#if !trade && stack > 1}
+    <p class="sub stack">
+      {t("quote.stackTotal", { count: stack })}: <Money amount={quote.value * stack} unit={quote.unit} />
+    </p>
+  {/if}
 </div>
 
 {#if trade && quote.low !== null && quote.high !== null}
@@ -50,8 +60,7 @@
 {/if}
 
 <p class="source">
-  {trade ? t("quote.tradeSite") : quote.source} · {quote.league}{#if !trade && quote.volume !== null}
-    · {t("quote.volume", { volume: quote.volume })}{/if}
+  {trade ? t("quote.tradeSite") : quote.source}{" · "}{quote.league}{#if !trade && quote.volume !== null}{" · "}{t("quote.volume", { volume: quote.volume })}{/if}
 </p>
 
 <style>
@@ -75,6 +84,9 @@
     margin: 2px 0 0;
     font-size: var(--fs-sm);
     color: var(--text-muted);
+  }
+  .stack {
+    color: var(--text);
   }
   .edited {
     color: var(--accent);

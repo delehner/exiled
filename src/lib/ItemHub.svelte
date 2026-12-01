@@ -112,7 +112,7 @@
   {#if lookingUp}
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
-    <PriceHero {quote} {points} edited={hub.edited !== null} />
+    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} />
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
     <p class="muted">{t("app.price.tradeOff")}</p>
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>

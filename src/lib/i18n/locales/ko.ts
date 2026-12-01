@@ -486,6 +486,8 @@ export const ko: Catalog = {
   "quote.notSearched": "검색 안 함: {mods}",
   "quote.notSearchedCount": { other: "검색 안 함: 속성 {count}개" },
   "quote.range": "범위 {low}–{high} {unit}",
+  "quote.perUnit": "개당",
+  "quote.stackTotal": "{count}개 묶음",
   "quote.spread": "최저가부터 {count}번째까지: {low}–{high} {unit}",
   "quote.tradeSite": "거래 사이트",
   "quote.volume": "거래량 {volume}",

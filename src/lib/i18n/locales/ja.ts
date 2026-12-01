@@ -486,6 +486,8 @@ export const ja: Catalog = {
   "quote.notSearched": "未検索：{mods}",
   "quote.notSearchedCount": { other: "未検索：モッド {count} 件" },
   "quote.range": "範囲 {low}–{high} {unit}",
+  "quote.perUnit": "1個あたり",
+  "quote.stackTotal": "{count}個のスタック",
   "quote.spread": "最安から {count} 番目まで：{low}–{high} {unit}",
   "quote.tradeSite": "トレードサイト",
   "quote.volume": "取引量 {volume}",

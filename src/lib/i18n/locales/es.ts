@@ -486,6 +486,8 @@ export const es: Catalog = {
   "quote.notSearched": "Sin buscar: {mods}",
   "quote.notSearchedCount": { one: "Sin buscar: {count} mod", many: "Sin buscar: {count} mods", other: "Sin buscar: {count} mods" },
   "quote.range": "rango {low}–{high} {unit}",
+  "quote.perUnit": "por unidad",
+  "quote.stackTotal": "pila de {count}",
   "quote.spread": "de la más barata a la n.º {count}: {low}–{high} {unit}",
   "quote.tradeSite": "sitio de comercio",
   "quote.volume": "vol. {volume}",

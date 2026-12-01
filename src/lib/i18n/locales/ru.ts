@@ -486,6 +486,8 @@ export const ru: Catalog = {
   "quote.notSearched": "Не искали: {mods}",
   "quote.notSearchedCount": { one: "Не искали: {count} свойство", few: "Не искали: {count} свойства", many: "Не искали: {count} свойств", other: "Не искали: {count} свойства" },
   "quote.range": "диапазон {low}–{high} {unit}",
+  "quote.perUnit": "за штуку",
+  "quote.stackTotal": "стопка из {count}",
   "quote.spread": "от самого дешёвого до №{count}: {low}–{high} {unit}",
   "quote.tradeSite": "сайт торговли",
   "quote.volume": "объём {volume}",

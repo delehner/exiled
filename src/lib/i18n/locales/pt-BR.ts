@@ -486,6 +486,8 @@ export const ptBR: Catalog = {
   "quote.notSearched": "Não buscados: {mods}",
   "quote.notSearchedCount": { one: "Não buscado: {count} modificador", many: "Não buscados: {count} modificadores", other: "Não buscados: {count} modificadores" },
   "quote.range": "faixa {low}–{high} {unit}",
+  "quote.perUnit": "por unidade",
+  "quote.stackTotal": "stack de {count}",
   "quote.spread": "mais barato até o #{count}: {low}–{high} {unit}",
   "quote.tradeSite": "site de trade",
   "quote.volume": "vol. {volume}",
