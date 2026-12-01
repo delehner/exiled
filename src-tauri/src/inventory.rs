@@ -430,7 +430,7 @@ async fn write(state: &Arc<State>, next: settings::Settings) -> Result<(), Strin
 }
 
 /// The game window and the passive key hook (Windows only).
-mod game {
+pub(crate) mod game {
     use super::*;
 
     /// The game's client area, when Path of Exile 2 is the foreground window.

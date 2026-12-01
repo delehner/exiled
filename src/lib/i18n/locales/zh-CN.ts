@@ -973,7 +973,7 @@ export const zhCN: Catalog = {
   "settings.inventoryCalibrate.note": "如果图标与背包对不齐（界面缩放不同），点击“校准”，在游戏中打开背包，然后点击左上角格子和右下角格子的中心。按当前游戏窗口尺寸保存。",
   "settings.inventoryCalibrate.waiting": "请在游戏中打开背包",
   "settings.inventoryCalibrate.reset": "使用默认布局",
-  "hud.open": "在覆盖层中打开",
+  "hud.open": "点击在 exiled 中打开",
   "hud.loading": "正在查询价格",
   "hud.noPrice": "无价格",
   "hud.stackTotal": "{count} 个一堆：{total}",

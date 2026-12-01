@@ -21,6 +21,8 @@
 
 - [x] 3.5 Revisão: `apply`/`exited` em série com `watched_key` testado; F2 só lembra com o inventário aberto; reset das teclas no `watch`; calibração não fica presa numa falha; ACL por janela (`build.rs`, `permissions/overlay.toml`, capabilities)
 
+- [x] 3.6 Selo compacto (teste 15): pílula com o olho do exiled, a seta e o preço curto, sem nome, total na dica; olho pulsando no lugar do spinner; janela do tamanho exato do selo (`hud_fit`); fora da grade do inventário sob a célula (`outside_grid`, testes); ícones do inventário no mesmo estilo; "Clique para abrir no exiled" nos 7 idiomas; capturas antes/depois
+
 ## 4. Verificação
 
 - [x] 4.1 fmt/clippy/test, clippy do app para Windows, `npm run check && npm run build && npm test`, `openspec validate --all --strict`

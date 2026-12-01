@@ -973,7 +973,7 @@ export const ja: Catalog = {
   "settings.inventoryCalibrate.note": "アイコンがインベントリとずれる場合（UI スケールが違うなど）、「調整」を押し、ゲームでインベントリを開いて、左上と右下のマスの中央をクリックします。このゲームウィンドウのサイズで保存されます。",
   "settings.inventoryCalibrate.waiting": "ゲームでインベントリを開いてください",
   "settings.inventoryCalibrate.reset": "既定のレイアウトを使う",
-  "hud.open": "オーバーレイで開く",
+  "hud.open": "クリックして exiled で開く",
   "hud.loading": "価格を検索中",
   "hud.noPrice": "価格なし",
   "hud.stackTotal": "{count} 個のスタック：{total}",

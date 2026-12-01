@@ -1,6 +1,7 @@
 // Design preview: the overlay in a browser with the Tauri API mocked.
 // ?view=price|build|craft|craft-start|guide|upgrades|filter|wealth|settings|agent|launcher|hud
-// &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail (view=hud: the mini HUD at its real size)
+// &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate (view=hud: the mini
+//   HUD at its real size; the pill is drawn in the top-left corner at its own size, as in the app)
 // &state=selected (the hotkey only selected the item) &panel=filters|listings|buy (item view)
 // &locale=en|pt-BR|es|ru|zh-CN|ja|ko|pseudo (pseudo: longer accented English, to find clipped text)
 import { mount, tick } from "svelte";
@@ -21,6 +22,7 @@ const view = q.get("view") ?? "price";
 const locale = q.get("locale");
 if (locale) setLocale(locale === "pseudo" ? "en" : locale, { pseudo: locale === "pseudo" });
 if (view === "hud") COMMANDS.get_hud = hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
+if (view === "hud") COMMANDS.hud_fit = null;
 // The inventory icons over a stand-in of the game's grid (preview only: the real window is transparent).
 if (view === "hud" && q.get("hud") === "inventory")
   document.documentElement.style.background =

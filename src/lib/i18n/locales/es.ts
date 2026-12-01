@@ -973,7 +973,7 @@ export const es: Catalog = {
   "settings.inventoryCalibrate.note": "Si los iconos no coinciden con tu inventario (otra escala de interfaz), haz clic en Calibrar, abre el inventario en el juego y haz clic en el centro de la casilla superior izquierda y de la inferior derecha. Se guarda para este tamaño de ventana del juego.",
   "settings.inventoryCalibrate.waiting": "Abre el inventario en el juego",
   "settings.inventoryCalibrate.reset": "Usar el diseño predeterminado",
-  "hud.open": "Abrir en el overlay",
+  "hud.open": "Haz clic para abrir en exiled",
   "hud.loading": "Buscando el precio",
   "hud.noPrice": "Sin precio",
   "hud.stackTotal": "Pila de {count}: {total}",

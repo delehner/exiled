@@ -973,7 +973,7 @@ export const en = {
   "settings.inventoryCalibrate.note": "If the icons do not line up with your inventory (another UI scale), click Calibrate, open the inventory in the game, then click the centre of the top-left cell and of the bottom-right cell. Kept for this game window size.",
   "settings.inventoryCalibrate.waiting": "Open the inventory in the game",
   "settings.inventoryCalibrate.reset": "Use the default layout",
-  "hud.open": "Open in the overlay",
+  "hud.open": "Click to open in exiled",
   "hud.loading": "Looking up the price",
   "hud.noPrice": "No price",
   "hud.stackTotal": "Stack of {count}: {total}",

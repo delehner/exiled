@@ -2,7 +2,7 @@
  * The mini HUD's words (`src/Hud.svelte`, change `mini-hud`), shared with the overlay's
  * live region so a screen reader hears the same summary when the overlay is open.
  */
-import { t, type MessageKey } from "./i18n/index.svelte";
+import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
 import { fmtNum, short } from "./moneyStore.svelte";
 import type { GearTrend } from "./domain";
 import type { HudAmount, HudToast, HudView, QuoteSource } from "./types";
@@ -39,9 +39,20 @@ export function sourceName(source: QuoteSource): string {
   }
 }
 
+/**
+ * A price as short as the pill and the inventory icons need: two decimals below 1, one
+ * (dropped when zero) below 10, whole numbers below 1000, then compact (1.2K).
+ */
+export function shortAmount(n: number): string {
+  const a = Math.abs(n);
+  if (a >= 1000) return formatNumber(n, { notation: "compact", maximumFractionDigits: 1 });
+  return formatNumber(n, { maximumFractionDigits: a >= 10 ? 0 : a >= 1 ? 1 : 2 });
+}
+
 const money = (a: HudAmount) => `${fmtNum(a.amount)} ${short(a.unit)}`;
 
-/** One line for screen readers: name, arrow, price (or that it is loading). */
+/** One line for screen readers and the pill's tooltip: name, arrow, full price with its
+ * source (or that it is loading, or that there is none) and a stack's total. */
 export function summary(view: HudView): string {
   if (view.kind === "toast") return t(TOAST_KEYS[view.toast]);
   if (view.kind === "inventory") return t("hud.inventory", { count: view.cells.length });
@@ -54,6 +65,6 @@ export function summary(view: HudView): string {
     if (view.price.stack && view.price.total) {
       parts.push(t("hud.stackTotal", { count: view.price.stack, total: money(view.price.total) }));
     }
-  }
+  } else parts.push(t("hud.noPrice"));
   return parts.join(" · ");
 }

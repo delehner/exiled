@@ -54,7 +54,7 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 
 ## Mini HUD: in-game checks (Denilson)
 
-- [ ] **Badge and toasts:** F2 over an item shows the badge next to the mouse and the game keeps the focus (keep moving with the keyboard); a click on the badge opens the overlay on the item; F6 shows "Busca aplicada" and clicks pass through the toast.
+- [ ] **Badge and toasts:** F2 over an item shows the pill next to the mouse (over the inventory: just below the grid, covering no cell; the window no bigger than the pill) and the game keeps the focus (keep moving with the keyboard); a click on the badge opens the overlay on the item; F6 shows "Busca aplicada" and clicks pass through the toast.
 - [ ] **Inventory grid:** at 1920×1080, F2 over the top-left and the bottom-right inventory cells, then press I: the icons sit on those two cells. If not, measure the grid (left, top, cell size at 1080p) and fix `RIGHT_TO_GRID`, `BOTTOM_TO_GRID` and `CELL` in `crates/domain/src/inventory.rs`; check 2560×1440, an ultrawide and 4:3 if at hand. **Calibrate** in Settings must line them up in any case.
 - [ ] **The inventory key still opens the inventory** with the hook on, and Escape still closes the game's panels.
 

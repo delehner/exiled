@@ -18,14 +18,36 @@ Código: `src-tauri/tauri.conf.json`, `src-tauri/capabilities/hud.json`, `src-ta
 
 ### Requirement: Posição perto do cursor
 
-O selo e os toasts SHALL aparecer abaixo e à direita do cursor, do outro lado perto da borda direita ou de baixo, sempre dentro do monitor em que o cursor está. Os toasts SHALL deixar os cliques passarem; o selo recebe cliques.
+O selo e os toasts SHALL aparecer abaixo e à direita do cursor, com um pequeno afastamento, do outro lado perto da borda direita ou de baixo, sempre dentro do monitor em que o cursor está. Os toasts SHALL deixar os cliques passarem; o selo recebe cliques.
 
-Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, testes)
+Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, `show_pill`, testes)
 
 #### Scenario: Cursor perto da borda
 
 - **WHEN** o cursor está no canto inferior direito de um monitor 1920×1080
 - **THEN** o HUD aparece acima e à esquerda do cursor, inteiro dentro do monitor
+
+### Requirement: Selo fora da grade do inventário
+
+Com "Ícones no inventário" ligado e o cursor sobre a grade do inventário (`domain::inventory`), o selo SHALL ficar logo fora da grade, abaixo dela e centrado sob a coluna da célula apertada, ou acima da grade quando não cabe embaixo. Ele MUST NOT cobrir o item apertado nem as células vizinhas.
+
+Código: `src-tauri/src/hud.rs` (`outside_grid`, `grid_spot`, testes)
+
+#### Scenario: Aperto sobre a grade do inventário
+
+- **WHEN** o jogador aperta F2 sobre uma armadura de 2×3 células na grade do inventário em 1920×1080
+- **THEN** o selo aparece logo abaixo da grade, sob a coluna da célula apertada, sem cobrir nenhuma célula
+
+### Requirement: Janela do tamanho do selo
+
+A janela do selo SHALL ter exatamente o tamanho do selo desenhado: a página informa o tamanho (`hud_fit`, limitado aos tamanhos de um selo) e o Rust dimensiona e posiciona a janela. Até lá a janela MUST deixar os cliques passarem, para que nada invisível os bloqueie.
+
+Código: `src-tauri/src/hud.rs` (`hud_fit`, `pill_size`, testes), `src/Hud.svelte` (`fit`), `src-tauri/capabilities/hud.json`
+
+#### Scenario: A janela é só o selo
+
+- **WHEN** o selo aparece com a seta e o preço
+- **THEN** a janela tem a largura e a altura do selo desenhado, e um clique fora dele chega ao jogo
 
 ### Requirement: F6 mostra um toast sem abrir o overlay
 
@@ -45,24 +67,35 @@ Código: `src-tauri/src/vendor_hotkey.rs`, `src-tauri/src/hud.rs` (`toast`), `sr
 
 ### Requirement: Selo do F2 em modo mini
 
-Com "F2 abre" = selo mini e o overlay oculto, um F2 que leu um item SHALL mostrar no mini HUD o nome, a seta e o preço em Exalted ou Divine com o ícone da fonte; numa pilha, também o total. O overlay MUST NOT abrir e o aperto MUST continuar com um só Ctrl+C.
+Com "F2 abre" = selo mini e o overlay oculto, um F2 que leu um item SHALL mostrar uma pílula de ~24 px: o olho do exiled (ícone do app), a seta ↑ = ↓ (só equipamento) e o preço curto em Exalted ou Divine com o ícone da moeda (pilha: só o unitário). O selo MUST NOT mostrar o nome. O overlay MUST NOT abrir e o aperto MUST continuar com um só Ctrl+C.
 
-Código: `src-tauri/src/lib.rs` (`price_check`), `src-tauri/src/hud.rs` (`item`, `price`)
+Código: `src-tauri/src/hud.rs` (`item`, `price`), `src/Hud.svelte`, `src/lib/hud.ts` (`shortAmount`)
 
 #### Scenario: Anel melhor
 
 - **WHEN** o jogador aperta F2 sobre um anel raro melhor que o anel mais fraco, com o preço automático ligado
-- **THEN** o selo mostra o nome, ↑ e um spinner, e depois o preço do trade com o ícone do trade
+- **THEN** o selo mostra o olho pulsando e ↑, e depois o preço curto do trade com o ícone da moeda; a fonte fica na dica
 
 #### Scenario: Pilha de moedas
 
 - **WHEN** o jogador aperta F2 sobre 20 Chaos Orbs com o preço automático desligado
-- **THEN** o selo mostra o preço de uma (poe.ninja ou poe2scout, sem trade), "×20" e o total
+- **THEN** o selo mostra o olho e o preço de uma (poe.ninja ou poe2scout, sem trade), e a dica mostra "×20" e o total
 
 #### Scenario: Erro no aperto
 
 - **WHEN** o jogo não está em foco ou o texto não é um item
 - **THEN** o mini HUD mostra o toast correspondente e o overlay continua oculto
+
+### Requirement: Dica e rótulo do selo
+
+O selo SHALL ter uma dica (`title`) e um `aria-label` com o nome do item, o veredito, o preço completo com a fonte (ou "Sem preço"), o total da pilha e "Clique para abrir no exiled", nos 7 idiomas.
+
+Código: `src/Hud.svelte`, `src/lib/hud.ts` (`summary`), `src/lib/i18n/locales/*.ts` (`hud.open`)
+
+#### Scenario: Dica de uma pilha
+
+- **WHEN** o jogador para o ponteiro sobre o selo de 20 Chaos Orbs
+- **THEN** a dica mostra "Chaos Orb", o preço de uma com a fonte, "Pilha de 20" com o total e "Clique para abrir no exiled"
 
 ### Requirement: Preço do selo sem busca nova no trade
 
@@ -77,7 +110,7 @@ Código: `src-tauri/src/hud.rs` (`prices_without_trade`), `src-tauri/src/lib.rs`
 
 ### Requirement: Tempo de vida do selo
 
-Enquanto o preço carrega, o selo SHALL mostrar um spinner. Ele SHALL sumir cerca de 4 s depois de completo, no próximo aperto ou quando o overlay abrir, e MUST ficar enquanto o ponteiro está sobre ele.
+Enquanto o preço carrega, o olho do selo SHALL pulsar de leve (sem spinner; mais devagar com movimento reduzido). Ele SHALL sumir cerca de 4 s depois de completo, no próximo aperto ou quando o overlay abrir, e MUST ficar enquanto o ponteiro está sobre ele.
 
 Código: `src-tauri/src/hud.rs` (`hide_after`, `hud_hold`), `src/Hud.svelte`
 
@@ -198,6 +231,17 @@ Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_
 
 - **WHEN** o jogador aperta I com três itens lembrados e depois aperta I de novo
 - **THEN** os três ícones aparecem nas células e depois somem
+
+### Requirement: Ícones do inventário em pílula
+
+Cada ícone do inventário SHALL ser a mesma pílula compacta do selo, menor (~17 px de altura), no canto inferior direito da célula, com o olho do exiled quando a célula tem espaço (a partir de ~67 px; em 1080p, só a seta e o preço).
+
+Código: `src/Hud.svelte` (`.tag`)
+
+#### Scenario: Inventário em 1440p
+
+- **WHEN** o jogador abre o inventário com itens lembrados num jogo em 2560×1440
+- **THEN** cada célula lembrada mostra a pílula com o olho, a seta e o preço curto
 
 ### Requirement: Configuração "Ícones no inventário"
 

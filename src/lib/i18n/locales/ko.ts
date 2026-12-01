@@ -973,7 +973,7 @@ export const ko: Catalog = {
   "settings.inventoryCalibrate.note": "아이콘이 인벤토리와 맞지 않으면(다른 UI 배율), 보정을 누르고 게임에서 인벤토리를 연 뒤 왼쪽 위 칸과 오른쪽 아래 칸의 가운데를 클릭하세요. 이 게임 창 크기에 저장됩니다.",
   "settings.inventoryCalibrate.waiting": "게임에서 인벤토리를 여세요",
   "settings.inventoryCalibrate.reset": "기본 배치 사용",
-  "hud.open": "오버레이에서 열기",
+  "hud.open": "클릭하여 exiled에서 열기",
   "hud.loading": "가격 조회 중",
   "hud.noPrice": "가격 없음",
   "hud.stackTotal": "{count}개 묶음: {total}",

@@ -433,6 +433,7 @@ pub fn run() {
             hud::get_hud,
             hud::hud_open,
             hud::hud_hold,
+            hud::hud_fit,
             inventory::inventory_calibrate_start,
             inventory::inventory_calibrate_click,
             inventory::inventory_calibrate_cancel,
