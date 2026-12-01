@@ -683,7 +683,7 @@ mod tests {
     async fn live_omen_price() {
         let client = Client::new(
             "https://poe.ninja",
-            "exiled/0.2.0 (+https://exiled.denilsonlehner.com)",
+            "exiled/0.2.0 (+https://exiledoverlay.com)",
             Duration::from_secs(1800),
             Duration::from_secs(60),
         );
