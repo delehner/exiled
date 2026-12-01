@@ -304,6 +304,7 @@ export const ru: Catalog = {
   "craft.custom.issue.notInPool": "«{template}» не может выпасть на этой базе при этом уровне предмета.",
   "craft.custom.issue.tierUnreachable": "«{template}» не достигает этого тира при этом уровне предмета: лучший — T{best}.",
   "craft.custom.issue.tooManyOrigin": "Можно отметить только {max} мод как «{origin}».",
+  "rust.craft_not_craftable": "{class}: нельзя крафтить валютой",
   "rust.custom_no_base": "нет данных крафта для базы {base}",
   "rust.custom_needs_target": "для своего предмета нужна цель",
   "rust.custom_invalid": "свой предмет нельзя скрафтить в таком виде: измените его и спланируйте снова",

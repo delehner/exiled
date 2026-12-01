@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::policy::{EngineMdp, LumpedProcess};
 use super::{Candidate, PartialBase, Skipped, candidates_in, guaranteed, meets, rollable};
-use crate::data::{Affix, Effect, ModKind, Rarity};
+use crate::data::{Affix, Effect, ModKind};
 use crate::engine::{Engine, Error};
 use crate::evaluate::{Prices, SimOptions};
 use crate::mdp::{self, Solution, SolveOptions};
@@ -234,7 +234,7 @@ impl Engine {
         };
 
         // A target no rare can hold is refused before anything else.
-        let caps = self.caps(&t.base)?.get(Rarity::Rare);
+        let caps = self.caps(&t.base)?.top();
         for affix in [Affix::Prefix, Affix::Suffix] {
             let need = t
                 .requirements
@@ -258,13 +258,14 @@ impl Engine {
             let Some(def) = self.methods().iter().find(|m| m.id == method) else {
                 return false;
             };
-            def.cost_items().iter().all(|c| {
-                prices.price(&c.item).is_some()
-                    && request
-                        .available
-                        .as_ref()
-                        .is_none_or(|a| a.iter().any(|x| x == &c.item))
-            })
+            self.usable_on(&t.base, method)
+                && def.cost_items().iter().all(|c| {
+                    prices.price(&c.item).is_some()
+                        && request
+                            .available
+                            .as_ref()
+                            .is_none_or(|a| a.iter().any(|x| x == &c.item))
+                })
         };
 
         let (mut cands, skipped) = candidates_in(

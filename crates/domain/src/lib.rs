@@ -54,7 +54,7 @@ pub use build::{
 pub use craft::{
     CraftError, CraftGroup, CraftIssue, CraftPlanOption, CraftPlanSummary, CraftPlanner,
     CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind,
-    FlowMethodKind, FlowMod, FlowOutcome, FlowStep, IssueSide,
+    FlowMethodKind, FlowMod, FlowOutcome, FlowStep, IssueSide, uncraftable_class,
 };
 pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};

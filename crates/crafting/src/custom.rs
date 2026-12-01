@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ::domain::{CraftTarget, ItemEffect, StatOrigin};
 use serde::Serialize;
 
-use crate::data::{Affix, ModDef, ModKind, Rarity};
+use crate::data::{Affix, ModDef, ModKind};
 use crate::domain::EnginePlanner;
 use crate::engine::Engine;
 use crate::from_parsed::normalize;
@@ -280,7 +280,7 @@ impl EnginePlanner {
                 *counts.entry(*side).or_default() += count;
             }
         }
-        let rare = caps.get(Rarity::Rare);
+        let rare = caps.top();
         for affix in [Affix::Prefix, Affix::Suffix] {
             let have = counts.get(&affix).copied().unwrap_or(0);
             if have > rare.of(affix) {

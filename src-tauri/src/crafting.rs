@@ -135,10 +135,17 @@ impl CraftFailure {
     }
 
     fn craft(id: u64, error: CraftError) -> Self {
+        let message_text = match &error {
+            CraftError::NotCraftable(class) => Some(Box::new(::domain::Text::new(
+                "craft_not_craftable",
+                &[("class", class.clone())],
+            ))),
+            _ => None,
+        };
         Self {
             id,
             message: error.to_string(),
-            message_text: None,
+            message_text,
             error: Some(error),
         }
     }

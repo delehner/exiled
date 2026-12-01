@@ -304,6 +304,7 @@ export const zhCN: Catalog = {
   "craft.custom.issue.notInPool": "“{template}”在此基底和此物品等级下无法出现。",
   "craft.custom.issue.tierUnreachable": "“{template}”在此物品等级下达不到该阶级：最高为 T{best}。",
   "craft.custom.issue.tooManyOrigin": "只能将 {max} 个词缀标记为{origin}。",
+  "rust.craft_not_craftable": "{class} 无法用通货制作",
   "rust.custom_no_base": "没有基底 {base} 的制作数据",
   "rust.custom_needs_target": "自定义物品需要一个目标",
   "rust.custom_invalid": "自定义物品按现状无法制作：请修改后重新规划",
