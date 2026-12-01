@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Overlay window: listen to events, hide, move and resize itself. Clipboard and shortcuts are used from Rust only.",
-  "windows": ["overlay"],
-  "permissions": ["core:default", "core:window:allow-hide", "core:window:allow-start-dragging", "core:window:allow-start-resize-dragging"]
+  "description": "Overlay window: listen to events, hide, move and resize itself. Every app command (`permissions/overlay.toml`, checked by build.rs). Clipboard and shortcuts are used from Rust only.",
+  "windows": [
+    "overlay"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-hide",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "overlay-commands"
+  ]
 }
