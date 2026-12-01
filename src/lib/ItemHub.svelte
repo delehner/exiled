@@ -13,6 +13,7 @@
   import Icon from "./Icon.svelte";
   import InfoTip from "./InfoTip.svelte";
   import PriceHero from "./PriceHero.svelte";
+  import Money from "./Money.svelte";
   import BuildChip from "./BuildChip.svelte";
   import ListingsList from "./ListingsList.svelte";
   import TradeFilterEditor from "./TradeFilterEditor.svelte";
@@ -43,9 +44,13 @@
   } = $props();
 
   const CRAFTABLE: Rarity[] = ["normal", "magic", "rare"];
-  const TRADED: Rarity[] = ["normal", "magic", "rare"];
+  const TRADED: Rarity[] = ["normal", "magic", "rare", "unique"];
 
   const item = $derived(check.item);
+  // A unique's poe2scout price by name: a floor next to the price of this copy, never its price.
+  const basePrice = $derived<Quote | null>(
+    check.status === "priced" || check.status === "no_price" ? (check.base_price ?? null) : null,
+  );
 
   // F2 only copies items: what kind this one is decides which actions the view offers.
   let info = $state<KindInfo | null>(null);
@@ -134,7 +139,7 @@
   {#if lookingUp}
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
-    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} />
+    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size} />
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
     <Hint tip={t("app.price.tradeOff")} />
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
@@ -142,6 +147,13 @@
     <p class="muted">{reasonText(check.reason, check.code)}</p>
   {:else}
     <Hint tip={t("hub.selected")} />
+  {/if}
+
+  {#if basePrice}
+    <p class="base">
+      <Chip tone="neutral">{t("quote.uniqueBase")}: <Money amount={basePrice.value} unit={basePrice.unit} /></Chip>
+      <Hint tip={t("quote.uniqueBaseTip")} />
+    </p>
   {/if}
 
   {#if hub.error === "no_listings"}
@@ -300,6 +312,13 @@
     letter-spacing: 0.05em;
     color: var(--rarity, var(--text));
     background: none;
+  }
+  .base {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: center;
+    margin: 0;
   }
   .kindchip {
     margin: 2px 0;

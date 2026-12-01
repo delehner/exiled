@@ -1325,4 +1325,6 @@ export const ja: Catalog = {
   "gear.tipLabel": "詳細",
   "gear.line": "カーソルを合わせて",
   "f2.notGame": "ゲームにフォーカスがありません。ゲームをクリックして F2 を押してください。",
+  "quote.uniqueBaseTip": "poe2scout の名前だけによるこのユニークの価格で、ロールは考慮されません（下限）。この個体の価格はロールによるトレード検索から得られます。",
+  "quote.uniqueBase": "ユニークの基準価格",
 };

@@ -901,13 +901,13 @@ mod tests {
     #[test]
     fn editable_search_only_for_trade_priced_items() {
         let pricer = offline_pricer("http://127.0.0.1:9");
-        let unique = item_parser::parse(
-            "Item Class: Body Armours\nRarity: Unique\nTemporalis\nSilk Robe\n--------\nItem Level: 80",
+        let currency = item_parser::parse(
+            "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 1/20",
         )
         .unwrap();
         assert!(
             pricer
-                .editable_search(&unique, RareOptions::default())
+                .editable_search(&currency, RareOptions::default())
                 .is_none()
         );
     }
@@ -987,6 +987,7 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            name: None,
             groups: Vec::new(),
         }
     }

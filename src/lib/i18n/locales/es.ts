@@ -1325,4 +1325,6 @@ export const es: Catalog = {
   "gear.tipLabel": "Detalles",
   "gear.line": "pasa el ratón y pulsa",
   "f2.notGame": "El juego no tiene el foco: haz clic en él y pulsa F2.",
+  "quote.uniqueBaseTip": "Precio de poe2scout para este único por nombre, sean cuales sean sus rolls: un mínimo. El precio de esta copia sale de la búsqueda en el trade por sus rolls.",
+  "quote.uniqueBase": "Precio base del único",
 };

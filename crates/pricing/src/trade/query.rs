@@ -154,6 +154,7 @@ impl StatIndex {
             (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
         });
 
+        let unique = item.rarity == Rarity::Unique;
         let mut pseudo: Vec<(String, f64)> = Vec::new();
         let mut stats: Vec<Matched> = Vec::new();
         let mut skipped = Vec::new();
@@ -194,7 +195,8 @@ impl StatIndex {
             }
         }
 
-        if lines > 0 && pseudo.is_empty() && stats.is_empty() {
+        // A unique is found by its name, so none of its lines matching is no reason to fail.
+        if lines > 0 && pseudo.is_empty() && stats.is_empty() && !unique {
             return Err(Error::NoMatchingMods { skipped });
         }
 
@@ -214,7 +216,11 @@ impl StatIndex {
                     .map(|m| (m.id, m.labels.join(" / "), m.value)),
             )
             .map(|(id, label, value)| {
+                // A rare is searched within ±slack of each value. A unique asks for the rolls
+                // it has or better (the minimum with the slack, no maximum), and only the lines
+                // that roll: a fixed line is in every copy, so it stays off.
                 let (min, max) = match value {
+                    Some(v) if unique => (Some(bounds(v, options.range_pct).0), None),
                     Some(v) => {
                         let (min, max) = bounds(v, options.range_pct);
                         (Some(min), Some(max))
@@ -224,7 +230,7 @@ impl StatIndex {
                 StatFilter {
                     id,
                     label,
-                    enabled: true,
+                    enabled: !unique || value.is_some(),
                     value,
                     min,
                     max,
@@ -246,19 +252,22 @@ impl StatIndex {
                     max: None,
                 },
                 required_level: crate::filters::RangeFilter::default(),
+                // A corrupted unique is searched as corrupted: its price is not an
+                // uncorrupted copy's.
                 corrupted: ToggleFilter {
-                    enabled: false,
+                    enabled: unique && item.corrupted,
                     value: item.corrupted,
                 },
                 category: category.map(str::to_string),
-                rarity: if item.rarity == Rarity::Normal {
-                    TradeRarity::Normal
-                } else {
-                    TradeRarity::Nonunique
+                rarity: match item.rarity {
+                    Rarity::Normal => TradeRarity::Normal,
+                    Rarity::Unique => TradeRarity::Unique,
+                    _ => TradeRarity::Nonunique,
                 },
+                name: if unique { item.name.clone() } else { None },
                 // Without mods to search on, the base type is what sets the price. Magic
                 // base lines still carry the affix names, so they can't be used as a type.
-                base_type: (lines == 0 && item.rarity != Rarity::Magic)
+                base_type: ((lines == 0 || unique) && item.rarity != Rarity::Magic)
                     .then(|| item.base_type.clone()),
                 groups: Vec::new(),
             },
@@ -324,6 +333,7 @@ impl StatIndex {
                 },
                 category: category.map(str::to_string),
                 rarity: TradeRarity::Nonunique,
+                name: None,
                 base_type: Some(item.base_type.clone()),
                 groups: Vec::new(),
             },
@@ -428,6 +438,7 @@ impl StatIndex {
                 },
                 category: category.map(str::to_string),
                 rarity: TradeRarity::Nonunique,
+                name: None,
                 base_type: target.base_type.clone(),
                 groups,
             },
@@ -630,6 +641,9 @@ pub(crate) fn default_body(filters: &TradeFilters) -> Value {
     });
     if let Some(base) = &filters.base_type {
         query["type"] = json!(base);
+    }
+    if let Some(name) = &filters.name {
+        query["name"] = json!(name);
     }
     json!({ "query": query, "sort": { "price": "asc" } })
 }
@@ -1480,7 +1494,8 @@ mod tests {
         assert_eq!(surrounded.label, "Require 4 fewer enemies to be Surrounded");
         assert_eq!(
             (surrounded.value, surrounded.min, surrounded.max),
-            (Some(-4.0), Some(-5.0), Some(-3.0))
+            (Some(-4.0), Some(-5.0), None),
+            "a unique asks for its rolls or better: a minimum only"
         );
     }
 
@@ -1719,5 +1734,53 @@ mod tests {
         json.as_object_mut().unwrap().remove("groups");
         let back: TradeFilters = serde_json::from_value(json).unwrap();
         assert!(back.groups.is_empty());
+    }
+
+    /// A corrupted unique with rolled lines (synthetic).
+    fn corrupted_unique() -> Item {
+        item(
+            "Item Class: Helmets\nRarity: Unique\nConstricting Command\nRunemastered Viper Cap\n--------\nItem Level: 80\n--------\n+36% to Fire Resistance\n+98 to maximum Life\n--------\nCorrupted",
+        )
+    }
+
+    #[test]
+    fn a_unique_is_searched_by_name_and_base_with_its_rolls_as_minimums() {
+        let built = index()
+            .build(&corrupted_unique(), RareOptions::default())
+            .unwrap();
+        let q = &built.body["query"];
+        assert_eq!(q["name"], "Constricting Command");
+        assert_eq!(q["type"], "Runemastered Viper Cap");
+        assert_eq!(
+            q["filters"]["type_filters"]["filters"]["rarity"]["option"],
+            "unique"
+        );
+        assert_eq!(
+            q["filters"]["misc_filters"]["filters"]["corrupted"]["option"],
+            "true"
+        );
+        let stats = filters(&built);
+        assert!(!stats.is_empty());
+        for f in stats {
+            assert!(f["value"].get("min").is_some(), "{f}");
+            assert!(
+                f["value"].get("max").is_none(),
+                "no maximum for a unique: {f}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_unique_search_stays_editable_and_off_when_the_item_is_not_corrupted() {
+        let it = item(
+            "Item Class: Helmets\nRarity: Unique\nConstricting Command\nRunemastered Viper Cap\n--------\nItem Level: 80\n--------\n+98 to maximum Life",
+        );
+        let search = index().filters(&it, RareOptions::default()).unwrap();
+        assert_eq!(search.filters.rarity, TradeRarity::Unique);
+        assert!(!search.filters.corrupted.enabled);
+        assert_eq!(search.filters.name.as_deref(), Some("Constricting Command"));
+        let json = serde_json::to_string(&search.filters).unwrap();
+        let back: TradeFilters = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, search.filters);
     }
 }

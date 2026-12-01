@@ -1325,4 +1325,6 @@ export const ptBR: Catalog = {
   "gear.tipLabel": "Detalhes",
   "gear.line": "passe o mouse e aperte",
   "f2.notGame": "O jogo não está em foco: clique nele e aperte F2.",
+  "quote.uniqueBaseTip": "Preço do poe2scout para este único pelo nome, sejam quais forem os rolls: um piso. O preço desta cópia vem da busca no trade pelos rolls.",
+  "quote.uniqueBase": "Preço base do único",
 };

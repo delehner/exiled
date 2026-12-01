@@ -97,6 +97,10 @@ enum CheckEvent {
         // Boxed: `Quote` carries the editable filters and dwarfs the other variants
         // (clippy::large_enum_variant). Serialized the same as unboxed.
         quote: Box<pricing::Quote>,
+        /// For a unique: poe2scout's price of the name alone, a floor ("preço base do
+        /// único"), never the item's price.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        base_price: Option<Box<pricing::Quote>>,
     },
     /// No price found or lookup failed; `reason` never contains clipboard text. It is
     /// `"trade_disabled"` for normal/magic/rare items while trade pricing is off.
@@ -109,6 +113,9 @@ enum CheckEvent {
         /// "no price data".
         code: Option<pricing::ErrorCode>,
         search: Option<Box<pricing::ItemSearch>>,
+        /// As in `Priced`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        base_price: Option<Box<pricing::Quote>>,
     },
     NotAnItem,
     /// Item text from a client exiled cannot price (Tencent, mainland China).
@@ -877,15 +884,18 @@ async fn get_listings(
     listings_page(&state, item.as_ref(), filters.as_ref()).await
 }
 
-/// Listings exist only for what the trade search prices: normal, magic and rare items
-/// (as in `Pricer::item_search`); uniques are priced by the price check.
+/// Listings exist only for what the trade search prices: normal, magic, rare and unique
+/// items (as in `Pricer::item_search`).
 fn ensure_listable(item: &item_parser::Item) -> Result<(), SearchError> {
     use item_parser::Rarity;
-    if matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+    if matches!(
+        item.rarity,
+        Rarity::Normal | Rarity::Magic | Rarity::Rare | Rarity::Unique
+    ) {
         Ok(())
     } else {
         Err(SearchError::new(
-            "listings are only for normal, magic and rare items",
+            "listings are only for normal, magic, rare and unique items",
         ))
     }
 }
@@ -1049,33 +1059,26 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
     use item_parser::Rarity;
 
     match item.rarity {
-        Rarity::Normal | Rarity::Magic | Rarity::Rare => {
-            let settings = state.settings();
-            if !settings.trade_enabled {
-                return no_price(item, TRADE_DISABLED.into(), None, None);
-            }
-            let options = rare_options(&settings);
-            match state.pricer.price_rare(&item, options).await {
-                Ok(quote) => CheckEvent::Priced {
-                    item,
-                    quote: Box::new(quote),
-                },
-                Err(e) => {
-                    log::warn!("price lookup failed: {e}");
-                    // The search was built (or could be) but gave no price: offer it for
-                    // editing. Built from data in memory, no request.
-                    let search = search_was_built(&e)
-                        .then(|| state.pricer.editable_search(&item, options))
-                        .flatten()
-                        .map(Box::new);
-                    no_price(item, e.to_string(), Some(e.code()), search)
+        // A unique is priced by its rolls: the same trade search as a rare (name, base and each
+        // rolled line), on the player's click. poe2scout's price of the name is only a floor,
+        // shown next to it.
+        Rarity::Unique => {
+            let floor = state.pricer.price(&item).await.ok().flatten().map(Box::new);
+            let mut event = trade_event(state, item).await;
+            match &mut event {
+                CheckEvent::Priced { base_price, .. } | CheckEvent::NoPrice { base_price, .. } => {
+                    *base_price = floor;
                 }
+                _ => {}
             }
+            event
         }
+        Rarity::Normal | Rarity::Magic | Rarity::Rare => trade_event(state, item).await,
         _ => match state.pricer.price(&item).await {
             Ok(Some(quote)) => CheckEvent::Priced {
                 item,
                 quote: Box::new(quote),
+                base_price: None,
             },
             Ok(None) => no_price(item, "No price data for this item yet".into(), None, None),
             Err(e) => {
@@ -1083,6 +1086,32 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
                 no_price(item, e.to_string(), Some(e.code()), None)
             }
         },
+    }
+}
+
+/// The trade search of a rare or a unique, as a check event.
+async fn trade_event(state: &State, item: item_parser::Item) -> CheckEvent {
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return no_price(item, TRADE_DISABLED.into(), None, None);
+    }
+    let options = rare_options(&settings);
+    match state.pricer.price_rare(&item, options).await {
+        Ok(quote) => CheckEvent::Priced {
+            item,
+            quote: Box::new(quote),
+            base_price: None,
+        },
+        Err(e) => {
+            log::warn!("price lookup failed: {e}");
+            // The search was built (or could be) but gave no price: offer it for editing.
+            // Built from data in memory, no request.
+            let search = search_was_built(&e)
+                .then(|| state.pricer.editable_search(&item, options))
+                .flatten()
+                .map(Box::new);
+            no_price(item, e.to_string(), Some(e.code()), search)
+        }
     }
 }
 
@@ -1097,6 +1126,7 @@ fn no_price(
         reason,
         code,
         search,
+        base_price: None,
     }
 }
 

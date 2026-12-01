@@ -1325,4 +1325,6 @@ export const zhCN: Catalog = {
   "gear.tipLabel": "详情",
   "gear.line": "悬停并按",
   "f2.notGame": "游戏未获得焦点：请点击游戏后再按 F2。",
+  "quote.uniqueBaseTip": "poe2scout 按名称给出的该暗金价格，与词缀数值无关：只是下限。此物品的价格来自按词缀数值的交易搜索。",
+  "quote.uniqueBase": "暗金基础价",
 };

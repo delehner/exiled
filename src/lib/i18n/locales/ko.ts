@@ -1325,4 +1325,6 @@ export const ko: Catalog = {
   "gear.tipLabel": "자세히",
   "gear.line": "올리고 누르기",
   "f2.notGame": "게임이 포커스를 잃었습니다. 게임을 클릭하고 F2를 누르세요.",
+  "quote.uniqueBaseTip": "poe2scout가 이름만으로 매긴 이 유니크의 가격으로, 롤과 무관한 하한선입니다. 이 아이템의 가격은 롤 기반 거래 검색에서 나옵니다.",
+  "quote.uniqueBase": "유니크 기준 가격",
 };
