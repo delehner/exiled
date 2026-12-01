@@ -2,7 +2,7 @@
 
 ### Requirement: Unidade por view
 
-As views Build cost, Craft, Upgrades e Wealth SHALL ter um seletor de unidade com Chaos Orb, Exalted Orb e Divine Orb primeiro e, depois, outras moedas que o poe2scout precifica. A escolha de cada view SHALL ser lembrada em `settings.json` (`currency_units.views`); salvar as configurações MUST NOT apagá-la.
+As views Build cost, Craft e Upgrades SHALL ter um seletor de unidade com Chaos, Exalted e Divine primeiro e, depois, outras moedas que o poe2scout precifica; a Wealth troca só entre Exalted e Divine. A escolha de cada view SHALL ser lembrada em `settings.json` (`currency_units.views`); salvar as configurações MUST NOT apagá-la.
 
 Código: `crates/pricing/src/units.rs` (`UnitView`, `MAIN_UNITS`, `OTHER_UNITS`), `src-tauri/src/money.rs` (`set_view_unit`), `src/lib/UnitSelect.svelte`
 

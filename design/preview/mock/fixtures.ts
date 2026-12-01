@@ -894,6 +894,13 @@ export const COMMANDS: Record<string, unknown> = {
     });
   },
   get_unit_prefs: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
+  // A unit picked in the preview sticks for the session, as `set_view_unit` saves it in the app.
+  set_view_unit: (a: unknown) => {
+    const { view, unit } = a as { view: string; unit: string };
+    const prefs = COMMANDS.get_unit_prefs as { default_unit: string; views: Record<string, string> };
+    prefs.views[view] = unit;
+    return structuredClone(prefs);
+  },
   check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),
 };
 
