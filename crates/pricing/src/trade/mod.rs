@@ -542,6 +542,8 @@ fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option
         skipped_mods: Vec::new(),
         filters: None,
         icon,
+        fetched_at: None,
+        ninja_unreachable: false,
     }
 }
 

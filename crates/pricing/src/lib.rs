@@ -10,6 +10,7 @@
 
 mod build_cost;
 mod filters;
+mod ninja;
 mod page;
 mod scout;
 #[cfg(test)]
@@ -143,6 +144,8 @@ pub struct Config {
     pub league_check: Duration,
     /// How long a trade search result is reused for the same league and query.
     pub trade_cache_ttl: Duration,
+    /// poe.ninja, for exchange-traded stackables.
+    pub ninja_url: String,
 }
 
 impl Default for Config {
@@ -160,6 +163,7 @@ impl Default for Config {
             refresh: Duration::from_secs(60 * 60),
             league_check: Duration::from_secs(10 * 60),
             trade_cache_ttl: Duration::from_secs(5 * 60),
+            ninja_url: "https://poe.ninja".into(),
         }
     }
 }
@@ -188,6 +192,10 @@ pub struct Quote {
     /// Icon of the item on GGG's CDN (trade `item.icon`, poe2scout `IconUrl`), when the
     /// source names one. The app fetches it through the icon cache, never directly.
     pub icon: Option<String>,
+    /// Unix time the price was fetched from the price cache (`poe.ninja` quotes only).
+    pub fetched_at: Option<u64>,
+    /// A stackable shown from poe2scout as an estimate because poe.ninja could not be reached.
+    pub ninja_unreachable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -239,6 +247,8 @@ impl Snapshot {
                 .icon(&item.base_type)
                 .or_else(|| item.name.as_deref().and_then(|n| self.icon(n)))
                 .map(str::to_string),
+            fetched_at: None,
+            ninja_unreachable: false,
         })
     }
 
@@ -445,6 +455,17 @@ pub struct Pricer {
     /// Build cost results per (league, search body), kept longer than the trade cache so a
     /// cancelled or interrupted build price resumes where it stopped.
     build_cache: build_cost::Cache,
+    ninja: ninja::Client,
+    pins: std::sync::RwLock<HashMap<(String, String), PricePin>>,
+}
+
+/// A price the player typed for an item in one league: wins over every source.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct PricePin {
+    pub league: String,
+    pub name: String,
+    pub value: f64,
+    pub unit: String,
 }
 
 impl Pricer {
@@ -462,6 +483,8 @@ impl Pricer {
     pub fn with_rare_source(config: Config, rare: Box<dyn RarePriceSource>) -> Self {
         let scout = scout::Client::new(&config.scout_url, &config.user_agent);
         let league = normalize_league(config.league.clone());
+        let config_prices = config.ninja_url.clone();
+        let config_agent = config.user_agent.clone();
         Self {
             config,
             scout,
@@ -473,6 +496,8 @@ impl Pricer {
             detected: std::sync::Mutex::new(None),
             last_scout_error: std::sync::Mutex::new(None),
             build_cache: build_cost::Cache::default(),
+            ninja: ninja::Client::new(&config_prices, &config_agent),
+            pins: std::sync::RwLock::new(HashMap::new()),
         }
     }
 
@@ -545,14 +570,131 @@ impl Pricer {
         let mut cache = self.cache.lock().await;
         // With no prices at all, a failed poe2scout download is not repeated on every key
         // press: the same error comes back until `SCOUT_RETRY` passes.
-        if cache.is_none()
+        let early = if cache.is_none()
             && lock(&self.scout_failed_at).is_some_and(|at| at.elapsed() < SCOUT_RETRY)
-            && let Some(e) = lock(&self.last_scout_error).clone()
         {
-            return Err(e);
+            lock(&self.last_scout_error).clone()
+        } else {
+            None
+        };
+        let refreshed = match early {
+            Some(e) => Err(e),
+            None => self.refresh(&mut cache).await,
+        };
+        if item.rarity == Rarity::Currency
+            && let Some(quote) = self.stackable_quote(item, &cache).await
+        {
+            return Ok(Some(quote));
         }
-        self.refresh(&mut cache).await?;
-        Ok(self.matching(&cache).and_then(|snap| snap.quote(item)))
+        refreshed?;
+        let mut quote = self.matching(&cache).and_then(|snap| snap.quote(item));
+        if item.rarity == Rarity::Currency
+            && let Some(q) = quote.as_mut()
+        {
+            q.ninja_unreachable = self.ninja.unreachable();
+        }
+        Ok(quote)
+    }
+
+    /// A stackable's price from the player's pin, else from our price cache when it is
+    /// fresh; `None` leaves poe2scout's estimate. Only the selected league is asked.
+    async fn stackable_quote(
+        &self,
+        item: &Item,
+        cache: &Option<(Instant, Arc<Snapshot>)>,
+    ) -> Option<Quote> {
+        let snapshot = self.matching(cache);
+        let league = self.league(snapshot.as_deref())?;
+        if let Some(pin) = self.pin(&league, &item.base_type) {
+            return Some(Quote {
+                source: "pin".into(),
+                source_url: None,
+                league,
+                value: pin.value,
+                unit: pin.unit,
+                low: None,
+                high: None,
+                volume: None,
+                skipped_mods: Vec::new(),
+                filters: None,
+                icon: snapshot
+                    .as_deref()
+                    .and_then(|s| s.icon(&item.base_type))
+                    .map(str::to_string),
+                fetched_at: None,
+                ninja_unreachable: false,
+            });
+        }
+        let loaded = match self.ninja.get(&league).await {
+            ninja::Answer::Prices(loaded) => loaded,
+            ninja::Answer::Unreachable | ninja::Answer::NoPrices => return None,
+        };
+        let mut quote = loaded.quote(&item.base_type)?;
+        quote.icon = snapshot
+            .as_deref()
+            .and_then(|s| s.icon(&item.base_type))
+            .map(str::to_string);
+        Some(quote)
+    }
+
+    fn pin(&self, league: &str, name: &str) -> Option<PricePin> {
+        self.pins
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(league.to_lowercase(), name.to_lowercase()))
+            .cloned()
+    }
+
+    /// Sets (`Some`) or clears (`None`) the price the player typed for `name` in `league`.
+    /// Returns every pin, for saving.
+    pub fn set_pin(&self, league: &str, name: &str, price: Option<(f64, String)>) -> Vec<PricePin> {
+        let mut pins = self
+            .pins
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = (league.to_lowercase(), name.to_lowercase());
+        match price {
+            Some((value, unit)) => {
+                pins.insert(
+                    key,
+                    PricePin {
+                        league: league.into(),
+                        name: name.into(),
+                        value,
+                        unit,
+                    },
+                );
+            }
+            None => {
+                pins.remove(&key);
+            }
+        }
+        pins.values().cloned().collect()
+    }
+
+    /// Loads the saved pins (at startup).
+    pub fn load_pins(&self, saved: Vec<PricePin>) {
+        let mut pins = self
+            .pins
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for pin in saved {
+            if pin.value.is_finite() && pin.value > 0.0 {
+                pins.insert((pin.league.to_lowercase(), pin.name.to_lowercase()), pin);
+            }
+        }
+    }
+
+    /// The pins of `league`, as `(name, value, unit)`.
+    pub fn pins_of(&self, league: &str) -> Vec<PricePin> {
+        let league = league.to_lowercase();
+        self.pins
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|((l, _), _)| *l == league)
+            .map(|(_, p)| p.clone())
+            .collect()
     }
 
     /// Price of a normal, magic or rare item from the rare source (one search and one
@@ -1023,6 +1165,8 @@ mod tests {
             Box::pin(async move {
                 Ok(Quote {
                     icon: None,
+                    fetched_at: None,
+                    ninja_unreachable: false,
                     source: "fake".into(),
                     source_url: None,
                     league: req.league.to_string(),
@@ -1124,6 +1268,7 @@ mod tests {
     fn scout_config(url: &str, league_check: Duration) -> Config {
         Config {
             scout_url: url.into(),
+            ninja_url: "http://127.0.0.1:1".into(),
             league_check,
             ..Config::default()
         }
@@ -1255,6 +1400,125 @@ mod tests {
         *list.lock().unwrap() = vec![("Old", false), ("New", true)];
         assert_eq!(chaos_league(&pricer).await.unwrap(), "Old");
         assert_eq!(server.count("/poe2/Leagues"), 1, "{:?}", server.requests());
+    }
+
+    const OMEN: &str =
+        "Item Class: Omens\nRarity: Currency\nOmen of Amelioration\n--------\nStack Size: 3/10";
+    const NINJA_RITUAL: &str = r#"{"core":{"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine"},"lines":[{"id":"omen-of-amelioration","primaryValue":0.0459,"volumePrimaryValue":46}],"items":[{"id":"omen-of-amelioration","name":"Omen of Amelioration","category":"Ritual"}]}"#;
+    const NINJA_EMPTY: &str = r#"{"core":{"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine"},"lines":[],"items":[]}"#;
+
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+    fn ninja_server(status: u16) -> (test_server::TestServer, Seen) {
+        let seen: Seen = std::sync::Arc::default();
+        let log = seen.clone();
+        let server = test_server::TestServer::start(move |_, path| {
+            log.lock().unwrap().push(path.to_string());
+            if status != 200 {
+                return (status, "{}".into());
+            }
+            if path.contains("type=Ritual") {
+                return (200, NINJA_RITUAL.into());
+            }
+            (200, NINJA_EMPTY.into())
+        });
+        (server, seen)
+    }
+
+    async fn omen(pricer: &Pricer) -> Quote {
+        pricer.price(&item(OMEN)).await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn stackables_come_from_poe_ninja_for_the_selected_league_only() {
+        let list = leagues(&[("A", true), ("B", true)]);
+        let scout = scout_server(list);
+        let (ninja, seen) = ninja_server(200);
+        let mut config = scout_config(&scout.url, Duration::ZERO);
+        config.ninja_url = ninja.url.clone();
+        config.league = Some("B".into());
+        let pricer = pricer_with(config, fake_rare());
+
+        let q = omen(&pricer).await;
+        assert_eq!((q.source.as_str(), q.league.as_str()), ("poe.ninja", "B"));
+        assert!((q.value - 20.01).abs() < 0.01, "{}", q.value);
+        assert!(q.fetched_at.is_some() && !q.ninja_unreachable);
+        assert!(seen.lock().unwrap().iter().all(|p| p.contains("league=B&")));
+        let requests = seen.lock().unwrap().len();
+        assert_eq!(
+            requests,
+            ninja::CATEGORIES.len(),
+            "one request per category"
+        );
+
+        omen(&pricer).await;
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            requests,
+            "cached, no new requests"
+        );
+
+        assert!(pricer.set_league(Some("A".into())));
+        let q = omen(&pricer).await;
+        assert_eq!(q.league, "A");
+        let last = seen.lock().unwrap().last().cloned().unwrap();
+        assert!(last.contains("league=A&"), "{last}");
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .skip(requests)
+                .all(|p| p.contains("league=A&"))
+        );
+    }
+
+    #[tokio::test]
+    async fn without_poe_ninja_the_scout_price_is_an_estimate() {
+        let scout = scout_server(leagues(&[("A", true)]));
+        let (ninja, _) = ninja_server(404);
+        let mut config = scout_config(&scout.url, Duration::ZERO);
+        config.ninja_url = ninja.url.clone();
+        let pricer = pricer_with(config, fake_rare());
+        let q = pricer.price(&item(CHAOS)).await.unwrap().unwrap();
+        assert_eq!(q.source, "poe2scout");
+        assert!(!q.ninja_unreachable, "a 404 is not a blocked network");
+
+        let pricer = pricer_with(scout_config(&scout.url, Duration::ZERO), fake_rare());
+        let q = pricer.price(&item(CHAOS)).await.unwrap().unwrap();
+        assert_eq!(q.source, "poe2scout");
+        assert!(
+            q.ninja_unreachable,
+            "connection refused: unreachable, retried only later"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pin_wins_and_belongs_to_one_league() {
+        let scout = scout_server(leagues(&[("A", true), ("B", true)]));
+        let (ninja, _) = ninja_server(200);
+        let mut config = scout_config(&scout.url, Duration::ZERO);
+        config.ninja_url = ninja.url.clone();
+        config.league = Some("A".into());
+        let pricer = pricer_with(config, fake_rare());
+        pricer.set_pin(
+            "A",
+            "Omen of Amelioration",
+            Some((19.0, "Exalted Orb".into())),
+        );
+        let q = omen(&pricer).await;
+        assert_eq!(
+            (q.source.as_str(), q.value, q.league.as_str()),
+            ("pin", 19.0, "A")
+        );
+        assert!(pricer.set_league(Some("B".into())));
+        assert_eq!(
+            omen(&pricer).await.source,
+            "poe.ninja",
+            "A's pin is not B's"
+        );
+        pricer.set_pin("A", "omen of amelioration", None);
+        assert!(pricer.set_league(Some("A".into())));
+        assert_eq!(omen(&pricer).await.source, "poe.ninja");
     }
 
     #[tokio::test]

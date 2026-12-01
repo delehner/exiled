@@ -93,6 +93,8 @@ impl RarePriceSource for FakeTrade {
                 + 1.0;
             Ok(Quote {
                 icon: None,
+                fetched_at: None,
+                ninja_unreachable: false,
                 source: "trade".into(),
                 source_url: Some(format!("https://example.invalid/search/{n}")),
                 league: req.league.to_string(),

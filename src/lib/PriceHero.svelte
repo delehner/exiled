@@ -27,6 +27,10 @@
   } = $props();
 
   const trade = $derived(quote.source === "trade");
+  const pinned = $derived(quote.source === "pin");
+  const ninja = $derived(quote.source === "poe.ninja");
+  const estimate = $derived(quote.source === "poe2scout" && stackable);
+  const minutes = $derived(quote.fetched_at === null ? null : Math.max(0, Math.round((Date.now() / 1000 - quote.fetched_at) / 60)));
   const count = $derived(quote.volume ?? 0);
 </script>
 
@@ -35,6 +39,8 @@
   <p class="sub">
     {#if trade}
       {t("quote.median", { count })}{#if edited}<span class="edited"> · {t("quote.edited")}</span>{/if}
+    {:else if pinned}
+      {t("quote.pinSource")}
     {:else if !stackable}
       {quote.source}
     {:else if quote.low !== null && quote.high !== null}
@@ -43,7 +49,7 @@
       {t("quote.perUnit")}
     {/if}
     <InfoTip label={t("hub.price.why")}
-      ><p>{trade ? t("hub.price.explainTrade") : t("hub.price.explainScout")}</p></InfoTip
+      ><p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p></InfoTip
     >
   </p>
   {#if !trade && stack > 1}
@@ -65,7 +71,8 @@
 {/if}
 
 <p class="source">
-  {trade ? t("quote.tradeSite") : quote.source}{" · "}{quote.league}{#if !trade && quote.volume !== null}{" · "}{t("quote.volume", { volume: quote.volume })}{/if}
+  {trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t("quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}
+  {#if estimate && quote.ninja_unreachable}<InfoTip label={t("quote.ninjaUnreachable")}><p>{t("quote.ninjaUnreachable")}</p></InfoTip>{/if}
 </p>
 
 <style>

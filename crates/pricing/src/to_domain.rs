@@ -104,7 +104,7 @@ enum QuoteSource {
 impl QuoteSource {
     fn of(quote: &Quote) -> Self {
         match quote.source.as_str() {
-            "poe2scout" => QuoteSource::Poe2scout,
+            "poe2scout" | "poe.ninja" | "pin" => QuoteSource::Poe2scout,
             _ => QuoteSource::RareSource,
         }
     }
@@ -164,6 +164,8 @@ mod tests {
     fn quote_becomes_a_price_in_base_units() {
         let quote = Quote {
             icon: None,
+            fetched_at: None,
+            ninja_unreachable: false,
             source: "trade".into(),
             source_url: Some("https://example.invalid/search".into()),
             league: "Standard".into(),
@@ -216,6 +218,8 @@ mod tests {
     fn poe2scout_quotes_keep_their_origin() {
         let quote = Quote {
             icon: None,
+            fetched_at: None,
+            ninja_unreachable: false,
             source: "poe2scout".into(),
             source_url: None,
             league: "Standard".into(),

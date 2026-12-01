@@ -432,6 +432,7 @@
 
   <h3 id="settings-privacy" tabindex="-1">{t("settings.telemetry")}</h3>
   <TelemetryToggle detailed />
+  <p class="note">{t("settings.prices.disclosure")}</p>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
