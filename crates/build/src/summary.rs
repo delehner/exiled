@@ -70,6 +70,38 @@ pub struct EquippedItem {
     pub item: Option<Item>,
 }
 
+/// A skill group of the build that uses a gem.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GemUse {
+    pub label: Option<String>,
+    /// The group's skills (active gems), to show where the gem is used.
+    pub skills: Vec<String>,
+    pub main: bool,
+    /// The gem is a support in this group (otherwise it is the active skill).
+    pub support: bool,
+}
+
+impl BuildSummary {
+    /// The skill groups that use the gem `name` (case-insensitive), as a skill or a
+    /// support.
+    pub fn gem_uses(&self, name: &str) -> Vec<GemUse> {
+        let want = name.trim().to_lowercase();
+        self.skill_groups
+            .iter()
+            .filter_map(|g| {
+                let skill = g.skills.iter().any(|s| s.to_lowercase() == want);
+                let support = g.supports.iter().any(|s| s.to_lowercase() == want);
+                (skill || support).then(|| GemUse {
+                    label: g.label.clone(),
+                    skills: g.skills.clone(),
+                    main: g.main,
+                    support: support && !skill,
+                })
+            })
+            .collect()
+    }
+}
+
 impl Build {
     /// The overlay's view of the build.
     pub fn summary(&self) -> BuildSummary {
@@ -179,6 +211,30 @@ fn main_active_skill(group: &SkillGroup) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gems_are_found_in_the_skill_groups_as_skill_or_support() {
+        let summary = BuildSummary {
+            class_name: None,
+            ascendancy: None,
+            level: None,
+            main_skill: None,
+            skill_groups: vec![SkillGroupSummary {
+                label: None,
+                slot: None,
+                enabled: true,
+                main: true,
+                skills: vec!["Lightning Arrow".into()],
+                supports: vec!["Chain".into()],
+            }],
+            equipment: Vec::new(),
+        };
+        let skill = summary.gem_uses("lightning arrow");
+        assert_eq!(skill.len(), 1);
+        assert!(!skill[0].support && skill[0].main);
+        assert!(summary.gem_uses("Chain")[0].support);
+        assert!(summary.gem_uses("Fireball").is_empty());
+    }
 
     #[test]
     fn slot_order_puts_known_slots_first() {

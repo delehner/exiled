@@ -337,3 +337,67 @@ fn strip_annotations(s: &str) -> String {
         LazyLock::new(|| Regex::new(r"\s*\((augmented|unmet)\)").expect("valid regex"));
     ANNOTATION.replace_all(s, "").trim().to_string()
 }
+
+/// The effect text of an item that has no modifier lines: the description sections of the
+/// copied text (an omen's "while this item is active...", a rune's note), each section's
+/// wrapped lines joined into one. Sections that are `Key: value` properties (stack size,
+/// limits) or instructions are left out, and so is the header. For "what does this do" on
+/// items whose effect the parser keeps nowhere else; empty when there is none.
+pub fn effect_lines(text: &str) -> Vec<String> {
+    let mut sections: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in text.lines().map(str::trim) {
+        if line == "--------" {
+            sections.push(Vec::new());
+        } else if !line.is_empty()
+            && let Some(last) = sections.last_mut()
+        {
+            last.push(line);
+        }
+    }
+    sections
+        .into_iter()
+        .skip(1)
+        .filter(|s| {
+            !s.is_empty()
+                && !s.iter().any(|l| {
+                    let lower = l.to_lowercase();
+                    lower.starts_with("right click")
+                        || lower.starts_with("shift click")
+                        || lower.starts_with("place into")
+                        || lower.starts_with("note:")
+                })
+                && !s[0]
+                    .split_once(": ")
+                    .is_some_and(|(k, _)| k.chars().count() <= 30 && !k.contains(['.', ',', '%']))
+        })
+        .map(|s| s.join(" "))
+        .take(3)
+        .collect()
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::effect_lines;
+
+    #[test]
+    fn omens_give_their_description_joined() {
+        let text = "Item Class: Omen\nRarity: Currency\nOlroth's Saga\n--------\nStack Size: 3/10\n--------\nWhile this item is active in your inventory your next Logbook\nguarantees an Olroth encounter in the revealed Biome\n--------\nRight click to use.\n";
+        assert_eq!(
+            effect_lines(text),
+            [
+                "While this item is active in your inventory your next Logbook guarantees an Olroth encounter in the revealed Biome"
+            ]
+        );
+    }
+
+    #[test]
+    fn properties_and_plain_items_give_nothing() {
+        assert!(
+            effect_lines(
+                "Item Class: Rings\nRarity: Rare\nX\nGold Ring\n--------\nItem Level: 80\n"
+            )
+            .is_empty()
+        );
+        assert!(effect_lines("garbage").is_empty());
+    }
+}

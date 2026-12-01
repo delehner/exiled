@@ -31,6 +31,12 @@ export interface Item {
   unidentified: boolean;
   stack_size: { current: number; max: number } | null;
   modifiers: Modifier[];
+  /** `Key: value` lines of the property sections (rune effects, gem stats). */
+  properties?: { name: string; value: string; augmented: boolean }[];
+  /** Level of a skill gem. */
+  gem_level?: number | null;
+  /** Quality in percent. */
+  quality?: number | null;
   /** Game client language of the copied text (item_parser::ClientLanguage); names are in English where known. */
   language: ClientLanguage;
 }
@@ -597,4 +603,29 @@ export interface SlotCompare {
     meets_target: boolean;
     score: number;
   } | null;
+}
+
+/** What the item view needs to route a copied item (`targets::KindInfo`, `domain::kind`). */
+export type ItemKind =
+  | "gear" | "flask" | "charm" | "jewel" | "currency" | "omen" | "rune" | "soul_core"
+  | "skill_gem" | "support_gem" | "waystone" | "tablet" | "relic" | "key" | "logbook" | "quest" | "unknown";
+
+export type HubAction =
+  | "filters" | "price" | "listings" | "buy" | "craft" | "use_as_current" | "set_build_target"
+  | "update_wealth" | "gem_info" | "gem_in_build" | "add_gem_to_build" | "what_it_does" | "not_copyable";
+
+export interface KindInfo {
+  kind: ItemKind;
+  actions: HubAction[];
+  uncut: boolean;
+  /** Slots the item can be used in (rings: both; weapons: both sets). */
+  slots: string[];
+  /** The effect text of an omen, rune or soul core. */
+  effect: string[];
+}
+
+export interface GemCheck {
+  name: string;
+  uses: { label: string | null; skills: string[]; main: boolean; support: boolean }[];
+  local: boolean;
 }
