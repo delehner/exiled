@@ -28,7 +28,10 @@ const EVENT: &str = "live-tree";
 /// Live passive tree state kept by the app.
 pub struct Passives {
     store: LiveStore,
-    classifier: Mutex<Option<Arc<Classifier>>>,
+    /// The tree data the classifier was made from, and the classifier.
+    classifier: Mutex<Option<(Arc<guide::TreeData>, Arc<Classifier>)>>,
+    /// One refresh at a time, so an older view never overwrites a newer one.
+    refreshing: tauri::async_runtime::Mutex<()>,
     /// The last view computed, for the tools (names of the last changes only).
     last: Mutex<LiveView>,
 }
@@ -60,6 +63,7 @@ impl Passives {
         Self {
             store,
             classifier: Mutex::new(None),
+            refreshing: tauri::async_runtime::Mutex::new(()),
             last: Mutex::new(LiveView::default()),
         }
     }
@@ -78,9 +82,10 @@ impl Passives {
     }
 
     fn classifier(&self) -> Arc<Classifier> {
-        lock(&self.classifier)
-            .clone()
-            .unwrap_or_else(|| Arc::new(Classifier::new(None)))
+        lock(&self.classifier).as_ref().map_or_else(
+            || Arc::new(Classifier::new(None)),
+            |(_, classifier)| classifier.clone(),
+        )
     }
 
     fn save(&self) {
@@ -170,11 +175,17 @@ fn spawn_refresh(app: &AppHandle, state: &Arc<State>) {
 /// Recomputes the live tree for the character in use, puts it on the build and returns what
 /// the view shows.
 async fn refresh(state: &Arc<State>) -> LiveTreeInfo {
-    // Tree data is only read from memory or the cache dir, never downloaded for a log line.
-    if lock(&state.passives.classifier).is_none()
-        && let Some(tree) = state.guide.tree_offline().await
-    {
-        *lock(&state.passives.classifier) = Some(Arc::new(Classifier::new(Some(&tree))));
+    let _turn = state.passives.refreshing.lock().await;
+    // Tree data is only read from memory or the cache dir, never downloaded for a log line;
+    // the classifier follows the data when it loads or changes.
+    if let Some(tree) = state.guide.tree_offline().await {
+        let stale = lock(&state.passives.classifier)
+            .as_ref()
+            .is_none_or(|(from, _)| !Arc::ptr_eq(from, &tree));
+        if stale {
+            let classifier = Arc::new(Classifier::new(Some(&tree)));
+            *lock(&state.passives.classifier) = Some((tree, classifier));
+        }
     }
     let classifier = state.passives.classifier();
     let base = state.builds.gear_active().await.ok().flatten();

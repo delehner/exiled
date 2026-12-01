@@ -70,6 +70,10 @@ pub struct Settings {
     /// "Share level and zone with the AI provider": level, class/ascendancy and zone from
     /// the game log, only while the log is on too. Off by default (CLAUDE.md, ADR 0009).
     pub assistant_share_progress: bool,
+    /// "Share passive changes with the AI provider": the names of the last passives
+    /// allocated or refunded and the live passive tree, from the game log, only while the
+    /// log is on too. A separate consent from the one above; off by default (CLAUDE.md).
+    pub assistant_share_passives: bool,
     /// Crafting telemetry consent: off by default; changed only by the terms screen, turning
     /// it off and the deletion request (`telemetry.rs`), never by a settings save.
     pub telemetry: domain::TelemetryConsent,
@@ -239,6 +243,7 @@ impl Default for Settings {
             assistant_model: DEFAULT_ASSISTANT_MODEL.to_string(),
             assistant_trade: false,
             assistant_share_progress: false,
+            assistant_share_passives: false,
             telemetry: domain::TelemetryConsent::default(),
             ui_scale_pct: 100,
             text_size_pct: 100,
@@ -414,6 +419,7 @@ mod tests {
                 "assistant_model": "claude-sonnet-5-5",
                 "assistant_trade": false,
                 "assistant_share_progress": false,
+                "assistant_share_passives": false,
                 "telemetry": {
                     "enabled": false,
                     "accepted_version": null,
@@ -660,6 +666,7 @@ mod tests {
             serde_json::from_str(r#"{"trade_enabled":true,"log_enabled":true}"#).unwrap();
         assert!(!s.assistant_trade);
         assert!(!s.assistant_share_progress);
+        assert!(!s.assistant_share_passives);
         assert_eq!(s.assistant_model, DEFAULT_ASSISTANT_MODEL);
         assert_eq!(s.assistant_provider, AssistantProvider::Anthropic);
         // An unknown provider (a newer version) keeps the rest of the file.
@@ -726,6 +733,7 @@ mod tests {
             assistant_model: "claude-haiku-5-5".into(),
             assistant_trade: true,
             assistant_share_progress: true,
+            assistant_share_passives: true,
             telemetry: domain::TelemetryConsent::accept(
                 "2026-12-11T00:00:00Z".into(),
                 "0123456789abcdef0123456789abcdef".into(),

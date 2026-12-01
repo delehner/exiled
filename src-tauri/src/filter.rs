@@ -440,7 +440,7 @@ async fn prices(state: &State, wanted: bool) -> Option<Prices> {
 /// The base and class names the game is known to accept: the loaded league's data (never
 /// the bundled synthetic league, whose names are made up) and the exact values of the
 /// filter the new one is built on.
-fn known_names(state: &State, base_text: Option<&str>) -> Known {
+fn known_names(state: &State, base_text: Option<&str>, prices: Option<&Prices>) -> Known {
     let (bases, classes): (Vec<String>, Vec<String>) = crate::crafting::loaded_planner(state)
         .filter(|p| !p.league().eq_ignore_ascii_case("synthetic"))
         .map(|p| {
@@ -451,7 +451,12 @@ fn known_names(state: &State, base_text: Option<&str>) -> Known {
             )
         })
         .unwrap_or_default();
-    let known = Known::new(bases, classes);
+    // The league's `bases` have no currency: its names come from the price list the tiers
+    // are made from (poe2scout).
+    let priced = prices
+        .into_iter()
+        .flat_map(|p| p.currency.iter().map(|(n, _)| n.clone()));
+    let known = Known::new(bases, classes).with_currency(priced);
     match base_text.map(filter::Document::parse) {
         Some(Ok(doc)) => known.with_filter(&doc),
         _ => known,
@@ -486,6 +491,7 @@ pub async fn filter_preview(
             BaseState::Ready(b) => Some(b.text.as_str()),
             BaseState::NeedsDownload => None,
         },
+        prices.as_ref(),
     );
     let generated = filter::generate(profile.as_ref(), prices.as_ref(), &options, &known);
     let (summary, output_name, needs_download) = match base {
@@ -539,7 +545,7 @@ pub async fn filter_save(
     };
     let (profile, build_label) = build_inputs(&state).await?;
     let prices = prices(&state, options.price_tiers).await;
-    let known = known_names(&state, Some(&base.text));
+    let known = known_names(&state, Some(&base.text), prices.as_ref());
     let generated = filter::generate(profile.as_ref(), prices.as_ref(), &options, &known);
     if generated.blocks.is_empty() {
         return Err("Nothing to add: turn an option on or import a build".into());

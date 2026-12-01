@@ -165,7 +165,7 @@
   const NETWORK_GLYPH: Record<string, string> = { local: "●", aggregated: "◆", trade: "▲" };
   const NETWORK_TONE: Record<string, "good" | "info" | "caution"> = { local: "good", aggregated: "info", trade: "caution" };
 
-  const sharing = $derived(settings?.assistant_share_progress && settings?.log_enabled);
+  const sharing = $derived((settings?.assistant_share_progress || settings?.assistant_share_passives) && settings?.log_enabled);
 </script>
 
 <section class="agent" aria-label={t("app.tab.agent")}>

@@ -34,7 +34,7 @@ use crate::build::{BuildProfile, SlotTarget};
 use crate::craft::CraftPlanSummary;
 use crate::guide::GuideStep;
 use crate::price::{BuildCostSummary, Price};
-use crate::progress::CharacterProgress;
+use crate::progress::{CharacterProgress, PassiveChange};
 use crate::upgrade::UpgradeReport;
 use crate::vendor::{VendorPreset, VendorSearch};
 
@@ -315,6 +315,7 @@ pub struct TurnLimits {
     max_tool_calls: u8,
     trade_search: bool,
     share_progress: bool,
+    share_passives: bool,
 }
 
 impl TurnLimits {
@@ -327,6 +328,7 @@ impl TurnLimits {
             max_tool_calls: Self::MAX_TOOL_CALLS,
             trade_search: trade_enabled && assistant_trade,
             share_progress: false,
+            share_passives: false,
         }
     }
 
@@ -334,6 +336,15 @@ impl TurnLimits {
     /// player turned on both the game log and sharing it with the AI provider.
     pub fn with_progress_sharing(mut self, log_enabled: bool, share_with_provider: bool) -> Self {
         self.share_progress = log_enabled && share_with_provider;
+        self
+    }
+
+    /// Allows the progress tools to include the names of the last passives allocated or
+    /// refunded and the live passive tree, when the player turned on both the game log and
+    /// its own setting for sharing passive changes with the AI provider (separate from
+    /// sharing level and zone).
+    pub fn with_passive_sharing(mut self, log_enabled: bool, share_with_provider: bool) -> Self {
+        self.share_passives = log_enabled && share_with_provider;
         self
     }
 
@@ -353,6 +364,10 @@ impl TurnLimits {
 
     pub fn share_progress(&self) -> bool {
         self.share_progress
+    }
+
+    pub fn share_passives(&self) -> bool {
+        self.share_passives
     }
 }
 
@@ -378,9 +393,40 @@ pub struct ProgressPermit {
 
 impl ProgressPermit {
     /// The progress fields allowed to leave the machine ([`CharacterProgress`] has no
-    /// character name). The only way to build a [`SharedProgress`]; spends the permit.
+    /// character name). The only way to build a [`SharedProgress`] from progress; spends
+    /// the permit. Passive changes are never shared here: they need a [`PassivePermit`].
     pub fn share(self, progress: &CharacterProgress) -> SharedProgress {
-        SharedProgress(progress.clone())
+        SharedProgress(CharacterProgress {
+            passive_changes: Vec::new(),
+            ..progress.clone()
+        })
+    }
+}
+
+/// Permission to include the names of the last passives allocated or refunded (from the
+/// game log) in one tool output, and to let the tool read the live passive tree. Its own
+/// opt-in, separate from [`ProgressPermit`]: only [`TurnBudget::admit`] creates one, for a
+/// tool with [`ToolSpec::uses_progress`], when the player turned on the game log and
+/// "Share passive changes with the AI provider".
+#[derive(Debug, PartialEq, Eq)]
+pub struct PassivePermit {
+    _private: (),
+}
+
+impl PassivePermit {
+    /// Adds `changes` to `shared` (or makes progress with only them); `None` when there
+    /// is nothing to say. The only way to put passive changes in a [`SharedProgress`].
+    pub fn attach(
+        self,
+        shared: Option<SharedProgress>,
+        changes: Vec<PassiveChange>,
+    ) -> Option<SharedProgress> {
+        if changes.is_empty() {
+            return shared;
+        }
+        let mut progress = shared.map(|s| s.0).unwrap_or_default();
+        progress.passive_changes = changes;
+        Some(SharedProgress(progress))
     }
 }
 
@@ -404,6 +450,8 @@ pub struct Admission {
     pub trade: Option<TradePermit>,
     /// Present only for a progress tool while the player shares progress.
     pub progress: Option<ProgressPermit>,
+    /// Present only for a progress tool while the player shares passive changes.
+    pub passives: Option<PassivePermit>,
 }
 
 /// The tool budget of one user message. Create it when the player sends a message, pass
@@ -413,6 +461,7 @@ pub struct TurnBudget {
     calls_left: u8,
     trade_left: u8,
     share_progress: bool,
+    share_passives: bool,
 }
 
 impl TurnBudget {
@@ -421,6 +470,7 @@ impl TurnBudget {
             calls_left: limits.max_tool_calls,
             trade_left: u8::from(limits.trade_search),
             share_progress: limits.share_progress,
+            share_passives: limits.share_passives,
         }
     }
 
@@ -440,7 +490,13 @@ impl TurnBudget {
         };
         let progress = (self.share_progress && call.name().spec().uses_progress)
             .then_some(ProgressPermit { _private: () });
-        Ok(Admission { trade, progress })
+        let passives = (self.share_passives && call.name().spec().uses_progress)
+            .then_some(PassivePermit { _private: () });
+        Ok(Admission {
+            trade,
+            progress,
+            passives,
+        })
     }
 
     pub fn calls_left(&self) -> u8 {
@@ -656,8 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn passive_changes_leave_only_through_the_progress_permit() {
-        use crate::progress::PassiveChange;
+    fn passive_changes_leave_only_through_their_own_permit() {
         let progress = CharacterProgress {
             level: Some(40),
             passive_changes: vec![PassiveChange {
@@ -666,23 +721,54 @@ mod tests {
             }],
             ..CharacterProgress::default()
         };
-        // Without the opt-in no tool is admitted with a permit, so there is nothing to share.
-        let mut off = TurnBudget::for_user_message(
-            TurnLimits::from_settings(false, false).with_progress_sharing(true, false),
-        );
+        let changes = || progress.passive_changes.clone();
         let call = ToolCall::GuideNextSteps {
             level: None,
             count: None,
         };
-        assert!(off.admit(&call).unwrap().progress.is_none());
-        let mut on = TurnBudget::for_user_message(
-            TurnLimits::from_settings(false, false).with_progress_sharing(true, true),
-        );
-        let shared = on.admit(&call).unwrap().progress.unwrap().share(&progress);
+        let admit = |level_zone: bool, passives: bool| {
+            let limits = TurnLimits::from_settings(false, false)
+                .with_progress_sharing(true, level_zone)
+                .with_passive_sharing(true, passives);
+            TurnBudget::for_user_message(limits).admit(&call).unwrap()
+        };
+        // Neither opt-in: no permit of either kind.
+        let none = admit(false, false);
+        assert!(none.progress.is_none() && none.passives.is_none());
+        // Level and zone only: the progress goes out, the passive names do not.
+        let lz = admit(true, false);
+        assert!(lz.passives.is_none());
+        let shared = lz.progress.unwrap().share(&progress);
+        assert!(shared.progress().passive_changes.is_empty());
+        assert_eq!(shared.progress().level, Some(40));
+        // Passives only: just the names, no level.
+        let p = admit(false, true);
+        assert!(p.progress.is_none());
+        let only = p.passives.unwrap().attach(None, changes()).unwrap();
+        assert_eq!(only.progress().level, None);
         assert_eq!(
-            serde_json::to_value(&shared).unwrap()["passive_changes"],
+            serde_json::to_value(&only).unwrap()["passive_changes"],
             serde_json::json!([{"allocated": true, "name": "Careful Aim"}])
         );
+        // Both.
+        let both = admit(true, true);
+        let shared = both.progress.unwrap().share(&progress);
+        let all = both
+            .passives
+            .unwrap()
+            .attach(Some(shared), changes())
+            .unwrap();
+        assert_eq!(all.progress().level, Some(40));
+        assert_eq!(all.progress().passive_changes.len(), 1);
+        // A tool that does not use progress gets neither.
+        let price = ToolCall::PriceItem {
+            item: ItemRef::LastChecked,
+        };
+        let limits = TurnLimits::from_settings(false, false)
+            .with_progress_sharing(true, true)
+            .with_passive_sharing(true, true);
+        let a = TurnBudget::for_user_message(limits).admit(&price).unwrap();
+        assert!(a.progress.is_none() && a.passives.is_none());
         // Nothing to say: the field is left out.
         let none = serde_json::to_value(CharacterProgress::default()).unwrap();
         assert!(none.get("passive_changes").is_none());
