@@ -9,12 +9,14 @@
 //! (pobb.in, poe.ninja...) are not fetched here.
 
 mod item_text;
+mod live_tree;
 mod model;
 mod overlay;
 mod profile;
 mod summary;
 mod xml;
 
+pub use live_tree::{Change, Kind, LiveStore, LiveTrees, LiveView, Recent, Signal};
 pub use model::*;
 pub use summary::{BuildSummary, EquippedItem, GemUse, SkillGroupSummary};
 

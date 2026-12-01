@@ -638,6 +638,7 @@ mod tests {
             level: Some(40),
             area: Some("The Grelwood".into()),
             area_level: Some(12),
+            ..CharacterProgress::default()
         };
         let output = ToolOutput::GuideNextSteps {
             steps: Vec::new(),
@@ -652,6 +653,39 @@ mod tests {
                 }}
             })
         );
+    }
+
+    #[test]
+    fn passive_changes_leave_only_through_the_progress_permit() {
+        use crate::progress::PassiveChange;
+        let progress = CharacterProgress {
+            level: Some(40),
+            passive_changes: vec![PassiveChange {
+                allocated: true,
+                name: "Careful Aim".into(),
+            }],
+            ..CharacterProgress::default()
+        };
+        // Without the opt-in no tool is admitted with a permit, so there is nothing to share.
+        let mut off = TurnBudget::for_user_message(
+            TurnLimits::from_settings(false, false).with_progress_sharing(true, false),
+        );
+        let call = ToolCall::GuideNextSteps {
+            level: None,
+            count: None,
+        };
+        assert!(off.admit(&call).unwrap().progress.is_none());
+        let mut on = TurnBudget::for_user_message(
+            TurnLimits::from_settings(false, false).with_progress_sharing(true, true),
+        );
+        let shared = on.admit(&call).unwrap().progress.unwrap().share(&progress);
+        assert_eq!(
+            serde_json::to_value(&shared).unwrap()["passive_changes"],
+            serde_json::json!([{"allocated": true, "name": "Careful Aim"}])
+        );
+        // Nothing to say: the field is left out.
+        let none = serde_json::to_value(CharacterProgress::default()).unwrap();
+        assert!(none.get("passive_changes").is_none());
     }
 
     #[test]

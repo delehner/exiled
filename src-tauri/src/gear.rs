@@ -172,6 +172,11 @@ impl Gear {
         Ok(())
     }
 
+    /// The active character's name (`passives.rs` keys the live tree by it).
+    pub(crate) fn active_name(&self) -> Option<String> {
+        lock(&self.inner).store.active.clone()
+    }
+
     /// Puts the active character's gear on the build; call after a change of the store
     /// and once at start.
     pub fn push_to_builds(&self, state: &State) {
