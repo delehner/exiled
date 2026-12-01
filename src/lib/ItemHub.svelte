@@ -204,7 +204,7 @@
     >{/if}
   </nav>
   {/if}
-  {#if hasBar}<p class="muted fine">{t("hub.acts.note")} <InfoTip label={t("hub.acts.why")}><p>{t("hub.acts.explain")}</p></InfoTip></p>{/if}
+  {#if hasBar}<p class="muted fine"><InfoTip label={t("hub.acts.why")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></InfoTip></p>{/if}
 
   {#if hub.panel === "filters"}
     {#if search}

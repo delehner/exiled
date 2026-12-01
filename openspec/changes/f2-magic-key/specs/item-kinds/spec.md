@@ -58,6 +58,16 @@ Código: `crates/domain/src/capture.rs` (`GearStore::use_item`), `src-tauri/src/
 - **WHEN** há dois personagens com equipamento salvo e o jogador usa um anel no Anel 2
 - **THEN** só o personagem ativo muda, só o Anel 2, e houve uma única leitura
 
+#### Scenario: Sem captura anterior
+
+- **WHEN** nenhum equipamento foi capturado e o jogador usa um item como atual
+- **THEN** o registro do personagem é criado na hora (o do log, o escolhido ou o digitado na própria view) e o item é salvo no slot
+
+#### Scenario: Armas de duas mãos
+
+- **WHEN** o item é uma besta, um arco ou outra arma de duas mãos
+- **THEN** só os slots de arma principal são oferecidos, e o primeiro vazio vem escolhido
+
 #### Scenario: Slot que não serve
 
 - **WHEN** o jogador tenta usar um anel no Elmo

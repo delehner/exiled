@@ -13,6 +13,8 @@
   import { CLASS_SUGGESTIONS } from "./classes";
   import { gear, listenGear, activeCharacter, ageDays } from "./gear.svelte";
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import Chip from "./Chip.svelte";
   import type { StepState } from "./types";
 
   let { clickThrough, onimporttree }: { clickThrough: boolean; onimporttree: () => void } = $props();
@@ -28,6 +30,15 @@
 
   $effect(() => {
     listenGear();
+  });
+
+  // While the capture is on screen, tell the backend so: a capture whose panel is gone (another view,
+  // the overlay hidden) must not keep taking the hotkey away from the item view.
+  $effect(() => {
+    if (!session) return;
+    const beat = setInterval(() => invoke("capture_heartbeat").catch(() => {}), 1500);
+    invoke("capture_heartbeat").catch(() => {});
+    return () => clearInterval(beat);
   });
 
   const STATE_KEY: Record<StepState, "gear.state.pending" | "gear.state.current" | "gear.state.captured" | "gear.state.skipped" | "gear.state.empty"> = {
@@ -124,14 +135,17 @@
 
   {#if session}
     <div class="walk" role="group" aria-label={t("gear.panelLabel")}>
-      <p class="who">{t("gear.character", { name: session.character.name, class: session.character.class })}</p>
       {#if session.current}
         <p class="step" role="status">
-          <Rich text={currentHotkeys.price_check ? t("gear.instruction", { slot: slotName(session.current) }) : t("gear.noHotkey", { slot: slotName(session.current) })}>
-            {#snippet key()}<kbd>{currentHotkeys.price_check}</kbd>{/snippet}
-          </Rich>
+          <b>{slotName(session.current)}</b> · {t("gear.line", { done: Math.min(done + 1, session.steps.length), total: session.steps.length })}
+          {#if currentHotkeys.price_check}<kbd>{currentHotkeys.price_check}</kbd>{/if}
+          <InfoTip label={t("gear.tipLabel")}>
+            <p>{t("gear.character", { name: session.character.name, class: session.character.class })}</p>
+            <p>{t("gear.noHotkey", { slot: slotName(session.current) })}</p>
+            <p>{t("gear.notDetectedShort")}</p>
+            {#if !session.single}<p>{t("gear.hintClick")}</p>{/if}
+          </InfoTip>
         </p>
-        <p class="muted">{t("gear.step", { done: Math.min(done + 1, session.steps.length), total: session.steps.length })}</p>
       {:else}
         <p class="step" role="status">{t("gear.doneTitle")}</p>
       {/if}
@@ -144,17 +158,13 @@
             <button onclick={() => call("capture_reject")}>{t("gear.mismatchRetry")}</button>
           </div>
         </div>
-      {:else if gear.notice === "not_item"}
-        <p class="note" role="status">{t("gear.notItem")}</p>
-      {:else if gear.notice === "retry"}
-        <p class="note" role="status">{t("gear.retry")}</p>
-      {:else if gear.notice === "finished"}
-        <p class="note" role="status">{t("gear.finishedHint")}</p>
+      {:else if gear.notice}
+        <p class="row" role="status">
+          <Chip tone="caution" glyph="!">{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : t("gear.finishedHint")}</Chip>
+        </p>
       {/if}
-      <p class="muted">{t("gear.notDetectedShort")}</p>
 
       <SlotGrid {cells} selected={session.current} onselect={(slot) => call("capture_redo", { slot })} />
-      {#if !session.single}<p class="muted">{t("gear.hintClick")}</p>{/if}
 
       <div class="row">
         {#if session.current}
@@ -219,7 +229,7 @@
     {:else}
       <p class="muted">{t("gear.none")}</p>
     {/if}
-    <p class="note">{t("gear.notDetected")}</p>
+    <p class="muted"><InfoTip label={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></InfoTip></p>
     <div class="row">
       <button class="primary" onclick={begin} disabled={clickThrough}>{active ? t("gear.captureAgain") : t("gear.capture")}</button>
       {#if active && !info?.has_code}

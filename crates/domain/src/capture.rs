@@ -48,6 +48,17 @@ pub const MAX_CHARACTERS: usize = 24;
 /// cancelled (the player walked away, or forgot it).
 pub const IDLE_SECS: u64 = 300;
 
+/// Seconds without a sign of life from the capture panel after which F2 stops being routed
+/// to the capture: the panel is what tells the player a capture is running, so a capture whose
+/// panel is not on screen (another view, the overlay hidden, the page gone) must never take
+/// the key. The panel beats every second or so.
+pub const ALIVE_SECS: u64 = 4;
+
+/// Whether the capture panel's last beat at `beat` still counts at `now`.
+pub fn panel_alive(beat: u64, now: u64) -> bool {
+    now.saturating_sub(beat) <= ALIVE_SECS
+}
+
 /// Biggest `gear.json` read; a bigger file is ignored.
 pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -55,6 +66,18 @@ pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 pub fn idle_expired(last: u64, now: u64) -> bool {
     now.saturating_sub(last) >= IDLE_SECS
 }
+
+/// Classes held in both hands: only the main-hand slots take them.
+const TWO_HANDED: &[&str] = &[
+    "Bows",
+    "Crossbows",
+    "Quarterstaves",
+    "Staves",
+    "Two Hand Maces",
+    "Two Hand Swords",
+    "Two Hand Axes",
+    "Talismans",
+];
 
 /// Classes that only fit the off-hand slot.
 const OFFHAND_ONLY: &[&str] = &["Shields", "Bucklers", "Foci", "Quivers"];
@@ -69,6 +92,9 @@ pub fn slot_fits(slot: &str, item_class: Option<&str>) -> bool {
     // The weapon swap set (I/II in the game) takes what the main sets take.
     let base = slot.trim_end_matches(" Swap");
     if base == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
+        return false;
+    }
+    if base == "Weapon 2" && TWO_HANDED.contains(&class) {
         return false;
     }
     slot::slots_for_item_class(class).contains(&base)
@@ -322,6 +348,19 @@ impl GearStore {
             .active_gear()
             .map(CharacterGear::id)
             .ok_or(UseError::NoCharacter)?;
+        self.use_item_for(&id, slot, item, now)
+    }
+
+    /// The same for `id`, creating the character's record (and making it the active one)
+    /// when it has none yet: F2 can build the gear item by item with no prior capture.
+    pub fn use_item_for(
+        &mut self,
+        id: &CharacterId,
+        slot: &str,
+        item: Item,
+        now: u64,
+    ) -> Result<(), UseError> {
+        let id = id.clone();
         if !slot_fits(slot, item.item_class.as_deref()) {
             return Err(UseError::Misfit);
         }
@@ -652,6 +691,28 @@ fn item_name(item: &Item) -> String {
     item.name.clone().unwrap_or_else(|| item.base_type.clone())
 }
 
+/// Why a press gave no item, from what the app can tell without reading anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyCause {
+    /// The game was not the foreground window, so no Ctrl+C was sent (the player clicked the
+    /// overlay or another window): "click the game and press the hotkey again".
+    GameNotInFront,
+    /// The copy was allowed and the game in front, but nothing item-like came back: nothing
+    /// under the cursor.
+    NoItem,
+}
+
+/// Tells the two empty-press causes apart. With "Copy the item for me" on, the Ctrl+C is
+/// sent only when the game is in front; when it was not, an empty clipboard says nothing
+/// about the item under the cursor.
+pub fn why_empty(copy_item: bool, game_in_front: bool) -> EmptyCause {
+    if copy_item && !game_in_front {
+        EmptyCause::GameNotInFront
+    } else {
+        EmptyCause::NoItem
+    }
+}
+
 /// Where a hotkey press went.
 #[derive(Debug, PartialEq)]
 pub enum Routed<T, E> {
@@ -724,6 +785,9 @@ mod tests {
         assert!(slot_fits("Weapon 1", Some("Crossbows")));
         assert!(slot_fits("Weapon 2", Some("Shields")));
         assert!(slot_fits("Weapon 2", Some("Daggers")));
+        assert!(!slot_fits("Weapon 2", Some("Crossbows")));
+        assert!(!slot_fits("Weapon 2 Swap", Some("Two Hand Maces")));
+        assert!(slot_fits("Weapon 1", Some("Two Hand Maces")));
         assert!(!slot_fits("Weapon 1", Some("Shields")));
         assert!(!slot_fits("Weapon 1", Some("Foci")));
         assert!(slot_fits("Weapon 1 Swap", Some("Crossbows")));
@@ -1106,8 +1170,19 @@ mod tests {
             Err(UseError::Misfit)
         );
         assert_eq!(
-            GearStore::default().use_item("Ring 1", ring, 1),
+            GearStore::default().use_item("Ring 1", ring.clone(), 1),
             Err(UseError::NoCharacter)
+        );
+        // With no capture at all, naming the character creates its record.
+        let mut fresh = GearStore::default();
+        fresh.use_item_for(&me(), "Ring 1", ring, 9).unwrap();
+        assert_eq!(fresh.active.as_deref(), Some("Testchar"));
+        assert!(
+            fresh
+                .character("Testchar")
+                .unwrap()
+                .slots
+                .contains_key("Ring 1")
         );
     }
 
@@ -1126,5 +1201,20 @@ mod tests {
         assert_eq!(t.as_items().len(), 1);
         let junk: BuildTargets = serde_json::from_str(r#"{"items":{}}"#).unwrap();
         assert!(junk.sanitized().items.is_empty());
+    }
+
+    #[test]
+    fn an_empty_press_outside_the_game_asks_to_click_the_game() {
+        assert_eq!(why_empty(true, false), EmptyCause::GameNotInFront);
+        assert_eq!(why_empty(true, true), EmptyCause::NoItem);
+        // Copy off: the player copies by hand, so the foreground window tells nothing.
+        assert_eq!(why_empty(false, false), EmptyCause::NoItem);
+    }
+
+    #[test]
+    fn a_capture_without_its_panel_does_not_take_the_key() {
+        assert!(panel_alive(100, 100));
+        assert!(panel_alive(100, 100 + ALIVE_SECS));
+        assert!(!panel_alive(100, 100 + ALIVE_SECS + 1));
     }
 }

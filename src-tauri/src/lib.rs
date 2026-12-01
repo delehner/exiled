@@ -417,6 +417,7 @@ pub fn run() {
             gear::get_current_equipment,
             gear::capture_start,
             gear::capture_skip,
+            gear::capture_heartbeat,
             gear::capture_empty,
             gear::gear_restore,
             gear::capture_back,
@@ -1135,6 +1136,14 @@ fn price_check(app: &AppHandle) {
         if item.is_ok() {
             *effect.borrow_mut() = item_parser::effect_lines(&text);
         }
+        // Nothing usable came back and the game was not in front, so no Ctrl+C was sent:
+        // say that instead of "not an item".
+        if item.is_err()
+            && capture::empty_cause(&capture::SystemForeground, state.settings().copy_item)
+                == domain::capture::EmptyCause::GameNotInFront
+        {
+            return Err(gear::PressError::GameNotInFront);
+        }
         drop(text);
         item.map_err(gear::PressError::Parse)
     });
@@ -1146,6 +1155,13 @@ fn price_check(app: &AppHandle) {
             return;
         }
         domain::capture::Routed::Hub(Err(gear::PressError::NoText)) => return,
+        domain::capture::Routed::Hub(Err(gear::PressError::GameNotInFront)) => {
+            // Nothing was copied because the game was not in front (another window had the
+            // focus, so no Ctrl+C was sent): a toast, and the last item stays.
+            overlay::show(&window, &state);
+            let _ = window.emit("f2-notice", "not_game");
+            return;
+        }
         domain::capture::Routed::Hub(Err(gear::PressError::Parse(e))) => {
             overlay::show(&window, &state);
             state.set_last_check(None);

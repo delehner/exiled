@@ -7,16 +7,35 @@
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   import Chip from "./Chip.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import { CLASS_SUGGESTIONS } from "./classes";
+  import { gear, activeCharacter } from "./gear.svelte";
   import type { BuildEdits, GemCheck, Item, KindInfo } from "./types";
 
   let { item, info, clickThrough }: { item: Item; info: KindInfo; clickThrough: boolean } = $props();
 
   const has = (a: KindInfo["actions"][number]) => info.actions.includes(a);
 
+  // The first valid slot with nothing captured, else the first valid one (the backend lists only slots
+  // the class can use: a two-hander never offers the off-hand).
   let slot = $state("");
   $effect(() => {
-    slot = info.slots[0] ?? "";
+    const taken = new Set(activeCharacter(gear.info)?.slots.map((s) => s.slot) ?? []);
+    slot = info.slots.find((s) => !taken.has(s)) ?? info.slots[0] ?? "";
   });
+
+  // No character known yet: pick one right here (one click for a saved one), then the item is saved.
+  let asking = $state(false);
+  let newName = $state("");
+  let newClass = $state("");
+  function ask() {
+    asking = true;
+    newClass = gear.info?.log_class ?? "";
+  }
+  async function useAs(who?: { name: string; class: string }) {
+    asking = false;
+    await run("use_as_current", { slot, name: who?.name ?? null, class: who?.class ?? null }, t("kind.usedAsCurrent", { slot: slotName(slot) }));
+  }
   let overridden = $state<string[]>([]);
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
@@ -55,6 +74,10 @@
       message = done;
       await loadGem();
     } catch (e) {
+      if (String(e) === "unknown_character") {
+        ask();
+        return;
+      }
       const key = ERRORS[String(e)];
       error = key ? t(key) : String(e);
     }
@@ -71,7 +94,7 @@
     </select>
     <div class="row">
       {#if has("use_as_current")}
-        <button disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}>{t("kind.useAsCurrent")}</button>
+        <button disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}>{t("kind.useAsCurrent")}</button>
       {/if}
       {#if has("set_build_target")}
         <button disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))}>{t("kind.setTarget")}</button>
@@ -132,8 +155,29 @@
   </section>
 {/if}
 
-{#if message}<p class="muted" role="status">{message}</p>{/if}
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if asking}
+  <form class="kind" onsubmit={(e) => { e.preventDefault(); if (newName.trim() && newClass.trim()) void useAs({ name: newName.trim(), class: newClass.trim() }); }}>
+    <p class="row">
+      <strong>{t("gear.who.title")}</strong>
+      <InfoTip label={t("gear.who.title")}><p>{t("gear.who.help")}</p></InfoTip>
+    </p>
+    {#if gear.info?.characters.length}
+      <div class="row">
+        {#each gear.info.characters as c (c.name)}
+          <button type="button" disabled={clickThrough} onclick={() => useAs({ name: c.name, class: c.class })}>{t("gear.character", { name: c.name, class: c.class })}</button>
+        {/each}
+      </div>
+    {/if}
+    <div class="row">
+      <input type="text" bind:value={newName} maxlength="40" placeholder={t("gear.who.name")} aria-label={t("gear.who.name")} autocomplete="off" spellcheck="false" />
+      <input type="text" list="kind-classes" bind:value={newClass} maxlength="40" placeholder={t("gear.who.class")} aria-label={t("gear.who.class")} autocomplete="off" />
+      <datalist id="kind-classes">{#each CLASS_SUGGESTIONS as c}<option value={c}></option>{/each}</datalist>
+      <button class="primary" type="submit" disabled={clickThrough || !newName.trim() || !newClass.trim()}>{t("gear.who.start")}</button>
+    </div>
+  </form>
+{/if}
+{#if message}<p class="row" role="status"><Chip tone="good" glyph="✓">{message}</Chip></p>{/if}
+{#if error}<p class="row" role="alert"><Chip tone="bad" glyph="!">{error}</Chip></p>{/if}
 
 <style>
   .kind {
