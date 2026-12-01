@@ -1047,6 +1047,7 @@ export const es: Catalog = {
   "hub.listings.title": "Anuncios",
   "hub.listings.shown": "{shown} de {total} mostrados",
   "hub.listings.more": "Cargar más",
+  "hub.listings.noPrices": "Ningún anuncio con precio en esta página.",
   "hub.listings.why": "Sobre estos anuncios",
   "hub.listings.explain": "Del más barato al más caro, en el orden del sitio de trade (que también compara monedas distintas). Los modificadores resaltados son los que pidió tu búsqueda. Los anuncios se traen de diez en diez, solo cuando haces clic.",
   "hub.listings.expired": "Estos anuncios ya no están en memoria. Busca de nuevo.",
