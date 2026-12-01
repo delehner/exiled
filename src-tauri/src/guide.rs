@@ -23,6 +23,7 @@ use domain::{CharacterProgress, GearProgression, GuidePosition, GuideStep};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
+use crate::fs_save::{self, SaveFile};
 use crate::{State, game_log};
 
 /// Event with a [`GuidePosition`] when the level or zone changed or the player set a level.
@@ -492,7 +493,8 @@ pub async fn set_guide_level(
 /// `Documents\My Games\Path of Exile 2\BuildPlanner` when that folder exists (else in
 /// Documents; no folder is created), with the build's name; Windows' Save dialog asks
 /// before replacing a file. Nothing is written when the player cancels. This is the only
-/// write to a game folder (CLAUDE.md). Returns the saved file's name, `None` when cancelled.
+/// write to a game folder besides the loot filter's (CLAUDE.md); the writer is shared
+/// (`fs_save.rs`). Returns the saved file's name, `None` when cancelled.
 #[tauri::command]
 pub async fn save_build_file(
     app: AppHandle,
@@ -517,86 +519,21 @@ pub async fn save_build_file(
         .path()
         .document_dir()
         .map_err(|_| "Your Documents folder was not found".to_string())?;
-    save_with_dialog(&app, &documents, file).await
-}
-
-#[cfg(windows)]
-async fn save_with_dialog(
-    app: &AppHandle,
-    documents: &Path,
-    file: guide::build_file::BuildFile,
-) -> Result<Option<String>, String> {
     let planner = documents
         .join("My Games")
         .join("Path of Exile 2")
         .join("BuildPlanner");
-    let start = if planner.is_dir() {
-        planner
-    } else {
-        documents.to_path_buf()
-    };
-    let window = app.get_webview_window("overlay");
-    let name = file.file_name();
-    let chosen = tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Save for the in-game Build Planner")
-            .set_directory(&start)
-            .set_file_name(&name)
-            .add_filter("Path of Exile 2 build", &[guide::build_file::EXTENSION]);
-        if let Some(window) = &window {
-            dialog = dialog.set_parent(window);
-        }
-        // IFileSaveDialog: asks before replacing an existing file (FOS_OVERWRITEPROMPT is
-        // a Save dialog default).
-        dialog.save_file()
-    })
+    let start = if planner.is_dir() { planner } else { documents };
+    fs_save::save_new_file(
+        &app,
+        SaveFile {
+            title: "Save for the in-game Build Planner",
+            type_name: "Path of Exile 2 build",
+            extension: guide::build_file::EXTENSION,
+            start,
+            file_name: file.file_name(),
+            contents: file.to_json(),
+        },
+    )
     .await
-    .map_err(|e| format!("The Save dialog failed: {e}"))?;
-    let Some(mut path) = chosen else {
-        return Ok(None);
-    };
-    // The dialog asked about the name it returned; a name we change (adding `.build`) it
-    // did not ask about, so that file is only created, never replaced.
-    let create_new =
-        path.extension().and_then(|e| e.to_str()) != Some(guide::build_file::EXTENSION);
-    if create_new {
-        path.set_extension(guide::build_file::EXTENSION);
-    }
-    let text = file.to_json();
-    let saved = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default()
-        .to_string();
-    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
-        use std::io::Write;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true);
-        if create_new {
-            options.create_new(true);
-        } else {
-            // Confirmed in the dialog, which asks before replacing an existing file.
-            options.create(true).truncate(true);
-        }
-        options.open(&path)?.write_all(text.as_bytes())
-    })
-    .await
-    .map_err(|e| format!("Saving failed: {e}"))?
-    .map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => {
-            "A file with that name already exists; save again with another name".to_string()
-        }
-        kind => format!("Saving failed: {kind}"),
-    })?;
-    log::info!("saved a .build file for the in-game Build Planner");
-    Ok(Some(saved))
-}
-
-#[cfg(not(windows))]
-async fn save_with_dialog(
-    _app: &AppHandle,
-    _documents: &Path,
-    _file: guide::build_file::BuildFile,
-) -> Result<Option<String>, String> {
-    Err("Saving a .build file is only available on Windows".into())
 }

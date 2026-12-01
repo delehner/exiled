@@ -158,7 +158,47 @@ impl Snapshot {
     }
 }
 
+/// Every price of the poe2scout snapshot, by name, for the loot filter's price tiers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PriceLists {
+    pub league: String,
+    /// poe2scout base currency every price is in.
+    pub unit: String,
+    pub divine_price: Option<f64>,
+    /// Currency and similar stackable items.
+    pub currency: Vec<(String, f64)>,
+    pub uniques: Vec<(String, f64)>,
+}
+
+impl Snapshot {
+    /// All prices by name, sorted by name (a stable order for the filter's text).
+    pub fn price_lists(&self) -> PriceLists {
+        let list = |map: &std::collections::HashMap<String, crate::Entry>| {
+            let mut v: Vec<(String, f64)> = map
+                .iter()
+                .map(|(n, e)| (n.clone(), e.price))
+                .filter(|(_, p)| p.is_finite() && *p > 0.0)
+                .collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0));
+            v
+        };
+        PriceLists {
+            league: self.league.clone(),
+            unit: self.unit.clone(),
+            divine_price: self.divine_price,
+            currency: list(&self.currency),
+            uniques: list(&self.uniques),
+        }
+    }
+}
+
 impl Pricer {
+    /// The poe2scout prices by name (refreshed when stale). No trade request.
+    pub async fn price_lists(&self) -> Result<PriceLists, Error> {
+        let snap = self.rates().await.ok_or_else(scout_down)?;
+        Ok(snap.price_lists())
+    }
+
     /// The units and their prices (poe2scout, refreshed when stale). No trade request.
     pub async fn currency_rates(&self) -> Result<CurrencyRates, Error> {
         let snap = self.rates().await.ok_or_else(scout_down)?;
@@ -242,6 +282,34 @@ fn convert_or_refuse(snap: &Snapshot, amount: f64, from: &str, to: &str) -> Resu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn price_lists_are_sorted_and_skip_unusable_prices() {
+        let snap = Snapshot::with_currency_prices(
+            "L",
+            "Exalted Orb",
+            Some(100.0),
+            [
+                ("Divine Orb".to_string(), 100.0),
+                ("Chaos Orb".to_string(), 12.0),
+                ("Broken".to_string(), 0.0),
+                ("Nan".to_string(), f64::NAN),
+            ],
+        );
+        let lists = snap.price_lists();
+        assert_eq!(
+            lists.currency,
+            [
+                ("Chaos Orb".to_string(), 12.0),
+                ("Divine Orb".to_string(), 100.0)
+            ]
+        );
+        assert!(lists.uniques.is_empty());
+        assert_eq!(
+            (lists.league.as_str(), lists.divine_price),
+            ("L", Some(100.0))
+        );
+    }
+
     use std::collections::HashMap;
 
     use super::*;

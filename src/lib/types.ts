@@ -190,6 +190,8 @@ export interface Settings {
   ui_language: string | null;
   /** Game client language for item text; null = auto. */
   game_language: ClientLanguage | null;
+  /** The loot filter's folder and flags; changed only by the filter commands. */
+  loot_filter: { folder: string | null; import_mode: boolean };
 }
 
 /** Mirrors `settings::AssistantProvider`. */
@@ -225,6 +227,7 @@ export const DEFAULT_SETTINGS: Settings = {
   currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   ui_language: null,
   game_language: null,
+  loot_filter: { folder: null, import_mode: false },
 };
 
 /** Mirrors `settings::WindowGeometry` (src-tauri/src/settings.rs): physical pixels. */

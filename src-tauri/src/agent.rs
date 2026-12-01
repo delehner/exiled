@@ -282,7 +282,7 @@ pub fn open_api_key_page() -> Result<(), String> {
     open_in_browser(::agent::anthropic::KEYS_PAGE)
 }
 
-fn open_in_browser(url: &str) -> Result<(), String> {
+pub(crate) fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let program = "explorer";
     #[cfg(target_os = "macos")]

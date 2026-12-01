@@ -86,6 +86,37 @@ pub struct Settings {
     /// An unknown value (a newer version's) reads as auto.
     #[serde(deserialize_with = "language_or_auto")]
     pub game_language: Option<item_parser::ClientLanguage>,
+    /// The loot filter's folder and flags (`filter.rs`). Only the filter commands change
+    /// it, never a settings save.
+    pub loot_filter: LootFilterSettings,
+}
+
+/// Longest folder path kept from the file.
+const MAX_FOLDER_LEN: usize = 1024;
+
+/// The loot filter's settings (change `loot-filter`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LootFilterSettings {
+    /// The item filter folder the player confirmed; `None` until then, and nothing is
+    /// listed or read without it.
+    pub folder: Option<String>,
+    /// Compose with `Import "<original>"` instead of a copy of the original. Off by
+    /// default and not in the UI: it is turned on by hand in `settings.json` once `Import`
+    /// is verified in the game (`docs/launch-day.md`).
+    pub import_mode: bool,
+}
+
+impl LootFilterSettings {
+    fn validated(self) -> Self {
+        Self {
+            folder: self
+                .folder
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty() && f.len() <= MAX_FOLDER_LEN),
+            ..self
+        }
+    }
 }
 
 /// Languages the overlay is translated to (`src/lib/i18n/`).
@@ -197,6 +228,7 @@ impl Default for Settings {
             currency_units: pricing::UnitPrefs::default(),
             ui_language: None,
             game_language: None,
+            loot_filter: LootFilterSettings::default(),
         }
     }
 }
@@ -226,6 +258,7 @@ impl Settings {
                 .map(|l| l.trim().to_owned())
                 .filter(|l| !l.is_empty()),
             currency_units: self.currency_units.sanitized(),
+            loot_filter: self.loot_filter.validated(),
             ui_language: self
                 .ui_language
                 .filter(|l| UI_LANGUAGES.contains(&l.as_str())),
@@ -371,7 +404,10 @@ mod tests {
                 "currency_units": {
                     "default_unit": "Divine Orb",
                     "views": { "craft": "Exalted Orb" }
-                }
+                },
+                "ui_language": null,
+                "game_language": null,
+                "loot_filter": { "folder": null, "import_mode": false }
             })
         );
         let partial: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
@@ -678,12 +714,37 @@ mod tests {
             },
             ui_language: Some("pt-BR".into()),
             game_language: Some(item_parser::ClientLanguage::Russian),
+            loot_filter: LootFilterSettings {
+                folder: Some(r"D:\Docs\My Games\Path of Exile 2".into()),
+                import_mode: true,
+            },
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
         std::fs::write(&file, "not json").unwrap();
         assert_eq!(load(&file), Settings::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loot_filter_settings_default_off_and_are_cleaned() {
+        let s: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
+        assert_eq!(s.loot_filter, LootFilterSettings::default());
+        assert!(!s.loot_filter.import_mode, "Import is off until verified");
+        let s: Settings =
+            serde_json::from_str(r#"{"loot_filter":{"folder":"  ","import_mode":true}}"#).unwrap();
+        let s = s.validated();
+        assert_eq!(s.loot_filter.folder, None);
+        assert!(s.loot_filter.import_mode);
+        let long = "x".repeat(MAX_FOLDER_LEN + 1);
+        let s = Settings {
+            loot_filter: LootFilterSettings {
+                folder: Some(long),
+                import_mode: false,
+            },
+            ..Settings::default()
+        };
+        assert_eq!(s.validated().loot_filter.folder, None);
     }
 
     #[test]
