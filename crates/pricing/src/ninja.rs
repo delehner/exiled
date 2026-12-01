@@ -9,6 +9,10 @@
 //! nothing cached, it is left alone for `UNREACHABLE` (a minute, so a VPN turned on works on
 //! the next click; never saved to disk) and poe2scout answers as an estimate.
 //!
+//! The league list (`/poe2/api/data/index-state`, its `economyLeagues`) comes from here too:
+//! poe.ninja names every league running now, poe2scout may lag behind. One request, cached
+//! for `refresh`; a failed one is left alone for `retry_pause` and the last list kept.
+//!
 //! The overview prices every item against the Divine Orb; converted to exalted through the
 //! divine rate it can be far from the in-game ratio of the Exalted Orb pair (Omen of
 //! Amelioration: 0.22 div × 488 = 109 ex, while the exchange traded it at about 46-50 ex).
@@ -47,6 +51,8 @@ pub(crate) const FRESH: Duration = Duration::from_secs(3 * 60 * 60);
 const TOTAL_CAP: Duration = Duration::from_secs(8);
 /// The one details request of a check never waits longer than this.
 const DETAILS_CAP: Duration = Duration::from_secs(4);
+/// The league list request never waits longer than this.
+const LEAGUES_CAP: Duration = Duration::from_secs(4);
 /// Details cached per league at most (oldest dropped first).
 const MAX_DETAILS: usize = 256;
 
@@ -90,6 +96,34 @@ struct ItemRef {
     name: String,
     #[serde(rename = "detailsId", default)]
     details_id: Option<String>,
+}
+
+/// poe.ninja's index: the leagues it has economy data for.
+#[derive(Deserialize)]
+struct IndexState {
+    #[serde(rename = "economyLeagues")]
+    economy_leagues: Vec<IndexLeague>,
+}
+
+#[derive(Deserialize)]
+struct IndexLeague {
+    name: String,
+    #[serde(rename = "isPrivate", default)]
+    is_private: bool,
+}
+
+/// The public economy league names of an index-state answer, in poe.ninja's order; `None`
+/// when the body is not one (HTML, no `economyLeagues`) or lists no league.
+pub(crate) fn parse_leagues(body: &[u8]) -> Option<Vec<String>> {
+    let index = serde_json::from_slice::<IndexState>(body).ok()?;
+    let names: Vec<String> = index
+        .economy_leagues
+        .into_iter()
+        .filter(|l| !l.is_private)
+        .map(|l| l.name.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    (!names.is_empty()).then_some(names)
 }
 
 #[derive(Clone)]
@@ -319,6 +353,9 @@ struct State {
     /// Exalted Orb pairs by `<category>/<detailsId>` of the league: the pair (or `None`
     /// when it had too little volume or the answer failed) and until when it is reused.
     pairs: HashMap<String, (Instant, Option<Pair>)>,
+    /// The economy league list as last downloaded, and when.
+    leagues: Option<(Instant, Arc<Vec<String>>)>,
+    leagues_failed_at: Option<Instant>,
 }
 
 pub(crate) struct Client {
@@ -464,6 +501,56 @@ impl Client {
         let has_data = Self::merged(&state).is_some();
         state.unreachable_since = (unreachable && !has_data).then(Instant::now);
         Self::answer(&state)
+    }
+
+    /// The leagues poe.ninja has economy data for (see [`parse_leagues`]): one request when
+    /// the cached list is older than `refresh`, none while poe.ninja is left alone or within
+    /// `retry_pause` of a failed one (the last list is kept then). `None` when there is no
+    /// list at all.
+    pub(crate) async fn leagues(&self) -> Option<Arc<Vec<String>>> {
+        {
+            let state = lock(&self.state);
+            let cached = state.leagues.as_ref();
+            if let Some((at, list)) = cached
+                && at.elapsed() < self.refresh
+            {
+                return Some(list.clone());
+            }
+            let paused = Self::blocked(&state)
+                || state
+                    .leagues_failed_at
+                    .is_some_and(|at| at.elapsed() < self.retry_pause);
+            if paused {
+                return cached.map(|(_, list)| list.clone());
+            }
+        }
+        let url = format!("{}/poe2/api/data/index-state", self.base);
+        let fetched = tokio::time::timeout(LEAGUES_CAP, Self::one(&self.http, &url, "leagues"))
+            .await
+            .unwrap_or(Fetched::Unreachable);
+        let list = match fetched {
+            Fetched::Body(body) => {
+                let list = parse_leagues(&body);
+                if list.is_none() {
+                    log::warn!("poe.ninja leagues: answer not understood");
+                }
+                list
+            }
+            Fetched::Nothing | Fetched::Failed | Fetched::Unreachable => None,
+        };
+        let mut state = lock(&self.state);
+        match list {
+            Some(list) => {
+                let list = Arc::new(list);
+                state.leagues = Some((Instant::now(), list.clone()));
+                state.leagues_failed_at = None;
+                Some(list)
+            }
+            None => {
+                state.leagues_failed_at = Some(Instant::now());
+                state.leagues.as_ref().map(|(_, list)| list.clone())
+            }
+        }
     }
 
     /// The Exalted Orb pair of one item (`details` from [`Loaded::details_of`]): one
@@ -676,6 +763,43 @@ mod tests {
         let body = RITUAL.replace("\"primary\":\"divine\"", "\"primary\":\"chaos\"");
         assert!(Category::parse(body.as_bytes(), "Ritual").is_none());
         assert!(Category::parse(b"<html>", "Ritual").is_none());
+    }
+
+    #[test]
+    fn economy_leagues_come_from_the_index_state() {
+        let body = include_bytes!("fixtures/ninja_index_state.json");
+        assert_eq!(
+            parse_leagues(body).unwrap(),
+            vec![
+                "Forbidden Rites",
+                "Runes of Aldur",
+                "HC Forbidden Rites",
+                "HC Runes of Aldur",
+                "Standard",
+                "Hardcore",
+            ],
+            "economy leagues only: no SSF, no private build leagues"
+        );
+        let private =
+            r#"{"economyLeagues":[{"name":"Mine (PL1)","isPrivate":true},{"name":" A "}]}"#;
+        assert_eq!(parse_leagues(private.as_bytes()).unwrap(), vec!["A"]);
+        assert!(parse_leagues(br#"{"economyLeagues":[]}"#).is_none());
+        assert!(parse_leagues(CURRENCY.as_bytes()).is_none(), "an overview");
+        assert!(parse_leagues(b"<html>").is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "hits the live poe.ninja"]
+    async fn live_leagues() {
+        let client = Client::new(
+            "https://poe.ninja",
+            "exiled/0.2.0 (+https://exiled.denilsonlehner.com)",
+            Duration::from_secs(1800),
+            Duration::from_secs(60),
+        );
+        let list = client.leagues().await.expect("poe.ninja lists leagues");
+        eprintln!("poe.ninja economy leagues: {list:?}");
+        assert!(list.len() >= 2);
     }
 
     #[tokio::test]

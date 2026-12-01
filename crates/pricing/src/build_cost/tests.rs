@@ -165,6 +165,8 @@ async fn pricer(fake: Arc<FakeTrade>) -> Pricer {
         league: None,
         // Nothing listens there; the snapshot is set by hand below.
         scout_url: crate::test_server::closed_url(),
+        // Never the live poe.ninja (its league list would decide the blank league).
+        ninja_url: crate::test_server::closed_url(),
         ..Config::default()
     };
     let pricer = Pricer::with_rare_source(config, Box::new(Shared(fake)));
