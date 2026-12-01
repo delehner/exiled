@@ -202,6 +202,9 @@ pub struct Quote {
     pub fetched_at: Option<u64>,
     /// A stackable shown from poe2scout as an estimate because poe.ninja could not be reached.
     pub ninja_unreachable: bool,
+    /// poe.ninja quotes: the exchange pair the price comes from, `"exalted"` (the item's
+    /// own Exalted Orb pair) or `"divine"` (the overview's divine price at the divine rate).
+    pub ninja_pair: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -255,6 +258,7 @@ impl Snapshot {
                 .map(str::to_string),
             fetched_at: None,
             ninja_unreachable: false,
+            ninja_pair: None,
         })
     }
 
@@ -635,13 +639,19 @@ impl Pricer {
                     .map(str::to_string),
                 fetched_at: None,
                 ninja_unreachable: false,
+                ninja_pair: None,
             });
         }
         let loaded = match self.ninja.get(&league).await {
             ninja::Answer::Prices(loaded) => loaded,
             ninja::Answer::Unreachable | ninja::Answer::NoPrices => return None,
         };
-        let mut quote = loaded.quote(&item.base_type)?;
+        // Only the item being priced gets its details (one request, cached per item).
+        let pair = match loaded.details_of(&item.base_type) {
+            Some((details, divine)) => self.ninja.pair(&league, &details, divine).await,
+            None => None,
+        };
+        let mut quote = loaded.quote(&item.base_type, pair)?;
         quote.icon = snapshot
             .and_then(|s| s.icon(&item.base_type))
             .map(str::to_string);
@@ -1187,6 +1197,7 @@ mod tests {
                     icon: None,
                     fetched_at: None,
                     ninja_unreachable: false,
+                    ninja_pair: None,
                     source: "fake".into(),
                     source_url: None,
                     league: req.league.to_string(),
@@ -1426,6 +1437,7 @@ mod tests {
     const OMEN: &str =
         "Item Class: Omens\nRarity: Currency\nOmen of Amelioration\n--------\nStack Size: 3/10";
     const NINJA_RITUAL: &str = include_str!("fixtures/ninja_ritual.json");
+    const NINJA_DETAILS: &str = include_str!("fixtures/ninja_details_omen.json");
     const NINJA_EMPTY: &str = r#"{"core":{"rates":{"exalted":436.0,"chaos":9.6},"primary":"divine"},"lines":[],"items":[]}"#;
 
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
@@ -1437,6 +1449,9 @@ mod tests {
             log.lock().unwrap().push(path.to_string());
             if status != 200 {
                 return (status, "{}".into());
+            }
+            if path.contains("/details?") && path.contains("id=omen-of-amelioration") {
+                return (200, NINJA_DETAILS.into());
             }
             if path.contains("type=Ritual") {
                 return (200, NINJA_RITUAL.into());
@@ -1462,14 +1477,35 @@ mod tests {
 
         let q = omen(&pricer).await;
         assert_eq!((q.source.as_str(), q.league.as_str()), ("poe.ninja", "B"));
-        assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
+        assert_eq!(
+            q.value, 45.86,
+            "the Exalted Orb pair, not 0.2018 div × 489.8"
+        );
+        assert_eq!(q.ninja_pair.as_deref(), Some("exalted"));
         assert!(q.fetched_at.is_some() && !q.ninja_unreachable);
         assert!(seen.lock().unwrap().iter().all(|p| p.contains("league=B&")));
         let requests = seen.lock().unwrap().len();
+        let overviews = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| p.contains("/overview?"))
+            .count();
         assert_eq!(
-            requests,
+            overviews,
             ninja::CATEGORIES.len(),
             "one request per category"
+        );
+        assert_eq!(
+            requests,
+            overviews + 1,
+            "plus the details of the item priced"
+        );
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.ends_with("/details?league=B&type=Ritual&id=omen-of-amelioration"))
         );
 
         omen(&pricer).await;
@@ -1531,6 +1567,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_its_details_the_overview_prices_the_item() {
+        let mode = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(503));
+        let (ninja, seen) = flaky_ninja(mode, Some("/details?"));
+        let scout = scout_server(leagues(&[("A", true)]));
+        let mut config = scout_config(&scout.url, Duration::ZERO);
+        config.ninja_url = ninja.url.clone();
+        config.ninja_retry = Duration::from_secs(60);
+        let pricer = pricer_with(config, fake_rare());
+        let q = omen(&pricer).await;
+        assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
+        assert_eq!(q.ninja_pair.as_deref(), Some("divine"));
+        omen(&pricer).await;
+        let details = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| p.contains("/details?"))
+            .count();
+        assert_eq!(
+            details, 1,
+            "a failed details answer is not asked again at once"
+        );
+    }
+
+    #[tokio::test]
     async fn a_category_that_failed_is_asked_again_on_the_next_check() {
         let mode = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(429));
         let (ninja, seen) = flaky_ninja(mode.clone(), Some("type=Ritual"));
@@ -1551,7 +1612,11 @@ mod tests {
         mode.store(200, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(omen(&pricer).await.source, "poe.ninja");
         let seen = seen.lock().unwrap();
-        let count = |t: &str| seen.iter().filter(|p| p.contains(t)).count();
+        let count = |t: &str| {
+            seen.iter()
+                .filter(|p| p.contains("/overview?") && p.contains(t))
+                .count()
+        };
         assert_eq!(count("type=Ritual"), 2, "retried");
         assert_eq!(count("type=Currency"), 1, "the others were not asked again");
     }

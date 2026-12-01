@@ -528,6 +528,8 @@ export const es: Catalog = {
   "quote.ago": "hace {minutes} min",
   "quote.pinSource": "tu precio",
   "quote.ninjaUnreachable": "No se pudo acceder a poe.ninja, así que esta es la estimación de poe2scout. Algunos proveedores de internet bloquean poe.ninja; una VPN o Cloudflare WARP suele arreglarlo.",
+  "quote.ninjaExalted": "poe.ninja (par Exalted)",
+  "quote.ninjaDivine": "poe.ninja (vía Divine)",
   "pin.label": "Tu precio por unidad",
   "pin.unit": "Unidad de tu precio",
   "pin.save": "Guardar",

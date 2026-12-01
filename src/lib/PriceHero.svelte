@@ -67,7 +67,7 @@
 {/if}
 
 <div class="source">
-  <Chip tone="neutral">{trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</Chip>
+  <Chip tone="neutral">{trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : ninja && quote.ninja_pair ? t(quote.ninja_pair === "exalted" ? "quote.ninjaExalted" : "quote.ninjaDivine") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</Chip>
   <Hint name={t("hub.price.why")}>
     {#if estimate && quote.low !== null && quote.high !== null}<p>{t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}</p>{/if}
     <p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p>

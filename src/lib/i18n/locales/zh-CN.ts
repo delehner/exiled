@@ -528,6 +528,8 @@ export const zhCN: Catalog = {
   "quote.ago": "{minutes} 分钟前",
   "quote.pinSource": "你的价格",
   "quote.ninjaUnreachable": "无法连接 poe.ninja,所以这是 poe2scout 的估价。部分网络运营商会屏蔽 poe.ninja,通常用 VPN 或 Cloudflare WARP 即可解决。",
+  "quote.ninjaExalted": "poe.ninja（崇高石交易对）",
+  "quote.ninjaDivine": "poe.ninja（经神圣石换算）",
   "pin.label": "你的单价",
   "pin.unit": "价格单位",
   "pin.save": "保存",

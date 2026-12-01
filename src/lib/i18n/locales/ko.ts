@@ -528,6 +528,8 @@ export const ko: Catalog = {
   "quote.ago": "{minutes}분 전",
   "quote.pinSource": "내 가격",
   "quote.ninjaUnreachable": "poe.ninja에 연결할 수 없어 poe2scout의 추정값을 보여 줍니다. 일부 인터넷 업체가 poe.ninja를 차단하며, VPN이나 Cloudflare WARP로 대개 해결됩니다.",
+  "quote.ninjaExalted": "poe.ninja (엑잘티드 거래쌍)",
+  "quote.ninjaDivine": "poe.ninja (디바인 환산)",
   "pin.label": "내 개당 가격",
   "pin.unit": "가격 단위",
   "pin.save": "저장",

@@ -528,6 +528,8 @@ export const ptBR: Catalog = {
   "quote.ago": "há {minutes} min",
   "quote.pinSource": "seu preço",
   "quote.ninjaUnreachable": "Não deu para acessar o poe.ninja, então este é o preço estimado do poe2scout. Alguns provedores de internet bloqueiam o poe.ninja; uma VPN ou o Cloudflare WARP costuma resolver.",
+  "quote.ninjaExalted": "poe.ninja (par Exalted)",
+  "quote.ninjaDivine": "poe.ninja (via Divine)",
   "pin.label": "Seu preço por unidade",
   "pin.unit": "Unidade do seu preço",
   "pin.save": "Salvar",

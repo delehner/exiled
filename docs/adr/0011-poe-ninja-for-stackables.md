@@ -22,3 +22,7 @@ poe2scout's price for stackables lags the in-game Currency Exchange: Omen of Ame
 ## Update (2026-12-01)
 
 The pause after a connect failure is 1 minute, not 30, and is never saved to disk, so turning on a VPN or WARP works on the next click. Failures are logged in `exiled.log` (`poe.ninja <category>: ...`).
+
+## Update (2026-12-01): the Exalted Orb pair
+
+The overview prices every item against the Divine Orb; converted at the divine rate it can be far from the in-game ratio. Omen of Amelioration (Runes of Aldur): 0.2241 div × 487.9 = 109 ex from the overview, while the game showed 50 ex : 1 and poe.ninja's own Exalted Orb pair traded at 45.86 ex. The item being priced now also gets its details (`/poe2/api/economy/exchange/current/details?league=&type=<category>&id=<detailsId>`): one request per check, only for that item, cached 30 minutes per item and league (a failed answer for 1 minute), capped at 4 s. The Exalted Orb pair's rate is used when at least one unit's worth traded in it (pair volume in divine ÷ the item's divine price ≥ 1); otherwise the divine overview price at the divine rate, as before. The source line says which pair the price came from ("poe.ninja (Exalted pair)" / "poe.ninja (via Divine)"). Still no server of ours: the app asks poe.ninja directly.

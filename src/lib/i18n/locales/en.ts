@@ -528,6 +528,8 @@ export const en = {
   "quote.ago": "{minutes} min ago",
   "quote.pinSource": "your price",
   "quote.ninjaUnreachable": "poe.ninja could not be reached, so this is poe2scout's estimate. Some internet providers block poe.ninja; a VPN or Cloudflare WARP usually fixes it.",
+  "quote.ninjaExalted": "poe.ninja (Exalted pair)",
+  "quote.ninjaDivine": "poe.ninja (via Divine)",
   "pin.label": "Your price per unit",
   "pin.unit": "Unit of your price",
   "pin.save": "Save",

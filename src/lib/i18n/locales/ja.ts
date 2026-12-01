@@ -528,6 +528,8 @@ export const ja: Catalog = {
   "quote.ago": "{minutes} 分前",
   "quote.pinSource": "あなたの価格",
   "quote.ninjaUnreachable": "poe.ninja に接続できないため、poe2scout の推定値を表示しています。poe.ninja をブロックするプロバイダーがあり、VPN か Cloudflare WARP で解消することが多いです。",
+  "quote.ninjaExalted": "poe.ninja（エクサルテッドの取引ペア）",
+  "quote.ninjaDivine": "poe.ninja（ディヴァイン経由）",
   "pin.label": "あなたの単価",
   "pin.unit": "価格の単位",
   "pin.save": "保存",
