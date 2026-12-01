@@ -339,6 +339,15 @@ struct GuidePlace {
     clickable: bool,
     fitted: bool,
     shown: bool,
+    /// Where its window was last put (position, size; physical pixels).
+    rect: ((i32, i32), (u32, u32)),
+}
+
+/// A pill's fit moved the window after a newer pill replaced it (its check passed, then the
+/// newer prompt came before the move): the newer pill's window rect, to put back. `None`
+/// when the move was still the current pill's, or no pill is shown.
+fn stale_move(current: Option<&GuidePlace>, moved_for: u64) -> Option<((i32, i32), (u32, u32))> {
+    current.filter(|p| p.id != moved_for).map(|p| p.rect)
 }
 
 impl GuidePlace {
@@ -810,6 +819,7 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
         clickable: true,
         fitted: false,
         shown: false,
+        rect: ((px, py), size),
     };
     let view = View::Guide(GuidePill { id, prompt });
     if !set_guide_view(app, view.clone(), place) {
@@ -1142,12 +1152,25 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64) {
         });
         return;
     }
-    {
+    // Re-checked after the move (window calls never run under a lock): a newer pill may have
+    // replaced this one meanwhile, and its window must not keep this one's size.
+    let redo = {
         let mut guide = lock(&hud.guide);
         match guide.as_mut() {
-            Some(p) if p.id == id => p.fitted = true,
-            _ => return,
+            Some(p) if p.id == id => {
+                p.fitted = true;
+                p.rect = (pos, size);
+                None
+            }
+            other => stale_move(other.as_deref(), id),
         }
+    };
+    if let Some((pos, size)) = redo {
+        move_window(app, &window, pos, size);
+        return;
+    }
+    if guide_id(app) != Some(id) {
+        return;
     }
     log::debug!("active guide: prompt {id} fitted to {}x{}", size.0, size.1);
     let _ = window.set_ignore_cursor_events(!place.clickable);
@@ -1407,6 +1430,7 @@ mod tests {
             clickable: true,
             fitted: false,
             shown: false,
+            rect: ((780, 216), (660, 60)),
         };
         // 500 logical + slack at 150%: wider than the first size, centered on the anchor.
         let ((x, y), (w, h)) = place.fit(500.0, 27.0);
@@ -1418,6 +1442,27 @@ mod tests {
         assert_eq!((x, w), (0, 1920));
         // The same size gives the same place (a second fit would be a no-op anyway).
         assert_eq!(place.fit(500.0, 27.0), place.fit(500.0, 27.0));
+    }
+
+    #[test]
+    fn a_fit_that_lost_the_race_puts_the_newer_pill_back() {
+        let newer = GuidePlace {
+            id: 2,
+            center_x: 960,
+            top: 216,
+            left: 0,
+            right: 1920,
+            scale: 1.0,
+            clickable: true,
+            fitted: false,
+            shown: false,
+            rect: ((740, 216), (440, 40)),
+        };
+        // Pill 1's move landed after pill 2 was placed: pill 2's rect goes back.
+        assert_eq!(stale_move(Some(&newer), 1), Some(((740, 216), (440, 40))));
+        // The current pill's own move, or nothing shown: nothing to redo.
+        assert_eq!(stale_move(Some(&newer), 2), None);
+        assert_eq!(stale_move(None, 1), None);
     }
 
     #[test]
