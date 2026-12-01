@@ -29,7 +29,7 @@ use crate::hud::{self, Showing};
 pub const EVENT: &str = "active-guide";
 
 /// How long a prompt stays: a map's two lines a bit longer.
-const SHOW_FOR: Duration = Duration::from_secs(6);
+const SHOW_FOR: Duration = Duration::from_secs(5);
 const SHOW_MAP_FOR: Duration = Duration::from_secs(9);
 /// The fade after a prompt, before the next one.
 const GAP: Duration = Duration::from_millis(600);
@@ -264,6 +264,12 @@ fn pump(app: &AppHandle) {
             };
             let id = g.next_id.fetch_add(1, Ordering::SeqCst);
             if hud::guide(app, id, prompt.clone(), show_for) {
+                // The prompt's kind and category only: never an area or a line of the log.
+                log::info!(
+                    "active guide: prompt {id} shown ({:?}, {})",
+                    prompt.category,
+                    body_kind(&prompt.body)
+                );
                 let now = g.now();
                 let mut inner = g.lock();
                 if inner.queue.peek(now).is_some_and(|p| p.key == prompt.key) {
@@ -285,6 +291,22 @@ fn pump(app: &AppHandle) {
         }
         pump(&app);
     });
+}
+
+/// A prompt's kind for the app log (no area, no name).
+fn body_kind(body: &Body) -> &'static str {
+    match body {
+        Body::Zone { .. } => "zone",
+        Body::Town { .. } => "town",
+        Body::LevelUp { .. } => "level_up",
+        Body::Trial { .. } => "trial",
+        Body::Reward { .. } => "reward",
+        Body::SkippedSide { .. } => "skipped_side",
+        Body::Waypoint { .. } => "waypoint",
+        Body::Passives { .. } => "passives",
+        Body::Map { .. } => "map",
+        Body::Content { .. } => "content",
+    }
 }
 
 /// The game closed: nothing waits for the next session.

@@ -23,4 +23,5 @@
 ## 4. Verificação
 
 - [x] 4.1 fmt, clippy do workspace e do app para Windows, `cargo test --workspace --exclude exiled`, `npm run check && npm run build && npm test`, `openspec validate --all --strict`
+- [x] 4.1a Correção (teste no jogo, piscar e travadas): pílula medida na largura inteira e janela dimensionada uma vez por aviso, mostrada só depois; movimentos idênticos ignorados; limite de 20 movimentos/s com aviso no log; pílula a 20% da altura, abaixo do nome da zona
 - [ ] 4.2 Conferir no Windows com o jogo 1.0: linhas de zona e nível, nomes das áreas do 1.0, posição da pílula, "Ver no guia", nenhum foco roubado

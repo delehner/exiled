@@ -139,14 +139,35 @@ Código: `crates/guide/data/campaign.json`, `crates/guide/data/maps.json`, `crat
 
 ### Requirement: Pílula no mini HUD
 
-O aviso SHALL aparecer como uma pílula com o olho do exiled, uma linha (duas para mapas), no topo central do jogo, no mini HUD não focável, só com o jogo rodando, e SHALL sumir sozinho (6 s; mapas 9 s). Com "Ver no guia" ela recebe cliques e abre o overlay na aba Guia; sem ele, deixa os cliques passarem.
+O aviso SHALL aparecer como uma pílula com o olho do exiled, uma linha (duas para mapas), centrada a 20% da altura do jogo (abaixo do nome da zona e da barra de chefe), no mini HUD não focável, só com o jogo rodando, e SHALL sumir sozinho (5 s; mapas 9 s). Com "Ver no guia" ela recebe cliques e abre o overlay na aba Guia; sem ele, deixa os cliques passarem.
 
 Código: `src-tauri/src/hud.rs` (`guide`, `top_center`, `hud_open_guide`, `hud_guide_fit`), `src/lib/GuidePill.svelte`
+
+#### Scenario: Nome da zona na tela
+
+- **WHEN** o jogador entra em Clearfell e o jogo mostra o nome da zona no topo
+- **THEN** a pílula aparece abaixo do nome, sem cobri-lo
 
 #### Scenario: Ver no guia
 
 - **WHEN** o jogador clica em "Ver no guia"
 - **THEN** o overlay abre na aba Guia e o jogo continua em primeiro plano
+
+### Requirement: Janela sem redimensionar em loop
+
+A janela da pílula SHALL ficar oculta até a página medir a pílula na largura inteira do texto e SHALL ser dimensionada uma única vez por aviso; mover ou redimensionar para o mesmo lugar MUST ser ignorado. Mais de 20 movimentos ou redimensionamentos do mini HUD por segundo MUST ser descartados, com um aviso no log do app.
+
+Código: `src-tauri/src/hud.rs` (`guide`, `hud_guide_fit`, `move_window`, `OpBudget`), `src/lib/GuidePill.svelte`
+
+#### Scenario: Texto longo
+
+- **WHEN** o aviso tem 500 px de texto e a janela ainda tem o tamanho de uma vista anterior
+- **THEN** a pílula aparece já com a largura do texto inteiro, sem cortar e sem mudar de tamanho na tela
+
+#### Scenario: Laço de redimensionamento
+
+- **WHEN** algo pede mais de 20 movimentos da janela em um segundo
+- **THEN** os excedentes não são aplicados e o log do app registra um aviso
 
 ### Requirement: Fila de avisos
 

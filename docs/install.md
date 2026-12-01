@@ -222,7 +222,7 @@ What exiled does with the log:
 
 ### Active guide
 
-With **Read game log** and **Active guide** on (the second one is on by default), exiled shows one short line in the mini HUD at the top center of the game while you play, and never opens the overlay for it:
+With **Read game log** and **Active guide** on (the second one is on by default), exiled shows one short line in the mini HUD, centered a fifth of the way down the game (below the zone name and the boss life bar), while you play, and never opens the overlay for it:
 
 - **Zone:** entering a campaign zone shows its step (the first objective, "WP" when it has a waypoint, the next zone); in town, the next zone of the route.
 - **Level:** a level-up shows the passive point to spend and the gems your imported build adds at that level.
