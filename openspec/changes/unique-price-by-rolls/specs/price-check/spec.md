@@ -2,7 +2,7 @@
 
 ### Requirement: Único é precificado pelos rolls
 
-O preço de um item único SHALL vir de uma busca no trade iniciada pelo jogador (clique, ou o aperto quando ele ligou a ação), com o nome e a base do único, um filtro por linha que rola com o mínimo do roll do item menos a folga e sem máximo, e o estado corrompido quando o item é corrompido. A busca MUST ser uma busca e uma busca de itens, pelo mesmo limitador de taxa dos raros.
+O preço de um item único SHALL vir de uma busca no trade iniciada pelo jogador (clique, ou o aperto quando ele ligou a ação), com nome, base, um filtro por linha que rola (mínimo do roll menos a folga, sem máximo) e o estado corrompido do item (limpo exclui corrompidos). A busca MUST ser uma busca e uma busca de itens, pelo mesmo limitador de taxa dos raros.
 
 Código: `crates/pricing/src/trade/query.rs` (`StatIndex::filters`), `src-tauri/src/lib.rs` (`price_event`)
 

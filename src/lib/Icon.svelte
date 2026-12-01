@@ -17,6 +17,9 @@
     filters: "M4 5h16l-6 8v6l-4-2v-4z",
     listings: "M4 6h16 M4 12h16 M4 18h16 M7 4v4 M7 10v4 M7 16v4",
     buy: "M3 4h2l2 11h11l2-8H6 M9 20h.01 M17 20h.01",
+    edit: "M4 20h4L19 9l-4-4L4 16z M13 7l4 4",
+    check: "M5 12l5 5 9-10",
+    undo: "M9 14L4 9l5-5 M4 9h10a6 6 0 010 12h-3",
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>

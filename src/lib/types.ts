@@ -46,7 +46,8 @@ export type ClientLanguage = "en" | "pt-BR" | "es" | "ru" | "ja" | "ko" | "zh-CN
 /** Client languages offered in "Game client language" (zh-CN is Tencent's client, not supported). */
 export const GAME_LANGUAGES: ClientLanguage[] = ["en", "pt-BR", "es", "ru", "ja", "ko"];
 
-export type QuoteSource = "poe2scout" | "trade";
+/** `pin` = a price the player typed; `poe.ninja` = exchange data for stackables. */
+export type QuoteSource = "poe2scout" | "trade" | "poe.ninja" | "pin";
 
 export interface Quote {
   source: QuoteSource;
@@ -62,6 +63,20 @@ export interface Quote {
   filters: TradeFilters | null;
   /** Item icon URL on GGG's CDN (trade or poe2scout), fetched through `get_icon`. */
   icon: string | null;
+  /** Unix seconds the price was fetched (poe.ninja quotes). */
+  fetched_at: number | null;
+  /** A stackable shown from poe2scout because poe.ninja could not be reached. */
+  ninja_unreachable: boolean;
+  /** poe.ninja quotes: the item's own Exalted Orb pair, or its divine price at the divine rate. */
+  ninja_pair: "exalted" | "divine" | null;
+}
+
+/** `pricing::PricePin`: a price the player typed for an item in a league. */
+export interface PricePin {
+  league: string;
+  name: string;
+  value: number;
+  unit: string;
 }
 
 // Mirrors pricing::TradeFilters (crates/pricing/src/filters.rs).

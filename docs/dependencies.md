@@ -63,7 +63,8 @@ Not a package: the Cinzel heading font (SIL OFL 1.1, the site's Basic Latin subs
 
 | Service | Used for | Verdict |
 |---|---|---|
-| poe2scout (`api.poe2scout.com`) | Aggregated prices of currency and uniques | **Single price source** (ADR 0004) |
+| poe2scout (`api.poe2scout.com`) | Aggregated prices of currency and uniques | Price source, and the estimate for stackables (ADR 0011) |
+| poe.ninja (`poe.ninja/poe2/api/economy`) | Exchange prices of stackables | Preferred for stackables (ADR 0011) |
 | PoE 2 trade API (`/api/trade2`) | Rare prices | Optional, off by default (ADR 0002) |
 | `exiledoverlay.com/updates/` | Auto-update manifest and installers | Ours (ADR 0003) |
 | Anthropic Messages API (`api.anthropic.com`) | The assistant (Phase 5), with the player's own key (BYOK) | Optional: only when the player saves a key and sends a message. The player pays Anthropic; exiled hosts no AI and charges nothing (Denilson, 2026-11-30). Other providers can come later behind `agent::LlmProvider` |

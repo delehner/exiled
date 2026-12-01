@@ -366,6 +366,7 @@
         {#if total?.missing}<Chip tone="caution" glyph="?">+{total.missing} {t("cost.missingSlots")}</Chip>{/if}
         {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
         {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
+        {#if sameTiers}<Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} />{/if}
       </div>
       <div class="seg" role="group" aria-label={t("cost.tierLabel")}>
         {#each TIERS as tr}
@@ -375,7 +376,6 @@
           </button>
         {/each}
       </div>
-      {#if sameTiers}<p class="same"><Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} /></p>{/if}
     </div>
     {#if parts.length}
       <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(total.value, cost) : ""} />
@@ -676,10 +676,5 @@
     width: 100%;
     height: 8px;
     accent-color: var(--primary);
-  }
-  .same {
-    margin: var(--space-1) 0 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
   }
 </style>

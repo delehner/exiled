@@ -44,6 +44,9 @@ export const CHECK: CheckEvent = {
   item: ring,
   quote: {
     source: "trade",
+    fetched_at: null,
+    ninja_unreachable: false,
+    ninja_pair: null,
     source_url: null,
     league: LEAGUE,
     value: 3.5,
@@ -582,7 +585,9 @@ const listingsPage = (shown: number) => ({
 });
 
 export const COMMANDS: Record<string, unknown> = {
-  get_wealth_target: null,
+  get_wealth_target: new URLSearchParams(location.search).get("item") === "omen"
+    ? { currency: "Omen of Amelioration", stack: 10, held: { count: 10, at: 1_790_000_000 }, check_id: 1 }
+    : null,
   check_price: null,
   get_item_search: { filters, skipped_mods: ["+18 to Dexterity"] },
   get_listings: listingsPage(10),
@@ -604,7 +609,7 @@ export const COMMANDS: Record<string, unknown> = {
     const cls = (args as { item: { item_class: string | null } }).item.item_class ?? "";
     const [kind, actions] = KIND_OF[cls] ?? ["gear", ["filters", "price", "listings", "craft", "buy", "use_as_current", "set_build_target"]];
     const gear = kind === "gear";
-    return { kind, actions, uncut: false, slots: gear ? ["Ring 1", "Ring 2"] : [], effect: kind === "rune" ? [] : [] };
+    return { kind, actions, uncut: false, slots: gear ? ["Ring 1", "Ring 2"] : [], effect: kind === "omen" ? ["While this item is active in your inventory will prevent 75% of Experience loss when you die"] : [] };
   },
   get_build_edits: { targets: [{ slot: "Helmet", name: "Doom Crown" }], gems: [{ name: "Chain", support: true, level: 20, quality: 0 }] },
   gem_in_build: { name: "Lightning Arrow", uses: [{ label: null, skills: ["Lightning Arrow"], main: true, support: false }], local: false },
@@ -893,7 +898,7 @@ export const COMMANDS: Record<string, unknown> = {
 
 const SELECTED_ONLY = new URLSearchParams(location.search).get("state") === "selected";
 
-// ?item=gem|rune|waystone|unknown|currency (with &state=selected): the hub for each kind of item.
+// ?item=gem|rune|waystone|unknown|currency|omen (omen: priced, with its Wealth target) (with &state=selected): the hub for each kind of item.
 const ITEM_KIND = new URLSearchParams(location.search).get("item");
 const base = { ...ring, modifiers: [], item_level: null, stack_size: null, corrupted: false, unidentified: false };
 const OTHER_ITEMS: Record<string, Item> = {
@@ -909,6 +914,15 @@ const OTHER_ITEMS: Record<string, Item> = {
   } as Item,
   waystone: { ...base, item_class: "Waystones", rarity: "rare", name: "Gloom Pit", base_type: "Waystone (Tier 6)", item_level: 76 } as Item,
   currency: { ...base, item_class: "Stackable Currency", rarity: "currency", name: null, base_type: "Divine Orb", stack_size: { current: 3, max: 20 } } as Item,
+  omen: {
+    ...base,
+    item_class: "Omen",
+    rarity: "currency",
+    name: null,
+    base_type: "Omen of Amelioration",
+    stack_size: { current: 10, max: 10 },
+    properties: [],
+  } as Item,
   unknown: { ...base, item_class: "Pieces of Cheese", rarity: "normal", name: null, base_type: "Old Cheese" } as Item,
 };
 const KIND_OF: Record<string, [string, string[]]> = {
@@ -916,9 +930,16 @@ const KIND_OF: Record<string, [string, string[]]> = {
   Augment: ["rune", ["price", "update_wealth", "what_it_does"]],
   Waystones: ["waystone", ["filters", "price", "listings", "craft", "buy"]],
   "Stackable Currency": ["currency", ["price", "update_wealth"]],
+  Omen: ["omen", ["price", "update_wealth", "what_it_does"]],
   "Pieces of Cheese": ["unknown", ["not_copyable"]],
 };
 
 export const EVENTS: Record<string, unknown> = {
-  check: ITEM_KIND && OTHER_ITEMS[ITEM_KIND] ? { status: "parsed", item: OTHER_ITEMS[ITEM_KIND], pricing: false } : SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
+  check: ITEM_KIND === "omen"
+    ? {
+        status: "priced",
+        item: OTHER_ITEMS.omen,
+        quote: { source: "poe2scout", fetched_at: null, ninja_unreachable: false, source_url: null, league: "Runes of Aldur", value: 126, unit: "Exalted Orb", icon: null, low: 96.16, high: 232.84, volume: 54, skipped_mods: [], filters: null },
+      }
+    : ITEM_KIND && OTHER_ITEMS[ITEM_KIND] ? { status: "parsed", item: OTHER_ITEMS[ITEM_KIND], pricing: false } : SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
 };

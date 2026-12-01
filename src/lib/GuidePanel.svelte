@@ -281,7 +281,34 @@
 {/snippet}
 
 <section class="guide" aria-labelledby="guide-title">
-  <h2 id="guide-title">{t("guide.title")}</h2>
+  <div class="h2row">
+    <h2 id="guide-title">{t("guide.title")}</h2>
+    {#if loaded && guide}
+      <InfoTip label={t("guide.tip.label")}>
+      <Rich text={t("guide.tip")}
+        >{#snippet title()}<strong>{t("guide.tip.title")}</strong>{/snippet}{#snippet planner()}<em
+            >{t("guide.tip.planner")}</em
+          >{/snippet}{#snippet ext()}<code>.build</code>{/snippet}{#snippet folder()}<code
+            >Documents\My Games\Path of Exile 2\BuildPlanner</code
+          >{/snippet}{#snippet save()}<button class="save-build" onclick={saveBuildFile} disabled={saving || !guide?.tree.loaded}
+            >{saving ? t("guide.saving") : t("guide.save")}</button
+          >{/snippet}{#snippet pobMenu()}<em>Import/Export Build</em> → <em>Export to in-game build planner</em>{/snippet}</Rich
+      >
+      {#if !guide.tree.loaded}<br />{t("guide.tip.needsTree")}{/if}
+      {#if saveNote}<br /><span class:error={saveError}>{saveNote}</span>{/if}
+    </InfoTip>
+      <InfoTip label={t("common.moreInfo")}>
+      <p>
+        {t("guide.levelsFrom")}
+        {#if guide.tree.loaded}
+          {t("guide.treeLoaded", { version: guide.tree.game_version ?? "?" })}
+        {:else}
+          {t("guide.treeMissing", { note: guide.tree.note ? ` (${guide.tree.note})` : "" })}
+        {/if}
+      </p>
+    </InfoTip>
+    {/if}
+  </div>
   {#if !loaded}
     <p class="muted">{t("common.loading")}</p>
   {:else if error && !guide}
@@ -300,19 +327,6 @@
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    <InfoTip label={t("guide.tip.label")}>
-      <Rich text={t("guide.tip")}
-        >{#snippet title()}<strong>{t("guide.tip.title")}</strong>{/snippet}{#snippet planner()}<em
-            >{t("guide.tip.planner")}</em
-          >{/snippet}{#snippet ext()}<code>.build</code>{/snippet}{#snippet folder()}<code
-            >Documents\My Games\Path of Exile 2\BuildPlanner</code
-          >{/snippet}{#snippet save()}<button class="save-build" onclick={saveBuildFile} disabled={saving || !guide?.tree.loaded}
-            >{saving ? t("guide.saving") : t("guide.save")}</button
-          >{/snippet}{#snippet pobMenu()}<em>Import/Export Build</em> → <em>Export to in-game build planner</em>{/snippet}</Rich
-      >
-      {#if !guide.tree.loaded}<br />{t("guide.tip.needsTree")}{/if}
-      {#if saveNote}<br /><span class:error={saveError}>{saveNote}</span>{/if}
-    </InfoTip>
 
 
     {#if guide.steps.length}
@@ -430,16 +444,6 @@
       </ul>
     {/if}
 
-    <InfoTip label={t("common.moreInfo")}>
-      <p>
-        {t("guide.levelsFrom")}
-        {#if guide.tree.loaded}
-          {t("guide.treeLoaded", { version: guide.tree.game_version ?? "?" })}
-        {:else}
-          {t("guide.treeMissing", { note: guide.tree.note ? ` (${guide.tree.note})` : "" })}
-        {/if}
-      </p>
-    </InfoTip>
   {/if}
 </section>
 
@@ -512,6 +516,16 @@
   }
   .kind.gear {
     color: var(--r-rare);
+  }
+  .h2row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .h2row h2 {
+    flex: 1;
+    min-width: 0;
   }
   .h3row {
     display: flex;
