@@ -1255,7 +1255,7 @@ export const en = {
   "cmp.current": "Current",
   "cmp.empty": "Nothing to compare yet: capture your gear and import a build.",
   "cmp.title": "Current vs build",
-  "kind.notCopyable": "This is not a copyable item; F2 only identifies items.",
+  "kind.notCopyable": "Item type not recognised.",
   "kind.doesNone": "The copied text has no effect line.",
   "kind.doesTitle": "What it does",
   "kind.gemAdded": "Added to the build as a local skill entry.",
@@ -1297,6 +1297,13 @@ export const en = {
   "kind.charm": "Charm",
   "kind.flask": "Flask",
   "kind.gear": "Gear",
+  "cmp.gapPartial": "{count} build slots have no captured item and are not counted.",
+  "edits.gemTip": "{name}, added to the build by hand. Remove takes it off.",
+  "edits.targetTip": "Build target in {slot}: {name}. Restore goes back to the PoB item.",
+  "edits.remove": "Remove",
+  "edits.restore": "Restore",
+  "edits.title": "Local edits",
+  "kind.questNote": "Quest item: no actions.",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

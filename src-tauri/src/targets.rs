@@ -7,6 +7,7 @@
 //! dir: the player's wanted item for a slot of the imported build (over the Path of Building
 //! one, undone per slot) and gems added to the build by hand.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -31,13 +32,27 @@ pub struct LocalGem {
     pub quality: Option<u32>,
 }
 
+/// The local edits of one build.
 #[derive(Default, Serialize, Deserialize)]
-struct Stored {
+struct Edits {
     #[serde(default)]
     targets: BuildTargets,
     #[serde(default)]
     gems: Vec<LocalGem>,
 }
+
+/// Every build's edits, by the hash of its code: an edit is active only for the build it
+/// was made on.
+#[derive(Default, Serialize, Deserialize)]
+struct Stored {
+    #[serde(default)]
+    by_build: BTreeMap<String, Edits>,
+}
+
+/// Biggest `build-targets.json` read, builds kept, and gems kept per build.
+const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_BUILDS: usize = 50;
+const MAX_GEMS: usize = 200;
 
 /// Local edits of the build, kept by the app.
 pub struct Targets {
@@ -46,29 +61,53 @@ pub struct Targets {
     save_lock: Mutex<()>,
 }
 
+/// What the Build view lists: the active build's edits, each undoable.
+#[derive(Serialize, Clone)]
+pub struct BuildEdits {
+    targets: Vec<TargetEdit>,
+    gems: Vec<LocalGem>,
+}
+
+#[derive(Serialize, Clone)]
+struct TargetEdit {
+    slot: String,
+    name: String,
+}
+
 impl Targets {
-    /// Reads `build-targets.json`; a missing or invalid file is no edits.
+    /// Reads `build-targets.json`; a missing, oversized or invalid file is no edits.
     pub fn load(config_dir: &Path) -> Self {
         let file = config_dir.join(FILE);
-        let stored = match std::fs::read_to_string(&file) {
-            Ok(text) => serde_json::from_str::<Stored>(&text)
-                .map(|mut s| {
-                    s.targets = s.targets.sanitized();
-                    s.gems.truncate(200);
-                    s
-                })
-                .unwrap_or_else(|e| {
-                    log::warn!(
-                        "build targets file is invalid (line {}, column {}), ignoring it",
-                        e.line(),
-                        e.column()
-                    );
+        let too_big = std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX_FILE_BYTES);
+        let stored = if too_big {
+            log::warn!("build targets file is too big, ignoring it");
+            Stored::default()
+        } else {
+            match std::fs::read_to_string(&file) {
+                Ok(text) => serde_json::from_str::<Stored>(&text)
+                    .map(|mut s| {
+                        while s.by_build.len() > MAX_BUILDS {
+                            s.by_build.pop_first();
+                        }
+                        for e in s.by_build.values_mut() {
+                            e.targets = std::mem::take(&mut e.targets).sanitized();
+                            e.gems.truncate(MAX_GEMS);
+                        }
+                        s
+                    })
+                    .unwrap_or_else(|e| {
+                        log::warn!(
+                            "build targets file is invalid (line {}, column {}), ignoring it",
+                            e.line(),
+                            e.column()
+                        );
+                        Stored::default()
+                    }),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Stored::default(),
+                Err(e) => {
+                    log::warn!("build targets file unreadable, ignoring it: {e}");
                     Stored::default()
-                }),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Stored::default(),
-            Err(e) => {
-                log::warn!("build targets file unreadable, ignoring it: {e}");
-                Stored::default()
+                }
             }
         };
         Self {
@@ -78,9 +117,15 @@ impl Targets {
         }
     }
 
-    /// Puts the wanted items on the build; call at start and after each change.
+    /// Puts the active build's wanted items on it; call at start and after each change
+    /// (also when the imported build changes: another build has other edits).
     pub fn push_to_builds(&self, state: &State) {
-        let items = lock(&self.inner).targets.as_items();
+        let key = key_of(state);
+        let items = lock(&self.inner)
+            .by_build
+            .get(&key)
+            .map(|e| e.targets.as_items())
+            .unwrap_or_default();
         state.builds.set_targets(items);
         state.crafting.on_build_changed();
         state.upgrades.forget_needs();
@@ -101,16 +146,15 @@ impl Targets {
         }
     }
 
-    /// The local gems, as a skill group for the build summary.
-    pub fn gem_group(&self) -> Option<build::SkillGroupSummary> {
+    /// The local gems of `key`'s build, as a skill group for the build summary.
+    pub fn gem_group(&self, key: &str) -> Option<build::SkillGroupSummary> {
         let inner = lock(&self.inner);
-        if inner.gems.is_empty() {
+        let gems = &inner.by_build.get(key)?.gems;
+        if gems.is_empty() {
             return None;
         }
         let names = |support: bool| -> Vec<String> {
-            inner
-                .gems
-                .iter()
+            gems.iter()
                 .filter(|g| g.support == support)
                 .map(|g| g.name.clone())
                 .collect()
@@ -124,6 +168,47 @@ impl Targets {
             supports: names(true),
         })
     }
+
+    fn edits(&self, key: &str) -> BuildEdits {
+        let inner = lock(&self.inner);
+        let Some(e) = inner.by_build.get(key) else {
+            return BuildEdits {
+                targets: Vec::new(),
+                gems: Vec::new(),
+            };
+        };
+        BuildEdits {
+            targets: e
+                .targets
+                .as_items()
+                .into_iter()
+                .map(|(slot, i)| TargetEdit {
+                    slot,
+                    name: i.name.clone().unwrap_or(i.base_type),
+                })
+                .collect(),
+            gems: e.gems.clone(),
+        }
+    }
+
+    /// Runs `f` on the edits of `key`'s build, creating them.
+    fn with<R>(&self, key: &str, f: impl FnOnce(&mut Edits) -> R) -> R {
+        let mut inner = lock(&self.inner);
+        let out = f(inner.by_build.entry(key.to_string()).or_default());
+        if inner
+            .by_build
+            .get(key)
+            .is_some_and(|e| e.gems.is_empty() && e.targets.items.is_empty())
+        {
+            inner.by_build.remove(key);
+        }
+        out
+    }
+}
+
+/// The key the active build's edits are under (the hash of its code; empty without one).
+fn key_of(state: &State) -> String {
+    state.builds.build_key().unwrap_or_default()
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -194,9 +279,10 @@ pub fn set_build_target(
     slot: String,
 ) -> Result<(), String> {
     let item = checked(&state)?;
-    lock(&state.targets.inner)
+    let key = key_of(&state);
+    state
         .targets
-        .set(&slot, item)
+        .with(&key, |e| e.targets.set(&slot, item))
         .map_err(gear_error)?;
     changed(&app, &state);
     Ok(())
@@ -205,29 +291,32 @@ pub fn set_build_target(
 /// Back to the Path of Building item for `slot`.
 #[tauri::command]
 pub fn restore_build_target(app: AppHandle, state: tauri::State<'_, Arc<State>>, slot: String) {
-    lock(&state.targets.inner).targets.restore(&slot);
+    let key = key_of(&state);
+    state.targets.with(&key, |e| e.targets.restore(&slot));
     changed(&app, &state);
 }
 
 fn changed(app: &AppHandle, state: &Arc<State>) {
     state.targets.save();
     state.targets.push_to_builds(state);
-    let _ = app.emit(TARGETS_EVENT, overridden(state));
+    let _ = app.emit(TARGETS_EVENT, state.targets.edits(&key_of(state)));
 }
 
-fn overridden(state: &State) -> Vec<String> {
-    lock(&state.targets.inner)
-        .targets
-        .items
-        .keys()
-        .cloned()
-        .collect()
-}
-
-/// The slots whose wanted item the player replaced.
+/// The active build's local edits: wanted items over the PoB ones and gems added by hand.
 #[tauri::command]
-pub fn get_build_targets(state: tauri::State<'_, Arc<State>>) -> Vec<String> {
-    overridden(&state)
+pub fn get_build_edits(state: tauri::State<'_, Arc<State>>) -> BuildEdits {
+    state.targets.edits(&key_of(&state))
+}
+
+/// Takes a gem added by hand off the build.
+#[tauri::command]
+pub fn remove_local_gem(app: AppHandle, state: tauri::State<'_, Arc<State>>, name: String) {
+    let key = key_of(&state);
+    state.targets.with(&key, |e| {
+        e.gems.retain(|g| !g.name.eq_ignore_ascii_case(&name));
+    });
+    state.targets.save();
+    let _ = app.emit(TARGETS_EVENT, state.targets.edits(&key));
 }
 
 /// Where the build uses a gem.
@@ -255,7 +344,10 @@ pub async fn gem_in_build(
         Some(b) => b.summary().gem_uses(&name),
         None => Vec::new(),
     };
-    let local = lock(&state.targets.inner)
+    let key = key_of(&state);
+    let local = state
+        .targets
+        .edits(&key)
         .gems
         .iter()
         .any(|g| g.name.eq_ignore_ascii_case(&name));
@@ -272,22 +364,63 @@ pub fn add_gem_to_build(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> 
     }
     let support = kind == ItemKind::SupportGem;
     let name = gem_name(&item);
-    {
-        let mut inner = lock(&state.targets.inner);
-        if !inner
-            .gems
-            .iter()
-            .any(|g| g.name.eq_ignore_ascii_case(&name))
-        {
-            inner.gems.push(LocalGem {
+    let key = key_of(&state);
+    state.targets.with(&key, |e| {
+        if e.gems.len() < MAX_GEMS && !e.gems.iter().any(|g| g.name.eq_ignore_ascii_case(&name)) {
+            e.gems.push(LocalGem {
                 name,
                 support,
                 level: item.gem_level,
                 quality: item.quality,
             });
         }
-    }
+    });
     state.targets.save();
-    let _ = app.emit(TARGETS_EVENT, overridden(&state));
+    let _ = app.emit(TARGETS_EVENT, state.targets.edits(&key));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("exiled-targets-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn gem(name: &str) -> LocalGem {
+        LocalGem {
+            name: name.into(),
+            support: false,
+            level: None,
+            quality: None,
+        }
+    }
+
+    #[test]
+    fn edits_belong_to_one_build() {
+        let d = dir("keyed");
+        let t = Targets::load(&d);
+        t.with("build-a", |e| e.gems.push(gem("Lightning Arrow")));
+        assert_eq!(t.edits("build-a").gems.len(), 1);
+        assert!(t.edits("build-b").gems.is_empty());
+        assert!(t.gem_group("build-b").is_none());
+        assert!(t.gem_group("build-a").is_some());
+        t.with("build-a", |e| e.gems.clear());
+        assert!(t.inner.lock().unwrap().by_build.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_oversized_or_broken_file_means_no_edits() {
+        let d = dir("big");
+        std::fs::write(d.join(FILE), vec![b' '; (MAX_FILE_BYTES + 1) as usize]).unwrap();
+        assert!(Targets::load(&d).inner.lock().unwrap().by_build.is_empty());
+        std::fs::write(d.join(FILE), "{ nope").unwrap();
+        assert!(Targets::load(&d).inner.lock().unwrap().by_build.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

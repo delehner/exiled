@@ -279,6 +279,7 @@ pub fn run() {
             // First, so every later warning (settings, hotkeys, tray) lands in the file.
             logging::init(app.handle());
             let config_dir = app.path().app_config_dir()?;
+            builds::clean_stale_tmp(&config_dir);
             let data_dir = app.path().app_data_dir()?;
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
@@ -408,7 +409,8 @@ pub fn run() {
             targets::use_as_current,
             targets::set_build_target,
             targets::restore_build_target,
-            targets::get_build_targets,
+            targets::get_build_edits,
+            targets::remove_local_gem,
             targets::gem_in_build,
             targets::add_gem_to_build,
             gear::compare_gear,
@@ -1117,6 +1119,7 @@ fn price_check(app: &AppHandle) {
 
     // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
     // view, or the slot a guided gear capture is waiting for (`gear.rs`).
+    let effect = std::cell::RefCell::new(Vec::new());
     let routed = state.gear.route(app, || {
         let text =
             capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
@@ -1129,10 +1132,9 @@ fn price_check(app: &AppHandle) {
         {
             item = state.item_text.parse(&text, preferred);
         }
-        *state
-            .last_effect
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = item_parser::effect_lines(&text);
+        if item.is_ok() {
+            *effect.borrow_mut() = item_parser::effect_lines(&text);
+        }
         drop(text);
         item.map_err(gear::PressError::Parse)
     });
@@ -1159,6 +1161,11 @@ fn price_check(app: &AppHandle) {
         }
         domain::capture::Routed::Hub(Ok(item)) => {
             overlay::show(&window, &state);
+            // Only an item that goes to the item view replaces the last effect text.
+            *state
+                .last_effect
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = effect.take();
             item
         }
     };

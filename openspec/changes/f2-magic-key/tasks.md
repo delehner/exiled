@@ -19,3 +19,9 @@
 - [x] 4.1 Classificação por tipo (fixtures reais e sintéticas); ações por tipo
 - [x] 4.2 "Usar como meu item atual" escreve no personagem e no slot certos, com uma única leitura
 - [x] 4.3 Alvo da build: definir, restaurar, persistência
+
+## 5. Revisão (capture-f2-fixes)
+
+- [x] 5.1 Nível do log só chega ao assistente (guia) com o `ProgressPermit`
+- [x] 5.2 Edições locais por build, lista compacta com Restaurar/Remover; limites de leitura
+- [x] 5.3 Progresso de preço com `set`, `write_atomic` com fsync e limpeza de `*.tmp`

@@ -20,6 +20,13 @@ pub struct AgentLevels {
     pub build: Option<u32>,
 }
 
+/// The build's level for the tool. A build made of captured gear alone carries the level the
+/// game log gave (`from_log`): level progress, so it counts only with the provider sharing
+/// opt-in (`shared`); an imported build's level is the player's own export.
+pub fn build_level(level: Option<u32>, from_log: bool, shared: bool) -> Option<u32> {
+    if from_log && !shared { None } else { level }
+}
+
 /// Answers `guide_next_steps`.
 pub fn next_steps(
     steps: &[GuideStep],
@@ -127,5 +134,12 @@ mod tests {
         assert_eq!(ids(&out), ["s30"]);
         let json = serde_json::to_value(&out).unwrap();
         assert_eq!(json["result"]["progress"]["level"], 25);
+    }
+
+    #[test]
+    fn a_level_from_the_log_reaches_the_tool_only_when_shared() {
+        assert_eq!(build_level(Some(90), true, false), None);
+        assert_eq!(build_level(Some(90), true, true), Some(90));
+        assert_eq!(build_level(Some(90), false, false), Some(90));
     }
 }

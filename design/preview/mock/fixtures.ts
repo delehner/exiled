@@ -606,7 +606,7 @@ export const COMMANDS: Record<string, unknown> = {
     const gear = kind === "gear";
     return { kind, actions, uncut: false, slots: gear ? ["Ring 1", "Ring 2"] : [], effect: kind === "rune" ? [] : [] };
   },
-  get_build_targets: ["Helmet"],
+  get_build_edits: { targets: [{ slot: "Helmet", name: "Doom Crown" }], gems: [{ name: "Chain", support: true, level: 20, quality: 0 }] },
   gem_in_build: { name: "Lightning Arrow", uses: [{ label: null, skills: ["Lightning Arrow"], main: true, support: false }], local: false },
   // ?tree=none|diverged|dropped: the live passive tree states of the Build view.
   get_live_tree: () => {

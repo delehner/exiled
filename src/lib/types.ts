@@ -606,6 +606,15 @@ export type BuildProgress =
   | { kind: "searching"; slot: string; tier: Tier; done: number; total: number }
   | { kind: "waiting"; wait_secs: number; done: number; total: number };
 
+/** `build-price` event: the progress and the set (the build's or the current gear's) it is for. */
+export type BuildProgressEvent = BuildProgress & { set: "build" | "gear" };
+
+/** The active build's local edits (`targets::BuildEdits`): wanted items over the PoB ones, gems added by hand. */
+export interface BuildEdits {
+  targets: { slot: string; name: string }[];
+  gems: { name: string; support: boolean; level: number | null; quality: number | null }[];
+}
+
 /** `passives::LiveTreeInfo`: the passive tree as imported from Path of Building plus the game log's changes. */
 export interface LiveTreeInfo {
   has_tree: boolean;

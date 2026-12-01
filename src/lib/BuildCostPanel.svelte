@@ -36,6 +36,7 @@
     type BuildCost,
     type BuildPriceState,
     type BuildProgress,
+    type BuildProgressEvent,
     type EquippedItem,
     type PriceMode,
     type SlotCost,
@@ -128,8 +129,8 @@
         .catch((e) => console.warn("could not read the build cost", e));
     }
     const unlisten = [
-      listen<BuildProgress>("build-price", (e) => {
-        if (!mine) return;
+      listen<BuildProgressEvent>("build-price", (e) => {
+        if (e.payload.set !== set) return;
         busy = true;
         progress = e.payload;
       }),
@@ -350,9 +351,13 @@
       </BigNumber>
       {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.value, cost)}</p>{/if}
       {#if set === "gear" && total && buildCost && buildCost.unit === cost.unit}
-        {@const gap = buildCost.totals[tier].value - total.value}
-        <p class="gap" role="status">
-          {gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}
+        <!-- Only the slots that were captured: a slot with no capture is not "missing" gear. -->
+        {@const have = new Set(cost.slots.flatMap((s) => s.slots))}
+        {@const wanted = buildCost.slots.filter((s) => s.slots.some((x) => have.has(x)))}
+        {@const gap = wanted.reduce((n, s) => n + (baseOf(s.tiers[tier]) ?? 0), 0) - cost.slots.reduce((n, s) => n + (baseOf(s.tiers[tier]) ?? 0), 0)}
+        {@const uncaptured = buildCost.slots.length - wanted.length}
+        <p class="gap" role="status" title={uncaptured > 0 ? t("cmp.gapPartial", { count: uncaptured }) : undefined}>
+          {gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}{#if uncaptured > 0}<span class="muted"> (+{uncaptured})</span>{/if}
         </p>
       {/if}
       <div class="chips">

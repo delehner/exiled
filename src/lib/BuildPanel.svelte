@@ -14,6 +14,7 @@
   import CapturePanel from "./CapturePanel.svelte";
   import TreeLive from "./TreeLive.svelte";
   import GearCompare from "./GearCompare.svelte";
+  import BuildEditsList from "./BuildEditsList.svelte";
   import type { EquippedItem } from "./types";
   import { gear } from "./gear.svelte";
   import Chip from "./Chip.svelte";
@@ -184,6 +185,7 @@
       </ul>
     </details>
 
+    <BuildEditsList {clickThrough} />
     {#if hasGear}
       <div class="modes" role="group" aria-label={t("cmp.modes")}>
         {#each ["build", "gear", "compare"] as const as m}

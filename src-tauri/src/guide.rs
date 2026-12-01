@@ -306,7 +306,11 @@ pub async fn agent_next_steps(
     let levels = guide::agent::AgentLevels {
         stated: stated_level,
         typed: *lock(&state.guide.typed_level),
-        build: build.level,
+        build: guide::agent::build_level(
+            build.level,
+            state.builds.header_from_log(),
+            shared.is_some(),
+        ),
     };
     Ok(guide::agent::next_steps(&steps, &levels, count, shared))
 }
