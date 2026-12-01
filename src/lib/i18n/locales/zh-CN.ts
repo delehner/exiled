@@ -1059,6 +1059,7 @@ export const zhCN: Catalog = {
   "hub.listings.title": "挂单",
   "hub.listings.shown": "已显示 {shown} / {total}",
   "hub.listings.more": "加载更多",
+  "hub.listings.noPrices": "此页没有带价格的商品。",
   "hub.listings.why": "关于这些挂单",
   "hub.listings.explain": "按交易网站的排序从最便宜开始（它也会比较不同通货）。高亮的词缀是你的搜索所要求的。挂单每次获取十条，仅在你点击时获取。",
   "hub.listings.expired": "这些挂单已不在内存中，请重新搜索。",

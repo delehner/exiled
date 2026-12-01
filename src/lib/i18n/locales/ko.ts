@@ -1059,6 +1059,7 @@ export const ko: Catalog = {
   "hub.listings.title": "매물",
   "hub.listings.shown": "{total}개 중 {shown}개 표시",
   "hub.listings.more": "더 불러오기",
+  "hub.listings.noPrices": "이 페이지에는 가격이 있는 매물이 없습니다.",
   "hub.listings.why": "이 매물 목록에 대해",
   "hub.listings.explain": "거래 사이트 정렬 기준으로 싼 순서입니다(다른 화폐도 비교합니다). 강조된 옵션은 검색에서 요청한 것입니다. 매물은 클릭할 때만 10개씩 가져옵니다.",
   "hub.listings.expired": "이 매물 목록은 더 이상 메모리에 없습니다. 다시 검색하세요.",

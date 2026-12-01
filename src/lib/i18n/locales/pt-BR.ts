@@ -1059,6 +1059,7 @@ export const ptBR: Catalog = {
   "hub.listings.title": "Anúncios",
   "hub.listings.shown": "{shown} de {total} exibidos",
   "hub.listings.more": "Carregar mais",
+  "hub.listings.noPrices": "Nenhum anúncio com preço nesta página.",
   "hub.listings.why": "Sobre estes anúncios",
   "hub.listings.explain": "Do mais barato ao mais caro, na ordem do site de trade (que também compara moedas diferentes). Os modificadores destacados são os que a sua busca pediu. Os anúncios vêm de dez em dez, só quando você clica.",
   "hub.listings.expired": "Estes anúncios saíram da memória. Busque de novo.",

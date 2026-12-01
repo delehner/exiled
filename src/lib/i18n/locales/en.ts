@@ -1059,6 +1059,7 @@ export const en = {
   "hub.listings.title": "Listings",
   "hub.listings.shown": "{shown} of {total} shown",
   "hub.listings.more": "Load more",
+  "hub.listings.noPrices": "No listing with a price on this page.",
   "hub.listings.why": "About these listings",
   "hub.listings.explain": "Cheapest first, as the trade site sorts them (it also compares different currencies). Highlighted mods are the ones your search asked for. Listings are fetched ten at a time, only when you click.",
   "hub.listings.expired": "These listings are no longer in memory. Search again.",
