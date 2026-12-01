@@ -435,6 +435,30 @@ impl Engine {
         Ok(&self.base_tags[self.base(base)?])
     }
 
+    /// Whether `method` can ever be used on an item of `base`: the class can hold the rarity
+    /// it needs and the rarity it makes (flasks and charms never reach rare), and the item
+    /// kind matches (`any_tag`). Planners offer only such methods.
+    pub fn usable_on(&self, base: &str, method: &str) -> bool {
+        let (Ok(b), Ok(mi)) = (self.base(base), self.method(method)) else {
+            return false;
+        };
+        let caps = self.base_caps[b];
+        let holds = |r: Rarity| {
+            r == Rarity::Normal || {
+                let c = caps.get(r);
+                c.prefixes + c.suffixes > 0
+            }
+        };
+        let def = &self.methods[mi];
+        let req = &def.requires;
+        (req.rarity.is_empty() || req.rarity.iter().any(|r| holds(*r)))
+            && (req.any_tag.is_empty() || req.any_tag.iter().any(|t| self.base_tags[b].contains(t)))
+            && def
+                .effects
+                .iter()
+                .all(|e| !matches!(e, CEffect::SetRarity(r) if !holds(*r)))
+    }
+
     /// Affix caps of a base (its class's when the class overrides the dataset's).
     pub fn caps(&self, base: &str) -> Result<RarityLimits, Error> {
         Ok(self.base_caps[self.base(base)?])

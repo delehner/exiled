@@ -174,6 +174,17 @@ pub struct RarityLimits {
 }
 
 impl RarityLimits {
+    /// The caps of the highest rarity the class can hold: a rare, or a magic item for
+    /// magic-only classes (flasks and charms: a rare has no room).
+    pub fn top(&self) -> AffixLimit {
+        let rare = self.rare;
+        if rare.prefixes + rare.suffixes > 0 {
+            rare
+        } else {
+            self.magic
+        }
+    }
+
     pub fn get(&self, rarity: Rarity) -> AffixLimit {
         match rarity {
             Rarity::Normal => self.normal,

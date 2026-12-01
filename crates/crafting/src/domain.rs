@@ -140,6 +140,14 @@ impl EnginePlanner {
         tier_tolerance: u32,
     ) -> Result<MappedTarget, CraftError> {
         let data = self.engine.data();
+        // Classes no currency crafts (relics) get their own message, not "no crafting data".
+        if let Some(label) = target
+            .item_class
+            .as_deref()
+            .and_then(::domain::uncraftable_class)
+        {
+            return Err(CraftError::NotCraftable(label.to_string()));
+        }
         let base_name = target.base_type.as_deref().ok_or(CraftError::UnknownBase)?;
         // A magic item's name line has its affixes around the base (`Bubbling Ultimate Life
         // Flask of the Bottomless`).
@@ -993,11 +1001,7 @@ impl EnginePlanner {
         req_of_row: &[Option<usize>],
         rows: &[StatTarget],
     ) -> Result<Vec<CraftIssue>, CraftError> {
-        let caps = self
-            .engine
-            .caps(base)
-            .map_err(to_craft_error)?
-            .get(Rarity::Rare);
+        let caps = self.engine.caps(base).map_err(to_craft_error)?.top();
         let rows_of = |reqs: &[usize]| -> Vec<usize> {
             (0..rows.len())
                 .filter(|&i| req_of_row[i].is_some_and(|r| reqs.contains(&r)))

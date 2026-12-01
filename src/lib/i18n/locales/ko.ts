@@ -304,6 +304,7 @@ export const ko: Catalog = {
   "craft.custom.issue.notInPool": "\"{template}\"은(는) 이 기본 아이템·아이템 레벨에서 붙을 수 없습니다.",
   "craft.custom.issue.tierUnreachable": "\"{template}\"은(는) 이 아이템 레벨에서 그 티어에 닿을 수 없습니다: 최고는 T{best}입니다.",
   "craft.custom.issue.tooManyOrigin": "{origin} 옵션은 {max}개만 지정할 수 있습니다.",
+  "rust.craft_not_craftable": "{class}은(는) 화폐로 제작할 수 없습니다",
   "rust.custom_no_base": "기본 아이템 {base}의 제작 데이터가 없습니다",
   "rust.custom_needs_target": "직접 만든 아이템에는 목표가 필요합니다",
   "rust.custom_invalid": "이 직접 만든 아이템은 현재 상태로는 제작할 수 없습니다: 바꾼 뒤 다시 계획하세요",

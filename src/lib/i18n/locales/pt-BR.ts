@@ -304,6 +304,7 @@ export const ptBR: Catalog = {
   "craft.custom.issue.notInPool": "\"{template}\" não pode surgir nesta base neste nível de item.",
   "craft.custom.issue.tierUnreachable": "\"{template}\" não chega a esse tier neste nível de item: o melhor é T{best}.",
   "craft.custom.issue.tooManyOrigin": "Só é possível marcar {max} mod como {origin}.",
+  "rust.craft_not_craftable": "{class} não podem ser criados com moedas",
   "rust.custom_no_base": "sem dados de craft para a base {base}",
   "rust.custom_needs_target": "um item personalizado precisa de um alvo",
   "rust.custom_invalid": "o item personalizado não pode ser craftado como está: mude-o e planeje de novo",

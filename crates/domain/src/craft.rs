@@ -528,6 +528,20 @@ pub enum CraftError {
     Infeasible(Vec<CraftIssue>),
     #[error("not supported yet: {0}")]
     Unsupported(String),
+    /// The item class can't be crafted with currency at all (`uncraftable_class`): the class
+    /// label as the game shows it (`Relics`).
+    #[error("{0} can't be crafted with currency")]
+    NotCraftable(String),
+}
+
+/// The label of an item class that currency can't craft (Sanctum relics: their modifiers
+/// come from the Sanctum and no orb changes them), else `None`. Matches the `Item Class:`
+/// line of the item text, singular or plural.
+pub fn uncraftable_class(item_class: &str) -> Option<&'static str> {
+    match item_class.trim().to_ascii_lowercase().as_str() {
+        "relic" | "relics" => Some("Relics"),
+        _ => None,
+    }
 }
 
 /// The crafting engine as other features use it. Pure and synchronous: callers pass the
@@ -720,5 +734,21 @@ mod tests {
         let notes = craft.notes.join(" ");
         assert!(notes.contains("socket the runes"), "{notes}");
         assert!(notes.contains("corrupted"), "{notes}");
+    }
+}
+
+#[cfg(test)]
+mod uncraftable_tests {
+    use super::*;
+
+    #[test]
+    fn relics_are_not_craftable_with_currency() {
+        assert_eq!(uncraftable_class("Relics"), Some("Relics"));
+        assert_eq!(uncraftable_class(" relic "), Some("Relics"));
+        assert_eq!(uncraftable_class("Life Flasks"), None);
+        assert_eq!(
+            CraftError::NotCraftable("Relics".into()).to_string(),
+            "Relics can't be crafted with currency"
+        );
     }
 }
