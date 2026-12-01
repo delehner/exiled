@@ -642,3 +642,83 @@ fn real_flask_mods_roll_only_on_flasks_and_charms() {
     }
     assert!(flask_mods > 0, "no flask mods in the data");
 }
+
+/// `area` (waystone) and `tablet` mods carry `default` meaning "any waystone" / "any tablet":
+/// they roll only on their own class, whose caps are the hand-written ones.
+fn assert_only_on_class(class: &str, is_tag: impl Fn(&str) -> bool, rare: (u32, u32)) {
+    let Some((_, engine)) = real() else { return };
+    let data = engine.data();
+    let mut mods = 0;
+    for m in data
+        .mods
+        .iter()
+        .filter(|m| m.weights.iter().any(|w| w.weight > 0 && is_tag(&w.tag)))
+    {
+        mods += 1;
+        for b in data.bases.iter().filter(|b| b.class != class) {
+            let tags = engine.base_tags(&b.id).unwrap();
+            let weight = m
+                .weights
+                .iter()
+                .find(|w| w.tag == "default" || tags.contains(&w.tag))
+                .map_or(0, |w| w.weight);
+            assert_eq!(weight, 0, "{} rolls on {} ({})", m.id, b.name, b.class);
+        }
+    }
+    assert!(mods > 0, "no {class} mods in the data");
+    let bases: Vec<_> = data.bases.iter().filter(|b| b.class == class).collect();
+    assert!(!bases.is_empty(), "no {class} bases");
+    let caps = engine.caps(&bases[0].id).unwrap();
+    assert_eq!((caps.rare.prefixes, caps.rare.suffixes), rare, "{class}");
+    assert_eq!(
+        (caps.magic.prefixes, caps.magic.suffixes),
+        (1, 1),
+        "{class}"
+    );
+    // Every base rolls something.
+    for b in &bases {
+        let tags = engine.base_tags(&b.id).unwrap();
+        assert!(
+            data.mods.iter().any(|m| m
+                .weights
+                .iter()
+                .find(|w| w.tag == "default" || tags.contains(&w.tag))
+                .is_some_and(|w| w.weight > 0)),
+            "{} rolls nothing",
+            b.name
+        );
+    }
+}
+
+#[test]
+fn real_waystone_mods_roll_only_on_waystones() {
+    assert_only_on_class("Map", |t| t == "map" || t.starts_with("map_key"), (3, 3));
+    if let Some((_, engine)) = real() {
+        assert!(
+            engine
+                .data()
+                .bases
+                .iter()
+                .any(|b| b.name == "Waystone (Tier 16)")
+        );
+    }
+}
+
+#[test]
+fn real_tablet_mods_roll_only_on_tablets() {
+    assert_only_on_class(
+        "TowerAugmentation",
+        |t| t == "tower_augment" || t.starts_with("tower_augment_"),
+        (2, 2),
+    );
+    if let Some((_, engine)) = real() {
+        let names: Vec<&str> = engine
+            .data()
+            .bases
+            .iter()
+            .filter(|b| b.class == "TowerAugmentation")
+            .map(|b| b.name.as_str())
+            .collect();
+        assert!(names.contains(&"Ritual Tablet"), "{names:?}");
+    }
+}

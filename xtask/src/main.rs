@@ -399,7 +399,8 @@ fn generate(opts: &Options) -> Result<(), String> {
         let domain = match m["domain"].as_str() {
             // Jewel mods live in the `misc` domain and flask and charm mods in `flask`; they
             // are regular affixes.
-            Some("item") | Some("misc") | Some("flask") => "item",
+            // Waystone mods live in `area`; only waystones (class `Map`) get them below.
+            Some("item") | Some("misc") | Some("flask") | Some("area") | Some("tablet") => "item",
             Some("crafted") => "crafted",
             Some("desecrated") => "desecrated",
             _ => continue,
@@ -440,9 +441,17 @@ fn generate(opts: &Options) -> Result<(), String> {
         .iter()
         .map(|(id, m, ..)| {
             let mut w = weights_of(m);
-            if m["domain"].as_str() == Some("flask") {
+            // Same for `area` mods: `default` is "any area item", read as the `map` tag of
+            // waystones.
+            let any = match m["domain"].as_str() {
+                Some("flask") => Some("flask"),
+                Some("area") => Some("map"),
+                Some("tablet") => Some("tower_augment"),
+                _ => None,
+            };
+            if let Some(any) = any {
                 for entry in w.iter_mut().filter(|e| e.tag == "default") {
-                    entry.tag = "flask".to_string();
+                    entry.tag = any.to_string();
                 }
             }
             (*id, w)
@@ -456,7 +465,7 @@ fn generate(opts: &Options) -> Result<(), String> {
         // Equipment is `item`; jewels are `misc`; flasks and charms are `flask`.
         if !matches!(
             b["domain"].as_str(),
-            Some("item") | Some("misc") | Some("flask")
+            Some("item") | Some("misc") | Some("flask") | Some("area") | Some("tablet")
         ) || b["release_state"].as_str() != Some("released")
             || name.is_empty()
         {
@@ -465,6 +474,10 @@ fn generate(opts: &Options) -> Result<(), String> {
         let Some(class) = b["item_class"].as_str() else {
             continue;
         };
+        // Area items other than waystones (logbooks, misc map items) are not crafted here.
+        if b["domain"].as_str() == Some("area") && class != "Map" {
+            continue;
+        }
         // Internal placeholder class, never a player item.
         if class == "HiddenItem" {
             continue;
@@ -598,6 +611,10 @@ fn generate(opts: &Options) -> Result<(), String> {
             .map(|a| {
                 a.iter()
                     .filter_map(|s| {
+                        // Display-only placeholders (`dummy_stat_display_nothing`) are no stat.
+                        if s["id"].as_str()?.starts_with("dummy_stat") {
+                            return None;
+                        }
                         let (lo, hi) = (s["min"].as_i64()?, s["max"].as_i64()?);
                         Some(StatOut {
                             id: s["id"].as_str()?.to_string(),
