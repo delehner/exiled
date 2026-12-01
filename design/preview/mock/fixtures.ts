@@ -44,6 +44,8 @@ export const CHECK: CheckEvent = {
   item: ring,
   quote: {
     source: "trade",
+    fetched_at: null,
+    ninja_unreachable: false,
     source_url: null,
     league: LEAGUE,
     value: 3.5,

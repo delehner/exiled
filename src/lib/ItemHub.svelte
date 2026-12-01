@@ -13,6 +13,7 @@
   import Icon from "./Icon.svelte";
   import InfoTip from "./InfoTip.svelte";
   import PriceHero from "./PriceHero.svelte";
+  import PricePin from "./PricePin.svelte";
   import Money from "./Money.svelte";
   import BuildChip from "./BuildChip.svelte";
   import ListingsList from "./ListingsList.svelte";
@@ -140,6 +141,7 @@
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
     <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size} />
+    {#if item.rarity === "currency" && quote.source !== "trade"}<PricePin name={item.base_type} {quote} />{/if}
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
     <Hint tip={t("app.price.tradeOff")} />
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>

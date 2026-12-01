@@ -43,6 +43,7 @@ mod logging;
 mod money;
 mod overlay;
 mod passives;
+mod pins;
 mod settings;
 mod targets;
 mod telemetry;
@@ -334,6 +335,7 @@ pub fn run() {
                 launcher_place: overlay::PendingPlace::default(),
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
+            state.pricer.load_pins(pins::load(&config_dir));
             state.gear.push_to_builds(&state);
             state.targets.push_to_builds(&state);
             app.manage(state.clone());
@@ -425,6 +427,8 @@ pub fn run() {
             open_trade_page,
             price_guide_gear,
             gear::get_gear,
+            pins::get_price_pins,
+            pins::set_price_pin,
             targets::classify_item,
             targets::use_as_current,
             targets::set_build_target,

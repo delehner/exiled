@@ -1,0 +1,34 @@
+## ADDED Requirements
+
+### Requirement: Empilháveis pelo poe.ninja
+
+Empilháveis (`Rarity: Currency`) SHALL ser precificados pelo poe.ninja (PoE2) para a liga selecionada, com uma requisição por categoria no máximo a cada 30 minutos e só ao precificar um empilhável; MUST NOT haver consulta em segundo plano nem preço de outra liga. A linha de fonte SHALL mostrar "poe.ninja", a liga e há quantos minutos o preço foi baixado.
+
+Código: `crates/pricing/src/ninja.rs`, `crates/pricing/src/lib.rs` (`Pricer::price`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Omen precificado pelo poe.ninja
+
+- **WHEN** o jogador precifica um Omen com a liga Runes of Aldur selecionada
+- **THEN** o preço vem do poe.ninja dessa liga e a fonte mostra "poe.ninja · Runes of Aldur · há N min"
+
+### Requirement: poe.ninja inacessível
+
+Quando a conexão com o poe.ninja falhar, o app SHALL deixá-lo de lado por 30 minutos e usar o poe2scout rotulado "poe2scout (estimativa)", com uma dica de que o poe.ninja não respondeu e de que alguns provedores o bloqueiam (VPN ou Cloudflare WARP resolve). Liga sem dados no poe.ninja SHALL cair no poe2scout da mesma liga, nunca em outra liga.
+
+Código: `crates/pricing/src/ninja.rs` (`Answer::Unreachable`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Provedor bloqueia o poe.ninja
+
+- **WHEN** a conexão com o poe.ninja falha
+- **THEN** o preço mostrado é o do poe2scout, rotulado como estimativa, com a dica sobre o bloqueio
+
+### Requirement: Preço do jogador
+
+O jogador SHALL poder digitar o preço por unidade de um empilhável; ele SHALL valer só para a liga selecionada, ficar só no computador (`price-pins.json`) e prevalecer sobre qualquer fonte, marcado "seu preço", até ser limpo.
+
+Código: `crates/pricing/src/lib.rs` (`Pricer::set_pin`), `src-tauri/src/pins.rs`, `src/lib/PricePin.svelte`
+
+#### Scenario: Preço fixado
+
+- **WHEN** o jogador salva 19 Exalted Orb para um Omen na liga A e depois troca para a liga B
+- **THEN** na liga A o preço mostrado é "seu preço" e na liga B vale o poe.ninja
