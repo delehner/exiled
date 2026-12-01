@@ -10,7 +10,9 @@
     type FilterOptions,
     type FilterPreview,
     type FilterSource,
+    type FilterWarning,
     type FilterWarningCode,
+    parseSaveRefusal,
     type FilterReason,
     type FolderChoice,
     type FolderStatus,
@@ -46,6 +48,8 @@
     no_prices: "filter.warning.no_prices",
     unknown_class: "filter.warning.unknown_class",
     nothing_to_hide: "filter.warning.nothing_to_hide",
+    dropped_bases: "filter.warning.dropped_bases",
+    dropped_classes: "filter.warning.dropped_classes",
   };
 
   let folder = $state<FolderStatus | null>(null);
@@ -179,7 +183,12 @@
         saveNote = t("filter.saved", { file: saved });
       }
     } catch (e) {
-      saveNote = String(e);
+      const refusal = parseSaveRefusal(String(e));
+      saveNote = refusal
+        ? t(refusal.code === "unknown_name" ? "filter.save.unknown_name" : "filter.save.malformed_line", {
+            name: refusal.value,
+          })
+        : String(e);
       saveError = true;
     } finally {
       saving = false;
@@ -187,8 +196,13 @@
   }
 
   const openBlade = () => invoke("open_filterblade").catch((e) => (error = String(e)));
-  const warningText = (w: { code: FilterWarningCode; detail: string | null }) =>
-    t(WARNINGS[w.code], { slot: w.detail ? slotName(w.detail) : "" });
+  const SHOWN_NAMES = 8;
+  const warningText = (w: FilterWarning) =>
+    t(WARNINGS[w.code], {
+      slot: w.detail ? slotName(w.detail) : "",
+      count: String(w.names.length),
+      names: w.names.slice(0, SHOWN_NAMES).join(", ") + (w.names.length > SHOWN_NAMES ? ", …" : ""),
+    });
 </script>
 
 <section class="filter" aria-labelledby="filter-title">
