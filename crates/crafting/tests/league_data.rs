@@ -615,3 +615,30 @@ fn real_gloves_in_simple_text_find_the_hybrid_by_its_lines() {
         "BaseLocalDefencesAndLife"
     );
 }
+
+/// Flask mods carry `default` in the game files meaning "any flask": no other base may roll
+/// one (the generator reads that entry as the `flask` tag).
+#[test]
+fn real_flask_mods_roll_only_on_flasks_and_charms() {
+    let Some((_, engine)) = real() else { return };
+    let data = engine.data();
+    let flask_classes = ["LifeFlask", "ManaFlask", "UtilityFlask"];
+    let mut flask_mods = 0;
+    for m in data.mods.iter().filter(|m| m.id.starts_with("Flask")) {
+        flask_mods += 1;
+        for b in data
+            .bases
+            .iter()
+            .filter(|b| !flask_classes.contains(&b.class.as_str()))
+        {
+            let tags = engine.base_tags(&b.id).unwrap();
+            let weight = m
+                .weights
+                .iter()
+                .find(|w| w.tag == "default" || tags.contains(&w.tag))
+                .map_or(0, |w| w.weight);
+            assert_eq!(weight, 0, "{} rolls on {} ({})", m.id, b.name, b.class);
+        }
+    }
+    assert!(flask_mods > 0, "no flask mods in the data");
+}

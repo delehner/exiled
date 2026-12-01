@@ -434,9 +434,19 @@ fn generate(opts: &Options) -> Result<(), String> {
             .find(|w| w.tag == "default" || tags.contains(w.tag.as_str()))
             .map_or(0, |w| w.weight)
     };
+    // A flask-domain mod's `default` entry means "any flask", not "any item": it is read as
+    // the `flask` tag every flask and charm base has, so no other base rolls it.
     let mod_weights: HashMap<&String, Vec<WeightOut>> = picked
         .iter()
-        .map(|(id, m, ..)| (*id, weights_of(m)))
+        .map(|(id, m, ..)| {
+            let mut w = weights_of(m);
+            if m["domain"].as_str() == Some("flask") {
+                for entry in w.iter_mut().filter(|e| e.tag == "default") {
+                    entry.tag = "flask".to_string();
+                }
+            }
+            (*id, w)
+        })
         .collect();
 
     let mut base_out = Vec::new();

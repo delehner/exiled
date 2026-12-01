@@ -617,6 +617,8 @@ export const es: Catalog = {
   "rust.skip_policy_unsettled": "los valores de la política no convergieron; las plantillas siguen en el ranking",
   "rust.skip_prefix_cap": "el objetivo necesita {need} prefijos, un raro admite {cap}",
   "rust.skip_suffix_cap": "el objetivo necesita {need} sufijos, un raro admite {cap}",
+  "rust.skip_prefix_cap_magic": "el objetivo necesita {need} prefijos, un mágico admite {cap}",
+  "rust.skip_suffix_cap_magic": "el objetivo necesita {need} sufijos, un mágico admite {cap}",
   "rust.skip_time": "se acabó el tiempo",
   "rust.skip_unavailable": "`{id}` no está disponible o no tiene precio",
   "rust.skip_wrong_base": "{label} es un `{base}`",

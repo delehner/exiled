@@ -375,6 +375,59 @@
           "weight": 0
         }
       ]
+    },
+    {
+      "id": "ess_flask",
+      "name": "of the Essence",
+      "text": "#% increased Flask Effect",
+      "affix": "prefix",
+      "groups": [
+        "FlaskEssence"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "flask_effect",
+          "min": 10,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "desec_flask",
+      "name": "Abyssal",
+      "text": "Abyssal flask mod #%",
+      "affix": "suffix",
+      "kind": "desecrated",
+      "groups": [
+        "FlaskAbyss"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "flask_abyss",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
     }
   ],
   "methods": [
@@ -525,6 +578,98 @@
           "op": "reroll_values"
         }
       ]
+    },
+    {
+      "id": "essence_flask",
+      "name": "Essence of Flasks",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "flask"
+              ],
+              "mod": "ess_flask"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "perfect_essence_flask",
+      "name": "Perfect Essence of Flasks",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "flask"
+              ],
+              "mod": "ess_flask"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fracturing",
+      "name": "Fracturing Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_total_mods": 4,
+        "max_fractured": 0
+      },
+      "effects": [
+        {
+          "op": "fracture"
+        }
+      ]
+    },
+    {
+      "id": "desecrate_flask",
+      "name": "Flask Bone",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "any_tag": [
+          "flask"
+        ]
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "pool": "desecrated",
+          "choose_from": 3,
+          "make_room": true
+        }
+      ]
     }
-  ]
+  ],
+  "limits": {
+    "crafted": 1,
+    "desecrated": 1
+  }
 }

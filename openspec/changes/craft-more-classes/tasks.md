@@ -1,6 +1,6 @@
 ## 1. Dados
 
-- [x] 1.1 Gerador lê bases e mods do domínio `flask` (frascos e amuletos)
+- [x] 1.1 Gerador lê bases e mods do domínio `flask` (frascos e charms)
 - [x] 1.2 `rules.json`: `class_limits` de `LifeFlask`, `ManaFlask` e `UtilityFlask` (só mágico, 1+1)
 
 ## 2. Planner

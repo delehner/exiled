@@ -205,6 +205,16 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
     ),
     (
         "skip",
+        "skip_prefix_cap_magic",
+        "the target needs {need} prefixes, a magic item holds {cap}",
+    ),
+    (
+        "skip",
+        "skip_suffix_cap_magic",
+        "the target needs {need} suffixes, a magic item holds {cap}",
+    ),
+    (
+        "skip",
         "skip_unavailable",
         "`{id}` is not available or has no price",
     ),
@@ -458,6 +468,8 @@ mod tests {
             "Regal, build with Exalted Orb (side omens), then Gnawed Jawbone for the desecrated mod",
             "Starting over means buying another Doom Coil at 12.50.",
             "the target needs 4 prefixes, a rare holds 3",
+            "the target needs 2 prefixes, a magic item holds 1",
+            "the target needs 2 suffixes, a magic item holds 1",
             "nothing in it can give +# to Ward (tier 1-3, at least 20)",
             "nothing in it can give +# to Ward",
             "Crafted mod left out: +# to maximum Life (no essence in the crafting data gives it).",

@@ -148,6 +148,9 @@ pub struct Rules {
     /// Affix caps for classes that differ (jewels: 2+2), into `ItemClass::rarities`.
     #[serde(default)]
     pub class_limits: BTreeMap<String, RarityLimits>,
+    /// Where each per-class cap comes from (a note per class of `class_limits`, hand-written).
+    #[serde(default)]
+    pub class_limits_sources: BTreeMap<String, String>,
     /// One crafted and one desecrated mod per item, into `Dataset::limits`.
     #[serde(default)]
     pub limits: Limits,
