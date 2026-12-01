@@ -811,6 +811,9 @@
     background: transparent;
     opacity: 0.6;
   }
+  .stats select {
+    min-width: 4.6em;
+  }
   .stats label {
     display: flex;
     flex-wrap: wrap;

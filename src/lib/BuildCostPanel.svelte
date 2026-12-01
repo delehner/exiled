@@ -328,7 +328,7 @@
     <div class="detail {chosenCell.need}" role="region" aria-label={slotName(chosen.slots[0])}>
       <div class="dn">
         <strong class={chosen.item?.rarity ?? ""}>{chosen.name}</strong>
-        <span>{slotName(chosen.slots[0])}{#if chosen.item?.name && chosen.item.base_type} · {chosen.item.base_type}{/if}</span>
+        <span>{slotName(chosen.slots[0])}{#if chosen.item?.name && chosen.item.base_type}{" "}· {chosen.item.base_type}{/if}</span>
         <span>{t(`slotGrid.need.${chosenCell.need}`)}</span>
       </div>
       {#if sc && cost}

@@ -165,9 +165,6 @@
     gap: 6px;
     margin: 4px 0;
   }
-  .note.flush {
-    margin-left: 0;
-  }
   .path input {
     flex: 1;
     min-width: 0;
