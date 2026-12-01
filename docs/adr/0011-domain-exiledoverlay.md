@@ -10,9 +10,9 @@ The site, the update channel and the data lived under Denilson's personal domain
 ## Decision
 
 1. **New hosts:** `exiledoverlay.com` (and `www`) for the site, `updates/` and `telemetry/`; `api.exiledoverlay.com` for the telemetry API. The 1.0 app uses them from day one, including the User-Agent contact URL.
-2. **Old hosts keep working**, serving the same content from the same bucket and API, for 1.0 and a few months after (until the installed base on old builds is gone). Only HTML pages of the old host answer `301` to the new one; `latest.json`, installers, data and the API are never redirected.
+2. **Old hosts keep working**, serving the same content from the same bucket and API, for 1.0 and a few months after (for at least six months after 1.0 (until 2027-06-11), with no redirect of the legacy API). Only HTML pages of the old host answer `301` to the new one; `latest.json`, installers, data and the API are never redirected.
 3. **Two update endpoints** in `tauri.conf.json`, new first, old second: the Tauri updater (`tauri-plugin-updater` 2.x) tries the next endpoint when one fails.
-4. **The installer URL in `latest.json` stays on the old host** while old builds exist, because they only trust installers there; the new app trusts both hosts. Moving the URL to the new host is a one-line change in `release.yml` once the old builds are gone.
+4. **The installer URL in `latest.json` moves to the new host with the 1.0 release.** 1.0 trusts both hosts; earlier test builds are throwaway.
 5. **The bucket keeps its name** (`us-east-1-exiled.denilsonlehner.com`, named after the first alias by the website module): renaming it would recreate a bucket with the release channel.
 
 ADR 0003 stays as written: its endpoint is still served and still polled by old builds.

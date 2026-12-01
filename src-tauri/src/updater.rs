@@ -23,7 +23,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// Host of the update endpoint (ADR 0011).
 const SITE_HOST: &str = "exiledoverlay.com";
 /// Host of the endpoint before ADR 0011. Builds already installed only trust installers on
-/// it, so `latest.json` keeps pointing there; this build accepts both.
+/// it; this build accepts both, and `latest.json` points at the new host from 1.0.
 const LEGACY_SITE_HOST: &str = "exiled.denilsonlehner.com";
 /// Value of `plugins.updater.pubkey` in `tauri.conf.json` until the real key is committed.
 /// Builds still carrying it never contact the endpoint (and the release workflow refuses

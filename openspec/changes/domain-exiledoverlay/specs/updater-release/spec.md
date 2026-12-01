@@ -14,7 +14,7 @@ Código: `src-tauri/src/updater.rs` (`is_trusted_download`), `src-tauri/tauri.co
 #### Scenario: Instalador no host antigo
 
 - **WHEN** `latest.json` aponta o instalador para `https://exiled.denilsonlehner.com/updates/...`
-- **THEN** o app novo aceita o download, e um app antigo (que só confia nesse host) também
+- **THEN** o app novo ainda aceita o download
 
 #### Scenario: Primeiro endpoint indisponível
 
@@ -25,7 +25,7 @@ Código: `src-tauri/src/updater.rs` (`is_trusted_download`), `src-tauri/tauri.co
 
 ### Requirement: Release serve os dois hosts
 
-Enquanto houver build instalado que só confia no host antigo, o `latest.json` SHALL apontar o instalador para `exiled.denilsonlehner.com`. O `release.yml` MUST conferir os dois endpoints em `tauri.conf.json` e SHALL invalidar `/updates/latest.json` (e o `data.yml` os índices de dados) nas duas distribuições, a do host novo e a do antigo.
+O `latest.json` SHALL apontar o instalador para `exiledoverlay.com`; o host antigo SHALL continuar servindo o canal até pelo menos 2027-06-11. O `release.yml` MUST conferir os dois endpoints em `tauri.conf.json` e SHALL invalidar `/updates/latest.json` (e o `data.yml` os índices de dados) nas duas distribuições, a do host novo e a do antigo.
 
 Código: `.github/workflows/release.yml`, `.github/workflows/data.yml`
 

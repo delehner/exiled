@@ -56,9 +56,10 @@ env:
     TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     # Public host (ADR 0011): the app's first updater endpoint.
     SITE_HOSTNAME: exiledoverlay.com
-    # Legacy host: apps installed before ADR 0011 poll it and only trust installers on it, so
-    # latest.json keeps pointing the installer there. It also names the deployment bucket
-    # (terraform-aws-website names it after the first alias) and has its own distribution.
+    # Legacy host: apps installed before ADR 0011 poll it (kept until at least 2027-06-11).
+    # latest.json points the installer at the public host, which 1.0 and later trust (test
+    # builds are throwaway). It names the deployment bucket (terraform-aws-website names it
+    # after the first alias) and has its own distribution.
     LEGACY_SITE_HOSTNAME: exiled.denilsonlehner.com
     AWS_REGION: us-east-1
 
@@ -401,7 +402,7 @@ jobs:
                     --rawfile notes release-notes.txt \
                     --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
                     --rawfile signature "release/${INSTALLER_FILE}.sig" \
-                    --arg url "https://${LEGACY_SITE_HOSTNAME}/updates/${INSTALLER_FILE}" \
+                    --arg url "https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE}" \
                     '{
                       version: $version,
                       notes: ($notes | rtrimstr("\n")),
@@ -520,7 +521,7 @@ jobs:
                     echo "| Field | Value |"
                     echo "| ----- | ----- |"
                     echo "| Commit | \`$(git rev-parse HEAD)\` |"
-                    echo "| Installer | https://${LEGACY_SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
+                    echo "| Installer | https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
                     echo "| Endpoint | https://${SITE_HOSTNAME}/updates/latest.json |"
                   } >> "$GITHUB_STEP_SUMMARY"
 

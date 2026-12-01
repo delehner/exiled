@@ -2,7 +2,7 @@
 
 A release is a signed NSIS installer published to the auto-update endpoint `https://exiledoverlay.com/updates/latest.json` ([ADR 0003](adr/0003-auto-update.md)). Installed apps see it on their next start (or "Check for updates") and offer "Install and restart".
 
-The old host `exiled.denilsonlehner.com` serves the same bucket from its own distribution ([ADR 0011](adr/0011-domain-exiledoverlay.md)): `release.yml` invalidates both, and the installer URL inside `latest.json` stays on the old host until no old build is installed (the new app trusts both hosts; old ones only the old).
+The old host `exiled.denilsonlehner.com` serves the same bucket from its own distribution until at least 2027-06-11 ([ADR 0011](adr/0011-domain-exiledoverlay.md)); `release.yml` invalidates both. `latest.json` points the installer at `exiledoverlay.com`.
 
 ## One-time setup
 
