@@ -328,6 +328,17 @@ pub async fn report(
         None => Vec::new(),
     };
     let full = slot.is_none();
+    // With an imported build and captured gear, the targets are the build's items and the
+    // current items are the captured ones; otherwise every slot counts as empty, as before.
+    let equipped: Vec<(String, item_parser::Item)> = if state.builds.has_code() {
+        state
+            .builds
+            .gear_items()
+            .map(|(items, _)| items)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let state_for_needs = state.clone();
     let computed = tauri::async_runtime::spawn_blocking(move || {
         let rates_ref = rates.as_deref().map(|r| r as &dyn domain::Rates);
@@ -338,7 +349,7 @@ pub async fn report(
             checked: checked.as_ref().map(|c| (&c.item, price.as_ref())),
             plans: &plans,
             rates: rates_ref,
-            equipped: &[],
+            equipped: &equipped,
             budget_divines,
             slot: slot.as_deref(),
         })
