@@ -11,6 +11,13 @@
 //! (`guide::active::Queue`), and a prompt never covers a price badge, the inventory icons
 //! or the calibration: it waits, and is dropped when it gets old.
 //!
+//! A prompt stays until the player marks it done (✓) or dismisses it (✕), or the log
+//! shows it done (`ActiveGuide::relevant`); a new zone's prompt replaces it (it stays in
+//! the Guide tab's list). The badge or a toast cover it for a moment, then it comes back;
+//! the game closing hides it, and it comes back on the next start while still relevant.
+//! The zones marked done are kept in memory for the app's run (nothing on disk: the log's
+//! history rebuilds the rest).
+//!
 //! CPU: work happens only on a log poll that had events, and, while the game runs, on a
 //! tick every few seconds that only compares numbers (the tick thread sleeps otherwise).
 
@@ -18,21 +25,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use guide::active::{ActiveGuide, Body, CampaignView, Queue, Signal};
+use guide::active::{ActiveGuide, Body, CampaignView, Queue, Signal, Step, step};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::State;
-use crate::hud::{self, Showing};
+use crate::hud;
 
 /// Event with the [`GuideState`] when the campaign view changed (zone, level, login).
 pub const EVENT: &str = "active-guide";
 
-/// How long a prompt stays: a map's two lines a bit longer.
-const SHOW_FOR: Duration = Duration::from_secs(6);
-const SHOW_MAP_FOR: Duration = Duration::from_secs(9);
-/// The fade after a prompt, before the next one.
-const GAP: Duration = Duration::from_millis(600);
 /// While the HUD is busy with something else, look again this often.
 const RETRY: Duration = Duration::from_millis(1500);
 /// The idle-in-town check.
@@ -59,8 +61,11 @@ pub struct ActiveGuideState {
 struct Inner {
     guide: ActiveGuide,
     queue: Queue,
-    /// A pump is scheduled; another one is not needed.
-    pumping: bool,
+    /// The prompt on screen (or covered for a moment by the badge, a toast or the game
+    /// being closed) and its pill id.
+    current: Option<(u64, guide::active::Prompt)>,
+    /// A retry is scheduled; another one is not needed.
+    retrying: bool,
 }
 
 impl Default for ActiveGuideState {
@@ -69,7 +74,8 @@ impl Default for ActiveGuideState {
             inner: Mutex::new(Inner {
                 guide: ActiveGuide::new(),
                 queue: Queue::default(),
-                pumping: false,
+                current: None,
+                retrying: false,
             }),
             in_game: Mutex::new(false),
             wake: Condvar::new(),
@@ -142,12 +148,23 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-/// The game started (`true`) or closed: wakes or parks the tick thread.
+/// The game started (`true`) or closed: wakes or parks the tick thread; on a start, a
+/// prompt still pending comes back.
 pub fn set_in_game(app: &AppHandle, playing: bool) {
     if let Some(g) = guide_state(app) {
         *g.in_game.lock().unwrap_or_else(PoisonError::into_inner) = playing;
         g.wake.notify_all();
     }
+    if playing {
+        hud_free(app);
+    }
+}
+
+/// The HUD hid (a timer, a click, the game closing): the prompt that stays, or the next
+/// one, may show. Run off the caller's stack (the HUD may hold its locks).
+pub fn hud_free(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { pump(&app) });
 }
 
 fn guide_state(app: &AppHandle) -> Option<tauri::State<'_, ActiveGuideState>> {
@@ -166,10 +183,16 @@ pub fn on_log_restart(app: &AppHandle) {
     let Some(g) = guide_state(app) else {
         return;
     };
-    {
+    let closed = {
         let mut inner = g.lock();
+        let marked = inner.guide.marked();
         inner.guide = ActiveGuide::new();
+        inner.guide.set_marked(&marked);
         inner.queue.clear();
+        inner.current.take()
+    };
+    if let Some((id, _)) = closed {
+        hud::hide_guide(app, id);
     }
     emit_state(app);
 }
@@ -226,68 +249,191 @@ fn tick(app: &AppHandle) {
     let prompt = g.lock().guide.tick(now, &settings.config());
     if let Some(prompt) = prompt {
         g.lock().queue.push(now, prompt);
-        pump(app);
     }
+    // Also closes a prompt the time made irrelevant, and brings back a covered one.
+    pump(app);
 }
 
-/// Shows the next waiting prompt when the HUD is free, and schedules the one after it. The
-/// prompt leaves the queue only once the HUD showed it (`hud::guide` refuses while the F2
-/// badge, the inventory icons or the calibration are up); a refused one stays first and is
-/// tried again shortly, until it goes stale. Its cooldown starts when it is shown.
+/// Shows, keeps, replaces or closes the guide's prompt. A prompt stays until it is done or
+/// dismissed; it leaves the queue only once the HUD showed it (`hud::guide` refuses while
+/// the F2 badge, the inventory icons or the calibration are up), and a refused one is tried
+/// again shortly. Its cooldown starts when it is first shown.
 fn pump(app: &AppHandle) {
     let Some(g) = guide_state(app) else {
         return;
     };
-    if !crate::lifecycle::in_game(app) || settings(app).is_none() {
-        g.lock().queue.clear();
+    if !crate::lifecycle::in_game(app) {
         return;
     }
-    let candidate = {
-        let mut inner = g.lock();
-        if inner.pumping {
-            return;
-        }
-        let now = g.now();
-        let Some(head) = inner.queue.peek(now).cloned() else {
-            return;
+    if settings(app).is_none() {
+        let closed = {
+            let mut inner = g.lock();
+            inner.queue.clear();
+            inner.current.take()
         };
-        inner.pumping = true;
-        // Another prompt (shown out first) or a short toast: wait.
-        (!matches!(hud::showing(app), Some(Showing::Guide | Showing::Toast))).then_some(head)
+        if let Some((id, _)) = closed {
+            hud::hide_guide(app, id);
+        }
+        return;
+    }
+    let on_screen = hud::guide_id(app);
+    let free = hud::showing(app).is_none() && !overlay_open(app);
+    let now = g.now();
+    let next = {
+        let mut inner = g.lock();
+        let Inner {
+            guide,
+            queue,
+            current,
+            ..
+        } = &mut *inner;
+        queue.retain(|p| guide.relevant(p));
+        let relevant = current.as_ref().is_some_and(|(_, p)| guide.relevant(p));
+        if !relevant
+            && current
+                .as_ref()
+                .is_some_and(|(id, _)| on_screen != Some(*id))
+        {
+            *current = None;
+        }
+        let head_is_a_place = queue.head_is_a_place();
+        let head = queue.peek(now).cloned();
+        step(
+            current.as_ref(),
+            relevant,
+            head.as_ref(),
+            head_is_a_place,
+            on_screen,
+            free,
+        )
     };
-    let wait = match candidate {
-        Some(prompt) => {
-            let show_for = if matches!(prompt.body, Body::Map { .. }) {
-                SHOW_MAP_FOR
-            } else {
-                SHOW_FOR
-            };
+    match next {
+        Step::Idle => {}
+        Step::Wait => retry(app),
+        Step::Close(id) => {
+            g.lock().current = None;
+            log::info!("active guide: prompt {id} done");
+            hud::hide_guide(app, id);
+            emit_state(app);
+        }
+        Step::Show(prompt) => {
             let id = g.next_id.fetch_add(1, Ordering::SeqCst);
-            if hud::guide(app, id, prompt.clone(), show_for) {
+            if hud::guide(app, id, prompt.clone()) {
+                // The prompt's kind and category only: never an area or a line of the log.
+                log::info!(
+                    "active guide: prompt {id} shown ({:?}, {})",
+                    prompt.category,
+                    body_kind(&prompt.body)
+                );
                 let now = g.now();
-                let mut inner = g.lock();
-                if inner.queue.peek(now).is_some_and(|p| p.key == prompt.key) {
-                    inner.queue.pop(now);
+                {
+                    let mut inner = g.lock();
+                    if inner.queue.peek(now).is_some_and(|p| p.key == prompt.key) {
+                        inner.queue.pop(now);
+                    }
+                    if inner
+                        .current
+                        .as_ref()
+                        .is_none_or(|(_, p)| p.key != prompt.key)
+                    {
+                        inner.guide.shown(&prompt, now);
+                    }
+                    inner.current = Some((id, prompt));
                 }
-                inner.guide.shown(&prompt, now);
-                show_for + GAP
+                emit_state(app);
             } else {
-                RETRY
+                retry(app);
             }
         }
-        None => RETRY,
+    }
+}
+
+/// Looks again in a moment (at most one retry waits).
+fn retry(app: &AppHandle) {
+    let Some(g) = guide_state(app) else {
+        return;
     };
+    {
+        let mut inner = g.lock();
+        if inner.retrying {
+            return;
+        }
+        inner.retrying = true;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        sleep(wait).await;
+        sleep(RETRY).await;
         if let Some(g) = guide_state(&app) {
-            g.lock().pumping = false;
+            g.lock().retrying = false;
         }
         pump(&app);
     });
 }
 
-/// The game closed: nothing waits for the next session.
+fn overlay_open(app: &AppHandle) -> bool {
+    app.get_webview_window(crate::OVERLAY)
+        .is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
+/// ✓ on the prompt `key` (the pill or the Guide tab): the zone, trial or level step is
+/// marked done in the guide (checked in the Guide tab) and the prompt closes.
+#[tauri::command]
+pub fn active_guide_done(app: AppHandle, key: String) {
+    close(&app, &key, true);
+}
+
+/// ✕ on the prompt `key`: it closes and stays away until the next zone or level.
+#[tauri::command]
+pub fn active_guide_dismiss(app: AppHandle, key: String) {
+    close(&app, &key, false);
+}
+
+fn close(app: &AppHandle, key: &str, done: bool) {
+    let Some(g) = guide_state(app) else {
+        return;
+    };
+    let closed = {
+        let mut inner = g.lock();
+        if done {
+            inner.guide.mark_done(key);
+        } else {
+            inner.guide.dismiss(key);
+        }
+        inner.queue.retain(|p| p.key != key);
+        match &inner.current {
+            Some((id, p)) if p.key == key => {
+                let id = *id;
+                inner.current = None;
+                Some(id)
+            }
+            _ => None,
+        }
+    };
+    emit_state(app);
+    match closed {
+        Some(id) => hud::hide_guide(app, id),
+        None => pump(app),
+    }
+}
+
+/// A prompt's kind for the app log (no area, no name).
+fn body_kind(body: &Body) -> &'static str {
+    match body {
+        Body::Zone { .. } => "zone",
+        Body::Town { .. } => "town",
+        Body::LevelUp { .. } => "level_up",
+        Body::Trial { .. } => "trial",
+        Body::Reward { .. } => "reward",
+        Body::SkippedSide { .. } => "skipped_side",
+        Body::Waypoint { .. } => "waypoint",
+        Body::Passives { .. } => "passives",
+        Body::Map { .. } => "map",
+        Body::Content { .. } => "content",
+    }
+}
+
+/// The game closed: the pill is hidden with the HUD (`lifecycle`); the prompt on screen is
+/// kept for the next start, the ones waiting are dropped.
 pub fn exited(app: &AppHandle) {
     set_in_game(app, false);
     if let Some(g) = guide_state(app) {

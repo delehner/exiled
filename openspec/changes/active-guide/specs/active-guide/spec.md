@@ -139,30 +139,99 @@ Código: `crates/guide/data/campaign.json`, `crates/guide/data/maps.json`, `crat
 
 ### Requirement: Pílula no mini HUD
 
-O aviso SHALL aparecer como uma pílula com o olho do exiled, uma linha (duas para mapas), no topo central do jogo, no mini HUD não focável, só com o jogo rodando, e SHALL sumir sozinho (6 s; mapas 9 s). Com "Ver no guia" ela recebe cliques e abre o overlay na aba Guia; sem ele, deixa os cliques passarem.
+O aviso SHALL aparecer como uma pílula com o olho do exiled, uma linha (duas para mapas), centrada a 20% da altura do jogo (abaixo do nome da zona), no mini HUD não focável e só com o jogo rodando. Ela SHALL ter ✓ "Feito" e ✕ "Dispensar" (dica e rótulo nos 7 idiomas) e, quando houver, "Ver no guia", que abre o overlay na aba Guia. A janela SHALL cobrir só a pílula.
 
 Código: `src-tauri/src/hud.rs` (`guide`, `top_center`, `hud_open_guide`, `hud_guide_fit`), `src/lib/GuidePill.svelte`
+
+#### Scenario: Nome da zona na tela
+
+- **WHEN** o jogador entra em Clearfell e o jogo mostra o nome da zona no topo
+- **THEN** a pílula aparece abaixo do nome, sem cobri-lo
 
 #### Scenario: Ver no guia
 
 - **WHEN** o jogador clica em "Ver no guia"
 - **THEN** o overlay abre na aba Guia e o jogo continua em primeiro plano
 
+### Requirement: Aviso fica até o jogador agir
+
+O aviso MUST NOT sumir sozinho por tempo: SHALL ficar até o jogador clicar em ✓ ou ✕, ou até o log mostrar a etapa feita (saiu da zona para a frente, gastou o ponto de passiva, fez a prova, saiu do lugar). Enquanto fica, a janela MUST NOT ser medida nem movida de novo; só volta a ser posicionada quando o conteúdo muda ou depois de ser coberta.
+
+Código: `crates/guide/src/active/mod.rs` (`relevant`), `crates/guide/src/active/screen.rs` (`step`), `src-tauri/src/active_guide.rs` (`pump`)
+
+#### Scenario: Zona deixada para a frente
+
+- **WHEN** o aviso de Clearfell está na tela e o jogador entra em The Grelwood
+- **THEN** o aviso de Clearfell fecha sozinho e o de The Grelwood aparece
+
+#### Scenario: Ponto gasto
+
+- **WHEN** o aviso de nível pede um ponto de passiva e o log mostra o ponto alocado
+- **THEN** o aviso fecha sozinho
+
+### Requirement: Feito e Dispensar
+
+✓ SHALL marcar a etapa como feita no progresso do guia (a zona aparece com ✓ na aba Guia e não volta a gerar aviso; a prova e os pontos deixam de ser lembrados) e fechar o aviso. ✕ SHALL fechar o aviso e MUST NOT mostrar a mesma chave de novo até a próxima entrada de zona ou subida de nível. As zonas marcadas duram enquanto o app roda (nada em disco).
+
+Código: `crates/guide/src/active/mod.rs` (`mark_done`, `dismiss`), `src-tauri/src/active_guide.rs` (`active_guide_done`, `active_guide_dismiss`)
+
+#### Scenario: Feito
+
+- **WHEN** o jogador clica em ✓ no aviso de Mud Burrow
+- **THEN** o aviso fecha e Mud Burrow aparece com ✓ na aba Guia
+
+#### Scenario: Dispensar
+
+- **WHEN** o jogador clica em ✕ no lembrete de pontos parado na cidade
+- **THEN** o lembrete não volta na mesma zona, e pode voltar depois da próxima zona ou nível
+
+### Requirement: Substituição e avisos abertos
+
+Um aviso de lugar novo SHALL substituir o aviso na tela; o substituído MUST continuar na lista "Avisos abertos" da aba Guia (com ✓ e ✕) enquanto for relevante. Lembretes SHALL esperar atrás do aviso na tela. O selo do F2 ou um toast cobrem o aviso por um momento; depois ele volta.
+
+Código: `crates/guide/src/active/screen.rs` (`step`), `src/lib/CampaignStep.svelte`
+
+#### Scenario: Zona nova com aviso na tela
+
+- **WHEN** o lembrete de pontos está na tela e o jogador entra em The Red Vale
+- **THEN** o aviso de The Red Vale toma o lugar e o lembrete segue na lista da aba Guia
+
+#### Scenario: Selo do F2 por cima
+
+- **WHEN** o jogador aperta F2 com um aviso na tela
+- **THEN** o selo aparece, e quando some o mesmo aviso volta
+
+### Requirement: Janela sem redimensionar em loop
+
+A janela da pílula SHALL ficar oculta até a página medir a pílula na largura inteira do texto e SHALL ser dimensionada uma única vez por aviso; mover ou redimensionar para o mesmo lugar MUST ser ignorado. Mais de 20 movimentos ou redimensionamentos do mini HUD por segundo MUST ser descartados, com um aviso no log do app.
+
+Código: `src-tauri/src/hud.rs` (`guide`, `hud_guide_fit`, `move_window`, `OpBudget`), `src/lib/GuidePill.svelte`
+
+#### Scenario: Texto longo
+
+- **WHEN** o aviso tem 500 px de texto e a janela ainda tem o tamanho de uma vista anterior
+- **THEN** a pílula aparece já com a largura do texto inteiro, sem cortar e sem mudar de tamanho na tela
+
+#### Scenario: Laço de redimensionamento
+
+- **WHEN** algo pede mais de 20 movimentos da janela em um segundo
+- **THEN** os excedentes não são aplicados e o log do app registra um aviso
+
 ### Requirement: Fila de avisos
 
-Só um aviso SHALL ficar visível; até 3 esperam, e um aviso sobre o lugar novo substitui os de lugares antigos. Um aviso MUST NOT cobrir o selo do F2, os ícones do inventário ou a calibração (o HUD recusa na mesma trava em que troca a vista): fica no início da fila, é tentado de novo e é descartado depois de 30 s.
+Só um aviso SHALL ficar visível; até 3 esperam, e um aviso sobre o lugar novo substitui os de lugares antigos. Um aviso MUST NOT cobrir o selo do F2, os ícones do inventário ou a calibração (o HUD recusa na mesma trava em que troca a vista): fica no início da fila e é tentado de novo; um aviso de lugar é descartado depois de 30 s, um lembrete espera enquanto for relevante.
 
 Código: `crates/guide/src/active/queue.rs`, `src-tauri/src/active_guide.rs` (`pump`)
 
 #### Scenario: Selo do F2 aberto
 
 - **WHEN** um aviso chega enquanto o selo do F2 está visível
-- **THEN** o aviso espera o selo sumir, ou é descartado depois de 30 s
+- **THEN** o aviso espera o selo sumir; se for de lugar, é descartado depois de 30 s
 
 #### Scenario: O jogo fecha
 
-- **WHEN** o Path of Exile 2 fecha com avisos na fila
-- **THEN** a fila é esvaziada e nada aparece até o jogo voltar
+- **WHEN** o Path of Exile 2 fecha com um aviso na tela e outros na fila
+- **THEN** a pílula some, a fila é esvaziada, e no próximo início o aviso volta se ainda for relevante
 
 ### Requirement: Leitura inicial e reinício
 
@@ -188,7 +257,7 @@ Código: `src-tauri/src/settings.rs` (`ActiveGuideSettings`), `src/lib/SettingsP
 
 ### Requirement: Etapa da campanha na aba Guia
 
-A aba Guia SHALL mostrar, mesmo sem build, o ato atual, a zona atual destacada e os objetivos de cada zona marcados pelo log (feita quando o jogador passou dela; nos atos de ordem livre, quando saiu dela para a seguinte), a prova disponível e os pontos de passiva pendentes.
+A aba Guia SHALL mostrar, mesmo sem build, o ato atual, a zona atual destacada e os objetivos de cada zona marcados pelo log (feita quando o jogador passou dela; nos atos de ordem livre, quando saiu dela para a seguinte), a prova disponível, os pontos de passiva pendentes e os avisos abertos.
 
 Código: `src/lib/CampaignStep.svelte`, `crates/guide/src/active/mod.rs` (`view`)
 

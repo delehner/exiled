@@ -29,7 +29,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domain::inventory::{COLUMNS, ROWS, ScreenRect};
 use domain::{GearTrend, GearVerdict};
@@ -55,11 +55,22 @@ const PILL_START: (f64, f64) = (96.0, 24.0);
 /// The sizes `hud_fit` accepts: an eye alone up to a long price at a large text size.
 const PILL_MIN: (f64, f64) = (20.0, 16.0);
 const PILL_MAX: (f64, f64) = (240.0, 40.0);
-/// The guide pill's first size (the page then fits the window to it, `hud_guide_fit`).
-const GUIDE_SIZE: (f64, f64) = (360.0, 30.0);
-const GUIDE_SIZE_TWO_LINES: (f64, f64) = (380.0, 50.0);
-/// The guide pill sits this far down the game's client area (a share of its height).
-const GUIDE_TOP: f64 = 0.07;
+/// The guide pill's size until the page reports its drawn one (`hud_guide_fit`); the window
+/// stays hidden until then (or [`GUIDE_SHOW_ANYWAY`]), so the player never sees a resize.
+const GUIDE_SIZE: (f64, f64) = (420.0, 30.0);
+const GUIDE_SIZE_TWO_LINES: (f64, f64) = (440.0, 50.0);
+/// A pill whose size never arrives is shown at its first size after this long.
+const GUIDE_SHOW_ANYWAY: Duration = Duration::from_millis(500);
+/// Room added to the measured width, so a subpixel difference never cuts the last letter.
+const GUIDE_SLACK: f64 = 6.0;
+/// The guide pill sits this far down the game's client area (a share of its height): under
+/// the zone name banner and the boss life bar (top center, in the top ~15%), away from the
+/// buffs (top left), the minimap and the quest tracker under it (top right), and well above
+/// the character in the middle of the screen.
+const GUIDE_TOP: f64 = 0.20;
+/// Safety net: at most this many window moves or resizes of the HUD per second; past it
+/// they are skipped and a warning is logged (a resize loop would make the game stutter).
+const MAX_WINDOW_OPS_PER_SEC: u32 = 20;
 /// Gap between the cursor and the HUD, in logical pixels.
 const CURSOR_GAP: f64 = 22.0;
 /// Gap between the inventory grid's edge and the pill, in logical pixels.
@@ -279,6 +290,70 @@ impl PillFit {
     }
 }
 
+/// Counts the HUD window's moves and resizes per second (the safety net of
+/// [`MAX_WINDOW_OPS_PER_SEC`]).
+#[derive(Debug, Default)]
+struct OpBudget {
+    since: Option<Instant>,
+    count: u32,
+    warned: bool,
+}
+
+impl OpBudget {
+    /// Whether one more window operation is allowed at `now`; `Err(count)` the first time a
+    /// second goes over the limit (to log once), `Ok(false)` for the rest of that second.
+    fn take(&mut self, now: Instant) -> Result<bool, u32> {
+        let fresh = self
+            .since
+            .is_none_or(|s| now.saturating_duration_since(s) >= Duration::from_secs(1));
+        if fresh {
+            *self = Self {
+                since: Some(now),
+                count: 0,
+                warned: false,
+            };
+        }
+        self.count += 1;
+        if self.count <= MAX_WINDOW_OPS_PER_SEC {
+            return Ok(true);
+        }
+        if self.warned {
+            Ok(false)
+        } else {
+            self.warned = true;
+            Err(self.count)
+        }
+    }
+}
+
+/// Where the guide pill goes: its window's top center (physical pixels) inside the game's
+/// area, the area's horizontal bounds and the scale. Set when the pill is shown; the pill
+/// is fitted (sized to its drawn width) at most once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct GuidePlace {
+    id: u64,
+    center_x: i32,
+    top: i32,
+    left: i32,
+    right: i32,
+    scale: f64,
+    clickable: bool,
+    fitted: bool,
+    shown: bool,
+}
+
+impl GuidePlace {
+    /// The window's position and size for a pill drawn `width` × `height` logical pixels:
+    /// centered on the anchor, inside the area, with a little slack on the width.
+    fn fit(&self, width: f64, height: f64) -> ((i32, i32), (u32, u32)) {
+        let area = (self.right - self.left).max(1) as f64;
+        let w = ((width + GUIDE_SLACK) * self.scale).ceil().clamp(1.0, area) as i32;
+        let h = (height * self.scale).ceil().clamp(1.0, 400.0 * self.scale) as i32;
+        let x = (self.center_x - w / 2).clamp(self.left, (self.right - w).max(self.left));
+        ((x, self.top), (w as u32, h as u32))
+    }
+}
+
 /// The HUD's state.
 #[derive(Default)]
 pub struct Hud {
@@ -289,6 +364,44 @@ pub struct Hud {
     timer: AtomicU64,
     /// The pointer is over the badge: it stays until the pointer leaves.
     held: AtomicBool,
+    /// The guide pill's place (reset by any other view).
+    guide: Mutex<Option<GuidePlace>>,
+    /// Window moves and resizes this second.
+    ops: Mutex<OpBudget>,
+}
+
+/// Moves and sizes the HUD window, skipping what is already so (a no-op move or resize of a
+/// topmost window still makes the compositor redraw over the game) and what goes over the
+/// per-second budget.
+fn move_window(app: &AppHandle, window: &tauri::WebviewWindow, pos: (i32, i32), size: (u32, u32)) {
+    let same_pos = window.outer_position().is_ok_and(|p| (p.x, p.y) == pos);
+    let same_size = window
+        .inner_size()
+        .is_ok_and(|s| (s.width, s.height) == size);
+    if same_pos && same_size {
+        return;
+    }
+    if let Some(hud) = hud_state(app) {
+        match lock(&hud.ops).take(Instant::now()) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(count) => {
+                log::warn!(
+                    "mini HUD: {count} window moves in one second, skipping the rest of it \
+                     (limit {MAX_WINDOW_OPS_PER_SEC})"
+                );
+                return;
+            }
+        }
+    }
+    // Moved first, then sized: a move to a monitor with another scale makes Windows
+    // rescale the window (as in `overlay.rs`).
+    if !same_pos {
+        let _ = window.set_position(PhysicalPosition::new(pos.0, pos.1));
+    }
+    if !same_size {
+        let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -427,10 +540,7 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
         Some((near_cursor(c.x as i32, c.y as i32, rect, scale, size), size))
     });
     if let Some(((x, y), (w, h))) = placed {
-        // Moved first, then sized: a move to a monitor with another scale makes Windows
-        // rescale the window (as in `overlay.rs`).
-        let _ = window.set_position(PhysicalPosition::new(x, y));
-        let _ = window.set_size(PhysicalSize::new(w, h));
+        move_window(app, &window, (x, y), (w, h));
     }
     let _ = window.set_ignore_cursor_events(true);
     let _ = window.show();
@@ -460,10 +570,7 @@ fn place_pill(app: &AppHandle, placed: Placed) {
     let Some(window) = app.get_webview_window(HUD) else {
         return;
     };
-    // Moved first, then sized: a move to a monitor with another scale makes Windows
-    // rescale the window (as in `overlay.rs`).
-    let _ = window.set_position(PhysicalPosition::new(placed.position.0, placed.position.1));
-    let _ = window.set_size(PhysicalSize::new(placed.size.0, placed.size.1));
+    move_window(app, &window, placed.position, placed.size);
     let _ = window.set_ignore_cursor_events(!placed.clickable);
 }
 
@@ -497,8 +604,7 @@ fn show_over(app: &AppHandle, rect: ScreenRect, clickable: bool) {
     let Some(window) = app.get_webview_window(HUD) else {
         return;
     };
-    let _ = window.set_position(PhysicalPosition::new(rect.x, rect.y));
-    let _ = window.set_size(PhysicalSize::new(rect.width, rect.height));
+    move_window(app, &window, (rect.x, rect.y), (rect.width, rect.height));
     let _ = window.set_ignore_cursor_events(!clickable);
     let _ = window.show();
 }
@@ -509,6 +615,7 @@ fn set_view(app: &AppHandle, view: View) -> bool {
     };
     *lock(&hud.current) = Some(view.clone());
     *lock(&hud.pill) = PillFit::default();
+    *lock(&hud.guide) = None;
     hud.held.store(false, Ordering::SeqCst);
     emit(app, &view);
     true
@@ -572,11 +679,14 @@ pub fn hide(app: &AppHandle) {
         hud.held.store(false, Ordering::SeqCst);
         *lock(&hud.current) = None;
         *lock(&hud.pill) = PillFit::default();
+        *lock(&hud.guide) = None;
     }
     if let Some(w) = app.get_webview_window(HUD) {
         let _ = w.set_ignore_cursor_events(true);
         let _ = w.hide();
     }
+    // A persistent guide prompt the badge or a toast covered comes back.
+    crate::active_guide::hud_free(app);
 }
 
 /// Hides the HUD `after` from now, with a short fade, unless something newer was shown,
@@ -609,16 +719,9 @@ async fn sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
-/// Places the window at the top center of the game's client area (or of the cursor's
-/// monitor when the game's area is unknown), sized for `logical`, without the focus.
-fn show_top_center(app: &AppHandle, logical: (f64, f64), clickable: bool) {
-    if !crate::lifecycle::in_game(app) {
-        return;
-    }
-    let Some(window) = app.get_webview_window(HUD) else {
-        return;
-    };
-    let area = crate::inventory::game::client_rect()
+/// The game's client area (or the cursor's monitor when it is unknown) and its scale.
+fn guide_area(app: &AppHandle) -> Option<(i32, i32, u32, u32, f64)> {
+    let (x, y, width, height) = crate::inventory::game::client_rect()
         .map(|c| (c.x, c.y, c.width, c.height))
         .or_else(|| {
             let c = app.cursor_position().ok()?;
@@ -629,23 +732,13 @@ fn show_top_center(app: &AppHandle, logical: (f64, f64), clickable: bool) {
                 m.size().width,
                 m.size().height,
             ))
-        });
-    if let Some((x, y, width, height)) = area {
-        let scale = app
-            .monitor_from_point(f64::from(x), f64::from(y))
-            .ok()
-            .flatten()
-            .map_or(1.0, |m| m.scale_factor());
-        let (w, h) = (
-            (logical.0 * scale).round() as u32,
-            (logical.1 * scale).round() as u32,
-        );
-        let (px, py) = top_center(x, y, width, height, (w, h));
-        let _ = window.set_position(PhysicalPosition::new(px, py));
-        let _ = window.set_size(PhysicalSize::new(w, h));
-    }
-    let _ = window.set_ignore_cursor_events(!clickable);
-    let _ = window.show();
+        })?;
+    let scale = app
+        .monitor_from_point(f64::from(x), f64::from(y))
+        .ok()
+        .flatten()
+        .map_or(1.0, |m| m.scale_factor());
+    Some((x, y, width, height, scale))
 }
 
 /// Where a `size` window goes at the top center of an area (physical pixels).
@@ -659,7 +752,7 @@ pub fn top_center(x: i32, y: i32, width: u32, height: u32, size: (u32, u32)) -> 
 /// Sets the guide's view unless the HUD shows something the player asked for (the F2
 /// badge, the inventory icons, the calibration): the check and the change happen under one
 /// lock, so a press never loses its badge to a prompt.
-fn set_guide_view(app: &AppHandle, view: View) -> bool {
+fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
     let Some(hud) = hud_state(app) else {
         return false;
     };
@@ -672,35 +765,102 @@ fn set_guide_view(app: &AppHandle, view: View) -> bool {
             return false;
         }
         *current = Some(view.clone());
+        *lock(&hud.pill) = PillFit::default();
+        *lock(&hud.guide) = Some(place);
         hud.held.store(false, Ordering::SeqCst);
+        // An older view's hide timer must not hide a prompt that stays.
+        hud.timer.fetch_add(1, Ordering::SeqCst);
     }
     emit(app, &view);
     true
 }
 
-/// Shows an active guide prompt for `show_for`, then fades it. It takes clicks only when
-/// it has "see in the guide". `false` (nothing shown) when the HUD is not ready, the game
-/// is not running or the HUD shows the F2 badge, the inventory icons or the calibration.
-pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt, show_for: Duration) -> bool {
+/// Shows an active guide prompt until the player marks it done or dismisses it, or the
+/// guide closes it ([`hide_guide`]): no timer. The window is placed at its first size while
+/// hidden and shown once the page reports the pill's drawn size (`hud_guide_fit`, once per
+/// pill), or after [`GUIDE_SHOW_ANYWAY`]: the player never sees it resize. It takes clicks
+/// (✓, ✕, "see in the guide") on the pill only: the window is exactly the pill. `false`
+/// (nothing shown) when the HUD is not ready, the game is not running or the HUD shows the
+/// F2 badge, the inventory icons or the calibration.
+pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     if !crate::lifecycle::in_game(app) {
         return false;
     }
-    let clickable = prompt.guide;
     let two_lines = matches!(prompt.body, guide::active::Body::Map { .. });
-    if !set_guide_view(app, View::Guide(GuidePill { id, prompt })) {
+    let Some(window) = app.get_webview_window(HUD) else {
+        return false;
+    };
+    let Some((x, y, width, height, scale)) = guide_area(app) else {
+        return false;
+    };
+    let first = if two_lines {
+        GUIDE_SIZE_TWO_LINES
+    } else {
+        GUIDE_SIZE
+    };
+    let size = physical(first, scale);
+    let (px, py) = top_center(x, y, width, height, size);
+    let place = GuidePlace {
+        id,
+        center_x: px + (size.0.min(width) / 2) as i32,
+        top: py,
+        left: x,
+        right: x + width as i32,
+        scale,
+        clickable: true,
+        fitted: false,
+        shown: false,
+    };
+    if !set_guide_view(app, View::Guide(GuidePill { id, prompt }), place) {
         return false;
     }
-    show_top_center(
-        app,
-        if two_lines {
-            GUIDE_SIZE_TWO_LINES
-        } else {
-            GUIDE_SIZE
-        },
-        clickable,
-    );
-    hide_after(app, show_for);
+    log::debug!("active guide: prompt {id} placed, waiting for its size");
+    // The page may still show an older view: hide it first, then place the window while
+    // hidden (no visible jump). Clicks go through until the pill is sized.
+    let _ = window.hide();
+    let _ = window.set_ignore_cursor_events(true);
+    move_window(app, &window, (px, py), size);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        sleep(GUIDE_SHOW_ANYWAY).await;
+        show_guide_window(&app, id);
+    });
     true
+}
+
+/// The id of the guide pill on screen (`None`: the HUD shows something else or nothing).
+pub fn guide_id(app: &AppHandle) -> Option<u64> {
+    let hud = hud_state(app)?;
+    match lock(&hud.current).as_ref()? {
+        View::Guide(g) => Some(g.id),
+        _ => None,
+    }
+}
+
+/// Closes the guide pill `id` with its fade (no-op when the HUD shows something else).
+pub fn hide_guide(app: &AppHandle, id: u64) {
+    if guide_id(app) == Some(id) {
+        hide_after(app, Duration::ZERO);
+    }
+}
+
+/// Shows the guide pill `id`'s window, once (no-op when it is gone or already shown).
+fn show_guide_window(app: &AppHandle, id: u64) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
+    {
+        let mut place = lock(&hud.guide);
+        match place.as_mut() {
+            Some(p) if p.id == id && !p.shown => p.shown = true,
+            _ => return,
+        }
+    }
+    if crate::lifecycle::in_game(app)
+        && let Some(window) = app.get_webview_window(HUD)
+    {
+        let _ = window.show();
+    }
 }
 
 /// Shows a toast for a couple of seconds; clicks go through it.
@@ -736,6 +896,7 @@ pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: 
         None
     };
     *lock(&hud.current) = Some(view.clone());
+    *lock(&hud.guide) = None;
     let placed = lock(&hud.pill).anchor(id, anchor);
     hud.held.store(false, Ordering::SeqCst);
     if let Some(placed) = placed {
@@ -936,33 +1097,39 @@ pub fn hud_open_guide(app: AppHandle) {
     }
 }
 
-/// The guide pill's drawn size (logical pixels): the window takes it, keeping its top
-/// center, so no empty part of it covers the game. Only for the pill `id` still shown.
+/// The guide pill's drawn size (logical pixels): the window takes it once, centered on the
+/// pill's anchor, and shows. Idempotent: ignored for another pill, for a pill already
+/// fitted, and for a size that is not usable, so a re-render can never start a resize loop.
 #[tauri::command]
 pub fn hud_guide_fit(app: AppHandle, id: u64, width: f64, height: f64) {
     let Some(hud) = hud_state(&app) else {
         return;
     };
-    if !matches!(lock(&hud.current).as_ref(), Some(View::Guide(g)) if g.id == id) {
-        return;
-    }
-    let Some(window) = app.get_webview_window(HUD) else {
-        return;
-    };
     if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
         return;
     }
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let (w, h) = (
-        (width.min(900.0) * scale).ceil() as u32,
-        (height.min(200.0) * scale).ceil() as u32,
-    );
-    let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+    let place = {
+        let current = lock(&hud.current);
+        if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
+            return;
+        }
+        let mut guide = lock(&hud.guide);
+        match guide.as_mut() {
+            Some(p) if p.id == id && !p.fitted => {
+                p.fitted = true;
+                *p
+            }
+            _ => return,
+        }
+    };
+    let Some(window) = app.get_webview_window(HUD) else {
         return;
     };
-    let x = pos.x + (i64::from(size.width) - i64::from(w)) as i32 / 2;
-    let _ = window.set_size(PhysicalSize::new(w, h));
-    let _ = window.set_position(PhysicalPosition::new(x, pos.y));
+    let (pos, size) = place.fit(width.min(1200.0), height.min(200.0));
+    log::debug!("active guide: prompt {id} fitted to {}x{}", size.0, size.1);
+    move_window(&app, &window, pos, size);
+    let _ = window.set_ignore_cursor_events(!place.clickable);
+    show_guide_window(&app, id);
 }
 
 /// The pointer entered (`true`) or left the badge: the badge stays while the pointer is on
@@ -973,6 +1140,10 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
         return;
     };
     if lock(&hud.current).is_none() {
+        return;
+    }
+    // The guide's prompt stays until ✓ or ✕: leaving it starts no timer.
+    if matches!(lock(&hud.current).as_ref(), Some(View::Guide(_))) {
         return;
     }
     hud.held.store(hold, Ordering::SeqCst);
@@ -1195,10 +1366,50 @@ mod tests {
 
     #[test]
     fn guide_pill_at_the_top_center_of_the_game() {
-        assert_eq!(top_center(0, 0, 1920, 1080, (360, 30)), (780, 76));
+        // 20% down: under the zone name banner and the boss life bar.
+        assert_eq!(top_center(0, 0, 1920, 1080, (360, 30)), (780, 216));
         // A window on a second monitor to the left, and a pill wider than the area.
-        assert_eq!(top_center(-2560, 0, 2560, 1440, (400, 30)), (-1480, 101));
-        assert_eq!(top_center(10, 10, 200, 100, (360, 30)), (10, 17));
+        assert_eq!(top_center(-2560, 0, 2560, 1440, (400, 30)), (-1480, 288));
+        assert_eq!(top_center(10, 10, 200, 100, (360, 30)), (10, 30));
+    }
+
+    #[test]
+    fn the_guide_pill_fits_its_full_width_centered_once() {
+        let place = GuidePlace {
+            id: 1,
+            center_x: 960,
+            top: 216,
+            left: 0,
+            right: 1920,
+            scale: 1.5,
+            clickable: true,
+            fitted: false,
+            shown: false,
+        };
+        // 500 logical + slack at 150%: wider than the first size, centered on the anchor.
+        let ((x, y), (w, h)) = place.fit(500.0, 27.0);
+        assert_eq!((w, h), (759, 41));
+        assert_eq!(y, 216);
+        assert_eq!(x, 960 - 759 / 2);
+        // Wider than the game: kept inside it.
+        let ((x, _), (w, _)) = place.fit(5000.0, 27.0);
+        assert_eq!((x, w), (0, 1920));
+        // The same size gives the same place (a second fit would be a no-op anyway).
+        assert_eq!(place.fit(500.0, 27.0), place.fit(500.0, 27.0));
+    }
+
+    #[test]
+    fn window_operations_are_capped_per_second_with_one_warning() {
+        let mut b = OpBudget::default();
+        let t0 = Instant::now();
+        for _ in 0..MAX_WINDOW_OPS_PER_SEC {
+            assert_eq!(b.take(t0), Ok(true));
+        }
+        assert_eq!(b.take(t0), Err(MAX_WINDOW_OPS_PER_SEC + 1), "warns once");
+        assert_eq!(b.take(t0 + Duration::from_millis(500)), Ok(false));
+        assert_eq!(b.take(t0 + Duration::from_millis(999)), Ok(false));
+        // A new second starts over.
+        assert_eq!(b.take(t0 + Duration::from_secs(1)), Ok(true));
     }
 
     #[test]

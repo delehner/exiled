@@ -565,9 +565,15 @@ fn the_queue_keeps_one_place_and_a_few_reminders() {
         "b",
         "the oldest reminder was dropped first"
     );
-    // Stale ones are skipped.
-    assert!(q.pop(5 + queue::STALE_SECS + 10).is_none());
+    // Reminders wait as long as they are relevant: not stale.
+    assert_eq!(q.pop(5 + queue::STALE_SECS + 10).unwrap().key, "r2");
+    // The shell drops the ones the log resolved.
+    q.retain(|p| p.key != "r3");
     assert!(q.is_empty());
+    // A place prompt goes stale.
+    q.push(100, zone("c"));
+    assert!(q.head_is_a_place());
+    assert!(q.pop(100 + queue::STALE_SECS + 1).is_none());
 }
 
 #[test]
@@ -575,19 +581,125 @@ fn a_prompt_the_hud_refused_stays_at_the_head_until_stale() {
     let mut q = Queue::default();
     let p = |k: &str| Prompt {
         key: k.into(),
-        category: Category::Level,
-        guide: true,
-        body: Body::Passives { points: 1 },
+        category: Category::Map,
+        guide: false,
+        body: Body::Content {
+            area: k.into(),
+            mechanic: Mechanic::Breach,
+        },
     };
     q.push(0, p("a"));
-    q.push(1, p("b"));
+    q.push(
+        1,
+        Prompt {
+            key: "b".into(),
+            category: Category::Reminder,
+            guide: true,
+            body: Body::Passives { points: 1 },
+        },
+    );
     // Peeked (the HUD refused it): still first, nothing lost.
     assert_eq!(q.peek(2).unwrap().key, "a");
     assert_eq!(q.peek(3).unwrap().key, "a");
     assert_eq!(q.len(), 2);
     // Shown: taken.
     assert_eq!(q.pop(4).unwrap().key, "a");
-    // Too old to show: dropped by the peek.
-    assert!(q.peek(1 + queue::STALE_SECS + 1).is_none());
-    assert!(q.is_empty());
+    // A reminder is never stale; a place prompt is (see the test above).
+    assert_eq!(q.peek(1 + queue::STALE_SECS + 1).unwrap().key, "b");
+}
+
+#[test]
+fn a_zone_prompt_closes_itself_when_the_log_shows_the_zone_left_forward() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let zone = p[0].clone();
+    assert!(r.guide.relevant(&zone));
+    assert_eq!(r.guide.open_prompts().len(), 1);
+    r.live(&[": You have entered The Grelwood."]);
+    assert!(!r.guide.relevant(&zone), "left forward: done");
+    assert!(r.guide.open_prompts().iter().all(|o| o.key != zone.key));
+}
+
+#[test]
+fn done_marks_the_zone_in_the_guide_and_survives_a_restart() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Mud Burrow."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert!(r.guide.open_prompts().is_empty());
+    let view = r.guide.view();
+    assert!(
+        view.zones
+            .iter()
+            .find(|z| z.area == "Mud Burrow")
+            .unwrap()
+            .done
+    );
+    assert_eq!(r.guide.marked(), ["Mud Burrow"]);
+    // A new session restores the marks: no zone prompt for a zone marked done.
+    let mut again = Run::new();
+    again.guide.set_marked(&r.guide.marked());
+    assert!(again.live(&[": You have entered Mud Burrow."]).is_empty());
+    assert!(!again.guide.mark_done("nothing:open"));
+}
+
+#[test]
+fn dismiss_hides_a_prompt_until_the_next_zone_or_level() {
+    let mut r = Run::new();
+    r.cfg.cooldown_secs = MIN_COOLDOWN_SECS;
+    r.backfill(&[": Test_Char (Warrior) is now level 7"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    r.live(&[": Test_Char (Warrior) is now level 8"]);
+    let entered = r.now;
+    let idle = r.guide.tick(entered + IDLE_SECS + 1, &r.cfg).unwrap();
+    r.guide.shown(&idle, entered + IDLE_SECS + 1);
+    r.guide.dismiss(&idle.key);
+    assert!(!r.guide.relevant(&idle));
+    // Long after any cooldown, still in the same zone: not back.
+    assert!(r.guide.tick(entered + 10_000, &r.cfg).is_none());
+    // A level-up starts over: the reminder may come back.
+    r.live(&[": Test_Char (Warrior) is now level 9"]);
+    let later = r.now;
+    assert!(r.guide.tick(later + 10_000, &r.cfg).is_some());
+}
+
+#[test]
+fn a_level_prompt_closes_once_the_point_is_spent() {
+    let mut r = Run::new();
+    r.backfill(&[": Test_Char (Warrior) is now level 3"]);
+    let p = r.live(&[": Test_Char (Warrior) is now level 4"]);
+    assert!(r.guide.relevant(&p[0]));
+    r.live(&["Successfully allocated passive skill id: test_node1, name: Test Node"]);
+    assert!(!r.guide.relevant(&p[0]));
+}
+
+#[test]
+fn done_on_the_trial_stops_its_reminder() {
+    let mut r = Run::new();
+    r.live(&[
+        ": Test_Char (Warrior) is now level 22",
+        ": You have entered Traitor's Passage.",
+        ": You have entered The Halani Gates.",
+    ]);
+    let p = r.live(&[": You have entered The Ardura Caravan."]);
+    let trial = p
+        .iter()
+        .find(|p| matches!(p.body, Body::Trial { .. }))
+        .unwrap();
+    assert!(r.guide.mark_done(&trial.key));
+    assert_eq!(r.guide.view().trial, None);
+}
+
+#[test]
+fn reminders_about_leaving_a_zone_last_until_the_next_entry() {
+    let mut r = Run::new();
+    r.live(&[": You have entered Clearfell."]);
+    let p = r.live(&[": You have entered The Grelwood."]);
+    let side = p
+        .iter()
+        .find(|p| matches!(p.body, Body::SkippedSide { .. }))
+        .unwrap()
+        .clone();
+    assert!(r.guide.relevant(&side));
+    r.live(&[": You have entered The Red Vale."]);
+    assert!(!r.guide.relevant(&side));
 }

@@ -57,6 +57,10 @@ export const ACTIVE_GUIDE: GuideState = {
     class: "Ranger",
     passives_pending: 1,
     trial: null,
+    open: [
+      { key: "zone:the grim tangle", category: "zone", guide: true, body: { kind: "zone", area: "The Grim Tangle", act: 1, task: { kind: "boss", name: "The Rotten Druid" }, waypoint: true, next: "Cemetery of the Eternals" } },
+      { key: "idle", category: "reminder", guide: true, body: { kind: "passives", points: 1 } },
+    ],
     zones: [
       zone("The Riverbank", true, { waypoint: false, tasks: [{ task: { kind: "boss", name: "The Bloated Miller" }, done: true }] }),
       zone("Clearfell Encampment", false, { town: true }),

@@ -7,8 +7,11 @@
   // One prompt of the active guide (change `active-guide`) in the mini HUD: exiled's eye
   // and one line (two for a map's notes), the same eye pill as the F2 badge. Rust places it
   // at the top center of the game, fades it and queues the next one; this only draws it,
-  // reports its drawn size (`hud_guide_fit`, so no empty window covers the game) and offers
+  // reports its drawn size once (`hud_guide_fit`: Rust then sizes the window to it and shows
+  // it; it never resizes again for the same pill, so there is no resize loop) and offers
   // "see in the guide" when the prompt has one. Nothing here is sent to the game.
+  // The pill is drawn at its full width whatever the window's size (no max-width tied to
+  // the window): a window still at an older view's size must not make it measure narrow.
   let { id, prompt, fading = false }: { id: number; prompt: GuidePrompt; fading?: boolean } = $props();
 
   const lines = $derived.by(() => {
@@ -24,25 +27,31 @@
   });
 
   let pill = $state<HTMLElement | null>(null);
-  function fit() {
-    if (!pill) return;
-    const r = pill.getBoundingClientRect();
-    invoke("hud_guide_fit", { id, width: r.width, height: r.height }).catch(() => {});
-  }
+  // Measured once per pill, after the fonts are in (a fallback font would measure narrow),
+  // on the next frame. No ResizeObserver: the window's resize must never measure again.
   $effect(() => {
-    void lines;
-    void id;
-    fit();
-  });
-  $effect(() => {
-    if (!pill) return;
-    const observer = new ResizeObserver(() => fit());
-    observer.observe(pill);
-    return () => observer.disconnect();
+    const el = pill;
+    if (!el) return;
+    let cancelled = false;
+    const fontsReady = document.fonts?.ready ?? Promise.resolve();
+    fontsReady.then(() =>
+      requestAnimationFrame(() => {
+        if (cancelled) return;
+        const r = el.getBoundingClientRect();
+        invoke("hud_guide_fit", { id, width: r.width, height: r.height }).catch(() => {});
+      }),
+    );
+    return () => {
+      cancelled = true;
+    };
   });
 
   const openGuide = () => invoke("hud_open_guide").catch((e) => console.warn("could not open the guide", e));
-  const hold = (on: boolean) => invoke("hud_hold", { hold: on }).catch(() => {});
+  // The prompt stays until one of these (or the log shows it done): ✓ marks the step done
+  // in the guide, ✕ hides it until the next zone or level.
+  const done = () => invoke("active_guide_done", { key: prompt.key }).catch((e) => console.warn("could not mark it done", e));
+  const dismiss = () =>
+    invoke("active_guide_dismiss", { key: prompt.key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
 
 <div
@@ -52,8 +61,6 @@
   class:fading
   role="status"
   {title}
-  onpointerenter={() => prompt.guide && hold(true)}
-  onpointerleave={() => prompt.guide && hold(false)}
 >
   <img class="eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
   <span class="text">
@@ -64,6 +71,19 @@
   {#if prompt.guide}
     <button class="see" onclick={openGuide}>{t("activeGuide.see")}</button>
   {/if}
+  <span class="acts">
+    <button class="act ok" onclick={done} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>
+      <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.2 6.4 4.8 9 9.8 3.2" /></svg>
+    </button>
+    <button
+      class="act no"
+      onclick={dismiss}
+      title={t("activeGuide.dismissHint")}
+      aria-label={t("activeGuide.dismiss")}
+    >
+      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M3 3l6 6M9 3 3 9" /></svg>
+    </button>
+  </span>
 </div>
 
 <style>
@@ -78,7 +98,6 @@
     align-items: center;
     gap: 6px;
     width: max-content;
-    max-width: 100vw;
     min-height: 24px;
     margin: 0;
     padding: 2px 4px 2px 2px;
@@ -144,6 +163,44 @@
     border-color: var(--primary);
   }
   .see:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+  .act {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .act svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .act.ok:hover {
+    color: var(--success);
+    border-color: currentColor;
+  }
+  .act.no:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+  .act:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }

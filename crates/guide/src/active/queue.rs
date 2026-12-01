@@ -6,7 +6,9 @@ use super::{Body, Category, Prompt};
 
 /// How many prompts may wait behind the visible one.
 pub const MAX_WAITING: usize = 3;
-/// A prompt that waited this long (the HUD was busy with a price badge) is dropped.
+/// A prompt about a place that waited this long (the HUD was busy with a price badge) is
+/// dropped: the player has moved on. Reminders wait as long as they are relevant (the shell
+/// drops the ones the log resolved, [`Queue::retain`]).
 pub const STALE_SECS: u64 = 30;
 
 /// Prompts in the order they came, with when they came.
@@ -22,7 +24,21 @@ fn about_the_place(p: &Prompt) -> bool {
     )
 }
 
+fn stale(p: &Prompt, at: u64, now: u64) -> bool {
+    about_the_place(p) && now.saturating_sub(at) > STALE_SECS
+}
+
 impl Queue {
+    /// Keeps only the prompts `keep` accepts (the ones still relevant).
+    pub fn retain(&mut self, mut keep: impl FnMut(&Prompt) -> bool) {
+        self.items.retain(|(_, p)| keep(p));
+    }
+
+    /// Whether the next prompt is about a place (it replaces a shown one).
+    pub fn head_is_a_place(&self) -> bool {
+        self.items.front().is_some_and(|(_, p)| about_the_place(p))
+    }
+
     /// Adds a prompt. A prompt about where the player is replaces the waiting ones about
     /// an older place (they moved on); the same key replaces the older copy; beyond
     /// [`MAX_WAITING`] the oldest goes, reminders first.
@@ -45,11 +61,7 @@ impl Queue {
     /// The next prompt to show, without taking it (stale ones are dropped first): it stays
     /// at the head until [`Queue::pop`] confirms the HUD showed it.
     pub fn peek(&mut self, now: u64) -> Option<&Prompt> {
-        while self
-            .items
-            .front()
-            .is_some_and(|(at, _)| now.saturating_sub(*at) > STALE_SECS)
-        {
+        while self.items.front().is_some_and(|(at, p)| stale(p, *at, now)) {
             self.items.pop_front();
         }
         self.items.front().map(|(_, p)| p)
@@ -58,7 +70,7 @@ impl Queue {
     /// Takes the next prompt to show, skipping stale ones.
     pub fn pop(&mut self, now: u64) -> Option<Prompt> {
         while let Some((at, p)) = self.items.pop_front() {
-            if now.saturating_sub(at) <= STALE_SECS {
+            if !stale(&p, at, now) {
                 return Some(p);
             }
         }

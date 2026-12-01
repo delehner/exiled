@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "hud",
-  "description": "Mini HUD: listens to the hud and hud-fade events and calls only its own commands (the badge, the guide pill, the calibration clicks) and the currency icons and rates its prices are drawn with. It never moves, resizes or shows itself: it only reports the pill's drawn size (hud_fit, hud_guide_fit), and Rust sizes and places the window within a pill's bounds.",
+  "description": "Mini HUD: listens to the hud and hud-fade events and calls only its own commands (the badge, the guide pill with its done and dismiss buttons, the calibration clicks) and the currency icons and rates its prices are drawn with. It never moves, resizes or shows itself: it only reports the pill's drawn size (hud_fit, hud_guide_fit), and Rust sizes and places the window within a pill's bounds.",
   "windows": ["hud"],
   "permissions": [
     "core:event:default",
@@ -11,6 +11,8 @@
     "allow-hud-fit",
     "allow-hud-open-guide",
     "allow-hud-guide-fit",
+    "allow-active-guide-done",
+    "allow-active-guide-dismiss",
     "allow-inventory-calibrate-click",
     "allow-inventory-calibrate-cancel",
     "allow-get-currency-rates",

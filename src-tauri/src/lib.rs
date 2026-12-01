@@ -438,6 +438,8 @@ pub fn run() {
             hud::hud_fit,
             hud::hud_open_guide,
             hud::hud_guide_fit,
+            active_guide::active_guide_done,
+            active_guide::active_guide_dismiss,
             active_guide::get_active_guide,
             inventory::inventory_calibrate_start,
             inventory::inventory_calibrate_click,
