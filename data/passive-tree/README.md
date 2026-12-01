@@ -1,6 +1,6 @@
 # Passive tree data (build guide)
 
-Only `manifest.json` is committed. The data file it names is generated from Grinding Gear Games' official export ([`grindinggear/poe2-skilltree-export`](https://github.com/grindinggear/poe2-skilltree-export)), published by the release workflow to `https://exiled.denilsonlehner.com/updates/data/passive-tree/<file>`, and downloaded by the app the first time the guide opens. The app uses it only when its SHA-256 matches this manifest (compiled into the app). Research, license and alternatives: [`docs/research/passive-tree-data.md`](../../docs/research/passive-tree-data.md). Attribution: [`../NOTICE`](../NOTICE).
+Only `manifest.json` is committed. The data file it names is generated from Grinding Gear Games' official export ([`grindinggear/poe2-skilltree-export`](https://github.com/grindinggear/poe2-skilltree-export)), published by the release workflow to `https://exiledoverlay.com/updates/data/passive-tree/<file>`, and downloaded by the app the first time the guide opens. The app uses it only when its SHA-256 matches this manifest (compiled into the app). Research, license and alternatives: [`docs/research/passive-tree-data.md`](../../docs/research/passive-tree-data.md). Attribution: [`../NOTICE`](../NOTICE).
 
 ## Update to a new game version
 

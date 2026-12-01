@@ -6,9 +6,9 @@ exiled runs on Windows 10 and 11, next to Path of Exile 2.
 
 ## 1. Download the installer
 
-Download the latest release, 0.1.0: [`exiled_0.1.0_x64-setup.exe`](https://exiled.denilsonlehner.com/updates/exiled_0.1.0_x64-setup.exe).
+Download the latest release, 0.1.0: [`exiled_0.1.0_x64-setup.exe`](https://exiledoverlay.com/updates/exiled_0.1.0_x64-setup.exe).
 
-You only download it once: after installing, exiled updates itself (see [Updates](#updates)). The current version is always listed in [`latest.json`](https://exiled.denilsonlehner.com/updates/latest.json) (`platforms.windows-x86_64.url`).
+You only download it once: after installing, exiled updates itself (see [Updates](#updates)). The current version is always listed in [`latest.json`](https://exiledoverlay.com/updates/latest.json) (`platforms.windows-x86_64.url`).
 
 ### Test builds from CI
 
@@ -88,7 +88,7 @@ With a build imported, click the **Guide** tab. It shows the next steps of the b
 
 - **Your level:** type it in **My level** and click **Set**, or leave it empty: with **Read game log** on, the guide follows your level and zone from `Client.txt` by itself (nothing from the log leaves your computer unless you accept the **Gameplay** toggle of the telemetry terms, which sends level, areas and deaths as numbers, never names or chat); otherwise it uses the build's level. **Follow game log / build** clears a typed level.
 - **Stages and levels:** the guide uses Path of Building's passive tree specs, skill sets and item sets as levelling stages, in order. Name them with a level or act ("Level 1-12", "Act 2") to place each stage; without one, passive points are spread between level 1 and the build's level (an estimate), gear uses the item's level requirement, and the first skill set starts at level 1.
-- **Passive order:** the first time the guide opens, exiled downloads the passive tree data (about 600 KB, Grinding Gear Games' official export, from `exiled.denilsonlehner.com`) and checks it against a hash built into the app. With it, each stage's passives are listed in order as connected paths from your class start, one notable, keystone or jewel socket at a time: life and defence notables and the ones for your main skill's damage (from the skill's name, your main weapon and the damage types the build's notables repeat) come before the rest, keystones when they are close; without the data (offline, or before it is published), each stage lists its passives without order or names, and the guide says so.
+- **Passive order:** the first time the guide opens, exiled downloads the passive tree data (about 600 KB, Grinding Gear Games' official export, from `exiledoverlay.com`) and checks it against a hash built into the app. With it, each stage's passives are listed in order as connected paths from your class start, one notable, keystone or jewel socket at a time: life and defence notables and the ones for your main skill's damage (from the skill's name, your main weapon and the damage types the build's notables repeat) come before the rest, keystones when they are close; without the data (offline, or before it is published), each stage lists its passives without order or names, and the guide says so.
 - **See the tree in game:** Path of Exile 2 has an in-game **Build Planner** that loads `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`. **Save .build** in the guide opens a Save dialog in that folder (in Documents when it does not exist; exiled creates no folder) with the build's name; nothing is written unless you click Save, and Windows asks before replacing a file. The file has the passive tree only (no skills or items, which need data from Path of Building); Path of Building 2's **Import/Export Build** → **Export to in-game build planner** writes a fuller one. The format follows Path of Building 2's exporter; the in-game steps may change with patches.
 - **Gear for your level:** the build's items (the last item set in Path of Building) are the long-term **Goal**. For your level (typed, from the game log, or the build's), **Gear for level N** suggests per slot an item you can wear now: rare or magic, same item class, with the slot's main stats (life and resistances first, at most three) at a share of the goal's values that grows with your level (20% early, 70% at the build's level, the budget tier). **Price it** runs one trade search for it (trade pricing on, nothing searched without the click); the goal shows its budget price from the last **Price this build**.
 
@@ -254,7 +254,7 @@ Off by default. The box **Share anonymous item data to improve crafting odds** a
 
 ### Updates
 
-Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiled.denilsonlehner.com/updates/latest.json` at startup and when you click **Check for updates** in the settings or in the tray menu. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, and offer the latest release when it is newer than the build.
+Released versions update themselves, with your consent ([ADR 0003](adr/0003-auto-update.md)). exiled checks `https://exiledoverlay.com/updates/latest.json` at startup and when you click **Check for updates** in the settings or in the tray menu. When a newer version exists, a small banner offers **Install and restart**; nothing is downloaded until you click it. The installer runs with a progress bar and reopens exiled. Dismiss the banner (×) to keep the current version for now. Test builds from CI check too, and offer the latest release when it is newer than the build.
 
 ### Quit
 

@@ -166,7 +166,7 @@ fn client() -> reqwest::Client {
         .user_agent(concat!(
             "exiled/",
             env!("CARGO_PKG_VERSION"),
-            " (+https://exiled.denilsonlehner.com)"
+            " (+https://exiledoverlay.com)"
         ))
         .build()
         .expect("valid reqwest client")

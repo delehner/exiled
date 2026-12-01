@@ -1,6 +1,8 @@
 # Releasing exiled
 
-A release is a signed NSIS installer published to the auto-update endpoint `https://exiled.denilsonlehner.com/updates/latest.json` ([ADR 0003](adr/0003-auto-update.md)). Installed apps see it on their next start (or "Check for updates") and offer "Install and restart".
+A release is a signed NSIS installer published to the auto-update endpoint `https://exiledoverlay.com/updates/latest.json` ([ADR 0003](adr/0003-auto-update.md)). Installed apps see it on their next start (or "Check for updates") and offer "Install and restart".
+
+The old host `exiled.denilsonlehner.com` serves the same bucket from its own distribution until at least 2027-06-11 ([ADR 0011](adr/0011-domain-exiledoverlay.md)); `release.yml` invalidates both. `latest.json` points the installer at `exiledoverlay.com`.
 
 ## One-time setup
 
@@ -29,7 +31,7 @@ Releases are cut by the `release-manager` agent (delehner-core plugin), authoriz
    ```
 
    The tag message becomes the release notes in `latest.json`; with a lightweight tag or an empty message, the `CHANGELOG.md` section is used, then `exiled X.Y.Z`. `--cleanup=whitespace` keeps Markdown headings (`#` lines) in the notes. A pushed tag is never deleted, moved or force-pushed; a mistake is fixed forward with the next version.
-4. **Verify (agent):** watch the **App: Release** run to the end, then check that `https://exiled.denilsonlehner.com/updates/latest.json` shows `X.Y.Z` and that its `platforms.windows-x86_64.url` (the installer) answers `200`.
+4. **Verify (agent):** watch the **App: Release** run to the end, then check that `https://exiledoverlay.com/updates/latest.json` shows `X.Y.Z` and that its `platforms.windows-x86_64.url` (the installer) answers `200`.
 
 ## What CI does
 

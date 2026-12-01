@@ -1,5 +1,5 @@
 //! Auto-update (ADR 0003): the official Tauri updater, fed by
-//! `https://exiled.denilsonlehner.com/updates/latest.json`.
+//! `https://exiledoverlay.com/updates/latest.json` (the old host keeps serving it, see ADR 0011).
 //!
 //! The app checks once at startup, in the background, and again when asked (the
 //! `check_update` command, or [`check_in_background`] from elsewhere in the shell). Nothing
@@ -20,8 +20,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-/// Host of the update endpoint and of every installer it may point at.
-const SITE_HOST: &str = "exiled.denilsonlehner.com";
+/// Host of the update endpoint (ADR 0011).
+const SITE_HOST: &str = "exiledoverlay.com";
+/// Host of the endpoint before ADR 0011. Builds already installed only trust installers on
+/// it; this build accepts both, and `latest.json` points at the new host from 1.0.
+const LEGACY_SITE_HOST: &str = "exiled.denilsonlehner.com";
 /// Value of `plugins.updater.pubkey` in `tauri.conf.json` until the real key is committed.
 /// Builds still carrying it never contact the endpoint (and the release workflow refuses
 /// to publish them).
@@ -174,7 +177,7 @@ async fn find_update(app: &AppHandle) -> Result<Option<Update>, String> {
     };
     if !is_trusted_download(&update.download_url) {
         return Err(format!(
-            "the update is not hosted on {SITE_HOST}; ignoring it"
+            "the update is not hosted on {SITE_HOST} or {LEGACY_SITE_HOST}; ignoring it"
         ));
     }
     // The check's timeout is not carried over to the download.
@@ -207,10 +210,12 @@ fn pubkey_is_set(pubkey: &str) -> bool {
     !pubkey.is_empty() && !pubkey.starts_with(PUBKEY_PLACEHOLDER)
 }
 
-/// Installers are only downloaded over HTTPS from our own site, whatever `latest.json`
-/// says.
+/// Installers are only downloaded over HTTPS from our own site (current or legacy host),
+/// whatever `latest.json` says.
 fn is_trusted_download(url: &Url) -> bool {
-    url.scheme() == "https" && url.host_str() == Some(SITE_HOST) && url.port().is_none()
+    url.scheme() == "https"
+        && matches!(url.host_str(), Some(SITE_HOST | LEGACY_SITE_HOST))
+        && url.port().is_none()
 }
 
 #[cfg(test)]
@@ -233,20 +238,24 @@ mod tests {
     fn only_https_downloads_from_our_site_are_trusted() {
         let trusted = |s: &str| is_trusted_download(&Url::parse(s).expect("valid test URL"));
         assert!(trusted(
+            "https://exiledoverlay.com/updates/exiled_0.2.0_x64-setup.exe"
+        ));
+        assert!(trusted(
             "https://exiled.denilsonlehner.com/updates/exiled_0.2.0_x64-setup.exe"
         ));
         assert!(!trusted(
-            "http://exiled.denilsonlehner.com/updates/exiled_0.2.0_x64-setup.exe"
+            "https://api.exiledoverlay.com/updates/exiled_0.2.0_x64-setup.exe"
+        ));
+        assert!(!trusted(
+            "http://exiledoverlay.com/updates/exiled_0.2.0_x64-setup.exe"
         ));
         assert!(!trusted(
             "https://example.com/updates/exiled_0.2.0_x64-setup.exe"
         ));
         assert!(!trusted(
-            "https://exiled.denilsonlehner.com.example.com/updates/x.exe"
+            "https://exiledoverlay.com.example.com/updates/x.exe"
         ));
-        assert!(!trusted(
-            "https://exiled.denilsonlehner.com:8443/updates/x.exe"
-        ));
+        assert!(!trusted("https://exiledoverlay.com:8443/updates/x.exe"));
     }
 
     #[test]

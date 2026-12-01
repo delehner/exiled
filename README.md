@@ -8,7 +8,7 @@ Support: exiled is free; if it helps you, you can [buy me a coffee](https://buym
 
 ## Install
 
-Windows 10 or 11. Download the installer of the latest release, 0.1.0: [`exiled_0.1.0_x64-setup.exe`](https://exiled.denilsonlehner.com/updates/exiled_0.1.0_x64-setup.exe). After that, exiled updates itself (it asks before installing). See [`docs/install.md`](docs/install.md) for setup and usage.
+Windows 10 or 11. Download the installer of the latest release, 0.1.0: [`exiled_0.1.0_x64-setup.exe`](https://exiledoverlay.com/updates/exiled_0.1.0_x64-setup.exe). After that, exiled updates itself (it asks before installing). See [`docs/install.md`](docs/install.md) for setup and usage.
 
 ## Status
 
@@ -53,7 +53,7 @@ exiled is strictly read-only and follows the [GGG third-party policy](https://ww
 - A pasted build code is decoded locally and saved in the app's config folder; build site links (pobb.in, poe.ninja) are never opened. The last build price (`build-price.json`, keyed by a hash of the code) and the wealth snapshots (`wealth.json`) are saved there too and never leave your machine.
 - Clipboard text that is not a Path of Exile item is discarded and never logged.
 - It shows game icons (currencies, the base unit, items) from GGG's CDN, `web.poecdn.com`, at the image addresses GGG's trade site and poe2scout return. It fetches an image only for a view that shows it, one plain HTTPS request per image; the request carries the image's address and the app's version, like any web request, so GGG's CDN sees your IP address. Nothing about your items, account or prices is sent. With the trade setting on, it also reads the trade site's static item list once per session (no search) for icon addresses. Images are kept in the app's cache folder (at most 32 MB, least recently used removed first), and when one is not available the app shows the text name or the SVG icon instead.
-- It checks `exiled.denilsonlehner.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". The first time you open the build guide it downloads the passive tree data from the same site (checked against a hash built into the app).
+- It checks `exiledoverlay.com` for updates at startup and when you ask, and installs one only after you click "Install and restart". The first time you open the build guide it downloads the passive tree data from the same site (checked against a hash built into the app).
 - Telemetry is off by default. The **Share anonymous item data to improve crafting odds** box sends parsed item data from your price checks (class, base, item level, rarity, modifier stat text without numbers; never item names, values, account, character, clipboard text or the game log) only after you accept its terms, and you can turn it off or request deletion at any time ([`docs/telemetry.md`](docs/telemetry.md)). Without it, crafting odds use only data on your computer.
 
 ## Development

@@ -68,7 +68,10 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5QjYwMjgzOTQ3RDhEODcKUldTSGpYMlVnd0syMllOdkFFRXBvT3pleG1KZHFhV2dtTXR3S2VmSzU4eFZGNkZJemRKSHpnclEK",
-      "endpoints": ["https://exiled.denilsonlehner.com/updates/latest.json"],
+      "endpoints": [
+        "https://exiledoverlay.com/updates/latest.json",
+        "https://exiled.denilsonlehner.com/updates/latest.json"
+      ],
       "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"

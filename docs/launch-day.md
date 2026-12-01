@@ -4,7 +4,7 @@ Path of Exile 2 1.0 launches on **2026-12-11**. Item text, leagues and the trade
 
 ## Before the launch
 
-- [ ] The latest release (v0.3.0 or later) is out, and `https://exiled.denilsonlehner.com/updates/latest.json` shows it.
+- [ ] The latest release (v0.3.0 or later) is out, and `https://exiledoverlay.com/updates/latest.json` shows it.
 - [ ] Its **App: Release** run is less than 30 days old: the **publish** rollback below re-uses that run's artifact, which expires after 30 days.
 - [ ] The patch flow ran end to end at least once (rehearsal): fix PR, release PR, merge, tag, **App: Release**, `latest.json` checked. v0.3.0 itself counts.
 - [ ] A Windows machine with the game client **in English** and a clean exiled install, to capture items and check the overlay.
@@ -92,7 +92,7 @@ When a release turns out bad, stop it from spreading while the fix is made. Publ
    ```
 
    It uploads that run's installer and signature again and writes `latest.json` for that version (the artifact is kept for 30 days).
-3. Check `https://exiled.denilsonlehner.com/updates/latest.json` shows the previous version.
+3. Check `https://exiledoverlay.com/updates/latest.json` shows the previous version.
 4. Fix forward: the next patch gets a **new** version (`0.3.x+1`), never the bad one again. Apps that already installed the bad version stay on it until then (no downgrades).
 
 A whole new run of an old tag rebuilds the installer and is refused by design; only the **publish** job of the original run works.

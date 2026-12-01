@@ -6,6 +6,10 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ## [Unreleased]
 
+### Changed
+
+- exiled moves to **exiledoverlay.com** (site, updates and data) and `api.exiledoverlay.com` (telemetry). The old addresses keep working, so versions already installed keep updating.
+
 ### Added
 
 - **Capture gear** (Build tab): a guided walk over the character's slots. Open the character panel (C), hover each item and press the price-check hotkey; the items are saved per character and become the gear the Build, Upgrades and Craft tabs use. Each slot shows how old its capture is and can be captured again. Exiled cannot see the character panel, so nothing updates until you capture again; the passive tree still comes from your Path of Building code.

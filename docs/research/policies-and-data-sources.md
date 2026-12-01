@@ -58,7 +58,7 @@ The string `Client.txt` does not appear on the page. The community macro guide (
   - `GET /{realm}/Leagues/{leagueName}/Uniques/ByCategory`
   - `GET /{realm}/Leagues/{leagueName}/Items`, `/Items/{itemId}`, `/Items/Categories`, `/Items/{itemId}/History`, `/Items/PriceHistory`
   - `GET /{realm}/Leagues/{leagueName}/ExchangeSnapshot`, `/SnapshotPairs`, `/ReferenceCurrencies`
-- exiled already complies: `crates/pricing/src/lib.rs` sends `User-Agent: exiled/<version> (+https://exiled.denilsonlehner.com)` and caches per league. Remaining courtesy: show "Prices: poe2scout" in the UI.
+- exiled already complies: `crates/pricing/src/lib.rs` sends `User-Agent: exiled/<version> (+https://exiledoverlay.com)` and caches per league. Remaining courtesy: show "Prices: poe2scout" in the UI.
 
 ### poe.ninja
 
