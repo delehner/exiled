@@ -58,6 +58,12 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 - [ ] **Inventory grid:** at 1920×1080, F2 over the top-left and the bottom-right inventory cells, then press I: the icons sit on those two cells. If not, measure the grid (left, top, cell size at 1080p) and fix `RIGHT_TO_GRID`, `BOTTOM_TO_GRID` and `CELL` in `crates/domain/src/inventory.rs`; check 2560×1440, an ultrawide and 4:3 if at hand. **Calibrate** in Settings must line them up in any case.
 - [ ] **The inventory key still opens the inventory** with the hook on, and Escape still closes the game's panels.
 
+## Active guide: in-game checks (Denilson)
+
+- [ ] **Lines:** with **Read game log** on, entering Clearfell shows "Clearfell: Defeat Beira of the Rotten Pack · WP · → The Grelwood" at the top center and the game keeps the focus; a level-up shows the passive point. If nothing shows, check the 1.0 wording of `: You have entered <area>.` and the level-up line in `Client.txt` (`crates/log_watcher/src/parse.rs`).
+- [ ] **Names:** 1.0 may rename or add zones and maps: compare the areas the log writes with `crates/guide/data/campaign.json` and `maps.json` (unknown names just show nothing) and add the new ones.
+- [ ] **Place and click:** the pill does not cover the game's own top UI; **See in the guide** opens the Guide tab; clicks pass through pills without it.
+
 ## Loot filter: in-game checks (Denilson)
 
 The loot filter writes a new `.filter` that the player selects in the game; GGG does not document tools that write filters, so check these on Windows with the game open, and answer in the issue before relying on them:

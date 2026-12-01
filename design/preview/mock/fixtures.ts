@@ -1,5 +1,6 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
 import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
+import { ACTIVE_GUIDE } from "./activeGuide";
 import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
 const LEAGUE = "Standard";
@@ -757,6 +758,7 @@ export const COMMANDS: Record<string, unknown> = {
     v.plans.target = { ...v.plans.target, groups: t.groups, stats: t.stats };
     return v;
   },
+  get_active_guide: ACTIVE_GUIDE,
   get_guide: {
     steps: GUIDE_STEPS,
     position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },

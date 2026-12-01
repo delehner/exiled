@@ -121,6 +121,7 @@ fn exited(app: &AppHandle) {
     }
     crate::hud::hide(app);
     crate::inventory::exited(app);
+    crate::active_guide::exited(app);
 }
 
 fn set_in_game(app: &AppHandle, value: bool) {

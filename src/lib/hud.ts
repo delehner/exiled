@@ -5,6 +5,7 @@
 import { t, type MessageKey } from "./i18n/index.svelte";
 import { fmtNum, short } from "./moneyStore.svelte";
 import type { GearTrend } from "./domain";
+import { promptLines } from "./activeGuide";
 import type { HudAmount, HudToast, HudView, QuoteSource } from "./types";
 
 export const TOAST_KEYS: Record<HudToast, MessageKey> = {
@@ -45,6 +46,7 @@ const money = (a: HudAmount) => `${fmtNum(a.amount)} ${short(a.unit)}`;
 export function summary(view: HudView): string {
   if (view.kind === "toast") return t(TOAST_KEYS[view.toast]);
   if (view.kind === "inventory") return t("hud.inventory", { count: view.cells.length });
+  if (view.kind === "guide") return promptLines(view.prompt).join(". ");
   if (view.kind === "calibrate") return t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last");
   const parts = [view.name];
   if (view.verdict) parts.push(t(TREND_KEYS[view.verdict.trend]));

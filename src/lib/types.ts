@@ -3,6 +3,7 @@ import type { MessageKey } from "./i18n/locales/en";
 import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
 
+import type { GuidePrompt } from "./activeGuide";
 import type { GearTrend, GearVerdict, TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
 
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
@@ -267,6 +268,8 @@ export interface Settings {
   f2_opens: F2Opens;
   /** "Inventory icons": arrows and prices on the remembered inventory cells (on by default). */
   inventory_icons: boolean;
+  /** "Active guide": short prompts in the mini HUD from the game log (on by default, each category too). */
+  active_guide: ActiveGuideSettings;
   /** The game's inventory key, observed only (default `I`). */
   inventory_key: string;
   /** Calibrations per game client size; only the calibration commands change them. */
@@ -338,6 +341,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vendor_hotkey: false,
   f2_opens: "mini",
   inventory_icons: true,
+  active_guide: { enabled: true, zone: true, level: true, reminders: true, maps: true, cooldown_secs: 90 },
   inventory_key: "I",
   inventory_calibration: [],
   hotkeys: { ...DEFAULT_HOTKEYS },
@@ -724,6 +728,17 @@ export interface GemCheck {
   local: boolean;
 }
 
+/** `settings::ActiveGuideSettings` (change `active-guide`). */
+export interface ActiveGuideSettings {
+  enabled: boolean;
+  zone: boolean;
+  level: boolean;
+  reminders: boolean;
+  maps: boolean;
+  /** The same prompt does not come back for this long (30–900 s). */
+  cooldown_secs: number;
+}
+
 /** `hud::Amount`. */
 export interface HudAmount {
   amount: number;
@@ -763,7 +778,8 @@ export type HudView =
     }
   | { kind: "toast"; toast: HudToast }
   | { kind: "inventory"; columns: number; rows: number; cells: HudIconCell[] }
-  | { kind: "calibrate"; step: 0 | 1 };
+  | { kind: "calibrate"; step: 0 | 1 }
+  | { kind: "guide"; id: number; prompt: GuidePrompt };
 
 /** `hud::Shown`: the `hud` event and `get_hud`. */
 export interface HudShown {

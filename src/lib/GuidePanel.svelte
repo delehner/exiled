@@ -21,6 +21,7 @@
   import { navigate } from "./nav.svelte";
   import type { Quote, SearchError } from "./types";
   import InfoTip from "./InfoTip.svelte";
+  import CampaignStep from "./CampaignStep.svelte";
 
   /** `guide::GuideView` (src-tauri/src/guide.rs). */
   interface GuideView {
@@ -309,6 +310,7 @@
     </InfoTip>
     {/if}
   </div>
+  <CampaignStep />
   {#if !loaded}
     <p class="muted">{t("common.loading")}</p>
   {:else if error && !guide}

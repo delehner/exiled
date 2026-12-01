@@ -4,6 +4,7 @@
   import { i18n, setLocale, t } from "./lib/i18n/index.svelte";
   import Money from "./lib/Money.svelte";
   import Icon, { type IconName } from "./lib/Icon.svelte";
+  import GuidePill from "./lib/GuidePill.svelte";
   import { sourceName, summary, TOAST_KEYS, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
   import type { HudShown, QuoteSource } from "./lib/types";
 
@@ -116,6 +117,8 @@
       </span>
     {/each}
   </div>
+{:else if view?.kind === "guide"}
+  {#key view.id}<GuidePill id={view.id} prompt={view.prompt} {fading} />{/key}
 {:else if view?.kind === "calibrate"}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="calibrate" onclick={calibrateClick}>

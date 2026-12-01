@@ -57,6 +57,10 @@ pub struct Settings {
     /// taken or sent: `inventory.rs`) shows the mini HUD's arrow and price on the inventory
     /// cells of the items pressed with F2 this session. On by default.
     pub inventory_icons: bool,
+    /// "Active guide" (change `active-guide`): short prompts in the mini HUD from what the
+    /// game log shows (zone, level, reminders, maps). Needs **Read game log** on. On by
+    /// default, each category too.
+    pub active_guide: ActiveGuideSettings,
     /// The game's inventory key ([`hotkey::watch::canonical`]); an unusable one reads as `I`.
     pub inventory_key: String,
     /// The player's inventory calibrations, one per game client size. Only the calibration
@@ -147,6 +151,60 @@ where
 }
 
 /// Longest folder path kept from the file.
+/// The active guide's settings (change `active-guide`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActiveGuideSettings {
+    pub enabled: bool,
+    /// The step of the zone entered (and the next zone, in town).
+    pub zone: bool,
+    /// Passive point and the build's gems on a level up.
+    pub level: bool,
+    /// Trial, reward, skipped zone, waypoint and idle-in-town reminders.
+    pub reminders: bool,
+    /// Notes of the endgame map or content area entered.
+    pub maps: bool,
+    /// The same prompt does not come back for this long, in seconds (30..=900).
+    pub cooldown_secs: u16,
+}
+
+impl Default for ActiveGuideSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            zone: true,
+            level: true,
+            reminders: true,
+            maps: true,
+            cooldown_secs: guide::active::DEFAULT_COOLDOWN_SECS as u16,
+        }
+    }
+}
+
+impl ActiveGuideSettings {
+    fn validated(self) -> Self {
+        Self {
+            cooldown_secs: self.cooldown_secs.clamp(
+                guide::active::MIN_COOLDOWN_SECS as u16,
+                guide::active::MAX_COOLDOWN_SECS as u16,
+            ),
+            ..self
+        }
+    }
+
+    /// The guide's configuration.
+    pub fn config(&self) -> guide::active::Config {
+        guide::active::Config {
+            zone: self.zone,
+            level: self.level,
+            reminders: self.reminders,
+            maps: self.maps,
+            cooldown_secs: u64::from(self.cooldown_secs),
+            ..guide::active::Config::default()
+        }
+    }
+}
+
 const MAX_FOLDER_LEN: usize = 1024;
 
 /// The loot filter's settings (change `loot-filter`).
@@ -275,6 +333,7 @@ impl Default for Settings {
             vendor_hotkey: false,
             f2_opens: F2Opens::Mini,
             inventory_icons: true,
+            active_guide: ActiveGuideSettings::default(),
             inventory_key: hotkey::watch::DEFAULT_INVENTORY_KEY.into(),
             inventory_calibration: Vec::new(),
             hotkeys: hotkey::Hotkeys::default(),
@@ -325,6 +384,7 @@ impl Settings {
                 .filter(|l| !l.is_empty()),
             currency_units: self.currency_units.sanitized(),
             loot_filter: self.loot_filter.validated(),
+            active_guide: self.active_guide.validated(),
             inventory_key: hotkey::watch::canonical(&self.inventory_key)
                 .unwrap_or_else(|| hotkey::watch::DEFAULT_INVENTORY_KEY.into()),
             ui_language: self
@@ -697,6 +757,27 @@ mod tests {
     }
 
     #[test]
+    fn active_guide_is_on_by_default_also_for_old_files_and_the_cooldown_is_clamped() {
+        let s: Settings = serde_json::from_str(r#"{"log_enabled":true}"#).unwrap();
+        assert_eq!(s.active_guide, ActiveGuideSettings::default());
+        assert!(s.active_guide.enabled && s.active_guide.maps);
+        let s: Settings =
+            serde_json::from_str(r#"{"active_guide":{"maps":false,"cooldown_secs":5}}"#).unwrap();
+        let g = s.validated().active_guide;
+        assert!(g.enabled && !g.maps);
+        assert_eq!(g.cooldown_secs, 30);
+        assert_eq!(
+            ActiveGuideSettings {
+                cooldown_secs: 60_000,
+                ..ActiveGuideSettings::default()
+            }
+            .validated()
+            .cooldown_secs,
+            900
+        );
+    }
+
+    #[test]
     fn league_is_trimmed_and_blank_means_current() {
         let with = |l: &str| {
             Settings {
@@ -794,6 +875,14 @@ mod tests {
             vendor_hotkey: true,
             f2_opens: F2Opens::Overlay,
             inventory_icons: false,
+            active_guide: ActiveGuideSettings {
+                enabled: false,
+                zone: true,
+                level: false,
+                reminders: true,
+                maps: false,
+                cooldown_secs: 300,
+            },
             inventory_key: "F5".into(),
             inventory_calibration: vec![domain::inventory::Calibration {
                 client_width: 2560,
