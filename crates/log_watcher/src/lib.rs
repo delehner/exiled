@@ -7,7 +7,8 @@
 //! reopened on each poll so no handle is kept between polls, and nothing here sends input
 //! to the game. It only surfaces what the log already shows the player.
 //!
-//! - [`parse_line`]: one log line → [`Event`] (level up, zone entered, area generated).
+//! - [`parse_line`]: one log line → [`Event`] (level up, zone entered, area generated,
+//!   character select).
 //! - [`Tailer`]: follows the file from its end, handling truncation and replacement.
 //! - [`LogWatcher`]: tailer + parser + current [`Progress`].
 //! - [`spawn`]: polls a [`LogWatcher`] on a background thread until the handle is dropped.

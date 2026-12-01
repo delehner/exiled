@@ -649,8 +649,6 @@ fn single_line(line: &str, d: &Dictionary, seen_item_level: &mut bool) -> Option
 fn property(key: &str, value: &str, index: usize, d: &Dictionary) -> String {
     static QUALITY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^\+\d+%").expect("valid regex"));
-    static STACK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[\d,.\s]+/\s*[\d,.\s]+$").expect("valid regex"));
     let value = annotations(value, d);
     let bare = value
         .replace("(augmented)", "")
@@ -659,7 +657,7 @@ fn property(key: &str, value: &str, index: usize, d: &Dictionary) -> String {
         .to_string();
     let name = if matches_any(key, &d.labels.quality) || (index == 0 && QUALITY.is_match(&bare)) {
         "Quality"
-    } else if matches_any(key, &d.labels.stack_size) || STACK.is_match(&bare) {
+    } else if matches_any(key, &d.labels.stack_size) || crate::STACK_SIZE.is_match(&bare) {
         "Stack Size"
     } else {
         key

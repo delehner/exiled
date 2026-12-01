@@ -14,7 +14,10 @@ use crate::tail::{TailOptions, Tailer};
 /// matching line was read.
 ///
 /// The log has no character id: a level-up line of another character (a party member)
-/// would show here too.
+/// would show here too. It does not name the character that is picked on the character
+/// select screen either, so a login or a return to that screen (`Event::CharacterSelect`)
+/// forgets the character, level, class and area, and only the next level-up fills them in
+/// again: never the previous character's.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Progress {
     pub character: Option<String>,
@@ -22,6 +25,12 @@ pub struct Progress {
     pub level: Option<u32>,
     pub area: Option<String>,
     pub area_level: Option<u32>,
+    /// How many times the log showed a login or the character select screen. Only ever
+    /// grows; a change means "another character may be playing now".
+    pub switches: u32,
+    /// The character, class and level come from the player's hand, not from the log
+    /// (set by the app on top of this, never by [`Progress::apply`]).
+    pub manual: bool,
 }
 
 impl Progress {
@@ -35,9 +44,16 @@ impl Progress {
                 self.character = Some(character.clone());
                 self.class = Some(class.clone());
                 self.level = Some(*level);
+                self.manual = false;
             }
             Event::ZoneEntered { area } => self.area = Some(area.clone()),
             Event::AreaGenerated { area_level, .. } => self.area_level = Some(*area_level),
+            Event::CharacterSelect => {
+                *self = Progress {
+                    switches: self.switches.saturating_add(1),
+                    ..Progress::default()
+                };
+            }
         }
     }
 }

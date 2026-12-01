@@ -37,7 +37,10 @@
     applied = null;
     invoke<WealthTarget | null>("get_wealth_target")
       .then((v) => {
-        if (!stale) target = v;
+        if (stale) return;
+        target = v;
+        // A toast that arrived before the target was read may belong to an older check.
+        if (v && applied && applied.check_id !== v.check_id) applied = null;
       })
       .catch((e) => console.warn("could not read the Wealth target", e));
     return () => (stale = true);
@@ -52,6 +55,8 @@
   });
 
   function show(a: StackApplied) {
+    // The press of an older check must not show on the item in view now.
+    if (target && a.check_id !== target.check_id) return;
     applied = a;
     error = null;
     if (target) target = { ...target, held: a.now };
@@ -77,7 +82,7 @@
     if (!a || busy) return;
     busy = true;
     try {
-      await invoke("wealth_undo_stack", { currency: a.currency, previous: a.previous });
+      await invoke("wealth_undo_stack", { id: a.id });
       if (target) target = { ...target, held: a.previous };
       applied = null;
     } catch (e) {

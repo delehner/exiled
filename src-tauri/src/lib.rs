@@ -368,6 +368,7 @@ pub fn run() {
             pause_hotkeys,
             resume_hotkeys,
             get_log_status,
+            set_log_character,
             get_last_check,
             item_slots,
             league::get_leagues,
@@ -562,6 +563,20 @@ async fn get_log_status(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<game_log::LogStatus, String> {
     Ok(state.game_log.status())
+}
+
+/// The class and level the player picked in the overlay's log line, for a character the
+/// log has not named yet (after a login the log never does until a level-up). Both `None`
+/// clears it. Replaced by the log as soon as it knows the character; changes nothing in
+/// the game.
+#[tauri::command]
+async fn set_log_character(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    class: Option<String>,
+    level: Option<u32>,
+) -> Result<(), String> {
+    state.game_log.set_character(&app, class, level)
 }
 
 /// The item of the last price check, or `None` (no check yet, or the last one found no
@@ -776,15 +791,29 @@ async fn get_listings(
     if !settings.trade_enabled {
         return Err(SearchError::new(TRADE_DISABLED));
     }
+    let last = state.last_check();
+    // Edited filters belong to the last checked item: the same rarities as `item_search`.
+    if let Some(item) = &last {
+        ensure_listable(item)?;
+    }
     let item = match filters {
         Some(_) => None,
-        None => Some(
-            state
-                .last_check()
-                .ok_or_else(|| SearchError::new("no item to search for"))?,
-        ),
+        None => Some(last.ok_or_else(|| SearchError::new("no item to search for"))?),
     };
     listings_page(&state, item.as_ref(), filters.as_ref()).await
+}
+
+/// Listings exist only for what the trade search prices: normal, magic and rare items
+/// (as in `Pricer::item_search`); uniques are priced by the price check.
+fn ensure_listable(item: &item_parser::Item) -> Result<(), SearchError> {
+    use item_parser::Rarity;
+    if matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+        Ok(())
+    } else {
+        Err(SearchError::new(
+            "listings are only for normal, magic and rare items",
+        ))
+    }
 }
 
 /// One listings page for an item's default search or for edited filters.
@@ -798,9 +827,7 @@ pub(crate) async fn listings_page(
     let search = match (filters, item) {
         (Some(filters), _) => RareSearch::Filters(filters),
         (None, Some(item)) => {
-            if item.rarity == item_parser::Rarity::Unique {
-                return Err(SearchError::new("uniques are priced by the price check"));
-            }
+            ensure_listable(item)?;
             RareSearch::Item(item)
         }
         (None, None) => return Err(SearchError::new("no item to search for")),
@@ -880,6 +907,11 @@ fn open_trade_page(
         .pricer
         .trade_page_url(&search_id)
         .ok_or_else(|| SearchError::new(LISTINGS_EXPIRED))?;
+    // The URL is built in memory, but the browser is only ever sent to the trade site.
+    if !pricing::is_trade_page_url(&url) {
+        log::warn!("refused to open a link outside the official trade site");
+        return Err(SearchError::new("not a trade page link"));
+    }
     agent::open_in_browser(&url).map_err(SearchError::new)
 }
 
@@ -1080,9 +1112,12 @@ fn price_check(app: &AppHandle) {
         let item = item.clone();
         tauri::async_runtime::spawn(async move {
             if let Ok(applied) =
-                wealth::apply_stack(&state, &item, settings.wealth_add_stacks).await
+                wealth::apply_stack(&state, &item, settings.wealth_add_stacks, check_id).await
             {
-                let _ = window.emit("wealth-updated", applied);
+                // Not for an older check: the view shows the latest item.
+                if state.check_id() == check_id {
+                    let _ = window.emit("wealth-updated", applied);
+                }
             }
         });
     }

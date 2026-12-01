@@ -143,6 +143,8 @@ export interface WealthTarget {
   currency: string;
   stack: number;
   held: HeldCount | null;
+  /** The price check the target is for. */
+  check_id: number;
 }
 
 /** `pricing::HeldCount`: a count set in Wealth and when (Unix seconds). */
@@ -153,6 +155,10 @@ export interface HeldCount {
 
 /** `wealth::StackApplied`: a count set from a copied stack, with what it was before (undo). */
 export interface StackApplied {
+  /** Which count Undo puts back; only the latest one can be undone. */
+  id: number;
+  /** The price check it was applied for. */
+  check_id: number;
   currency: string;
   stack: number;
   previous: HeldCount | null;
@@ -335,6 +341,10 @@ export interface LogProgress {
   level: number | null;
   area: string | null;
   area_level: number | null;
+  /** Logins / character select screens the log showed; a change = another character. */
+  switches: number;
+  /** Class and level set by hand in the overlay (the log does not know the character). */
+  manual: boolean;
 }
 
 export type WatchStatus =

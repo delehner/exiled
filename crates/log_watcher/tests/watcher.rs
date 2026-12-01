@@ -50,6 +50,7 @@ fn backfill_recovers_state_and_ignores_chat() {
             level: Some(3),
             area: Some("The Grelwood".into()),
             area_level: Some(2),
+            ..Progress::default()
         }
     );
     assert_eq!(w.poll().unwrap().unwrap(), vec![]);
@@ -206,4 +207,71 @@ fn snapshot_json_shape() {
     );
     let status = serde_json::to_value(WatchStatus::Reading).unwrap();
     assert_eq!(status, serde_json::json!({"state": "reading"}));
+}
+
+const SWITCH: &str = include_str!("fixtures/character_switch.txt");
+
+#[test]
+fn backfill_after_a_character_switch_does_not_keep_the_old_character() {
+    let path = temp_file("switch-backfill");
+    fs::write(&path, SWITCH).unwrap();
+    let mut w = LogWatcher::new(&path, TailOptions::default());
+    w.poll().unwrap().unwrap();
+    // Nothing in the log names the new character: unknown, with the new zone.
+    assert_eq!(
+        w.progress(),
+        &Progress {
+            area: Some("Test Hideout".into()),
+            area_level: Some(65),
+            switches: 1,
+            ..Progress::default()
+        }
+    );
+}
+
+#[test]
+fn live_switch_forgets_the_old_character_until_the_next_level_up() {
+    let path = temp_file("switch-live");
+    fs::write(&path, "").unwrap();
+    let mut w = LogWatcher::new(&path, no_backfill());
+    w.poll().unwrap().unwrap();
+
+    append(
+        &path,
+        &format!("{H} : Old_Char (Mercenary) is now level 11\r\n"),
+    );
+    append(&path, &format!("{H} [SCENE] Set Source [Clearfell]\r\n"));
+    w.poll().unwrap().unwrap();
+    assert_eq!(w.progress().class.as_deref(), Some("Mercenary"));
+    assert_eq!(w.progress().switches, 0);
+
+    append(
+        &path,
+        &format!("{H} Async connecting to sao.login.pathofexile2.com:21271\r\n"),
+    );
+    let events = w.poll().unwrap().unwrap();
+    assert_eq!(events, vec![Event::CharacterSelect]);
+    assert_eq!(
+        w.progress(),
+        &Progress {
+            switches: 1,
+            ..Progress::default()
+        }
+    );
+
+    append(&path, &format!("{H} [SCENE] Set Source [Test Hideout]\r\n"));
+    w.poll().unwrap().unwrap();
+    assert_eq!(w.progress().character, None);
+    assert_eq!(w.progress().level, None);
+    assert_eq!(w.progress().area.as_deref(), Some("Test Hideout"));
+
+    append(
+        &path,
+        &format!("{H} : New_Char (Witch Hunter) is now level 97\r\n"),
+    );
+    w.poll().unwrap().unwrap();
+    assert_eq!(w.progress().character.as_deref(), Some("New_Char"));
+    assert_eq!(w.progress().class.as_deref(), Some("Witch Hunter"));
+    assert_eq!(w.progress().level, Some(97));
+    assert_eq!(w.progress().switches, 1);
 }
