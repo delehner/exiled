@@ -50,7 +50,7 @@ Código: `crates/filter/src/generate.rs`
 
 ### Requirement: Só nomes conhecidos nas regras
 
-Todo valor de `BaseType ==` e de `Class ==` SHALL vir das listas conhecidas (bases e classes dos dados da liga carregada, as classes do cliente e os valores exatos do filtro do jogador): a linha de nome de um item mágico (`Bright Thawing Charm of the Surgeon`) vira a base real (`Thawing Charm`), um unique é filtrado pela base e nunca pelo nome, e o que não resolve é omitido com aviso, nunca escrito. Antes de salvar, o texto gerado inteiro SHALL ser validado (valores conhecidos, aspas e operador `==` bem formados); se falhar, nada é gravado e a mensagem diz o motivo no idioma do app.
+Todo valor de `BaseType ==` e `Class ==` SHALL vir de listas conhecidas (liga carregada, classes do cliente, filtro do jogador). O nome de um item mágico vira a base real, um unique vai pela base, e o que não resolve é omitido com aviso. O texto gerado SHALL ser validado antes de salvar; se falhar, nada é gravado.
 
 Código: `crates/filter/src/known.rs`, `crates/filter/src/generate.rs`, `crates/filter/src/compose.rs`
 
