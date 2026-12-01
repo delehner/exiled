@@ -23,7 +23,9 @@ pub mod neversink;
 pub mod store;
 mod syntax;
 
-pub use compose::{ComposeError, Issue, Meta, Mode, compose, output_file_name, utc_date, validate};
+pub use compose::{
+    ComposeError, Issue, Meta, Mode, OUTPUT_PREFIX, compose, output_file_name, utc_date, validate,
+};
 pub use document::{Block, Document, Item, MAX_BYTES, ParseError};
 pub use generate::{
     EQUIPMENT_CLASSES, Generated, GeneratedBlock, Options, Prices, Reason, Thresholds, Warning,

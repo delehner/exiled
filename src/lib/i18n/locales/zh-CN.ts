@@ -938,4 +938,5 @@ export const zhCN: Catalog = {
   "filter.blade.title": "FilterBlade",
   "filter.blade.note": "FilterBlade 是 NeverSink 的过滤器编辑器，是独立网站：exiled 不会向它发送任何内容。你可以把保存的 .filter 上传到那里继续自定义。",
   "filter.blade.open": "打开 FilterBlade",
+  "filter.next.fileFallback": "exiled - <名称>.filter",
 };

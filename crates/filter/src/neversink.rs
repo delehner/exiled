@@ -80,6 +80,19 @@ pub const PINS: [Pin; 7] = [
     },
 ];
 
+/// The cache file name of a pin (ours, not the repository's).
+pub fn cache_name(pin: &Pin) -> String {
+    format!("{}.filter", pin.label)
+}
+
+/// The cached text of `pin` in `dir`, only when it is there and passes the pin's size and
+/// SHA-256 check (a file with the right size but another content is not "cached").
+pub fn read_cached(dir: &std::path::Path, pin: &Pin) -> Option<String> {
+    let bytes = std::fs::read(dir.join(cache_name(pin))).ok()?;
+    pin.verify(&bytes).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
 /// The credit lines kept in the header of a filter built on his.
 pub const CREDIT: [&str; 2] = [
     "Base filter: NeverSink's Indepth Loot Filter for Path of Exile 2 (MIT license, copyright NeverSink).",
@@ -165,6 +178,22 @@ mod tests {
         assert_eq!(p.verify(b"short"), Err(VerifyError::Size));
         let same_size = vec![b'x'; usize::try_from(p.size).unwrap()];
         assert_eq!(p.verify(&same_size), Err(VerifyError::Hash));
+    }
+
+    #[test]
+    fn cached_needs_the_right_hash_not_just_the_size() {
+        let dir = std::env::temp_dir().join(format!("exiled-ns-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = pin(0).unwrap();
+        assert_eq!(read_cached(&dir, p), None, "missing");
+        std::fs::write(
+            dir.join(cache_name(p)),
+            vec![b'x'; usize::try_from(p.size).unwrap()],
+        )
+        .unwrap();
+        assert_eq!(read_cached(&dir, p), None, "right size, wrong hash");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
