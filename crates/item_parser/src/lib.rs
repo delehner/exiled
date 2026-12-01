@@ -254,13 +254,34 @@ fn is_property_section(section: &[&str]) -> bool {
     })
 }
 
+/// The value of a stack size line, `1,041/40` in English and `1.041/40`, `1 041/40` or
+/// with a no-break space in the other client languages: `,` `.` space and the no-break
+/// spaces are only thousands separators.
+pub(crate) fn parse_stack_size(value: &str) -> Option<StackSize> {
+    let c = STACK_SIZE.captures(value.trim())?;
+    let number = |text: &str| -> Option<u32> {
+        text.chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()
+    };
+    Some(StackSize {
+        current: number(&c[1])?,
+        max: number(&c[2])?,
+    })
+}
+
+/// A stack size value: two numbers around a slash, with thousands separators.
+pub(crate) static STACK_SIZE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^([0-9][0-9,.\s]*?)\s*/\s*([0-9][0-9,.\s]*)$").expect("valid regex")
+});
+
 fn parse_properties(item: &mut Item, section: &[&str]) {
     static QUALITY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\+?(\d+)%").expect("valid regex"));
     static LEADING_NUMBER: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(\d+)").expect("valid regex"));
-    static STACK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^([\d,]+)\s*/\s*([\d,]+)").expect("valid regex"));
 
     for line in section {
         if let Some(skill) = parse_granted_skill(line) {
@@ -284,12 +305,7 @@ fn parse_properties(item: &mut Item, section: &[&str]) {
                     .and_then(|c| c[1].parse().ok());
             }
             "Stack Size" => {
-                item.stack_size = STACK.captures(&value).and_then(|c| {
-                    Some(StackSize {
-                        current: c[1].replace(',', "").parse().ok()?,
-                        max: c[2].replace(',', "").parse().ok()?,
-                    })
-                });
+                item.stack_size = parse_stack_size(&value);
             }
             _ => {}
         }

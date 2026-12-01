@@ -200,6 +200,26 @@ impl WealthLog {
         }
     }
 
+    /// Undo of a [`WealthLog::set_held`]: puts `previous` back, but only when `name` still
+    /// holds exactly `expected` (what the change set) and `previous` is within the
+    /// per-currency limit. Refused otherwise, so an undo never overwrites a count the
+    /// player has set since.
+    pub fn undo_held(
+        &mut self,
+        name: &str,
+        expected: HeldCount,
+        previous: Option<HeldCount>,
+    ) -> Result<(), &'static str> {
+        if self.held.get(name) != Some(&expected) {
+            return Err("the count changed since; nothing was undone");
+        }
+        if previous.is_some_and(|p| p.count > MAX_COUNT) {
+            return Err("the count to restore is out of range");
+        }
+        self.restore_held(name, previous);
+        Ok(())
+    }
+
     /// Records the counts of a snapshot as held: those that changed get the snapshot's
     /// time, and a currency that dropped out of the counts is held at zero.
     pub fn hold_snapshot_counts(&mut self, counts: &BTreeMap<String, u64>, at: u64) {
@@ -428,6 +448,32 @@ mod tests {
         let (back, ok) = WealthLog::from_json(&log.to_json());
         assert!(ok);
         assert_eq!(back, log);
+    }
+
+    #[test]
+    fn undo_only_when_the_count_is_the_one_that_was_set() {
+        let mut log = WealthLog::default();
+        log.set_held("Exalted Orb", 7, 100);
+        let before = Some(HeldCount { count: 7, at: 100 });
+        let now = HeldCount { count: 9, at: 200 };
+        assert_eq!(log.set_held("Exalted Orb", 9, 200), before);
+
+        // The player typed another count meanwhile: refused, nothing changes.
+        log.set_held("Exalted Orb", 12, 300);
+        assert!(log.undo_held("Exalted Orb", now, before).is_err());
+        assert_eq!(log.held["Exalted Orb"].count, 12);
+        // Another currency, or none, never matches.
+        assert!(log.undo_held("Divine Orb", now, before).is_err());
+
+        log.set_held("Exalted Orb", 9, 200);
+        let too_big = Some(HeldCount {
+            count: MAX_COUNT + 1,
+            at: 1,
+        });
+        assert!(log.undo_held("Exalted Orb", now, too_big).is_err());
+        assert_eq!(log.held["Exalted Orb"], now);
+        assert!(log.undo_held("Exalted Orb", now, before).is_ok());
+        assert_eq!(log.held["Exalted Orb"].count, 7);
     }
 
     #[test]

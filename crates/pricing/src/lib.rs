@@ -404,6 +404,14 @@ pub trait RarePriceSource: Send + Sync {
     }
 }
 
+/// The only place "Open on trade site" may send the browser.
+const TRADE_PAGE_PREFIX: &str = "https://www.pathofexile.com/trade2/";
+
+/// Whether `url` is a page of the official PoE 2 trade site.
+pub fn is_trade_page_url(url: &str) -> bool {
+    url.starts_with(TRADE_PAGE_PREFIX)
+}
+
 /// With no snapshot yet, a failed poe2scout download is not retried by rare checks for
 /// this long, so a dead aggregator doesn't stall every trade lookup.
 const SCOUT_RETRY: Duration = Duration::from_secs(60);
@@ -836,6 +844,23 @@ pub(crate) fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_official_trade_site_is_opened() {
+        assert!(is_trade_page_url(
+            "https://www.pathofexile.com/trade2/search/poe2/Standard/abc"
+        ));
+        for url in [
+            "http://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+            "https://www.pathofexile.com.evil.test/trade2/search",
+            "https://www.pathofexile.com/trade/search/Standard/abc",
+            "https://evil.test/https://www.pathofexile.com/trade2/",
+            "file:///C:/Windows/System32/calc.exe",
+            "",
+        ] {
+            assert!(!is_trade_page_url(url), "{url}");
+        }
+    }
+
     use super::*;
 
     fn snapshot() -> Snapshot {

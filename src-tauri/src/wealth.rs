@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pricing::{HeldCount, WealthLog, WealthSnapshot};
@@ -23,6 +24,18 @@ pub struct Wealth {
     log: Mutex<WealthLog>,
     /// Serializes the read-modify-write of the file.
     save_lock: tauri::async_runtime::Mutex<()>,
+    /// The last count set from a stack, which "Undo" may put back: kept here, never taken
+    /// from the webview.
+    last_stack: Mutex<Option<UndoRecord>>,
+    next_undo_id: AtomicU64,
+}
+
+/// What "Undo" restores, and the count it expects to find.
+struct UndoRecord {
+    id: u64,
+    currency: String,
+    previous: Option<HeldCount>,
+    now: HeldCount,
 }
 
 impl Wealth {
@@ -47,6 +60,8 @@ impl Wealth {
             file,
             log: Mutex::new(log),
             save_lock: tauri::async_runtime::Mutex::new(()),
+            last_stack: Mutex::new(None),
+            next_undo_id: AtomicU64::new(1),
         }
     }
 
@@ -165,6 +180,8 @@ pub struct WealthTarget {
     currency: String,
     stack: u64,
     held: Option<HeldCount>,
+    /// The price check this target is for (see `StackApplied::check_id`).
+    check_id: u64,
 }
 
 /// The currency and stack of an item, when it is a stackable currency.
@@ -187,12 +204,17 @@ pub fn get_wealth_target(state: tauri::State<'_, Arc<State>>) -> Option<WealthTa
         currency,
         stack,
         held,
+        check_id: state.check_id(),
     })
 }
 
 /// A count set from a copied stack, with what it was before, for the undo toast.
 #[derive(Clone, Serialize)]
 pub struct StackApplied {
+    /// Which count "Undo" puts back: only the latest one can be undone.
+    id: u64,
+    /// The price check this was applied for.
+    check_id: u64,
     currency: String,
     stack: u64,
     previous: Option<HeldCount>,
@@ -208,16 +230,11 @@ pub(crate) async fn apply_stack(
     state: &Arc<State>,
     item: &item_parser::Item,
     add: bool,
+    check_id: u64,
 ) -> Result<StackApplied, String> {
     let (currency, stack) = stack_of(item).ok_or("not a stackable currency")?;
-    if !pricing::wealth_currencies().any(|c| c == currency) {
-        let priced = match state.pricer.rates_snapshot().await {
-            Some(rates) => rates.currency_value(&currency).is_some(),
-            None => false,
-        };
-        if !priced {
-            return Err("Wealth has no price for this currency".into());
-        }
+    if !known_currency(state, &currency).await {
+        return Err("Wealth has no price for this currency".into());
     }
     let mode = if add {
         pricing::StackMode::Add
@@ -225,6 +242,7 @@ pub(crate) async fn apply_stack(
         pricing::StackMode::Replace
     };
     let at = pricing::now_secs();
+    let id = state.wealth.next_undo_id.fetch_add(1, Ordering::SeqCst);
     let mut applied = None;
     state
         .wealth
@@ -233,6 +251,8 @@ pub(crate) async fn apply_stack(
             let count = WealthLog::stacked(before, stack, mode);
             let previous = log.set_held(&currency, count, at);
             applied = Some(StackApplied {
+                id,
+                check_id,
                 currency: currency.clone(),
                 stack,
                 previous,
@@ -241,7 +261,29 @@ pub(crate) async fn apply_stack(
             });
         })
         .await?;
-    applied.ok_or_else(|| "could not update Wealth".into())
+    let applied = applied.ok_or("could not update Wealth")?;
+    *lock(&state.wealth.last_stack) = Some(UndoRecord {
+        id,
+        currency: applied.currency.clone(),
+        previous: applied.previous,
+        now: applied.now,
+    });
+    Ok(applied)
+}
+
+/// A currency Wealth may hold: one it lists, or one poe2scout prices, so a typo-like name
+/// never lands in Wealth.
+async fn known_currency(state: &Arc<State>, name: &str) -> bool {
+    if name.is_empty() || name.len() > 64 {
+        return false;
+    }
+    if pricing::wealth_currencies().any(|c| c == name) {
+        return true;
+    }
+    match state.pricer.rates_snapshot().await {
+        Some(rates) => rates.currency_value(name).is_some(),
+        None => false,
+    }
 }
 
 /// "Update in Wealth" on the player's click, in the mode chosen in the item view.
@@ -251,26 +293,39 @@ pub async fn wealth_apply_stack(
     add: bool,
 ) -> Result<StackApplied, String> {
     let state = state.inner().clone();
-    let item = state.last_check().ok_or("no item")?;
-    apply_stack(&state, &item, add).await
+    let checked = state.last_checked().ok_or("no item")?;
+    apply_stack(&state, &checked.item, add, checked.id).await
 }
 
-/// Undo of a count set from a stack: puts back what the currency held before.
+/// Undo of the last count set from a stack: puts back what the currency held before. The
+/// webview only names which one (`id`); what to restore is the app's own record, and
+/// nothing is undone when the count is no longer the one the stack set.
 #[tauri::command]
-pub async fn wealth_undo_stack(
-    state: tauri::State<'_, Arc<State>>,
-    currency: String,
-    previous: Option<HeldCount>,
-) -> Result<(), String> {
+pub async fn wealth_undo_stack(state: tauri::State<'_, Arc<State>>, id: u64) -> Result<(), String> {
     let state = state.inner().clone();
-    if currency.is_empty() || currency.len() > 64 {
+    let record = {
+        let mut last = lock(&state.wealth.last_stack);
+        match last.take() {
+            Some(r) if r.id == id => r,
+            other => {
+                *last = other;
+                return Err("nothing to undo".into());
+            }
+        }
+    };
+    if !known_currency(&state, &record.currency).await {
         return Err("invalid currency".into());
     }
+    let mut result = Ok(());
     state
         .wealth
-        .update(|log| log.restore_held(&currency, previous))
+        .update(|log| {
+            result = log
+                .undo_held(&record.currency, record.now, record.previous)
+                .map_err(str::to_string);
+        })
         .await?;
-    Ok(())
+    result
 }
 
 /// Deletes the snapshot taken at `at` (Unix seconds).

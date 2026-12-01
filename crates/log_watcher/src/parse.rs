@@ -27,6 +27,11 @@ pub enum Event {
     /// `Generating level <n> area "<id>" with seed <seed>`: the area level of the instance
     /// being entered.
     AreaGenerated { area_level: u32, area_id: String },
+    /// `Async connecting to <host>.login.pathofexile2.com:<port>`: the client reached the
+    /// login server, which it only does when logging in or going back to the character
+    /// select screen (not on a zone change). The log never names the character picked
+    /// afterwards, so whatever was known about the previous one is stale from here on.
+    CharacterSelect,
 }
 
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
@@ -36,7 +41,20 @@ pub fn parse_line(line: &str) -> Option<Event> {
     if let Some(system) = message.strip_prefix(": ") {
         return level_up(system).or_else(|| entered(system));
     }
-    scene(message).or_else(|| generating(message))
+    scene(message)
+        .or_else(|| generating(message))
+        .or_else(|| login_server(message))
+}
+
+fn login_server(message: &str) -> Option<Event> {
+    let target = message.strip_prefix("Async connecting to ")?;
+    let (host, port) = target.rsplit_once(':')?;
+    let valid_host = host.contains(".login.pathofexile")
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    (valid_host && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()))
+        .then_some(Event::CharacterSelect)
 }
 
 /// The text after the `[LEVEL Client pid] ` header; the whole line when there is none.
@@ -184,6 +202,29 @@ mod tests {
                 area_id: "G1_4".into()
             })
         );
+    }
+
+    #[test]
+    fn login_server_connection_is_a_character_select() {
+        assert_eq!(
+            parse_line(&format!(
+                "{H} Async connecting to sao.login.pathofexile2.com:21271"
+            )),
+            Some(Event::CharacterSelect)
+        );
+        for line in [
+            // The instance server and the lines around the login one are not it.
+            format!("{H} Connecting to instance server at 192.0.2.1:21360 "),
+            format!("{H} Connected to sao.login.pathofexile2.com in 47ms."),
+            format!("{H} Async connecting to example.com:21271"),
+            format!("{H} Async connecting to sao.login.pathofexile2.com:"),
+            format!("{H} Async connecting to sao.login.pathofexile2.com:12ab"),
+            // Chat and whispers cannot fake it.
+            format!("{H} #Global: Async connecting to sao.login.pathofexile2.com:21271"),
+            format!("{H} Someone: Async connecting to sao.login.pathofexile2.com:21271"),
+        ] {
+            assert_eq!(parse_line(&line), None, "{line}");
+        }
     }
 
     #[test]

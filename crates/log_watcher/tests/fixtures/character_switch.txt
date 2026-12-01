@@ -1,0 +1,12 @@
+2026/11/30 21:00:01 100000001 2caa1679 [INFO Client 4242] Synthetic Client.txt: a character switch through the character select screen. Names are made up; the formats are the ones the game writes.
+2026/11/30 21:00:02 100000100 1186a0e0 [DEBUG Client 4242] Generating level 15 area "G1_town" with seed 1
+2026/11/30 21:00:03 100000200 cff94598 [INFO Client 4242] [SCENE] Set Source [Clearfell Encampment]
+2026/11/30 21:10:00 100600000 cff94598 [INFO Client 4242] : Old_Char (Mercenary) is now level 11
+2026/11/30 21:19:07 100700000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/11/30 21:19:07 100700100 cff94598 [INFO Client 4242] Connected to sao.login.pathofexile2.com in 47ms.
+2026/11/30 21:19:08 100700200 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/11/30 21:19:08 100700300 cff94598 [INFO Client 4242] [SCENE] Set Source [(unknown)]
+2026/11/30 21:19:16 100710000 1186a0e0 [DEBUG Client 4242] Got Instance Details from login server
+2026/11/30 21:19:16 100710100 cff94598 [INFO Client 4242] Connecting to instance server at 192.0.2.10:21360 
+2026/11/30 21:19:16 100710200 1186a0e0 [DEBUG Client 4242] Generating level 65 area "Test_Hideout" with seed 1
+2026/11/30 21:19:16 100710300 cff94598 [INFO Client 4242] [SCENE] Set Source [Test Hideout]
