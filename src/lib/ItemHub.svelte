@@ -4,7 +4,8 @@
   import { reasonText } from "./i18n/errors";
   import { GAME_LANGUAGE_NAMES, slotName } from "./i18n/names";
   import { navigate } from "./nav.svelte";
-  import { hub, checkPrice, loadDefaultSearch, loadListings } from "./itemHubStore.svelte";
+  import { hub, checkPrice, loadDefaultSearch, loadListings, searchedAgain } from "./itemHubStore.svelte";
+  import { isEdited, shownQuote } from "./searchResult";
   import { invoke } from "@tauri-apps/api/core";
   import type { CheckEvent, HubAction, Item, ItemKind, KindInfo, Quote, Rarity, Settings } from "./types";
   import Chip from "./Chip.svelte";
@@ -68,7 +69,10 @@
     waystone: "kind.waystone", tablet: "kind.tablet", relic: "kind.relic", key: "kind.key", logbook: "kind.logbook",
     quest: "kind.quest", unknown: "kind.unknown",
   };
-  const quote = $derived<Quote | null>(hub.edited ?? (check.status === "priced" ? check.quote : null));
+  // One result at a time: the last search that found nothing hides any earlier price, so
+  // the price, its confidence and the listings never come from different searches.
+  const empty = $derived(hub.error === "no_listings");
+  const quote = $derived<Quote | null>(shownQuote(hub, check.status === "priced" ? check.quote : null));
   const search = $derived(
     hub.defaultSearch ??
       (check.status === "priced" ? check.quote.filters && { filters: check.quote.filters, skipped_mods: check.quote.skipped_mods } : null) ??
@@ -139,14 +143,22 @@
   {#if lookingUp}
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
-    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size}>
+    <PriceHero {quote} {points} edited={isEdited(hub)} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size}>
       {#snippet extra()}{#if item.rarity === "currency" && quote.source !== "trade"}<PricePin name={item.base_type} {quote} />{/if}{/snippet}
     </PriceHero>
+  {:else if empty}
+    <div class="empty" role="status">
+      <p class="muted">{t("quote.noListings")}</p>
+      {#if hub.panel !== "filters" && can("filters")}<button class="link" disabled={!tradable} onclick={toggleFilters}>{t("quote.relax")}</button>{/if}
+    </div>
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
     <Hint tip={t("app.price.tradeOff")} />
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
   {:else if check.status === "no_price"}
-    <p class="muted">{reasonText(check.reason, check.code)}</p>
+    <div class="empty">
+      <p class="muted">{reasonText(check.reason, check.code)}</p>
+      {#if check.code?.code === "no_listings" && search && hub.panel !== "filters" && can("filters")}<button class="link" onclick={toggleFilters}>{t("quote.relax")}</button>{/if}
+    </div>
   {:else}
     <Hint tip={t("hub.selected")} />
   {/if}
@@ -158,9 +170,7 @@
     </p>
   {/if}
 
-  {#if hub.error === "no_listings"}
-    <p class="muted" role="status">{t("quote.noListings")}</p>
-  {:else if hub.error}
+  {#if hub.error && !empty}
     <p class="error" role="alert">{hub.error}</p>
   {/if}
   {#if waiting > 0}<p class="muted" role="status">{t("trade.rateLimit", { seconds: waiting })}</p>{/if}
@@ -230,13 +240,9 @@
           initial={search.filters}
           {clickThrough}
           open={true}
-          onquote={(q) => {
-            hub.edited = q;
-            hub.error = null;
-          }}
-          onnolistings={() => (hub.error = "no_listings")}
+          onquote={(q, searched, changed) => searchedAgain(q, searched, changed)}
+          onnolistings={(searched, changed) => searchedAgain(null, searched, changed)}
           onsearch={() => (hub.error = null)}
-          onedit={(f) => (hub.filters = f)}
         />
       {/key}
     {:else if hub.loading}
@@ -326,6 +332,15 @@
   }
   .kindchip {
     margin: 2px 0;
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    text-align: center;
+  }
+  .empty p {
+    margin: 0;
   }
   .meta {
     display: flex;

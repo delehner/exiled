@@ -1004,6 +1004,33 @@ mod tests {
         assert!(q.source_url.unwrap().contains("/trade2/search/poe2/"));
     }
 
+    /// The bug report's item, magic Gauze Wraps with added physical damage and attack
+    /// speed, against the real trade API in Forbidden Rites: one stats GET, one search, one
+    /// fetch. A simple item like this one must find listings. Rate-limited and needs the
+    /// trade site: `cargo test -p pricing live_magic_gloves -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_magic_gloves() {
+        let pricer = Pricer::new(Config {
+            league: Some("Forbidden Rites".into()),
+            ..Config::default()
+        });
+        let text = std::fs::read_to_string(format!(
+            "{}/../item_parser/tests/fixtures/magic_gloves_advanced.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let item = item_parser::parse(&text).unwrap();
+        assert_eq!(item.base_type, "Gauze Wraps");
+        let q = pricer
+            .price_rare(&item, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(q.source, "trade");
+        assert!(q.volume.unwrap_or(0) > 0, "{q:?}");
+        assert!(q.skipped_mods.is_empty(), "{:?}", q.skipped_mods);
+    }
+
     /// Every id in the live stat list must pass the edit rules, or edited searches with
     /// it would be refused. Run with `cargo test -p pricing -- --ignored`.
     #[tokio::test]

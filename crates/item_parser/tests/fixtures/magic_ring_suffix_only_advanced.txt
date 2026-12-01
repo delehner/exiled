@@ -1,0 +1,13 @@
+Item Class: Rings
+Rarity: Magic
+Iron Ring of the Lynx
+--------
+Requires: Level 8
+--------
+Item Level: 20
+--------
+{ Implicit Modifier }
+Adds 1(1-1) to 4(3-4) Physical Damage to Attacks
+--------
+{ Suffix Modifier "of the Lynx" (Tier: 7) — Attribute }
++9(9-12) to Dexterity

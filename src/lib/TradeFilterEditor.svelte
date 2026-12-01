@@ -5,6 +5,7 @@
   import Rich from "./i18n/Rich.svelte";
   import { reasonText } from "./i18n/errors";
   import { currentHotkeys } from "./hotkeys.svelte";
+  import { changedFrom } from "./searchResult";
   // Edits the trade search of the current quote and searches again.
   //
   // Policy: a new trade search happens only when the player clicks "Search again" (never
@@ -21,20 +22,22 @@
     onquote,
     onnolistings,
     onsearch,
-    onedit,
   }: {
     /** The item's default search, from the hotkey price check (Reset goes back to it). */
     initial: TradeFilters;
     clickThrough: boolean;
     /** Start expanded (the check found no price, so editing is the next step). */
     open?: boolean;
-    onquote: (quote: Quote) => void;
+    /**
+     * "Search again" found listings. `searched` are the filters it ran with (for "Listings"
+     * to show the same search) and `changed` whether they differ from the item's default
+     * search (only then is the price an "edited search").
+     */
+    onquote: (quote: Quote, searched: TradeFilters, changed: boolean) => void;
     /** "Search again" ran and found no listings; the edited filters stay as they are. */
-    onnolistings: () => void;
+    onnolistings: (searched: TradeFilters, changed: boolean) => void;
     /** A "Search again" started: the previous outcome no longer applies. */
     onsearch: () => void;
-    /** The filters as they are now, after every edit (for "Listings" to search with them). */
-    onedit?: (filters: TradeFilters) => void;
   } = $props();
 
   /** A fresh, deep copy of the item's default search. */
@@ -42,9 +45,6 @@
 
   // The editor is remounted for every price check, so the initial filters are read once.
   let filters = $state<TradeFilters>(fresh());
-  $effect(() => {
-    onedit?.($state.snapshot(filters));
-  });
   let busy = $state(false);
   let error = $state<string | null>(null);
   let waitUntil = $state(0);
@@ -96,13 +96,15 @@
     busy = true;
     error = null;
     onsearch();
+    const searched = $state.snapshot(filters) as TradeFilters;
+    const changed = changedFrom(searched, fresh());
     try {
-      onquote(await invoke<Quote>("search_again", { filters: $state.snapshot(filters) }));
+      onquote(await invoke<Quote>("search_again", { filters: searched }), searched, changed);
     } catch (e: unknown) {
       const err = e as Partial<SearchError> | string;
       if (typeof err === "object" && err !== null && typeof err.message === "string") {
         if (err.no_listings) {
-          onnolistings();
+          onnolistings(searched, changed);
           return;
         }
         if (typeof err.wait_secs === "number" && err.wait_secs > 0) {

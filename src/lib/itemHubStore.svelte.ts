@@ -9,6 +9,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { describeSearchError } from "./searchError";
+import { applyCheck, applySearch } from "./searchResult";
 import { track } from "./telemetry";
 import type { ItemSearch, ListingsPage, Quote, TradeFilters } from "./types";
 
@@ -27,9 +28,14 @@ export const hub = $state<{
   waitUntil: number;
   /** The item's default search, once "Filters" built it (when the price check did not). */
   defaultSearch: ItemSearch | null;
-  /** The quote of "Search again" with edited filters; replaces the check's quote. */
+  /** The quote of "Search again"; replaces the check's quote. */
   edited: Quote | null;
-  /** The filters as the player edited them, for "Listings" to search with. */
+  /** The last "Search again" ran with filters other than the item's default search. */
+  changed: boolean;
+  /**
+   * The filters of the last "Search again", for "Listings" to search with: the listings are
+   * always those of the search the price came from (edits not searched yet don't count).
+   */
   filters: TradeFilters | null;
   /** The press asked for the listings once the price is in. */
   autoListings: boolean;
@@ -43,6 +49,7 @@ export const hub = $state<{
   waitUntil: 0,
   defaultSearch: null,
   edited: null,
+  changed: false,
   filters: null,
   autoListings: false,
 });
@@ -57,8 +64,20 @@ export function resetHub(pricing: boolean, autoListings: boolean) {
   hub.waitUntil = 0;
   hub.defaultSearch = null;
   hub.edited = null;
+  hub.changed = false;
   hub.filters = null;
   hub.autoListings = autoListings;
+}
+
+/** A "Search again" finished (`quote` null = no listings): its result replaces what was shown. */
+export function searchedAgain(quote: Quote | null, searched: TradeFilters, changed: boolean) {
+  applySearch(hub, quote, searched, changed);
+}
+
+/** A new price check of the item arrived. */
+export function checkArrived() {
+  hub.pricing = false;
+  applyCheck(hub);
 }
 
 function fail(e: unknown) {

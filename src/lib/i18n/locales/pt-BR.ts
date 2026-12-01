@@ -517,6 +517,7 @@ export const ptBR: Catalog = {
   "quote.edited": "busca editada",
   "quote.median": { one: "mediana de {count} anúncio", many: "mediana de {count} anúncios", other: "mediana de {count} anúncios" },
   "quote.noListings": "Nenhum anúncio para esta busca.",
+  "quote.relax": "Afrouxar filtros",
   "quote.notSearched": "Não buscados: {mods}",
   "quote.range": "faixa {low}–{high} {unit}",
   "quote.perUnit": "por unidade",

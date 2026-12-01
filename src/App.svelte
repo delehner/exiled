@@ -21,7 +21,7 @@
   } from "./lib/types";
   import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
   import ItemHub from "./lib/ItemHub.svelte";
-  import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
+  import { checkArrived, hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { CLASS_SUGGESTIONS } from "./lib/classes";
   import { gear, listenGear } from "./lib/gear.svelte";
   import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
@@ -185,8 +185,7 @@
       return;
     }
     if (event.status === "priced" || event.status === "no_price") {
-      hub.pricing = false;
-      hub.edited = null;
+      checkArrived();
       if (hub.autoListings) {
         hub.autoListings = false;
         loadListings("listings");

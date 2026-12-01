@@ -517,6 +517,7 @@ export const ru: Catalog = {
   "quote.edited": "поиск изменён",
   "quote.median": { one: "медиана {count} предложения", few: "медиана {count} предложений", many: "медиана {count} предложений", other: "медиана {count} предложения" },
   "quote.noListings": "Нет предложений по этому поиску.",
+  "quote.relax": "Ослабить фильтры",
   "quote.notSearched": "Не искали: {mods}",
   "quote.range": "диапазон {low}–{high} {unit}",
   "quote.perUnit": "за штуку",
