@@ -64,6 +64,45 @@ const eq = (slot: string, id: number, name: string, base: string, rarity: "rare"
   item: { ...ring, rarity, name: rarity === "magic" ? null : name, base_type: base, item_class: null, modifiers: [] },
 });
 
+// ?gear=walk|mismatch|saved|ask (Build view): the guided gear capture in its states.
+const GEAR_STATE = new URLSearchParams(location.search).get("gear");
+const DAY = 86400;
+const STEPS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring 1", "Ring 2", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3"];
+const walkSteps = (captured: Record<string, string>, skipped: string[], current: string) =>
+  STEPS.map((slot) => ({
+    slot,
+    state: slot in captured ? ("captured" as const) : skipped.includes(slot) ? ("skipped" as const) : slot === current ? ("current" as const) : ("pending" as const),
+    item: captured[slot] ?? null,
+    rarity: slot in captured ? "rare" : null,
+  }));
+const savedGear = (session: unknown) => ({
+  active: "Fenrir",
+  characters: [
+    {
+      name: "Fenrir",
+      class: "Deadeye",
+      level: 87,
+      updated_at: NOW_S - 3 * DAY,
+      slots: [
+        { slot: "Weapon 1", captured_at: NOW_S - 3 * DAY },
+        { slot: "Helmet", captured_at: NOW_S - 3 * DAY },
+        { slot: "Body Armour", captured_at: NOW_S - 3 * DAY },
+        { slot: "Gloves", captured_at: NOW_S - 10 * DAY },
+        { slot: "Boots", captured_at: NOW_S - 10 * DAY },
+        { slot: "Ring 1", captured_at: NOW_S },
+        { slot: "Amulet", captured_at: NOW_S - 3 * DAY },
+      ],
+      empty: [],
+    },
+  ],
+  session,
+  log_character: null,
+  log_class: "Deadeye",
+  has_code: false,
+  now: NOW_S,
+});
+const NOW_S = Math.floor(Date.now() / 1000);
+
 export const BUILD: BuildSummary = {
   class_name: "Ranger",
   ascendancy: "Deadeye",
@@ -561,6 +600,26 @@ export const COMMANDS: Record<string, unknown> = {
     progress: { character: null, class: "Deadeye", level: 87, area: "Kingsmarch", area_level: 79 },
   },
   get_build: BUILD,
+  get_gear: () => {
+    const done = { "Weapon 1": "Gale Thirst", Helmet: "Corpse Visor" };
+    const session = (mismatch: boolean) => ({
+      character: { name: "Fenrir", class: "Deadeye" },
+      steps: walkSteps(done, ["Weapon 2"], "Body Armour"),
+      current: "Body Armour",
+      mismatch: mismatch ? { slot: "Body Armour", item: "Wanderlust", item_class: "Boots" } : null,
+      done: false,
+      single: false,
+    });
+    if (GEAR_STATE === "walk") return savedGear(session(false));
+    if (GEAR_STATE === "mismatch") return savedGear(session(true));
+    if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye" };
+    if (GEAR_STATE === "saved") return savedGear(null);
+    return { ...savedGear(null), active: null, characters: [], has_code: true };
+  },
+  capture_start: () => {
+    if (GEAR_STATE === "ask") throw "unknown_character";
+    return null;
+  },
   item_slots: ["Ring 1", "Ring 2"],
   get_build_verdict: VERDICT,
   get_build_cost: BUILD_COST,

@@ -20,6 +20,7 @@
   import ItemHub from "./lib/ItemHub.svelte";
   import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
+  import { CLASS_SUGGESTIONS } from "./lib/classes";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import GuidePanel from "./lib/GuidePanel.svelte";
@@ -46,17 +47,6 @@
   // Plain variable: only read in callbacks, not rendered.
   let logEventSeen = false;
 
-  // Class names offered by the picker; any text the log would write is accepted.
-  const CLASS_SUGGESTIONS = [
-    "Warrior", "Titan", "Warbringer", "Smith of Kitava",
-    "Monk", "Invoker", "Acolyte of Chayula",
-    "Mercenary", "Witch Hunter", "Gemling Legionnaire",
-    "Ranger", "Deadeye", "Pathfinder",
-    "Sorceress", "Stormweaver", "Chronomancer",
-    "Witch", "Infernalist", "Blood Mage",
-    "Huntress", "Amazon", "Ritualist",
-    "Druid", "Oracle", "Shaman",
-  ];
   let picking = $state(false);
   let pickClass = $state("");
   let pickLevel = $state<number | null>(null);

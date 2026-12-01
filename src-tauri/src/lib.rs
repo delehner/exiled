@@ -34,6 +34,7 @@ mod filter;
 mod fs_save;
 mod game_icons;
 mod game_log;
+mod gear;
 mod guide;
 mod hotkeys;
 mod item_text;
@@ -128,6 +129,8 @@ struct State {
     search_busy: AtomicBool,
     /// Imported PoB build and its price (`builds.rs`).
     builds: builds::Builds,
+    /// The character's captured gear and the guided capture (`gear.rs`).
+    gear: gear::Gear,
     /// Wealth snapshots for the chart (`wealth.rs`).
     wealth: wealth::Wealth,
     game_log: Arc<game_log::GameLog>,
@@ -278,6 +281,7 @@ pub fn run() {
                 save_lock: tauri::async_runtime::Mutex::new(()),
                 search_busy: AtomicBool::new(false),
                 builds,
+                gear: gear::Gear::load(&config_dir),
                 wealth: wealth::Wealth::load(&config_dir),
                 game_log: Arc::default(),
                 telemetry: telemetry::Telemetry::load(&data_dir),
@@ -293,6 +297,7 @@ pub fn run() {
                 launcher_place: overlay::PendingPlace::default(),
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
+            state.gear.push_to_builds(&state);
             app.manage(state.clone());
             app.manage(Arc::new(icons::IconCache::new(
                 &app.path().app_cache_dir()?,
@@ -380,6 +385,17 @@ pub fn run() {
             copy_whisper,
             open_trade_page,
             price_guide_gear,
+            gear::get_gear,
+            gear::capture_start,
+            gear::capture_skip,
+            gear::capture_back,
+            gear::capture_redo,
+            gear::capture_confirm,
+            gear::capture_reject,
+            gear::capture_cancel,
+            gear::capture_finish,
+            gear::set_active_character,
+            gear::forget_character,
             builds::get_build,
             builds::import_build,
             builds::clear_build,
@@ -1057,25 +1073,32 @@ fn price_check(app: &AppHandle) {
     };
     let state = app.state::<Arc<State>>().inner().clone();
 
-    let Some(text) = capture::item_text(app, state.settings().copy_item) else {
-        return;
-    };
-    let preferred = state.settings().game_language;
-    let mut item = state.item_text.parse(&text, preferred);
-    // Another language without its dictionary yet: download it (our site only) and read
-    // the same text again; no new key press or clipboard read.
-    if item == Err(item_parser::ParseError::UnknownLanguage)
-        && tauri::async_runtime::block_on(state.item_text.fetch_for(&text, preferred))
-    {
-        item = state.item_text.parse(&text, preferred);
-    }
-    drop(text);
+    // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
+    // view, or the slot a guided gear capture is waiting for (`gear.rs`).
+    let routed = state.gear.route(app, || {
+        let text =
+            capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
+        let preferred = state.settings().game_language;
+        let mut item = state.item_text.parse(&text, preferred);
+        // Another language without its dictionary yet: download it (our site only) and read
+        // the same text again; no new key press or clipboard read.
+        if item == Err(item_parser::ParseError::UnknownLanguage)
+            && tauri::async_runtime::block_on(state.item_text.fetch_for(&text, preferred))
+        {
+            item = state.item_text.parse(&text, preferred);
+        }
+        drop(text);
+        item.map_err(gear::PressError::Parse)
+    });
 
-    overlay::show(&window, &state);
-
-    let item = match item {
-        Ok(item) => item,
-        Err(e) => {
+    let item = match routed {
+        domain::capture::Routed::Capture(_) => {
+            overlay::show(&window, &state);
+            return;
+        }
+        domain::capture::Routed::Hub(Err(gear::PressError::NoText)) => return,
+        domain::capture::Routed::Hub(Err(gear::PressError::Parse(e))) => {
+            overlay::show(&window, &state);
             state.set_last_check(None);
             let event = match e {
                 item_parser::ParseError::UnsupportedLanguage(language) => {
@@ -1086,6 +1109,10 @@ fn price_check(app: &AppHandle) {
             };
             let _ = window.emit("check", event);
             return;
+        }
+        domain::capture::Routed::Hub(Ok(item)) => {
+            overlay::show(&window, &state);
+            item
         }
     };
 

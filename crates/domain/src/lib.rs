@@ -19,6 +19,7 @@
 //!
 //! Modules:
 //!
+//! - [`capture`]: guided gear capture (session, slot check, gear per character).
 //! - [`slot`]: PoB slot names, canonical order, slot ↔ item class.
 //! - [`progress`]: the character's level and zone, from the game log (local unless the
 //!   player opts in to share it with the AI provider).
@@ -35,6 +36,7 @@
 //!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
+pub mod capture;
 #[doc(hidden)]
 pub mod catalog;
 pub mod craft;
