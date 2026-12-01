@@ -100,9 +100,9 @@
   --warn: #f0c070;
   --warn-bg: rgb(142 42 28 / 0.22);
   --warn-line: rgb(224 122 90 / 0.55);
-  --success: #a9cf86;
-  --caution: #e2d67a;
-  --info: #8cc4dc;
+  --success: #dcc690;
+  --caution: #e0a458;
+  --info: #bfb4a2;
 
   /* Item rarities, readable on the panel (>= 4.5:1) */
   --r-rare: #f0da70;

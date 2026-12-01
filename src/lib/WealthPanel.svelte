@@ -234,11 +234,11 @@
   >
     {#each data?.currencies ?? [] as name (name)}
       <label>
-        <span class="name"
-          ><GameIcon url={iconOf(name)} alt="" size="20px" />{name}{#if data?.held[name]}<small class="age" title={dateTime(data.held[name].at)}
-              >{t("wealth.updated", { age: ageOf(new Date(data.held[name].at * 1000).toISOString(), i18n.locale) ?? "" })}</small
-            >{/if}</span
-        >
+        <span class="name" title={name}>
+          <GameIcon url={iconOf(name)} alt="" size="20px" />
+          <span class="txt"><span class="nm">{name}</span>
+          {#if data?.held[name]}<small class="age" title={dateTime(data.held[name].at)}>{t("wealth.updated", { age: ageOf(new Date(data.held[name].at * 1000).toISOString(), i18n.locale) ?? "" })}</small>{/if}</span>
+        </span>
         <input type="text" inputmode="numeric" size="6" placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
       </label>
     {/each}
@@ -406,7 +406,7 @@
   }
   .counts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: 2px 8px;
     margin: 8px 0;
   }
@@ -414,7 +414,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+    min-width: 0;
     padding: 4px 8px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -422,8 +423,30 @@
     font-size: var(--fs-xs);
     color: var(--text);
   }
+  .counts .name {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .counts .txt {
+    min-width: 0;
+    display: grid;
+  }
+  .counts .nm {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: break-word;
+  }
   .counts input {
-    width: 60px;
+    flex: none;
+    box-sizing: border-box;
+    width: 64px;
     font: inherit;
     color: var(--text);
     background: var(--surface-active);
