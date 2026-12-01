@@ -18,11 +18,20 @@ pub async fn get_currency_rates(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<CurrencyRates, String> {
     let state = state.inner().clone();
-    state
+    let mut rates = state
         .pricer
         .currency_rates()
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // The trade site's item art fills the icons poe2scout lacks (runes, fragments...). Asked
+    // only with the trade setting on, like every other trade request; a failure costs nothing
+    // but those icons.
+    if state.settings().trade_enabled
+        && let Ok(extra) = state.pricer.static_icons().await
+    {
+        rates.fill_icons(&extra);
+    }
+    Ok(rates)
 }
 
 /// The default unit and the last unit of each view.

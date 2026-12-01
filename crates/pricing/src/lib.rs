@@ -240,12 +240,12 @@ impl Snapshot {
         })
     }
 
-    /// Price of one unit of a currency (by full name, e.g. "Regal Orb") in `self.unit`.
     /// Icon URL of a currency or unique (or the base unit), when poe2scout links one.
     pub fn icon(&self, name: &str) -> Option<&str> {
         self.icons.get(name).map(String::as_str)
     }
 
+    /// Price of one unit of a currency (by full name, e.g. "Regal Orb") in `self.unit`.
     pub fn currency_value(&self, name: &str) -> Option<f64> {
         if name == self.unit {
             return Some(1.0);
@@ -342,6 +342,12 @@ pub trait RarePriceSource: Send + Sync {
 
     /// Loads static data (e.g. the stat list) ahead of the first check.
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>>;
+
+    /// Icon URLs of the trade site's static data, by name. Loaded once per session; empty
+    /// for a source without a trade site.
+    fn static_icons(&self) -> BoxFuture<'_, Result<Arc<HashMap<String, String>>, Error>> {
+        Box::pin(async { Ok(Arc::new(HashMap::new())) })
+    }
 
     /// The default search for an item without searching (may load static data such as the
     /// stat list). Used by the build cost to derive its tiers.
