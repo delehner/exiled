@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { formatDate, t } from "./i18n/index.svelte";
+  import { formatDate, i18n, t } from "./i18n/index.svelte";
+  import { ageOf } from "./listingText";
   // Wealth over time: the build's gear value (the last "Price this build" result,
   // recommended tier) and the currency the player holds, per snapshot.
   //
@@ -213,6 +214,17 @@
     </p>
   {/if}
 
+  <p class="gear-line">
+    <span class="auto">{t("wealth.auto")}</span>
+    {#if data?.gear}
+      {t("wealth.gearAuto", { value: fmtNum(data.gear.value), unit: short(data.gear.unit) })}
+      {#if data.gear.priced_at}· {t("wealth.gearPricedAt", { date: dateTime(data.gear.priced_at) })}{/if}
+      {#if data.gear.missing}· {t("wealth.gearMissing", { count: data.gear.missing })}{/if}
+    {:else}
+      {t("wealth.gearNone")}
+    {/if}
+  </p>
+
   <form
     class="counts"
     onsubmit={(e) => {
@@ -222,7 +234,11 @@
   >
     {#each data?.currencies ?? [] as name (name)}
       <label>
-        <span class="name"><GameIcon url={iconOf(name)} alt="" size="20px" />{name}</span>
+        <span class="name"
+          ><GameIcon url={iconOf(name)} alt="" size="20px" />{name}{#if data?.held[name]}<small class="age" title={dateTime(data.held[name].at)}
+              >{t("wealth.updated", { age: ageOf(new Date(data.held[name].at * 1000).toISOString(), i18n.locale) ?? "" })}</small
+            >{/if}</span
+        >
         <input type="text" inputmode="numeric" size="6" placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
       </label>
     {/each}
@@ -447,5 +463,22 @@
   .missing {
     font-size: var(--fs-2xs);
     color: var(--text-faint);
+  }
+  .age {
+    display: block;
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+  }
+  .gear-line {
+    margin: var(--space-2) 0;
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+  }
+  .gear-line .auto {
+    padding: 0 6px;
+    border: 1px solid var(--success);
+    border-radius: 99px;
+    font-size: var(--fs-2xs);
+    color: var(--success);
   }
 </style>

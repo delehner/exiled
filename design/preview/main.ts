@@ -1,11 +1,13 @@
 // Design preview: the overlay in a browser with the Tauri API mocked.
 // ?view=price|build|craft|craft-start|guide|upgrades|filter|wealth|settings|agent|launcher
+// &state=selected (the hotkey only selected the item) &panel=filters|listings|buy (item view)
 // &locale=en|pt-BR|es|ru|zh-CN|ja|ko|pseudo (pseudo: longer accented English, to find clipped text)
 import { mount, tick } from "svelte";
 import "../../src/theme.css";
 import App from "../../src/App.svelte";
 import Launcher from "../../src/Launcher.svelte";
 import { navigate } from "../../src/lib/nav.svelte";
+import { hub, loadListings } from "../../src/lib/itemHub.svelte";
 import { setLocale } from "../../src/lib/i18n/index.svelte";
 
 const q = new URLSearchParams(location.search);
@@ -21,3 +23,7 @@ else if (view === "craft") navigate({ view: "craft", target: { kind: "slot", slo
 else if (view === "upgrades") navigate({ view: "upgrades" });
 else if (view === "filter") navigate({ view: "filter" });
 else if (view !== "price" && view !== "launcher") navigate({ view: view as "build" | "guide" | "wealth" | "settings" | "agent" });
+
+const panel = q.get("panel");
+if (view === "price" && panel === "filters") hub.panel = "filters";
+else if (view === "price" && (panel === "listings" || panel === "buy")) await loadListings(panel);

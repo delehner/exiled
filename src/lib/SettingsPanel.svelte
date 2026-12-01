@@ -338,6 +338,28 @@
   </label>
   <p id="copy-note" class="note">{t("settings.copyItem.note")}</p>
 
+  <fieldset class="hotkey-actions" aria-describedby="hotkey-actions-note">
+    <legend>{t("settings.hotkeyActions")}</legend>
+    <p id="hotkey-actions-note" class="note flush">{t("settings.hotkeyActions.note")}</p>
+    <label class="row">
+      <input type="checkbox" checked={settings.hotkey_check_price} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_check_price: e.currentTarget.checked })} />
+      {t("settings.hotkeyActions.price")}
+    </label>
+    <label class="row">
+      <input type="checkbox" checked={settings.hotkey_show_listings} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_show_listings: e.currentTarget.checked })} />
+      {t("settings.hotkeyActions.listings")}
+    </label>
+    <label class="row">
+      <input type="checkbox" checked={settings.hotkey_open_craft} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_open_craft: e.currentTarget.checked })} />
+      {t("settings.hotkeyActions.craft")}
+    </label>
+    <label class="row">
+      <input type="checkbox" checked={settings.hotkey_update_wealth} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_update_wealth: e.currentTarget.checked })} />
+      {t("settings.hotkeyActions.wealth")}
+    </label>
+    <p class="note flush">{t("settings.hotkeyActions.buy")}</p>
+  </fieldset>
+
   <label class="row">
     <input
       type="checkbox"
@@ -464,5 +486,15 @@
     background: var(--surface-sunken);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
+  }
+  .hotkey-actions {
+    margin: var(--space-3) 0 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .hotkey-actions legend {
+    padding: 0 var(--space-2);
+    font-weight: 600;
   }
 </style>

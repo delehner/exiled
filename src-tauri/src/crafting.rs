@@ -1322,6 +1322,27 @@ pub async fn craft_buy_price(
     Ok(price)
 }
 
+/// "See listings" (Buy vs craft): the listings of the trade search for the source's item,
+/// the same search as "Search buy price", on the player's click only (ADR 0005), ten at a
+/// time through the rate limiter; only with trade pricing on.
+#[tauri::command]
+pub async fn craft_listings(
+    state: tauri::State<'_, Arc<State>>,
+    source: CraftSource,
+) -> Result<pricing::ListingsPage, SearchError> {
+    let state = state.inner().clone();
+    if !state.settings().trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let item = match &source {
+        CraftSource::LastChecked => state.last_check(),
+        CraftSource::Slot { slot } => slot_item(&state, slot).await.map_err(SearchError::new)?.2,
+        CraftSource::Custom => None,
+    }
+    .ok_or_else(|| SearchError::new("no item to search for"))?;
+    crate::listings_page(&state, Some(&item), None).await
+}
+
 /// "Search fractured base price": one trade search + one fetch for a base with the
 /// source item's fractured mod (base type, the mod in the fractured group, at least the
 /// item's level, not corrupted), on the player's click only (ADR 0005), through the rate
