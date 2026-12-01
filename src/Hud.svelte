@@ -111,6 +111,7 @@
         <span class="tag {cell.trend ?? ''}">
           {#if cell.trend}<b>{TREND_GLYPH[cell.trend]}</b>{/if}
           {#if cell.price}<Money amount={cell.price.amount} unit={cell.price.unit} />{/if}
+          {#if !cell.trend && !cell.price}<b class="none">·</b>{/if}
         </span>
       </span>
     {/each}
@@ -314,6 +315,9 @@
   }
   .tag.upgrade b {
     color: var(--success);
+  }
+  .tag b.none {
+    color: var(--text-muted);
   }
   .tag.same b {
     color: var(--text-muted);

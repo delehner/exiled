@@ -33,6 +33,18 @@ pub fn virtual_key(name: &str) -> Option<u16> {
     }
 }
 
+/// The name of a virtual-key code the hook forwards (the inventory key or Escape), for the
+/// debug log: the inverse of [`virtual_key`], `Esc` for Escape.
+pub fn key_name(vk: u16) -> Option<String> {
+    match vk {
+        VK_ESCAPE => Some("Esc".into()),
+        0x09 => Some("Tab".into()),
+        0x30..=0x39 | 0x41..=0x5A => char::from_u32(u32::from(vk)).map(String::from),
+        0x70..=0x7B => Some(format!("F{}", vk - 0x70 + 1)),
+        _ => None,
+    }
+}
+
 /// The key the inventory hook must observe now, or `None` for no hook: only while the
 /// game runs and the **Inventory icons** setting is on, and only for a usable key. The shell
 /// recomputes it under one lock on every change (game start and end, settings save), so the
@@ -61,6 +73,23 @@ mod tests {
         assert_eq!(virtual_key("F12"), Some(0x7B));
         assert_eq!(virtual_key("tab"), Some(0x09));
         assert_eq!(virtual_key(DEFAULT_INVENTORY_KEY), Some(0x49));
+    }
+
+    #[test]
+    fn names_back_from_codes() {
+        for name in ["B", "I", "7", "F1", "F12", "Tab"] {
+            assert_eq!(key_name(virtual_key(name).unwrap()).as_deref(), Some(name));
+        }
+        assert_eq!(key_name(VK_ESCAPE).as_deref(), Some("Esc"));
+        assert_eq!(key_name(0x10), None);
+    }
+
+    #[test]
+    fn letters_are_watched() {
+        // A player who moved the inventory to B (the reported case).
+        assert_eq!(canonical("b"), Some("B".into()));
+        assert_eq!(watched_key(true, true, "B"), Some(0x42));
+        assert_eq!(watched_key(true, true, "b"), Some(0x42));
     }
 
     #[test]

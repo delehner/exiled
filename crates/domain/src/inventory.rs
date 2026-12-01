@@ -12,6 +12,8 @@
 //! (`docs/launch-day.md`); the game's own UI scale option cannot be read from outside, so
 //! a player whose cells do not line up calibrates once ([`Calibration`]).
 
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 
 /// Columns and rows of the main inventory.
@@ -170,6 +172,58 @@ pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
     entries.push(new);
 }
 
+/// The inventory counts as open this long after the last sign it was (the player may close
+/// it some other way exiled cannot see).
+pub const OPEN_FOR: Duration = Duration::from_secs(300);
+
+/// What exiled believes about the inventory panel, from the only signs it has: the
+/// inventory key (it toggles the panel), Escape (it closes the game's panels) and the
+/// player's own Select item press on a grid cell (the item came from the inventory, so the
+/// panel is visibly open). A press on the grid puts a belief that went wrong (the panel
+/// opened by the stash or a vendor, closed with another key, the key changed while it was
+/// open) back in step, so the next key press reads the right way.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Panel {
+    /// The last sign it was open (`None` = believed closed).
+    opened: Option<Instant>,
+}
+
+/// What a press of the inventory key did to the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toggle {
+    Opened,
+    Closed,
+}
+
+impl Panel {
+    /// Believed open at `now`.
+    pub fn is_open(&self, now: Instant) -> bool {
+        self.opened
+            .is_some_and(|at| now.saturating_duration_since(at) < OPEN_FOR)
+    }
+
+    /// The inventory key went down at `now`: it toggles the panel.
+    pub fn key(&mut self, now: Instant) -> Toggle {
+        if self.is_open(now) {
+            self.opened = None;
+            Toggle::Closed
+        } else {
+            self.opened = Some(now);
+            Toggle::Opened
+        }
+    }
+
+    /// The panel is visibly open at `now` (a press on its grid, the calibration).
+    pub fn seen_open(&mut self, now: Instant) {
+        self.opened = Some(now);
+    }
+
+    /// Escape, the game closing, or a new inventory key: believed closed.
+    pub fn close(&mut self) {
+        self.opened = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,5 +346,39 @@ mod tests {
         let r = default_grid(client(1920, 1080)).rect();
         assert_eq!((r.x, r.y), (1273, 586));
         assert!(r.width >= 631 && r.height >= 263);
+    }
+
+    #[test]
+    fn the_key_toggles_the_panel() {
+        let t0 = Instant::now();
+        let mut p = Panel::default();
+        assert!(!p.is_open(t0));
+        assert_eq!(p.key(t0), Toggle::Opened);
+        assert!(p.is_open(t0 + Duration::from_secs(1)));
+        assert_eq!(p.key(t0 + Duration::from_secs(2)), Toggle::Closed);
+        assert_eq!(p.key(t0 + Duration::from_secs(3)), Toggle::Opened);
+        p.close();
+        assert_eq!(p.key(t0 + Duration::from_secs(4)), Toggle::Opened);
+    }
+
+    #[test]
+    fn an_old_open_counts_as_closed() {
+        let t0 = Instant::now();
+        let mut p = Panel::default();
+        p.key(t0);
+        assert_eq!(p.key(t0 + OPEN_FOR), Toggle::Opened);
+    }
+
+    #[test]
+    fn a_press_on_the_grid_puts_the_belief_back_in_step() {
+        // The panel was open when the key was changed (or the stash opened it): exiled
+        // believes it closed. A press on an item in it shows it is open, so the next key
+        // press closes it and the one after opens it (and shows the icons).
+        let t0 = Instant::now();
+        let mut p = Panel::default();
+        p.seen_open(t0);
+        assert!(p.is_open(t0));
+        assert_eq!(p.key(t0 + Duration::from_secs(5)), Toggle::Closed);
+        assert_eq!(p.key(t0 + Duration::from_secs(9)), Toggle::Opened);
     }
 }

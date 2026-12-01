@@ -126,9 +126,9 @@ Código: `src-tauri/src/settings.rs` (`F2Opens`, testes), `src/lib/SettingsPanel
 
 ### Requirement: Itens lembrados por célula do inventário
 
-Com "Ícones no inventário" ligado e o inventário aberto pela sua tecla (há menos de 5 min, sem Esc nem a tecla de novo), cada F2 sobre a grade 12×5 SHALL lembrar o item na célula sob o cursor. A célula MUST vir só do cursor no aperto, da área cliente do jogo e do layout; nada é lido da tela.
+Com "Ícones no inventário" ligado, cada F2 com o jogo em primeiro plano e o cursor sobre a grade 12×5 SHALL lembrar o item na célula sob o cursor, como quer que o inventário tenha aberto, e marcar o inventário como aberto. A célula MUST vir só do cursor, da área cliente e do layout; nada é lido da tela.
 
-Código: `src-tauri/src/inventory.rs` (`remember`, `set_price`), `crates/domain/src/inventory.rs` (`grid`, `Grid::cell_at`)
+Código: `src-tauri/src/inventory.rs` (`remember`), `crates/domain/src/inventory.rs` (`Grid::cell_at`, `Panel`)
 
 #### Scenario: Aperto sobre o inventário
 
@@ -140,10 +140,15 @@ Código: `src-tauri/src/inventory.rs` (`remember`, `set_price`), `crates/domain/
 - **WHEN** o cursor está no baú ou no vendedor
 - **THEN** nada é lembrado
 
-#### Scenario: Inventário fechado
+#### Scenario: Inventário aberto pelo baú
 
-- **WHEN** o jogador não abriu o inventário pela tecla e aperta F2 num rótulo do chão na área da grade
-- **THEN** nada é lembrado
+- **WHEN** o baú abriu o inventário (sem a tecla) e o jogador aperta F2 sobre um anel na grade
+- **THEN** o anel fica lembrado, e a próxima tecla do inventário conta como fechar
+
+#### Scenario: Tecla trocada com o inventário aberto
+
+- **WHEN** o jogador troca a tecla para B com o inventário aberto, aperta F2 num item, fecha com B e abre com B
+- **THEN** os ícones aparecem nessa última abertura
 
 ### Requirement: Entradas velhas saem
 
@@ -190,7 +195,7 @@ Código: `src-tauri/src/inventory.rs` (`hook`, `apply`), `crates/hotkey/src/watc
 
 ### Requirement: Ícones ao abrir o inventário
 
-Com o jogo em primeiro plano, a tecla do inventário SHALL mostrar no mini HUD, sobre a grade, uma seta ↑ = ↓ e um preço curto em cada célula lembrada da liga e personagem atuais, deixando os cliques passarem. Os ícones SHALL esconder na tecla de novo, com Esc ou depois de 30 s. Nada MUST ser enviado ao jogo.
+Com o jogo em primeiro plano, a tecla do inventário alterna o inventário presumido (`Panel`, até 5 min); quando abre, SHALL mostrar no mini HUD cada célula lembrada da liga e personagem: seta e preço curto quando os tem, senão um ponto, deixando os cliques passarem. Os ícones SHALL esconder na tecla de novo, com Esc ou em 30 s. Nada MUST ser enviado ao jogo.
 
 Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_icons`), `src/Hud.svelte`
 
@@ -199,13 +204,39 @@ Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_
 - **WHEN** o jogador aperta I com três itens lembrados e depois aperta I de novo
 - **THEN** os três ícones aparecem nas células e depois somem
 
+#### Scenario: Célula sem seta nem preço
+
+- **WHEN** o item lembrado não tem preço (busca falhou ou desligada) nem seta (sem build)
+- **THEN** a célula mostra um ponto neutro, para o jogador ver que o item foi lembrado
+
+#### Scenario: Estado fora de passo
+
+- **WHEN** o jogador fechou o inventário com outra tecla e o abre com a tecla do inventário
+- **THEN** esse aperto é lido como fechar; um F2 num item da grade ou o próximo aperto põe o estado em passo de novo
+
+### Requirement: Log da tecla e dos ícones
+
+Cada decisão da tecla do inventário (só o nome da tecla observada e o estado presumido) SHALL ir ao log em `debug`; cada item lembrado (célula e contagem, sem o nome) e cada exibição dos ícones (contagem de células) SHALL ir em `info`. Nenhuma outra tecla MUST ir ao log.
+
+Código: `src-tauri/src/inventory.rs` (`remember`, `on_key`, `apply`), `crates/hotkey/src/watch.rs` (`key_name`)
+
+#### Scenario: Diagnóstico
+
+- **WHEN** o jogador aperta F2 sobre um item da grade e abre o inventário com a tecla
+- **THEN** o log tem uma linha `info` "item remembered" com a contagem e uma "icons shown" com o número de células
+
 ### Requirement: Configuração "Ícones no inventário"
 
-As configurações SHALL ter "Ícones no inventário" (ligado por padrão) com Hint, a tecla do inventário (letra, dígito, F1–F12 ou Tab; inválida vale `I`), Calibrar, Usar o layout padrão e Limpar, nos 7 idiomas. A calibração MUST mudar só pelos seus comandos, nunca por um salvamento das configurações.
+As configurações SHALL ter "Ícones no inventário" (ligado por padrão) com Hint, a tecla do inventário (gravada apertando a tecla: letra, dígito, F1–F12 ou Tab; inválida vale `I`), Calibrar, Usar o layout padrão e Limpar, nos 7 idiomas. A calibração MUST mudar só pelos seus comandos, nunca por um salvamento das configurações.
 
-Código: `src-tauri/src/settings.rs` (`inventory_icons`, `inventory_key`, `inventory_calibration`, testes), `src-tauri/src/lib.rs` (`set_settings`), `src/lib/SettingsPanel.svelte`
+Código: `src-tauri/src/settings.rs`, `src-tauri/src/lib.rs` (`set_settings`), `src/lib/InventoryKeyField.svelte`, `src/lib/inventoryKey.ts`
 
 #### Scenario: Tecla inválida
 
 - **WHEN** o arquivo tem `"inventory_key": "Ctrl+Q"`
 - **THEN** a tecla observada é `I`
+
+#### Scenario: Letra gravada
+
+- **WHEN** o jogador clica no campo da tecla do inventário e aperta B
+- **THEN** a tecla salva é `B` e o hook passa a observar B

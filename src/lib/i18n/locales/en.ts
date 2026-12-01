@@ -967,6 +967,7 @@ export const en = {
   "settings.inventoryIcons": "Inventory icons",
   "settings.inventoryIcons.note": "When you open the inventory in the game (its key below), exiled shows ↑ = ↓ and a short price on the cells of the items you pressed Select item on this session. exiled only notices that the key went down, while Path of Exile 2 runs: the key still reaches the game, nothing is sent to it and no other key is looked at. The cell comes from where your mouse was on that press; nothing is read from the screen. The icons hide when you press the key again, on Escape or after 30 seconds, and the items are forgotten when the game closes.",
   "settings.inventoryKey": "Inventory key",
+  "settings.inventoryKey.press": "Press the key… (Esc cancels)",
   "settings.inventoryClear": "Clear",
   "settings.inventoryCount": { one: "{count} item remembered", other: "{count} items remembered" },
   "settings.inventoryCalibrate": "Calibrate",

@@ -967,6 +967,7 @@ export const ko: Catalog = {
   "settings.inventoryIcons": "인벤토리 아이콘",
   "settings.inventoryIcons.note": "게임에서 인벤토리를 열면(아래 키), 이번 세션에 아이템 선택을 누른 아이템 칸에 ↑ = ↓ 와 짧은 가격을 표시합니다. exiled는 Path of Exile 2가 실행 중일 때 이 키가 눌렸다는 것만 감지합니다. 키는 그대로 게임에 전달되고, 게임에는 아무것도 보내지 않으며, 다른 키는 보지 않습니다. 칸은 그 입력 때 마우스 위치로 계산하며 화면은 읽지 않습니다. 키를 다시 누르거나 Esc, 또는 30초가 지나면 아이콘이 숨겨지고, 게임을 닫으면 아이템을 잊습니다.",
   "settings.inventoryKey": "인벤토리 키",
+  "settings.inventoryKey.press": "키를 누르세요… (Esc로 취소)",
   "settings.inventoryClear": "지우기",
   "settings.inventoryCount": { other: "아이템 {count}개 기억 중" },
   "settings.inventoryCalibrate": "보정",
