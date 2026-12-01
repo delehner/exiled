@@ -16,7 +16,7 @@
   import { navigate, type ItemSource } from "./nav.svelte";
   import SlotCompare from "./SlotCompare.svelte";
   import VendorSearch from "./VendorSearch.svelte";
-  import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./money.svelte";
+  import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";

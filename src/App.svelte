@@ -18,7 +18,7 @@
   } from "./lib/types";
   import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
   import ItemHub from "./lib/ItemHub.svelte";
-  import { hub, loadListings, resetHub } from "./lib/itemHub.svelte";
+  import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
