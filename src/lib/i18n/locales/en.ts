@@ -1203,6 +1203,20 @@ export const en = {
   "gear.retry": "The slot changed while you pressed: press the hotkey again.",
   "gear.finishedHint": "All slots are done but not saved yet: press Save gear.",
   "gear.notDetectedShort": "Exiled does not see the character panel: it only knows what you capture.",
+  "cmp.gapNone": "Current gear costs as much as the build or more.",
+  "cmp.gap": "{amount} missing for the build",
+  "cmp.priceCurrent": "Price current gear",
+  "cmp.mode.compare": "Compare",
+  "cmp.mode.gear": "Current",
+  "cmp.mode.build": "Build",
+  "cmp.modes": "What to show",
+  "cmp.missing": "no current item",
+  "cmp.meets": "meets the build",
+  "cmp.notCaptured": "not captured",
+  "cmp.build": "Build",
+  "cmp.current": "Current",
+  "cmp.empty": "Nothing to compare yet: capture your gear and import a build.",
+  "cmp.title": "Current vs build",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

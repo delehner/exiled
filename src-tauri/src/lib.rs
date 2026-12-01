@@ -386,6 +386,8 @@ pub fn run() {
             open_trade_page,
             price_guide_gear,
             gear::get_gear,
+            gear::compare_gear,
+            gear::get_current_equipment,
             gear::capture_start,
             gear::capture_skip,
             gear::capture_empty,

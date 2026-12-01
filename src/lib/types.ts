@@ -392,6 +392,8 @@ export const SETTINGS_EVENT = "exiled:settings";
 /** Mirrors `builds::PriceState` (src-tauri/src/builds.rs). */
 export interface BuildPriceState {
   running: boolean;
+  /** The set the run prices. */
+  set: "build" | "gear";
   cancelling: boolean;
   progress: BuildProgress | null;
 }
@@ -581,3 +583,18 @@ export interface WealthView {
 export type BuildProgress =
   | { kind: "searching"; slot: string; tier: Tier; done: number; total: number }
   | { kind: "waiting"; wait_secs: number; done: number; total: number };
+
+/** One slot of the Build view's "current vs build" comparison (`gear::SlotCompare`). */
+export interface SlotCompare {
+  slot: string;
+  current: string | null;
+  current_rarity: string | null;
+  build: string | null;
+  build_rarity: string | null;
+  comparison: {
+    slot: string;
+    deltas: { template: string; current: number | null; candidate: number | null; target: number | null }[];
+    meets_target: boolean;
+    score: number;
+  } | null;
+}
