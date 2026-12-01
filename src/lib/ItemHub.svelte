@@ -11,7 +11,6 @@
   import KindActions from "./KindActions.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Icon from "./Icon.svelte";
-  import InfoTip from "./InfoTip.svelte";
   import PriceHero from "./PriceHero.svelte";
   import PricePin from "./PricePin.svelte";
   import Money from "./Money.svelte";
@@ -140,8 +139,9 @@
   {#if lookingUp}
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
-    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size} />
-    {#if item.rarity === "currency" && quote.source !== "trade"}<PricePin name={item.base_type} {quote} />{/if}
+    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size}>
+      {#snippet extra()}{#if item.rarity === "currency" && quote.source !== "trade"}<PricePin name={item.base_type} {quote} />{/if}{/snippet}
+    </PriceHero>
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
     <Hint tip={t("app.price.tradeOff")} />
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
@@ -217,9 +217,9 @@
     {#if can("buy")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")}
       ><Icon name="buy" size={22} /><span>{t("hub.act.buy")}</span></button
     >{/if}
+    <Hint name={t("hub.acts.note")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></Hint>
   </nav>
   {/if}
-  {#if hasBar}<p class="muted fine"><Chip tone="neutral" glyph="◌">{t("hub.acts.short")}</Chip> <InfoTip label={t("hub.acts.note")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></InfoTip></p>{/if}
 
   {#if hub.panel === "filters"}
     {#if search}
@@ -347,9 +347,6 @@
     font-size: var(--fs-sm);
     color: var(--text-muted);
   }
-  .muted.fine {
-    font-size: var(--fs-xs);
-  }
   .error {
     margin: 0;
     text-align: center;
@@ -459,16 +456,20 @@
     color: var(--text-muted);
   }
   .acts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
     gap: var(--space-2);
   }
   .act {
+    flex: 1 1 72px;
+    max-width: 104px;
     display: grid;
     justify-items: center;
     gap: 2px;
-    padding: 8px 2px;
-    min-height: 56px;
+    padding: 6px 2px;
+    min-height: 48px;
     font-size: var(--fs-xs);
   }
   .links {

@@ -325,8 +325,8 @@
     {/each}
   </div>
   <p class="note flush">
-    {t("settings.hotkeys.note")}
     <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>{t("settings.hotkeys.reset")}</button>
+    <Hint tip={t("settings.hotkeys.note")} name={t("common.moreInfo")} />
   </p>
 
   <label class="row">
@@ -342,8 +342,7 @@
   <p id="copy-note" class="note">{t("settings.copyItem.short")} <Hint tip={t("settings.copyItem.note")} name={t("common.moreInfo")} /></p>
 
   <fieldset class="hotkey-actions">
-    <legend>{t("settings.hotkeyActions")}</legend>
-    <Hint tip={t("settings.hotkeyActions.note")} name={t("common.moreInfo")} />
+    <legend>{t("settings.hotkeyActions")} <Hint name={t("common.moreInfo")}><p>{t("settings.hotkeyActions.note")}</p><p>{t("settings.hotkeyActions.buy")}</p></Hint></legend>
     <label class="row">
       <input type="checkbox" checked={settings.hotkey_check_price} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_check_price: e.currentTarget.checked })} />
       {t("settings.hotkeyActions.price")}
@@ -360,7 +359,6 @@
       <input type="checkbox" checked={settings.hotkey_update_wealth} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_update_wealth: e.currentTarget.checked })} />
       {t("settings.hotkeyActions.wealth")}
     </label>
-    <Hint tip={t("settings.hotkeyActions.buy")} />
   </fieldset>
 
   <label class="row">

@@ -39,14 +39,13 @@
       {#each rows as r (r.slot)}
         <li>
           <strong class="slot">{slotName(r.slot)}</strong>
-          <dl>
-            <dt>{t("cmp.current")}</dt>
-            <dd class={r.current_rarity ?? ""}>{r.current ?? t("cmp.notCaptured")}</dd>
-            <dt>{t("cmp.build")}</dt>
-            <dd class={r.build_rarity ?? ""}>{r.build ?? "—"}</dd>
-          </dl>
+          <span class="pair">
+            <span class="cur {r.current_rarity ?? ''}"><span class="sr">{t("cmp.current")}: </span>{r.current ?? t("cmp.notCaptured")}</span>
+            <span class="arrow" aria-hidden="true">→</span>
+            <span class="bld {r.build_rarity ?? ''}"><span class="sr">{t("cmp.build")}: </span>{r.build ?? "—"}</span>
+          </span>
           {#if r.comparison}
-            <p class="diff">
+            <span class="diff">
               {#if r.comparison.meets_target}
                 <Chip tone="good" glyph="✓">{t("cmp.meets")}</Chip>
               {:else}
@@ -54,9 +53,9 @@
                   <Chip tone="caution" glyph="!">{d.template}: {fmt(d.candidate)} / {fmt(d.target)}</Chip>
                 {/each}
               {/if}
-            </p>
+            </span>
           {:else if r.build && !r.current}
-            <p class="diff"><Chip tone="neutral" dashed>{t("cmp.missing")}</Chip></p>
+            <span class="diff"><Chip tone="neutral" dashed>{t("cmp.missing")}</Chip></span>
           {/if}
         </li>
       {/each}
@@ -87,33 +86,43 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
   }
-  dl {
-    display: grid;
-    grid-template-columns: max-content 1fr;
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 2px var(--space-2);
-    margin: 4px 0;
+  }
+  .pair {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
     font-size: var(--fs-sm);
-  }
-  dt {
-    color: var(--text-muted);
-  }
-  dd {
-    margin: 0;
     overflow-wrap: anywhere;
   }
-  dd.rare {
+  .arrow {
+    color: var(--text-muted);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .rare {
     color: var(--r-rare);
   }
-  dd.unique {
+  .unique {
     color: var(--r-unique);
   }
-  dd.magic {
+  .magic {
     color: var(--r-magic);
   }
   .diff {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin: 0;
+    flex-basis: 100%;
   }
 </style>

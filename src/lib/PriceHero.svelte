@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
-  import InfoTip from "./InfoTip.svelte";
+  import Chip from "./Chip.svelte";
+  import Hint from "./Hint.svelte";
   import ListingStrip from "./ListingStrip.svelte";
   import ConfidenceBar from "./ConfidenceBar.svelte";
   import type { Quote } from "./types";
@@ -14,7 +16,10 @@
     edited = false,
     stack = 1,
     stackable = true,
+    extra,
   }: {
+    /** More controls for the source row (the pencil that sets your own price). */
+    extra?: Snippet;
     quote: Quote;
     /** Listing prices in the quote's unit, when the listings are loaded and share it. */
     points?: number[];
@@ -36,25 +41,16 @@
 
 <div class="hero">
   <p class="big"><Money amount={quote.value} unit={quote.unit} /></p>
-  <p class="sub">
-    {#if trade}
-      {t("quote.median", { count })}{#if edited}<span class="edited"> · {t("quote.edited")}</span>{/if}
-    {:else if pinned}
-      {t("quote.pinSource")}
-    {:else if !stackable}
-      {quote.source}
-    {:else if quote.low !== null && quote.high !== null}
-      {t("quote.perUnit")} · {t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}
-    {:else}
-      {t("quote.perUnit")}
-    {/if}
-    <InfoTip label={t("hub.price.why")}
-      ><p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p></InfoTip
-    >
-  </p>
-  {#if !trade && stack > 1}
-    <p class="sub stack">
-      {t("quote.stackTotal", { count: stack })}: <Money amount={quote.value * stack} unit={quote.unit} />
+  {#if trade || (stackable && !pinned) || (!trade && stack > 1)}
+    <p class="sub">
+      {#if trade}
+        {t("quote.median", { count })}{#if edited}<span class="edited"> · {t("quote.edited")}</span>{/if}
+      {:else if stackable && !pinned}
+        {t("quote.perUnit")}
+      {/if}
+      {#if !trade && stack > 1}
+        {#if stackable && !pinned}{" · "}{/if}<span class="stack">{t("quote.stackTotal", { count: stack })}: <Money amount={quote.value * stack} unit={quote.unit} /></span>
+      {/if}
     </p>
   {/if}
 </div>
@@ -70,10 +66,15 @@
   <ConfidenceBar {count} />
 {/if}
 
-<p class="source">
-  {trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}
-  {#if estimate && quote.ninja_unreachable}<InfoTip label={t("quote.ninjaUnreachable")}><p>{t("quote.ninjaUnreachable")}</p></InfoTip>{/if}
-</p>
+<div class="source">
+  <Chip tone="neutral">{trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</Chip>
+  <Hint name={t("hub.price.why")}>
+    {#if estimate && quote.low !== null && quote.high !== null}<p>{t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}</p>{/if}
+    <p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p>
+    {#if estimate && quote.ninja_unreachable}<p>{t("quote.ninjaUnreachable")}</p>{/if}
+  </Hint>
+  {@render extra?.()}
+</div>
 
 <style>
   .hero {
@@ -104,9 +105,11 @@
     color: var(--accent);
   }
   .source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
     margin: 0;
-    text-align: center;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
   }
 </style>

@@ -443,15 +443,15 @@
   {/if}
 
   {#if switchPrompt}
-    <div class="notice" role="status">
-      <p>{t("app.charSwitch")}</p>
+    <div class="switch" role="status" aria-label={t("app.charSwitch")} title={t("app.charSwitch")}>
       <button
+        class="go"
         onclick={() => {
           switchPrompt = false;
           navigate({ view: "build" });
-        }}>{t("app.charSwitch.open")}</button
+        }}><span aria-hidden="true">↻</span> {t("app.charSwitch.short")} · {t("app.charSwitch.open")}</button
       >
-      <button onclick={() => (switchPrompt = false)} aria-label={t("app.charSwitch.dismiss")}>×</button>
+      <button class="x" onclick={() => (switchPrompt = false)} aria-label={t("app.charSwitch.dismiss")}>×</button>
     </div>
   {/if}
 
@@ -465,20 +465,25 @@
       <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
     {:else}
       <p class="log" title={logStatus.path}>
-        <span class="lvl">{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</span>{#if p.class}<span>{p.class}</span>{/if}
-        <span>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</span>
+        <Chip tone="neutral">{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</Chip>
+        {#if p.class}<Chip tone="neutral">{p.class}</Chip>{/if}
+        <Chip tone="neutral">{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip>
         {#if p.character === null}
-          <span>
-            {#if !p.class && !p.level}<Chip tone="caution" glyph="?">{t("app.log.characterUnknown")}</Chip> <Hint tip={t("app.log.characterUnknown.tip")} />{/if}
-            <button class="link" onclick={() => openPicker(p)} title={p.manual ? t("app.log.character.manual") : undefined}>
-              {p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
-            </button>
-          </span>
+          {@const unknown = !p.class && !p.level}
+          <button
+            class="chipbtn"
+            class:unknown
+            onclick={() => openPicker(p)}
+            aria-label={p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
+            title={p.manual ? t("app.log.character.manual") : t("app.log.character.set")}
+          >
+            <Icon name="edit" size={12} />{#if unknown}<span>{t("app.log.characterUnknown")}</span>{/if}
+          </button>
+          {#if unknown}<Hint tip={t("app.log.characterUnknown.tip")} />{/if}
         {/if}
       </p>
       {#if p.character === null && gear.info && gear.info.characters.length > 0}
         <div class="known" role="group" aria-label={t("app.log.known")}>
-          <span class="muted">{t("app.log.known")}</span>
           {#each gear.info.characters as c (c.name)}
             <button
               type="button"
@@ -793,32 +798,56 @@
   .log {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 var(--space-2);
+    align-items: center;
+    gap: var(--space-1, 4px) var(--space-2);
     margin: 0 0 var(--space-3);
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
-  .log span + span::before {
-    content: "◆";
-    margin-right: var(--space-2);
-    font-size: 0.6em;
-    vertical-align: 0.2em;
-    color: var(--primary);
-  }
-  .log .lvl {
-    color: var(--text-2);
-  }
   .log.missing {
     color: var(--warn);
   }
-  .log .link {
-    padding: 0 4px;
-    font-size: inherit;
+  .chipbtn,
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    padding: 1px 8px;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    border-radius: 14px;
+  }
+  .chipbtn {
     color: var(--primary);
+    background: transparent;
+    border: 1px solid var(--primary);
+  }
+  .chipbtn.unknown {
+    color: var(--caution);
+    border-color: var(--caution);
+  }
+  .switch {
+    margin: 0 0 var(--space-2);
+    padding: 0;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+  }
+  .switch button {
+    min-height: 24px;
+    font-size: var(--fs-xs);
+    color: inherit;
     background: none;
     border-color: transparent;
-    text-decoration: underline;
-    cursor: pointer;
+    border-radius: 14px;
+  }
+  .switch .go {
+    padding: 1px 4px 1px 10px;
+    color: var(--primary);
+  }
+  .switch .x {
+    padding: 1px 8px 1px 4px;
   }
   .known {
     display: flex;

@@ -154,8 +154,10 @@
 </script>
 
 <section class="wealth" aria-labelledby="wealth-title">
-  <h2 id="wealth-title">{t("wealth.title")}</h2>
-  <InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>
+  <div class="h2row">
+    <h2 id="wealth-title">{t("wealth.title")}</h2>
+    <InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>
+  </div>
 
   <div class="bar">
     <UnitSelect view="wealth" />
@@ -280,6 +282,16 @@
 </section>
 
 <style>
+  .h2row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .h2row h2 {
+    flex: 1;
+    min-width: 0;
+  }
   .note,
   .legend {
     margin: 4px 0;

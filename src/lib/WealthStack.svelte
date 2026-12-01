@@ -3,7 +3,8 @@
   import { listen } from "@tauri-apps/api/event";
   import { formatNumber, t } from "./i18n/index.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
-  import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
+  import Icon from "./Icon.svelte";
   import type { Settings, StackApplied, WealthTarget } from "./types";
 
   // "Update in Wealth": the copied item is a stack of a currency, and Wealth keeps how many
@@ -106,19 +107,17 @@
 
 {#if target}
   <section class="wealth" aria-label={t("hub.wealth.title")}>
-    <div class="head">
-      <strong>{t("hub.wealth.title")}</strong>
-      <InfoTip label={t("hub.wealth.why")}><p>{t("hub.wealth.explain")}</p></InfoTip>
-    </div>
+    <span class="ic" title={t("hub.wealth.title")}><Icon name="wealth" size={16} /></span>
     <p class="line">
       {t("hub.wealth.stack", { stack: n(target.stack), currency: gameName(target.currency) })}
       {#if target.held}· {t("hub.wealth.held", { count: n(target.held.count) })}{/if}
     </p>
     <div class="mode" role="group" aria-label={t("hub.wealth.mode")}>
-      <button class="text" aria-pressed={!settings.wealth_add_stacks} onclick={() => setMode(false)}>{t("hub.wealth.replace")}</button>
-      <button class="text" aria-pressed={settings.wealth_add_stacks} onclick={() => setMode(true)}>{t("hub.wealth.add")}</button>
+      <button class="ico" aria-pressed={!settings.wealth_add_stacks} aria-label={t("hub.wealth.replace")} title={t("hub.wealth.replace")} onclick={() => setMode(false)}>=</button>
+      <button class="ico" aria-pressed={settings.wealth_add_stacks} aria-label={t("hub.wealth.add")} title={t("hub.wealth.add")} onclick={() => setMode(true)}>+</button>
     </div>
-    <button class="primary" disabled={busy || clickThrough} onclick={update}>{t("hub.wealth.update")}</button>
+    <button class="ico primary" aria-label={t("hub.wealth.update")} title={t("hub.wealth.update")} disabled={busy || clickThrough} onclick={update}><Icon name="check" size={16} /></button>
+    <Hint name={t("hub.wealth.why")}><p>{t("hub.wealth.explain")}</p></Hint>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </section>
 {/if}
@@ -137,7 +136,9 @@
 
 <style>
   .wealth {
-    display: grid;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);
@@ -145,20 +146,34 @@
     background: var(--surface-sunken);
     font-size: var(--fs-sm);
   }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
+  .ic {
+    display: inline-flex;
+    color: var(--primary);
   }
   .line {
+    flex: 1;
+    min-width: 8rem;
     margin: 0;
     color: var(--text-2);
   }
   .mode {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-1);
+  }
+  .ico {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+  }
+  .ico[aria-pressed="true"] {
+    color: var(--primary-strong);
+    border-color: var(--primary);
+    background: linear-gradient(180deg, rgb(201 162 90 / 0.22), rgb(201 162 90 / 0.08));
   }
   .error {
+    flex-basis: 100%;
     margin: 0;
     color: var(--danger);
     font-size: var(--fs-xs);
