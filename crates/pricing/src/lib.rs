@@ -31,7 +31,9 @@ pub use build_cost::{
 pub use filters::{GroupFilter, RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 pub use page::{ListedMod, ListingsPage, SellerStatus, TradeListing};
 pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
-pub use wealth::{HeldCount, StackMode, WealthLog, WealthSnapshot, wealth_currencies};
+pub use wealth::{
+    HeldCount, LeagueWealth, StackMode, WealthLog, WealthSnapshot, wealth_currencies,
+};
 
 use std::collections::HashMap;
 

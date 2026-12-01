@@ -1,5 +1,9 @@
 //! Wealth chart: snapshots of the player's gear and currency value over time
-//! (`pricing::wealth`), kept in `wealth.json` in the app config dir (capped).
+//! (`pricing::wealth`), kept in `wealth.json` in the app config dir (capped), one part per
+//! league. Every command reads and writes only the league selected in Settings (else
+//! poe2scout's single current league); with none, Wealth asks for one (`no_league`).
+//! Entries of an older file that name no league join the selected league the first time
+//! one is known.
 //!
 //! Policy: there is no allowed way to read the stash (no memory or screen reading; GGG's
 //! account stash OAuth needs an approved app), so the currency counts are typed by the
@@ -12,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pricing::{HeldCount, WealthLog, WealthSnapshot};
+use pricing::{HeldCount, LeagueWealth, WealthLog, WealthSnapshot};
 use serde::Serialize;
 
 use crate::State;
@@ -33,6 +37,8 @@ pub struct Wealth {
 /// What "Undo" restores, and the count it expects to find.
 struct UndoRecord {
     id: u64,
+    /// The league the count was set in.
+    league: String,
     currency: String,
     previous: Option<HeldCount>,
     now: HeldCount,
@@ -84,9 +90,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the Wealth view shows.
+/// What the Wealth view shows: the selected league's part only.
 #[derive(Serialize)]
 pub struct WealthView {
+    /// The league shown (the one selected in Settings).
+    league: String,
     snapshots: Vec<WealthSnapshot>,
     /// Currencies the form offers.
     currencies: Vec<String>,
@@ -110,28 +118,59 @@ pub struct GearLine {
     priced_at: Option<u64>,
 }
 
-fn view(log: &WealthLog, gear: Option<GearLine>) -> WealthView {
+fn view(league: &str, log: &WealthLog, gear: Option<GearLine>) -> WealthView {
+    let part = log.view_of(league);
     let mut currencies: Vec<String> = pricing::wealth_currencies().map(String::from).collect();
     // Currencies set from a copied stack (essences, omens...) join the form.
     currencies.extend(
-        log.held
+        part.held
             .keys()
             .filter(|name| !currencies.contains(name))
             .cloned()
             .collect::<Vec<_>>(),
     );
     WealthView {
-        snapshots: log.snapshots.clone(),
+        league: league.to_string(),
+        last_counts: part.last_counts(),
+        // One spelling for the league shown (an old snapshot may differ in letter case).
+        snapshots: part
+            .snapshots
+            .into_iter()
+            .map(|s| WealthSnapshot {
+                league: Some(league.to_string()),
+                ..s
+            })
+            .collect(),
         currencies,
-        last_counts: log.last_counts(),
-        held: log.held.clone(),
+        held: part.held,
         gear,
     }
 }
 
-async fn gear_line(state: &Arc<State>) -> Option<GearLine> {
-    let league = crate::builds::current_league(state).await;
-    let cost = state.builds.current_cost(league.as_deref())?;
+/// The league Wealth reads and writes now: the one selected in Settings, else poe2scout's
+/// single current league. Entries of an older file that name no league move into it the
+/// first time it is known (saved right away). Never another league.
+async fn selected_league(state: &Arc<State>) -> Result<String, String> {
+    let league = crate::builds::current_league(state)
+        .await
+        .filter(|l| !l.trim().is_empty())
+        .ok_or_else(|| pricing::Error::NoLeague.to_string())?;
+    if !lock(&state.wealth.log).unassigned.is_empty() {
+        let mut moved = false;
+        state
+            .wealth
+            .update(|log| moved = log.adopt_unassigned(&league))
+            .await?;
+        if moved {
+            log::info!("wealth entries without a league moved to the selected league");
+        }
+    }
+    Ok(league)
+}
+
+/// The gear line of `league`: the last build price only when it is of that league.
+fn gear_line(state: &State, league: &str) -> Option<GearLine> {
+    let cost = state.builds.current_cost(Some(league))?;
     Some(GearLine {
         value: cost.totals.recommended.value,
         unit: cost.unit.clone()?,
@@ -143,9 +182,10 @@ async fn gear_line(state: &Arc<State>) -> Option<GearLine> {
 #[tauri::command]
 pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthView, String> {
     let state = state.inner().clone();
-    let gear = gear_line(&state).await;
+    let league = selected_league(&state).await?;
+    let gear = gear_line(&state, &league);
     let log = lock(&state.wealth.log).clone();
-    Ok(view(&log, gear))
+    Ok(view(&league, &log, gear))
 }
 
 /// Takes a snapshot now: the typed `counts` at poe2scout's prices and the last build
@@ -156,21 +196,32 @@ pub async fn add_wealth_snapshot(
     counts: BTreeMap<String, u64>,
 ) -> Result<WealthView, String> {
     let state = state.inner().clone();
-    let league = crate::builds::current_league(&state).await;
-    let gear = state.builds.current_cost(league.as_deref());
+    let league = selected_league(&state).await?;
+    let gear = state.builds.current_cost(Some(&league));
     let snapshot = state
         .pricer
         .wealth_snapshot(counts, gear.as_ref())
         .await
         .map_err(|e| e.to_string())?;
+    // Valued with the selected league's prices only (Settings may change meanwhile).
+    if !same_league(snapshot.league.as_deref(), &league) {
+        return Err(LEAGUE_CHANGED.into());
+    }
     let log = state
         .wealth
         .update(|log| {
-            log.hold_snapshot_counts(&snapshot.counts, snapshot.at);
-            log.push(snapshot);
+            let part = log.league_mut(&league);
+            part.hold_snapshot_counts(&snapshot.counts, snapshot.at);
+            part.push(snapshot);
         })
         .await?;
-    Ok(view(&log, gear_line(&state).await))
+    Ok(view(&league, &log, gear_line(&state, &league)))
+}
+
+const LEAGUE_CHANGED: &str = "the league changed in Settings meanwhile; nothing was saved";
+
+fn same_league(a: Option<&str>, b: &str) -> bool {
+    a.is_some_and(|a| a.trim().eq_ignore_ascii_case(b.trim()))
 }
 
 /// The copied item as a Wealth currency: a stackable currency (a `Stack Size: N/M` line)
@@ -199,7 +250,14 @@ pub(crate) fn stack_of(item: &item_parser::Item) -> Option<(String, u64)> {
 #[tauri::command]
 pub fn get_wealth_target(state: tauri::State<'_, Arc<State>>) -> Option<WealthTarget> {
     let (currency, stack) = stack_of(&state.last_check()?)?;
-    let held = lock(&state.wealth.log).held.get(&currency).copied();
+    // What the selected league holds (none known yet: no count to show).
+    let held = state.pricer.current_league().and_then(|league| {
+        lock(&state.wealth.log)
+            .view_of(&league)
+            .held
+            .get(&currency)
+            .copied()
+    });
     Some(WealthTarget {
         currency,
         stack,
@@ -233,7 +291,8 @@ pub(crate) async fn apply_stack(
     check_id: u64,
 ) -> Result<StackApplied, String> {
     let (currency, stack) = stack_of(item).ok_or("not a stackable currency")?;
-    if !known_currency(state, &currency).await {
+    let league = selected_league(state).await?;
+    if !known_currency(state, &league, &currency).await {
         return Err("Wealth has no price for this currency".into());
     }
     let mode = if add {
@@ -247,9 +306,10 @@ pub(crate) async fn apply_stack(
     state
         .wealth
         .update(|log| {
-            let before = log.held.get(&currency).copied();
-            let count = WealthLog::stacked(before, stack, mode);
-            let previous = log.set_held(&currency, count, at);
+            let part = log.league_mut(&league);
+            let before = part.held.get(&currency).copied();
+            let count = LeagueWealth::stacked(before, stack, mode);
+            let previous = part.set_held(&currency, count, at);
             applied = Some(StackApplied {
                 id,
                 check_id,
@@ -264,6 +324,7 @@ pub(crate) async fn apply_stack(
     let applied = applied.ok_or("could not update Wealth")?;
     *lock(&state.wealth.last_stack) = Some(UndoRecord {
         id,
+        league,
         currency: applied.currency.clone(),
         previous: applied.previous,
         now: applied.now,
@@ -271,9 +332,9 @@ pub(crate) async fn apply_stack(
     Ok(applied)
 }
 
-/// A currency Wealth may hold: one it lists, or one poe2scout prices, so a typo-like name
-/// never lands in Wealth.
-async fn known_currency(state: &Arc<State>, name: &str) -> bool {
+/// A currency Wealth may hold: one it lists, or one poe2scout prices in `league`, so a
+/// typo-like name never lands in Wealth.
+async fn known_currency(state: &Arc<State>, league: &str, name: &str) -> bool {
     if name.is_empty() || name.len() > 64 {
         return false;
     }
@@ -281,7 +342,9 @@ async fn known_currency(state: &Arc<State>, name: &str) -> bool {
         return true;
     }
     match state.pricer.rates_snapshot().await {
-        Some(rates) => rates.currency_value(name).is_some(),
+        Some(rates) => {
+            same_league(Some(&rates.league), league) && rates.currency_value(name).is_some()
+        }
         None => false,
     }
 }
@@ -313,14 +376,16 @@ pub async fn wealth_undo_stack(state: tauri::State<'_, Arc<State>>, id: u64) -> 
             }
         }
     };
-    if !known_currency(&state, &record.currency).await {
+    if !known_currency(&state, &record.league, &record.currency).await {
         return Err("invalid currency".into());
     }
     let mut result = Ok(());
     state
         .wealth
         .update(|log| {
+            // In the league the count was set in, whatever is selected now.
             result = log
+                .league_mut(&record.league)
                 .undo_held(&record.currency, record.now, record.previous)
                 .map_err(str::to_string);
         })
@@ -328,18 +393,19 @@ pub async fn wealth_undo_stack(state: tauri::State<'_, Arc<State>>, id: u64) -> 
     result
 }
 
-/// Deletes the snapshot taken at `at` (Unix seconds).
+/// Deletes the snapshot taken at `at` (Unix seconds) in the selected league.
 #[tauri::command]
 pub async fn delete_wealth_snapshot(
     state: tauri::State<'_, Arc<State>>,
     at: u64,
 ) -> Result<WealthView, String> {
     let state = state.inner().clone();
+    let league = selected_league(&state).await?;
     let log = state
         .wealth
         .update(|log| {
-            log.remove(at);
+            log.league_mut(&league).remove(at);
         })
         .await?;
-    Ok(view(&log, gear_line(&state).await))
+    Ok(view(&league, &log, gear_line(&state, &league)))
 }
