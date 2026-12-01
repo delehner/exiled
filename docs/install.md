@@ -45,7 +45,7 @@ Start exiled from the Start menu. A small exiled button (the launcher) appears a
 
 | Key (default) | What it does |
 | --- | --- |
-| F2 (mouse over an item in game) | Price check: exiled presses Ctrl+C once in the game to copy the item, reads the clipboard once and shows the item and its price. |
+| F2 (mouse over an item in game) | Price check: exiled presses Ctrl+C once in the game to copy the item, reads the clipboard once and shows the item view. By default that is all; checking the price, the listings, the craft guide and the Wealth update are buttons, or automatic if you turn them on in **When I press the price-check hotkey**. |
 | F3 | Shows the overlay, or hides it. |
 | F4 | Toggles click-through, so mouse clicks pass through the overlay to the game. |
 | Esc or × | Hides the overlay. |
@@ -146,11 +146,12 @@ Every number is an estimate: the game files only say which mods can roll, not ho
 
 The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens the settings:
 
-- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you press the price-check hotkey or click **Search again** or **Price this build**; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
+- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you click (**Check price**, **Listings**, **Search again**, **Price this build**) or, if you turned it on in **When I press the price-check hotkey**, when you press the price-check hotkey; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
 - **League**: the league prices come from. Leave it empty (default) to follow poe2scout's current league: when a new league starts, exiled switches by itself within about 10 minutes of poe2scout listing it, without a restart. In the first hours of a league, before poe2scout lists it, type the league's name as the trade site shows it (suggestions come from poe2scout): rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them. Clear the field afterwards.
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
+- **When I press the price-check hotkey**: by default the key only selects the item. Turn on, each on its own (all off by default): **Check the price automatically**, **Show the trade listings**, **Open the craft guide**, **Update Wealth when I check a currency**. A rare's trade search happens on the press only with the price or the listings on.
 - **Hotkeys**: the price-check, show/hide overlay, click-through and vendor search keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
 - **Vendor search hotkey**: off by default. See [Hotkeys](#hotkeys).
@@ -160,7 +161,19 @@ The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens th
 
 Settings are saved to `%APPDATA%\com.delehner.exiled\settings.json`.
 
-### Hotkeys
+### Item view, listings and buying
+
+The key copies the item and opens the **item view**: name, base, item level and the mods with their tier, a price (when checked) and five buttons.
+
+- **Filters**: the trade search editor (see below). Nothing is searched while you edit.
+- **Check price**: the price lookup the key used to run by itself (one search and one fetch for a rare; poe2scout for currency and uniques). The price shows big, with a strip of the cheapest listings, a confidence bar (how many listings it rests on) and the **For your build** chip; the (i) buttons explain each number.
+- **Listings** and **Buy**: the listings of the search, cheapest first, ten at a time (**Load more** fetches the next ten). Each shows the price with its currency, how long ago it was listed, whether the seller is online when the trade API says so, and its mods (the ones your search asked for are highlighted). **Copy whisper** puts the seller's whisper text, as the trade API gave it, on your clipboard (your clipboard is not put back: it is your copy). **Open on trade site** opens the official trade page of this exact search in your browser.
+- **Craft guide**: opens the Craft tab with this item as the source. In **Buy vs craft**, **See listings** shows the same list for the item.
+- **Update in Wealth** (for a stack of currency, e.g. `Stack Size: 15/40`): sets that currency's count in Wealth to the stack, or adds the stack to it (pick **Replace count** or **Add to count**; a stack in one stash cell is only part of your total), records the time and offers **Undo**. Wealth shows how long ago each count was updated, and the gear value comes from your last build price by itself.
+
+Buying never touches the game: exiled does not open the in-game market, type, paste or click for you. Paste the whisper in the game's chat yourself, or finish on the trade site. Trade searches only run on your click, or on the key press if you turned it on above, one at a time under the trade site's rate limit.
+
+## Hotkeys
 
 | Hotkey | Default | Why this key |
 | --- | --- | --- |

@@ -1011,3 +1011,31 @@ fn granted_skill_in_property_section_and_without_level() {
     assert_eq!(item.modifiers.len(), 1);
     assert_eq!(item.modifiers[0].lines[0].text, "+30 to maximum Life");
 }
+
+/// The stack the Wealth update reads: essences, omens and overstacked stacks (current
+/// above the usual maximum, thousands separator) all give their current count.
+#[test]
+fn stack_counts_for_wealth() {
+    for (file, base, current) in [
+        (
+            "currency_greater_essence_resistance",
+            "Greater Essence of Insulation",
+            15,
+        ),
+        ("omen_liege", "Omen of the Liege", 22),
+        ("currency_overstacked", "Orb of Transmutation", 1041),
+        ("currency_stack", "Exalted Orb", 7),
+    ] {
+        let item = parse(&fixture(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(item.rarity, Rarity::Currency, "{file}");
+        assert_eq!(item.base_type, base, "{file}");
+        assert_eq!(item.stack_size.map(|s| s.current), Some(current), "{file}");
+    }
+}
+
+/// Gear has no `Stack Size` line: nothing for Wealth to read.
+#[test]
+fn equipment_has_no_stack() {
+    let item = parse(&fixture("rare_ring_simple")).unwrap();
+    assert!(item.stack_size.is_none());
+}

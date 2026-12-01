@@ -14,6 +14,9 @@
     back: "M14 6l-6 6 6 6",
     compare: "M8 4v16 M16 4v16 M4 8h8 M12 16h8",
     pointer: "M6 3l12 9-5 1 3 6-2 1-3-6-4 4z",
+    filters: "M4 5h16l-6 8v6l-4-2v-4z",
+    listings: "M4 6h16 M4 12h16 M4 18h16 M7 4v4 M7 10v4 M7 16v4",
+    buy: "M3 4h2l2 11h11l2-8H6 M9 20h.01 M17 20h.01",
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>

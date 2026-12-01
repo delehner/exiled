@@ -67,6 +67,9 @@ const OVERLAY: &str = "overlay";
 /// `NoPrice` reason for normal/magic/rare items while trade pricing is off. The UI keys on
 /// this exact string.
 const TRADE_DISABLED: &str = "trade_disabled";
+/// `SearchError` message when the listings of a search are no longer in memory. The UI
+/// keys on this exact string.
+const LISTINGS_EXPIRED: &str = "listings_expired";
 
 const TRAY: &str = "exiled";
 const MENU_SHOW: &str = "tray:show";
@@ -79,9 +82,12 @@ const MENU_QUIT: &str = "tray:quit";
 #[derive(Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum CheckEvent {
-    /// Item parsed; price lookup started.
+    /// Item copied and parsed. `pricing` = the price lookup started with the press
+    /// ("Check price" is automatic); otherwise the item only waits for the player's
+    /// choice of what to do with it.
     Parsed {
         item: item_parser::Item,
+        pricing: bool,
     },
     Priced {
         item: item_parser::Item,
@@ -366,6 +372,12 @@ pub fn run() {
             item_slots,
             league::get_leagues,
             search_again,
+            check_price,
+            get_item_search,
+            get_listings,
+            more_listings,
+            copy_whisper,
+            open_trade_page,
             price_guide_gear,
             builds::get_build,
             builds::import_build,
@@ -381,6 +393,10 @@ pub fn run() {
             wealth::get_wealth,
             wealth::add_wealth_snapshot,
             wealth::delete_wealth_snapshot,
+            wealth::get_wealth_target,
+            wealth::wealth_apply_stack,
+            wealth::wealth_undo_stack,
+            crafting::craft_listings,
             upgrades::get_upgrade_context,
             upgrades::compare_with_slot,
             upgrades::suggest_upgrades,
@@ -723,6 +739,150 @@ async fn search_again(
         })
 }
 
+/// "Filters" in the item view: the default trade search of the last checked item as
+/// editable filters. Builds it from the stat list (downloaded at most once a day); no
+/// search, no listing fetch, no clipboard.
+#[tauri::command]
+async fn get_item_search(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<pricing::ItemSearch, SearchError> {
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let item = state
+        .last_check()
+        .ok_or_else(|| SearchError::new("no item to search for"))?;
+    state
+        .pricer
+        .item_search(&item, rare_options(&settings))
+        .await
+        .map_err(SearchError::from)
+}
+
+/// "Listings": the listings of the trade search, ten at most, on the player's click (or on
+/// the hotkey press when "show listings" is on). `filters` are the ones the player edited;
+/// without them, the default search of the last checked item. One search and one fetch at
+/// most, none when the same search was just priced, through the rate limiter and cache.
+/// Reads no clipboard and sends nothing to the game.
+#[tauri::command]
+async fn get_listings(
+    state: tauri::State<'_, Arc<State>>,
+    filters: Option<pricing::TradeFilters>,
+) -> Result<pricing::ListingsPage, SearchError> {
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let item = match filters {
+        Some(_) => None,
+        None => Some(
+            state
+                .last_check()
+                .ok_or_else(|| SearchError::new("no item to search for"))?,
+        ),
+    };
+    listings_page(&state, item.as_ref(), filters.as_ref()).await
+}
+
+/// One listings page for an item's default search or for edited filters.
+pub(crate) async fn listings_page(
+    state: &Arc<State>,
+    item: Option<&item_parser::Item>,
+    filters: Option<&pricing::TradeFilters>,
+) -> Result<pricing::ListingsPage, SearchError> {
+    use pricing::RareSearch;
+
+    let search = match (filters, item) {
+        (Some(filters), _) => RareSearch::Filters(filters),
+        (None, Some(item)) => {
+            if item.rarity == item_parser::Rarity::Unique {
+                return Err(SearchError::new("uniques are priced by the price check"));
+            }
+            RareSearch::Item(item)
+        }
+        (None, None) => return Err(SearchError::new("no item to search for")),
+    };
+    if state.search_busy.swap(true, Ordering::SeqCst) {
+        return Err(SearchError::new("A search is already running"));
+    }
+    let _busy = BusyGuard(&state.search_busy);
+    state
+        .pricer
+        .listings(search, rare_options(&state.settings()))
+        .await
+        .map_err(|e| {
+            log::warn!("listings search failed: {e}");
+            SearchError::from(e)
+        })
+}
+
+/// "Load more": the next ten listings of the search the page came from, one fetch through
+/// the rate limiter. The search comes from memory, never from the webview's request.
+#[tauri::command]
+async fn more_listings(
+    state: tauri::State<'_, Arc<State>>,
+    search_id: String,
+) -> Result<pricing::ListingsPage, SearchError> {
+    let state = state.inner().clone();
+    if state.search_busy.swap(true, Ordering::SeqCst) {
+        return Err(SearchError::new("A search is already running"));
+    }
+    let _busy = BusyGuard(&state.search_busy);
+    state
+        .pricer
+        .more_listings(&search_id)
+        .await
+        .map_err(|e| {
+            log::warn!("more listings failed: {e}");
+            SearchError::from(e)
+        })?
+        .ok_or_else(|| SearchError::new(LISTINGS_EXPIRED))
+}
+
+/// "Copy whisper": puts the listing's whisper text, as the trade API gave it, on the
+/// clipboard, on the player's click. No clipboard restore (it is the player's deliberate
+/// copy), nothing typed or sent to the game: the player pastes it in the game's chat.
+#[tauri::command]
+fn copy_whisper(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    search_id: String,
+    listing_id: String,
+) -> Result<(), SearchError> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let whisper = state
+        .pricer
+        .whisper(&search_id, &listing_id)
+        .ok_or_else(|| SearchError::new(LISTINGS_EXPIRED))?;
+    // Never while a price-check press or the vendor press uses the clipboard.
+    let Ok(_busy) =
+        capture::INPUT.try_acquire(std::time::Instant::now(), std::time::Duration::ZERO)
+    else {
+        return Err(SearchError::new("The clipboard is in use; try again"));
+    };
+    app.clipboard()
+        .write_text(whisper)
+        .map_err(|e| SearchError::new(format!("could not copy the whisper: {e}")))
+}
+
+/// "Open on trade site": opens the official trade page of this exact search in the
+/// browser, on the player's click. The URL is the one built for the search in memory.
+#[tauri::command]
+fn open_trade_page(
+    state: tauri::State<'_, Arc<State>>,
+    search_id: String,
+) -> Result<(), SearchError> {
+    let url = state
+        .pricer
+        .trade_page_url(&search_id)
+        .ok_or_else(|| SearchError::new(LISTINGS_EXPIRED))?;
+    agent::open_in_browser(&url).map_err(SearchError::new)
+}
+
 /// Prices the build guide's gear progression for one slot at `level`
 /// (`Pricer::price_progression`): only the guide's "Price it" button calls it, one search
 /// and one fetch at most per click, through the trade rate limiter and cache. Reads no
@@ -899,27 +1059,74 @@ fn price_check(app: &AppHandle) {
 
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check(Some(item.clone()));
-    let _ = window.emit("check", CheckEvent::Parsed { item: item.clone() });
+    let settings = state.settings();
+    let pricing = settings.hotkey_check_price;
+    let _ = window.emit(
+        "check",
+        CheckEvent::Parsed {
+            item: item.clone(),
+            pricing,
+        },
+    );
 
-    // The price lookup starts first: telemetry (which may ask the crafting engine to
-    // explain a craft) never delays the price.
-    let telemetry_item = item.clone();
-    let price_state = state.clone();
-    tauri::async_runtime::spawn(async move {
-        let event = price_event(&price_state, item).await;
-        if let CheckEvent::Priced { quote, .. } = &event {
-            price_state.set_last_quote(check_id, (**quote).clone());
-        }
-        let _ = window.emit("check", event);
-    });
+    // By default the press ends here: the item is selected and the item view offers what
+    // to do with it. Each action runs on the press only when the player turned it on.
+    if pricing {
+        spawn_price(&state, &window, item.clone(), check_id);
+    }
+    if settings.hotkey_update_wealth {
+        let state = state.clone();
+        let window = window.clone();
+        let item = item.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(applied) =
+                wealth::apply_stack(&state, &item, settings.wealth_add_stacks).await
+            {
+                let _ = window.emit("wealth-updated", applied);
+            }
+        });
+    }
 
     // Same parsed item, no new read: local learning, and records only with telemetry on.
     // This runs on the hotkey's blocking thread, off the async runtime.
     state.telemetry.on_check(
-        &telemetry_item,
+        &item,
         state.pricer.current_league().as_deref(),
-        &state.settings().telemetry,
+        &settings.telemetry,
     );
+}
+
+/// Looks up the price of check `check_id` in the background and sends it as a `check`
+/// event, unless a newer check replaced the item meanwhile.
+fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::Item, check_id: u64) {
+    let state = state.clone();
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        let event = price_event(&state, item).await;
+        if let CheckEvent::Priced { quote, .. } = &event {
+            state.set_last_quote(check_id, (**quote).clone());
+        }
+        if state.check_id() == check_id {
+            let _ = window.emit("check", event);
+        }
+    });
+}
+
+/// "Check price" in the item view: the lookup the hotkey runs when it is automatic, on the
+/// player's click. One search and one fetch at most for a rare (through the rate limiter
+/// and cache), the poe2scout lookup otherwise; the answer comes as a `check` event. Reads
+/// no clipboard and sends nothing to the game.
+#[tauri::command]
+fn check_price(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> Result<(), SearchError> {
+    let state = state.inner().clone();
+    let window = app
+        .get_webview_window(OVERLAY)
+        .ok_or_else(|| SearchError::new("the overlay window is missing"))?;
+    let checked = state
+        .last_checked()
+        .ok_or_else(|| SearchError::new("no item to price"))?;
+    spawn_price(&state, &window, checked.item, checked.id);
+    Ok(())
 }
 
 /// Show/hide hotkey: shows the overlay without taking focus from the game, or hides it.

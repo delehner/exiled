@@ -21,7 +21,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { tick } from "svelte";
   import { navigate } from "./nav.svelte";
-  import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./money.svelte";
+  import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";

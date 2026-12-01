@@ -1,0 +1,119 @@
+/**
+ * State of the item view for the current price-check press, kept outside the component so
+ * it survives a trip to another tab and back (the component is rebuilt when the view
+ * changes). A new press resets it.
+ *
+ * Policy: nothing here runs a trade search by itself. `loadListings` and `loadDefaultSearch`
+ * run from a click in the item view, or from the hotkey press when the player turned the
+ * action on in the settings ("When I press the price-check hotkey").
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { describeSearchError } from "./searchError";
+import type { ItemSearch, ListingsPage, Quote, TradeFilters } from "./types";
+
+export type HubPanel = "none" | "filters" | "listings" | "buy";
+
+export const hub = $state<{
+  /** Counts the presses; a result for an older one is dropped. */
+  seq: number;
+  panel: HubPanel;
+  /** A price lookup is running (started by the press or by "Check price"). */
+  pricing: boolean;
+  page: ListingsPage | null;
+  loading: boolean;
+  error: string | null;
+  /** When the rate limiter lets the next search through (ms), 0 when it does. */
+  waitUntil: number;
+  /** The item's default search, once "Filters" built it (when the price check did not). */
+  defaultSearch: ItemSearch | null;
+  /** The quote of "Search again" with edited filters; replaces the check's quote. */
+  edited: Quote | null;
+  /** The filters as the player edited them, for "Listings" to search with. */
+  filters: TradeFilters | null;
+  /** The press asked for the listings once the price is in. */
+  autoListings: boolean;
+}>({
+  seq: 0,
+  panel: "none",
+  pricing: false,
+  page: null,
+  loading: false,
+  error: null,
+  waitUntil: 0,
+  defaultSearch: null,
+  edited: null,
+  filters: null,
+  autoListings: false,
+});
+
+export function resetHub(pricing: boolean, autoListings: boolean) {
+  hub.seq += 1;
+  hub.panel = "none";
+  hub.pricing = pricing;
+  hub.page = null;
+  hub.loading = false;
+  hub.error = null;
+  hub.waitUntil = 0;
+  hub.defaultSearch = null;
+  hub.edited = null;
+  hub.filters = null;
+  hub.autoListings = autoListings;
+}
+
+function fail(e: unknown) {
+  const d = describeSearchError(e);
+  if (d.waitSecs > 0) hub.waitUntil = Date.now() + d.waitSecs * 1000;
+  hub.error = d.noListings ? null : d.text;
+}
+
+/** The listings of the item's search (the edited filters when there are any): one search and one fetch at most. */
+export async function loadListings(panel: "listings" | "buy") {
+  if (hub.loading) return;
+  const seq = hub.seq;
+  hub.panel = panel;
+  hub.loading = true;
+  hub.error = null;
+  try {
+    const filters = hub.filters ? $state.snapshot(hub.filters) : null;
+    const page = await invoke<ListingsPage>("get_listings", { filters });
+    if (hub.seq === seq) hub.page = page;
+  } catch (e) {
+    if (hub.seq === seq) {
+      hub.page = null;
+      const d = describeSearchError(e);
+      if (d.noListings) hub.error = "no_listings";
+      else fail(e);
+    }
+  } finally {
+    if (hub.seq === seq) hub.loading = false;
+  }
+}
+
+/** The default search for the "Filters" panel, when the price check did not bring it. */
+export async function loadDefaultSearch() {
+  if (hub.loading || hub.defaultSearch) return;
+  const seq = hub.seq;
+  hub.loading = true;
+  hub.error = null;
+  try {
+    const search = await invoke<ItemSearch>("get_item_search");
+    if (hub.seq === seq) hub.defaultSearch = search;
+  } catch (e) {
+    if (hub.seq === seq) fail(e);
+  } finally {
+    if (hub.seq === seq) hub.loading = false;
+  }
+}
+
+/** "Check price": the same lookup the hotkey runs when it is automatic; the answer arrives as a `check` event. */
+export async function checkPrice() {
+  if (hub.pricing) return;
+  hub.pricing = true;
+  hub.error = null;
+  try {
+    await invoke("check_price");
+  } catch (e) {
+    hub.pricing = false;
+    fail(e);
+  }
+}

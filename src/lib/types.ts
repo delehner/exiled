@@ -105,6 +105,61 @@ export interface SearchError {
   no_listings: boolean;
 }
 
+/** `SearchError.message` when the listings of a search left the memory of the app. */
+export const LISTINGS_EXPIRED = "listings_expired";
+
+/** `pricing::TradeListing`: one listing the trade search returned. */
+export interface TradeListing {
+  id: string;
+  amount: number;
+  /** Trade currency id (e.g. "divine"). */
+  currency: string;
+  /** Full currency name when it is a known one (e.g. "Divine Orb"). */
+  currency_name: string | null;
+  /** When it was listed (UTC, ISO 8601); null when the API did not say. */
+  indexed: string | null;
+  /** Null when the API gave none (it sends nothing for an offline seller). */
+  seller_status: "online" | "afk" | null;
+  item_level: number | null;
+  mods: { kind: "enchant" | "implicit" | "fractured" | "explicit" | "crafted" | "rune"; text: string }[];
+  /** Whether "Copy whisper" has a text to copy. */
+  can_whisper: boolean;
+}
+
+/** `pricing::ListingsPage`: the listings of a search so far, cheapest first. */
+export interface ListingsPage {
+  league: string;
+  search_id: string;
+  total: number;
+  listings: TradeListing[];
+  has_more: boolean;
+  url: string;
+  filters: TradeFilters | null;
+  skipped_mods: string[];
+}
+
+/** `wealth::WealthTarget`: the copied item as a Wealth currency. */
+export interface WealthTarget {
+  currency: string;
+  stack: number;
+  held: HeldCount | null;
+}
+
+/** `pricing::HeldCount`: a count set in Wealth and when (Unix seconds). */
+export interface HeldCount {
+  count: number;
+  at: number;
+}
+
+/** `wealth::StackApplied`: a count set from a copied stack, with what it was before (undo). */
+export interface StackApplied {
+  currency: string;
+  stack: number;
+  previous: HeldCount | null;
+  now: HeldCount;
+  add: boolean;
+}
+
 /** Mirrors pricing::ItemSearch: a trade search built for an item that got no price. */
 export interface ItemSearch {
   filters: TradeFilters;
@@ -159,6 +214,13 @@ export interface Settings {
   copy_item: boolean;
   /** The one-time "Copy the item for me is on" notice was dismissed. */
   copy_item_notice_seen: boolean;
+  /** "When I press the price-check hotkey": by default the key only selects the item; each of these adds one action. All off by default. */
+  hotkey_check_price: boolean;
+  hotkey_show_listings: boolean;
+  hotkey_open_craft: boolean;
+  hotkey_update_wealth: boolean;
+  /** A copied stack is added to the Wealth count instead of replacing it. */
+  wealth_add_stacks: boolean;
   /** "Vendor search hotkey": one press fills the game's search box (Ctrl+F, Ctrl+A, Ctrl+V once). Off by default. */
   vendor_hotkey: boolean;
   hotkeys: Hotkeys;
@@ -213,6 +275,11 @@ export const DEFAULT_SETTINGS: Settings = {
   league: null,
   copy_item: true,
   copy_item_notice_seen: false,
+  hotkey_check_price: false,
+  hotkey_show_listings: false,
+  hotkey_open_craft: false,
+  hotkey_update_wealth: false,
+  wealth_add_stacks: false,
   vendor_hotkey: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
@@ -287,7 +354,8 @@ export const TRADE_RANGE_MAX = 50;
 export type NoPriceReason = "trade_disabled" | (string & {});
 
 export type CheckEvent =
-  | { status: "parsed"; item: Item }
+  /** Copied and parsed. `pricing`: "Check price" ran with the press (automatic); else the item waits for the player's choice. */
+  | { status: "parsed"; item: Item; pricing: boolean }
   | { status: "priced"; item: Item; quote: Quote }
   | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null }
   | { status: "not_an_item" }
@@ -450,6 +518,10 @@ export interface WealthView {
   snapshots: WealthSnapshot[];
   currencies: string[];
   last_counts: Record<string, number>;
+  /** When each count was last set (typed or from a copied stack). */
+  held: Record<string, HeldCount>;
+  /** The gear value of the next snapshot, from the last build price (automatic). */
+  gear: { value: number; unit: string; missing: number; priced_at: number | null } | null;
 }
 
 /** Payload of the `build-price` event. */

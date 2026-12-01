@@ -6,7 +6,7 @@
   import CraftIcon from "./CraftIcon.svelte";
   import Chip from "./Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
-  import { iconOf } from "./money.svelte";
+  import { iconOf } from "./moneyStore.svelte";
   import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
   // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
   // the target. The main line is the happy path; branches the plan only takes after a miss are
