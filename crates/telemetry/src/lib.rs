@@ -22,6 +22,7 @@
 //! - **Batched, retried, never blocking** ([`queue`], [`client`]): the shell sends from a
 //!   background task; a failure puts the batch back and waits ([`queue::Backoff`]).
 
+pub mod acts;
 pub mod client;
 pub mod craft;
 pub mod events;
@@ -526,8 +527,7 @@ mod tests {
             batch.events.last().unwrap().event,
             TelemetryEvent::AppStopped { session_secs: 280 }
         ));
-        // The audit list keeps what was queued, also after sending.
-        assert!(c.events.recent().count() >= 5);
+        assert!(c.events.pending().len() <= 5, "sent events leave the queue");
     }
 
     #[test]
@@ -544,7 +544,6 @@ mod tests {
         c.track(3, TelemetryEvent::FilterSaved, None, &all);
         c.turn_off();
         assert!(c.events.is_empty());
-        assert_eq!(c.events.recent().count(), 0);
         assert!(c.next_event_batch(&all, "1.0.0").is_none());
     }
 
@@ -566,7 +565,7 @@ mod tests {
         let kept = (0..200).filter(|i| c.track(*i, hk, None, &on)).count();
         // 50 free, then every tenth of the other 150.
         assert_eq!(kept, 65);
-        let weights: u32 = c.events.recent().map(|e| u32::from(e.weight)).sum();
+        let weights: u32 = c.events.pending().map(|e| u32::from(e.weight)).sum();
         assert!(weights > 0);
     }
 

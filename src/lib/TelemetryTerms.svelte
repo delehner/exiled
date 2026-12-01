@@ -14,7 +14,7 @@
     offered: TelemetryDataType[];
     /** Toggles already on (only when the current terms were accepted before). */
     granted?: TelemetryDataType[];
-    /** The anonymous installation id the server will know this installation by. */
+    /** The pseudonymous installation ID the server will know this installation by. */
     installId: string | null;
     /** An id was saved earlier, so a deletion request has something to delete. */
     canDelete?: boolean;

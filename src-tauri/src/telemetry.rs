@@ -112,7 +112,7 @@ pub struct TelemetryStatus {
     accepted_at: Option<String>,
     /// An installation id was saved, so a deletion can be requested.
     has_install_id: bool,
-    /// The anonymous installation id (the one in use, or the one that would be made), shown
+    /// The pseudonymous installation ID (the one in use, or the one that would be made), shown
     /// in the terms; deletion requests go by it.
     install_id: Option<String>,
     queued: usize,
@@ -239,6 +239,11 @@ impl Telemetry {
         }
     }
 
+    /// The playing character died (counted for the session's `deaths` event).
+    pub fn on_death(&self, consent: &TelemetryConsent) {
+        self.lock().collector.on_death(consent);
+    }
+
     /// A passive node was allocated (its number only).
     pub fn on_passive(&self, node: u32, consent: &TelemetryConsent) {
         let mut inner = self.lock();
@@ -289,17 +294,19 @@ impl Telemetry {
         self.save();
     }
 
-    /// What the player may audit: the last events queued and the crafting records now
-    /// waiting, as the JSON that is sent (newest first).
-    pub fn audit(&self, consent: &TelemetryConsent) -> Vec<AuditLine> {
+    /// What the player may audit: exactly what waits to be sent (events and crafting
+    /// records, as the JSON that goes out), newest first, at most
+    /// [`::telemetry::events::AUDIT_LINES`] of them with the total, plus the envelope every
+    /// batch carries, once.
+    pub fn audit(&self, consent: &TelemetryConsent) -> Option<AuditView> {
         if consent.state() != TelemetryState::On {
-            return Vec::new();
+            return None;
         }
         let inner = self.lock();
         let mut lines: Vec<AuditLine> = inner
             .collector
             .events
-            .recent()
+            .pending()
             .filter_map(|e| {
                 Some(AuditLine {
                     kind: match e.event.data_type() {
@@ -311,22 +318,27 @@ impl Telemetry {
                 })
             })
             .collect();
-        lines.extend(
-            inner
-                .collector
-                .queue
-                .pending()
-                .filter_map(|p| {
-                    Some(AuditLine {
-                        kind: "craft",
-                        at: None,
-                        json: serde_json::to_string(&p.record).ok()?,
-                    })
-                })
-                .take(::telemetry::events::AUDIT_LINES),
-        );
+        lines.extend(inner.collector.queue.pending().filter_map(|p| {
+            Some(AuditLine {
+                kind: "craft",
+                at: None,
+                json: serde_json::to_string(&p.record).ok()?,
+            })
+        }));
+        let total = lines.len();
         lines.reverse();
-        lines
+        lines.truncate(::telemetry::events::AUDIT_LINES);
+        let envelope = serde_json::json!({
+            "install_id": consent.install_id,
+            "app_version": env!("CARGO_PKG_VERSION"),
+            "terms_version": consent.accepted_version,
+            "data_types": consent.data_types,
+        });
+        Some(AuditView {
+            envelope: envelope.to_string(),
+            total,
+            lines,
+        })
     }
 
     /// Explains crafts with `inference` from now on (`crafting.rs` plugs the crafting
@@ -828,6 +840,15 @@ pub async fn request_telemetry_deletion(
     Ok(current_status(&state))
 }
 
+/// The "Ver dados enviados" view: the batch envelope once, then the newest items of the
+/// `total` waiting.
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditView {
+    envelope: String,
+    total: usize,
+    lines: Vec<AuditLine>,
+}
+
 /// One line of the "Ver dados enviados" view: what was queued, as the JSON that is sent.
 #[derive(Debug, Clone, Serialize)]
 pub struct AuditLine {
@@ -838,10 +859,10 @@ pub struct AuditLine {
     json: String,
 }
 
-/// The last events and crafting records queued, for the player's own audit (empty unless
-/// telemetry is on).
+/// Everything waiting to be sent, for the player's own audit (`None` unless telemetry is
+/// on).
 #[tauri::command]
-pub fn get_telemetry_events(state: tauri::State<'_, Arc<State>>) -> Vec<AuditLine> {
+pub fn get_telemetry_events(state: tauri::State<'_, Arc<State>>) -> Option<AuditView> {
     let consent = state.settings().telemetry;
     state.telemetry.audit(&consent)
 }
@@ -902,7 +923,7 @@ pub fn telemetry_craft(
     state.telemetry.track(event, &consent);
 }
 
-/// Copies the anonymous installation id to the clipboard (the "Copiar ID" button of the
+/// Copies the pseudonymous installation ID to the clipboard (the "Copiar ID" button of the
 /// terms), so the player can quote it in a deletion request.
 #[tauri::command]
 pub fn copy_telemetry_id(
@@ -995,11 +1016,27 @@ pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: b
     if !consent.allows(TelemetryDataType::Gameplay) {
         return;
     }
+    let playing = match state.game_log.status() {
+        crate::game_log::LogStatus::Watching(s) if !s.progress.manual => s.progress.character,
+        _ => None,
+    };
     for event in events {
-        if let log_watcher::Event::PassiveAllocated { id, name, .. } = event
-            && let Some(node) = crate::passives::node_number(&state, id, name)
-        {
-            state.telemetry.on_passive(node, &consent);
+        match event {
+            log_watcher::Event::PassiveAllocated { id, name, .. } => {
+                if let Some(node) = crate::passives::node_number(&state, id, name) {
+                    state.telemetry.on_passive(node, &consent);
+                }
+            }
+            // The log writes every player's death: only the playing character counts (and
+            // none while the log has not named it yet).
+            log_watcher::Event::Death { character }
+                if playing
+                    .as_deref()
+                    .is_some_and(|me| me.eq_ignore_ascii_case(character)) =>
+            {
+                state.telemetry.on_death(&consent);
+            }
+            _ => {}
         }
     }
 }
@@ -1076,22 +1113,23 @@ mod tests {
         );
         t.track(hub, &crafting_only);
         assert_eq!(t.status(&crafting_only, None).queued_events, 0);
-        assert!(t.audit(&crafting_only).is_empty());
+        assert!(t.audit(&crafting_only).unwrap().lines.is_empty());
 
         let usage = TelemetryConsent::accept("t".into(), ID.into(), &[TelemetryDataType::AppUsage]);
         t.track(hub, &usage);
         let status = t.status(&usage, None);
         assert_eq!(status.queued_events, 1);
-        let audit = t.audit(&usage);
-        assert_eq!(audit.len(), 1);
-        assert_eq!(audit[0].kind, "usage");
-        assert!(audit[0].json.contains("\"open_trade\""));
+        let view = t.audit(&usage).unwrap();
+        assert_eq!((view.total, view.lines.len()), (1, 1));
+        assert_eq!(view.lines[0].kind, "usage");
+        assert!(view.lines[0].json.contains("\"open_trade\""));
+        assert!(view.envelope.contains(ID) && view.envelope.contains("app_usage"));
         // Saved, and read back after a restart.
         t.save();
-        assert_eq!(Telemetry::load(&dir).audit(&usage).len(), 1);
+        assert_eq!(Telemetry::load(&dir).audit(&usage).unwrap().total, 1);
         // Turning it off drops the events and the audit list, on disk too.
         t.stop();
-        assert!(t.audit(&usage).is_empty());
+        assert_eq!(t.audit(&usage).unwrap().total, 0);
         assert!(Telemetry::load(&dir).lock().collector.events.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

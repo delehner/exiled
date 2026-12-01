@@ -48,7 +48,9 @@ impl Progress {
             }
             Event::ZoneEntered { area } => self.area = Some(area.clone()),
             Event::AreaGenerated { area_level, .. } => self.area_level = Some(*area_level),
-            Event::PassiveAllocated { .. } | Event::PassiveUnallocated { .. } => {}
+            Event::PassiveAllocated { .. }
+            | Event::PassiveUnallocated { .. }
+            | Event::Death { .. } => {}
             Event::CharacterSelect => {
                 *self = Progress {
                     switches: self.switches.saturating_add(1),

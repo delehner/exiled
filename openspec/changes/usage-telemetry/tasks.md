@@ -1,7 +1,7 @@
 ## 1. Consentimento por tipo
 
 - [x] 1.1 `TERMS_VERSION = 2`, `TelemetryDataType::{CraftingOutcomes, AppUsage, Gameplay}`, `accept` com os tipos escolhidos, `allows` por tipo (`crates/domain/src/telemetry.rs`)
-- [x] 1.2 Termos v2 com três toggles desligados, id anônimo, "Copiar ID", pedido de exclusão e aviso de privacidade visível (`src/lib/TelemetryTerms.svelte`, `TelemetryToggle.svelte`)
+- [x] 1.2 Termos v2 com três toggles desligados, ID pseudônimo da instalação, "Copiar ID", pedido de exclusão e aviso de privacidade visível (`src/lib/TelemetryTerms.svelte`, `TelemetryToggle.svelte`)
 - [x] 1.3 Textos nos 7 idiomas (`src/lib/i18n/locales/`)
 
 ## 2. Eventos
