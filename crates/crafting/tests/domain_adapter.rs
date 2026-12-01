@@ -7,8 +7,8 @@ use std::sync::atomic::AtomicBool;
 
 use crafting::{Engine, EnginePlanner};
 use domain::{
-    CraftError, CraftPlanner, CraftRequest, CraftTarget, Figures, Rates, SlotTarget, StatKind,
-    StatTarget, WeightsOrigin,
+    CraftError, CraftIssue, CraftPlanner, CraftRequest, CraftTarget, Figures, IssueSide, Rates,
+    SlotTarget, StatKind, StatTarget, WeightsOrigin,
 };
 
 const SYNTHETIC: &str = include_str!("fixtures/synthetic.json");
@@ -59,6 +59,7 @@ fn stat(template: &str, kind: StatKind, min: Option<f64>, max_tier: Option<u32>)
         kind,
         origin: Default::default(),
         weight: 1.0,
+        hybrid: None,
     }
 }
 
@@ -255,9 +256,18 @@ fn mod_the_base_cannot_roll_is_unreachable() {
         None,
         None,
     )]);
+    let Err(CraftError::Infeasible(issues)) = p.plans(&target, &rates(), Some(1.0), &quick())
+    else {
+        panic!("expected the reason");
+    };
     assert_eq!(
-        p.plans(&target, &rates(), Some(1.0), &quick()),
-        Err(CraftError::Unreachable)
+        issues,
+        vec![CraftIssue::NotInPool {
+            template: "#% increased Physical Damage".into(),
+            base: "Iron Ring".into(),
+            stats: vec![0],
+            drop: vec![0],
+        }]
     );
 }
 
@@ -529,4 +539,138 @@ fn an_item_level_below_every_tier_still_maps_to_a_tier() {
     let life = &mapped.target.requirements[0];
     assert_eq!(life.max_tier, Some(1), "25 life is a tier 1 roll");
     assert_eq!(life.min_value, None);
+    // Planning says why it can't be done: the item level is below the mod's level.
+    let Err(CraftError::Infeasible(issues)) = p.plans(&target, &rates(), Some(1.0), &quick())
+    else {
+        panic!("expected the reason");
+    };
+    assert!(matches!(
+        issues[..],
+        [CraftIssue::LevelTooLow {
+            level: 5,
+            needs: 40,
+            ..
+        }]
+    ));
+}
+
+/// The synthetic league with a hybrid mod (Life and Mana, a group of its own) and the rare
+/// caps changed by `caps`.
+fn with_hybrid(caps: Option<(u32, u32)>) -> EnginePlanner {
+    let mut data: serde_json::Value = serde_json::from_str(SYNTHETIC).unwrap();
+    data["mods"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "life_mana_t1", "name": "Hale", "affix": "prefix", "groups": ["LifeMana"],
+        "text": "+# to maximum Life\n+# to maximum Mana", "tier": 1, "level": 1,
+        "stats": [{"id": "maximum_life", "min": 30, "max": 39}, {"id": "maximum_mana", "min": 40, "max": 49}],
+        "weights": [{"tag": "ring", "weight": 100}, {"tag": "default", "weight": 0}]
+    }));
+    if let Some((prefixes, suffixes)) = caps {
+        data["rarities"]["rare"] = serde_json::json!({"prefixes": prefixes, "suffixes": suffixes});
+    }
+    EnginePlanner::new(
+        Engine::from_json(&data.to_string()).unwrap(),
+        "synthetic test data",
+    )
+}
+
+fn line(template: &str, value: f64, hybrid: Option<u32>) -> StatTarget {
+    StatTarget {
+        values: vec![value],
+        hybrid,
+        ..stat(template, StatKind::Prefix, Some(value), None)
+    }
+}
+
+#[test]
+fn the_lines_of_one_hybrid_mod_are_one_requirement() {
+    let p = with_hybrid(None);
+    // The item text said both lines are one modifier (advanced text).
+    let target = ring(vec![
+        line("+# to maximum Life", 35.0, Some(0)),
+        line("+# to maximum Mana", 45.0, Some(0)),
+    ]);
+    let mapped = p.map_target(&target, 0).unwrap();
+    assert_eq!(mapped.target.requirements.len(), 1);
+    assert_eq!(mapped.target.requirements[0].group, "LifeMana");
+    // Both lines stay, with the tier the roll maps to.
+    assert_eq!(mapped.stats.len(), 2);
+    assert!(mapped.stats.iter().all(|s| s.max_tier == Some(1)));
+}
+
+#[test]
+fn simple_text_lines_only_a_hybrid_explains_are_grouped() {
+    let p = with_hybrid(None);
+    // No headers: 35 life and 45 mana are both tier 1 of the hybrid, so one mod.
+    let hybrid = ring(vec![
+        line("+# to maximum Life", 35.0, None),
+        line("+# to maximum Mana", 45.0, None),
+    ]);
+    let mapped = p.map_target(&hybrid, 0).unwrap();
+    assert_eq!(mapped.target.requirements.len(), 1);
+    assert_eq!(mapped.target.requirements[0].group, "LifeMana");
+    // Values no tier of the hybrid has: two mods of their own.
+    let plain = ring(vec![
+        line("+# to maximum Life", 15.0, None),
+        line("+# to maximum Mana", 5.0, None),
+    ]);
+    let mapped = p.map_target(&plain, 0).unwrap();
+    let groups: Vec<_> = mapped
+        .target
+        .requirements
+        .iter()
+        .map(|r| r.group.as_str())
+        .collect();
+    assert_eq!(groups, ["Life", "Mana"]);
+}
+
+#[test]
+fn a_hybrid_counts_once_against_the_affix_cap() {
+    // One prefix allowed: the hybrid fits, the hybrid plus a plain prefix does not.
+    let p = with_hybrid(Some((1, 3)));
+    let hybrid = vec![
+        line("+# to maximum Life", 35.0, Some(0)),
+        line("+# to maximum Mana", 45.0, Some(0)),
+    ];
+    assert!(p.map_target(&ring(hybrid.clone()), 0).is_ok());
+    let mut more = hybrid;
+    more.push(line("+# to maximum Life", 15.0, Some(1)));
+    let Err(CraftError::Infeasible(issues)) = p.map_target(&ring(more), 0) else {
+        panic!("expected the reason");
+    };
+    assert_eq!(
+        issues,
+        vec![CraftIssue::TooManyAffixes {
+            side: IssueSide::Prefix,
+            have: 2,
+            max: 1,
+            stats: vec![0, 1, 2],
+            drop: vec![2],
+        }]
+    );
+    assert_eq!(issues[0].english(), "2 prefixes but a rare holds 1");
+}
+
+#[test]
+fn the_same_group_twice_and_a_desecration_nobody_does_are_named() {
+    let p = planner();
+    let mut again = line("+# to maximum Life", 15.0, Some(1));
+    again.origin = domain::StatOrigin::Desecrated;
+    let target = ring(vec![line("+# to maximum Life", 15.0, Some(0)), again]);
+    let Err(CraftError::Infeasible(issues)) = p.map_target(&target, 0) else {
+        panic!("expected the reason");
+    };
+    assert!(
+        issues.iter().any(|i| matches!(
+            i,
+            CraftIssue::SameGroup { stats, drop, .. } if stats == &[0, 1] && drop == &[1]
+        )),
+        "{issues:?}"
+    );
+    // The synthetic data has no desecration method.
+    assert!(
+        issues
+            .iter()
+            .any(|i| matches!(i, CraftIssue::NoDesecration { stats, .. } if stats == &[1])),
+        "{issues:?}"
+    );
 }

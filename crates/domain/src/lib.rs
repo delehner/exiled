@@ -50,9 +50,9 @@ pub mod vendor;
 
 pub use build::{BuildProfile, SlotTarget, StatKind, StatOrigin, StatTarget};
 pub use craft::{
-    CraftError, CraftGroup, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
-    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind, FlowMethodKind, FlowMod,
-    FlowOutcome, FlowStep,
+    CraftError, CraftGroup, CraftIssue, CraftPlanOption, CraftPlanSummary, CraftPlanner,
+    CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind,
+    FlowMethodKind, FlowMod, FlowOutcome, FlowStep, IssueSide,
 };
 pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
@@ -167,6 +167,7 @@ mod json_shape {
                     kind: StatKind::Suffix,
                     origin: Default::default(),
                     weight: 1.0,
+                    hybrid: None,
                 }],
                 item_level: None,
                 corrupted: false,

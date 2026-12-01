@@ -1030,7 +1030,10 @@ fn no_data_failure(id: u64, error: CraftError, origin: &DataOrigin) -> CraftFail
     match (origin, &error) {
         (
             DataOrigin::Bundled { reason },
-            CraftError::UnknownBase | CraftError::Unreachable | CraftError::Unsupported(_),
+            CraftError::UnknownBase
+            | CraftError::Unreachable
+            | CraftError::Infeasible(_)
+            | CraftError::Unsupported(_),
         ) => CraftFailure {
             id,
             message_text: None,

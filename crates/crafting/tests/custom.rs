@@ -21,6 +21,7 @@ fn stat(template: &str, kind: StatKind, tier: Option<u32>, origin: StatOrigin) -
         kind,
         origin,
         weight: 1.0,
+        hybrid: None,
     }
 }
 

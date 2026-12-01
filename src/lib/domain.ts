@@ -31,6 +31,9 @@ export interface StatTarget {
   /** How the line got on the item. */
   origin: StatOrigin;
   weight: number;
+  /** The lines of one modifier share this number (advanced item text): a hybrid is several
+   * lines with one number, planned as one mod and shown as one row. */
+  hybrid?: number | null;
 }
 
 /** `domain::StatOrigin`. */
@@ -383,7 +386,19 @@ export type CraftError =
   | { kind: "unknown_base" }
   | { kind: "no_data" }
   | { kind: "unreachable" }
+  | { kind: "infeasible"; detail: CraftIssue[] }
   | { kind: "unsupported"; detail: string };
+
+/** `domain::CraftIssue`: one reason a target can't be crafted. `stats` are the rows it is
+ * about and `drop` the rows to leave out to fix it (indices into the target's stats). */
+export type CraftIssue = { stats: number[]; drop: number[] } & (
+  | { code: "too_many_affixes"; side: "prefix" | "suffix" | "total"; have: number; max: number }
+  | { code: "same_group"; a: string; b: string }
+  | { code: "not_in_pool"; template: string; base: string }
+  | { code: "level_too_low"; template: string; level: number; needs: number }
+  | { code: "tier_unreachable"; template: string; best: number }
+  | { code: "no_desecration"; template: string }
+);
 
 /** `domain::ToolError`, as the agent view shows a failed tool call. */
 export type ToolError =

@@ -72,9 +72,10 @@ impl SlotTarget {
         let stats = item
             .modifiers
             .iter()
-            .flat_map(|m| m.lines.iter().map(move |l| (m, l)))
-            .filter(|(_, line)| !line.template.is_empty())
-            .map(|(m, line)| StatTarget {
+            .enumerate()
+            .flat_map(|(i, m)| m.lines.iter().map(move |l| (i, m, l)))
+            .filter(|(_, _, line)| !line.template.is_empty())
+            .map(|(i, m, line)| StatTarget {
                 template: line.template.clone(),
                 min: line.values.first().map(|r| r.value),
                 values: line.values.iter().map(|r| r.value).collect(),
@@ -82,6 +83,9 @@ impl SlotTarget {
                 kind: StatKind::from(m.kind),
                 origin: StatOrigin::of(m),
                 weight: 1.0,
+                // The lines of one modifier share its position on the item. Only advanced text
+                // says where a modifier ends; simple text (and PoB) leave it to the planner.
+                hybrid: item.advanced.then_some(i as u32),
             })
             .collect();
         Self {
@@ -133,6 +137,14 @@ pub struct StatTarget {
     /// Relative importance for comparisons and ranking; 1.0 until the upgrades feature
     /// derives weights (e.g. from PoB's stat sort or the build's main skill).
     pub weight: f64,
+    /// The modifier the line belongs to, when the item text says so (advanced text, with a
+    /// header per modifier): the lines of one modifier share the number, which is its position
+    /// on the source item. A hybrid ("#% increased Evasion Rating" and "+# to maximum Life" are
+    /// one mod) is several lines with one number: crafting plans it as one mod (one affix, one
+    /// tier) and the view shows one row. `None` when the text doesn't say (simple text, PoB):
+    /// the planner then groups adjacent lines that only a hybrid of the data explains.
+    #[serde(default)]
+    pub hybrid: Option<u32>,
 }
 
 /// Where a stat line sits on the item (mirrors `item_parser::ModKind`).
