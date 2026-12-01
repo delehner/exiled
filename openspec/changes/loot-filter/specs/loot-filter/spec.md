@@ -82,7 +82,7 @@ Código: `crates/filter/src/compose.rs`
 
 ### Requirement: Salvar só pelo diálogo
 
-O app SHALL escrever o `.filter` só no clique em "Save filter" e só no caminho confirmado num diálogo nativo de salvar (Windows) que começa na pasta de filtros confirmada. O `.filter` só cria arquivos novos e MUST NOT substituir nenhum (nome começando com `exiled - `; se já existe, o diálogo propõe `exiled - <nome> (2).filter`). Nunca cria pasta, não escreve em `OnlineFilters` e não altera, renomeia nem apaga arquivo existente; o `.build` só substitui o que o diálogo perguntou.
+O app SHALL escrever o `.filter` só no clique em "Save filter", no caminho confirmado num diálogo nativo de salvar que começa na pasta de filtros confirmada. O `.filter` só cria arquivos novos e MUST NOT substituir nenhum (nome começando com `exiled - `; se já existe, o diálogo propõe `exiled - <nome> (2).filter`). Nunca cria pasta, nem escreve em `OnlineFilters`.
 
 Código: `src-tauri/src/fs_save.rs`, `src-tauri/src/filter.rs` (`filter_save`)
 
