@@ -45,11 +45,11 @@ Start exiled from the Start menu. A small exiled button (the launcher) appears a
 
 | Key (default) | What it does |
 | --- | --- |
-| F2 (mouse over an item in game) | Price check: exiled presses Ctrl+C once in the game to copy the item, reads the clipboard once and shows the item view. By default that is all; checking the price, the listings, the craft guide and the Wealth update are buttons, or automatic if you turn them on in **When I press the price-check hotkey**. |
+| F2 (mouse over an item in game) | Select item: exiled presses Ctrl+C once in the game to copy the item, reads the clipboard once and shows the item view. By default that is all; checking the price, the listings, the craft guide and the Wealth update are buttons, or automatic if you turn them on in **When I press the Select item hotkey**. |
 | F3 | Shows the overlay, or hides it. |
 | F4 | Toggles click-through, so mouse clicks pass through the overlay to the game. |
 | Esc or × | Hides the overlay. |
-| Launcher button (click) | Shows the overlay, or hides it, like F3. Drag it to move it. It glows when a price check result arrives. Clicking it sends nothing to the game. |
+| Launcher button (click) | Shows the overlay, or hides it, like F3. Drag it to move it. It glows when you select an item. Clicking it sends nothing to the game. |
 
 The overlay first opens next to the launcher. Drag its header to move it and an edge or the bottom-right corner to resize it; exiled remembers its size and place, and the launcher's place, across restarts.
 
@@ -61,9 +61,9 @@ Currency and uniques are priced with [poe2scout](https://poe2scout.com). Normal,
 
 For a normal, magic or rare item priced with the trade site, **Edit search** under the price lists the filters the search used: the pseudo totals (resistances, life, mana, attributes) and the other matched mods, each with a checkbox and min/max values prefilled with the item's value ± the range from the settings. **Item level**, **Quality** and **Corrupted** are there too, off by default and prefilled with the item's values.
 
-Untick a mod to leave it out, change or clear a min or max (empty = no limit), then click **Search again**: the price, the listing count and the cheapest–most expensive range update, marked "edited search". **Reset** puts back the item's values. When the search finds no listings (or is refused, e.g. by the rate limit), **Edit search** opens right away so you can loosen it; a **Search again** that finds nothing says "No listings for this search" and keeps your edits. Nothing is searched while you type; each click is one search, under the same rate limit as the price-check hotkey (the button shows the wait when the limit is reached; [ADR 0005](adr/0005-trade-search-again-on-click.md)).
+Untick a mod to leave it out, change or clear a min or max (empty = no limit), then click **Search again**: the price, the listing count and the cheapest–most expensive range update, marked "edited search". **Reset** puts back the item's values. When the search finds no listings (or is refused, e.g. by the rate limit), **Edit search** opens right away so you can loosen it; a **Search again** that finds nothing says "No listings for this search" and keeps your edits. Nothing is searched while you type; each click is one search, under the same rate limit as the Select item hotkey (the button shows the wait when the limit is reached; [ADR 0005](adr/0005-trade-search-again-on-click.md)).
 
-Editing needs the overlay to take clicks: if click-through is on, press the click-through hotkey (F4) first. Clicking an input gives the overlay keyboard focus; click the game to go back to it. The price-check and show/hide hotkeys never take focus from the game.
+Editing needs the overlay to take clicks: if click-through is on, press the click-through hotkey (F4) first. Clicking an input gives the overlay keyboard focus; click the game to go back to it. The Select item and show/hide hotkeys never take focus from the game.
 
 ### Build and build cost
 
@@ -148,12 +148,12 @@ Every number is an estimate: the game files only say which mods can roll, not ho
 
 The gear button (⚙) in the overlay, or **Settings** in the tray menu, opens the settings:
 
-- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you click (**Check price**, **Listings**, **Search again**, **Price this build**) or, if you turned it on in **When I press the price-check hotkey**, when you press the price-check hotkey; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
+- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you click (**Check price**, **Listings**, **Search again**, **Price this build**) or, if you turned it on in **When I press the Select item hotkey**, when you press the Select item hotkey; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
 - **League**: the league prices come from. Leave it empty (default) to follow poe2scout's current league: when a new league starts, exiled switches by itself within about 10 minutes of poe2scout listing it, without a restart. In the first hours of a league, before poe2scout lists it, type the league's name as the trade site shows it (suggestions come from poe2scout): rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them. Clear the field afterwards.
 - **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
-- **When I press the price-check hotkey**: by default the key only selects the item. Turn on, each on its own (all off by default): **Check the price automatically**, **Show the trade listings**, **Open the craft guide**, **Update Wealth when I check a currency**. A rare's trade search happens on the press only with the price or the listings on.
+- **When I press the Select item hotkey**: by default the key only selects the item. Turn on, each on its own (all off by default): **Check the price automatically**, **Show the trade listings**, **Open the craft guide**, **Update Wealth when I check a currency**. A rare's trade search happens on the press only with the price or the listings on.
 - **Hotkeys**: the price-check, show/hide overlay, click-through and vendor search keys. See [Hotkeys](#hotkeys).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
 - **Vendor search hotkey**: off by default. See [Hotkeys](#hotkeys).
@@ -179,7 +179,7 @@ Buying never touches the game: exiled does not open the in-game market, type, pa
 
 | Hotkey | Default | Why this key |
 | --- | --- | --- |
-| Price check | F2 | One key, away from the keys you move and cast with; Path of Exile 2 does not bind it. Easy to reach with the left hand while the right hand keeps the mouse on the item. |
+| Select item | F2 | One key, away from the keys you move and cast with; Path of Exile 2 does not bind it. Easy to reach with the left hand while the right hand keeps the mouse on the item. |
 | Show/hide overlay | F3 | Next to the price check; not bound in the game. |
 | Click-through | F4 | Next to it; not bound in the game. |
 | Vendor search (opt-in) | F6 | Off until you turn on **Vendor search hotkey**. A free F-row key: Path of Exile 2 binds only F1 and F8, and Awakened PoE Trade and Exiled Exchange 2 use F5 and F9. |
@@ -200,7 +200,7 @@ They warn, and still let you save, when the key is one you move with (WASD, the 
 
 Global hotkeys work in every app while exiled runs (F2 renames files in Explorer, F3 searches in browsers, for example). Change or turn off any you need elsewhere.
 
-**Copy the item for me** (on by default): when you press the price-check hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (a Ctrl+… hotkey you set), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the price-check hotkey, which then only reads the clipboard. Windows only.
+**Copy the item for me** (on by default): when you press the Select item hotkey with the mouse over an item, exiled presses Ctrl+C once in the game so the game copies the item, then reads the clipboard once ([ADR 0007](adr/0007-one-key-price-check.md)). It does this only when Path of Exile 2 is the window in front, only on your key press, and sends nothing else: no other key, no repeat, no click, no mouse movement. If the clipboard does not change (no item under the mouse), exiled reads it as it is. After an update or a first install, the overlay says once that this setting is on (dismiss it with ×). If you are holding Ctrl for the hotkey (a Ctrl+… hotkey you set), exiled only adds the C; if you hold Shift or Alt for it, exiled releases them first so the game sees Ctrl+C, and the game then treats them as released until you let go of them. Turn the setting off to copy items yourself: press Ctrl+C over the item, then the Select item hotkey, which then only reads the clipboard. Windows only.
 
 **Vendor search hotkey** (off by default, [ADR 0010](adr/0010-vendor-search-hotkey.md)): when you press its key (F6 unless you changed it) with the setting on and Path of Exile 2 as the window in front, exiled saves your clipboard text, writes the vendor search of the **Vendor** section (see [Vendor search](#vendor-search-and-for-your-build)), sends **Ctrl+F, Ctrl+A and Ctrl+V once each** to the game (open the search box, select what is in it, paste over it) and puts your clipboard back after a moment. The game highlights the matching items on your screen only: nothing goes to the game's servers. It does nothing else: no Enter, no click, no repeat, no timer, and a press with the game not in front or the setting off does nothing. Without an imported build, or with every term turned off, the overlay shows a short message and nothing is sent. If your clipboard held something other than text (an image), it is not put back, and if you copy something yourself during the press, yours is kept. A press while another one (a price check) is running, or within a moment of the last one (a held key), is ignored. If F6 was already one of your other hotkeys in an older settings file, the vendor search takes F7 (or F10, F11) instead. The key itself cannot be Ctrl+F, Ctrl+A or Ctrl+V. As with the price check, the game running as administrator blocks the keys (Windows). Windows only.
 
@@ -271,8 +271,8 @@ Windows Settings → **Apps** → **Installed apps** → exiled → **Uninstall*
 | A hotkey does nothing | Another app already uses that key. exiled keeps running without it: the tray menu shows e.g. "F2 unavailable (used by another app)", the tray tooltip lists it, and the overlay shows a warning (open it from the tray; you can dismiss it with ×). Pick another key in the settings, or close or rebind the other app and then quit exiled from the tray and start it again. |
 | The price check shows an old item, or "not an item", with the mouse over an item | The game did not get exiled's Ctrl+C. Check that **Copy the item for me** is on and the game window is in front (click it once). If the game runs as administrator, Windows blocks exiled's key press: run the game normally, or turn the setting off and press Ctrl+C yourself before the hotkey. |
 | The overlay does not show over the game | Switch the game to Windowed Fullscreen or Windowed. |
-| "The clipboard does not hold a Path of Exile item" | With **Copy the item for me** off, hover the item in game and press Ctrl+C before the price-check hotkey. |
-| "No Path of Exile item found" | Hover the item in the game window (not the chat box) and press the price-check hotkey again. |
+| "The clipboard does not hold a Path of Exile item" | With **Copy the item for me** off, hover the item in game and press Ctrl+C before the Select item hotkey. |
+| "No Path of Exile item found" | Hover the item in the game window (not the chat box) and press the Select item hotkey again. |
 | "trade rate limit reached; try again in Ns" | The trade site limits how often you can search. Wait the shown number of seconds. |
 | "poe2scout has no prices for the league … yet" | Normal in the first hours of a league. Try again later; once poe2scout lists the league, clear **League** in the settings. |
 | "the current league is unknown …" | poe2scout is down or marks no league as current yet. Type the league in **League** in the settings. |

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Atalhos globais configuráveis do overlay (price check, mostrar/esconder overlay e click-through): interpretação e forma canônica do texto do atalho, recusas por segurança e função, avisos de teclas de jogo, padrões F2/F3/F4, migração dos padrões antigos e registro individual de cada atalho no sistema (ADRs 0007 e 0008).
+Atalhos globais configuráveis do overlay (price check, que a UI chama de **Selecionar item** porque o atalho seleciona o item e abre a visão do item, mostrar/esconder overlay e click-through): interpretação e forma canônica do texto do atalho, recusas por segurança e função, avisos de teclas de jogo, padrões F2/F3/F4, migração dos padrões antigos e registro individual de cada atalho no sistema (ADRs 0007 e 0008).
 
 ## Requirements
 
