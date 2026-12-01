@@ -22,6 +22,7 @@
 
 pub mod data;
 mod queue;
+mod screen;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -30,6 +31,7 @@ use serde::Serialize;
 
 pub use data::{Gift, Layout, Mechanic, Task, normalize};
 pub use queue::Queue;
+pub use screen::{Step, step};
 
 use data::{Campaign, Maps};
 
@@ -181,6 +183,8 @@ pub struct CampaignView {
     pub passives_pending: u32,
     /// An ascendancy trial is open and the class has not ascended.
     pub trial: Option<String>,
+    /// Prompts shown and still open, newest first.
+    pub open: Vec<Prompt>,
 }
 
 /// Classes before ascending; the log writes the ascendancy instead once there is one.
@@ -235,7 +239,23 @@ pub struct ActiveGuide {
     /// Prompt key → when it was last shown (for the cooldown).
     shown: HashMap<String, u64>,
     last_reminder: Option<u64>,
+    /// Bumped on every zone entry and level-up: a dismissed prompt stays away until then,
+    /// and a reminder about leaving a zone is relevant only until the next entry.
+    epoch: u64,
+    /// Prompt key → the epoch it was made in.
+    born: HashMap<String, u64>,
+    /// Keys the player dismissed (✕) in this epoch.
+    dismissed: HashSet<String>,
+    /// Zones the player marked done (✓), kept by the shell across sessions.
+    marked: HashSet<usize>,
+    /// The trial reminder was marked done (until the next login).
+    trial_ack: bool,
+    /// Prompts shown and not yet done, dismissed or resolved (the Guide tab lists them).
+    open: Vec<Prompt>,
 }
+
+/// Most prompts kept open for the Guide tab.
+pub const MAX_OPEN: usize = 8;
 
 impl Default for ActiveGuide {
     fn default() -> Self {
@@ -266,6 +286,12 @@ impl ActiveGuide {
             spent: 0,
             shown: HashMap::new(),
             last_reminder: None,
+            epoch: 0,
+            born: HashMap::new(),
+            dismissed: HashSet::new(),
+            marked: HashSet::new(),
+            trial_ack: false,
+            open: Vec::new(),
         }
     }
 
@@ -286,14 +312,21 @@ impl ActiveGuide {
                 // relog does not repeat what was just shown.
                 let shown = std::mem::take(&mut self.shown);
                 let last_reminder = self.last_reminder;
+                let marked = std::mem::take(&mut self.marked);
+                let epoch = self.epoch + 1;
                 *self = Self::with_data(self.campaign, self.maps);
                 self.shown = shown;
                 self.last_reminder = last_reminder;
+                self.marked = marked;
+                self.epoch = epoch;
             }
             Signal::Allocated => self.spent = self.spent.saturating_add(1),
             Signal::Unallocated => self.spent = self.spent.saturating_sub(1),
             Signal::Level { level, class } => {
                 let up = self.level.is_some_and(|l| *level > l);
+                if up {
+                    self.new_epoch();
+                }
                 let gained = self.level.map_or(0, |l| level.saturating_sub(l));
                 self.level = Some(*level);
                 self.class = Some(class.clone());
@@ -315,6 +348,10 @@ impl ActiveGuide {
             }
             Signal::Zone(area) => self.enter(area, now, live, cfg, &mut out),
         }
+        for p in &out {
+            self.born.insert(p.key.clone(), self.epoch);
+        }
+        self.prune_open();
         if !live {
             return Vec::new();
         }
@@ -328,6 +365,101 @@ impl ActiveGuide {
     /// reminders' shared one).
     pub fn shown(&mut self, prompt: &Prompt, now: u64) {
         self.mark(prompt, now);
+        self.open.retain(|p| p.key != prompt.key);
+        self.open.insert(0, prompt.clone());
+        self.open.truncate(MAX_OPEN);
+    }
+
+    fn new_epoch(&mut self) {
+        self.epoch += 1;
+        self.dismissed.clear();
+    }
+
+    /// Whether `prompt` still asks for something: the log has not shown it done (zone left,
+    /// point spent, trial done, place left) and the player did not mark or dismiss it.
+    pub fn relevant(&self, prompt: &Prompt) -> bool {
+        if self.dismissed.contains(&prompt.key) {
+            return false;
+        }
+        let here = |area: &str| self.area.as_deref().map(normalize) == Some(normalize(area));
+        let same_epoch = self.born.get(&prompt.key) == Some(&self.epoch);
+        match &prompt.body {
+            Body::Zone { area, .. } => {
+                here(area) && self.campaign.find(area).is_some_and(|z| !self.is_done(z))
+            }
+            Body::Town { area, .. } | Body::Map { area, .. } | Body::Content { area, .. } => {
+                here(area)
+            }
+            Body::LevelUp { level, gems, .. } => {
+                self.level == Some(*level) && (self.pending_passives() > 0 || !gems.is_empty())
+            }
+            Body::Trial { area } => self.open_trial() == Some(area.as_str()),
+            Body::Reward { .. } => self
+                .area
+                .as_deref()
+                .is_some_and(|a| is_town(self.campaign, a)),
+            Body::SkippedSide { .. } | Body::Waypoint { .. } => same_epoch,
+            Body::Passives { .. } => self.pending_passives() > 0,
+        }
+    }
+
+    fn prune_open(&mut self) {
+        let open = std::mem::take(&mut self.open);
+        self.open = open.into_iter().filter(|p| self.relevant(p)).collect();
+    }
+
+    /// The prompts shown and still open, newest first (the Guide tab's list).
+    pub fn open_prompts(&self) -> &[Prompt] {
+        &self.open
+    }
+
+    /// ✓ "Done" on prompt `key`: a zone is marked done (kept by the shell, [`Self::marked`]),
+    /// the trial and passive reminders are acknowledged, and the prompt closes. `false` when
+    /// no open prompt has that key.
+    pub fn mark_done(&mut self, key: &str) -> bool {
+        let Some(i) = self.open.iter().position(|p| p.key == key) else {
+            return false;
+        };
+        let prompt = self.open.remove(i);
+        match &prompt.body {
+            Body::Zone { area, .. } => {
+                if let Some(z) = self.campaign.find(area) {
+                    self.marked.insert(z);
+                }
+            }
+            Body::Trial { .. } => self.trial_ack = true,
+            Body::LevelUp { .. } | Body::Passives { .. } => self.spent = self.earned,
+            _ => {}
+        }
+        self.dismissed.insert(prompt.key);
+        true
+    }
+
+    /// ✕ "Dismiss" on prompt `key`: it closes and stays away until the next zone entry or
+    /// level-up.
+    pub fn dismiss(&mut self, key: &str) {
+        self.open.retain(|p| p.key != key);
+        self.dismissed.insert(key.to_string());
+    }
+
+    /// The zones the player marked done, by area (for the shell to keep).
+    pub fn marked(&self) -> Vec<String> {
+        let mut areas: Vec<String> = self
+            .marked
+            .iter()
+            .map(|&z| self.campaign.zone(z).area.clone())
+            .collect();
+        areas.sort();
+        areas
+    }
+
+    /// Restores the zones marked done (unknown areas are skipped).
+    pub fn set_marked(&mut self, areas: &[String]) {
+        self.marked = areas.iter().filter_map(|a| self.campaign.find(a)).collect();
+    }
+
+    fn is_done(&self, zone: usize) -> bool {
+        self.done.contains(&zone) || self.marked.contains(&zone)
     }
 
     /// Called now and then (every few seconds): the idle-in-town reminder.
@@ -384,7 +516,7 @@ impl ActiveGuide {
                 .enumerate()
                 .filter(|(_, z)| z.act == act)
                 .map(|(i, z)| {
-                    let done = self.done.contains(&i);
+                    let done = self.is_done(i);
                     ZoneView {
                         area: z.area.clone(),
                         town: z.town,
@@ -414,6 +546,7 @@ impl ActiveGuide {
             class: self.class.clone(),
             passives_pending: self.pending_passives(),
             trial: self.open_trial().map(str::to_string),
+            open: self.open.clone(),
         }
     }
 
@@ -429,7 +562,7 @@ impl ActiveGuide {
     /// still a base class.
     fn open_trial(&self) -> Option<&str> {
         let class = self.class.as_deref()?;
-        if !is_base_class(class) {
+        if self.trial_ack || !is_base_class(class) {
             return None;
         }
         self.campaign
@@ -448,6 +581,7 @@ impl ActiveGuide {
         if same {
             return;
         }
+        self.new_epoch();
         let previous = self.zone;
         let entering = self.campaign.find(area);
         self.area = Some(area.trim().to_string());
@@ -470,7 +604,7 @@ impl ActiveGuide {
             }
             if zone.town {
                 self.town_prompts(to, cfg, out);
-            } else if cfg.zone {
+            } else if cfg.zone && !self.marked.contains(&to) {
                 out.push(Prompt {
                     key: format!("zone:{}", normalize(&zone.area)),
                     category: Category::Zone,
@@ -631,11 +765,14 @@ impl ActiveGuide {
             .zones
             .iter()
             .enumerate()
-            .find(|(i, z)| z.act == act && !z.town && !z.side && !self.done.contains(i))
+            .find(|(i, z)| z.act == act && !z.town && !z.side && !self.is_done(*i))
             .map(|(_, z)| z.area.clone())
     }
 
     fn allowed(&self, p: &Prompt, now: u64, cfg: &Config) -> bool {
+        if self.dismissed.contains(&p.key) {
+            return false;
+        }
         let cooldown = cfg.cooldown_secs;
         if self
             .shown

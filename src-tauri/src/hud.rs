@@ -685,6 +685,8 @@ pub fn hide(app: &AppHandle) {
         let _ = w.set_ignore_cursor_events(true);
         let _ = w.hide();
     }
+    // A persistent guide prompt the badge or a toast covered comes back.
+    crate::active_guide::hud_free(app);
 }
 
 /// Hides the HUD `after` from now, with a short fade, unless something newer was shown,
@@ -766,22 +768,24 @@ fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
         *lock(&hud.pill) = PillFit::default();
         *lock(&hud.guide) = Some(place);
         hud.held.store(false, Ordering::SeqCst);
+        // An older view's hide timer must not hide a prompt that stays.
+        hud.timer.fetch_add(1, Ordering::SeqCst);
     }
     emit(app, &view);
     true
 }
 
-/// Shows an active guide prompt for `show_for`, then fades it. The window is placed at
-/// its first size while hidden and shown once the page reports the pill's drawn size
-/// (`hud_guide_fit`, once per pill), or after [`GUIDE_SHOW_ANYWAY`]: the player never sees
-/// it resize. It takes clicks only when it has "see in the guide". `false` (nothing shown)
-/// when the HUD is not ready, the game is not running or the HUD shows the F2 badge, the
-/// inventory icons or the calibration.
-pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt, show_for: Duration) -> bool {
+/// Shows an active guide prompt until the player marks it done or dismisses it, or the
+/// guide closes it ([`hide_guide`]): no timer. The window is placed at its first size while
+/// hidden and shown once the page reports the pill's drawn size (`hud_guide_fit`, once per
+/// pill), or after [`GUIDE_SHOW_ANYWAY`]: the player never sees it resize. It takes clicks
+/// (✓, ✕, "see in the guide") on the pill only: the window is exactly the pill. `false`
+/// (nothing shown) when the HUD is not ready, the game is not running or the HUD shows the
+/// F2 badge, the inventory icons or the calibration.
+pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     if !crate::lifecycle::in_game(app) {
         return false;
     }
-    let clickable = prompt.guide;
     let two_lines = matches!(prompt.body, guide::active::Body::Map { .. });
     let Some(window) = app.get_webview_window(HUD) else {
         return false;
@@ -803,7 +807,7 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt, show_for: 
         left: x,
         right: x + width as i32,
         scale,
-        clickable,
+        clickable: true,
         fitted: false,
         shown: false,
     };
@@ -812,17 +816,32 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt, show_for: 
     }
     log::debug!("active guide: prompt {id} placed, waiting for its size");
     // The page may still show an older view: hide it first, then place the window while
-    // hidden (no visible jump).
+    // hidden (no visible jump). Clicks go through until the pill is sized.
     let _ = window.hide();
-    let _ = window.set_ignore_cursor_events(!clickable);
+    let _ = window.set_ignore_cursor_events(true);
     move_window(app, &window, (px, py), size);
-    hide_after(app, show_for);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         sleep(GUIDE_SHOW_ANYWAY).await;
         show_guide_window(&app, id);
     });
     true
+}
+
+/// The id of the guide pill on screen (`None`: the HUD shows something else or nothing).
+pub fn guide_id(app: &AppHandle) -> Option<u64> {
+    let hud = hud_state(app)?;
+    match lock(&hud.current).as_ref()? {
+        View::Guide(g) => Some(g.id),
+        _ => None,
+    }
+}
+
+/// Closes the guide pill `id` with its fade (no-op when the HUD shows something else).
+pub fn hide_guide(app: &AppHandle, id: u64) {
+    if guide_id(app) == Some(id) {
+        hide_after(app, Duration::ZERO);
+    }
 }
 
 /// Shows the guide pill `id`'s window, once (no-op when it is gone or already shown).
@@ -1121,6 +1140,10 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
         return;
     };
     if lock(&hud.current).is_none() {
+        return;
+    }
+    // The guide's prompt stays until ✓ or ✕: leaving it starts no timer.
+    if matches!(lock(&hud.current).as_ref(), Some(View::Guide(_))) {
         return;
     }
     hud.held.store(hold, Ordering::SeqCst);

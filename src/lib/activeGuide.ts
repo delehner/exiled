@@ -93,6 +93,8 @@ export interface GuideState {
     class: string | null;
     passives_pending: number;
     trial: string | null;
+    /** Prompts shown and still pending, newest first. */
+    open: GuidePrompt[];
   };
 }
 

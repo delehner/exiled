@@ -47,7 +47,11 @@
   });
 
   const openGuide = () => invoke("hud_open_guide").catch((e) => console.warn("could not open the guide", e));
-  const hold = (on: boolean) => invoke("hud_hold", { hold: on }).catch(() => {});
+  // The prompt stays until one of these (or the log shows it done): ✓ marks the step done
+  // in the guide, ✕ hides it until the next zone or level.
+  const done = () => invoke("active_guide_done", { key: prompt.key }).catch((e) => console.warn("could not mark it done", e));
+  const dismiss = () =>
+    invoke("active_guide_dismiss", { key: prompt.key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
 
 <div
@@ -57,8 +61,6 @@
   class:fading
   role="status"
   {title}
-  onpointerenter={() => prompt.guide && hold(true)}
-  onpointerleave={() => prompt.guide && hold(false)}
 >
   <img class="eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
   <span class="text">
@@ -69,6 +71,19 @@
   {#if prompt.guide}
     <button class="see" onclick={openGuide}>{t("activeGuide.see")}</button>
   {/if}
+  <span class="acts">
+    <button class="act ok" onclick={done} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>
+      <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.2 6.4 4.8 9 9.8 3.2" /></svg>
+    </button>
+    <button
+      class="act no"
+      onclick={dismiss}
+      title={t("activeGuide.dismissHint")}
+      aria-label={t("activeGuide.dismiss")}
+    >
+      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M3 3l6 6M9 3 3 9" /></svg>
+    </button>
+  </span>
 </div>
 
 <style>
@@ -148,6 +163,44 @@
     border-color: var(--primary);
   }
   .see:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+  .act {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .act svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .act.ok:hover {
+    color: var(--success);
+    border-color: currentColor;
+  }
+  .act.no:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+  .act:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }

@@ -3,12 +3,14 @@
   import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
   import Hint from "./Hint.svelte";
-  import { actName, taskText, type GuideState } from "./activeGuide";
+  import { actName, promptLines, taskText, type GuideState } from "./activeGuide";
 
   // The campaign step of the active guide (change `active-guide`) on the Guide tab: the act
   // the player is in, the zone they are in highlighted, and each zone's objectives checked
   // off from the game log (a zone counts as done once they went past it; the log has no
-  // waypoint or quest lines). Read-only: get_active_guide and the `active-guide` event.
+  // waypoint or quest lines). Read from get_active_guide and the `active-guide` event; the
+  // open prompts (shown and still pending, also the ones a newer zone replaced on screen)
+  // have the pill's ✓ and ✕.
   let state = $state<GuideState | null>(null);
 
   $effect(() => {
@@ -23,6 +25,9 @@
 
   const campaign = $derived(state?.campaign ?? null);
   const current = $derived(campaign?.zones.find((z) => z.current) ?? null);
+  const open = $derived(campaign?.open ?? []);
+  const done = (key: string) => invoke("active_guide_done", { key }).catch((e) => console.warn("could not mark it done", e));
+  const dismiss = (key: string) => invoke("active_guide_dismiss", { key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
 
 <section class="campaign" aria-labelledby="campaign-title">
@@ -42,6 +47,20 @@
         {#if campaign.trial}<span>{t("activeGuide.trial", { area: campaign.trial })}</span>{/if}
         {#if campaign.passives_pending > 0}<span>{t("activeGuide.passives", { count: campaign.passives_pending })}</span>{/if}
       </p>
+    {/if}
+    {#if open.length > 0}
+      <div class="open" role="group" aria-label={t("activeGuide.open")}>
+        <h4 title={t("activeGuide.openHint")}>{t("activeGuide.open")}</h4>
+        <ul>
+          {#each open as p (p.key)}
+            <li>
+              <span class="what">{promptLines(p).join(" · ")}</span>
+              <button class="act" onclick={() => done(p.key)} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>✓</button>
+              <button class="act" onclick={() => dismiss(p.key)} title={t("activeGuide.dismissHint")} aria-label={t("activeGuide.dismiss")}>✕</button>
+            </li>
+          {/each}
+        </ul>
+      </div>
     {/if}
     <ol class="zones">
       {#each campaign.zones as zone (zone.area)}
@@ -108,6 +127,53 @@
     margin: var(--space-1) 0;
     color: var(--primary-strong);
     font-size: var(--fs-sm);
+  }
+  .open {
+    margin: var(--space-1) 0 var(--space-2);
+  }
+  .open h4 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+  .open ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .open li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--fs-sm);
+  }
+  .open .what {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .open .act {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    min-height: 0;
+    line-height: 1;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .open .act:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
   }
   .zones {
     list-style: none;
