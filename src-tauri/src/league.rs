@@ -1,8 +1,9 @@
-//! The league setting: which league prices come from. Blank = poe2scout's current
-//! league, picked up without a restart when poe2scout moves to a new one (`pricing`
-//! checks its league list every few minutes). A league set by hand is for the first
-//! hours of a new league, before poe2scout marks it current; trade searches use it even
-//! when poe2scout has no prices for it yet.
+//! The league setting: which league prices come from, always the one set. Blank = the
+//! only league running now (poe.ninja's economy leagues merged with poe2scout's), picked
+//! up without a restart when a new one starts (`pricing` checks the list every few
+//! minutes); with two leagues running at once nothing is priced until one is set. Any
+//! name can be typed, listed or not; trade searches use it even when poe2scout has no
+//! prices for it yet.
 
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ pub(crate) fn apply(state: &Arc<State>, league: Option<String>) {
     state.forget_last_price();
     match state.pricer.league_setting() {
         Some(name) => log::info!("league set to {name}"),
-        None => log::info!("league set to poe2scout's current league"),
+        None => log::info!("league set to the current league"),
     }
     let state = state.clone();
     tauri::async_runtime::spawn(async move {
@@ -27,8 +28,8 @@ pub(crate) fn apply(state: &Arc<State>, league: Option<String>) {
     });
 }
 
-/// Leagues poe2scout knows, as suggestions for the league field (one poe2scout request,
-/// when the settings open). A brand-new league may be missing; the player can type it.
+/// The leagues of poe.ninja and poe2scout, as suggestions for the league field (asked when
+/// the settings open; poe.ninja's list is cached). A league missing there can be typed.
 #[tauri::command]
 pub(crate) async fn get_leagues(
     state: tauri::State<'_, Arc<State>>,
