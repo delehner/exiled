@@ -180,16 +180,82 @@ struct Anchor {
 enum Spot {
     /// Below and to the right of the cursor (physical pixels).
     Cursor(i32, i32),
-    /// Just outside the inventory grid `grid`, under the pressed cell `cell`.
-    Grid { cell: ScreenRect, grid: ScreenRect },
+    /// Just outside the inventory grid `grid`, under the pressed cell `cell`; next to the
+    /// cursor (physical pixels) when the grid leaves no room above or below.
+    Grid {
+        cell: ScreenRect,
+        grid: ScreenRect,
+        cursor: (i32, i32),
+    },
 }
 
 impl Anchor {
     fn place(&self, size: (u32, u32)) -> (i32, i32) {
         match self.at {
             Spot::Cursor(x, y) => near_cursor(x, y, self.monitor, self.scale, size),
-            Spot::Grid { cell, grid } => outside_grid(cell, grid, self.monitor, self.scale, size),
+            Spot::Grid { cell, grid, cursor } => {
+                outside_grid(cell, grid, self.monitor, self.scale, size).unwrap_or_else(|| {
+                    near_cursor(cursor.0, cursor.1, self.monitor, self.scale, size)
+                })
+            }
         }
+    }
+}
+
+/// Where the window of a pill goes and how big it is (physical pixels), and whether it
+/// takes clicks (only once its drawn size is known).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placed {
+    position: (i32, i32),
+    size: (u32, u32),
+    clickable: bool,
+}
+
+/// The current pill's anchor and drawn size. They arrive in either order: the anchor when
+/// the press shows the pill, the size when the page reports it (`hud_fit`). Each one
+/// places the window with what is known so far, so a size that comes first is kept until
+/// the anchor lands, and the window never stays click-through at the first size.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct PillFit {
+    id: u64,
+    anchor: Option<Anchor>,
+    /// Logical pixels, already within a pill's bounds.
+    size: Option<(f64, f64)>,
+}
+
+impl PillFit {
+    /// The anchor of press `id` is known (`None`: the cursor or monitor could not be read).
+    fn anchor(&mut self, id: u64, anchor: Option<Anchor>) -> Option<Placed> {
+        if self.id != id {
+            *self = Self {
+                id,
+                ..Self::default()
+            };
+        }
+        self.anchor = anchor;
+        self.placed()
+    }
+
+    /// The page drew the pill of press `id` at `size` (logical pixels, bounded).
+    fn size(&mut self, id: u64, size: (f64, f64)) -> Option<Placed> {
+        if self.id != id {
+            *self = Self {
+                id,
+                ..Self::default()
+            };
+        }
+        self.size = Some(size);
+        self.placed()
+    }
+
+    fn placed(&self) -> Option<Placed> {
+        let anchor = self.anchor?;
+        let size = physical(self.size.unwrap_or(PILL_START), anchor.scale);
+        Some(Placed {
+            position: anchor.place(size),
+            size,
+            clickable: self.size.is_some(),
+        })
     }
 }
 
@@ -197,8 +263,8 @@ impl Anchor {
 #[derive(Default)]
 pub struct Hud {
     current: Mutex<Option<View>>,
-    /// Where the current pill goes (`None` for the other views).
-    anchor: Mutex<Option<Anchor>>,
+    /// Where the current pill goes and its drawn size (reset for the other views).
+    pill: Mutex<PillFit>,
     /// Bumped by every new hide timer, so only the latest one hides.
     timer: AtomicU64,
     /// The pointer is over the badge: it stays until the pointer leaves.
@@ -234,14 +300,15 @@ pub fn near_cursor(x: i32, y: i32, monitor: Rect, scale: f64, size: (u32, u32)) 
 /// Where the pill goes for a press on the inventory cell `cell` of the grid `grid` (both in
 /// physical pixels): just outside the grid, below it and centred under the cell's column,
 /// or above the grid when there is no room below. It never covers the pressed item (which
-/// may span several cells) nor the cells around it. Always inside `monitor`.
+/// may span several cells) nor the cells around it. Always inside `monitor`; `None` when
+/// there is room neither below nor above (the caller goes next to the cursor).
 pub fn outside_grid(
     cell: ScreenRect,
     grid: ScreenRect,
     monitor: Rect,
     scale: f64,
     size: (u32, u32),
-) -> (i32, i32) {
+) -> Option<(i32, i32)> {
     let gap = (GRID_GAP * scale).round() as i64;
     let (w, h) = (i64::from(size.0), i64::from(size.1));
     let (left, top) = (i64::from(monitor.x), i64::from(monitor.y));
@@ -250,19 +317,22 @@ pub fn outside_grid(
     let centre = i64::from(cell.x) + i64::from(cell.width) / 2;
     let px = (centre - w / 2).min(right - w).max(left);
     let below = i64::from(grid.y) + i64::from(grid.height) + gap;
+    let above = i64::from(grid.y) - gap - h;
     let py = if below + h <= bottom {
         below
+    } else if above >= top {
+        above
     } else {
-        i64::from(grid.y) - gap - h
+        return None;
     };
-    let py = py.min(bottom - h).max(top);
-    (px as i32, py as i32)
+    Some((px as i32, py as i32))
 }
 
 /// The pressed inventory cell and the grid, when the inventory icons are on and the cursor
 /// is on the grid of the game window in front (`domain::inventory`, from the cursor and the
 /// client area only).
 fn grid_spot(state: &State, cursor: (f64, f64)) -> Option<Spot> {
+    let at = (cursor.0 as i32, cursor.1 as i32);
     let settings = state.settings();
     if !settings.inventory_icons {
         return None;
@@ -280,6 +350,7 @@ fn grid_spot(state: &State, cursor: (f64, f64)) -> Option<Spot> {
             height: grid.cell_height.ceil() as u32,
         },
         grid: grid.rect(),
+        cursor: at,
     })
 }
 
@@ -345,42 +416,35 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
     let _ = window.show();
 }
 
-/// Shows the pill of a press: placed at its anchor (the cursor, or outside the inventory
-/// grid), at a first size that lets clicks through until the page reports the drawn one.
-fn show_pill(app: &AppHandle, state: &State) {
-    let Some(hud) = hud_state(app) else {
-        return;
-    };
-    *lock(&hud.anchor) = None;
-    if !crate::lifecycle::in_game(app) {
-        return;
-    }
+/// Where the pill of a press goes: the cursor's spot on its monitor, or outside the
+/// inventory grid. `None` when the cursor or its monitor cannot be read.
+fn pill_anchor(app: &AppHandle, state: &State) -> Option<Anchor> {
+    let c = app.cursor_position().ok()?;
+    let monitor = app.monitor_from_point(c.x, c.y).ok().flatten()?;
+    let at = grid_spot(state, (c.x, c.y)).unwrap_or(Spot::Cursor(c.x as i32, c.y as i32));
+    Some(Anchor {
+        monitor: Rect {
+            x: monitor.position().x,
+            y: monitor.position().y,
+            width: monitor.size().width,
+            height: monitor.size().height,
+        },
+        scale: monitor.scale_factor(),
+        at,
+    })
+}
+
+/// Moves and sizes the pill's window (never under a lock: window calls wait for the main
+/// thread, which runs the commands).
+fn place_pill(app: &AppHandle, placed: Placed) {
     let Some(window) = app.get_webview_window(HUD) else {
         return;
     };
-    let anchor = app.cursor_position().ok().and_then(|c| {
-        let monitor = app.monitor_from_point(c.x, c.y).ok().flatten()?;
-        let at = grid_spot(state, (c.x, c.y)).unwrap_or(Spot::Cursor(c.x as i32, c.y as i32));
-        Some(Anchor {
-            monitor: Rect {
-                x: monitor.position().x,
-                y: monitor.position().y,
-                width: monitor.size().width,
-                height: monitor.size().height,
-            },
-            scale: monitor.scale_factor(),
-            at,
-        })
-    });
-    *lock(&hud.anchor) = anchor;
-    if let Some(a) = anchor {
-        let size = physical(PILL_START, a.scale);
-        let (x, y) = a.place(size);
-        let _ = window.set_position(PhysicalPosition::new(x, y));
-        let _ = window.set_size(PhysicalSize::new(size.0, size.1));
-    }
-    let _ = window.set_ignore_cursor_events(true);
-    let _ = window.show();
+    // Moved first, then sized: a move to a monitor with another scale makes Windows
+    // rescale the window (as in `overlay.rs`).
+    let _ = window.set_position(PhysicalPosition::new(placed.position.0, placed.position.1));
+    let _ = window.set_size(PhysicalSize::new(placed.size.0, placed.size.1));
+    let _ = window.set_ignore_cursor_events(!placed.clickable);
 }
 
 fn physical(logical: (f64, f64), scale: f64) -> (u32, u32) {
@@ -424,7 +488,7 @@ fn set_view(app: &AppHandle, view: View) -> bool {
         return false;
     };
     *lock(&hud.current) = Some(view.clone());
-    *lock(&hud.anchor) = None;
+    *lock(&hud.pill) = PillFit::default();
     hud.held.store(false, Ordering::SeqCst);
     emit(app, &view);
     true
@@ -486,7 +550,7 @@ pub fn hide(app: &AppHandle) {
         hud.timer.fetch_add(1, Ordering::SeqCst);
         hud.held.store(false, Ordering::SeqCst);
         *lock(&hud.current) = None;
-        *lock(&hud.anchor) = None;
+        *lock(&hud.pill) = PillFit::default();
     }
     if let Some(w) = app.get_webview_window(HUD) {
         let _ = w.set_ignore_cursor_events(true);
@@ -548,10 +612,28 @@ pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: 
         loading: pricing,
     };
     let view = View::Item(badge);
+    // The anchor is stored before the page hears of the pill, so its `hud_fit` always finds
+    // it; a size that still comes first is kept by `PillFit`.
+    let in_game = crate::lifecycle::in_game(app);
+    let anchor = if in_game {
+        pill_anchor(app, state)
+    } else {
+        None
+    };
     *lock(&hud.current) = Some(view.clone());
+    let placed = lock(&hud.pill).anchor(id, anchor);
     hud.held.store(false, Ordering::SeqCst);
+    if let Some(placed) = placed {
+        place_pill(app, placed);
+    }
     emit(app, &view);
-    show_pill(app, state);
+    // Only while Path of Exile 2 runs (`lifecycle`).
+    if in_game && let Some(window) = app.get_webview_window(HUD) {
+        if placed.is_none() {
+            let _ = window.set_ignore_cursor_events(true);
+        }
+        let _ = window.show();
+    }
     hide_after(app, if pricing { LOADING_FOR } else { BADGE_FOR });
 
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
@@ -707,7 +789,8 @@ pub fn hud_open(app: AppHandle) {
 }
 
 /// The pill of press `id` is drawn `width` × `height` logical pixels: the window takes
-/// exactly that size, placed again at the pill's anchor, and takes clicks from now on.
+/// exactly that size, placed again at the pill's anchor (or as soon as the anchor is
+/// known), and takes clicks from now on.
 /// Ignored for another press or view; the size is kept within a pill's bounds.
 #[tauri::command]
 pub fn hud_fit(app: AppHandle, id: u64, width: f64, height: f64) {
@@ -717,14 +800,11 @@ pub fn hud_fit(app: AppHandle, id: u64, width: f64, height: f64) {
     if !matches!(lock(&hud.current).as_ref(), Some(View::Item(b)) if b.id == id) {
         return;
     }
-    let (Some(anchor), Some(window)) = (*lock(&hud.anchor), app.get_webview_window(HUD)) else {
-        return;
-    };
-    let size = physical(pill_size(width, height), anchor.scale);
-    let (x, y) = anchor.place(size);
-    let _ = window.set_position(PhysicalPosition::new(x, y));
-    let _ = window.set_size(PhysicalSize::new(size.0, size.1));
-    let _ = window.set_ignore_cursor_events(false);
+    // Without the anchor yet, the size is kept and the anchor places the window with it.
+    let placed = lock(&hud.pill).size(id, pill_size(width, height));
+    if let Some(placed) = placed {
+        place_pill(&app, placed);
+    }
 }
 
 /// The pointer entered (`true`) or left the badge: the badge stays while the pointer is on
@@ -828,7 +908,7 @@ mod tests {
         let (w, h) = (90, 24);
         for (column, row) in [(0, 0), (5, 2), (11, 4)] {
             let c = cell(column, row);
-            let (x, y) = outside_grid(c, GRID, FHD, 1.0, (w, h));
+            let (x, y) = outside_grid(c, GRID, FHD, 1.0, (w, h)).unwrap();
             assert!(
                 !overlaps((x, y, w, h), GRID),
                 "covers the grid at {column},{row}"
@@ -853,12 +933,80 @@ mod tests {
             y: grid.y,
             ..cell(3, 0)
         };
-        let (x, y) = outside_grid(c, grid, FHD, 1.0, (90, 24));
+        let (x, y) = outside_grid(c, grid, FHD, 1.0, (90, 24)).unwrap();
         assert_eq!(y, grid.y - 6 - 24);
         assert!(!overlaps((x, y, 90, 24), grid));
         // 150%: the gap scales.
-        let (_, y) = outside_grid(c, grid, FHD, 1.5, (135, 36));
+        let (_, y) = outside_grid(c, grid, FHD, 1.5, (135, 36)).unwrap();
         assert_eq!(y, grid.y - 9 - 36);
+    }
+
+    #[test]
+    fn no_room_around_the_grid_goes_next_to_the_cursor() {
+        // A grid as tall as the monitor: no room below or above.
+        let grid = ScreenRect {
+            y: 0,
+            height: 1080,
+            ..GRID
+        };
+        let c = ScreenRect {
+            y: 500,
+            ..cell(3, 0)
+        };
+        assert_eq!(outside_grid(c, grid, FHD, 1.0, (90, 24)), None);
+        let a = Anchor {
+            monitor: FHD,
+            scale: 1.0,
+            at: Spot::Grid {
+                cell: c,
+                grid,
+                cursor: (1450, 520),
+            },
+        };
+        assert_eq!(
+            a.place((90, 24)),
+            near_cursor(1450, 520, FHD, 1.0, (90, 24))
+        );
+    }
+
+    const AT: Anchor = Anchor {
+        monitor: FHD,
+        scale: 1.0,
+        at: Spot::Cursor(800, 400),
+    };
+
+    #[test]
+    fn the_anchor_first_then_the_size() {
+        let mut fit = PillFit::default();
+        let first = fit.anchor(7, Some(AT)).unwrap();
+        assert_eq!(first.size, (96, 24));
+        assert!(
+            !first.clickable,
+            "click-through until the drawn size is known"
+        );
+        let fitted = fit.size(7, (79.0, 24.0)).unwrap();
+        assert_eq!(fitted.size, (79, 24));
+        assert_eq!(fitted.position, (822, 422));
+        assert!(fitted.clickable);
+    }
+
+    #[test]
+    fn the_size_first_is_kept_until_the_anchor_lands() {
+        let mut fit = PillFit::default();
+        assert_eq!(fit.size(7, (79.0, 24.0)), None);
+        let placed = fit.anchor(7, Some(AT)).unwrap();
+        assert_eq!(placed.size, (79, 24));
+        assert!(placed.clickable);
+    }
+
+    #[test]
+    fn a_new_press_starts_over() {
+        let mut fit = PillFit::default();
+        fit.anchor(7, Some(AT));
+        fit.size(7, (79.0, 24.0));
+        let next = fit.anchor(8, Some(AT)).unwrap();
+        assert_eq!(next.size, (96, 24));
+        assert!(!next.clickable, "the old press's size is not reused");
     }
 
     #[test]

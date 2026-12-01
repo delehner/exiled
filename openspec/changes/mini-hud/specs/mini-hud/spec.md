@@ -20,7 +20,7 @@ Código: `src-tauri/tauri.conf.json`, `src-tauri/capabilities/hud.json`, `src-ta
 
 O selo e os toasts SHALL aparecer abaixo e à direita do cursor, com um pequeno afastamento, do outro lado perto da borda direita ou de baixo, sempre dentro do monitor em que o cursor está. Os toasts SHALL deixar os cliques passarem; o selo recebe cliques.
 
-Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, `show_pill`, testes)
+Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, `pill_anchor`, testes)
 
 #### Scenario: Cursor perto da borda
 
@@ -29,7 +29,7 @@ Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, `show_pill`, t
 
 ### Requirement: Selo fora da grade do inventário
 
-Com "Ícones no inventário" ligado e o cursor sobre a grade do inventário (`domain::inventory`), o selo SHALL ficar logo fora da grade, abaixo dela e centrado sob a coluna da célula apertada, ou acima da grade quando não cabe embaixo. Ele MUST NOT cobrir o item apertado nem as células vizinhas.
+Com "Ícones no inventário" ligado e o cursor sobre a grade do inventário (`domain::inventory`), o selo SHALL ficar logo fora da grade, abaixo dela e centrado sob a coluna da célula apertada, ou acima da grade quando não cabe embaixo (sem espaço nos dois, ao lado do cursor). Ele MUST NOT cobrir o item apertado nem as células vizinhas.
 
 Código: `src-tauri/src/hud.rs` (`outside_grid`, `grid_spot`, testes)
 
@@ -40,9 +40,9 @@ Código: `src-tauri/src/hud.rs` (`outside_grid`, `grid_spot`, testes)
 
 ### Requirement: Janela do tamanho do selo
 
-A janela do selo SHALL ter exatamente o tamanho do selo desenhado: a página informa o tamanho (`hud_fit`, limitado aos tamanhos de um selo) e o Rust dimensiona e posiciona a janela. Até lá a janela MUST deixar os cliques passarem, para que nada invisível os bloqueie.
+A janela do selo SHALL ter exatamente o tamanho do selo desenhado: a página informa o tamanho (`hud_fit`, limitado aos tamanhos de um selo) e o Rust dimensiona e posiciona a janela. Até lá a janela MUST deixar os cliques passarem, para que nada invisível os bloqueie. O tamanho e a posição podem chegar em qualquer ordem.
 
-Código: `src-tauri/src/hud.rs` (`hud_fit`, `pill_size`, testes), `src/Hud.svelte` (`fit`), `src-tauri/capabilities/hud.json`
+Código: `src-tauri/src/hud.rs` (`hud_fit`, `PillFit`, testes), `src/Hud.svelte` (`fit`), `src-tauri/capabilities/hud.json`
 
 #### Scenario: A janela é só o selo
 
