@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use filter::neversink::{self, Pin};
-use filter::{FilterInfo, Generated, Mode, Options, Prices};
+use filter::{ComposeError, FilterInfo, Generated, Known, Mode, Options, Prices};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -437,6 +437,37 @@ async fn prices(state: &State, wanted: bool) -> Option<Prices> {
     })
 }
 
+/// The base and class names the game is known to accept: the loaded league's data (never
+/// the bundled synthetic league, whose names are made up) and the exact values of the
+/// filter the new one is built on.
+fn known_names(state: &State, base_text: Option<&str>) -> Known {
+    let (bases, classes): (Vec<String>, Vec<String>) = crate::crafting::loaded_planner(state)
+        .filter(|p| !p.league().eq_ignore_ascii_case("synthetic"))
+        .map(|p| {
+            let data = p.engine().data();
+            (
+                data.bases.iter().map(|b| b.name.clone()).collect(),
+                data.classes.iter().map(|c| c.name.clone()).collect(),
+            )
+        })
+        .unwrap_or_default();
+    let known = Known::new(bases, classes);
+    match base_text.map(filter::Document::parse) {
+        Some(Ok(doc)) => known.with_filter(&doc),
+        _ => known,
+    }
+}
+
+/// Why the save was refused, as `filter-save:<code>[:<value>]` for the panel to translate
+/// (the panel falls back to the English text after the last colon-free part).
+fn save_refusal(e: &ComposeError) -> String {
+    match e {
+        ComposeError::Unknown(name) => format!("filter-save:unknown_name:{name}"),
+        ComposeError::Malformed(line) => format!("filter-save:malformed_line:{line}"),
+        other => format!("The filter was not offered for saving: {other}"),
+    }
+}
+
 /// Generates the blocks and summarizes the base, without writing anything.
 #[tauri::command]
 pub async fn filter_preview(
@@ -449,7 +480,14 @@ pub async fn filter_preview(
     let base = load_base(&app, &state, &request.source).await?;
     let (profile, _) = build_inputs(&state).await?;
     let prices = prices(&state, options.price_tiers).await;
-    let generated = filter::generate(profile.as_ref(), prices.as_ref(), &options);
+    let known = known_names(
+        &state,
+        match &base {
+            BaseState::Ready(b) => Some(b.text.as_str()),
+            BaseState::NeedsDownload => None,
+        },
+    );
+    let generated = filter::generate(profile.as_ref(), prices.as_ref(), &options, &known);
     let (summary, output_name, needs_download) = match base {
         BaseState::Ready(base) => {
             let text = base.text.clone();
@@ -501,7 +539,8 @@ pub async fn filter_save(
     };
     let (profile, build_label) = build_inputs(&state).await?;
     let prices = prices(&state, options.price_tiers).await;
-    let generated = filter::generate(profile.as_ref(), prices.as_ref(), &options);
+    let known = known_names(&state, Some(&base.text));
+    let generated = filter::generate(profile.as_ref(), prices.as_ref(), &options, &known);
     if generated.blocks.is_empty() {
         return Err("Nothing to add: turn an option on or import a build".into());
     }
@@ -529,11 +568,11 @@ pub async fn filter_save(
                 .filter(|_| generated.thresholds.is_some()),
             credit: base.credit,
         };
-        filter::compose(&base.text, &base.name, &generated, &meta, mode)
+        filter::compose(&base.text, &base.name, &generated, &meta, mode, &known)
     })
     .await
     .map_err(|e| format!("could not build the filter: {e}"))?
-    .map_err(|e| format!("The filter was not offered for saving: {e}"))?;
+    .map_err(|e| save_refusal(&e))?;
 
     let start = save_start(&app, &state);
     fs_save::save_new_file(
