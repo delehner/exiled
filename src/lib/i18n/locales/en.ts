@@ -914,6 +914,17 @@ export const en = {
   "guide.kind.note": "Note",
   "guide.progress": "{done} of {total} steps",
   "guide.gear.fraction": "{percent}% of the goal's stats",
+  "agent.chip.keySet": "Key set",
+  "agent.chip.noKey": "No key",
+  "agent.chip.tradeOn": "Trade search on",
+  "agent.chip.tradeOff": "Trade search off",
+  "agent.chip.shared": "Level and zone shared",
+  "agent.chip.notShared": "Level and zone not shared",
+  "agent.sentLabel": "What is sent to Anthropic",
+  "agent.suggest.label": "Suggested questions",
+  "agent.suggest.upgrade": "Is an upgrade for my build worth it?",
+  "agent.suggest.craft": "What should I craft next?",
+  "agent.suggest.spend": "Where should I spend my next 5 divines?",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;
