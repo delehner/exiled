@@ -56,7 +56,7 @@
         <ul>
           {#each open as p (p.key)}
             {@const lines = promptLines(p)}
-            <Row as="li" icon="guide" title={lines[0]} detail={lines.slice(1).join(" · ") || undefined}>
+            <Row as="li" icon="guide" title={lines[0]} detail={lines[1] || undefined}>
               {#snippet actions()}
                 <IconAction icon="check" tone="ok" label={t("activeGuide.done")} tip={t("activeGuide.doneHint")} onclick={() => done(p.key)} />
                 <IconAction icon="close" label={t("activeGuide.dismiss")} tip={t("activeGuide.dismissHint")} onclick={() => dismiss(p.key)} />

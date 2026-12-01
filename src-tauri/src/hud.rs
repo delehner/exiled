@@ -57,8 +57,7 @@ const PILL_MIN: (f64, f64) = (20.0, 16.0);
 const PILL_MAX: (f64, f64) = (240.0, 40.0);
 /// The guide pill's size until the page reports its drawn one (`hud_guide_fit`); the window
 /// stays hidden until then (or [`GUIDE_SHOW_ANYWAY`]), so the player never sees a resize.
-const GUIDE_SIZE: (f64, f64) = (420.0, 30.0);
-const GUIDE_SIZE_TWO_LINES: (f64, f64) = (440.0, 50.0);
+const GUIDE_SIZE: (f64, f64) = (440.0, 40.0);
 /// A pill whose size never arrives is shown at its first size after this long.
 const GUIDE_SHOW_ANYWAY: Duration = Duration::from_millis(500);
 /// Room added to the measured width, so a subpixel difference never cuts the last letter.
@@ -340,6 +339,15 @@ struct GuidePlace {
     clickable: bool,
     fitted: bool,
     shown: bool,
+    /// Where its window was last put (position, size; physical pixels).
+    rect: ((i32, i32), (u32, u32)),
+}
+
+/// A pill's fit moved the window after a newer pill replaced it (its check passed, then the
+/// newer prompt came before the move): the newer pill's window rect, to put back. `None`
+/// when the move was still the current pill's, or no pill is shown.
+fn stale_move(current: Option<&GuidePlace>, moved_for: u64) -> Option<((i32, i32), (u32, u32))> {
+    current.filter(|p| p.id != moved_for).map(|p| p.rect)
 }
 
 impl GuidePlace {
@@ -372,25 +380,30 @@ pub struct Hud {
 
 /// Moves and sizes the HUD window, skipping what is already so (a no-op move or resize of a
 /// topmost window still makes the compositor redraw over the game) and what goes over the
-/// per-second budget.
-fn move_window(app: &AppHandle, window: &tauri::WebviewWindow, pos: (i32, i32), size: (u32, u32)) {
+/// per-second budget. `false` when the budget dropped it (the window is not there).
+fn move_window(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    pos: (i32, i32),
+    size: (u32, u32),
+) -> bool {
     let same_pos = window.outer_position().is_ok_and(|p| (p.x, p.y) == pos);
     let same_size = window
         .inner_size()
         .is_ok_and(|s| (s.width, s.height) == size);
     if same_pos && same_size {
-        return;
+        return true;
     }
     if let Some(hud) = hud_state(app) {
         match lock(&hud.ops).take(Instant::now()) {
             Ok(true) => {}
-            Ok(false) => return,
+            Ok(false) => return false,
             Err(count) => {
                 log::warn!(
                     "mini HUD: {count} window moves in one second, skipping the rest of it \
                      (limit {MAX_WINDOW_OPS_PER_SEC})"
                 );
-                return;
+                return false;
             }
         }
     }
@@ -402,6 +415,7 @@ fn move_window(app: &AppHandle, window: &tauri::WebviewWindow, pos: (i32, i32), 
     if !same_size {
         let _ = window.set_size(PhysicalSize::new(size.0, size.1));
     }
+    true
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -749,7 +763,8 @@ pub fn top_center(x: i32, y: i32, width: u32, height: u32, size: (u32, u32)) -> 
     (px as i32, py as i32)
 }
 
-/// Sets the guide's view unless the HUD shows something the player asked for (the F2
+/// Sets the guide's view (without telling the page: the caller places the window first,
+/// then [`emit`]s) unless the HUD shows something the player asked for (the F2
 /// badge, the inventory icons, the calibration): the check and the change happen under one
 /// lock, so a press never loses its badge to a prompt.
 fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
@@ -771,7 +786,6 @@ fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
         // An older view's hide timer must not hide a prompt that stays.
         hud.timer.fetch_add(1, Ordering::SeqCst);
     }
-    emit(app, &view);
     true
 }
 
@@ -786,19 +800,14 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     if !crate::lifecycle::in_game(app) {
         return false;
     }
-    let two_lines = matches!(prompt.body, guide::active::Body::Map { .. });
     let Some(window) = app.get_webview_window(HUD) else {
         return false;
     };
     let Some((x, y, width, height, scale)) = guide_area(app) else {
         return false;
     };
-    let first = if two_lines {
-        GUIDE_SIZE_TWO_LINES
-    } else {
-        GUIDE_SIZE
-    };
-    let size = physical(first, scale);
+    // Every prompt has the same two-line layout (`GuidePill.svelte`).
+    let size = physical(GUIDE_SIZE, scale);
     let (px, py) = top_center(x, y, width, height, size);
     let place = GuidePlace {
         id,
@@ -810,16 +819,19 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
         clickable: true,
         fitted: false,
         shown: false,
+        rect: ((px, py), size),
     };
-    if !set_guide_view(app, View::Guide(GuidePill { id, prompt }), place) {
+    let view = View::Guide(GuidePill { id, prompt });
+    if !set_guide_view(app, view.clone(), place) {
         return false;
     }
-    log::debug!("active guide: prompt {id} placed, waiting for its size");
-    // The page may still show an older view: hide it first, then place the window while
-    // hidden (no visible jump). Clicks go through until the pill is sized.
+    // Hidden, click-through and placed at the first size BEFORE the page hears of the pill:
+    // its size report (`hud_guide_fit`) can then only come after, and never be undone here.
     let _ = window.hide();
     let _ = window.set_ignore_cursor_events(true);
     move_window(app, &window, (px, py), size);
+    log::debug!("active guide: prompt {id} placed, waiting for its size");
+    emit(app, &view);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         sleep(GUIDE_SHOW_ANYWAY).await;
@@ -849,16 +861,21 @@ fn show_guide_window(app: &AppHandle, id: u64) {
     let Some(hud) = hud_state(app) else {
         return;
     };
-    {
+    let clickable = {
         let mut place = lock(&hud.guide);
         match place.as_mut() {
-            Some(p) if p.id == id && !p.shown => p.shown = true,
+            Some(p) if p.id == id && !p.shown => {
+                p.shown = true;
+                p.clickable
+            }
             _ => return,
         }
-    }
+    };
     if crate::lifecycle::in_game(app)
         && let Some(window) = app.get_webview_window(HUD)
     {
+        // Shown by the fallback too: ✓ and ✕ must be reachable (the prompt has no timer).
+        let _ = window.set_ignore_cursor_events(!clickable);
         let _ = window.show();
     }
 }
@@ -1100,25 +1117,26 @@ pub fn hud_open_guide(app: AppHandle) {
 /// The guide pill's drawn size (logical pixels): the window takes it once, centered on the
 /// pill's anchor, and shows. Idempotent: ignored for another pill, for a pill already
 /// fitted, and for a size that is not usable, so a re-render can never start a resize loop.
+/// A move the per-second budget dropped is tried again a second later.
 #[tauri::command]
 pub fn hud_guide_fit(app: AppHandle, id: u64, width: f64, height: f64) {
-    let Some(hud) = hud_state(&app) else {
-        return;
-    };
     if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
         return;
     }
+    fit_guide(&app, id, width, height);
+}
+
+fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
     let place = {
         let current = lock(&hud.current);
         if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
             return;
         }
-        let mut guide = lock(&hud.guide);
-        match guide.as_mut() {
-            Some(p) if p.id == id && !p.fitted => {
-                p.fitted = true;
-                *p
-            }
+        match *lock(&hud.guide) {
+            Some(p) if p.id == id && !p.fitted => p,
             _ => return,
         }
     };
@@ -1126,10 +1144,37 @@ pub fn hud_guide_fit(app: AppHandle, id: u64, width: f64, height: f64) {
         return;
     };
     let (pos, size) = place.fit(width.min(1200.0), height.min(200.0));
+    if !move_window(app, &window, pos, size) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            sleep(Duration::from_secs(1)).await;
+            fit_guide(&app, id, width, height);
+        });
+        return;
+    }
+    // Re-checked after the move (window calls never run under a lock): a newer pill may have
+    // replaced this one meanwhile, and its window must not keep this one's size.
+    let redo = {
+        let mut guide = lock(&hud.guide);
+        match guide.as_mut() {
+            Some(p) if p.id == id => {
+                p.fitted = true;
+                p.rect = (pos, size);
+                None
+            }
+            other => stale_move(other.as_deref(), id),
+        }
+    };
+    if let Some((pos, size)) = redo {
+        move_window(app, &window, pos, size);
+        return;
+    }
+    if guide_id(app) != Some(id) {
+        return;
+    }
     log::debug!("active guide: prompt {id} fitted to {}x{}", size.0, size.1);
-    move_window(&app, &window, pos, size);
     let _ = window.set_ignore_cursor_events(!place.clickable);
-    show_guide_window(&app, id);
+    show_guide_window(app, id);
 }
 
 /// The pointer entered (`true`) or left the badge: the badge stays while the pointer is on
@@ -1385,6 +1430,7 @@ mod tests {
             clickable: true,
             fitted: false,
             shown: false,
+            rect: ((780, 216), (660, 60)),
         };
         // 500 logical + slack at 150%: wider than the first size, centered on the anchor.
         let ((x, y), (w, h)) = place.fit(500.0, 27.0);
@@ -1396,6 +1442,27 @@ mod tests {
         assert_eq!((x, w), (0, 1920));
         // The same size gives the same place (a second fit would be a no-op anyway).
         assert_eq!(place.fit(500.0, 27.0), place.fit(500.0, 27.0));
+    }
+
+    #[test]
+    fn a_fit_that_lost_the_race_puts_the_newer_pill_back() {
+        let newer = GuidePlace {
+            id: 2,
+            center_x: 960,
+            top: 216,
+            left: 0,
+            right: 1920,
+            scale: 1.0,
+            clickable: true,
+            fitted: false,
+            shown: false,
+            rect: ((740, 216), (440, 40)),
+        };
+        // Pill 1's move landed after pill 2 was placed: pill 2's rect goes back.
+        assert_eq!(stale_move(Some(&newer), 1), Some(((740, 216), (440, 40))));
+        // The current pill's own move, or nothing shown: nothing to redo.
+        assert_eq!(stale_move(Some(&newer), 2), None);
+        assert_eq!(stale_move(None, 1), None);
     }
 
     #[test]

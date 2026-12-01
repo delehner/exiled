@@ -168,48 +168,50 @@ export function shortName(name: string): string {
   return name.split(",")[0].trim();
 }
 
-/** The pill's text: one line, or two for a map's notes. */
-export function promptLines(prompt: GuidePrompt): string[] {
+/**
+ * A prompt as the pill draws it, the same two lines for every kind (the map pill's
+ * layout): `[title, detail]`, the title bright ("<place or subject> · <key facts>"), the
+ * detail muted (what to do, a tip). The detail is "" when there is none (the pill keeps
+ * its height).
+ */
+export function promptLines(prompt: GuidePrompt): [string, string] {
   const b = prompt.body;
+  const join = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
   switch (b.kind) {
-    case "zone": {
-      const parts = [b.task ? `${b.area}: ${taskText(b.task)}` : b.area];
-      if (b.waypoint) parts.push(t("activeGuide.zone.waypoint"));
-      if (b.next) parts.push(t("activeGuide.zone.next", { next: b.next }));
-      return [parts.join(" · ")];
-    }
-    case "town":
-      return [b.next ? t("activeGuide.town.next", { next: b.next }) : t("activeGuide.town.done", { area: b.area })];
-    case "level_up": {
-      const parts = [t("activeGuide.level", { level: b.level, count: b.points })];
-      if (b.gems.length > 0) parts.push(t("activeGuide.level.gems", { gems: b.gems.join(", ") }));
-      return [parts.join(" · ")];
-    }
-    case "trial":
-      return [t("activeGuide.trial", { area: b.area })];
-    case "reward":
+    case "zone":
       return [
-        b.gift
-          ? t("activeGuide.reward.gift", { npc: b.npc, gift: t(GIFT_KEYS[b.gift]) })
-          : t("activeGuide.reward", { npc: b.npc }),
+        join([b.area, b.waypoint && t("activeGuide.zone.waypoint")]),
+        [b.task ? taskText(b.task) : "", b.next ? t("activeGuide.zone.next", { next: b.next }) : ""].filter(Boolean).join(" "),
       ];
+    case "town":
+      return [b.area, b.next ? t("activeGuide.town.next", { next: b.next }) : t("activeGuide.town.behind")];
+    case "level_up":
+      return [
+        t("activeGuide.level.title", { level: b.level }),
+        join([
+          b.points > 0 && t("activeGuide.passives", { count: b.points }),
+          b.gems.length > 0 && t("activeGuide.level.gems", { gems: b.gems.join(", ") }),
+        ]),
+      ];
+    case "trial":
+      return [t("activeGuide.trial.title"), b.area];
+    case "reward":
+      return [t("activeGuide.reward.title"), join([t("activeGuide.reward.talk", { npc: b.npc }), b.gift && t(GIFT_KEYS[b.gift])])];
     case "skipped_side":
-      return [t("activeGuide.side", { side: b.side, from: b.from })];
+      return [join([b.side, t("activeGuide.side.title")]), t("activeGuide.side.from", { from: b.from })];
     case "waypoint":
-      return [t("activeGuide.waypoint", { area: b.area })];
+      return [join([b.area, t("activeGuide.zone.waypoint")]), t("activeGuide.waypoint.hint")];
     case "passives":
-      return [t("activeGuide.passives", { count: b.points })];
+      return [t("activeGuide.passives.title"), t("activeGuide.passives", { count: b.points })];
     case "map": {
-      const first = [b.area];
-      if (b.layout) first.push(t(LAYOUT_KEYS[b.layout]));
-      if (b.boss) {
-        const boss = shortName(b.boss);
-        first.push(b.like ? t("activeGuide.map.bossLike", { boss, like: shortName(b.like) }) : t("activeGuide.map.boss", { boss }));
-      }
-      const tip = tipFor(b.tip);
-      return tip ? [first.join(" · "), tip] : [first.join(" · ")];
+      const boss = b.boss
+        ? b.like
+          ? t("activeGuide.map.bossLike", { boss: shortName(b.boss), like: shortName(b.like) })
+          : t("activeGuide.map.boss", { boss: shortName(b.boss) })
+        : null;
+      return [join([b.area, b.layout && t(LAYOUT_KEYS[b.layout]), boss]), tipFor(b.tip) ?? ""];
     }
     case "content":
-      return [`${b.area}: ${t(MECHANIC_KEYS[b.mechanic])}`];
+      return [b.area, t(MECHANIC_KEYS[b.mechanic])];
   }
 }

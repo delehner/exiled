@@ -149,7 +149,9 @@ pub fn init(app: &AppHandle) {
 }
 
 /// The game started (`true`) or closed: wakes or parks the tick thread; on a start, a
-/// prompt still pending comes back.
+/// prompt still pending comes back. `lifecycle` stores `in_game` before calling this, and
+/// the pump runs on a task after it, so it never sees the game as not running yet; a pump
+/// that still did would be redone by the tick thread, woken here, on its next tick.
 pub fn set_in_game(app: &AppHandle, playing: bool) {
     if let Some(g) = guide_state(app) {
         *g.in_game.lock().unwrap_or_else(PoisonError::into_inner) = playing;
