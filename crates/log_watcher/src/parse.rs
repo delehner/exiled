@@ -47,6 +47,9 @@ pub enum Event {
         name: String,
         at: String,
     },
+    /// `: <name> has been slain.`: a character died. The log writes it for every player in
+    /// the area, so the reader must compare `character` with the one that is playing.
+    Death { character: String },
 }
 
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
@@ -54,7 +57,9 @@ pub enum Event {
 pub fn parse_line(line: &str) -> Option<Event> {
     let message = message(line.trim_end_matches(['\r', '\n']));
     if let Some(system) = message.strip_prefix(": ") {
-        return level_up(system).or_else(|| entered(system));
+        return level_up(system)
+            .or_else(|| entered(system))
+            .or_else(|| slain(system));
     }
     scene(message)
         .or_else(|| generating(message))
@@ -134,6 +139,18 @@ fn message(line: &str) -> &str {
     }
 }
 
+/// `<name> has been slain.`
+fn slain(text: &str) -> Option<Event> {
+    let character = text.strip_suffix(" has been slain.")?;
+    let valid = !character.is_empty()
+        && character
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    valid.then(|| Event::Death {
+        character: character.to_owned(),
+    })
+}
+
 fn level_up(text: &str) -> Option<Event> {
     let (head, level) = text.rsplit_once(" is now level ")?;
     let level: u32 = level.trim().parse().ok()?;
@@ -198,6 +215,26 @@ mod tests {
     use super::*;
 
     const H: &str = "2026/11/29 18:23:45 123456789 cff94598 [INFO Client 4242]";
+
+    #[test]
+    fn deaths_are_system_lines_only() {
+        assert_eq!(
+            parse_line(&format!("{H} : Test_Char has been slain.\r\n")),
+            Some(Event::Death {
+                character: "Test_Char".into()
+            })
+        );
+        // Chat cannot fake it: a sender prefix, a channel, odd characters, other wording.
+        for line in [
+            "$Seller: Test_Char has been slain.",
+            "#Global: : Test_Char has been slain.",
+            ": Test Char has been slain.",
+            ": Test_Char has been slain",
+            ": has been slain.",
+        ] {
+            assert_eq!(parse_line(&format!("{H} {line}")), None, "{line}");
+        }
+    }
 
     #[test]
     fn level_up() {

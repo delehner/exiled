@@ -10,6 +10,7 @@
 
 use domain::telemetry::events::{CharacterClass, MAX_ACT, MAX_LEVEL, MAX_NODE, TelemetryEvent};
 
+use crate::acts::act_of;
 use crate::events::{Characters, new_uuid};
 
 /// What the log reports now, borrowed from the watcher's snapshot.
@@ -43,95 +44,6 @@ struct Session {
 pub struct GameplayTracker {
     switches: Option<u32>,
     session: Option<Session>,
-}
-
-/// Campaign act of a zone, by the name the log shows. Approximate and incomplete on
-/// purpose: a zone not listed has no act (the event says so) instead of a wrong one.
-fn act_of(area: &str) -> Option<u8> {
-    const ACTS: [(u8, &[&str]); 4] = [
-        (
-            1,
-            &[
-                "clearfell encampment",
-                "clearfell",
-                "mud burrow",
-                "the grelwood",
-                "red vale",
-                "grim tangle",
-                "cemetery of the eternals",
-                "mausoleum of the praetor",
-                "tomb of the consort",
-                "hunting grounds",
-                "freythorn",
-                "ogham farmlands",
-                "ogham village",
-                "manor ramparts",
-                "ogham manor",
-            ],
-        ),
-        (
-            2,
-            &[
-                "vastiri outskirts",
-                "traitor's passage",
-                "the halani gates",
-                "keth",
-                "lost city",
-                "buried shrines",
-                "mastodon badlands",
-                "bone pits",
-                "valley of the titans",
-                "titan grotto",
-                "deshar",
-                "path of mourning",
-                "spires of deshar",
-                "mawdun quarry",
-                "mawdun mine",
-                "the dreadnought",
-            ],
-        ),
-        (
-            3,
-            &[
-                "sandswept marsh",
-                "ziggurat encampment",
-                "jungle ruins",
-                "venom crypts",
-                "infested barrens",
-                "azak bog",
-                "chimeral wetlands",
-                "jiquani's machinarium",
-                "jiquani's sanctum",
-                "matlan waterways",
-                "drowned city",
-                "molten vault",
-                "apex of filth",
-                "temple of chaos",
-                "utzaal",
-                "aggorat",
-            ],
-        ),
-        (
-            4,
-            &[
-                "kingsmarch",
-                "isle of kin",
-                "volcanic warrens",
-                "shrike island",
-                "arastas",
-                "ngakanu",
-                "heart of the tribe",
-                "abandoned prison",
-                "excavation",
-                "eye of hinekora",
-                "halls of the dead",
-            ],
-        ),
-    ];
-    let name = area.trim().to_lowercase();
-    ACTS.iter()
-        .find(|(_, zones)| zones.contains(&name.as_str()))
-        .map(|(act, _)| *act)
 }
 
 fn small(n: Option<u32>, max: u8) -> Option<u8> {

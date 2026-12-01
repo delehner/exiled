@@ -340,7 +340,7 @@ export interface TelemetryStatus {
   accepted_at: string | null;
   /** A deletion can be requested. */
   has_install_id: boolean;
-  /** The anonymous installation id (in use, or the one that would be made), shown in the terms. */
+  /** The pseudonymous installation ID (in use, or the one that would be made), shown in the terms. */
   install_id: string | null;
   queued: number;
   queued_events: number;
@@ -354,6 +354,13 @@ export interface TelemetryAuditLine {
   kind: "usage" | "gameplay" | "craft";
   at: number | null;
   json: string;
+}
+
+/** `get_telemetry_events`: the batch envelope once, then the newest of `total` waiting items. */
+export interface TelemetryAuditView {
+  envelope: string;
+  total: number;
+  lines: TelemetryAuditLine[];
 }
 
 /** What the game log says (`log_watcher::Progress`). */

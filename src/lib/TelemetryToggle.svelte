@@ -5,7 +5,7 @@
   // goes through the terms screen; turning it off is immediate.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import type { TelemetryAuditLine, TelemetryStatus } from "./types";
+  import type { TelemetryAuditView, TelemetryStatus } from "./types";
   import type { TelemetryDataType } from "./domain";
   import TelemetryTerms from "./TelemetryTerms.svelte";
 
@@ -22,7 +22,7 @@
   let error = $state<string | null>(null);
   let deleted = $state(false);
   let dataOpen = $state(false);
-  let lines = $state<TelemetryAuditLine[]>([]);
+  let audit = $state<TelemetryAuditView | null>(null);
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -71,7 +71,7 @@
 
   async function loadLines() {
     try {
-      lines = await invoke<TelemetryAuditLine[]>("get_telemetry_events");
+      audit = await invoke<TelemetryAuditView | null>("get_telemetry_events");
     } catch (e: unknown) {
       error = errorText(e);
     }
@@ -152,11 +152,16 @@
       <section class="data" aria-label={t("telemetry.viewData")}>
         <p class="hint">{t("telemetry.dataIntro")}</p>
         <button class="link" onclick={loadLines}>{t("telemetry.dataRefresh")}</button>
-        {#if lines.length === 0}
+        {#if audit}
+          <p class="hint">{t("telemetry.dataEnvelope")}</p>
+          <code class="envelope">{audit.envelope}</code>
+        {/if}
+        {#if !audit || audit.lines.length === 0}
           <p class="hint">{t("telemetry.dataEmpty")}</p>
         {:else}
+          <p class="hint">{audit.lines.length < audit.total ? t("telemetry.dataShown", { shown: audit.lines.length, total: audit.total }) : t("telemetry.queuedEvents", { count: audit.total })}</p>
           <ul class="lines">
-            {#each lines as line, i (i)}
+            {#each audit.lines as line, i (i)}
               <li>
                 <span class="kind">{t(`telemetry.kind.${line.kind}` as const)}</span>
                 {#if line.at}<time datetime={new Date(line.at * 1000).toISOString()}>{formatDate(new Date(line.at * 1000).toISOString(), { timeStyle: "medium" })}</time>{/if}
@@ -199,6 +204,12 @@
   }
   .data {
     margin: 4px 0;
+  }
+  .envelope {
+    display: block;
+    font-family: var(--mono, ui-monospace, monospace);
+    overflow-wrap: anywhere;
+    user-select: text;
   }
   .lines {
     margin: 4px 0;

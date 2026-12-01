@@ -846,12 +846,12 @@ export const COMMANDS: Record<string, unknown> = {
       weights_origin: "data",
     };
   },
-  get_telemetry_events: [
+  get_telemetry_events: { envelope: '{"install_id":"3f9a1c5e7b2d4086a1f3c9e5d7b20486","app_version":"1.0.0","terms_version":2,"data_types":["crafting_outcomes","app_usage"]}', total: 7, lines: [
     { kind: "usage", at: 1796000300, json: '{"at":1796000300,"weight":1,"character":null,"event":{"type":"hub_action","action":"check_price"}}' },
     { kind: "usage", at: 1796000290, json: '{"at":1796000290,"weight":1,"character":null,"event":{"type":"view_time","view":"craft","secs":42}}' },
     { kind: "usage", at: 1796000248, json: '{"at":1796000248,"weight":1,"character":null,"event":{"type":"view_opened","view":"craft"}}' },
     { kind: "craft", at: null, json: '{"type":"check","item_class":"Rings","base":"Ruby Ring","item_level":75,"rarity":"rare","mods":[{"key":"+# to maximum Life","affix":"prefix","tier":2,"fractured":false}]}' },
-  ],
+  ] },
   copy_telemetry_id: null,
   pending_update: null,
   get_wealth: WEALTH,
