@@ -156,6 +156,21 @@
     {#snippet note()}{t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
 
+  <Setting visible id="assistant-passives-note">
+    <label class="row">
+      <input
+        aria-describedby="assistant-passives-note"
+        type="checkbox"
+        checked={settings.assistant_share_passives}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, assistant_share_passives: e.currentTarget.checked })}
+      />
+      {t("assistant.passives")}
+      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+    </label>
+    {#snippet note()}{t("assistant.passives.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+  </Setting>
+
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 

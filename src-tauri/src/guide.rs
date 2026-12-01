@@ -291,12 +291,13 @@ pub async fn agent_next_steps(
     stated_level: Option<u32>,
     count: Option<u8>,
     shared: Option<SharedProgress>,
+    live_tree: bool,
 ) -> Result<ToolOutput, domain::ToolError> {
     // The live passive tree (kept up to date from the game log) only with the log sharing
-    // opt-in: `shared` exists only through a `ProgressPermit`.
+    // opt-in for passive changes: `live_tree` is only true through a `PassivePermit`.
     let build = state
         .builds
-        .active_for_provider(shared.is_some())
+        .active_for_provider(live_tree)
         .await
         .map_err(|message| domain::ToolError::Failed { message })?
         .ok_or(domain::ToolError::NoBuild)?;

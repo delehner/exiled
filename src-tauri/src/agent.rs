@@ -128,7 +128,8 @@ pub async fn agent_send(
         .ok_or("The saved API key is not valid; paste it again in the settings")?;
     let provider = assistant.client.with_key(key);
     let limits = TurnLimits::from_settings(settings.trade_enabled, settings.assistant_trade)
-        .with_progress_sharing(settings.log_enabled, settings.assistant_share_progress);
+        .with_progress_sharing(settings.log_enabled, settings.assistant_share_progress)
+        .with_passive_sharing(settings.log_enabled, settings.assistant_share_passives);
     let backend = Backend {
         app: window.app_handle().clone(),
         state: state.clone(),
@@ -400,7 +401,11 @@ impl ToolBackend for Backend {
         admission: Admission,
     ) -> BoxFuture<'a, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            let Admission { trade, progress } = admission;
+            let Admission {
+                trade,
+                progress,
+                passives,
+            } = admission;
             match call {
                 ToolCall::PriceItem { item } => self
                     .price_item(item, trade)
@@ -408,19 +413,18 @@ impl ToolBackend for Backend {
                     .map(ToolOutput::PriceItem),
                 ToolCall::BuildSummary {} => {
                     let profile = self
-                        .build(progress.is_some())
+                        .build(passives.is_some())
                         .await?
                         .profile()
                         .for_provider(self.state.builds.header_from_log(), progress.is_some());
-                    let progress =
-                        progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
+                    let progress = self.shared_progress(progress, passives);
                     Ok(ToolOutput::BuildSummary { profile, progress })
                 }
                 ToolCall::BuildCost {} => {
                     Ok(ToolOutput::BuildCost(self.state.builds.cost_summary()))
                 }
                 ToolCall::SlotTargets { slot } => {
-                    let targets = self.build(progress.is_some()).await?.profile().slots;
+                    let targets = self.build(passives.is_some()).await?.profile().slots;
                     let Some(slot) = slot else {
                         return Ok(ToolOutput::SlotTargets(targets));
                     };
@@ -468,9 +472,10 @@ impl ToolBackend for Backend {
                 }
                 ToolCall::GuideNextSteps { level, count } => {
                     // The log's progress only through the message's `ProgressPermit`.
-                    let shared =
-                        progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
-                    crate::guide::agent_next_steps(&self.state, *level, *count, shared).await
+                    let live_tree = passives.is_some();
+                    let shared = self.shared_progress(progress, passives);
+                    crate::guide::agent_next_steps(&self.state, *level, *count, shared, live_tree)
+                        .await
                 }
                 ToolCall::VendorSearchString { preset } => {
                     crate::vendor::search_for_agent(&self.state, *preset).await
@@ -481,8 +486,22 @@ impl ToolBackend for Backend {
 }
 
 impl Backend {
+    /// The progress that may go to the provider: level and zone through the
+    /// `ProgressPermit`, the passive changes through the `PassivePermit` (a separate opt-in).
+    fn shared_progress(
+        &self,
+        progress: Option<domain::tools::ProgressPermit>,
+        passives: Option<domain::tools::PassivePermit>,
+    ) -> Option<domain::tools::SharedProgress> {
+        let shared = progress.and_then(|permit| self.log_progress().map(|p| permit.share(&p)));
+        match passives {
+            Some(permit) => permit.attach(shared, self.state.passives.recent_changes()),
+            None => shared,
+        }
+    }
+
     /// The build the tools read; the live passive tree only when `shared` (a
-    /// `ProgressPermit` was granted).
+    /// `PassivePermit` was granted).
     async fn build(&self, shared: bool) -> Result<Arc<build::Build>, ToolError> {
         self.state
             .builds
@@ -492,8 +511,7 @@ impl Backend {
             .ok_or(ToolError::NoBuild)
     }
 
-    /// Level, class/ascendancy, zone and the last passives allocated or refunded, from the
-    /// game log, without the character name.
+    /// Level, class/ascendancy and zone from the game log, without the character name.
     /// Only reaches the provider through a `ProgressPermit`.
     fn log_progress(&self) -> Option<CharacterProgress> {
         match self.state.game_log.status() {
@@ -504,7 +522,7 @@ impl Backend {
                     level: p.level,
                     area: p.area,
                     area_level: p.area_level,
-                    passive_changes: self.state.passives.recent_changes(),
+                    ..CharacterProgress::default()
                 })
             }
             _ => None,
