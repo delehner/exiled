@@ -527,16 +527,27 @@ impl Client {
         let url = format!("{}/poe2/api/data/index-state", self.base);
         let fetched = tokio::time::timeout(LEAGUES_CAP, Self::one(&self.http, &url, "leagues"))
             .await
-            .unwrap_or(Fetched::Unreachable);
+            .unwrap_or_else(|_| {
+                log::warn!(
+                    "poe.ninja leagues: no answer within {}s",
+                    LEAGUES_CAP.as_secs()
+                );
+                Fetched::Unreachable
+            });
         let list = match fetched {
             Fetched::Body(body) => {
                 let list = parse_leagues(&body);
-                if list.is_none() {
-                    log::warn!("poe.ninja leagues: answer not understood");
+                match &list {
+                    Some(list) => log::info!("league list from poe.ninja: {} leagues", list.len()),
+                    None => log::warn!("poe.ninja leagues: answer not understood"),
                 }
                 list
             }
-            Fetched::Nothing | Fetched::Failed | Fetched::Unreachable => None,
+            Fetched::Nothing => {
+                log::warn!("poe.ninja leagues: HTTP 404");
+                None
+            }
+            Fetched::Failed | Fetched::Unreachable => None,
         };
         let mut state = lock(&self.state);
         match list {

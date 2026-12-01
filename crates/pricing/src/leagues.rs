@@ -1,7 +1,9 @@
-//! The league list: poe.ninja's economy leagues merged with poe2scout's, for the league
-//! picker and for the blank League setting. poe.ninja lists every league running now
-//! (two challenge leagues at once, their HC variants, Standard, Hardcore); poe2scout may
-//! name only some of them, and adds past leagues. Without poe.ninja, poe2scout's list alone.
+//! The league list, for the league picker and for the blank League setting. The trade
+//! site's own list (`/api/trade2/data/leagues`: the ids a search takes, only leagues
+//! running now plus Standard and Hardcore) comes first; poe.ninja's economy leagues and
+//! poe2scout's running ones are merged in as fallbacks. Past leagues, SSF and private
+//! leagues are left out (trade has no SSF, and a past league is Standard now). With no
+//! source at all, the last list saved to disk.
 
 use crate::scout;
 
@@ -9,8 +11,8 @@ use crate::scout;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Listed {
     pub name: String,
-    /// Running now and not permanent: listed by poe.ninja's economy, or marked current by
-    /// poe2scout. Standard and Hardcore never are.
+    /// Running now and not permanent: listed by the trade site or poe.ninja's economy, or
+    /// marked current by poe2scout. Standard and Hardcore never are.
     pub current: bool,
 }
 
@@ -24,24 +26,64 @@ fn is_permanent(name: &str) -> bool {
     name.eq_ignore_ascii_case("standard") || name.eq_ignore_ascii_case("hardcore")
 }
 
-/// poe.ninja's economy leagues (`ninja`) first, then poe2scout's (`scout`), deduplicated by
-/// name (case-insensitive; the first spelling is kept). Order: current softcore leagues,
-/// current hardcore ones, Standard and Hardcore, then past leagues, each in source order.
-pub(crate) fn merge(ninja: Option<&[String]>, scout: Option<&[scout::League]>) -> Vec<Listed> {
+/// A league the picker never lists: Solo Self-Found (the word "SSF"; trade has none) or a
+/// private league (its id ends in "(PL<number>)").
+pub(crate) fn is_excluded(name: &str) -> bool {
+    let ssf = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w.eq_ignore_ascii_case("ssf"));
+    let private = name
+        .trim_end()
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once('('))
+        .is_some_and(|(_, tag)| {
+            tag.len() > 2
+                && tag[..2].eq_ignore_ascii_case("pl")
+                && tag[2..].bytes().all(|b| b.is_ascii_digit())
+        });
+    ssf || private
+}
+
+/// The sources of the list, the first spelling of a name winning.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Sources<'a> {
+    /// The trade site's league ids (all running or permanent).
+    pub trade: Option<&'a [String]>,
+    /// poe.ninja's economy leagues (all running or permanent).
+    pub ninja: Option<&'a [String]>,
+    /// poe2scout's leagues, with its own current mark.
+    pub scout: Option<&'a [scout::League]>,
+    /// The last list saved, used only when no other source answered.
+    pub saved: Option<&'a [String]>,
+}
+
+/// The merged list, deduplicated by name (case-insensitive). Order: running softcore
+/// leagues, running hardcore ones, Standard, Hardcore, each in source order. Past leagues,
+/// SSF and private leagues are left out.
+pub(crate) fn merge(sources: Sources<'_>) -> Vec<Listed> {
+    let running = |names: Option<&'_ [String]>| {
+        names
+            .unwrap_or_default()
+            .iter()
+            .map(|name| (name.clone(), true))
+            .collect::<Vec<_>>()
+    };
+    let mut named = running(sources.trade);
+    named.extend(running(sources.ninja));
+    named.extend(
+        sources
+            .scout
+            .unwrap_or_default()
+            .iter()
+            .map(|l| (l.value.clone(), l.is_current)),
+    );
+    if named.is_empty() {
+        named = running(sources.saved);
+    }
     let mut list: Vec<Listed> = Vec::new();
-    let named = ninja
-        .unwrap_or_default()
-        .iter()
-        .map(|name| (name.as_str(), true))
-        .chain(
-            scout
-                .unwrap_or_default()
-                .iter()
-                .map(|l| (l.value.as_str(), l.is_current)),
-        );
     for (name, current) in named {
         let name = name.trim();
-        if name.is_empty() {
+        if name.is_empty() || is_excluded(name) {
             continue;
         }
         let current = current && !is_permanent(name);
@@ -53,11 +95,12 @@ pub(crate) fn merge(ninja: Option<&[String]>, scout: Option<&[scout::League]>) -
             }),
         }
     }
+    list.retain(|l| l.current || is_permanent(&l.name));
     list.sort_by_key(|l| match (l.current, is_hardcore(&l.name)) {
         (true, false) => 0,
         (true, true) => 1,
-        (false, _) if is_permanent(&l.name) => 2,
-        (false, _) => 3,
+        (false, true) => 3,
+        (false, false) => 2,
     });
     list
 }
@@ -97,28 +140,106 @@ mod tests {
         crate::ninja::parse_leagues(include_bytes!("fixtures/ninja_index_state.json")).unwrap()
     }
 
+    fn trade() -> Vec<String> {
+        [
+            "Forbidden Rites",
+            "HC Forbidden Rites",
+            "Runes of Aldur",
+            "HC Runes of Aldur",
+            "Standard",
+            "Hardcore",
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
+    fn of(
+        trade: Option<&[String]>,
+        ninja: Option<&[String]>,
+        scout: Option<&[scout::League]>,
+    ) -> Vec<Listed> {
+        merge(Sources {
+            trade,
+            ninja,
+            scout,
+            saved: None,
+        })
+    }
+
+    const EVERY_LEAGUE: [(&str, bool); 6] = [
+        ("Forbidden Rites", true),
+        ("Runes of Aldur", true),
+        ("HC Forbidden Rites", true),
+        ("HC Runes of Aldur", true),
+        ("Standard", false),
+        ("Hardcore", false),
+    ];
+
     #[test]
-    fn both_running_leagues_come_from_poe_ninja_even_when_poe2scout_names_one() {
+    fn the_trade_list_alone_gives_every_league_in_picker_order() {
+        let list = of(Some(&trade()), None, None);
+        assert_eq!(names(&list), EVERY_LEAGUE.to_vec());
+        assert_eq!(default_league(&list), None, "two leagues running");
+    }
+
+    #[test]
+    fn sources_merge_without_repeats_and_past_leagues_drop_out() {
         let scout = vec![
             league("Dawn of the Hunt", false),
-            league("Runes of Aldur", true),
+            league("runes of aldur", true),
             league("HC Runes of Aldur", true),
             league("Standard", false),
         ];
-        let list = merge(Some(&ninja()), Some(&scout));
+        let list = of(Some(&trade()), Some(&ninja()), Some(&scout));
+        assert_eq!(
+            names(&list),
+            EVERY_LEAGUE.to_vec(),
+            "the trade spelling wins"
+        );
+        // A source that lags behind still gets the full list from the others.
+        let list = of(None, Some(&ninja()), Some(&scout));
+        assert_eq!(names(&list), EVERY_LEAGUE.to_vec());
+        let list = of(None, None, Some(&scout));
         assert_eq!(
             names(&list),
             vec![
-                ("Forbidden Rites", true),
-                ("Runes of Aldur", true),
-                ("HC Forbidden Rites", true),
+                ("runes of aldur", true),
                 ("HC Runes of Aldur", true),
-                ("Standard", false),
-                ("Hardcore", false),
-                ("Dawn of the Hunt", false),
+                ("Standard", false)
             ]
         );
-        assert_eq!(default_league(&list), None, "two leagues running");
+    }
+
+    #[test]
+    fn ssf_and_private_leagues_are_never_listed() {
+        let names_in = [
+            "SSF Forbidden Rites",
+            "HC SSF Forbidden Rites",
+            "Solo (PL1234)",
+            "Forbidden Rites",
+        ]
+        .map(String::from);
+        let list = of(Some(&names_in), None, None);
+        assert_eq!(names(&list), vec![("Forbidden Rites", true)]);
+        assert!(is_excluded("ssf standard") && is_excluded("Race (pl99)"));
+        assert!(!is_excluded("Classic") && !is_excluded("Splash (PLAY)") && !is_excluded("Lessf"));
+    }
+
+    #[test]
+    fn the_saved_list_is_used_only_when_no_source_answered() {
+        let saved = vec!["Old Saved".to_string(), "Standard".to_string()];
+        let list = merge(Sources {
+            saved: Some(&saved),
+            ..Sources::default()
+        });
+        assert_eq!(names(&list), vec![("Old Saved", true), ("Standard", false)]);
+        let list = merge(Sources {
+            trade: Some(&trade()),
+            saved: Some(&saved),
+            ..Sources::default()
+        });
+        assert_eq!(names(&list), EVERY_LEAGUE.to_vec());
+        assert!(merge(Sources::default()).is_empty());
     }
 
     #[test]
@@ -128,13 +249,9 @@ mod tests {
             league("HC New", true),
             league("New", true),
         ];
-        let list = merge(None, Some(&scout));
-        assert_eq!(
-            names(&list),
-            vec![("New", true), ("HC New", true), ("Old", false)]
-        );
+        let list = of(None, None, Some(&scout));
+        assert_eq!(names(&list), vec![("New", true), ("HC New", true)]);
         assert_eq!(default_league(&list), Some("New"));
-        assert!(merge(None, None).is_empty());
     }
 
     #[test]
@@ -144,11 +261,17 @@ mod tests {
             league("NEW", false),
             league("Standard", true),
             league("Next", true),
+            league("Hardcore", true),
         ];
-        let list = merge(Some(&ninja), Some(&scout));
+        let list = of(None, Some(&ninja), Some(&scout));
         assert_eq!(
             names(&list),
-            vec![("New", true), ("Next", true), ("standard", false)]
+            vec![
+                ("New", true),
+                ("Next", true),
+                ("standard", false),
+                ("Hardcore", false)
+            ]
         );
     }
 
@@ -161,7 +284,7 @@ mod tests {
             league("HC Runes of Aldur", true),
             league("Standard", false),
         ];
-        assert!(default_league(&merge(None, Some(&two))).is_none());
+        assert!(default_league(&of(None, None, Some(&two))).is_none());
     }
 
     #[test]
@@ -171,11 +294,27 @@ mod tests {
             league("New", true),
             league("Old", false),
         ];
-        assert_eq!(default_league(&merge(None, Some(&one))), Some("New"));
-        assert!(default_league(&merge(None, Some(&[league("Old", false)]))).is_none());
+        assert_eq!(default_league(&of(None, None, Some(&one))), Some("New"));
+        assert!(default_league(&of(None, None, Some(&[league("Old", false)]))).is_none());
         let only_hc = vec![league("HC New", true), league("Standard", false)];
-        assert_eq!(default_league(&merge(None, Some(&only_hc))), Some("HC New"));
+        assert_eq!(
+            default_league(&of(None, None, Some(&only_hc))),
+            Some("HC New")
+        );
         let ninja_one = vec!["New".into(), "HC New".into(), "Standard".into()];
-        assert_eq!(default_league(&merge(Some(&ninja_one), None)), Some("New"));
+        assert_eq!(
+            default_league(&of(None, Some(&ninja_one), None)),
+            Some("New")
+        );
+        let trade_one = vec![
+            "New".into(),
+            "HC New".into(),
+            "Standard".into(),
+            "Hardcore".into(),
+        ];
+        assert_eq!(
+            default_league(&of(Some(&trade_one), None, None)),
+            Some("New")
+        );
     }
 }

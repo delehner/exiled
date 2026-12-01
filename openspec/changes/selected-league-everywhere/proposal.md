@@ -4,7 +4,8 @@ Duas ligas rodam ao mesmo tempo e o Denilson joga nas duas. O poe2scout marca v�
 
 ## What Changes
 
-- A lista de ligas (sugestões do campo **League** e liga em branco) junta as `economyLeagues` do poe.ninja (`/poe2/api/data/index-state`, que lista as duas ligas rodando) com a do poe2scout (que pode citar só uma), sem repetir nomes e com as ligas atuais primeiro. Mesmo cliente do poe.ninja (cache de 30 min, pausa de 1 min após falha); sem poe.ninja, só a do poe2scout. Nome digitado fora da lista continua valendo, como foi digitado.
+- A lista de ligas (seletor do campo **League** e liga em branco) vem primeiro do site de trade (`/api/trade2/data/leagues`, realm `poe2`, só com o trade ligado, pelo cliente e limitador do trade), com as `economyLeagues` do poe.ninja e as ligas atuais do poe2scout como reserva, sem repetir nomes. Ordem: desafio softcore, desafio HC, Standard e Hardcore; sem ligas passadas, SSF nem privadas. Pedida ao iniciar, a cada 30 min e ao abrir Settings com mais de 5 min; a última lista boa fica em `leagues.json` para início offline. Uma linha de log por fonte (contagem ou falha).
+- O campo **League** vira um seletor com a lista inteira (antes um `<input list>` com `<datalist>`, que o WebView2 filtra pelo valor digitado: com "Runes of Aldur" selecionada, só apareciam "Runes of Aldur" e "HC Runes of Aldur"), mais "Outra…" para digitar qualquer nome, que continua valendo como foi digitado.
 - Liga em branco só vale quando há uma única liga softcore atual (Standard e Hardcore nunca contam); com mais de uma (Runes of Aldur e Forbidden Rites), nada é precificado e o app pede para escolher a liga em Settings (`no_league`), inclusive quando a segunda liga aparece com o app aberto.
 - Trocar a liga em Settings descarta o preço do último item checado (usado pelo agente, upgrades e craft) e o resultado mostrado na aba Price.
 - O Craft nunca carrega dados de outra liga quando a liga selecionada não está no índice publicado.

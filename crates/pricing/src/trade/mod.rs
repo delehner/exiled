@@ -161,6 +161,36 @@ impl TradeSource {
         Ok(Arc::new(index))
     }
 
+    /// The trade site's league ids (`/api/trade2/data/leagues`, PoE 2 realm only, no SSF or
+    /// private league): exactly what a search takes. One request, under the data policy
+    /// (shared with the stat list: its backoff after a failure, and any `Retry-After`).
+    async fn download_leagues(&self) -> Result<Vec<String>, Error> {
+        self.lock_limiter()
+            .acquire(&[Policy::Stats], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        let url = format!("{}/api/trade2/data/leagues", self.base_url);
+        let downloaded = async {
+            let res = self.http.get(&url).send().await.map_err(unavailable)?;
+            let res = check_status(res, Policy::Stats, &self.limiter).await?;
+            let body: LeaguesResponse = read_json(res).await?;
+            let list = leagues_of(body);
+            if list.is_empty() {
+                return Err(Error::TradeUnavailable("unexpected answer".into()));
+            }
+            Ok(list)
+        }
+        .await;
+        if let Err(e) = &downloaded
+            && !matches!(e, Error::RateLimited { .. })
+        {
+            self.lock_limiter()
+                .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+        }
+        downloaded
+    }
+
     fn lock_limiter(&self) -> std::sync::MutexGuard<'_, RateLimiter> {
         self.limiter.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -474,7 +504,45 @@ fn icons_of_static(response: &StaticResponse) -> HashMap<String, String> {
         .collect()
 }
 
+/// `/api/trade2/data/leagues`.
+#[derive(Deserialize)]
+struct LeaguesResponse {
+    result: Vec<TradeLeague>,
+}
+
+#[derive(Deserialize)]
+struct TradeLeague {
+    id: String,
+    #[serde(default)]
+    realm: Option<String>,
+}
+
+/// The league ids of a `data/leagues` answer, in the site's order: PoE 2 realm only (an
+/// entry without a realm is kept), no SSF or private league, no blank or repeated id.
+fn leagues_of(body: LeaguesResponse) -> Vec<String> {
+    let mut list: Vec<String> = Vec::new();
+    for league in body.result {
+        let id = league.id.trim();
+        let poe2 = league
+            .realm
+            .as_deref()
+            .is_none_or(|r| r.eq_ignore_ascii_case("poe2"));
+        if poe2
+            && !id.is_empty()
+            && !crate::leagues::is_excluded(id)
+            && !list.iter().any(|l| l.eq_ignore_ascii_case(id))
+        {
+            list.push(id.to_owned());
+        }
+    }
+    list
+}
+
 impl RarePriceSource for TradeSource {
+    fn leagues(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
+        Box::pin(self.download_leagues())
+    }
+
     fn static_icons(&self) -> BoxFuture<'_, Result<Arc<HashMap<String, String>>, Error>> {
         Box::pin(self.static_icon_map())
     }
@@ -1096,5 +1164,97 @@ mod static_tests {
             icons.get("Synthetic Orb").map(String::as_str),
             Some("https://web.poecdn.com/image/Synthetic/Orb.png")
         );
+    }
+}
+
+#[cfg(test)]
+mod league_tests {
+    use super::*;
+
+    const LEAGUES: &str = include_str!("../../tests/fixtures/trade_leagues.json");
+
+    fn parse(body: &str) -> Vec<String> {
+        leagues_of(serde_json::from_str(body).unwrap())
+    }
+
+    #[test]
+    fn the_real_league_list_is_read_in_order() {
+        assert_eq!(
+            parse(LEAGUES),
+            vec![
+                "Forbidden Rites",
+                "HC Forbidden Rites",
+                "Runes of Aldur",
+                "HC Runes of Aldur",
+                "Standard",
+                "Hardcore",
+            ]
+        );
+    }
+
+    #[test]
+    fn other_realms_ssf_private_and_repeats_are_left_out() {
+        let body = r#"{"result":[
+            {"id":"Forbidden Rites","realm":"poe2","text":"Forbidden Rites"},
+            {"id":"Mercenaries","realm":"pc","text":"Mercenaries"},
+            {"id":"SSF Forbidden Rites","realm":"poe2","text":"SSF Forbidden Rites"},
+            {"id":"HC SSF Forbidden Rites","realm":"poe2","text":"HC SSF Forbidden Rites"},
+            {"id":"My Race (PL12345)","realm":"poe2","text":"My Race (PL12345)"},
+            {"id":"forbidden rites","realm":"poe2","text":"forbidden rites"},
+            {"id":"  ","realm":"poe2","text":""},
+            {"id":"Standard","text":"Standard"}
+        ]}"#;
+        assert_eq!(parse(body), vec!["Forbidden Rites", "Standard"]);
+    }
+
+    #[tokio::test]
+    async fn one_request_and_a_backoff_after_a_failure() {
+        let server = crate::test_server::TestServer::start(|_, path| match path {
+            "/api/trade2/data/leagues" => (200, LEAGUES.into()),
+            _ => (404, "{}".into()),
+        });
+        let source = TradeSource::new(&server.url, "exiled-test", Duration::from_secs(60));
+        assert_eq!(source.leagues().await.unwrap().len(), 6);
+        assert_eq!(server.count("/api/trade2/data/leagues"), 1);
+
+        let down = crate::test_server::TestServer::start(|_, _| (503, "{}".into()));
+        let source = TradeSource::new(&down.url, "exiled-test", Duration::from_secs(60));
+        assert!(matches!(
+            source.leagues().await,
+            Err(Error::TradeUnavailable(_))
+        ));
+        assert!(
+            matches!(source.leagues().await, Err(Error::Cooldown { .. })),
+            "not asked again right after a failure"
+        );
+        assert_eq!(down.requests().len(), 1);
+
+        let html = crate::test_server::TestServer::start(|_, _| (200, "<html>".into()));
+        let source = TradeSource::new(&html.url, "exiled-test", Duration::from_secs(60));
+        assert!(matches!(
+            source.leagues().await,
+            Err(Error::TradeUnavailable(_))
+        ));
+        let empty = crate::test_server::TestServer::start(|_, _| (200, r#"{"result":[]}"#.into()));
+        let source = TradeSource::new(&empty.url, "exiled-test", Duration::from_secs(60));
+        assert!(source.leagues().await.is_err(), "an empty list is no list");
+    }
+
+    /// `cargo test -p pricing -- --ignored live_trade_leagues --nocapture` prints the list.
+    #[tokio::test]
+    #[ignore]
+    async fn live_trade_leagues() {
+        let config = crate::Config::default();
+        let source = TradeSource::new(
+            &config.trade_url,
+            &config.user_agent,
+            config.trade_cache_ttl,
+        );
+        let list = source
+            .leagues()
+            .await
+            .expect("the trade site lists leagues");
+        eprintln!("trade2 leagues: {list:?}");
+        assert!(list.iter().any(|l| l == "Standard"));
     }
 }
