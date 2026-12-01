@@ -124,6 +124,9 @@ pub struct CurrencyRates {
     pub divine_price: Option<f64>,
     /// [`MAIN_UNITS`], then [`OTHER_UNITS`], each only when priced.
     pub units: Vec<UnitRate>,
+    /// Icon URL on GGG's CDN by name (currencies, uniques, the base unit), as poe2scout
+    /// links them. Only URLs of the icon cache's allowlist are ever fetched.
+    pub icons: BTreeMap<String, String>,
 }
 
 impl Snapshot {
@@ -153,6 +156,11 @@ impl Snapshot {
                         value,
                     })
                 })
+                .collect(),
+            icons: self
+                .icons
+                .iter()
+                .map(|(name, url)| (name.clone(), url.clone()))
                 .collect(),
         }
     }
@@ -204,6 +212,7 @@ impl Snapshot {
                 })
                 .collect(),
             uniques: std::collections::HashMap::new(),
+            icons: std::collections::HashMap::new(),
         }
     }
 
@@ -264,6 +273,7 @@ mod tests {
                 ("Mirror of Kalandra".to_string(), entry(0.0)),
             ]),
             uniques: HashMap::new(),
+            icons: HashMap::new(),
         }
     }
 

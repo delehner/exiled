@@ -434,6 +434,7 @@ export const ptBR: Catalog = {
   "launcher.show": "Mostrar o overlay do exiled",
   "launcher.title": "exiled: mostrar ou ocultar o overlay (arraste para mover)",
   "money.unitError": "Não foi possível salvar a unidade: {error}",
+  "icon.item": "Item",
   "quote.edited": "busca editada",
   "quote.median": { one: "mediana de {count} anúncio", many: "mediana de {count} anúncios", other: "mediana de {count} anúncios" },
   "quote.noListings": "Nenhum anúncio para esta busca.",

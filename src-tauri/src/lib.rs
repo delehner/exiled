@@ -30,6 +30,7 @@ mod agent;
 mod builds;
 mod capture;
 mod crafting;
+mod game_icons;
 mod game_log;
 mod guide;
 mod hotkeys;
@@ -285,6 +286,9 @@ pub fn run() {
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             app.manage(state.clone());
+            app.manage(Arc::new(icons::IconCache::new(
+                &app.path().app_cache_dir()?,
+            )));
             if let Some(window) = app.get_webview_window(OVERLAY) {
                 let placed = overlay::restore(&window, state.settings().window);
                 state.overlay_placed.store(placed, Ordering::SeqCst);
@@ -369,6 +373,7 @@ pub fn run() {
             builds::price_build,
             builds::cancel_build_price,
             money::get_currency_rates,
+            game_icons::get_icon,
             money::get_unit_prefs,
             money::set_view_unit,
             wealth::get_wealth,

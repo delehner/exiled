@@ -22,6 +22,15 @@ pub(crate) struct FetchResponse {
 #[derive(Debug, Deserialize)]
 pub(crate) struct FetchEntry {
     pub listing: Listing,
+    /// The listed item (its `icon` is the item's art on GGG's CDN).
+    #[serde(default)]
+    pub item: Option<TradeItem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct TradeItem {
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -209,6 +218,7 @@ mod tests {
             volume: None,
         };
         Snapshot {
+            icons: std::collections::HashMap::new(),
             league: "Forbidden Rites".into(),
             unit: "Exalted Orb".into(),
             divine_price: Some(divine),

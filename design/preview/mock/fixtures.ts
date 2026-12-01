@@ -48,6 +48,7 @@ export const CHECK: CheckEvent = {
     league: LEAGUE,
     value: 3.5,
     unit: "Divine Orb",
+    icon: "https://web.poecdn.com/placeholder/ring.png",
     low: 2.8,
     high: 4.2,
     volume: 10,
@@ -620,6 +621,19 @@ export const COMMANDS: Record<string, unknown> = {
       { name: "Chaos Orb", value: 0.08 },
       { name: "Divine Orb", value: 260 },
     ],
+    icons: {
+      "Exalted Orb": "https://web.poecdn.com/placeholder/exalted.png",
+      "Chaos Orb": "https://web.poecdn.com/placeholder/chaos.png",
+      "Divine Orb": "https://web.poecdn.com/placeholder/divine.png",
+      "Orb of Alchemy": "https://web.poecdn.com/placeholder/alchemy.png",
+      "Perfect Essence of Haste": "https://web.poecdn.com/placeholder/essence.png",
+    },
+  },
+  // Placeholder art only (a gold disc drawn for the preview), never GGG's images.
+  get_icon: (a: unknown) => {
+    const url = String((a as { url?: unknown }).url ?? "");
+    if (url.includes("/placeholder/")) return `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAVElEQVR4nGNgGBHg5CKv/9gwzQym2CJiDSbLInINJ9oSmlpAqeEELaGpBdQyHKcloxaMAAtonkzpYgE1LMFrOF0soMQSogwnxyKSDSbWIooNHhIAAKFAVl7vnQX7AAAAAElFTkSuQmCC`;
+    throw new Error("icon not cached");
   },
   get_unit_prefs: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),

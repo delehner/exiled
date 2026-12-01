@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "./i18n/index.svelte";
+  import type { Snippet } from "svelte";
   import { spread } from "./craftFlow";
   // How the total cost of the plan spreads over many crafts: bars of equal probability
   // (taller = more crafts end there), with the cheap end, the median, the expensive end and
@@ -11,6 +12,7 @@
     p90,
     mean,
     money,
+    amount,
   }: {
     quantiles: number[];
     p10: number | null;
@@ -18,6 +20,7 @@
     p90: number | null;
     mean: number | null;
     money: (v: number | null | undefined) => string;
+    amount: Snippet<[number | null | undefined]>;
   } = $props();
 
   const s = $derived(spread(quantiles, [p10, p50, p90, mean]));
@@ -54,7 +57,7 @@
     </div>
     <ul class="legend">
       {#each marks as m (m.id)}
-        <li><span class="key {m.id}" aria-hidden="true"></span>{m.label}: <strong>{money(m.v)}</strong></li>
+        <li><span class="key {m.id}" aria-hidden="true"></span>{m.label}: <strong>{@render amount(m.v)}</strong></li>
       {/each}
     </ul>
     <p class="hint">{t("craft.chart.hint")}</p>

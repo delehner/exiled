@@ -16,7 +16,8 @@
   import { navigate, type ItemSource } from "./nav.svelte";
   import SlotCompare from "./SlotCompare.svelte";
   import VendorSearch from "./VendorSearch.svelte";
-  import { fmtIn, money as units, short as shortUnit, unitOf } from "./money.svelte";
+  import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./money.svelte";
+  import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
 
   interface UpgradeContext {
@@ -225,7 +226,7 @@
           >
         </div>
         <p class="summary">
-          {money(plan.total_cost, plan.divine_price, plan.base_unit)}{plan.budget !== null
+          {#if units.rates && plan.total_cost != null}<Money {...moneyIn(plan.total_cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(plan.total_cost, plan.divine_price, plan.base_unit)}{/if}{plan.budget !== null
             ? ` ${t("upgrades.ofBudget", { budget: money(plan.budget, plan.divine_price, plan.base_unit) })}`
             : ""} · {t("upgrades.gain", { gain: formatNumber(plan.total_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
           {#if plan.fit_chance !== null}· {t("upgrades.fitChance", { percent: Math.round(plan.fit_chance * 100) })}{/if}
@@ -241,7 +242,7 @@
                 <div class="row">
                   <span class="slot">{slotName(s.comparison.slot)}</span>
                   <span class="what">{sourceLabel(s)}</span>
-                  <span class="cost">{money(s.cost, plan.divine_price, plan.base_unit)} <span class="origin">{origin(s)}</span></span>
+                  <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(s.cost, plan.divine_price, plan.base_unit)}{/if} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
                   <span>+{formatNumber(step.marginal_gain, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>
@@ -273,7 +274,7 @@
               <div class="row">
                 <span class="slot">{slotName(s.comparison.slot)}</span>
                 <span class="what">{sourceLabel(s)}</span>
-                <span class="cost">{money(s.cost, divinePrice(), unit())} <span class="origin">{origin(s)}</span></span>
+                <span class="cost">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), unit())} />{:else}{money(s.cost, divinePrice(), unit())}{/if} <span class="origin">{origin(s)}</span></span>
               </div>
               <div class="row sub">
                 <span>{s.comparison.score >= 0 ? "+" : ""}{formatNumber(s.comparison.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{perDivine(s)}</span>

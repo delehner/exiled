@@ -209,6 +209,11 @@ impl TradeSource {
         let fetch: FetchResponse = res.json().await.map_err(unavailable)?;
 
         let summary = listings::summarize(&fetch, req.rates, n)?;
+        let icon = fetch
+            .result
+            .iter()
+            .flatten()
+            .find_map(|entry| entry.item.as_ref()?.icon.clone());
         let quote = Quote {
             source: "trade".into(),
             source_url: Some(format!(
@@ -224,6 +229,7 @@ impl TradeSource {
             volume: Some(summary.count),
             skipped_mods: Vec::new(),
             filters: None,
+            icon,
         };
         self.remember(key, quote.clone());
         Ok(Quote {

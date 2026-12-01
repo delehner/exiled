@@ -31,6 +31,7 @@ fn snapshot() -> Snapshot {
             .collect()
     };
     Snapshot {
+        icons: std::collections::HashMap::new(),
         league: league.value,
         unit: league.base_currency_text.unwrap(),
         divine_price: league.divine_price,
@@ -91,6 +92,7 @@ impl RarePriceSource for FakeTrade {
                 .sum::<f64>()
                 + 1.0;
             Ok(Quote {
+                icon: None,
                 source: "trade".into(),
                 source_url: Some(format!("https://example.invalid/search/{n}")),
                 league: req.league.to_string(),

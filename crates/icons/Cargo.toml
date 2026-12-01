@@ -1,0 +1,14 @@
+[package]
+name = "icons"
+version = "0.1.0"
+description = "Game icons for the overlay: a disk cache of images from GGG's CDN, HTTPS and a host allowlist only, served as data URLs"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# HTTPS GET of one image, same version and features as crates/pricing; sha2 and base64 are
+# already in the tree (crafting, guide, build). No new crate.
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+sha2 = "0.11"

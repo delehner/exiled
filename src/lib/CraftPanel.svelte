@@ -17,7 +17,8 @@
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
   import { customTarget } from "./craftCustomStore.svelte";
-  import { fmtIn, money as units, unitOf } from "./money.svelte";
+  import { fmtIn, money as units, moneyIn, unitOf } from "./money.svelte";
+  import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
   import type {
@@ -442,6 +443,8 @@
   const slotName = $derived(source.kind === "slot" ? source.slot : null);
 </script>
 
+{#snippet amount(v: number | null | undefined)}{#if units.rates}<Money {...moneyIn(v, unitOf("craft"), view?.plans.base_unit ?? "Exalted Orb")} />{:else}{money(v)}{/if}{/snippet}
+
 <section class="craft">
   <h3>
     {#if start}{t("craft.titleOf", { name: start.name })}{:else}{t("craft.title")}{/if}
@@ -566,7 +569,7 @@
         <ul>
           {#each view.buy as b}
             <li>
-              {buyLabel(b.label)}: <strong>{money(b.base_value)}</strong>
+              {buyLabel(b.label)}: <strong>{@render amount(b.base_value)}</strong>
               {#if b.origin}<span class="origin">{ORIGIN[b.origin]()}</span>{/if}
             </li>
           {/each}
@@ -602,7 +605,7 @@
       <li>
             <button class="plan" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}>
               <span class="name">{textOf(p.method_text, p.method)}{#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}</span>
-              <span class="cost">{money(p.expected_cost)}</span>
+              <span class="cost">{@render amount(p.expected_cost)}</span>
             </button>
             <p class="figures">
               {figures(o).join(" · ")}
@@ -620,7 +623,7 @@
                   {/each}
                 </ol>
               {:else}
-                <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view?.name ?? ""} {money} {pct} />
+                <CraftPlanView plan={p} target={plans.target} baseName={start?.target?.base_type ?? view?.name ?? ""} {money} {amount} {pct} />
               {/if}
               {#if o.notes.length}
                 <ul class="notes">

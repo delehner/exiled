@@ -434,6 +434,7 @@ export const ru: Catalog = {
   "launcher.show": "Показать оверлей exiled",
   "launcher.title": "exiled: показать или скрыть оверлей (перетащите, чтобы переместить)",
   "money.unitError": "Не удалось сохранить единицу: {error}",
+  "icon.item": "Предмет",
   "quote.edited": "поиск изменён",
   "quote.median": { one: "медиана {count} предложения", few: "медиана {count} предложений", many: "медиана {count} предложений", other: "медиана {count} предложения" },
   "quote.noListings": "Нет предложений по этому поиску.",

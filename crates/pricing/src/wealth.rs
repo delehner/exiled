@@ -248,6 +248,7 @@ mod tests {
             divine_price: Some(200.0),
             currency: HashMap::from([("Chaos Orb".to_string(), entry(8.0))]),
             uniques: HashMap::new(),
+            icons: HashMap::new(),
         }
     }
 
