@@ -1465,6 +1465,12 @@ export const en = {
   "f2.notGame": "The game is not in focus: click it and press F2.",
   "quote.uniqueBaseTip": "poe2scout's price for this unique by name, whatever its rolls: a floor. The price of this copy comes from the trade search by its rolls.",
   "quote.uniqueBase": "Unique base price",
+  "undo.action": "Undo",
+  "undo.build": "Build removed",
+  "undo.wealth": "Snapshot deleted",
+  "undo.inventory": "Inventory memory cleared",
+  "undo.apiKey": "API key removed",
+  "undo.character": "Character's gear forgotten",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

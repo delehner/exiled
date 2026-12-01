@@ -101,9 +101,9 @@
     font-size: var(--fs-sm);
     line-height: 1.2;
     white-space: nowrap;
-    background: linear-gradient(180deg, var(--surface-2), var(--surface));
-    border: 1px solid var(--line-strong);
-    border-radius: 14px;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-pill);
     animation: in var(--dur) ease-out;
     transition: opacity 0.25s ease-in;
   }
@@ -177,7 +177,7 @@
     color: var(--text-muted);
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 50%;
+    border-radius: var(--ui-radius-pill);
     cursor: pointer;
   }
   .act svg {

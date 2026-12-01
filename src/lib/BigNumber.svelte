@@ -75,7 +75,7 @@
     position: absolute;
     top: -10px;
     padding: 1px 10px;
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     background: var(--success);
     color: var(--btn-ink);
     font-size: var(--fs-xs);

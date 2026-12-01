@@ -225,7 +225,7 @@
   .chip {
     padding: 0 6px;
     border: 1px solid var(--chip-line);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     font-size: var(--fs-2xs);
   }
   .chip.online {

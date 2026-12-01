@@ -178,8 +178,8 @@
     </div>
   </form>
 {/if}
-{#if message}<p class="row" role="status"><Chip tone="ok" glyph="✓">{message}</Chip></p>{/if}
-{#if error}<p class="row" role="alert"><Chip tone="error" glyph="!">{error}</Chip></p>{/if}
+{#if message}<p class="row" role="status"><Chip tone="ok" glyph="✓" caps={false}>{message}</Chip></p>{/if}
+{#if error}<p class="row" role="alert"><Chip tone="error" glyph="!" caps={false}>{error}</Chip></p>{/if}
 
 <style>
   .kind {

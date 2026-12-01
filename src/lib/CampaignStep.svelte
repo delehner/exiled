@@ -204,11 +204,16 @@
     font-size: var(--fs-xs);
     color: var(--primary-strong);
   }
+  /* The site's tag (the same tokens as Chip). */
   .tag {
+    font-family: var(--ui-tag-font);
     font-size: var(--fs-2xs);
-    padding: 0 4px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    font-weight: var(--ui-tag-weight);
+    letter-spacing: var(--ui-tag-tracking);
+    text-transform: var(--ui-tag-case);
+    padding: 0 5px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--ui-radius-tag);
     color: var(--text-muted);
     font-style: normal;
   }

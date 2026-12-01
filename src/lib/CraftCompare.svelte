@@ -42,7 +42,7 @@
   <ul>
     {#each lines as l}
       <li>
-        <Chip tone={l.have ? "ok" : "magic"} glyph={l.have ? "✓" : "+"} dashed={!l.have} label={l.have ? t("craft.cmp.haveWord") : t("craft.cmp.addWord")}>{l.stat.template}</Chip>
+        <Chip tone={l.have ? "ok" : "magic"} glyph={l.have ? "✓" : "+"} dashed={!l.have} caps={false} label={l.have ? t("craft.cmp.haveWord") : t("craft.cmp.addWord")}>{l.stat.template}</Chip>
         {#if l.step !== null}
           <button class="link how" onclick={() => onselect(l.step!)}>{l.how}</button>
         {:else}

@@ -5,6 +5,7 @@
 
   // A section header: the title (h2 or h3, `id` for aria-labelledby and in-page links), an
   // optional (i) with `tip` or a custom `info` snippet (an InfoTip), and icon actions on the right.
+  // It wears the site's section look: Cinzel gold title over a gold rule that starts at a diamond.
   let {
     title,
     id,
@@ -29,8 +30,9 @@
     flex-wrap: wrap;
     gap: var(--ui-gap);
     margin: var(--space-3) 0 var(--space-2);
-    padding-bottom: 4px;
-    background: linear-gradient(90deg, var(--primary), transparent) bottom left / 100% 1px no-repeat;
+    padding-bottom: var(--ui-rule-pad);
+    /* The site's section divider: a gold rule with a diamond (--ui-rule in theme.css). */
+    background: var(--ui-rule);
   }
   .section-head > :global(h2),
   .section-head > :global(h3) {

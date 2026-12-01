@@ -8,11 +8,13 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ### Changed
 
+- The overlay and the mini HUD take the look of the site: nearly square corners, tags in Cinzel caps, gold section rules with a diamond, and lighter marks inside the tags.
 - Wealth: the league's total wealth is the big number at the top, with an Exalted ⇄ Divine toggle (converted at the selected league's rate, remembered); the chart, tiles and history follow the same unit.
 - exiled moves to **exiledoverlay.com** (site, updates and data) and `api.exiledoverlay.com` (telemetry). The old addresses keep working, so versions already installed keep updating.
 
 ### Added
 
+- **Undo** after removing the build, deleting a Wealth snapshot, clearing the inventory memory, removing the API key or forgetting a character: a toast with "Undo" for about 6 seconds; nothing is deleted until it goes away.
 - **Capture gear** (Build tab): a guided walk over the character's slots. Open the character panel (C), hover each item and press the price-check hotkey; the items are saved per character and become the gear the Build, Upgrades and Craft tabs use. Each slot shows how old its capture is and can be captured again. Exiled cannot see the character panel, so nothing updates until you capture again; the passive tree still comes from your Path of Building code.
 - A **Craft** tab: choose what to craft from the last price-checked item, a slot of your build, or a custom item you build by hand (class, base type, item level, mods with a tier each, optionally one fractured or desecrated), with the checks on what an item can hold. "Change item" goes back to the choice.
 

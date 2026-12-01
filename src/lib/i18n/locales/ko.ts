@@ -1465,4 +1465,10 @@ export const ko: Catalog = {
   "f2.notGame": "게임이 포커스를 잃었습니다. 게임을 클릭하고 F2를 누르세요.",
   "quote.uniqueBaseTip": "poe2scout가 이름만으로 매긴 이 유니크의 가격으로, 롤과 무관한 하한선입니다. 이 아이템의 가격은 롤 기반 거래 검색에서 나옵니다.",
   "quote.uniqueBase": "유니크 기준 가격",
+  "undo.action": "실행 취소",
+  "undo.build": "빌드를 제거했습니다",
+  "undo.wealth": "기록을 삭제했습니다",
+  "undo.inventory": "인벤토리 기억을 지웠습니다",
+  "undo.apiKey": "API 키를 삭제했습니다",
+  "undo.character": "캐릭터 장비를 삭제했습니다",
 };

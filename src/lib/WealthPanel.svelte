@@ -22,6 +22,7 @@
   import { gameName } from "./i18n/gameNames.svelte";
   import { commandErrorText, errorCode } from "./i18n/errors";
   import type { WealthSnapshot, WealthView } from "./types";
+  import { deferDestructive, flush, isPending, undo } from "./undo.svelte";
 
   let {
     clickThrough,
@@ -68,7 +69,10 @@
   // league selected in Settings, so no other league's snapshots or counts reach here.
   const league = $derived(data?.league ?? "");
   const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
-  const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
+  // A snapshot whose delete can still be undone is shown as gone (src/lib/undo.svelte.ts).
+  const snapshots = $derived(
+    (data?.snapshots ?? []).filter((s) => sameLeague(s.league, league) && !isPending(`wealth:${s.at}`)),
+  );
 
   /** Parsed counts; null when one is not a whole number ≥ 0. */
   const parsed = $derived.by(() => {
@@ -88,6 +92,7 @@
     busy = true;
     error = null;
     try {
+      await flush("wealth:");
       data = await invoke<WealthView>("add_wealth_snapshot", { counts: parsed });
     } catch (e) {
       fail(e);
@@ -96,13 +101,24 @@
     }
   }
 
-  async function remove(at: number) {
-    try {
+  function remove(at: number) {
+    void deferDestructive(`wealth:${at}`, t("undo.wealth"), async () => {
       data = await invoke<WealthView>("delete_wealth_snapshot", { at });
-    } catch (e) {
-      fail(e);
-    }
+    }, { onError: fail });
   }
+
+  // A snapshot deleted from another instance of this view (the toast outlives it): read the
+  // snapshots again, leaving the counts being typed alone.
+  let revisionSeen = undo.revision;
+  $effect(() => {
+    const r = undo.revision;
+    if (r === revisionSeen) return;
+    revisionSeen = r;
+    invoke<WealthView>("get_wealth")
+      .then((v) => (data = v))
+      .catch(() => {});
+  });
+
 
   /** A snapshot value (in its own base unit) in `to`: divines at that snapshot's divine price
    * (same league), other units at today's rates of this league only; null when unknown. */

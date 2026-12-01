@@ -12,6 +12,7 @@
   import type { PriceOrigin } from "./domain";
   import { SETTINGS_EVENT, type Settings } from "./types";
   import Chip from "./ui/Chip.svelte";
+  import { isPending, undo } from "./undo.svelte";
 
   interface Props {
     /** Pre-fills the message box (never sent without a click). */
@@ -48,7 +49,12 @@
   let lines = $state<Line[]>([]);
   let input = $state("");
   let running = $state(false);
-  let hasKey = $state<boolean | null>(null);
+  let keySaved = $state<boolean | null>(null);
+  // A key whose removal can still be undone is treated as removed (src/lib/undo.svelte.ts).
+  const hasKey = $derived(keySaved && isPending("api-key") ? false : keySaved);
+  $effect(() => {
+    if (undo.revision) invoke<boolean>("has_api_key").then((h) => (keySaved = h)).catch(() => {});
+  });
   let settings = $state<Settings | null>(null);
   let list = $state<HTMLElement | null>(null);
 
@@ -63,14 +69,14 @@
       })
       .catch((e) => console.warn("could not read the chat", e));
     invoke<boolean>("has_api_key")
-      .then((h) => (hasKey = h))
-      .catch(() => (hasKey = false));
+      .then((h) => (keySaved = h))
+      .catch(() => (keySaved = false));
     invoke<Settings>("get_settings")
       .then((s) => (settings = s))
       .catch((e) => console.warn("could not read settings", e));
     const onSettings = (e: Event) => {
       settings = (e as CustomEvent<Settings>).detail;
-      invoke<boolean>("has_api_key").then((h) => (hasKey = h));
+      invoke<boolean>("has_api_key").then((h) => (keySaved = h));
     };
     window.addEventListener(SETTINGS_EVENT, onSettings);
     const unlisten = [
@@ -303,7 +309,7 @@
   }
   .suggest button {
     padding: 4px 12px;
-    border-radius: 16px;
+    border-radius: var(--radius-sm);
     font-size: var(--fs-sm);
     text-align: left;
   }
