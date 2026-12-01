@@ -48,6 +48,13 @@ pub struct SlotNeed {
     score: f64,
 }
 
+impl Upgrades {
+    /// The captured gear changed: the slots' needs of the last report no longer apply.
+    pub(crate) fn forget_needs(&self) {
+        *self.needs.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
 impl Default for Upgrades {
     fn default() -> Self {
         Self {

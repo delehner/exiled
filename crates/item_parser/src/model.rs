@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 /// An item as copied from the game with Ctrl+C (simple) or Ctrl+Alt+C (advanced).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Item {
     /// `Item Class:` header (e.g. "Body Armours", "Stackable Currency").
     pub item_class: Option<String>,
@@ -69,7 +69,7 @@ impl Rarity {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Requirements {
     pub level: Option<u32>,
     pub str: Option<u32>,
@@ -77,7 +77,7 @@ pub struct Requirements {
     pub int: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Property {
     pub name: String,
     /// Value with annotations such as "(augmented)" removed.
@@ -87,7 +87,7 @@ pub struct Property {
 }
 
 /// A skill granted by the item, from a `Grants Skill: Level 18 Eternal Rage` line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct GrantedSkill {
     /// Skill name (e.g. "Eternal Rage").
     pub name: String,
@@ -95,13 +95,13 @@ pub struct GrantedSkill {
     pub level: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct StackSize {
     pub current: u32,
     pub max: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModKind {
     Implicit,
@@ -116,7 +116,7 @@ pub enum ModKind {
 }
 
 /// One modifier. In advanced text a hybrid mod has several lines under one header.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Modifier {
     pub kind: ModKind,
     /// Affix name (e.g. "Merciless"), advanced text only.
@@ -132,7 +132,7 @@ pub struct Modifier {
     pub lines: Vec<ModLine>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct ModLine {
     /// Line as shown in game, without annotations and roll ranges.
     pub text: String,
@@ -143,7 +143,7 @@ pub struct ModLine {
 
 /// A numeric value in a mod line, with its roll range when the advanced text shows it.
 /// `min <= max` even when the game shows the range reversed (`79(80-70)% reduced ...`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 pub struct Roll {
     pub value: f64,
     pub min: Option<f64>,

@@ -10,6 +10,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
+  import CapturePanel from "./CapturePanel.svelte";
+  import { gear } from "./gear.svelte";
   import Chip from "./Chip.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
@@ -21,6 +23,26 @@
   let code = $state("");
   let error = $state<string | null>(null);
   let tradeEnabled = $state(false);
+  // A guided gear capture is running: the capture panel has the slot grid then.
+  const capturing = $derived(gear.info?.session != null);
+  // The build shown follows the gear in use: a capture or another character changes it.
+  const gearKey = $derived.by(() => {
+    const info = gear.info;
+    const a = info?.characters.find((c) => c.name === info.active);
+    return `${info?.active ?? ""}:${a?.updated_at ?? 0}`;
+  });
+  let gearSeen: string | null = null;
+  $effect(() => {
+    const key = gearKey;
+    if (gearSeen !== null && gearSeen !== key) {
+      invoke<BuildSummary | null>("get_build")
+        .then((b) => (build = b))
+        .catch((e: unknown) => (error = String(e)));
+    }
+    gearSeen = key;
+  });
+  // Gear captured without a Path of Building code: the passive tree and skills are still to import.
+  const hasCode = $derived(gear.info?.has_code ?? true);
 
   $effect(() => {
     invoke<BuildSummary | null>("get_build")
@@ -70,7 +92,10 @@
 
   {#if !loaded}
     <p class="muted">{t("common.loading")}</p>
-  {:else if !build || changing}
+  {:else if !changing}
+    <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
+  {/if}
+  {#if loaded && (!build || changing)}
     <label for="pob-code" class="muted">
       {t("build.paste")}
     </label>
@@ -99,7 +124,7 @@
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  {#if build && !changing}
+  {#if build && !changing && !capturing}
     <header class="who">
       <span class="emblem" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" focusable="false"
@@ -115,8 +140,12 @@
       </div>
     </header>
     <div class="actions">
-      <button onclick={() => (changing = true)}>{t("build.change")}</button>
-      <button onclick={clear}>{t("build.remove")}</button>
+      {#if hasCode}
+        <button onclick={() => (changing = true)}>{t("build.change")}</button>
+        <button onclick={clear}>{t("build.remove")}</button>
+      {:else}
+        <button onclick={() => (changing = true)}>{t("gear.treeImport")}</button>
+      {/if}
     </div>
 
     <details>
@@ -132,7 +161,9 @@
       </ul>
     </details>
 
-    <BuildCostPanel equipment={build.equipment} {clickThrough} {tradeEnabled} {onopensettings} />
+    {#key gearKey}
+      <BuildCostPanel equipment={build.equipment} {clickThrough} {tradeEnabled} {onopensettings} />
+    {/key}
   {/if}
 </section>
 

@@ -1,0 +1,272 @@
+<script lang="ts">
+  // Guided gear capture: the game cannot be read, so the player hovers each slot of the
+  // character panel and presses the price-check hotkey (the same single Ctrl+C as always);
+  // while this walk runs, the item goes to the slot asked for instead of the item view. The
+  // panel says what the app cannot do: it does not notice the character panel opening or
+  // changing, so what it shows is only as fresh as the capture.
+  import { invoke } from "@tauri-apps/api/core";
+  import { t } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { slotName } from "./i18n/names";
+  import { currentHotkeys } from "./hotkeys.svelte";
+  import { CLASS_SUGGESTIONS } from "./classes";
+  import { gear, listenGear, activeCharacter, ageDays } from "./gear.svelte";
+  import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
+  import type { StepState } from "./types";
+
+  let { clickThrough, onimporttree }: { clickThrough: boolean; onimporttree: () => void } = $props();
+
+  const info = $derived(gear.info);
+  const session = $derived(info?.session ?? null);
+  const active = $derived(activeCharacter(info));
+  let error = $state<string | null>(null);
+  let asking = $state(false);
+  let chosen = $state("");
+  let newName = $state("");
+  let newClass = $state("");
+
+  $effect(() => {
+    listenGear();
+  });
+
+  const STATE_KEY: Record<StepState, "gear.state.pending" | "gear.state.current" | "gear.state.captured" | "gear.state.skipped"> = {
+    pending: "gear.state.pending",
+    current: "gear.state.current",
+    captured: "gear.state.captured",
+    skipped: "gear.state.skipped",
+  };
+
+  async function call(cmd: string, args?: Record<string, unknown>) {
+    error = null;
+    try {
+      await invoke(cmd, args);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function start(who?: { name: string; class: string }) {
+    error = null;
+    try {
+      await invoke("capture_start", { name: who?.name ?? null, class: who?.class ?? null, slot: null });
+      asking = false;
+    } catch (e) {
+      if (String(e) === "unknown_character") {
+        openAsking();
+      } else {
+        error = t("gear.error", { message: String(e) });
+      }
+    }
+  }
+
+  function openAsking() {
+    asking = true;
+    const first = info?.characters[0];
+    chosen = info?.active ?? first?.name ?? "";
+    newName = "";
+    newClass = info?.log_class ?? "";
+  }
+
+  function begin() {
+    const log = info?.log_character;
+    if (log) void start(log);
+    else openAsking();
+  }
+
+  function submitWho() {
+    const saved = info?.characters.find((c) => c.name === chosen);
+    if (chosen && saved) void start({ name: saved.name, class: saved.class });
+    else if (newName.trim() && newClass.trim()) void start({ name: newName.trim(), class: newClass.trim() });
+  }
+
+  const canStart = $derived(
+    (!!chosen && !!info?.characters.some((c) => c.name === chosen)) || (!!newName.trim() && !!newClass.trim()),
+  );
+
+  const cells = $derived<SlotCell[]>(
+    (session?.steps ?? []).map((s) => ({
+      slot: s.slot,
+      item: s.item,
+      icon: null,
+      rarity: s.rarity,
+      need: "unknown" as const,
+      capture: s.state,
+      note: s.state === "captured" && s.item ? `✓ ${s.item}` : t(STATE_KEY[s.state]),
+    })),
+  );
+  const done = $derived(session ? session.steps.filter((s) => s.state === "captured" || s.state === "skipped").length : 0);
+  const anyCaptured = $derived(session?.steps.some((s) => s.state === "captured" || s.state === "skipped") ?? false);
+
+  function when(at: number): string {
+    const days = ageDays(info?.now ?? at, at);
+    return days === 0 ? t("gear.today") : t("gear.ago", { count: days });
+  }
+  const newest = $derived(active?.slots.length ? Math.max(...active.slots.map((s) => s.captured_at)) : null);
+  const oldest = $derived(active?.slots.length ? Math.min(...active.slots.map((s) => s.captured_at)) : null);
+</script>
+
+<section class="gear" aria-labelledby="gear-title">
+  <h3 id="gear-title">{t("gear.title")}</h3>
+
+  {#if session}
+    <div class="walk" role="group" aria-label={t("gear.panelLabel")}>
+      <p class="who">{t("gear.character", { name: session.character.name, class: session.character.class })}</p>
+      {#if session.current}
+        <p class="step" role="status">
+          <Rich text={currentHotkeys.price_check ? t("gear.instruction", { slot: slotName(session.current) }) : t("gear.noHotkey", { slot: slotName(session.current) })}>
+            {#snippet key()}<kbd>{currentHotkeys.price_check}</kbd>{/snippet}
+          </Rich>
+        </p>
+        <p class="muted">{t("gear.step", { done: Math.min(done + 1, session.steps.length), total: session.steps.length })}</p>
+      {:else}
+        <p class="step" role="status">{t("gear.doneTitle")}</p>
+      {/if}
+
+      {#if session.mismatch}
+        <div class="alert" role="alert">
+          <p>{t("gear.mismatch", { item: session.mismatch.item, class: session.mismatch.item_class ?? "?", slot: slotName(session.mismatch.slot) })}</p>
+          <div class="row">
+            <button onclick={() => call("capture_confirm")}>{t("gear.mismatchKeep")}</button>
+            <button onclick={() => call("capture_reject")}>{t("gear.mismatchRetry")}</button>
+          </div>
+        </div>
+      {:else if gear.notice === "not_item"}
+        <p class="note" role="status">{t("gear.notItem")}</p>
+      {/if}
+
+      <SlotGrid {cells} selected={session.current} onselect={(slot) => call("capture_redo", { slot })} />
+      {#if !session.single}<p class="muted">{t("gear.hintClick")}</p>{/if}
+
+      <div class="row">
+        {#if session.current}
+          <button onclick={() => call("capture_skip")}>{t("gear.skip")}</button>
+        {/if}
+        <button onclick={() => call("capture_back")} disabled={!anyCaptured}>{t("gear.back")}</button>
+        {#if session.done}
+          <button class="primary" onclick={() => call("capture_finish", { early: false })}>{t("gear.save")}</button>
+        {:else if anyCaptured && !session.single}
+          <button onclick={() => call("capture_finish", { early: true })}>{t("gear.saveSoFar")}</button>
+        {/if}
+        <button onclick={() => call("capture_cancel")}>{t("gear.cancel")}</button>
+      </div>
+      {#if session.done && !session.single && !info?.has_code}
+        <div class="tree">
+          <h4>{t("gear.treeTitle")}</h4>
+          <p class="muted">{t("gear.treeBody")}</p>
+          <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
+        </div>
+      {/if}
+    </div>
+  {:else if asking}
+    <form
+      class="ask"
+      onsubmit={(e) => {
+        e.preventDefault();
+        submitWho();
+      }}
+    >
+      <h4>{t("gear.who.title")}</h4>
+      <p class="muted">{t("gear.who.help")}</p>
+      {#if info?.characters.length}
+        <label for="gear-saved">{t("gear.who.saved")}</label>
+        <select id="gear-saved" bind:value={chosen}>
+          {#each info.characters as c (c.name)}
+            <option value={c.name}>{t("gear.character", { name: c.name, class: c.class })}</option>
+          {/each}
+          <option value="">{t("gear.who.new")}</option>
+        </select>
+      {/if}
+      {#if !chosen}
+        <label for="gear-name">{t("gear.who.name")}</label>
+        <input id="gear-name" type="text" bind:value={newName} maxlength="40" autocomplete="off" spellcheck="false" />
+        <label for="gear-class">{t("gear.who.class")}</label>
+        <input id="gear-class" type="text" list="gear-classes" bind:value={newClass} maxlength="40" autocomplete="off" />
+        <datalist id="gear-classes">{#each CLASS_SUGGESTIONS as c}<option value={c}></option>{/each}</datalist>
+      {/if}
+      <div class="row">
+        <button class="primary" type="submit" disabled={!canStart || clickThrough}>{t("gear.who.start")}</button>
+        <button type="button" onclick={() => (asking = false)}>{t("gear.cancel")}</button>
+      </div>
+    </form>
+  {:else}
+    {#if active}
+      <p class="who">{t("gear.character", { name: active.name, class: active.class })}</p>
+      {#if newest !== null && oldest !== null}
+        <p class="muted">
+          {t("gear.captured", { when: when(newest) })}{#if oldest !== newest}{" · "}{t("gear.oldest", { when: when(oldest) })}{/if}
+        </p>
+      {/if}
+    {:else}
+      <p class="muted">{t("gear.none")}</p>
+    {/if}
+    <p class="note">{t("gear.notDetected")}</p>
+    <div class="row">
+      <button class="primary" onclick={begin} disabled={clickThrough}>{active ? t("gear.captureAgain") : t("gear.capture")}</button>
+      {#if active && !info?.has_code}
+        <button onclick={onimporttree} disabled={clickThrough}>{t("gear.treeImport")}</button>
+      {/if}
+    </div>
+    {#if info && info.characters.length > 1}
+      <label for="gear-active">{t("gear.active")}</label>
+      <select id="gear-active" value={info.active ?? ""} onchange={(e) => call("set_active_character", { name: e.currentTarget.value || null })}>
+        {#each info.characters as c (c.name)}
+          <option value={c.name}>{t("gear.character", { name: c.name, class: c.class })}</option>
+        {/each}
+      </select>
+    {/if}
+    {#if active}
+      <button class="link" onclick={() => call("forget_character", { name: active.name })}>{t("gear.forget")}</button>
+    {/if}
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+</section>
+
+<style>
+  .gear {
+    display: grid;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 var(--space-3);
+    padding: var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  h3,
+  h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    color: var(--heading-fg);
+  }
+  p {
+    margin: 0;
+  }
+  .who {
+    font-weight: 700;
+    color: var(--heading-fg);
+  }
+  .step {
+    font-size: var(--fs-md);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .alert {
+    display: grid;
+    gap: 6px;
+    padding: var(--space-2);
+    border: 1px solid var(--warn);
+    border-radius: var(--radius-sm);
+  }
+  .ask {
+    display: grid;
+    gap: 6px;
+  }
+  .tree {
+    display: grid;
+    gap: 6px;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+  }
+</style>

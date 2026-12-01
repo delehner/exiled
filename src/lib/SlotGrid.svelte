@@ -12,12 +12,16 @@
     icon: string | null;
     rarity: string | null;
     need: Need;
+    /** Progress of a guided gear capture: the slot waited for, taken or skipped. */
+    capture?: "pending" | "current" | "captured" | "skipped";
+    /** A short line under the slot name (capture state, "captured 3 days ago"); text, never colour alone. */
+    note?: string;
   }
 
   // The equipment as a paper doll: one button per slot, with the item's icon, the slot name,
   // a price line from `price`, and a coloured bottom edge plus 1-3 arrows for how much the slot
   // needs an upgrade (colour is never alone: the arrows and the cell's text say it too).
-  // Empty core slots are drawn dashed; other equipped slots (swaps, flasks, charms) follow.
+  // During a guided gear capture the cells carry its progress (`capture`, `note`). Empty core slots are drawn dashed; other equipped slots (swaps, flasks, charms) follow.
   let {
     cells,
     selected = null,
@@ -74,16 +78,19 @@
       type="button"
       class="slot {empty ? 'none' : c.need}"
       class:sel={selected === c.slot}
+      class:cur={c.capture === "current"}
+      class:skip={c.capture === "skipped"}
       class:extra={!(c.slot in CORE)}
       style:grid-area={CORE[c.slot]}
       aria-pressed={selected === c.slot}
-      aria-label={empty ? `${slotName(c.slot)}: ${t("slotGrid.empty")}` : [`${slotName(c.slot)}: ${c.item}`, needText(c.need), priceText?.(c)].filter(Boolean).join(", ")}
+      aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? null : needText(c.need), c.note, priceText?.(c)].filter(Boolean).join(", ")}
       onclick={() => onselect(c.slot)}
     >
       <span class="ico {c.rarity ?? ''}">
         {#if c.icon}<GameIcon url={c.icon} alt="" size="100%">{#snippet fallback()}{@render glyph(c.slot)}{/snippet}</GameIcon>{:else}{@render glyph(c.slot)}{/if}
       </span>
       <span class="sn">{slotName(c.slot)}</span>
+      {#if c.note}<span class="nt">{c.note}</span>{/if}
       {#if !empty}
         <span class="pr"
           >{#if c.need !== "unknown"}<span class="arrows" aria-hidden="true">{ARROWS[c.need]}</span>{/if}{#if price}{@render price(c)}{/if}</span
@@ -143,6 +150,16 @@
     background: transparent;
     color: var(--text-muted);
   }
+  .slot.cur {
+    border-color: var(--focus);
+    border-bottom-color: var(--focus);
+    border-style: solid;
+    background: var(--surface-active);
+    color: var(--text);
+  }
+  .slot.skip {
+    opacity: 0.6;
+  }
   .slot.sel {
     outline: 2px solid var(--focus);
     outline-offset: 1px;
@@ -171,6 +188,14 @@
     font-size: var(--fs-xs);
     line-height: 1.2;
     text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .nt {
+    max-width: 100%;
+    font-size: var(--fs-2xs);
+    line-height: 1.2;
+    text-align: center;
+    color: var(--text-muted);
     overflow-wrap: anywhere;
   }
   .pr {

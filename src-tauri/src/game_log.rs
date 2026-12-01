@@ -191,9 +191,13 @@ fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_w
     if let log_watcher::WatchStatus::Error(e) = &snapshot.status {
         log::warn!("game log unreadable: {e}");
     }
+    let progress = snapshot.progress.clone();
     inner.status = LogStatus::Watching(snapshot);
     // Under the lock, so a restart's status is never overtaken by an older report.
     let _ = app.emit(EVENT, with_manual(&inner.status, inner.manual.as_ref()));
+    drop(inner);
+    // Not under the lock: it reads the log status itself.
+    crate::gear::on_log_progress(app, &progress);
 }
 
 #[cfg(test)]
