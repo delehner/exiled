@@ -1002,9 +1002,12 @@ impl Pricer {
             Ok(league) => self.scout.snapshot(league).await,
             Err(e) => Err(e),
         };
-        *lock(&self.scout_failed_at) = result.is_err().then(Instant::now);
-        // The league may have changed in Settings during the requests.
+        // The league may have changed in Settings during the requests: then this
+        // result (and its failure) is of a league nobody targets any more.
         let same = self.generation.load(std::sync::atomic::Ordering::SeqCst) == generation;
+        if same {
+            *lock(&self.scout_failed_at) = result.is_err().then(Instant::now);
+        }
         let target = self.target_league();
         let mut cache = lock(&self.cache);
         match result {
@@ -1034,7 +1037,9 @@ impl Pricer {
                     return Ok(());
                 }
                 *cache = None;
-                *lock(&self.last_scout_error) = Some(e.clone());
+                if same {
+                    *lock(&self.last_scout_error) = Some(e.clone());
+                }
                 Err(e)
             }
         }
@@ -2163,6 +2168,58 @@ mod tests {
             lock(&pricer.cache).is_none(),
             "A's download is not B's prices"
         );
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_that_raced_a_league_change_does_not_block_the_new_league() {
+        let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let wait = gate.clone();
+        let reached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = reached.clone();
+        let server = test_server::TestServer::start(move |_, path| {
+            if path == "/poe2/Leagues" {
+                // The first list (A's download) is held until the test changed the league.
+                if !seen.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    wait.wait();
+                }
+                return (
+                    200,
+                    r#"[{"Value":"B","IsCurrent":true,"DivinePrice":100.0,"BaseCurrencyText":"Exalted Orb"}]"#.into(),
+                );
+            }
+            if path.contains("/Currencies/ByCategory?category=currency&") {
+                return (
+                    200,
+                    r#"{"Pages":1,"Items":[{"Text":"Chaos Orb","CurrentPrice":2.0}]}"#.into(),
+                );
+            }
+            (200, r#"{"Pages":1,"Items":[]}"#.into())
+        });
+        let config = Config {
+            league: Some("A".into()),
+            ..scout_config(&server.url, Duration::ZERO)
+        };
+        let pricer = std::sync::Arc::new(pricer_with(config, fake_rare()));
+        let task = tokio::spawn({
+            let pricer = pricer.clone();
+            async move { chaos_league(&pricer).await }
+        });
+        while !reached.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(pricer.set_league(Some("B".into())));
+        tokio::task::spawn_blocking(move || gate.wait())
+            .await
+            .unwrap();
+        let err = task.await.unwrap().unwrap_err();
+        assert!(
+            matches!(&err, Error::LeagueNotFound(l) if l == "A"),
+            "{err:?}"
+        );
+        // A's failure is not remembered as B's: B is tried right away.
+        assert!(lock(&pricer.scout_failed_at).is_none());
+        assert!(lock(&pricer.last_scout_error).is_none());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "B");
     }
 
     #[tokio::test]

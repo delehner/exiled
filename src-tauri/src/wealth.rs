@@ -149,8 +149,9 @@ fn view(league: &str, log: &WealthLog, gear: Option<GearLine>) -> WealthView {
 }
 
 /// The league Wealth reads and writes now: the one selected in Settings, else the single
-/// current league (never a cached snapshot's league; none decidable = `no_league`). Entries of an older file that name no league move into it the
-/// first time it is known (saved right away). Never another league.
+/// current league (never a cached snapshot's league; none decidable = `no_league`).
+/// Entries of an older file that name no league move into it the first time it is known
+/// (saved right away). Never another league.
 async fn selected_league(state: &Arc<State>) -> Result<String, WealthError> {
     let league = crate::builds::current_league(state)
         .await
