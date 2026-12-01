@@ -147,8 +147,10 @@ impl GameLog {
 
         let mut inner = self.lock();
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        // Dropping the handle stops the old thread.
+        // Dropping the handle stops the old thread. Nobody is known in the new session: the
+        // live passive tree starts over from the log, before the new watcher reports.
         inner.handle = None;
+        crate::passives::on_log_restart(app);
         inner.manual = None;
         inner.status = match (settings.log_enabled, path) {
             (false, _) => LogStatus::Off,
@@ -156,11 +158,15 @@ impl GameLog {
             (true, Some(path)) => {
                 let weak = Arc::downgrade(self);
                 let reporter = app.clone();
-                match log_watcher::spawn(
+                let (events_log, events_app) = (weak.clone(), app.clone());
+                match log_watcher::spawn_with_events(
                     path.clone(),
                     log_watcher::TailOptions::default(),
                     POLL,
                     move |snapshot| report(&weak, &reporter, generation, snapshot),
+                    move |events, backfill| {
+                        report_events(&events_log, &events_app, generation, events, backfill);
+                    },
                 ) {
                     Ok(handle) => inner.handle = Some(handle),
                     Err(e) => log::warn!("could not start the game log watcher: {e}"),
@@ -178,6 +184,25 @@ impl GameLog {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Passes the log's events to the live passive tree, unless the watcher was replaced.
+fn report_events(
+    log: &Weak<GameLog>,
+    app: &AppHandle,
+    generation: u64,
+    events: &[log_watcher::Event],
+    backfill: bool,
+) {
+    let Some(log) = log.upgrade() else {
+        return;
+    };
+    if log.generation.load(Ordering::SeqCst) != generation {
+        return;
+    }
+    drop(log);
+    crate::passives::on_events(app, events, backfill);
+    crate::telemetry::on_log_events(app, events, backfill);
 }
 
 fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_watcher::Snapshot) {

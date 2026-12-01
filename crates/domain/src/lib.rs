@@ -41,6 +41,7 @@ pub mod capture;
 pub mod catalog;
 pub mod craft;
 pub mod guide;
+pub mod kind;
 pub mod price;
 pub mod progress;
 pub mod slot;
@@ -60,7 +61,7 @@ pub use craft::{
 };
 pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
-pub use progress::CharacterProgress;
+pub use progress::{CharacterProgress, PassiveChange};
 pub use telemetry::events::{EventRecord, TelemetryEvent};
 pub use telemetry::{TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin};
 pub use text::Text;

@@ -1,5 +1,5 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
-import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Settings, type WealthView } from "../../../src/lib/types";
+import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
 import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
 const LEAGUE = "Standard";
@@ -600,6 +600,33 @@ export const COMMANDS: Record<string, unknown> = {
     progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79 },
   },
   get_build: BUILD,
+  classify_item: (args: unknown) => {
+    const cls = (args as { item: { item_class: string | null } }).item.item_class ?? "";
+    const [kind, actions] = KIND_OF[cls] ?? ["gear", ["filters", "price", "listings", "craft", "buy", "use_as_current", "set_build_target"]];
+    const gear = kind === "gear";
+    return { kind, actions, uncut: false, slots: gear ? ["Ring 1", "Ring 2"] : [], effect: kind === "rune" ? [] : [] };
+  },
+  get_build_targets: ["Helmet"],
+  gem_in_build: { name: "Lightning Arrow", uses: [{ label: null, skills: ["Lightning Arrow"], main: true, support: false }], local: false },
+  // ?tree=none|diverged|dropped: the live passive tree states of the Build view.
+  get_live_tree: () => {
+    const state = new URLSearchParams(location.search).get("tree");
+    const recent = [
+      { allocate: true, name: "Careful Aim" },
+      { allocate: true, name: "Heavy Ammunition" },
+      { allocate: false, name: "Movement Speed" },
+      { allocate: true, name: "Adrenaline Rush" },
+      { allocate: true, name: "Stun Buildup" },
+    ];
+    return {
+      has_tree: true,
+      changes: state === "none" ? 0 : 12,
+      recent: state === "none" ? [] : recent,
+      diverged: state === "diverged",
+      pending: 0,
+      dropped: state === "dropped" ? 3 : 0,
+    };
+  },
   get_gear: () => {
     const done = { "Weapon 1": "Gale Thirst", Helmet: "Corpse Visor" };
     const session = (mismatch: boolean) => ({
@@ -614,6 +641,7 @@ export const COMMANDS: Record<string, unknown> = {
     if (GEAR_STATE === "mismatch") return savedGear(session(true));
     if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye" };
     if (GEAR_STATE === "saved") return savedGear(null);
+    if (GEAR_STATE === "both") return { ...savedGear(null), has_code: true };
     return { ...savedGear(null), active: null, characters: [], has_code: true };
   },
   capture_start: () => {
@@ -622,7 +650,37 @@ export const COMMANDS: Record<string, unknown> = {
   },
   item_slots: ["Ring 1", "Ring 2"],
   get_build_verdict: VERDICT,
-  get_build_cost: BUILD_COST,
+  get_build_cost: (args: unknown) => {
+    if ((args as { set?: string } | undefined)?.set !== "gear") return BUILD_COST;
+    const cheap = { ...BUILD_COST, slots: BUILD_COST.slots.slice(1, 4).map((sc) => ({ ...sc, name: "Worn " + sc.name })) };
+    return { ...cheap, totals: { budget: { value: 60, missing: 0 }, recommended: { value: 165, missing: 0 }, ideal: { value: 830, missing: 0 } } };
+  },
+  get_current_equipment: [
+    eq("Helmet", 101, "Worn Visor", "Trapper Hood", "rare"),
+    eq("Body Armour", 102, "Old Shell", "Hunter Hood Coat", "rare"),
+    eq("Gloves", 103, "Plain Bracers", "Firm Bracers", "magic"),
+    eq("Boots", 104, "Wanderlust", "Lattice Sandals", "unique"),
+  ],
+  compare_gear: [
+    { slot: "Weapon 1", current: null, current_rarity: null, build: "Gale Thirst", build_rarity: "rare", comparison: null },
+    {
+      slot: "Helmet",
+      current: "Worn Visor",
+      current_rarity: "rare",
+      build: "Corpse Visor",
+      build_rarity: "rare",
+      comparison: {
+        slot: "Helmet",
+        deltas: [
+          { template: "+# to maximum Life", current: 90, candidate: 62, target: 90 },
+          { template: "+#% to Lightning Resistance", current: 35, candidate: 12, target: 35 },
+        ],
+        meets_target: false,
+        score: -8,
+      },
+    },
+    { slot: "Boots", current: "Wanderlust", current_rarity: "unique", build: "Wanderlust", build_rarity: "unique", comparison: { slot: "Boots", deltas: [], meets_target: true, score: 0 } },
+  ],
   get_build_price_state: { running: false, cancelling: false, progress: null },
   get_game_names: { "Orb of Alchemy": "Orbe de Alquimia" },
   craft_start: { source: { kind: "slot", slot: "Weapon 1" }, name: "Gale Thrower", target: CRAFT_TARGET, reason: null },
@@ -835,6 +893,32 @@ export const COMMANDS: Record<string, unknown> = {
 
 const SELECTED_ONLY = new URLSearchParams(location.search).get("state") === "selected";
 
+// ?item=gem|rune|waystone|unknown|currency (with &state=selected): the hub for each kind of item.
+const ITEM_KIND = new URLSearchParams(location.search).get("item");
+const base = { ...ring, modifiers: [], item_level: null, stack_size: null, corrupted: false, unidentified: false };
+const OTHER_ITEMS: Record<string, Item> = {
+  gem: { ...base, item_class: "Skill Gems", rarity: "gem", name: null, base_type: "Lightning Arrow", gem_level: 18, quality: 12 } as Item,
+  rune: {
+    ...base,
+    item_class: "Augment",
+    rarity: "currency",
+    name: null,
+    base_type: "Farrul's Rune of the Hunt",
+    stack_size: { current: 2, max: 10 },
+    properties: [{ name: "Martial Weapon", value: "50% increased Attack Damage against Rare or Unique Enemies", augmented: false }],
+  } as Item,
+  waystone: { ...base, item_class: "Waystones", rarity: "rare", name: "Gloom Pit", base_type: "Waystone (Tier 6)", item_level: 76 } as Item,
+  currency: { ...base, item_class: "Stackable Currency", rarity: "currency", name: null, base_type: "Divine Orb", stack_size: { current: 3, max: 20 } } as Item,
+  unknown: { ...base, item_class: "Pieces of Cheese", rarity: "normal", name: null, base_type: "Old Cheese" } as Item,
+};
+const KIND_OF: Record<string, [string, string[]]> = {
+  "Skill Gems": ["skill_gem", ["price", "gem_info", "gem_in_build", "add_gem_to_build"]],
+  Augment: ["rune", ["price", "update_wealth", "what_it_does"]],
+  Waystones: ["waystone", ["filters", "price", "listings", "craft", "buy"]],
+  "Stackable Currency": ["currency", ["price", "update_wealth"]],
+  "Pieces of Cheese": ["unknown", ["not_copyable"]],
+};
+
 export const EVENTS: Record<string, unknown> = {
-  check: SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
+  check: ITEM_KIND && OTHER_ITEMS[ITEM_KIND] ? { status: "parsed", item: OTHER_ITEMS[ITEM_KIND], pricing: false } : SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
 };

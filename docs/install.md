@@ -80,6 +80,8 @@ Click the **Build** tab under the overlay header. In Path of Building (PoE 2), o
 
 The table shows each slot's three prices and the totals (in divines above one divine); a "+N?" next to a total counts slots without a price (hover a cell for the reason). Searches run one at a time within the trade site's rate limit, so a build can take a few minutes: the overlay shows which slot it is searching and how long it waits. **Cancel** stops before the next search. Results are reused for 30 minutes, so **Price again** after a cancel only searches what is missing. If the trade site refuses a search (rate limit, error), the run stops and the rest stays "…"; try again later ([ADR 0006](adr/0006-build-cost-searches-on-click.md)). Jewels socketed in the passive tree are not priced yet.
 
+**Passive tree from the log:** import the build once; with **Read game log** on, the passives you allocate or refund while you play are applied to that tree, per character, and the Build tab shows "Tree: imported from PoB + N changes from the log" with the last changes. Atlas passives are ignored. The changes are saved in `%APPDATA%\com.delehner.exiled\passives.json`; **Re-import from PoB** (or any new import) starts clean. If a change does not fit the tree (refunding a passive that is not allocated), exiled says the tree may be out of date. The game log has no respec line, so a respec shows as refunds followed by allocations; weapon-set points are not told apart.
+
 ### Build guide
 
 With a build imported, click the **Guide** tab. It shows the next steps of the build at your level: passives to allocate, gems to add, swap or remove, and gear to look for. Tick a step when it is done (the marks stay on this computer); ticked steps move to **Show N steps marked done**, where you can untick them, and **Reset progress** (click twice) clears every mark. Gear steps have **Find an upgrade** and **Craft it** links; following them never searches the trade site.
@@ -212,7 +214,7 @@ What exiled does with the log:
 
 - It reads the game's own log file, `Client.txt`, once a second while the setting is on. Turn it off and reading stops.
 - It only reads: the file is opened with shared read access, never locked, written or truncated, so the game keeps writing it as usual. Reading the log never makes exiled do anything in the game.
-- It only uses level-up, zone and area-level lines; everything else in the file is skipped. At start it reads the last 512 KiB to find where you are; it never goes through the whole history.
+- It only uses level-up, zone, area-level and passive allocated/refunded lines; everything else in the file is skipped. At start it reads the last 512 KiB to find where you are; it never goes through the whole history.
 - Nothing read from the log leaves your machine.
 
 Where it looks when **Client.txt path** is empty:
@@ -241,7 +243,7 @@ What it does and doesn't do:
 - It runs only when you send a question. Nothing else (a hotkey, the game log, a timer) starts it. **Stop** cancels an answer; **New chat** forgets the conversation (it is kept in memory only, never saved).
 - Each question sends Anthropic your message, your imported build, and the items and prices the assistant looks up. It never reads the clipboard or the screen and never sends anything to the game.
 - **Let the assistant search trade** (off by default): with it on, and **Price rares with the trade site** on too, the assistant may run one trade search per question, for the first item it prices, within the trade site's rate limit and without retries. Off, it prices rares only when you price-check them.
-- **Share level and zone with the AI provider** (off by default): with it on, and **Read game log** on too, your level, class or ascendancy and current zone with its area level are sent to Anthropic when the assistant looks at your build or guide. Nothing else from the log, and never your character's name. Off, it asks you for your level.
+- **Share level, zone and passive changes with the AI provider** (off by default): with it on, and **Read game log** on too, your level, class or ascendancy, current zone with its area level and the names of the last passives you allocated or refunded are sent to Anthropic when the assistant looks at your build or guide. Nothing else from the log, and never your character's name. Off, it asks you for your level.
 - It never starts **Price this build**: it uses the last build price, or asks you to click the button.
 - Guide, upgrade and crafting answers come from the same features as their views: the guide's next steps, the upgrades plan for a budget and the Craft view's planner.
 

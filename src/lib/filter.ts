@@ -64,7 +64,27 @@ export type FilterReason =
   | "unique_mid"
   | "hide_useless";
 
-export type FilterWarningCode = "no_build" | "no_prices" | "unknown_class" | "nothing_to_hide";
+export type FilterWarningCode =
+  | "no_build"
+  | "no_prices"
+  | "unknown_class"
+  | "nothing_to_hide"
+  | "dropped_bases"
+  | "dropped_classes";
+
+export interface FilterWarning {
+  code: FilterWarningCode;
+  detail: string | null;
+  names: string[];
+}
+
+/** `filter_save` refusals the panel translates: `filter-save:<code>:<value>` from the shell. */
+export type FilterSaveRefusal = { code: "unknown_name" | "malformed_line"; value: string };
+
+export function parseSaveRefusal(message: string): FilterSaveRefusal | null {
+  const m = /^filter-save:(unknown_name|malformed_line):([\s\S]*)$/.exec(message);
+  return m ? { code: m[1] as FilterSaveRefusal["code"], value: m[2] } : null;
+}
 
 export interface GeneratedBlock {
   reason: FilterReason;
@@ -74,7 +94,7 @@ export interface GeneratedBlock {
 
 export interface Generated {
   blocks: GeneratedBlock[];
-  warnings: { code: FilterWarningCode; detail: string | null }[];
+  warnings: FilterWarning[];
   build_classes: string[];
   build_bases: string[];
   thresholds: { top: number; mid: number } | null;

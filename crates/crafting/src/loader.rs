@@ -151,6 +151,13 @@ pub struct Rules {
     /// Where each per-class cap comes from (a note per class of `class_limits`, hand-written).
     #[serde(default)]
     pub class_limits_sources: BTreeMap<String, String>,
+    /// Methods (currency ids) a class can't use at all, by class (Fracturing Orb on waystones
+    /// and tablets); into `ItemClass::excluded_methods`.
+    #[serde(default)]
+    pub class_excluded_methods: BTreeMap<String, Vec<String>>,
+    /// Where each exclusion comes from (a note per class of `class_excluded_methods`).
+    #[serde(default)]
+    pub class_excluded_methods_sources: BTreeMap<String, String>,
     /// One crafted and one desecrated mod per item, into `Dataset::limits`.
     #[serde(default)]
     pub limits: Limits,
@@ -285,6 +292,24 @@ impl League {
             None => Vec::new(),
         };
 
+        for class in rules.class_excluded_methods.keys() {
+            if !bases.classes.iter().any(|c| &c.id == class) {
+                return Err(err(
+                    "rules.json",
+                    format!("class_excluded_methods: unknown class `{class}`"),
+                ));
+            }
+            if rules
+                .class_excluded_methods_sources
+                .get(class)
+                .is_none_or(|s| s.trim().is_empty())
+            {
+                return Err(err(
+                    "rules.json",
+                    format!("class_excluded_methods: `{class}` needs a source note"),
+                ));
+            }
+        }
         for class in rules.class_limits.keys() {
             if !bases.classes.iter().any(|c| &c.id == class) {
                 return Err(err(
@@ -418,6 +443,15 @@ impl League {
             }
         }
 
+        for (class, ids) in &rules.class_excluded_methods {
+            if let Some(id) = ids.iter().find(|id| !methods.iter().any(|m| &m.id == *id)) {
+                return Err(err(
+                    "rules.json",
+                    format!("class_excluded_methods: `{class}`: unknown currency `{id}`"),
+                ));
+            }
+        }
+
         let dataset = Dataset {
             schema_version: SCHEMA_VERSION,
             source: format!(
@@ -440,6 +474,11 @@ impl League {
                 .into_iter()
                 .map(|c| ItemClass {
                     rarities: rules.class_limits.get(&c.id).copied(),
+                    excluded_methods: rules
+                        .class_excluded_methods
+                        .get(&c.id)
+                        .cloned()
+                        .unwrap_or_default(),
                     id: c.id,
                     name: c.name,
                     tags: Vec::new(),

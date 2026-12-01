@@ -131,7 +131,7 @@ impl TradeSource {
         let downloaded = async {
             let res = self.http.get(&url).send().await.map_err(unavailable)?;
             let res = check_status(res, Policy::Stats, &self.limiter).await?;
-            let body: StaticResponse = res.json().await.map_err(unavailable)?;
+            let body: StaticResponse = read_json(res).await?;
             Ok::<_, Error>(Arc::new(icons_of_static(&body)))
         }
         .await;
@@ -154,8 +154,7 @@ impl TradeSource {
         let url = format!("{}/api/trade2/data/stats", self.base_url);
         let res = self.http.get(&url).send().await.map_err(unavailable)?;
         let res = check_status(res, Policy::Stats, &self.limiter).await?;
-        let index =
-            StatIndex::from_response(res.json::<StatsResponse>().await.map_err(unavailable)?);
+        let index = StatIndex::from_response(read_json::<StatsResponse>(res).await?);
         if index.len() == 0 {
             return Err(Error::Rejected("empty stat list".into()));
         }
@@ -244,7 +243,7 @@ impl TradeSource {
         let res = check_status(res, Policy::Search, &self.limiter)
             .await
             .map_err(|e| unknown_league(e, league))?;
-        let search: SearchResponse = res.json().await.map_err(unavailable)?;
+        let search: SearchResponse = read_json(res).await?;
         if search.result.is_empty() || search.total == Some(0) {
             return Err(Error::NoListings);
         }
@@ -271,7 +270,7 @@ impl TradeSource {
         );
         let res = self.http.get(&url).send().await.map_err(unavailable)?;
         let res = check_status(res, Policy::Fetch, &self.limiter).await?;
-        res.json().await.map_err(unavailable)
+        read_json(res).await
     }
 
     fn page_url(&self, league: &str, search_id: &str) -> String {
@@ -564,6 +563,28 @@ fn rate_limited(wait: Duration) -> Error {
 
 /// No connection, timeout, error status or a body in another format: a short reason,
 /// never the URL.
+/// The body as `T`. An answer that is not what we read is told apart: a web page (a
+/// Cloudflare challenge or a maintenance page) or JSON of another shape (the trade site
+/// changed its format), never a bare decode error.
+async fn read_json<T: serde::de::DeserializeOwned>(res: reqwest::Response) -> Result<T, Error> {
+    let html = res
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("html"));
+    let bytes = res.bytes().await.map_err(unavailable)?;
+    serde_json::from_slice(&bytes).map_err(|_| {
+        Error::TradeUnavailable(
+            if html || bytes.trim_ascii_start().starts_with(b"<") {
+                "a web page instead of data"
+            } else {
+                "unexpected answer"
+            }
+            .into(),
+        )
+    })
+}
+
 fn unavailable(e: reqwest::Error) -> Error {
     Error::TradeUnavailable(http_reason(&e))
 }
@@ -993,7 +1014,12 @@ mod tests {
         for (status, body, reason) in [
             (503, "{}", "HTTP 503"),
             (502, "<html>bad gateway</html>", "HTTP 502"),
-            (200, "<html>maintenance</html>", "unexpected answer"),
+            (
+                200,
+                "<html>maintenance</html>",
+                "a web page instead of data",
+            ),
+            (200, "{\"unrelated\": true}", "unexpected answer"),
         ] {
             let (err, url) = search_with_answer(status, body).await;
             assert!(

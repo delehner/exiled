@@ -8,7 +8,7 @@
 //! to the game. It only surfaces what the log already shows the player.
 //!
 //! - [`parse_line`]: one log line → [`Event`] (level up, zone entered, area generated,
-//!   character select).
+//!   character select, passive skill allocated or unallocated).
 //! - [`Tailer`]: follows the file from its end, handling truncation and replacement.
 //! - [`LogWatcher`]: tailer + parser + current [`Progress`].
 //! - [`spawn`]: polls a [`LogWatcher`] on a background thread until the handle is dropped.
@@ -24,4 +24,6 @@ mod watch;
 pub use discover::{candidates, discover, steam_library_paths};
 pub use parse::{Event, parse_line};
 pub use tail::{TailOptions, Tailer};
-pub use watch::{LogWatcher, Progress, Snapshot, WatchHandle, WatchStatus, spawn};
+pub use watch::{
+    LogWatcher, Progress, Snapshot, WatchHandle, WatchStatus, spawn, spawn_with_events,
+};

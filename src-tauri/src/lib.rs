@@ -42,7 +42,9 @@ mod league;
 mod logging;
 mod money;
 mod overlay;
+mod passives;
 mod settings;
+mod targets;
 mod telemetry;
 mod updater;
 mod upgrades;
@@ -131,9 +133,16 @@ struct State {
     builds: builds::Builds,
     /// The character's captured gear and the guided capture (`gear.rs`).
     gear: gear::Gear,
+    /// The effect text of the last copied item (`item_parser::effect_lines`), for "what does it
+    /// do" on omens and the like; replaced on every press, never logged.
+    last_effect: Mutex<Vec<String>>,
+    /// The player's local edits of the build: wanted items, gems added by hand (`targets.rs`).
+    targets: targets::Targets,
     /// Wealth snapshots for the chart (`wealth.rs`).
     wealth: wealth::Wealth,
     game_log: Arc<game_log::GameLog>,
+    /// The passive tree kept up to date from the game log (`passives.rs`).
+    passives: passives::Passives,
     /// The last price check, already parsed (never the clipboard text), with its quote once
     /// priced. In memory only: a restart clears it. `None` until the first check, and after
     /// a check that found no item. The single source every feature reads: the links from
@@ -286,10 +295,13 @@ pub fn run() {
                 search_busy: AtomicBool::new(false),
                 builds,
                 gear: gear::Gear::load(&config_dir),
+                targets: targets::Targets::load(&config_dir),
                 wealth: wealth::Wealth::load(&config_dir),
                 game_log: Arc::default(),
+                passives: passives::Passives::load(&config_dir),
                 telemetry: telemetry::Telemetry::load(&data_dir),
                 last_check: Mutex::new(None),
+                last_effect: Mutex::new(Vec::new()),
                 vendor_selection: Mutex::new(vendor::Selection::default()),
                 check_seq: AtomicU64::new(0),
                 upgrades: upgrades::Upgrades::default(),
@@ -302,6 +314,7 @@ pub fn run() {
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             state.gear.push_to_builds(&state);
+            state.targets.push_to_builds(&state);
             app.manage(state.clone());
             app.manage(Arc::new(icons::IconCache::new(
                 &app.path().app_cache_dir()?,
@@ -391,6 +404,15 @@ pub fn run() {
             open_trade_page,
             price_guide_gear,
             gear::get_gear,
+            targets::classify_item,
+            targets::use_as_current,
+            targets::set_build_target,
+            targets::restore_build_target,
+            targets::get_build_targets,
+            targets::gem_in_build,
+            targets::add_gem_to_build,
+            gear::compare_gear,
+            gear::get_current_equipment,
             gear::capture_start,
             gear::capture_skip,
             gear::capture_empty,
@@ -404,6 +426,7 @@ pub fn run() {
             gear::set_active_character,
             gear::forget_character,
             builds::get_build,
+            passives::get_live_tree,
             builds::import_build,
             builds::clear_build,
             builds::get_build_cost,
@@ -1106,6 +1129,10 @@ fn price_check(app: &AppHandle) {
         {
             item = state.item_text.parse(&text, preferred);
         }
+        *state
+            .last_effect
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = item_parser::effect_lines(&text);
         drop(text);
         item.map_err(gear::PressError::Parse)
     });

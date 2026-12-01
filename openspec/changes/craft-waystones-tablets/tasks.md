@@ -7,3 +7,8 @@
 
 - [x] 2.1 Mods de waystone e de tablet só rolam na própria classe (`league_data`)
 - [x] 2.2 Planner mapeia waystones e cada tipo de tablet; texto de tablet sintético
+
+## 3. Métodos por classe
+
+- [x] 3.1 `class_excluded_methods` (com nota de fonte) nas regras, aplicado por `usable_on`, `Engine::check` e o modelo agrupado: sem Fracturing Orb em waystones e tablets, Divine permitido
+- [x] 3.2 Gerador falha se um mod ficar sem stat depois de tirar os marcadores

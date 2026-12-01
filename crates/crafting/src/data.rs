@@ -222,6 +222,10 @@ pub struct ItemClass {
     /// 2 prefixes + 2 suffixes on a rare).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rarities: Option<RarityLimits>,
+    /// Methods (by id; an omen variant `<id>+<omen>` follows its method) the class can't use
+    /// whatever the item (Fracturing Orb on waystones and tablets).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_methods: Vec<String>,
 }
 
 /// A base type (`"Plate Vest"`). An item's tags are its class tags plus these.

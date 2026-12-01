@@ -31,6 +31,12 @@ export interface Item {
   unidentified: boolean;
   stack_size: { current: number; max: number } | null;
   modifiers: Modifier[];
+  /** `Key: value` lines of the property sections (rune effects, gem stats). */
+  properties?: { name: string; value: string; augmented: boolean }[];
+  /** Level of a skill gem. */
+  gem_level?: number | null;
+  /** Quality in percent. */
+  quality?: number | null;
   /** Game client language of the copied text (item_parser::ClientLanguage); names are in English where known. */
   language: ClientLanguage;
 }
@@ -240,7 +246,7 @@ export interface Settings {
   assistant_model: string;
   /** "Let the assistant search trade": one search per message, only with trade on. Off by default. */
   assistant_trade: boolean;
-  /** "Share level and zone with the AI provider": only with the game log on. Off by default. */
+  /** "Share level, zone and passive changes with the AI provider": only with the game log on. Off by default. */
   assistant_share_progress: boolean;
   /** Crafting telemetry consent. Off by default; only the telemetry commands change it. */
   telemetry: TelemetryConsent;
@@ -405,6 +411,8 @@ export const SETTINGS_EVENT = "exiled:settings";
 /** Mirrors `builds::PriceState` (src-tauri/src/builds.rs). */
 export interface BuildPriceState {
   running: boolean;
+  /** The set the run prices. */
+  set: "build" | "gear";
   cancelling: boolean;
   progress: BuildProgress | null;
 }
@@ -594,3 +602,57 @@ export interface WealthView {
 export type BuildProgress =
   | { kind: "searching"; slot: string; tier: Tier; done: number; total: number }
   | { kind: "waiting"; wait_secs: number; done: number; total: number };
+
+/** `passives::LiveTreeInfo`: the passive tree as imported from Path of Building plus the game log's changes. */
+export interface LiveTreeInfo {
+  has_tree: boolean;
+  changes: number;
+  /** Newest first. */
+  recent: { allocate: boolean; name: string }[];
+  /** A change did not fit the allocation: the tree may be out of date. */
+  diverged: boolean;
+  /** Changes read before the character was known, waiting for its name. */
+  pending: number;
+  /** Changes dropped because the session ended before the character was known. */
+  dropped: number;
+}
+
+/** One slot of the Build view's "current vs build" comparison (`gear::SlotCompare`). */
+export interface SlotCompare {
+  slot: string;
+  current: string | null;
+  current_rarity: string | null;
+  build: string | null;
+  build_rarity: string | null;
+  comparison: {
+    slot: string;
+    deltas: { template: string; current: number | null; candidate: number | null; target: number | null }[];
+    meets_target: boolean;
+    score: number;
+  } | null;
+}
+
+/** What the item view needs to route a copied item (`targets::KindInfo`, `domain::kind`). */
+export type ItemKind =
+  | "gear" | "flask" | "charm" | "jewel" | "currency" | "omen" | "rune" | "soul_core"
+  | "skill_gem" | "support_gem" | "waystone" | "tablet" | "relic" | "key" | "logbook" | "quest" | "unknown";
+
+export type HubAction =
+  | "filters" | "price" | "listings" | "buy" | "craft" | "use_as_current" | "set_build_target"
+  | "update_wealth" | "gem_info" | "gem_in_build" | "add_gem_to_build" | "what_it_does" | "not_copyable";
+
+export interface KindInfo {
+  kind: ItemKind;
+  actions: HubAction[];
+  uncut: boolean;
+  /** Slots the item can be used in (rings: both; weapons: both sets). */
+  slots: string[];
+  /** The effect text of an omen, rune or soul core. */
+  effect: string[];
+}
+
+export interface GemCheck {
+  name: string;
+  uses: { label: string | null; skills: string[]; main: boolean; support: boolean }[];
+  local: boolean;
+}

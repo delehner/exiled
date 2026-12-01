@@ -12,6 +12,9 @@
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
   import CapturePanel from "./CapturePanel.svelte";
+  import TreeLive from "./TreeLive.svelte";
+  import GearCompare from "./GearCompare.svelte";
+  import type { EquippedItem } from "./types";
   import { gear } from "./gear.svelte";
   import Chip from "./Chip.svelte";
 
@@ -44,6 +47,20 @@
   });
   // Gear captured without a Path of Building code: the passive tree and skills are still to import.
   const hasCode = $derived(gear.info?.has_code ?? true);
+  // With an imported build and captured gear, both sets are kept side by side: the build's items,
+  // the character's current ones, and their comparison.
+  type Mode = "build" | "gear" | "compare";
+  let mode = $state<Mode>("build");
+  const hasGear = $derived(hasCode && !!gear.info?.active);
+  const shownMode = $derived<Mode>(hasGear ? mode : "build");
+  let current = $state<EquippedItem[]>([]);
+  $effect(() => {
+    void gearKey;
+    if (!hasGear) return;
+    invoke<EquippedItem[]>("get_current_equipment")
+      .then((e) => (current = e))
+      .catch((e) => console.warn("could not read the current gear", e));
+  });
 
   $effect(() => {
     invoke<BuildSummary | null>("get_build")
@@ -152,6 +169,8 @@
       {/if}
     </div>
 
+    {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
+
     <details>
       <summary>{t("build.skills", { count: build.skill_groups.length })}</summary>
       <ul class="groups">
@@ -165,9 +184,26 @@
       </ul>
     </details>
 
-    {#key gearKey}
-      <BuildCostPanel equipment={build.equipment} {clickThrough} {tradeEnabled} {onopensettings} />
-    {/key}
+    {#if hasGear}
+      <div class="modes" role="group" aria-label={t("cmp.modes")}>
+        {#each ["build", "gear", "compare"] as const as m}
+          <button class:on={shownMode === m} aria-pressed={shownMode === m} onclick={() => (mode = m)}>{t(`cmp.mode.${m}`)}</button>
+        {/each}
+      </div>
+    {/if}
+    {#if shownMode === "compare"}
+      {#key gearKey}<GearCompare />{/key}
+    {:else}
+      {#key `${gearKey}:${shownMode}`}
+        <BuildCostPanel
+          equipment={shownMode === "gear" ? current : build.equipment}
+          set={shownMode === "gear" ? "gear" : "build"}
+          {clickThrough}
+          {tradeEnabled}
+          {onopensettings}
+        />
+      {/key}
+    {/if}
   {/if}
 </section>
 
@@ -213,6 +249,15 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+  }
+  .modes {
+    display: flex;
+    gap: 4px;
+    margin: var(--space-2) 0;
+  }
+  .modes button.on {
+    background: var(--surface-active);
+    border-color: var(--focus);
   }
   .actions {
     display: flex;

@@ -33,6 +33,16 @@ const PROGRESS_EVENT: &str = "build-price";
 /// Event when a run ends: the `pricing::BuildCost`, or `null` when it ended without one.
 const DONE_EVENT: &str = "build-price-done";
 
+/// Which set of items a price run or a price read is about: the build's (the imported
+/// Path of Building build) or the gear the character wears (captured, `gear.rs`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceSet {
+    #[default]
+    Build,
+    Gear,
+}
+
 /// What `build.json` holds: the export code only.
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -48,13 +58,22 @@ pub struct Builds {
     current: Mutex<Option<Arc<build::Build>>>,
     /// The captured gear of the active character (`gear.rs`), put on the build.
     overlay: Mutex<Option<Overlay>>,
+    /// The player's own wanted items for slots of the imported build (`targets.rs`), with a
+    /// fingerprint for the price key.
+    targets: Mutex<(GearItems, String)>,
     /// The build with the overlay on it, until either changes.
     composed: Mutex<Option<Arc<build::Build>>>,
+    /// The allocated tree nodes from the import plus the game log's changes, when there are
+    /// any (`passives.rs`), and the build that has them, until either changes.
+    live: Mutex<Option<Vec<u32>>>,
+    live_built: Mutex<Option<(Arc<build::Build>, Arc<build::Build>)>>,
     /// Bumped by every change of the imported build or the overlay: a build composed
     /// from older inputs is never stored.
     generation: AtomicU64,
     /// Last build price result (also partial ones), until the build changes.
     cost: Mutex<Option<pricing::BuildCost>>,
+    /// Last price result of the captured gear (the "current" items), until the gear changes.
+    gear_cost: Mutex<Option<pricing::BuildCost>>,
     /// `build-price.json`: the last result per build and league.
     price_file: PathBuf,
     saved: Mutex<pricing::SavedBuildPrices>,
@@ -63,8 +82,20 @@ pub struct Builds {
     /// A price run in progress (subset of `busy`), and its last progress event.
     running: AtomicBool,
     progress: Mutex<Option<pricing::BuildProgress>>,
+    /// The set the running (or last) price run is for.
+    running_set: Mutex<PriceSet>,
     cancel: AtomicBool,
 }
+
+/// Payload of the `build-price-done` event.
+#[derive(Serialize, Clone)]
+struct PriceDone {
+    set: PriceSet,
+    cost: Option<pricing::BuildCost>,
+}
+
+/// Captured items by slot name.
+pub(crate) type GearItems = Vec<(String, item_parser::Item)>;
 
 /// The captured gear of the active character, as the build sees it. Its fingerprint is part
 /// of the key the build's price is saved under, so a price is never shown for other gear.
@@ -81,6 +112,8 @@ pub(crate) struct Overlay {
 #[derive(Serialize)]
 pub struct PriceState {
     running: bool,
+    /// The set the run prices.
+    set: PriceSet,
     cancelling: bool,
     progress: Option<pricing::BuildProgress>,
 }
@@ -121,14 +154,19 @@ impl Builds {
             stored_code: Mutex::new(stored_code),
             current: Mutex::new(None),
             overlay: Mutex::new(None),
+            targets: Mutex::new((Vec::new(), String::new())),
             composed: Mutex::new(None),
+            live: Mutex::new(None),
+            live_built: Mutex::new(None),
             generation: AtomicU64::new(0),
             cost: Mutex::new(cost),
+            gear_cost: Mutex::new(None),
             price_file,
             saved: Mutex::new(saved),
             busy: AtomicBool::new(false),
             running: AtomicBool::new(false),
             progress: Mutex::new(None),
+            running_set: Mutex::new(PriceSet::Build),
             cancel: AtomicBool::new(false),
         }
     }
@@ -152,20 +190,63 @@ impl Builds {
         current
     }
 
-    /// The key the build's price is saved under: a hash of the imported code, and of the
-    /// captured gear when there is some (never the code itself).
+    /// The key the build's price is saved under: a hash of the imported code, or, with no
+    /// code, of the captured gear that is then the build (never the code itself).
     fn price_key(&self) -> Option<String> {
-        let code = lock(&self.stored_code).clone();
-        let overlay = lock(&self.overlay).clone();
-        match (code, overlay) {
-            (None, None) => None,
-            (Some(code), None) => Some(pricing::code_hash(&code)),
-            (code, Some(o)) => Some(pricing::code_hash(&format!(
-                "{}\n#gear {}",
-                code.unwrap_or_default(),
-                o.fingerprint
-            ))),
+        match (lock(&self.stored_code).clone(), self.gear_key()) {
+            (Some(code), _) => {
+                let fingerprint = lock(&self.targets).1.clone();
+                Some(pricing::code_hash(&if fingerprint.is_empty() {
+                    code
+                } else {
+                    format!("{code}\n#targets {fingerprint}")
+                }))
+            }
+            (None, gear) => gear,
         }
+    }
+
+    /// The key the captured gear's price is saved under.
+    fn gear_key(&self) -> Option<String> {
+        lock(&self.overlay)
+            .as_ref()
+            .map(|o| pricing::code_hash(&format!("#gear {}", o.fingerprint)))
+    }
+
+    /// The key a set's price is saved under.
+    fn key_of(&self, set: PriceSet) -> Option<String> {
+        match set {
+            PriceSet::Build => self.price_key(),
+            PriceSet::Gear => self.gear_key(),
+        }
+    }
+
+    /// The last price of the captured gear in the current league (also partial), like
+    /// [`Self::current_cost`] for the build.
+    pub(crate) fn current_gear_cost(&self, league: Option<&str>) -> Option<pricing::BuildCost> {
+        let hash = self.gear_key();
+        let mut cost = lock(&self.gear_cost);
+        let current = lock(&self.saved).current(cost.as_ref(), hash.as_deref(), league);
+        cost.clone_from(&current);
+        current
+    }
+
+    /// The captured items (and the slots marked empty) of the active character.
+    pub(crate) fn gear_items(&self) -> Option<(GearItems, Vec<String>)> {
+        lock(&self.overlay)
+            .as_ref()
+            .map(|o| (o.items.clone(), o.empty.clone()))
+    }
+
+    /// The captured gear as equipped items (one per item), for the Build view's "current"
+    /// side; empty without captured gear.
+    pub(crate) fn gear_equipment(&self) -> Vec<build::EquippedItem> {
+        let Some(o) = lock(&self.overlay).clone() else {
+            return Vec::new();
+        };
+        build::Build::from_character(&o.class, o.level)
+            .with_equipment(&o.items, &[])
+            .equipped_items()
     }
 
     /// Puts the captured gear of the active character on the build (or takes it off), and
@@ -175,12 +256,26 @@ impl Builds {
         self.generation.fetch_add(1, Ordering::SeqCst);
         *lock(&self.composed) = None;
         *lock(&self.cost) = None;
+        *lock(&self.gear_cost) = None;
     }
 
     /// The build's class and level come from the game log or the player's pick, not from
     /// an export: captured gear alone. Such a header is level and class progress data.
     pub(crate) fn header_from_log(&self) -> bool {
         lock(&self.overlay).is_some() && !self.has_code()
+    }
+
+    /// Puts the player's wanted items on the imported build's slots (empty: none).
+    pub(crate) fn set_targets(&self, items: GearItems) {
+        let fingerprint = if items.is_empty() {
+            String::new()
+        } else {
+            pricing::code_hash(&serde_json::to_string(&items).unwrap_or_default())
+        };
+        *lock(&self.targets) = (items, fingerprint);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *lock(&self.composed) = None;
+        *lock(&self.cost) = None;
     }
 
     /// Whether the imported build has a code (so "Remove" and "Change" mean something).
@@ -211,14 +306,80 @@ impl Builds {
         }
     }
 
-    /// The active build: the imported one with the captured gear on it, or the gear alone.
+    /// Puts the live tree on the build (`None`: the imported tree). Returns whether it
+    /// changed anything.
+    pub(crate) fn set_live_nodes(&self, nodes: Option<Vec<u32>>) -> bool {
+        let mut live = lock(&self.live);
+        if *live == nodes {
+            return false;
+        }
+        *live = nodes;
+        *lock(&self.live_built) = None;
+        true
+    }
+
+    /// The active build as every feature reads it: the imported one with the captured gear
+    /// and the passive tree the game log kept up to date on it.
     pub(crate) async fn active(&self) -> Result<Option<Arc<build::Build>>, String> {
+        let Some(base) = self.gear_active().await? else {
+            return Ok(None);
+        };
+        let Some(nodes) = lock(&self.live).clone() else {
+            return Ok(Some(base));
+        };
+        if let Some((from, built)) = lock(&self.live_built).clone()
+            && Arc::ptr_eq(&from, &base)
+        {
+            return Ok(Some(built));
+        }
+        let built = Arc::new(base.with_tree_nodes(&nodes));
+        *lock(&self.live_built) = Some((base, built.clone()));
+        Ok(Some(built))
+    }
+
+    /// What the AI provider's tools see: the live tree only when the player shared the log
+    /// with the provider (`ProgressPermit`), the imported tree otherwise.
+    pub(crate) async fn active_for_provider(
+        &self,
+        shared: bool,
+    ) -> Result<Option<Arc<build::Build>>, String> {
+        if shared {
+            self.active().await
+        } else {
+            self.gear_active().await
+        }
+    }
+
+    /// The imported build with the captured gear on it, or the gear alone, with the
+    /// imported passive tree.
+    pub(crate) async fn gear_active(&self) -> Result<Option<Arc<build::Build>>, String> {
         loop {
             let generation = self.generation.load(Ordering::SeqCst);
             let imported = self.imported().await?;
-            let Some(overlay) = lock(&self.overlay).clone() else {
+            // An imported build is the build; the captured gear sits next to it (the
+            // "current" side). Without one, the captured gear alone is the build.
+            let overlay = if imported.is_some() {
+                None
+            } else {
+                lock(&self.overlay).clone()
+            };
+            let Some(overlay) = overlay else {
+                // An imported build, with the player's wanted items on their slots.
+                let targets = lock(&self.targets).0.clone();
+                let Some(base) = imported.filter(|_| !targets.is_empty()) else {
+                    if self.generation.load(Ordering::SeqCst) == generation {
+                        return Ok(lock(&self.current).clone());
+                    }
+                    continue;
+                };
+                if let Some(composed) = lock(&self.composed).clone() {
+                    return Ok(Some(composed));
+                }
+                let composed = Arc::new((*base).clone().with_equipment(&targets, &[]));
+                let mut slot = lock(&self.composed);
                 if self.generation.load(Ordering::SeqCst) == generation {
-                    return Ok(imported);
+                    *slot = Some(composed.clone());
+                    return Ok(Some(composed));
                 }
                 continue;
             };
@@ -242,8 +403,9 @@ impl Builds {
     /// Whether `build` is still the active one (an overlay or an import did not replace
     /// it meanwhile).
     fn is_active(&self, build: &Arc<build::Build>) -> bool {
-        let overlay = lock(&self.overlay).is_some();
-        let held = if overlay {
+        let gear_only = lock(&self.current).is_none() && lock(&self.overlay).is_some();
+        let targeted = lock(&self.current).is_some() && !lock(&self.targets).0.is_empty();
+        let held = if gear_only || targeted {
             lock(&self.composed).clone()
         } else {
             lock(&self.current).clone()
@@ -336,7 +498,12 @@ pub async fn get_build(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Option<build::BuildSummary>, String> {
     let state = state.inner().clone();
-    Ok(state.builds.active().await?.map(|b| b.summary()))
+    Ok(state.builds.active().await?.map(|b| {
+        let mut summary = b.summary();
+        // Gems the player added by hand show as one more skill group.
+        summary.skill_groups.extend(state.targets.gem_group());
+        summary
+    }))
 }
 
 /// Why an import failed: the English message, and the same as a code for the overlay's
@@ -391,6 +558,7 @@ pub async fn import_build(
     *lock(&builds.current) = Some(decoded);
     builds.generation.fetch_add(1, Ordering::SeqCst);
     *lock(&builds.composed) = None;
+    crate::passives::on_import(&state);
     let restored =
         lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
     *lock(&builds.cost) = restored;
@@ -417,6 +585,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     builds.generation.fetch_add(1, Ordering::SeqCst);
     *lock(&builds.composed) = None;
     *lock(&builds.cost) = None;
+    crate::passives::on_import(&state);
     state.crafting.on_build_changed();
     Ok(())
 }
@@ -448,6 +617,7 @@ pub fn get_build_price_state(state: tauri::State<'_, Arc<State>>) -> PriceState 
     let running = builds.running.load(Ordering::SeqCst);
     PriceState {
         running,
+        set: *lock(&builds.running_set),
         cancelling: running && builds.cancel.load(Ordering::SeqCst),
         progress: if running {
             lock(&builds.progress).clone()
@@ -463,10 +633,14 @@ pub fn get_build_price_state(state: tauri::State<'_, Arc<State>>) -> PriceState 
 #[tauri::command]
 pub async fn get_build_cost(
     state: tauri::State<'_, Arc<State>>,
+    set: Option<PriceSet>,
 ) -> Result<Option<pricing::BuildCost>, String> {
     let state = state.inner().clone();
     let league = current_league(&state).await;
-    Ok(state.builds.current_cost(league.as_deref()))
+    Ok(match set.unwrap_or_default() {
+        PriceSet::Build => state.builds.current_cost(league.as_deref()),
+        PriceSet::Gear => state.builds.current_gear_cost(league.as_deref()),
+    })
 }
 
 /// The league prices are for: the one set, else poe2scout's current one (asking it when
@@ -492,6 +666,7 @@ pub async fn price_build(
     window: WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
     mode: Option<pricing::PriceMode>,
+    set: Option<PriceSet>,
 ) -> Result<pricing::BuildCost, String> {
     let state = state.inner().clone();
     let builds = &state.builds;
@@ -507,15 +682,28 @@ pub async fn price_build(
     let busy = BusyGuard(&builds.busy);
     builds.cancel.store(false, Ordering::SeqCst);
     *lock(&builds.progress) = None;
+    *lock(&builds.running_set) = set.unwrap_or_default();
     builds.running.store(true, Ordering::SeqCst);
     let running = BusyGuard(&builds.running);
 
-    let result = run_price(&window, &state, mode.unwrap_or_default()).await;
+    let result = run_price(
+        &window,
+        &state,
+        mode.unwrap_or_default(),
+        set.unwrap_or_default(),
+    )
+    .await;
     drop(running);
     drop(busy);
     // For views that opened during the run and have no pending call; `null` without a
     // result.
-    let _ = window.emit(DONE_EVENT, result.as_ref().ok());
+    let _ = window.emit(
+        DONE_EVENT,
+        PriceDone {
+            set: set.unwrap_or_default(),
+            cost: result.as_ref().ok().cloned(),
+        },
+    );
     result
 }
 
@@ -523,26 +711,45 @@ async fn run_price(
     window: &WebviewWindow,
     state: &Arc<State>,
     mode: pricing::PriceMode,
+    set: PriceSet,
 ) -> Result<pricing::BuildCost, String> {
     let builds = &state.builds;
+    // The price does not depend on the passive tree, and `is_active` compares this build.
     let build = builds
-        .active()
+        .gear_active()
         .await?
         .ok_or_else(|| "Import a build first".to_string())?;
     if builds.cancel.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
 
-    let slots: Vec<pricing::BuildSlot> = build
-        .equipped_items()
-        .into_iter()
-        .filter_map(|e| {
-            Some(pricing::BuildSlot {
-                slots: e.slots,
-                item: e.item?,
+    // The same per-slot pricing for either set; the gear's items are the captured ones.
+    let slots: Vec<pricing::BuildSlot> = match set {
+        PriceSet::Build => build
+            .equipped_items()
+            .into_iter()
+            .filter_map(|e| {
+                Some(pricing::BuildSlot {
+                    slots: e.slots,
+                    item: e.item?,
+                })
             })
-        })
-        .collect();
+            .collect(),
+        PriceSet::Gear => builds
+            .gear_equipment()
+            .into_iter()
+            .filter_map(|e| {
+                Some(pricing::BuildSlot {
+                    slots: e.slots,
+                    item: e.item?,
+                })
+            })
+            .collect(),
+    };
+    if slots.is_empty() {
+        return Err("There are no items to price".into());
+    }
+    let key = builds.key_of(set);
     let options = pricing::BuildCostOptions {
         trade_enabled: state.settings().trade_enabled,
     };
@@ -556,7 +763,10 @@ async fn run_price(
     let previous = match mode {
         pricing::PriceMode::Missing => {
             let league = current_league(state).await;
-            builds.current_cost(league.as_deref())
+            match set {
+                PriceSet::Build => builds.current_cost(league.as_deref()),
+                PriceSet::Gear => builds.current_gear_cost(league.as_deref()),
+            }
         }
         pricing::PriceMode::All => None,
     };
@@ -582,10 +792,16 @@ async fn run_price(
     );
     // Import and removal are refused while busy, so the build can't have changed; check
     // anyway before keeping the result.
-    let same = builds.is_active(&build);
+    let same = match set {
+        PriceSet::Build => builds.is_active(&build),
+        PriceSet::Gear => builds.key_of(set) == key,
+    };
     if same {
-        *lock(&builds.cost) = Some(cost.clone());
-        if let Some(key) = builds.price_key() {
+        match set {
+            PriceSet::Build => *lock(&builds.cost) = Some(cost.clone()),
+            PriceSet::Gear => *lock(&builds.gear_cost) = Some(cost.clone()),
+        }
+        if let Some(key) = key {
             let text = {
                 let mut saved = lock(&builds.saved);
                 saved.put(&key, cost.clone());

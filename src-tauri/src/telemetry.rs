@@ -239,6 +239,18 @@ impl Telemetry {
         }
     }
 
+    /// A passive node was allocated (its number only).
+    pub fn on_passive(&self, node: u32, consent: &TelemetryConsent) {
+        let mut inner = self.lock();
+        let was_empty = inner.collector.events.is_empty();
+        if inner.collector.on_passive(unix_now(), node, consent) {
+            inner.dirty = true;
+            if was_empty {
+                inner.first_event_queued = Some(Instant::now());
+            }
+        }
+    }
+
     /// The overlay was hidden or shown again.
     pub fn on_visibility(&self, visible: bool, consent: &TelemetryConsent) {
         let mut inner = self.lock();
@@ -968,6 +980,28 @@ pub fn on_log_progress(app: &AppHandle, progress: &log_watcher::Progress) {
         switches: progress.switches,
     };
     state.telemetry.on_log(&obs, &consent);
+}
+
+/// The game log's events of one poll (`game_log.rs`): passive allocations, by node number,
+/// with the gameplay toggle only. The first poll is history (`backfill`), not play.
+pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool) {
+    if backfill {
+        return;
+    }
+    let Some(state) = app.try_state::<Arc<State>>() else {
+        return;
+    };
+    let consent = state.settings().telemetry;
+    if !consent.allows(TelemetryDataType::Gameplay) {
+        return;
+    }
+    for event in events {
+        if let log_watcher::Event::PassiveAllocated { id, name, .. } = event
+            && let Some(node) = crate::passives::node_number(&state, id, name)
+        {
+            state.telemetry.on_passive(node, &consent);
+        }
+    }
 }
 
 /// Crafting weights for the current league, with their origin (for the craft view and

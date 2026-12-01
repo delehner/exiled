@@ -54,18 +54,37 @@ pub(crate) struct ListedItem {
     #[serde(default)]
     pub icon: Option<String>,
     pub ilvl: Option<u32>,
-    #[serde(rename = "implicitMods", default)]
+    #[serde(rename = "implicitMods", default, deserialize_with = "mod_lines")]
     pub implicit: Vec<String>,
-    #[serde(rename = "explicitMods", default)]
+    #[serde(rename = "explicitMods", default, deserialize_with = "mod_lines")]
     pub explicit: Vec<String>,
-    #[serde(rename = "fracturedMods", default)]
+    #[serde(rename = "fracturedMods", default, deserialize_with = "mod_lines")]
     pub fractured: Vec<String>,
-    #[serde(rename = "runeMods", default)]
+    #[serde(rename = "runeMods", default, deserialize_with = "mod_lines")]
     pub rune: Vec<String>,
-    #[serde(rename = "enchantMods", default)]
+    #[serde(rename = "enchantMods", default, deserialize_with = "mod_lines")]
     pub enchant: Vec<String>,
-    #[serde(rename = "craftedMods", default)]
+    #[serde(rename = "craftedMods", default, deserialize_with = "mod_lines")]
     pub crafted: Vec<String>,
+}
+
+/// A mod list: plain strings, or objects with a `description` (what the trade site returns
+/// now, with the tier and magnitudes beside it). Anything else in the list is skipped, so a
+/// new kind of entry never fails the whole answer.
+fn mod_lines<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let values = Option::<Vec<serde_json::Value>>::deserialize(d)?;
+    Ok(values
+        .into_iter()
+        .flatten()
+        .filter_map(|v| match v {
+            serde_json::Value::String(text) => Some(text),
+            serde_json::Value::Object(mut o) => match o.remove("description") {
+                Some(serde_json::Value::String(text)) => Some(text),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -312,6 +331,24 @@ fn median(sorted: &[f64]) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mods_as_objects_with_a_description_are_read() {
+        let json = r#"{"result":[{"id":"a","listing":{"price":{"type":"~b/o","amount":1,"currency":"exalted"},
+            "account":{"name":"x#1","online":null}},
+            "item":{"ilvl":69,"icon":"https://example.invalid/i.png",
+            "implicitMods":["+5 to Dexterity"],
+            "explicitMods":[{"description":"+43 to [Armour|Armour]","domain":"explicit","hash":"stat.explicit.stat_1",
+              "mods":[{"name":"Pliant","tier":"P4","level":16,"magnitudes":[{"min":"17","max":"46"}]}]},
+              {"unknown":true}, 7],
+            "fracturedMods":null,"extended":{"ev":1}}}]}"#;
+        let fetch: FetchResponse = serde_json::from_str(json).unwrap();
+        let item = fetch.result[0].as_ref().unwrap().item.as_ref().unwrap();
+        assert_eq!(item.explicit, ["+43 to [Armour|Armour]"]);
+        assert_eq!(item.implicit, ["+5 to Dexterity"]);
+        assert!(item.fractured.is_empty());
+        assert_eq!(item.ilvl, Some(69));
+    }
+
     use std::collections::HashMap;
 
     use super::*;

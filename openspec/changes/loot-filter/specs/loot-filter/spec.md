@@ -48,6 +48,22 @@ Código: `crates/filter/src/generate.rs`
 - **WHEN** não há build importado
 - **THEN** só as faixas de preço saem e o aviso `no_build` é mostrado
 
+### Requirement: Só nomes conhecidos nas regras
+
+Todo valor de `BaseType ==` e `Class ==` SHALL vir de listas conhecidas (liga carregada, classes do cliente, filtro do jogador). O nome de um item mágico vira a base real, um unique vai pela base, e o que não resolve é omitido com aviso. O texto gerado SHALL ser validado antes de salvar; se falhar, nada é gravado.
+
+Código: `crates/filter/src/known.rs`, `crates/filter/src/generate.rs`, `crates/filter/src/compose.rs`
+
+#### Scenario: Item mágico no build
+
+- **WHEN** o build tem um amuleto de proteção mágico `Bright Thawing Charm of the Surgeon` e uma flask `Bubbling Ultimate Life Flask of the Bottomless`
+- **THEN** o bloco de bases lista `Thawing Charm` e `Ultimate Life Flask`, nunca o nome com prefixo e sufixo; uma base desconhecida sai do bloco e aparece como aviso
+
+#### Scenario: Valor desconhecido na hora de salvar
+
+- **WHEN** o texto gerado traz um `BaseType` ou `Class` fora das listas conhecidas
+- **THEN** o salvamento é recusado, com mensagem traduzida, e nenhum arquivo é escrito
+
 ### Requirement: Esconder inútil é conservador e opcional
 
 "Esconder inútil" SHALL estar desligado por padrão. Quando ligado, o único bloco `Hide` MUST ter `Rarity Normal Magic`, `AreaLevel >= N` e só classes de arma e armadura que o build não usa; nunca moeda, único, raro, gema, mapa, waystone, joia, bijuteria, frasco ou amuleto. Se um slot de arma ou armadura não tem classe conhecida, o bloco SHALL ser omitido com aviso.

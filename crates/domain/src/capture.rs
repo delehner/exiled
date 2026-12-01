@@ -24,6 +24,8 @@ use crate::slot;
 pub const CAPTURE_SLOTS: &[&str] = &[
     "Weapon 1",
     "Weapon 2",
+    "Weapon 1 Swap",
+    "Weapon 2 Swap",
     "Helmet",
     "Body Armour",
     "Gloves",
@@ -64,10 +66,12 @@ pub fn slot_fits(slot: &str, item_class: Option<&str>) -> bool {
     let Some(class) = item_class else {
         return false;
     };
-    if slot == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
+    // The weapon swap set (I/II in the game) takes what the main sets take.
+    let base = slot.trim_end_matches(" Swap");
+    if base == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
         return false;
     }
-    slot::slots_for_item_class(class).contains(&slot)
+    slot::slots_for_item_class(class).contains(&base)
 }
 
 /// Who the capture belongs to: the name and class the game log gave (or the player typed
@@ -297,6 +301,78 @@ impl GearStore {
                 None => break,
             }
         }
+    }
+}
+
+/// Why an item could not be put in a slot of the current gear or as a build target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseError {
+    /// No character has captured gear: capture first.
+    NoCharacter,
+    /// The item's class does not go in the slot.
+    Misfit,
+}
+
+impl GearStore {
+    /// "Use as my current item": puts `item` in `slot` of the active character's gear,
+    /// as a one-slot capture does (same record, same date rule). Reads nothing: the item
+    /// is the one the last F2 press already copied.
+    pub fn use_item(&mut self, slot: &str, item: Item, now: u64) -> Result<(), UseError> {
+        let id = self
+            .active_gear()
+            .map(CharacterGear::id)
+            .ok_or(UseError::NoCharacter)?;
+        if !slot_fits(slot, item.item_class.as_deref()) {
+            return Err(UseError::Misfit);
+        }
+        let mut one = CaptureSession::single(id, slot);
+        one.offer(item);
+        let done = one.result().ok_or(UseError::Misfit)?;
+        self.apply(&done, None, now);
+        Ok(())
+    }
+}
+
+/// The player's own wanted items for slots of the build, over the imported build's: set
+/// from an item the player price-checked, local to this machine, undone per slot with
+/// `restore` ("restaurar PoB").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BuildTargets {
+    #[serde(default)]
+    pub items: BTreeMap<String, Item>,
+}
+
+impl BuildTargets {
+    /// Makes `item` the build's wanted item for `slot`.
+    pub fn set(&mut self, slot: &str, item: Item) -> Result<(), UseError> {
+        if !slot_fits(slot, item.item_class.as_deref()) {
+            return Err(UseError::Misfit);
+        }
+        self.items.insert(slot.to_string(), item);
+        Ok(())
+    }
+
+    /// Back to the imported build's item for `slot`.
+    pub fn restore(&mut self, slot: &str) -> bool {
+        self.items.remove(slot).is_some()
+    }
+
+    /// The overrides in slot order, as the build takes them.
+    pub fn as_items(&self) -> Vec<(String, Item)> {
+        let mut out: Vec<(String, Item)> = self
+            .items
+            .iter()
+            .map(|(s, i)| (s.clone(), i.clone()))
+            .collect();
+        out.sort_by_key(|(slot, _)| slot::slot_rank(slot));
+        out
+    }
+
+    /// A store read from disk made safe: only slots of the walk.
+    pub fn sanitized(mut self) -> Self {
+        self.items
+            .retain(|s, _| CAPTURE_SLOTS.contains(&s.as_str()));
+        self
     }
 }
 
@@ -650,6 +726,9 @@ mod tests {
         assert!(slot_fits("Weapon 2", Some("Daggers")));
         assert!(!slot_fits("Weapon 1", Some("Shields")));
         assert!(!slot_fits("Weapon 1", Some("Foci")));
+        assert!(slot_fits("Weapon 1 Swap", Some("Crossbows")));
+        assert!(slot_fits("Weapon 2 Swap", Some("Shields")));
+        assert!(!slot_fits("Weapon 1 Swap", Some("Shields")));
         assert!(slot_fits("Flask 1", Some("Life Flasks")));
         assert!(slot_fits("Charm 3", Some("Charms")));
         assert!(!slot_fits("Belt", None));
@@ -668,6 +747,8 @@ mod tests {
         );
         assert_eq!(s.current(), Some("Weapon 2"));
         s.skip();
+        s.skip();
+        s.skip();
         assert_eq!(
             s.offer(item("Helmets", "H")),
             Offer::Stored {
@@ -681,8 +762,9 @@ mod tests {
     #[test]
     fn a_misfit_waits_for_confirmation_or_a_new_press() {
         let mut s = CaptureSession::full(me());
-        s.skip();
-        s.skip();
+        for _ in 0..4 {
+            s.skip();
+        }
         assert_eq!(s.current(), Some("Helmet"));
         assert_eq!(
             s.offer(item("Boots", "B")),
@@ -782,7 +864,9 @@ mod tests {
     fn walk(character: CharacterId) -> CaptureSession {
         let mut s = CaptureSession::full(character);
         s.offer(item("Crossbows", "Bow"));
-        s.skip();
+        for _ in 0..3 {
+            s.skip();
+        }
         s.offer(item("Helmets", "Hat"));
         s.mark_empty();
         while !s.is_done() {
@@ -981,5 +1065,66 @@ mod tests {
         let clean = shuffled.sanitized();
         assert_eq!(clean.characters.len(), MAX_CHARACTERS);
         assert!(clean.characters.iter().all(|c| !c.name.ends_with('x')));
+    }
+
+    #[test]
+    fn using_an_item_writes_the_active_character_and_slot_without_reading() {
+        let reads = Cell::new(0);
+        let mut store = GearStore::default();
+        let other = CharacterId::new("Other", "Monk").unwrap();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        store.apply(&walk(other).result().unwrap(), None, 2);
+        assert!(store.activate(Some("Testchar")));
+        // One F2 press: exactly one read. Using the item afterwards reads nothing more.
+        let mut none = None;
+        let routed = route_press(
+            none.as_mut(),
+            || {
+                reads.set(reads.get() + 1);
+                Ok::<_, ()>(item("Rings", "Doom Loop"))
+            },
+            |_| false,
+        );
+        let Routed::Hub(Ok(ring)) = routed else {
+            panic!("hub")
+        };
+        store.use_item("Ring 2", ring.clone(), 50).unwrap();
+        assert_eq!(reads.get(), 1);
+        let mine = store.character("Testchar").unwrap();
+        assert!(mine.slots.contains_key("Ring 2") && !mine.slots.contains_key("Ring 1"));
+        assert_eq!(mine.slots["Ring 2"].captured_at, 50);
+        assert!(
+            !store
+                .character("Other")
+                .unwrap()
+                .slots
+                .contains_key("Ring 2")
+        );
+        // The class must fit the slot; without a character there is nowhere to write.
+        assert_eq!(
+            store.use_item("Helmet", ring.clone(), 51),
+            Err(UseError::Misfit)
+        );
+        assert_eq!(
+            GearStore::default().use_item("Ring 1", ring, 1),
+            Err(UseError::NoCharacter)
+        );
+    }
+
+    #[test]
+    fn a_build_target_overrides_one_slot_and_restores() {
+        let mut t = BuildTargets::default();
+        assert_eq!(t.set("Helmet", item("Boots", "B")), Err(UseError::Misfit));
+        t.set("Helmet", item("Helmets", "H")).unwrap();
+        t.set("Ring 1", item("Rings", "R")).unwrap();
+        let slots: Vec<_> = t.as_items().into_iter().map(|(s, _)| s).collect();
+        assert_eq!(slots, ["Helmet", "Ring 1"]);
+        let back: BuildTargets = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+        assert!(t.restore("Helmet"));
+        assert!(!t.restore("Helmet"));
+        assert_eq!(t.as_items().len(), 1);
+        let junk: BuildTargets = serde_json::from_str(r#"{"items":{}}"#).unwrap();
+        assert!(junk.sanitized().items.is_empty());
     }
 }
