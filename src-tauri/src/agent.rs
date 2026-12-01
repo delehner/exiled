@@ -573,6 +573,15 @@ impl Backend {
                 Ok(priced(&item, Some(quote.to_price(rates())), None))
             }
             _ => match self.state.pricer.price(&item).await {
+                Ok(Some(quote)) if item.rarity == Rarity::Unique => Ok(priced(
+                    &item,
+                    Some(quote.to_price(rates())),
+                    Some(
+                        "this is poe2scout's floor price for the unique by name, whatever its \
+                         rolls; a copy with good rolls is worth more and needs a trade search"
+                            .into(),
+                    ),
+                )),
                 Ok(Some(quote)) => Ok(priced(&item, Some(quote.to_price(rates())), None)),
                 Ok(None) => Ok(priced(
                     &item,

@@ -522,6 +522,7 @@ export const ru: Catalog = {
   "quote.spread": "от самого дешёвого до №{count}: {low}–{high} {unit}",
   "quote.tradeSite": "сайт торговли",
   "quote.volume": "объём {volume}",
+  "quote.volumeHour": "объём {volume}/ч",
   "quote.scoutEstimate": "poe2scout (оценка)",
   "quote.scoutEstimateTip": "Цена poe2scout берётся из недавних сделок и может отставать от внутриигровой Currency Exchange, где цена может быть другой. Введите свою цену ниже, если знаете её.",
   "quote.ago": "{minutes} мин назад",

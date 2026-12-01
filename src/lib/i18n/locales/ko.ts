@@ -522,6 +522,7 @@ export const ko: Catalog = {
   "quote.spread": "최저가부터 {count}번째까지: {low}–{high} {unit}",
   "quote.tradeSite": "거래 사이트",
   "quote.volume": "거래량 {volume}",
+  "quote.volumeHour": "거래량 {volume}/시간",
   "quote.scoutEstimate": "poe2scout (추정)",
   "quote.scoutEstimateTip": "poe2scout의 가격은 최근 거래에서 나오며 게임 내 화폐 거래소보다 늦을 수 있고 가격이 다를 수 있습니다. 알고 있다면 아래에 직접 가격을 입력하세요.",
   "quote.ago": "{minutes}분 전",

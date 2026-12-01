@@ -11,6 +11,17 @@ Código: `crates/pricing/src/ninja.rs`, `crates/pricing/src/lib.rs` (`Pricer::pr
 - **WHEN** o jogador precifica um Omen com a liga Runes of Aldur selecionada
 - **THEN** o preço vem do poe.ninja dessa liga e a fonte mostra "poe.ninja · Runes of Aldur · há N min"
 
+### Requirement: Falha parcial do poe.ninja
+
+Falha de uma categoria (429, 5xx, tempo esgotado) MUST manter o que já havia e repetir só essa categoria na próxima checagem. O download SHALL ser simultâneo, com teto de 8 s, sem segurar o cache do poe2scout; o volume mostrado é por hora.
+
+Código: `crates/pricing/src/ninja.rs`, `crates/pricing/src/lib.rs` (`Pricer::price`)
+
+#### Scenario: Categoria com 429
+
+- **WHEN** a categoria Ritual responde 429
+- **THEN** ela não é marcada como atualizada e só ela é pedida de novo na próxima checagem
+
 ### Requirement: poe.ninja inacessível
 
 Quando a conexão com o poe.ninja falhar, o app SHALL deixá-lo de lado por 30 minutos e usar o poe2scout rotulado "poe2scout (estimativa)", com uma dica de que o poe.ninja não respondeu e de que alguns provedores o bloqueiam (VPN ou Cloudflare WARP resolve). Liga sem dados no poe.ninja SHALL cair no poe2scout da mesma liga, nunca em outra liga.

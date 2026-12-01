@@ -522,6 +522,7 @@ export const en = {
   "quote.spread": "cheapest to #{count}: {low}–{high} {unit}",
   "quote.tradeSite": "trade site",
   "quote.volume": "vol {volume}",
+  "quote.volumeHour": "vol {volume}/h",
   "quote.scoutEstimate": "poe2scout (estimate)",
   "quote.scoutEstimateTip": "poe2scout's number comes from recent trades and can lag the in-game Currency Exchange, which may show a different price. Type your own price below if you know it.",
   "quote.ago": "{minutes} min ago",

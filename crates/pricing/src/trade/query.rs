@@ -252,10 +252,10 @@ impl StatIndex {
                     max: None,
                 },
                 required_level: crate::filters::RangeFilter::default(),
-                // A corrupted unique is searched as corrupted: its price is not an
-                // uncorrupted copy's.
+                // A unique is searched in its own state: corrupted copies are not priced as
+                // clean ones, and clean ones are not priced as corrupted.
                 corrupted: ToggleFilter {
-                    enabled: unique && item.corrupted,
+                    enabled: unique,
                     value: item.corrupted,
                 },
                 category: category.map(str::to_string),
@@ -1771,13 +1771,13 @@ mod tests {
     }
 
     #[test]
-    fn a_unique_search_stays_editable_and_off_when_the_item_is_not_corrupted() {
+    fn a_clean_unique_is_searched_as_not_corrupted() {
         let it = item(
             "Item Class: Helmets\nRarity: Unique\nConstricting Command\nRunemastered Viper Cap\n--------\nItem Level: 80\n--------\n+98 to maximum Life",
         );
         let search = index().filters(&it, RareOptions::default()).unwrap();
         assert_eq!(search.filters.rarity, TradeRarity::Unique);
-        assert!(!search.filters.corrupted.enabled);
+        assert!(search.filters.corrupted.enabled && !search.filters.corrupted.value);
         assert_eq!(search.filters.name.as_deref(), Some("Constricting Command"));
         let json = serde_json::to_string(&search.filters).unwrap();
         let back: TradeFilters = serde_json::from_str(&json).unwrap();

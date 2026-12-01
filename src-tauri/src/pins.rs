@@ -10,7 +10,6 @@ use crate::builds::write_atomic;
 
 const FILE: &str = "price-pins.json";
 const MAX_FILE_BYTES: u64 = 256 * 1024;
-const MAX_PINS: usize = 500;
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct Saved {
@@ -65,16 +64,33 @@ pub(crate) fn set_price_pin(
         return Err("that item has no usable name".into());
     }
     let price = match value {
-        Some(v) if v.is_finite() && v > 0.0 && !unit.trim().is_empty() => {
+        Some(v) if v.is_finite() && v > 0.0 && unit_allowed(&unit) => {
             Some((v, unit.trim().to_owned()))
         }
-        Some(_) => return Err("type a price above zero".into()),
+        Some(_) => return Err("type a price above zero, in Exalted or Divine Orbs".into()),
         None => None,
     };
-    let pins = state.pricer.set_pin(&league, &name, price);
-    if pins.len() > MAX_PINS {
-        return Err("too many saved prices; clear some first".into());
-    }
+    let pins = state
+        .pricer
+        .set_pin(&league, &name, price)
+        .ok_or("too many saved prices; clear some first")?;
     let text = serde_json::to_string(&Saved { pins }).map_err(|e| e.to_string())?;
     write_atomic(&file(&state), &text).map_err(|e| format!("could not save the price: {e}"))
+}
+
+fn unit_allowed(unit: &str) -> bool {
+    pricing::PIN_UNITS.contains(&unit.trim())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_exalted_and_divine_are_units_of_a_typed_price() {
+        assert!(unit_allowed("Exalted Orb"));
+        assert!(unit_allowed(" Divine Orb "));
+        assert!(!unit_allowed("Chaos Orb"));
+        assert!(!unit_allowed(""));
+    }
 }

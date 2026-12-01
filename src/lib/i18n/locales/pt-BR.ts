@@ -522,6 +522,7 @@ export const ptBR: Catalog = {
   "quote.spread": "mais barato até o #{count}: {low}–{high} {unit}",
   "quote.tradeSite": "site de trade",
   "quote.volume": "vol. {volume}",
+  "quote.volumeHour": "vol {volume}/h",
   "quote.scoutEstimate": "poe2scout (estimativa)",
   "quote.scoutEstimateTip": "O número do poe2scout vem de trocas recentes e pode atrasar em relação à Currency Exchange do jogo, que pode mostrar outro preço. Digite seu preço abaixo se você o souber.",
   "quote.ago": "há {minutes} min",
