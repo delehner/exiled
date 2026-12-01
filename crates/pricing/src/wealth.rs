@@ -246,6 +246,24 @@ impl LeagueWealth {
     }
 }
 
+/// Longest league key kept in `wealth.json`, in bytes.
+const LEAGUE_KEY_MAX: usize = 128;
+
+/// The key a league is stored under: trimmed and cut to [`LEAGUE_KEY_MAX`] bytes (at a
+/// character boundary). Every read and write goes through it, so a longer name (a
+/// version 1 snapshot's, say) lands in the same part each time, never dropped.
+fn league_key(league: &str) -> &str {
+    let league = league.trim();
+    if league.len() <= LEAGUE_KEY_MAX {
+        return league;
+    }
+    let mut end = LEAGUE_KEY_MAX;
+    while !league.is_char_boundary(end) {
+        end -= 1;
+    }
+    league[..end].trim_end()
+}
+
 /// What `wealth.json` holds: one [`LeagueWealth`] per league (names compared without
 /// letter case), so the view, the totals and every write only ever touch one league.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -307,8 +325,7 @@ impl WealthLog {
             return (Self::default(), false);
         };
         for (league, part) in leagues {
-            let league = league.trim();
-            if league.is_empty() || league.len() > 128 {
+            if league_key(league).is_empty() {
                 continue;
             }
             let part = LeagueWealth::from_value(part.get("snapshots"), part.get("held"));
@@ -326,9 +343,8 @@ impl WealthLog {
 
     /// The key `league` is stored under (letter case ignored), when it has entries.
     fn key_of(&self, league: &str) -> Option<&String> {
-        self.leagues
-            .keys()
-            .find(|k| k.eq_ignore_ascii_case(league.trim()))
+        let league = league_key(league);
+        self.leagues.keys().find(|k| k.eq_ignore_ascii_case(league))
     }
 
     /// One league's part; `None` when it has nothing yet.
@@ -341,7 +357,7 @@ impl WealthLog {
         let key = self
             .key_of(league)
             .cloned()
-            .unwrap_or_else(|| league.trim().to_string());
+            .unwrap_or_else(|| league_key(league).to_string());
         self.leagues.entry(key).or_default()
     }
 
@@ -699,6 +715,28 @@ mod tests {
             1,
             "cap per league"
         );
+    }
+
+    #[test]
+    fn a_league_name_over_the_key_limit_survives_the_migration() {
+        let long = format!("{}é tail", "L".repeat(127));
+        let v1 = format!(
+            r#"{{"version":1,"snapshots":[{{"at":5,"league":"{long}","unit":"Exalted Orb","divine_price":null,"counts":{{}},"currency":1.0,"gear":null}}]}}"#
+        );
+        let (log, ok) = WealthLog::from_json(&v1);
+        assert!(ok);
+        assert_eq!(log.leagues.len(), 1);
+        let key = log.leagues.keys().next().unwrap().clone();
+        assert!(
+            key.len() <= LEAGUE_KEY_MAX && long.starts_with(&key),
+            "{key}"
+        );
+        // Same part by the full name and after saving: never dropped on the next read.
+        assert_eq!(log.league(&long).unwrap().snapshots.len(), 1);
+        let (again, ok) = WealthLog::from_json(&log.to_json());
+        assert!(ok);
+        assert_eq!(again, log);
+        assert_eq!(again.view_of(&long).snapshots.len(), 1);
     }
 
     #[test]

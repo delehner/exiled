@@ -18,31 +18,48 @@
   import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
+  import { commandErrorText, errorCode } from "./i18n/errors";
   import type { WealthSnapshot, WealthView } from "./types";
 
-  let { clickThrough, onopenbuild }: { clickThrough: boolean; onopenbuild: () => void } = $props();
+  let {
+    clickThrough,
+    onopenbuild,
+    onopensettings,
+  }: { clickThrough: boolean; onopenbuild: () => void; onopensettings: () => void } = $props();
 
   let data = $state<WealthView | null>(null);
   let counts = $state<Record<string, string>>({});
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** No league decidable (blank setting, two leagues running): Wealth shows nothing else. */
+  let noLeague = $state(false);
+
+  /** Shows a command error; `no_league` turns the view into the "choose the league" line. */
+  function fail(e: unknown) {
+    if (errorCode(e) === "no_league") {
+      noLeague = true;
+      data = null;
+      error = null;
+    } else {
+      error = commandErrorText(e);
+    }
+  }
 
   $effect(() => {
     loadMoney();
     invoke<WealthView>("get_wealth")
       .then((v) => {
         data = v;
+        noLeague = false;
         counts = Object.fromEntries(v.currencies.map((c) => [c, v.last_counts[c] ? String(v.last_counts[c]) : ""]));
       })
-      .catch((e) => (error = String(e)));
+      .catch(fail);
   });
 
   const unit = $derived(unitOf("wealth"));
 
   // One league only (prices and stashes don't carry over): the backend sends just the
   // league selected in Settings, so no other league's snapshots or counts reach here.
-  let leagueChoice = $state<string | null>(null);
-  const leagues = $derived([...new Set((data?.snapshots ?? []).map((s) => s.league ?? ""))]);
   const league = $derived(data?.league ?? "");
   const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
   const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
@@ -67,7 +84,7 @@
     try {
       data = await invoke<WealthView>("add_wealth_snapshot", { counts: parsed });
     } catch (e) {
-      error = String(e);
+      fail(e);
     } finally {
       busy = false;
     }
@@ -77,7 +94,7 @@
     try {
       data = await invoke<WealthView>("delete_wealth_snapshot", { at });
     } catch (e) {
-      error = String(e);
+      fail(e);
     }
   }
 
@@ -160,16 +177,14 @@
     <InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>
   </div>
 
+  {#if noLeague}
+  <p class="note" role="alert">
+    {t("error.no_league")} <Hint tip={t("settings.league.note")} />
+    <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
+  </p>
+  {:else}
   <div class="bar">
     <UnitSelect view="wealth" />
-    {#if leagues.length > 1 || (leagues.length === 1 && !sameLeague(leagues[0], league))}
-      <label class="league">
-        {t("settings.league")}
-        <select value={league} onchange={(e) => (leagueChoice = e.currentTarget.value)}>
-          {#each leagues.some((l) => sameLeague(l, league)) ? leagues : [league, ...leagues] as l (l)}<option value={l}>{l || t("wealth.unknownLeague")}</option>{/each}
-        </select>
-      </label>
-    {/if}
     {#if shownUnit !== unit}<span class="note">{t("wealth.otherUnit", { unit: short(unit), shown: short(shownUnit) })}</span>{/if}
   </div>
 
@@ -281,6 +296,7 @@
     </div>
     </details>
   {/if}
+  {/if}
 </section>
 
 <style>
@@ -304,17 +320,6 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-  }
-  .league {
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .league select {
-    font: inherit;
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
   }
   .bar {
     display: flex;

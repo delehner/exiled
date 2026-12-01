@@ -1,7 +1,8 @@
 //! Wealth chart: snapshots of the player's gear and currency value over time
 //! (`pricing::wealth`), kept in `wealth.json` in the app config dir (capped), one part per
-//! league. Every command reads and writes only the league selected in Settings (else
-//! poe2scout's single current league); with none, Wealth asks for one (`no_league`).
+//! league. Every command reads and writes only the league selected in Settings (else the
+//! single current league); with none decidable, Wealth asks for one (error code
+//! `no_league`, never another league's data).
 //! Entries of an older file that name no league join the selected league the first time
 //! one is known.
 //!
@@ -71,7 +72,7 @@ impl Wealth {
         }
     }
 
-    async fn update(&self, change: impl FnOnce(&mut WealthLog)) -> Result<WealthLog, String> {
+    async fn update(&self, change: impl FnOnce(&mut WealthLog)) -> Result<WealthLog, WealthError> {
         let _guard = self.save_lock.lock().await;
         let mut log = lock(&self.log).clone();
         change(&mut log);
@@ -147,14 +148,14 @@ fn view(league: &str, log: &WealthLog, gear: Option<GearLine>) -> WealthView {
     }
 }
 
-/// The league Wealth reads and writes now: the one selected in Settings, else poe2scout's
-/// single current league. Entries of an older file that name no league move into it the
+/// The league Wealth reads and writes now: the one selected in Settings, else the single
+/// current league (never a cached snapshot's league; none decidable = `no_league`). Entries of an older file that name no league move into it the
 /// first time it is known (saved right away). Never another league.
-async fn selected_league(state: &Arc<State>) -> Result<String, String> {
+async fn selected_league(state: &Arc<State>) -> Result<String, WealthError> {
     let league = crate::builds::current_league(state)
         .await
         .filter(|l| !l.trim().is_empty())
-        .ok_or_else(|| pricing::Error::NoLeague.to_string())?;
+        .ok_or_else(|| WealthError::from(pricing::Error::NoLeague))?;
     if !lock(&state.wealth.log).unassigned.is_empty() {
         let mut moved = false;
         state
@@ -180,7 +181,7 @@ fn gear_line(state: &State, league: &str) -> Option<GearLine> {
 }
 
 #[tauri::command]
-pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthView, String> {
+pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
     let gear = gear_line(&state, &league);
@@ -194,7 +195,7 @@ pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthVie
 pub async fn add_wealth_snapshot(
     state: tauri::State<'_, Arc<State>>,
     counts: BTreeMap<String, u64>,
-) -> Result<WealthView, String> {
+) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
     let gear = state.builds.current_cost(Some(&league));
@@ -202,10 +203,10 @@ pub async fn add_wealth_snapshot(
         .pricer
         .wealth_snapshot(counts, gear.as_ref())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(WealthError::from)?;
     // Valued with the selected league's prices only (Settings may change meanwhile).
     if !same_league(snapshot.league.as_deref(), &league) {
-        return Err(LEAGUE_CHANGED.into());
+        return Err(WealthError::league_changed());
     }
     let log = state
         .wealth
@@ -218,7 +219,50 @@ pub async fn add_wealth_snapshot(
     Ok(view(&league, &log, gear_line(&state, &league)))
 }
 
-const LEAGUE_CHANGED: &str = "the league changed in Settings meanwhile; nothing was saved";
+/// A Wealth error: the English text (for logs and as a fallback) and, when the overlay
+/// has it in the player's language, a code (`error.<code>` in `src/lib/i18n`).
+#[derive(Debug, Serialize)]
+pub struct WealthError {
+    message: String,
+    code: Option<pricing::ErrorCode>,
+}
+
+impl WealthError {
+    /// The league changed in Settings while a snapshot was valued: nothing was saved.
+    fn league_changed() -> Self {
+        Self {
+            message: "the league changed in Settings meanwhile; nothing was saved".into(),
+            code: Some(pricing::ErrorCode {
+                code: "league_changed",
+                params: BTreeMap::new(),
+            }),
+        }
+    }
+}
+
+impl From<pricing::Error> for WealthError {
+    fn from(e: pricing::Error) -> Self {
+        Self {
+            message: e.to_string(),
+            code: Some(e.code()),
+        }
+    }
+}
+
+impl From<String> for WealthError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            code: None,
+        }
+    }
+}
+
+impl From<&str> for WealthError {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
 
 fn same_league(a: Option<&str>, b: &str) -> bool {
     a.is_some_and(|a| a.trim().eq_ignore_ascii_case(b.trim()))
@@ -289,7 +333,7 @@ pub(crate) async fn apply_stack(
     item: &item_parser::Item,
     add: bool,
     check_id: u64,
-) -> Result<StackApplied, String> {
+) -> Result<StackApplied, WealthError> {
     let (currency, stack) = stack_of(item).ok_or("not a stackable currency")?;
     let league = selected_league(state).await?;
     if !known_currency(state, &league, &currency).await {
@@ -354,7 +398,7 @@ async fn known_currency(state: &Arc<State>, league: &str, name: &str) -> bool {
 pub async fn wealth_apply_stack(
     state: tauri::State<'_, Arc<State>>,
     add: bool,
-) -> Result<StackApplied, String> {
+) -> Result<StackApplied, WealthError> {
     let state = state.inner().clone();
     let checked = state.last_checked().ok_or("no item")?;
     apply_stack(&state, &checked.item, add, checked.id).await
@@ -364,7 +408,10 @@ pub async fn wealth_apply_stack(
 /// webview only names which one (`id`); what to restore is the app's own record, and
 /// nothing is undone when the count is no longer the one the stack set.
 #[tauri::command]
-pub async fn wealth_undo_stack(state: tauri::State<'_, Arc<State>>, id: u64) -> Result<(), String> {
+pub async fn wealth_undo_stack(
+    state: tauri::State<'_, Arc<State>>,
+    id: u64,
+) -> Result<(), WealthError> {
     let state = state.inner().clone();
     let record = {
         let mut last = lock(&state.wealth.last_stack);
@@ -387,7 +434,7 @@ pub async fn wealth_undo_stack(state: tauri::State<'_, Arc<State>>, id: u64) -> 
             result = log
                 .league_mut(&record.league)
                 .undo_held(&record.currency, record.now, record.previous)
-                .map_err(str::to_string);
+                .map_err(WealthError::from);
         })
         .await?;
     result
@@ -398,7 +445,7 @@ pub async fn wealth_undo_stack(state: tauri::State<'_, Arc<State>>, id: u64) -> 
 pub async fn delete_wealth_snapshot(
     state: tauri::State<'_, Arc<State>>,
     at: u64,
-) -> Result<WealthView, String> {
+) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
     let log = state

@@ -202,11 +202,11 @@
     {#if can("filters")}<button class="act ico" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters} aria-label={t("hub.act.filters")} title={t("hub.act.filters")}
       ><Icon name="filters" size={18} /></button
     >{/if}
-    {#if can("price")}<button class="act" disabled={!canAct || hub.pricing} onclick={checkPrice}
-      ><Icon name="price" size={18} /><span>{hub.pricing ? "…" : t("hub.act.price")}</span></button
+    {#if can("price")}<button class="act ico" disabled={!canAct || hub.pricing} aria-busy={hub.pricing} onclick={checkPrice} aria-label={t("hub.act.price")} title={t("hub.act.price")}
+      ><Icon name="price" size={18} /></button
     >{/if}
-    {#if can("listings")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")}
-      ><Icon name="listings" size={18} /><span>{t("hub.act.listings")}</span></button
+    {#if can("listings")}<button class="act ico" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")} aria-label={t("hub.act.listings")} title={t("hub.act.listings")}
+      ><Icon name="listings" size={18} /></button
     >{/if}
     {#if can("craft")}<button
       class="act ico"
@@ -216,8 +216,8 @@
       onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
       ><Icon name="craft" size={18} /></button
     >{/if}
-    {#if can("buy")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")}
-      ><Icon name="buy" size={18} /><span>{t("hub.act.buy")}</span></button
+    {#if can("buy")}<button class="act ico" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")} aria-label={t("hub.act.buy")} title={t("hub.act.buy")}
+      ><Icon name="buy" size={18} /></button
     >{/if}
     <Hint name={t("hub.acts.note")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></Hint>
   </nav>
@@ -464,16 +464,15 @@
     justify-content: center;
     gap: var(--space-2);
   }
-  /* Icon and a one-word label in a row; filters and craft are icon-only (aria-label + title). */
-  .act {
-    gap: 6px;
-    min-height: 2.25rem;
-    padding: 4px 12px;
-    white-space: nowrap;
-  }
+  /* Icons only, all the same size and evenly spaced; the name is the aria-label and the
+     title tooltip, and the global :focus-visible ring shows keyboard focus. */
   .act.ico {
     width: 2.25rem;
+    min-height: 2.25rem;
     padding: 0;
+  }
+  .act[aria-busy="true"] {
+    opacity: 0.6;
   }
   .act[aria-pressed="true"] {
     color: var(--primary-strong);

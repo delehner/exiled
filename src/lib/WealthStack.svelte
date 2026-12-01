@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { formatNumber, t } from "./i18n/index.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
+  import { commandErrorText } from "./i18n/errors";
   import Hint from "./Hint.svelte";
   import Icon from "./Icon.svelte";
   import type { Settings, StackApplied, WealthTarget } from "./types";
@@ -72,7 +73,7 @@
     try {
       show(await invoke<StackApplied>("wealth_apply_stack", { add: settings.wealth_add_stacks }));
     } catch (e) {
-      error = typeof e === "string" ? e : String(e);
+      error = commandErrorText(e);
     } finally {
       busy = false;
     }
@@ -87,7 +88,7 @@
       if (target) target = { ...target, held: a.previous };
       applied = null;
     } catch (e) {
-      error = typeof e === "string" ? e : String(e);
+      error = commandErrorText(e);
     } finally {
       busy = false;
     }
@@ -98,7 +99,7 @@
     try {
       onsettings(await invoke<Settings>("set_settings", { settings: { ...settings, wealth_add_stacks: add } }));
     } catch (e) {
-      error = typeof e === "string" ? e : String(e);
+      error = commandErrorText(e);
     }
   }
 

@@ -4,7 +4,7 @@ O Denilson aprovou a segunda passada (`overlay-text-diet-2`) e pediu mais: "apro
 
 ## What Changes
 
-- Barra de ações do item: ícone e uma palavra numa linha ("Preço", "Anúncios", "Comprar"); Filtros e Guia de craft só com ícone, `aria-label` e `title`.
+- Barra de ações do item só com ícones (Filtros, Preço, Anúncios, Guia de craft, Comprar e o (i)), do mesmo tamanho e igualmente espaçados, cada um com `aria-label` e `title`.
 - Melhorias: "Filtro de loot" na linha do título; estados vazios (sem build, sem preço da build) em uma linha curta, uma dica e uma ação; o método de craft de cada sugestão vai para uma dica ao lado do chip; "Por espaço" com a ordenação na dica.
 - Craft: veredito comprar × craftar numa dica ao lado da economia (o "não é realista" vira um chip de atenção); buscar preço e anúncios numa linha com ícones; trade desligado em uma linha com botão de configurações; "Melhorias" com ícone; a nota da política do diagrama vai para a dica.
 - Início do Craft: abas com ícone e rótulo curto; estados vazios em uma linha com dica.

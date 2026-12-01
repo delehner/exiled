@@ -14,7 +14,7 @@ O Denilson joga duas ligas ao mesmo tempo (Runes of Aldur e Forbidden Rites) e r
 
 ### Modified Capabilities
 
-- `wealth`: armazenamento e exibição por liga, migração.
+- `wealth`: armazenamento e exibição por liga, migração. A capacidade ainda não está em `openspec/specs/` (a change `wealth-tracking` segue aberta, falta a conferência no jogo), então esta change só adiciona requisitos; os dois requisitos que ela muda (`Snapshots locais e limitados`, `Gráfico do valor`) foram reescritos por liga direto no delta de `wealth-tracking`, e as duas arquivam em qualquer ordem.
 
 ## Impact
 

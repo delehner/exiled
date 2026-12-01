@@ -49,7 +49,6 @@ use std::time::{Duration, Instant};
 
 use item_parser::{Item, Rarity};
 use serde::Serialize;
-use tokio::sync::Mutex;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
@@ -453,7 +452,13 @@ pub struct Pricer {
     config: Config,
     scout: scout::Client,
     rare: Box<dyn RarePriceSource>,
-    cache: Mutex<Option<(Instant, Arc<Snapshot>)>>,
+    /// The poe2scout snapshot. Locked only to read or swap it, never across a request.
+    cache: std::sync::Mutex<Option<(Instant, Arc<Snapshot>)>>,
+    /// One poe2scout refresh at a time (the full download takes seconds), so concurrent
+    /// lookups don't download it twice. Held across the requests; `cache` is not.
+    refresh_lock: tokio::sync::Mutex<()>,
+    /// Bumped on every league change: a download started before it is never stored.
+    generation: std::sync::atomic::AtomicU64,
     scout_failed_at: std::sync::Mutex<Option<Instant>>,
     /// The league set by the player; `None` = poe2scout's current league.
     league: std::sync::RwLock<Option<String>>,
@@ -512,7 +517,9 @@ impl Pricer {
             config,
             scout,
             rare,
-            cache: Mutex::new(None),
+            cache: std::sync::Mutex::new(None),
+            refresh_lock: tokio::sync::Mutex::new(()),
+            generation: std::sync::atomic::AtomicU64::new(0),
             scout_failed_at: std::sync::Mutex::new(None),
             league: std::sync::RwLock::new(league),
             league_next_check: std::sync::Mutex::new(None),
@@ -538,6 +545,8 @@ impl Pricer {
         }
         *current = league;
         drop(current);
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // A new league deserves a fresh try, even right after a poe2scout failure.
         *lock(&self.scout_failed_at) = None;
         *lock(&self.league_next_check) = None;
@@ -606,8 +615,7 @@ impl Pricer {
 
     /// Downloads prices ahead of the first check (the full download takes seconds).
     pub async fn warm_up(&self) -> Result<(), Error> {
-        let mut cache = self.cache.lock().await;
-        self.refresh(&mut cache).await
+        self.refresh().await
     }
 
     /// Loads the rare source's static data. Call only when the player enabled it.
@@ -621,12 +629,9 @@ impl Pricer {
         if !matches!(item.rarity, Rarity::Currency | Rarity::Unique | Rarity::Gem) {
             return Ok(None);
         }
-        // The poe2scout cache lock is held only while it is read or refreshed, never while
-        // waiting for poe.ninja.
-        let mut cache = self.cache.lock().await;
         // With no prices at all, a failed poe2scout download is not repeated on every key
         // press: the same error comes back until `SCOUT_RETRY` passes.
-        let early = if cache.is_none()
+        let early = if lock(&self.cache).is_none()
             && lock(&self.scout_failed_at).is_some_and(|at| at.elapsed() < SCOUT_RETRY)
         {
             lock(&self.last_scout_error).clone()
@@ -635,10 +640,9 @@ impl Pricer {
         };
         let refreshed = match early {
             Some(e) => Err(e),
-            None => self.refresh(&mut cache).await,
+            None => self.refresh().await,
         };
-        let snapshot = self.matching(&cache);
-        drop(cache);
+        let snapshot = self.matching();
         if item.rarity == Rarity::Currency
             && let Some(quote) = self.stackable_quote(item, snapshot.as_deref()).await
         {
@@ -906,44 +910,35 @@ impl Pricer {
     /// when poe2scout is down; trade still works then if the league is configured, so a
     /// recent poe2scout failure is not retried here.
     async fn rates(&self) -> Option<Arc<Snapshot>> {
-        let mut cache = self.cache.lock().await;
-        let recently_failed = self
-            .scout_failed_at
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some_and(|at| at.elapsed() < SCOUT_RETRY);
-        if cache.is_some() || !recently_failed {
-            let _ = self.refresh(&mut cache).await;
+        let recently_failed =
+            lock(&self.scout_failed_at).is_some_and(|at| at.elapsed() < SCOUT_RETRY);
+        if lock(&self.cache).is_some() || !recently_failed {
+            let _ = self.refresh().await;
         }
-        self.matching(&cache)
+        self.matching()
     }
 
     /// The cached snapshot, only when it is of the target league: a download that raced a
-    /// league change in Settings is never handed out.
-    fn matching(&self, cache: &Option<(Instant, Arc<Snapshot>)>) -> Option<Arc<Snapshot>> {
-        let target = self.target_league();
-        cache
+    /// league change in Settings is never handed out, and with no target league (blank
+    /// setting and no single current league) none is.
+    fn matching(&self) -> Option<Arc<Snapshot>> {
+        let target = self.target_league()?;
+        lock(&self.cache)
             .as_ref()
             .map(|(_, snap)| snap)
-            .filter(|snap| {
-                target
-                    .as_ref()
-                    .is_none_or(|l| l.eq_ignore_ascii_case(&snap.league))
-            })
+            .filter(|snap| target.eq_ignore_ascii_case(&snap.league))
             .cloned()
     }
 
     /// The league to search on trade: the target league (the one set, else poe2scout's
-    /// current one as last seen) in poe2scout's spelling when the snapshot has it, else
-    /// the snapshot's league.
+    /// current one as last seen) in poe2scout's spelling when the snapshot has it. `None`
+    /// without a target league: never a cached snapshot's league.
     fn league(&self, snapshot: Option<&Snapshot>) -> Option<String> {
-        self.target_league()
-            .map(|target| match snapshot {
-                // poe2scout's spelling of a league typed with other letter case.
-                Some(snap) if snap.league.eq_ignore_ascii_case(&target) => snap.league.clone(),
-                _ => target,
-            })
-            .or_else(|| snapshot.map(|s| s.league.clone()))
+        self.target_league().map(|target| match snapshot {
+            // poe2scout's spelling of a league typed with other letter case.
+            Some(snap) if snap.league.eq_ignore_ascii_case(&target) => snap.league.clone(),
+            _ => target,
+        })
     }
 
     /// The league prices should be of: the one set, else (no league set) poe2scout's
@@ -956,17 +951,21 @@ impl Pricer {
     /// Downloads a new snapshot when the cached one is old, is of another league than
     /// the target (the one set, or poe2scout's current one as last seen), or poe2scout
     /// moved to a new current league. Prices of another league than the target are
-    /// never kept.
-    async fn refresh(&self, cache: &mut Option<(Instant, Arc<Snapshot>)>) -> Result<(), Error> {
+    /// never kept, and with no league decidable (blank setting, two leagues running) no
+    /// prices are kept at all. The requests run without the `cache` lock; the result is
+    /// stored only when the league did not change meanwhile.
+    async fn refresh(&self) -> Result<(), Error> {
+        let _single = self.refresh_lock.lock().await;
+        let generation = self.generation.load(std::sync::atomic::Ordering::SeqCst);
         let set = self.league_setting();
         // With no league set, a league list checked here is handed to the download, so
         // it is not fetched twice.
         let mut checked = None;
-        if set.is_none() && cache.is_some() && self.league_check_due() {
+        if set.is_none() && lock(&self.cache).is_some() && self.league_check_due() {
             match self.blank_league().await {
                 // Two leagues running now (or none): nothing is guessed, the old prices go.
                 Err(Error::NoLeague) => {
-                    *cache = None;
+                    *lock(&self.cache) = None;
                     checked = Some(Err(Error::NoLeague));
                 }
                 found @ (Ok(_) | Err(Error::LeagueNotFound(_))) => checked = Some(found),
@@ -974,20 +973,21 @@ impl Pricer {
                 Err(_) => {}
             }
         }
-        let target = self.target_league();
-        let other_league = |snap: &Snapshot| {
-            target
+        {
+            let target = self.target_league();
+            let mut cache = lock(&self.cache);
+            if cache
                 .as_ref()
-                .is_some_and(|l| !l.eq_ignore_ascii_case(&snap.league))
-        };
-        if cache.as_ref().is_some_and(|(_, snap)| other_league(snap)) {
-            *cache = None;
-        }
-        let stale = cache
-            .as_ref()
-            .is_none_or(|(at, _)| at.elapsed() >= self.config.refresh);
-        if !stale {
-            return Ok(());
+                .is_some_and(|(_, snap)| !of_league(target.as_deref(), snap))
+            {
+                *cache = None;
+            }
+            let stale = cache
+                .as_ref()
+                .is_none_or(|(at, _)| at.elapsed() >= self.config.refresh);
+            if !stale {
+                return Ok(());
+            }
         }
         let league = match (checked, set.as_deref()) {
             (Some(Ok(league)), _) => Ok(league),
@@ -1003,21 +1003,33 @@ impl Pricer {
             Err(e) => Err(e),
         };
         *lock(&self.scout_failed_at) = result.is_err().then(Instant::now);
+        // The league may have changed in Settings during the requests.
+        let same = self.generation.load(std::sync::atomic::Ordering::SeqCst) == generation;
+        let target = self.target_league();
+        let mut cache = lock(&self.cache);
         match result {
             Ok(snap) => {
-                *cache = Some((Instant::now(), Arc::new(snap)));
-                *lock(&self.league_next_check) = Some(Instant::now() + self.config.league_check);
+                if same && of_league(target.as_deref(), &snap) {
+                    *cache = Some((Instant::now(), Arc::new(snap)));
+                    *lock(&self.league_next_check) =
+                        Some(Instant::now() + self.config.league_check);
+                } else if cache
+                    .as_ref()
+                    .is_some_and(|(_, old)| !of_league(target.as_deref(), old))
+                {
+                    *cache = None;
+                }
                 Ok(())
             }
             Err(e) => {
-                // The download may have found a new current league (`detected`): keep
-                // serving the old snapshot only if it is still of the target league.
-                let target = self.target_league();
-                let keep = cache.as_ref().is_some_and(|(_, snap)| {
-                    target
+                // No league decidable: the old snapshot is of a league nobody chose, so
+                // it goes. Otherwise the download may have found a new current league
+                // (`detected`): keep serving the old snapshot only if it is still of the
+                // target league.
+                let keep = !matches!(e, Error::NoLeague)
+                    && cache
                         .as_ref()
-                        .is_none_or(|l| l.eq_ignore_ascii_case(&snap.league))
-                });
+                        .is_some_and(|(_, snap)| of_league(target.as_deref(), snap));
                 if keep {
                     return Ok(());
                 }
@@ -1038,6 +1050,11 @@ impl Pricer {
         }
         due
     }
+}
+
+/// Whether `snap` is of the `target` league; never with no target league.
+fn of_league(target: Option<&str>, snap: &Snapshot) -> bool {
+    target.is_some_and(|l| l.eq_ignore_ascii_case(&snap.league))
 }
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1420,7 +1437,7 @@ mod tests {
             matches!(&err, Error::ScoutUnavailable(r) if r == "HTTP 503"),
             "{err:?}"
         );
-        assert!(pricer.cache.lock().await.is_none(), "old league dropped");
+        assert!(lock(&pricer.cache).is_none(), "old league dropped");
     }
 
     #[tokio::test]
@@ -2057,6 +2074,95 @@ mod tests {
         status.store(200, std::sync::atomic::Ordering::SeqCst);
         assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
         assert_eq!(pricer.current_league(), None);
+    }
+
+    #[tokio::test]
+    async fn a_stale_blank_league_with_two_leagues_now_keeps_no_prices() {
+        let list = leagues(&[("A", true)]);
+        let server = scout_server(list.clone());
+        let config = Config {
+            // Every lookup is a full refresh; the hourly league check never runs.
+            refresh: Duration::ZERO,
+            ..scout_config(&server.url, Duration::from_secs(3600))
+        };
+        let pricer = pricer_with(config, fake_rare());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "A");
+        assert_eq!(pricer.current_league().as_deref(), Some("A"));
+
+        // B starts too: with a blank setting no league is decidable, so A's prices go
+        // and nothing (rates, the trade league, the current league) falls back to them.
+        *list.lock().unwrap() = vec![("A", true), ("B", true)];
+        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
+        assert!(lock(&pricer.cache).is_none(), "A's snapshot dropped");
+        assert!(pricer.rates_snapshot().await.is_none());
+        assert_eq!(pricer.current_league(), None);
+        let rare = item("Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring");
+        assert!(matches!(
+            pricer.price_rare(&rare, RareOptions::default()).await,
+            Err(Error::NoLeague)
+        ));
+        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_is_never_served_without_a_target_league() {
+        let pricer = pricer_with(
+            scout_config(&test_server::closed_url(), Duration::ZERO),
+            fake_rare(),
+        );
+        *lock(&pricer.cache) = Some((Instant::now(), Arc::new(snapshot())));
+        assert_eq!(pricer.current_league(), None);
+        assert!(pricer.matching().is_none());
+        assert_eq!(pricer.league(Some(&snapshot())), None);
+    }
+
+    #[tokio::test]
+    async fn a_download_that_raced_a_league_change_is_not_stored() {
+        let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let wait = gate.clone();
+        let reached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = reached.clone();
+        let server = test_server::TestServer::start(move |_, path| {
+            if path == "/poe2/Leagues" {
+                return (
+                    200,
+                    r#"[{"Value":"A","IsCurrent":true,"DivinePrice":100.0,"BaseCurrencyText":"Exalted Orb"},{"Value":"B","IsCurrent":false,"DivinePrice":100.0,"BaseCurrencyText":"Exalted Orb"}]"#.into(),
+                );
+            }
+            if path.contains("/Currencies/ByCategory?category=currency&") && path.contains("/A/") {
+                // Held until the test changed the league.
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                wait.wait();
+                return (
+                    200,
+                    r#"{"Pages":1,"Items":[{"Text":"Chaos Orb","CurrentPrice":2.0}]}"#.into(),
+                );
+            }
+            (200, r#"{"Pages":1,"Items":[]}"#.into())
+        });
+        let config = Config {
+            league: Some("A".into()),
+            ..scout_config(&server.url, Duration::ZERO)
+        };
+        let pricer = std::sync::Arc::new(pricer_with(config, fake_rare()));
+        let task = tokio::spawn({
+            let pricer = pricer.clone();
+            async move { pricer.warm_up().await }
+        });
+        while !reached.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // The cache is free while the download runs.
+        assert!(lock(&pricer.cache).is_none());
+        assert!(pricer.set_league(Some("B".into())));
+        tokio::task::spawn_blocking(move || gate.wait())
+            .await
+            .unwrap();
+        task.await.unwrap().unwrap();
+        assert!(
+            lock(&pricer.cache).is_none(),
+            "A's download is not B's prices"
+        );
     }
 
     #[tokio::test]

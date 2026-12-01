@@ -160,9 +160,9 @@ impl RarePriceSource for Shared {
 
 async fn pricer(fake: Arc<FakeTrade>) -> Pricer {
     let config = Config {
-        // No league set: the league is the hand-set snapshot's. (A set league would win
-        // over a snapshot of another league, which is never served.)
-        league: None,
+        // The hand-set snapshot's league: a snapshot of another league, or any snapshot
+        // with no league decidable, is never served.
+        league: Some(snapshot().league),
         // Nothing listens there; the snapshot is set by hand below.
         scout_url: crate::test_server::closed_url(),
         // Never the live poe.ninja (its league list would decide the blank league).
@@ -170,7 +170,11 @@ async fn pricer(fake: Arc<FakeTrade>) -> Pricer {
         ..Config::default()
     };
     let pricer = Pricer::with_rare_source(config, Box::new(Shared(fake)));
-    *pricer.cache.lock().await = Some((Instant::now(), Arc::new(snapshot())));
+    *pricer
+        .cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((Instant::now(), Arc::new(snapshot())));
     pricer
 }
 
