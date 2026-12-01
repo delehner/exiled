@@ -50,7 +50,7 @@ use tokio::sync::Mutex;
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
     #[error(
-        "the current league is unknown (poe2scout is unavailable or lists no current league yet); set the league in Settings"
+        "no league is selected, and poe2scout does not name just one current league (two leagues running, or poe2scout unavailable); select the league in Settings"
     )]
     NoLeague,
     #[error(
@@ -514,14 +514,13 @@ impl Pricer {
     /// The leagues poe2scout knows, for the league picker (one request). A new league
     /// may be missing here in its first hours; the player can still type its name.
     pub async fn leagues(&self) -> Result<Vec<LeagueInfo>, Error> {
-        Ok(self
-            .scout
-            .leagues()
-            .await?
+        let list = self.scout.leagues().await?;
+        let default = scout::default_league(&list).map(|l| l.value.clone());
+        Ok(list
             .into_iter()
             .map(|l| LeagueInfo {
+                current: default.as_deref() == Some(l.value.as_str()),
                 name: l.value,
-                current: l.is_current,
             })
             .collect())
     }
@@ -553,7 +552,7 @@ impl Pricer {
             return Err(e);
         }
         self.refresh(&mut cache).await?;
-        Ok(cache.as_ref().and_then(|(_, snap)| snap.quote(item)))
+        Ok(self.matching(&cache).and_then(|snap| snap.quote(item)))
     }
 
     /// Price of a normal, magic or rare item from the rare source (one search and one
@@ -708,7 +707,22 @@ impl Pricer {
         if cache.is_some() || !recently_failed {
             let _ = self.refresh(&mut cache).await;
         }
-        cache.as_ref().map(|(_, snap)| snap.clone())
+        self.matching(&cache)
+    }
+
+    /// The cached snapshot, only when it is of the target league: a download that raced a
+    /// league change in Settings is never handed out.
+    fn matching(&self, cache: &Option<(Instant, Arc<Snapshot>)>) -> Option<Arc<Snapshot>> {
+        let target = self.target_league();
+        cache
+            .as_ref()
+            .map(|(_, snap)| snap)
+            .filter(|snap| {
+                target
+                    .as_ref()
+                    .is_none_or(|l| l.eq_ignore_ascii_case(&snap.league))
+            })
+            .cloned()
     }
 
     /// The league to search on trade: the target league (the one set, else poe2scout's
@@ -1241,6 +1255,31 @@ mod tests {
         *list.lock().unwrap() = vec![("Old", false), ("New", true)];
         assert_eq!(chaos_league(&pricer).await.unwrap(), "Old");
         assert_eq!(server.count("/poe2/Leagues"), 1, "{:?}", server.requests());
+    }
+
+    #[tokio::test]
+    async fn two_current_leagues_with_none_selected_price_nothing() {
+        let list = leagues(&[("A", true), ("HC A", true), ("B", true), ("HC B", true)]);
+        let server = scout_server(list);
+        let pricer = pricer_with(scout_config(&server.url, Duration::ZERO), fake_rare());
+        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
+    }
+
+    #[tokio::test]
+    async fn the_selected_league_is_requested_even_when_others_are_current() {
+        let list = leagues(&[("A", true), ("HC A", true), ("B", true), ("HC B", true)]);
+        let server = scout_server(list);
+        let mut config = scout_config(&server.url, Duration::ZERO);
+        config.league = Some("b".into());
+        let pricer = pricer_with(config, fake_rare());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "B");
+        assert!(pricer.set_league(Some("A".into())));
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "A");
+        assert!(pricer.set_league(Some("Missing".into())));
+        assert!(matches!(
+            chaos_league(&pricer).await,
+            Err(Error::LeagueNotFound(_))
+        ));
     }
 
     #[tokio::test]

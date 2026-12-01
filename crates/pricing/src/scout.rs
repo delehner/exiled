@@ -166,6 +166,29 @@ fn weighted_median(logs: &[(f64, u32)]) -> f64 {
     sorted.last().map_or(0.0, |(p, _)| *p)
 }
 
+/// Whether `name` is a hardcore variant of a league (poe2scout prefixes them with "HC ").
+fn is_hardcore(name: &str) -> bool {
+    name.eq_ignore_ascii_case("hardcore") || name.to_ascii_lowercase().starts_with("hc ")
+}
+
+/// The league to use when the player set none: the only softcore league poe2scout marks
+/// current (else the only current one). With two leagues running at once, poe2scout marks
+/// several as current and there is no way to know which one the player is in, so nothing is
+/// guessed: `None`, and the player picks the league in Settings.
+pub(crate) fn default_league(leagues: &[League]) -> Option<&League> {
+    let mut current: Vec<&League> = leagues.iter().filter(|l| l.is_current).collect();
+    let softcore = current.iter().filter(|l| !is_hardcore(&l.value)).count();
+    if softcore == 1 {
+        current.retain(|l| !is_hardcore(&l.value));
+    }
+    (current.len() == 1).then(|| current.remove(0))
+}
+
+fn default_league_owned(leagues: Vec<League>) -> Option<League> {
+    let name = default_league(&leagues)?.value.clone();
+    leagues.into_iter().find(|l| l.value == name)
+}
+
 pub(crate) struct Client {
     http: reqwest::Client,
     base_url: String,
@@ -204,9 +227,10 @@ impl Client {
         self.get("/poe2/Leagues").await
     }
 
-    /// poe2scout's current challenge league, `None` when none is marked current.
+    /// The league used when none is set (see [`default_league`]), `None` when it is
+    /// ambiguous or there is none.
     pub(crate) async fn current_league(&self) -> Result<Option<League>, Error> {
-        Ok(self.leagues().await?.into_iter().find(|l| l.is_current))
+        Ok(default_league_owned(self.leagues().await?))
     }
 
     /// The league named `name` (case-insensitive; poe2scout's spelling is kept), or the
@@ -218,10 +242,7 @@ impl Client {
                 .into_iter()
                 .find(|l| l.value.eq_ignore_ascii_case(name))
                 .ok_or_else(|| Error::LeagueNotFound(name.to_owned())),
-            None => leagues
-                .into_iter()
-                .find(|l| l.is_current)
-                .ok_or(Error::NoLeague),
+            None => default_league_owned(leagues).ok_or(Error::NoLeague),
         }
     }
 
@@ -312,6 +333,41 @@ mod tests {
         assert_eq!((low, high), (Some(10.0), Some(30.0)));
         // No usable history: the price alone.
         assert_eq!(robust(5.0, Some(1), &[]), (5.0, Some(5.0), Some(5.0)));
+    }
+
+    fn league(name: &str, current: bool) -> League {
+        League {
+            value: name.into(),
+            is_current: current,
+            divine_price: None,
+            base_currency_text: None,
+            default_currency: None,
+        }
+    }
+
+    #[test]
+    fn two_leagues_running_are_never_guessed() {
+        let two = vec![
+            league("Forbidden Rites", true),
+            league("HC Forbidden Rites", true),
+            league("Runes of Aldur", true),
+            league("HC Runes of Aldur", true),
+            league("Standard", false),
+        ];
+        assert!(default_league(&two).is_none());
+    }
+
+    #[test]
+    fn the_one_softcore_current_league_is_the_default() {
+        let one = vec![
+            league("HC New", true),
+            league("New", true),
+            league("Old", false),
+        ];
+        assert_eq!(default_league(&one).unwrap().value, "New");
+        assert!(default_league(&[league("Old", false)]).is_none());
+        let only_hc = vec![league("HC New", true), league("Standard", false)];
+        assert_eq!(default_league(&only_hc).unwrap().value, "HC New");
     }
 
     #[test]

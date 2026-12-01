@@ -230,6 +230,19 @@ impl State {
     }
 
     /// The last price check with its quote (when it was priced).
+    /// Drops the price of the last check (kept for the agent, upgrades and crafting): it is
+    /// of the league that was selected before, and must never be shown for another one.
+    fn forget_last_price(&self) {
+        if let Some(check) = self
+            .last_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            check.quote = None;
+        }
+    }
+
     fn last_checked(&self) -> Option<LastCheck> {
         self.last_check
             .lock()
