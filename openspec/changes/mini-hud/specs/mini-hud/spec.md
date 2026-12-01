@@ -126,9 +126,9 @@ Código: `src-tauri/src/settings.rs` (`F2Opens`, testes), `src/lib/SettingsPanel
 
 ### Requirement: Itens lembrados por célula do inventário
 
-Com "Ícones no inventário" ligado, cada F2 com o jogo em primeiro plano e o cursor sobre a grade 12×5 SHALL lembrar o item na célula sob o cursor, como quer que o inventário tenha aberto, e marcar o inventário como aberto. A célula MUST vir só do cursor, da área cliente e do layout; nada é lido da tela.
+Com "Ícones no inventário" ligado, cada F2 com o jogo em primeiro plano e o cursor sobre a grade 12×5 SHALL lembrar o item na célula sob o cursor, como quer que o inventário tenha aberto (tecla, baú, vendedor), sem mudar o estado dos ícones. A célula MUST vir só do cursor, da área cliente e do layout; nada é lido da tela.
 
-Código: `src-tauri/src/inventory.rs` (`remember`), `crates/domain/src/inventory.rs` (`Grid::cell_at`, `Panel`)
+Código: `src-tauri/src/inventory.rs` (`remember`), `crates/domain/src/inventory.rs` (`Grid::cell_at`)
 
 #### Scenario: Aperto sobre o inventário
 
@@ -143,12 +143,12 @@ Código: `src-tauri/src/inventory.rs` (`remember`), `crates/domain/src/inventory
 #### Scenario: Inventário aberto pelo baú
 
 - **WHEN** o baú abriu o inventário (sem a tecla) e o jogador aperta F2 sobre um anel na grade
-- **THEN** o anel fica lembrado, e a próxima tecla do inventário conta como fechar
+- **THEN** o anel fica lembrado, e o estado dos ícones não muda
 
-#### Scenario: Tecla trocada com o inventário aberto
+#### Scenario: Rótulo do chão na área da grade
 
-- **WHEN** o jogador troca a tecla para B com o inventário aberto, aperta F2 num item, fecha com B e abre com B
-- **THEN** os ícones aparecem nessa última abertura
+- **WHEN** o inventário está fechado e o jogador aperta F2 num rótulo do chão sobre a área da grade
+- **THEN** o rótulo fica lembrado nessa célula (caso raro aceito) e o próximo F2 de um item nela o substitui
 
 ### Requirement: Entradas velhas saem
 
@@ -195,9 +195,9 @@ Código: `src-tauri/src/inventory.rs` (`hook`, `apply`), `crates/hotkey/src/watc
 
 ### Requirement: Ícones ao abrir o inventário
 
-Com o jogo em primeiro plano, a tecla do inventário alterna o inventário presumido (`Panel`, até 5 min); quando abre, SHALL mostrar no mini HUD cada célula lembrada da liga e personagem: seta e preço curto quando os tem, senão um ponto, deixando os cliques passarem. Os ícones SHALL esconder na tecla de novo, com Esc ou em 30 s. Nada MUST ser enviado ao jogo.
+Com o jogo em primeiro plano, a tecla do inventário SHALL alternar só a visibilidade dos ícones: visíveis, esconde; senão mostra no mini HUD cada célula lembrada da liga e personagem (seta e preço quando os tem, senão um ponto), sem pegar cliques. Esc e 30 s SHALL esconder. Nada MUST ser enviado ao jogo.
 
-Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_icons`), `src/Hud.svelte`
+Código: `src-tauri/src/inventory.rs` (`on_key`), `crates/domain/src/inventory.rs` (`Panel`), `src/Hud.svelte`
 
 #### Scenario: Abrir e fechar
 
@@ -211,8 +211,8 @@ Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_
 
 #### Scenario: Estado fora de passo
 
-- **WHEN** o jogador fechou o inventário com outra tecla e o abre com a tecla do inventário
-- **THEN** esse aperto é lido como fechar; um F2 num item da grade ou o próximo aperto põe o estado em passo de novo
+- **WHEN** o jogador fechou o inventário com outra tecla com os ícones visíveis e o abre com a tecla em menos de 30 s
+- **THEN** esse aperto esconde os ícones e o fechamento seguinte os mostra sobre o inventário fechado, no máximo por 30 s; depois disso a próxima abertura os mostra de novo
 
 ### Requirement: Log da tecla e dos ícones
 

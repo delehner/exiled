@@ -172,55 +172,53 @@ pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
     entries.push(new);
 }
 
-/// The inventory counts as open this long after the last sign it was (the player may close
-/// it some other way exiled cannot see).
-pub const OPEN_FOR: Duration = Duration::from_secs(300);
+/// How long the icons stay when the inventory key is not pressed again.
+pub const ICONS_FOR: Duration = Duration::from_secs(30);
 
-/// What exiled believes about the inventory panel, from the only signs it has: the
-/// inventory key (it toggles the panel), Escape (it closes the game's panels) and the
-/// player's own Select item press on a grid cell (the item came from the inventory, so the
-/// panel is visibly open). A press on the grid puts a belief that went wrong (the panel
-/// opened by the stash or a vendor, closed with another key, the key changed while it was
-/// open) back in step, so the next key press reads the right way.
+/// Whether the inventory icons are visible: the only state the inventory key toggles.
+///
+/// exiled cannot know whether the inventory is open (the stash, a vendor or another key
+/// open and close it unseen), so it does not try: a press of the inventory key hides the
+/// icons when they are visible and shows them otherwise, Escape hides them, and they hide
+/// by themselves after [`ICONS_FOR`]. A Select item press never touches this state. When
+/// the game's panel and the icons drift apart (icons over a closed inventory, or a press
+/// that hides them while it opens the inventory), the wrong state lasts at most
+/// [`ICONS_FOR`]: after that the next press shows them again.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
-    /// The last sign it was open (`None` = believed closed).
-    opened: Option<Instant>,
+    /// The icons are visible until then (`None` = hidden).
+    visible_until: Option<Instant>,
 }
 
-/// What a press of the inventory key did to the panel.
+/// What a press of the inventory key does to the icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Toggle {
-    Opened,
-    Closed,
+    Show,
+    Hide,
 }
 
 impl Panel {
-    /// Believed open at `now`.
-    pub fn is_open(&self, now: Instant) -> bool {
-        self.opened
-            .is_some_and(|at| now.saturating_duration_since(at) < OPEN_FOR)
+    /// The icons are visible at `now`.
+    pub fn is_visible(&self, now: Instant) -> bool {
+        self.visible_until.is_some_and(|until| now < until)
     }
 
-    /// The inventory key went down at `now`: it toggles the panel.
+    /// The inventory key went down at `now`: hides visible icons, else shows them for
+    /// [`ICONS_FOR`].
     pub fn key(&mut self, now: Instant) -> Toggle {
-        if self.is_open(now) {
-            self.opened = None;
-            Toggle::Closed
+        if self.is_visible(now) {
+            self.visible_until = None;
+            Toggle::Hide
         } else {
-            self.opened = Some(now);
-            Toggle::Opened
+            self.visible_until = Some(now + ICONS_FOR);
+            Toggle::Show
         }
     }
 
-    /// The panel is visibly open at `now` (a press on its grid, the calibration).
-    pub fn seen_open(&mut self, now: Instant) {
-        self.opened = Some(now);
-    }
-
-    /// Escape, the game closing, or a new inventory key: believed closed.
-    pub fn close(&mut self) {
-        self.opened = None;
+    /// The icons are not (or no longer) on the screen: Escape, nothing to show, another
+    /// view replaced them, the game closed.
+    pub fn hide(&mut self) {
+        self.visible_until = None;
     }
 }
 
@@ -349,36 +347,44 @@ mod tests {
     }
 
     #[test]
-    fn the_key_toggles_the_panel() {
+    fn the_key_toggles_the_icons() {
         let t0 = Instant::now();
+        let s = Duration::from_secs;
         let mut p = Panel::default();
-        assert!(!p.is_open(t0));
-        assert_eq!(p.key(t0), Toggle::Opened);
-        assert!(p.is_open(t0 + Duration::from_secs(1)));
-        assert_eq!(p.key(t0 + Duration::from_secs(2)), Toggle::Closed);
-        assert_eq!(p.key(t0 + Duration::from_secs(3)), Toggle::Opened);
-        p.close();
-        assert_eq!(p.key(t0 + Duration::from_secs(4)), Toggle::Opened);
+        assert!(!p.is_visible(t0));
+        assert_eq!(p.key(t0), Toggle::Show);
+        assert!(p.is_visible(t0 + s(1)));
+        assert_eq!(p.key(t0 + s(2)), Toggle::Hide);
+        assert_eq!(p.key(t0 + s(3)), Toggle::Show);
+        // Escape.
+        p.hide();
+        assert_eq!(p.key(t0 + s(4)), Toggle::Show);
     }
 
     #[test]
-    fn an_old_open_counts_as_closed() {
+    fn icons_hide_by_themselves() {
         let t0 = Instant::now();
         let mut p = Panel::default();
         p.key(t0);
-        assert_eq!(p.key(t0 + OPEN_FOR), Toggle::Opened);
+        assert!(!p.is_visible(t0 + ICONS_FOR));
+        assert_eq!(p.key(t0 + ICONS_FOR), Toggle::Show);
     }
 
     #[test]
-    fn a_press_on_the_grid_puts_the_belief_back_in_step() {
-        // The panel was open when the key was changed (or the stash opened it): exiled
-        // believes it closed. A press on an item in it shows it is open, so the next key
-        // press closes it and the one after opens it (and shows the icons).
+    fn a_drift_recovers_within_one_cycle() {
+        // The player opens the inventory (icons shown), closes it with another key exiled
+        // cannot see, then opens it again with the key within 30 s: that press hides the
+        // icons (wrong), and the close after it shows them over a closed inventory
+        // (wrong). Once those icons time out, the next open shows them again (right).
         let t0 = Instant::now();
+        let s = Duration::from_secs;
         let mut p = Panel::default();
-        p.seen_open(t0);
-        assert!(p.is_open(t0));
-        assert_eq!(p.key(t0 + Duration::from_secs(5)), Toggle::Closed);
-        assert_eq!(p.key(t0 + Duration::from_secs(9)), Toggle::Opened);
+        assert_eq!(p.key(t0), Toggle::Show); // open
+        assert_eq!(p.key(t0 + s(10)), Toggle::Hide); // open again, unseen close before
+        assert_eq!(p.key(t0 + s(12)), Toggle::Show); // close: icons over nothing
+        let later = t0 + s(12) + ICONS_FOR;
+        assert!(!p.is_visible(later));
+        assert_eq!(p.key(later), Toggle::Show); // open: in step again
+        assert_eq!(p.key(later + s(5)), Toggle::Hide); // close
     }
 }
