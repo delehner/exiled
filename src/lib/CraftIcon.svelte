@@ -1,11 +1,19 @@
 <script lang="ts">
   import type { FlowKind, FlowMethodKind } from "./domain";
   // The glyph of a flow step: what kind of currency it uses, or what the step is.
-  let { kind, method }: { kind: FlowKind; method: FlowMethodKind | null } = $props();
+  import GameIcon from "./GameIcon.svelte";
+  // A currency, essence or omen node shows the game's icon when the plan names one and the
+  // icon is available (`icon`, a CDN URL from poe2scout); otherwise the glyph.
+  let {
+    kind,
+    method,
+    icon = null,
+    name = "",
+  }: { kind: FlowKind; method: FlowMethodKind | null; icon?: string | null; name?: string } = $props();
   const glyph = $derived(method ?? kind);
 </script>
 
-<svg class="icon {glyph}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+{#if icon}<GameIcon url={icon} alt={name} size="20px" />{:else}<svg class="icon {glyph}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
   {#if glyph === "currency"}
     <circle cx="8" cy="8" r="6" />
     <circle cx="8" cy="8" r="2.4" />
@@ -34,7 +42,7 @@
   {:else}
     <path d="M3 8.6 L6.6 12 L13 4.4" />
   {/if}
-</svg>
+</svg>{/if}
 
 <style>
   .icon {

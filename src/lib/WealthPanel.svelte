@@ -9,8 +9,11 @@
   // backend values the counts with poe2scout's rates (no trade search, no clipboard) and
   // keeps the snapshots locally (wealth.json, capped). The chart is a small SVG, no library.
   import { invoke } from "@tauri-apps/api/core";
-  import { fmtNum, loadMoney, money, short, unitOf, unitValue } from "./money.svelte";
+  import { fmtNum, iconOf, loadMoney, money, short, unitOf, unitValue } from "./money.svelte";
+  import GameIcon from "./GameIcon.svelte";
+  import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
+  import { gameName } from "./i18n/gameNames.svelte";
   import type { WealthSnapshot, WealthView } from "./types";
 
   let { clickThrough, onopenbuild }: { clickThrough: boolean; onopenbuild: () => void } = $props();
@@ -132,7 +135,6 @@
   const date = (at: number) => formatDate(at * 1000, { month: "short", day: "numeric" });
   const dateTime = (at: number) =>
     formatDate(at * 1000, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const fmt = (v: number | null) => (v === null ? "—" : `${fmtNum(v)} ${short(shownUnit)}`);
 </script>
 
 <section class="wealth" aria-labelledby="wealth-title">
@@ -184,7 +186,7 @@
   >
     {#each data?.currencies ?? [] as name (name)}
       <label>
-        <span>{name}</span>
+        <span class="name"><GameIcon url={iconOf(name)} alt="" size="20px" />{name}</span>
         <input type="text" inputmode="numeric" size="6" placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
       </label>
     {/each}
@@ -207,12 +209,12 @@
           <tr>
             <td title={s.league ?? ""}>{dateTime(s.at)}</td>
             <td class="num" title={s.unpriced.length ? t("wealth.noPrice", { names: s.unpriced.join(", ") }) : ""}>
-              {fmt(val(s.currency, s))}{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
+              <Money amount={val(s.currency, s)} unit={shownUnit} />{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
             </td>
             <td class="num" title={s.gear === null ? t("wealth.noGearPrice") : ""}>
-              {fmt(val(s.gear, s))}{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
+              <Money amount={val(s.gear, s)} unit={shownUnit} />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
             </td>
-            <td class="num">{fmt(val(total(s), s))}</td>
+            <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} /></td>
             <td><button class="link" onclick={() => remove(s.at)} aria-label={t("wealth.delete", { date: dateTime(s.at) })}>×</button></td>
           </tr>
         {/each}
@@ -228,6 +230,11 @@
     margin: 4px 0;
     font-size: var(--fs-xs);
     color: var(--text-muted);
+  }
+  .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .league {
     font-size: var(--fs-xs);

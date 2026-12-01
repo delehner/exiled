@@ -125,16 +125,31 @@ export function fmtNum(n: number): string {
   return a >= 100 ? n.toFixed(0) : a >= 1 ? n.toFixed(1) : n.toFixed(2);
 }
 
+/** Icon URL of a currency, unique or the base unit, from poe2scout's rates; `null` if none. */
+export function iconOf(name: string): string | null {
+  return money.rates?.icons[name] ?? null;
+}
+
 /**
- * An amount in the base currency (`baseUnit`, poe2scout's) shown in `unit`. Falls back to
- * the base currency when `unit` has no price, so a number is never shown in the wrong unit.
+ * An amount in the base currency (`baseUnit`, poe2scout's) in `unit`, for `Money`. Falls back
+ * to the base currency when `unit` has no price, so a number is never shown in the wrong unit.
  */
-export function fmtIn(base: number | null | undefined, unit: string, baseUnit: string | null = null): string {
-  if (base === null || base === undefined || !Number.isFinite(base)) return "—";
+export function moneyIn(
+  base: number | null | undefined,
+  unit: string,
+  baseUnit: string | null = null,
+): { amount: number | null; unit: string } {
+  if (base === null || base === undefined || !Number.isFinite(base)) return { amount: null, unit };
   const from = baseUnit ?? money.rates?.unit ?? "Exalted Orb";
   const rate = unitValue(unit);
   if (unit !== from && rate && rate > 0 && (!money.rates || money.rates.unit === from)) {
-    return `${fmtNum(base / rate)} ${short(unit)}`;
+    return { amount: base / rate, unit };
   }
-  return `${fmtNum(base)} ${short(from)}`;
+  return { amount: base, unit: from };
+}
+
+/** `moneyIn` as text ("299 div"), for labels and attributes that cannot hold an icon. */
+export function fmtIn(base: number | null | undefined, unit: string, baseUnit: string | null = null): string {
+  const m = moneyIn(base, unit, baseUnit);
+  return m.amount === null ? "—" : `${fmtNum(m.amount)} ${short(m.unit)}`;
 }

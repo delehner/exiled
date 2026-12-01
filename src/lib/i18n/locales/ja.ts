@@ -441,6 +441,7 @@ export const ja: Catalog = {
   "launcher.show": "exiled のオーバーレイを表示",
   "launcher.title": "exiled：オーバーレイの表示/非表示（ドラッグで移動）",
   "money.unitError": "単位を保存できませんでした：{error}",
+  "icon.item": "アイテム",
   "quote.edited": "編集した検索",
   "quote.median": { other: "出品 {count} 件の中央値" },
   "quote.noListings": "この検索の出品はありません。",

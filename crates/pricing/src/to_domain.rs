@@ -148,6 +148,7 @@ mod tests {
             divine_price: Some(200.0),
             currency,
             uniques: HashMap::new(),
+            icons: HashMap::new(),
         }
     }
 
@@ -162,6 +163,7 @@ mod tests {
     #[test]
     fn quote_becomes_a_price_in_base_units() {
         let quote = Quote {
+            icon: None,
             source: "trade".into(),
             source_url: Some("https://example.invalid/search".into()),
             league: "Standard".into(),
@@ -213,6 +215,7 @@ mod tests {
     #[test]
     fn poe2scout_quotes_keep_their_origin() {
         let quote = Quote {
+            icon: None,
             source: "poe2scout".into(),
             source_url: None,
             league: "Standard".into(),

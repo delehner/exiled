@@ -441,6 +441,7 @@ export const es: Catalog = {
   "launcher.show": "Mostrar el overlay de exiled",
   "launcher.title": "exiled: mostrar u ocultar el overlay (arrastra para mover)",
   "money.unitError": "No se pudo guardar la unidad: {error}",
+  "icon.item": "Objeto",
   "quote.edited": "búsqueda editada",
   "quote.median": { one: "mediana de {count} oferta", many: "mediana de {count} ofertas", other: "mediana de {count} ofertas" },
   "quote.noListings": "No hay ofertas para esta búsqueda.",

@@ -441,6 +441,7 @@ export const en = {
   "launcher.show": "Show the exiled overlay",
   "launcher.title": "exiled: show or hide the overlay (drag to move)",
   "money.unitError": "Could not save the unit: {error}",
+  "icon.item": "Item",
   "quote.edited": "edited search",
   "quote.median": { one: "median of {count} listing", other: "median of {count} listings" },
   "quote.noListings": "No listings for this search.",

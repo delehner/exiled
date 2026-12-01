@@ -2,6 +2,8 @@
   import { formatNumber, t } from "./i18n/index.svelte";
   import type { Quote, TradeFilters } from "./types";
   import TradeFilterEditor from "./TradeFilterEditor.svelte";
+  import GameIcon from "./GameIcon.svelte";
+  import Money from "./Money.svelte";
 
   // Remounted for every price check (App keys it on the check), so `edited` starts empty.
   let {
@@ -45,7 +47,10 @@
 </script>
 
 {#if shown}
-  <p class="value">{fmt(shown.value)} <span class="unit">{shown.unit}</span></p>
+  {#if shown.icon}
+    <p class="item-icon"><GameIcon url={shown.icon} alt={t("icon.item")} size="32px" /></p>
+  {/if}
+  <p class="value"><Money amount={shown.value} unit={shown.unit} /></p>
 
   {#if isTrade}
     <p class="muted">
@@ -111,15 +116,9 @@
     color: transparent;
     filter: var(--text-shadow-deep);
   }
-  .unit {
-    font-family: var(--font-ui);
-    font-size: var(--fs-md);
-    font-weight: 400;
-    letter-spacing: 0;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    background: none;
-    color: var(--text-2);
+  .item-icon {
+    margin: 0;
+    text-align: center;
   }
   .muted,
   .source {

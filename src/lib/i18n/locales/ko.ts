@@ -441,6 +441,7 @@ export const ko: Catalog = {
   "launcher.show": "exiled 오버레이 표시",
   "launcher.title": "exiled: 오버레이 표시 또는 숨기기 (드래그하여 이동)",
   "money.unitError": "단위를 저장할 수 없습니다: {error}",
+  "icon.item": "아이템",
   "quote.edited": "수정한 검색",
   "quote.median": { other: "등록 {count}개의 중앙값" },
   "quote.noListings": "이 검색의 등록이 없습니다.",

@@ -179,6 +179,7 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
 | Telemetry (opt-in, accepted terms) | — | — | — | — | parsed fields of the accepted data types to our backend; never item names, account, character, clipboard text or `Client.txt` data |
 | Aggregates download | — | — | — | — | nothing (download only) |
+| Game icons (views that show one) | — | — | — | — | one plain HTTPS GET per icon to `web.poecdn.com` (GGG's CDN, the address the trade site or poe2scout returned): the icon's address and the app's version in the request, nothing about the player |
 
 ## 8. Parallel work
 
@@ -196,6 +197,10 @@ The feature issues are split so up to four agents can work at once with little f
 Shared touch points: `Cargo.toml` (`members`), `src-tauri/Cargo.toml` (one dependency line), `src-tauri/src/lib.rs` (`mod`, one `State` field, the `generate_handler!` entries), `src/App.svelte` (one view branch), `CLAUDE.md`/`README.md` (one Layout line), `docs/install.md` (one section per feature). Changing a `domain` type is allowed in the PR that needs it, with `src/lib/domain.ts` updated in the same PR and called out in the description.
 
 Suggested order: #63, #64, #65 and #66 start together (all depend only on `domain`); #67 starts when #57 (engine) and #56 (data) are on `main`. #68 (telemetry) follows #66 for `settings.rs`/`SettingsPanel.svelte`, and meets #57/#67 at the crafting `WeightSource`. The 1.0 integration PR merged them all and wired the agent's guide, upgrades and craft tools, the shared `last_check`, crafting as the upgrades' craft source, and telemetry's weights and inference into the crafting planner (section 6).
+
+## 8.1 Game icons
+
+Icons are never shipped or committed: the app fetches them at run time from the addresses GGG's own APIs return (the trade `item.icon`, poe2scout's `IconUrl`), on `web.poecdn.com` only. `crates/icons` (`IconCache`, used by `src-tauri/src/game_icons.rs`, command `get_icon`) accepts only `https://` URLs on that host, no credentials and no port, downloads at most 256 KB per image, checks the bytes are a PNG, JPEG, WebP or GIF (never SVG), stores them under the app cache dir (`icons/<sha256 of the URL>`) and keeps the cache under 32 MB, oldest files first. Redirects are not followed. The frontend (`src/lib/gameIcon.ts`, `GameIcon.svelte`, `Money.svelte`) asks only for the icons of the views on screen, three at a time, and shows the SVG glyph or the unit abbreviation when an icon is missing or offline. The icon's `data:` URL is what the page gets, so the CSP needs no remote `img-src`.
 
 ## 9. Telemetry
 

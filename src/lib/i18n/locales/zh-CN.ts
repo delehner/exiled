@@ -441,6 +441,7 @@ export const zhCN: Catalog = {
   "launcher.show": "显示 exiled 悬浮窗",
   "launcher.title": "exiled：显示或隐藏悬浮窗（拖动以移动）",
   "money.unitError": "无法保存单位：{error}",
+  "icon.item": "物品",
   "quote.edited": "已编辑搜索",
   "quote.median": { other: "{count} 条挂单的中位数" },
   "quote.noListings": "此搜索没有挂单。",

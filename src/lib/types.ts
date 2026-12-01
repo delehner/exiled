@@ -54,6 +54,8 @@ export interface Quote {
   skipped_mods: string[];
   /** Trade: the filters the search used, editable for "Search again". Null for poe2scout. */
   filters: TradeFilters | null;
+  /** Item icon URL on GGG's CDN (trade or poe2scout), fetched through `get_icon`. */
+  icon: string | null;
 }
 
 // Mirrors pricing::TradeFilters (crates/pricing/src/filters.rs).
@@ -424,6 +426,8 @@ export interface CurrencyRates {
   unit: string;
   divine_price: number | null;
   units: { name: string; value: number }[];
+  /** Icon URL on GGG's CDN by name (currencies, uniques, the base unit). */
+  icons: Record<string, string>;
 }
 
 /** `pricing::WealthSnapshot`: one point of the wealth chart, values in `unit`. */
