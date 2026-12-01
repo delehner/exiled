@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { detectLocale, LOCALE_NAMES, LOCALES, setLocale, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { GAME_LANGUAGE_NAMES } from "./i18n/names";
@@ -233,7 +234,7 @@
     {#snippet note()}{t("settings.gameLanguage.note")}{/snippet}
   </Setting>
 
-  <Setting visible id="trade-note">
+  <Setting visible id="trade-note" short={t("settings.trade.short")}>
     <label class="row">
       <input aria-describedby="trade-note"
         type="checkbox"
@@ -286,7 +287,7 @@
     {#snippet note()}{t("settings.league.note")}{/snippet}
   </Setting>
 
-  <Setting visible id="log-note">
+  <Setting visible id="log-note" short={t("settings.log.short")}>
     <label class="row">
       <input aria-describedby="log-note"
         type="checkbox"
@@ -300,10 +301,10 @@
     {#snippet note()}{t("settings.log.note")}{/snippet}
   </Setting>
 
-  <Setting visible id="log-path-note">
+  <Setting>
     <label class="row path">
       {t("settings.logPath")}
-      <input aria-describedby="log-path-note"
+      <input
         type="text"
         bind:value={logPathInput}
         disabled={!loaded || !settings.log_enabled}
@@ -338,11 +339,11 @@
     />
     {t("settings.copyItem")}
   </label>
-  <p id="copy-note" class="note">{t("settings.copyItem.note")}</p>
+  <p id="copy-note" class="note">{t("settings.copyItem.short")} <Hint tip={t("settings.copyItem.note")} name={t("common.moreInfo")} /></p>
 
-  <fieldset class="hotkey-actions" aria-describedby="hotkey-actions-note">
+  <fieldset class="hotkey-actions">
     <legend>{t("settings.hotkeyActions")}</legend>
-    <p id="hotkey-actions-note" class="note flush">{t("settings.hotkeyActions.note")}</p>
+    <Hint tip={t("settings.hotkeyActions.note")} name={t("common.moreInfo")} />
     <label class="row">
       <input type="checkbox" checked={settings.hotkey_check_price} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_check_price: e.currentTarget.checked })} />
       {t("settings.hotkeyActions.price")}
@@ -359,7 +360,7 @@
       <input type="checkbox" checked={settings.hotkey_update_wealth} disabled={!loaded} onchange={(e) => save({ ...settings, hotkey_update_wealth: e.currentTarget.checked })} />
       {t("settings.hotkeyActions.wealth")}
     </label>
-    <p class="note flush">{t("settings.hotkeyActions.buy")}</p>
+    <Hint tip={t("settings.hotkeyActions.buy")} />
   </fieldset>
 
   <label class="row">
@@ -379,7 +380,7 @@
     disabled={!loaded || !settings.vendor_hotkey}
     onsave={saveHotkeys}
   />
-  <p id="vendor-hotkey-note" class="note">{t("settings.vendorHotkey.note")}</p>
+  <p id="vendor-hotkey-note" class="note">{t("settings.vendorHotkey.short")} <Hint tip={t("settings.vendorHotkey.note")} name={t("common.moreInfo")} /></p>
 
   <h3 id="settings-currency" tabindex="-1">{t("settings.currency")}</h3>
   <Setting>
@@ -414,9 +415,9 @@
     {#snippet note()}{t("settings.textSize.note")}{/snippet}
   </Setting>
 
-  <Setting visible id="launcher-note">
+  <Setting>
     <label class="row">
-      <input aria-describedby="launcher-note"
+      <input
         type="checkbox"
         checked={settings.launcher_enabled}
         disabled={!loaded}

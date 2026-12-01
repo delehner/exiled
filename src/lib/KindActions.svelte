@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   // What F2 offers beyond the price, by kind of item (`domain::kind`): where to use a piece of
   // gear, what a gem means for the build, what a rune or omen does, and the note for things F2
   // cannot identify. Everything here works on the item the last press already read.
@@ -122,7 +123,7 @@
 
 {#if info.kind === "quest"}
   <section class="kind" role="status">
-    <p class="muted">{t("kind.questNote")}</p>
+    <Hint tip={t("kind.questNote")} />
   </section>
 {/if}
 

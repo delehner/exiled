@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { t } from "./i18n/index.svelte";
   // The assistant chat (plan, Phase 5; ADR 0009). Runs only when the player sends a
   // message: nothing here sends one on its own (a pre-filled prompt waits for Send).
@@ -188,12 +189,12 @@
       <Chip tone={sharing ? "caution" : "good"} glyph={sharing ? "▲" : "●"}>{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</Chip>
     {/if}
   </div>
-  <p class="sent">{sharing ? t("agent.sentWithProgress") : t("agent.sent")}</p>
+  <p class="sent">{sharing ? t("agent.sentWithProgress.short") : t("agent.sent.short")} <Hint tip={sharing ? t("agent.sentWithProgress") : t("agent.sent")} name={t("common.moreInfo")} /></p>
 
   {#if hasKey === false}
     <p class="muted">
-      {t("agent.ownKey")}
       <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
+      <Hint tip={t("agent.ownKey")} />
     </p>
   {/if}
 

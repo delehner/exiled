@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { track } from "./telemetry";
   import { i18n, t } from "./i18n/index.svelte";
@@ -114,7 +115,7 @@
   </header>
 
   {#if buy}
-    <p class="note buy">{t("hub.buy.note")}</p>
+    <Hint tip={t("hub.buy.note")} />
   {/if}
 
   {#if page.listings.length === 0}
