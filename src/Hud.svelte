@@ -52,6 +52,20 @@
 
   const open = () => invoke("hud_open").catch((e) => console.warn("could not open the overlay", e));
   const hold = (on: boolean) => invoke("hud_hold", { hold: on }).catch(() => {});
+
+  // Calibration: the window covers the game's client area exactly, so a click's offset in
+  // physical pixels is its place in the client area.
+  function calibrateClick(e: MouseEvent) {
+    if (e.button !== 0 || (e.target as Element).closest(".ask")) return;
+    const scale = window.devicePixelRatio || 1;
+    invoke("inventory_calibrate_click", { x: Math.round(e.clientX * scale), y: Math.round(e.clientY * scale) }).catch((err) =>
+      console.warn("could not calibrate", err),
+    );
+  }
+  const cancelCalibration = (e: MouseEvent) => {
+    e.stopPropagation();
+    invoke("inventory_calibrate_cancel").catch(() => {});
+  };
 </script>
 
 {#if view?.kind === "item"}
@@ -86,9 +100,29 @@
     </span>
   </button>
 {:else if view?.kind === "toast"}
-  <div class="toast" class:fading class:good={view.toast === "filled"}>
-    <span class="g" aria-hidden="true">{view.toast === "filled" ? "✓" : "!"}</span>
+  <div class="toast" class:fading class:good={view.toast === "filled" || view.toast === "calibrated" || view.toast === "open_inventory"}>
+    <span class="g" aria-hidden="true">{view.toast === "filled" || view.toast === "calibrated" ? "✓" : view.toast === "open_inventory" ? "→" : "!"}</span>
     <span class="t">{t(TOAST_KEYS[view.toast])}</span>
+  </div>
+{:else if view?.kind === "inventory"}
+  <div class="grid" class:fading style:--cols={view.columns} style:--rows={view.rows} aria-hidden="true">
+    {#each view.cells as cell (`${cell.column}:${cell.row}`)}
+      <span class="cell" style:grid-column={cell.column + 1} style:grid-row={cell.row + 1}>
+        <span class="tag {cell.trend ?? ''}">
+          {#if cell.trend}<b>{TREND_GLYPH[cell.trend]}</b>{/if}
+          {#if cell.price}<Money amount={cell.price.amount} unit={cell.price.unit} />{/if}
+        </span>
+      </span>
+    {/each}
+  </div>
+{:else if view?.kind === "calibrate"}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="calibrate" onclick={calibrateClick}>
+    <div class="ask">
+      <span class="step">{view.step + 1}/2</span>
+      <span>{t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last")}</span>
+      <button onclick={cancelCalibration}>{t("hud.calibrate.cancel")}</button>
+    </div>
   </div>
 {/if}
 <p class="sr" role="status" aria-live="polite">{label}</p>
@@ -239,6 +273,83 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), 1fr);
+    grid-template-rows: repeat(var(--rows), 1fr);
+    width: 100vw;
+    height: 100vh;
+    transition: opacity 0.25s ease-in;
+    animation: in var(--dur) ease-out;
+  }
+  .cell {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+  }
+  .tag {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: calc(100% - 2px);
+    padding: 0 3px;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: var(--fs-2xs);
+    line-height: 1.3;
+    color: var(--r-currency);
+    background: var(--bg-soft);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+  }
+  .tag b {
+    font-weight: 700;
+  }
+  .tag.upgrade {
+    border-color: var(--success);
+  }
+  .tag.upgrade b {
+    color: var(--success);
+  }
+  .tag.same b {
+    color: var(--text-muted);
+  }
+  .tag.worse {
+    border-color: var(--caution);
+  }
+  .tag.worse b {
+    color: var(--caution);
+  }
+  .calibrate {
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+    background: color-mix(in srgb, var(--bg-solid) 30%, transparent);
+  }
+  .ask {
+    position: absolute;
+    top: var(--space-4);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--fs-md);
+    color: var(--text);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame-sm);
+    cursor: default;
+  }
+  .step {
+    color: var(--primary-strong);
+    font-weight: 700;
   }
   @keyframes spin {
     to {

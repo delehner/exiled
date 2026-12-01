@@ -41,6 +41,7 @@ mod gear;
 mod guide;
 mod hotkeys;
 mod hud;
+mod inventory;
 mod item_text;
 mod league;
 mod lifecycle;
@@ -369,6 +370,7 @@ pub fn run() {
             }
             // The launcher shows when the game starts (`lifecycle`), not here.
             hud::init(app.handle());
+            inventory::init(app.handle());
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
@@ -431,6 +433,12 @@ pub fn run() {
             hud::get_hud,
             hud::hud_open,
             hud::hud_hold,
+            inventory::inventory_calibrate_start,
+            inventory::inventory_calibrate_click,
+            inventory::inventory_calibrate_cancel,
+            inventory::inventory_calibration_reset,
+            inventory::inventory_clear,
+            inventory::inventory_count,
             get_settings,
             set_settings,
             get_hotkey_issues,
@@ -735,6 +743,8 @@ async fn set_settings(
     settings.currency_units.views = state.settings().currency_units.views;
     // The loot filter folder is only confirmed through the filter commands.
     settings.loot_filter = state.settings().loot_filter;
+    // The inventory calibration only changes through its own commands (`inventory.rs`).
+    settings.inventory_calibration = state.settings().inventory_calibration;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -778,6 +788,11 @@ async fn set_settings(
         let state = state.clone();
         let language = settings.game_language;
         tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
+    }
+    if (previous.inventory_icons, &previous.inventory_key)
+        != (settings.inventory_icons, &settings.inventory_key)
+    {
+        inventory::apply(&app);
     }
     if previous.hotkeys != settings.hotkeys || previous.vendor_hotkey != settings.vendor_hotkey {
         let state = state.clone();
@@ -1287,6 +1302,8 @@ fn price_check(app: &AppHandle) {
     if mini {
         hud::item(app, &state, &item, check_id, pricing);
     }
+    // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
+    inventory::remember(app, &state, &item, check_id);
     let _ = window.emit(
         "check",
         CheckEvent::Parsed {

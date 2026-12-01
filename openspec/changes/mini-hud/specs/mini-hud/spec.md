@@ -2,23 +2,34 @@
 
 ### Requirement: Janela do mini HUD
 
-O app SHALL ter uma segunda janela `hud`, no mesmo processo do overlay: pequena, transparente, sem decoração, sempre no topo, fora da barra de tarefas, não focável e oculta ao iniciar. Ela SHALL aparecer perto do cursor, no monitor em que o cursor está, dentro dele; MUST NOT tirar o foco do jogo; e SHALL deixar os cliques passarem quando mostra um toast. A capability da janela MUST ter só `core:event:default`.
+O app SHALL ter uma segunda janela `hud` no processo do overlay: transparente, sempre no topo, não focável, oculta ao iniciar. Ela MUST NOT tirar o foco do jogo e SHALL aparecer só enquanto o Path of Exile 2 roda. Sua capability MUST ter só `core:event:default`.
 
-Código: `src-tauri/tauri.conf.json` (janela `hud`), `src-tauri/capabilities/hud.json`, `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, testes), `src/Hud.svelte`
-
-#### Scenario: Cursor perto da borda
-
-- **WHEN** o cursor está no canto inferior direito de um monitor 1920×1080
-- **THEN** o HUD aparece acima e à esquerda do cursor, inteiro dentro do monitor
+Código: `src-tauri/tauri.conf.json`, `src-tauri/capabilities/hud.json`, `src-tauri/src/hud.rs`, `src-tauri/src/lifecycle.rs`
 
 #### Scenario: O jogo mantém o foco
 
 - **WHEN** o HUD aparece ou o jogador clica nele
 - **THEN** o Path of Exile 2 continua sendo a janela em primeiro plano
 
+#### Scenario: O jogo fecha
+
+- **WHEN** o Path of Exile 2 fecha com o HUD visível
+- **THEN** o HUD esconde e não aparece de novo até o jogo voltar
+
+### Requirement: Posição perto do cursor
+
+O selo e os toasts SHALL aparecer abaixo e à direita do cursor, do outro lado perto da borda direita ou de baixo, sempre dentro do monitor em que o cursor está. Os toasts SHALL deixar os cliques passarem; o selo recebe cliques.
+
+Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, testes)
+
+#### Scenario: Cursor perto da borda
+
+- **WHEN** o cursor está no canto inferior direito de um monitor 1920×1080
+- **THEN** o HUD aparece acima e à esquerda do cursor, inteiro dentro do monitor
+
 ### Requirement: F6 mostra um toast sem abrir o overlay
 
-Um aperto do atalho de busca no vendedor SHALL mostrar o resultado como um toast de 2–3 s no mini HUD ("Busca aplicada", "O jogo não está em foco", sem build, sem termos ligados, falha ao enviar, outro atalho em andamento) e MUST NOT abrir o overlay. As teclas enviadas ao jogo SHALL continuar as do ADR 0010.
+Um aperto do atalho de busca no vendedor SHALL mostrar o resultado como um toast de 2–3 s no mini HUD ("Busca aplicada", "O jogo não está em foco", sem build, sem termos, falha, outro atalho em andamento) e MUST NOT abrir o overlay. As teclas enviadas ao jogo SHALL continuar as do ADR 0010.
 
 Código: `src-tauri/src/vendor_hotkey.rs`, `src-tauri/src/hud.rs` (`toast`), `src/lib/hud.ts` (`TOAST_KEYS`)
 
@@ -34,33 +45,50 @@ Código: `src-tauri/src/vendor_hotkey.rs`, `src-tauri/src/hud.rs` (`toast`), `sr
 
 ### Requirement: Selo do F2 em modo mini
 
-Com "F2 abre" = selo mini e o overlay oculto, um aperto do atalho Selecionar item que leu um item SHALL mostrar no mini HUD um selo com o nome do item, a seta de equipamento (↑ melhor, = igual, ↓ pior que o item do slot) e o preço em Exalted Orbs (Divine Orbs a partir de um divine) com o ícone da fonte; para uma pilha de mais de um, o preço unitário e o total da pilha. Enquanto o preço carrega, o selo SHALL mostrar um spinner. O selo SHALL sumir cerca de 4 s depois de completo (ou no próximo aperto) e MUST ficar enquanto o ponteiro está sobre ele. O overlay MUST NOT abrir; ele recebe os eventos `check` do aperto oculto. O aperto MUST continuar com exatamente um Ctrl+C e uma leitura da área de transferência.
+Com "F2 abre" = selo mini e o overlay oculto, um F2 que leu um item SHALL mostrar no mini HUD o nome, a seta e o preço em Exalted ou Divine com o ícone da fonte; numa pilha, também o total. O overlay MUST NOT abrir e o aperto MUST continuar com um só Ctrl+C.
 
-Código: `src-tauri/src/lib.rs` (`price_check`, `spawn_price`), `src-tauri/src/hud.rs` (`wanted`, `item`, `price`, `hud_hold`), `src/Hud.svelte`
+Código: `src-tauri/src/lib.rs` (`price_check`), `src-tauri/src/hud.rs` (`item`, `price`)
 
 #### Scenario: Anel melhor
 
-- **WHEN** o jogador aperta F2 sobre um anel raro que vale mais que o anel mais fraco do build, com o preço automático ligado
+- **WHEN** o jogador aperta F2 sobre um anel raro melhor que o anel mais fraco, com o preço automático ligado
 - **THEN** o selo mostra o nome, ↑ e um spinner, e depois o preço do trade com o ícone do trade
 
 #### Scenario: Pilha de moedas
 
-- **WHEN** o jogador aperta F2 sobre 20 Chaos Orbs, com o preço automático desligado
-- **THEN** o selo mostra o preço de uma (poe.ninja ou poe2scout, sem busca no trade), "×20" e o total da pilha
-
-#### Scenario: Raro sem o preço automático
-
-- **WHEN** o preço automático está desligado e o item é raro
-- **THEN** nenhuma busca vai ao trade e o selo mostra a seta e "—" no lugar do preço
+- **WHEN** o jogador aperta F2 sobre 20 Chaos Orbs com o preço automático desligado
+- **THEN** o selo mostra o preço de uma (poe.ninja ou poe2scout, sem trade), "×20" e o total
 
 #### Scenario: Erro no aperto
 
 - **WHEN** o jogo não está em foco ou o texto não é um item
 - **THEN** o mini HUD mostra o toast correspondente e o overlay continua oculto
 
+### Requirement: Preço do selo sem busca nova no trade
+
+No modo mini, moedas, gemas e outros itens que não vão ao trade SHALL ser precificados no aperto pelo poe2scout/poe.ninja, na liga selecionada. Raros, mágicos, normais e únicos MUST NOT disparar busca no trade sem "Ver o preço automaticamente"; o selo mostra então "—".
+
+Código: `src-tauri/src/hud.rs` (`prices_without_trade`), `src-tauri/src/lib.rs` (`price_check`)
+
+#### Scenario: Raro sem o preço automático
+
+- **WHEN** o preço automático está desligado e o item é raro
+- **THEN** nenhuma busca vai ao trade e o selo mostra a seta e "—"
+
+### Requirement: Tempo de vida do selo
+
+Enquanto o preço carrega, o selo SHALL mostrar um spinner. Ele SHALL sumir cerca de 4 s depois de completo, no próximo aperto ou quando o overlay abrir, e MUST ficar enquanto o ponteiro está sobre ele.
+
+Código: `src-tauri/src/hud.rs` (`hide_after`, `hud_hold`), `src/Hud.svelte`
+
+#### Scenario: Ponteiro sobre o selo
+
+- **WHEN** o jogador para o ponteiro sobre o selo
+- **THEN** o selo fica até o ponteiro sair, e some uns 4 s depois
+
 ### Requirement: Seta de equipamento
 
-A seta SHALL usar a mesma regra de valor da comparação de slots (stats desejados do build, com pesos e tetos). O item comparado SHALL ser o capturado no slot quando há build importado e equipamento capturado, senão o item do build. Entre os slots em que o item cabe, vale o de maior ganho; diferença de até 3% do valor do slot SHALL contar como igual. Itens que não são equipamento ou sem slot no build MUST NOT ter seta.
+A seta SHALL usar a regra de valor da comparação de slots (stats desejados do build, pesos e tetos) contra o item capturado no slot, ou o do build sem captura. Vale o slot de maior ganho; até 3% do valor do slot conta como igual. Item que não é equipamento ou sem slot no build MUST NOT ter seta.
 
 Código: `crates/upgrades/src/trend.rs` (`gear_trend`, `SAME_SHARE`), `crates/upgrades/tests/trend.rs`, `crates/domain/src/upgrade.rs` (`GearTrend`, `GearVerdict`)
 
@@ -71,7 +99,7 @@ Código: `crates/upgrades/src/trend.rs` (`gear_trend`, `SAME_SHARE`), `crates/up
 
 ### Requirement: Abrir o overlay a partir do selo
 
-Um clique no selo, ou o atalho de mostrar/ocultar (F3), SHALL esconder o mini HUD e abrir o overlay na tela do item do aperto, sem tirar o foco do jogo. Abrir o overlay por qualquer caminho SHALL esconder o mini HUD. O overlay SHALL guardar o resumo do selo numa região `aria-live` e anunciá-lo quando for aberto.
+Um clique no selo, ou o atalho de mostrar/ocultar (F3), SHALL esconder o mini HUD e abrir o overlay na tela do item do aperto, sem tirar o foco do jogo. O overlay SHALL guardar o resumo do selo numa região `aria-live` e anunciá-lo quando for aberto.
 
 Código: `src-tauri/src/hud.rs` (`hud_open`), `src-tauri/src/overlay.rs` (`show`), `src/App.svelte` (`onHud`), `src/lib/hud.ts` (`summary`)
 
@@ -82,9 +110,9 @@ Código: `src-tauri/src/hud.rs` (`hud_open`), `src-tauri/src/overlay.rs` (`show`
 
 ### Requirement: Configuração "F2 abre"
 
-As configurações SHALL ter "F2 abre" (com a tecla atual do atalho no rótulo) com Selo mini (padrão) e Overlay completo, e um Hint explicando o selo, nos 7 idiomas. `settings.json` SHALL guardar `f2_opens` (`mini` ou `overlay`); ausente ou desconhecido MUST valer `mini`. Com Overlay completo, o F2 SHALL abrir o overlay como antes. A captura guiada de equipamento SHALL sempre usar o overlay, e com o overlay já aberto o F2 SHALL atualizar o overlay.
+As configurações SHALL ter "F2 abre" (com a tecla atual no rótulo): Selo mini (padrão) e Overlay completo, com Hint, nos 7 idiomas. `f2_opens` ausente ou desconhecido MUST valer `mini`. Com Overlay completo, ou com o overlay já aberto, o F2 SHALL abrir ou atualizar o overlay como antes; a captura guiada SHALL sempre usar o overlay.
 
-Código: `src-tauri/src/settings.rs` (`F2Opens`, `f2_opens`, testes), `src/lib/SettingsPanel.svelte`, `src/lib/i18n/locales/*.ts`
+Código: `src-tauri/src/settings.rs` (`F2Opens`, testes), `src/lib/SettingsPanel.svelte`, `src/lib/i18n/locales/*.ts`
 
 #### Scenario: Arquivo antigo
 
@@ -95,3 +123,79 @@ Código: `src-tauri/src/settings.rs` (`F2Opens`, `f2_opens`, testes), `src/lib/S
 
 - **WHEN** o jogador escolhe Overlay completo e aperta F2
 - **THEN** o overlay abre na tela do item e o mini HUD não aparece
+
+### Requirement: Itens lembrados por célula do inventário
+
+Com "Ícones no inventário" ligado, cada aperto do Selecionar item com o cursor sobre a grade 12×5 do inventário SHALL lembrar o item na célula sob o cursor, com a seta e o preço quando chegarem. A célula MUST vir só da posição do cursor no aperto, da área cliente da janela do jogo e do layout; nada é lido da tela e nenhuma entrada nova é enviada.
+
+Código: `src-tauri/src/inventory.rs` (`remember`, `set_price`), `crates/domain/src/inventory.rs` (`grid`, `Grid::cell_at`)
+
+#### Scenario: Aperto sobre o inventário
+
+- **WHEN** o jogador aperta F2 sobre um anel na terceira coluna da primeira linha do inventário
+- **THEN** o anel fica lembrado na célula (2, 0), com um só Ctrl+C enviado
+
+#### Scenario: Aperto fora do inventário
+
+- **WHEN** o cursor está no baú ou no vendedor
+- **THEN** nada é lembrado
+
+### Requirement: Entradas velhas saem
+
+Um aperto numa célula lembrada SHALL substituir a entrada dela, inclusive por outro item. O mesmo item (nome, base, nível, linhas) apertado noutra célula SHALL ficar só na nova; pilhas iguais em células diferentes são entradas diferentes. As entradas SHALL ficar só na memória, por liga e personagem, e MUST ser esquecidas quando o jogo fecha ou em "Limpar".
+
+Código: `crates/domain/src/inventory.rs` (`remember`, teste), `src-tauri/src/inventory.rs` (`identity`, `exited`, `inventory_clear`)
+
+#### Scenario: Outro item na célula
+
+- **WHEN** a célula (0, 0) lembra um anel e o jogador aperta F2 sobre um amuleto nela
+- **THEN** a célula passa a lembrar o amuleto
+
+### Requirement: Layout da grade
+
+O layout SHALL ser uma função pura testada: grade ancorada no canto inferior direito da área cliente, escalando com a altura (ou largura × 3/4 abaixo de 4:3). Uma calibração por tamanho de janela (dois cliques nas células dos cantos) SHALL substituir o layout.
+
+Código: `crates/domain/src/inventory.rs`, `src-tauri/src/inventory.rs` (`inventory_calibrate_*`)
+
+#### Scenario: Ultrawide
+
+- **WHEN** a janela do jogo tem 2560×1080
+- **THEN** a grade tem o mesmo tamanho da de 1920×1080, deslocada 640 px para a direita
+
+#### Scenario: Calibração
+
+- **WHEN** o jogador clica em Calibrar, abre o inventário e clica no centro das células dos dois cantos
+- **THEN** a calibração é salva para esse tamanho de janela e passa a valer
+
+### Requirement: Tecla do inventário observada passivamente
+
+A tecla do inventário (padrão `I`) SHALL ser observada por um hook de baixo nível que MUST sempre passá-la adiante, nunca registrada como atalho. O hook SHALL repassar só ela e Esc, só o primeiro key-down, nunca teclas injetadas, e existir só com o jogo rodando e a opção ligada (ADR 0012).
+
+Código: `src-tauri/src/inventory.rs` (`hook`, `apply`), `crates/hotkey/src/watch.rs`
+
+#### Scenario: O jogo recebe a tecla
+
+- **WHEN** o jogador aperta I com o hook ativo
+- **THEN** o inventário abre no jogo normalmente
+
+### Requirement: Ícones ao abrir o inventário
+
+Com o jogo em primeiro plano, a tecla do inventário SHALL mostrar no mini HUD, sobre a grade, uma seta ↑ = ↓ e um preço curto em cada célula lembrada da liga e personagem atuais, deixando os cliques passarem. Os ícones SHALL esconder na tecla de novo, com Esc ou depois de 30 s. Nada MUST ser enviado ao jogo.
+
+Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_icons`), `src/Hud.svelte`
+
+#### Scenario: Abrir e fechar
+
+- **WHEN** o jogador aperta I com três itens lembrados e depois aperta I de novo
+- **THEN** os três ícones aparecem nas células e depois somem
+
+### Requirement: Configuração "Ícones no inventário"
+
+As configurações SHALL ter "Ícones no inventário" (ligado por padrão) com Hint, a tecla do inventário (letra, dígito, F1–F12 ou Tab; inválida vale `I`), Calibrar, Usar o layout padrão e Limpar, nos 7 idiomas. A calibração MUST mudar só pelos seus comandos, nunca por um salvamento das configurações.
+
+Código: `src-tauri/src/settings.rs` (`inventory_icons`, `inventory_key`, `inventory_calibration`, testes), `src-tauri/src/lib.rs` (`set_settings`), `src/lib/SettingsPanel.svelte`
+
+#### Scenario: Tecla inválida
+
+- **WHEN** o arquivo tem `"inventory_key": "Ctrl+Q"`
+- **THEN** a tecla observada é `I`

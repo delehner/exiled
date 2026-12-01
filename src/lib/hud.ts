@@ -15,6 +15,8 @@ export const TOAST_KEYS: Record<HudToast, MessageKey> = {
   busy: "hud.toast.busy",
   not_game: "hud.toast.notGame",
   not_an_item: "app.price.notAnItem.short",
+  calibrated: "hud.toast.calibrated",
+  open_inventory: "settings.inventoryCalibrate.waiting",
 };
 
 export const TREND_KEYS: Record<GearTrend, MessageKey> = {
@@ -42,6 +44,8 @@ const money = (a: HudAmount) => `${fmtNum(a.amount)} ${short(a.unit)}`;
 /** One line for screen readers: name, arrow, price (or that it is loading). */
 export function summary(view: HudView): string {
   if (view.kind === "toast") return t(TOAST_KEYS[view.toast]);
+  if (view.kind === "inventory") return t("hud.inventory", { count: view.cells.length });
+  if (view.kind === "calibrate") return t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last");
   const parts = [view.name];
   if (view.verdict) parts.push(t(TREND_KEYS[view.verdict.trend]));
   if (view.loading) parts.push(t("hud.loading"));

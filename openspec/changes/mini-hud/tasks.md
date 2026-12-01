@@ -12,7 +12,14 @@
 - [x] 2.2 "F2 abre" nas configurações com Hint; textos nos 7 idiomas
 - [x] 2.3 Estados no preview (`?view=hud&hud=…`) e capturas em tamanho real
 
-## 3. Verificação
+## 3. Ícones no inventário
 
-- [x] 3.1 fmt/clippy/test, clippy do app para Windows, `npm run check && npm run build && npm test`, `openspec validate --all --strict`
-- [ ] 3.2 Conferir no Windows com o jogo: o selo não tira o foco, o clique abre o overlay, os toasts deixam o clique passar, posição em monitor com escala diferente
+- [x] 3.1 `domain::inventory`: layout da grade (16:9, 21:9, 4:3, calibração) e `remember`, com testes
+- [x] 3.2 `hotkey::watch`: tecla do inventário → código virtual, com testes
+- [x] 3.3 `inventory.rs`: itens lembrados por liga e personagem, hook passivo `WH_KEYBOARD_LL` ligado ao `lifecycle`, ícones e calibração no mini HUD, Limpar; ADR 0012
+- [x] 3.4 Configurações "Ícones no inventário", tecla, Calibrar, Limpar nos 7 idiomas; estados `inventory` e `calibrate` no preview
+
+## 4. Verificação
+
+- [x] 4.1 fmt/clippy/test, clippy do app para Windows, `npm run check && npm run build && npm test`, `openspec validate --all --strict`
+- [ ] 4.2 Conferir no Windows com o jogo (`docs/launch-day.md`, "Mini HUD"): foco, clique no selo, toasts, layout da grade em 1080p e calibração, a tecla I ainda abre o inventário

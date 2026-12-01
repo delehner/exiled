@@ -149,6 +149,30 @@
     save({ ...settings, game_language: value === "" ? null : (value as ClientLanguage) });
   }
 
+  // Inventory icons (src-tauri/src/inventory.rs): remembered items and the calibration.
+  let inventoryCount = $state(0);
+  $effect(() => {
+    invoke<number>("inventory_count")
+      .then((n) => (inventoryCount = n))
+      .catch(() => {});
+  });
+
+  function clearInventory() {
+    invoke("inventory_clear")
+      .then(() => (inventoryCount = 0))
+      .catch((e) => console.warn("could not clear the inventory icons", e));
+  }
+
+  function calibrateInventory() {
+    invoke("inventory_calibrate_start").catch((e) => console.warn("could not start the calibration", e));
+  }
+
+  function resetCalibration() {
+    invoke("inventory_calibration_reset")
+      .then(() => (settings = { ...settings, inventory_calibration: [] }))
+      .catch((e) => console.warn("could not reset the calibration", e));
+  }
+
   function onLauncherToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, launcher_enabled: e.currentTarget.checked });
   }
@@ -395,6 +419,41 @@
     {#snippet note()}{t("settings.f2Opens.note")}{/snippet}
   </Setting>
 
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.inventory_icons}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, inventory_icons: e.currentTarget.checked })}
+      />
+      {t("settings.inventoryIcons")}
+    </label>
+    {#snippet note()}{t("settings.inventoryIcons.note")}{/snippet}
+  </Setting>
+  <div class="inventory-row">
+    <label>
+      {t("settings.inventoryKey")}
+      <input
+        class="key"
+        type="text"
+        maxlength="3"
+        spellcheck="false"
+        value={settings.inventory_key}
+        disabled={!loaded || !settings.inventory_icons}
+        onchange={(e) => save({ ...settings, inventory_key: e.currentTarget.value })}
+      />
+    </label>
+    <button disabled={!loaded || !settings.inventory_icons} onclick={calibrateInventory}>{t("settings.inventoryCalibrate")}</button>
+    {#if settings.inventory_calibration.length > 0}
+      <button class="link" onclick={resetCalibration}>{t("settings.inventoryCalibrate.reset")}</button>
+    {/if}
+    <Hint tip={t("settings.inventoryCalibrate.note")} name={t("common.moreInfo")} />
+    <button disabled={inventoryCount === 0} onclick={clearInventory} title={t("settings.inventoryCount", { count: inventoryCount })}
+      >{t("settings.inventoryClear")}{#if inventoryCount > 0}{" "}({inventoryCount}){/if}</button
+    >
+  </div>
+
   <fieldset class="hotkey-actions">
     <legend>{t("settings.hotkeyActions")} <Hint name={t("common.moreInfo")}><p>{t("settings.hotkeyActions.note")}</p><p>{t("settings.hotkeyActions.buy")}</p></Hint></legend>
     <label class="row">
@@ -565,5 +624,17 @@
   .hotkey-actions legend {
     padding: 0 var(--space-2);
     font-weight: 600;
+  }
+  .inventory-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-2);
+  }
+  .inventory-row .key {
+    width: 3.5em;
+    margin-left: var(--space-1);
+    text-align: center;
   }
 </style>

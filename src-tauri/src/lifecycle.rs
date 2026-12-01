@@ -91,6 +91,7 @@ fn started(app: &AppHandle) {
     app.state::<hotkeys::Registry>().set_armed(true);
     crate::apply_hotkeys(app, &settings.registered_hotkeys());
     overlay::apply_launcher(app, &settings);
+    crate::inventory::apply(app);
 }
 
 /// The game is gone: hotkeys released, overlay and launcher hidden; the tray stays.
@@ -114,6 +115,7 @@ fn exited(app: &AppHandle) {
         log::warn!("could not hide the launcher: {e}");
     }
     crate::hud::hide(app);
+    crate::inventory::exited(app);
 }
 
 fn set_in_game(app: &AppHandle, value: bool) {

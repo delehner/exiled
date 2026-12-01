@@ -15,6 +15,7 @@
 
 pub mod press;
 mod shortcut;
+pub mod watch;
 
 use serde::{Deserialize, Serialize};
 

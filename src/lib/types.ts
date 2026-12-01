@@ -3,7 +3,7 @@ import type { MessageKey } from "./i18n/locales/en";
 import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
 
-import type { GearVerdict, TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
+import type { GearTrend, GearVerdict, TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
 
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
 
@@ -232,6 +232,14 @@ export interface HotkeyCheck {
   problems: HotkeyProblem[];
 }
 
+/** `domain::inventory::Calibration`. */
+export interface InventoryCalibration {
+  client_width: number;
+  client_height: number;
+  first: [number, number];
+  last: [number, number];
+}
+
 /** `settings::F2Opens`. */
 export type F2Opens = "mini" | "overlay";
 
@@ -257,6 +265,12 @@ export interface Settings {
   vendor_hotkey: boolean;
   /** What the price-check hotkey opens: the mini HUD's badge (default) or the full overlay. */
   f2_opens: F2Opens;
+  /** "Inventory icons": arrows and prices on the remembered inventory cells (on by default). */
+  inventory_icons: boolean;
+  /** The game's inventory key, observed only (default `I`). */
+  inventory_key: string;
+  /** Calibrations per game client size; only the calibration commands change them. */
+  inventory_calibration: InventoryCalibration[];
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
@@ -323,6 +337,9 @@ export const DEFAULT_SETTINGS: Settings = {
   wealth_add_stacks: false,
   vendor_hotkey: false,
   f2_opens: "mini",
+  inventory_icons: true,
+  inventory_key: "I",
+  inventory_calibration: [],
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
   assistant_provider: "anthropic",
@@ -723,7 +740,15 @@ export interface HudPrice {
 }
 
 /** `hud::Toast`. */
-export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item";
+export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory";
+
+/** `hud::IconCell`: one remembered inventory cell. */
+export interface HudIconCell {
+  column: number;
+  row: number;
+  trend: GearTrend | null;
+  price: HudAmount | null;
+}
 
 /** `hud::View`: the mini HUD's badge of an F2 press, or a toast. */
 export type HudView =
@@ -736,7 +761,9 @@ export type HudView =
       price: HudPrice | null;
       loading: boolean;
     }
-  | { kind: "toast"; toast: HudToast };
+  | { kind: "toast"; toast: HudToast }
+  | { kind: "inventory"; columns: number; rows: number; cells: HudIconCell[] }
+  | { kind: "calibrate"; step: 0 | 1 };
 
 /** `hud::Shown`: the `hud` event and `get_hud`. */
 export interface HudShown {

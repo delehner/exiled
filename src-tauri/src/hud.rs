@@ -22,7 +22,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use domain::GearVerdict;
+use domain::inventory::{COLUMNS, ROWS, ScreenRect};
+use domain::{GearTrend, GearVerdict};
 use item_parser::{Item, Rarity};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
@@ -67,6 +68,10 @@ pub enum Toast {
     NotGame,
     /// F2 read no Path of Exile item.
     NotAnItem,
+    /// The inventory calibration was saved.
+    Calibrated,
+    /// A calibration waits for the inventory key.
+    OpenInventory,
 }
 
 /// An amount in a currency unit.
@@ -102,11 +107,44 @@ pub struct Badge {
     pub loading: bool,
 }
 
+/// One remembered inventory cell's icon (`inventory.rs`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct IconCell {
+    pub column: u32,
+    pub row: u32,
+    pub trend: Option<GearTrend>,
+    pub price: Option<Amount>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum View {
     Item(Badge),
-    Toast { toast: Toast },
+    Toast {
+        toast: Toast,
+    },
+    /// The icons over the inventory grid (the window covers the grid exactly).
+    Inventory {
+        columns: u32,
+        rows: u32,
+        cells: Vec<IconCell>,
+    },
+    /// The calibration targets over the game's client area (the window covers it):
+    /// `step` 0 asks for the top-left cell, 1 for the bottom-right one.
+    Calibrate {
+        step: u8,
+        #[serde(skip)]
+        client: ScreenRect,
+    },
+}
+
+/// What the HUD shows, without the details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Showing {
+    Item,
+    Toast,
+    Inventory,
+    Calibrate,
 }
 
 /// The event's payload: the view and the overlay's language (the HUD has no settings of
@@ -214,6 +252,80 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64), clickable: bool) {
     let _ = window.show();
 }
 
+/// Places the window over `rect` (physical pixels) and shows it without taking the focus.
+fn show_over(app: &AppHandle, rect: ScreenRect, clickable: bool) {
+    if !crate::lifecycle::in_game(app) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(HUD) else {
+        return;
+    };
+    let _ = window.set_position(PhysicalPosition::new(rect.x, rect.y));
+    let _ = window.set_size(PhysicalSize::new(rect.width, rect.height));
+    let _ = window.set_ignore_cursor_events(!clickable);
+    let _ = window.show();
+}
+
+fn set_view(app: &AppHandle, view: View) -> bool {
+    let Some(hud) = hud_state(app) else {
+        return false;
+    };
+    *lock(&hud.current) = Some(view.clone());
+    hud.held.store(false, Ordering::SeqCst);
+    emit(app, &view);
+    true
+}
+
+/// What the HUD shows now.
+pub fn showing(app: &AppHandle) -> Option<Showing> {
+    let hud = hud_state(app)?;
+    let current = lock(&hud.current);
+    Some(match current.as_ref()? {
+        View::Item(_) => Showing::Item,
+        View::Toast { .. } => Showing::Toast,
+        View::Inventory { .. } => Showing::Inventory,
+        View::Calibrate { .. } => Showing::Calibrate,
+    })
+}
+
+/// The icons of the remembered cells over the inventory grid `grid`; clicks go through.
+pub fn show_icons(app: &AppHandle, grid: ScreenRect, cells: Vec<IconCell>, hide_in: Duration) {
+    if !set_view(
+        app,
+        View::Inventory {
+            columns: COLUMNS,
+            rows: ROWS,
+            cells,
+        },
+    ) {
+        return;
+    }
+    show_over(app, grid, false);
+    hide_after(app, hide_in);
+}
+
+/// The calibration view over the game's client area, asking for cell `step`; it takes the
+/// clicks (they never reach the game).
+pub fn show_calibration(app: &AppHandle, client: ScreenRect, step: u8) {
+    if !set_view(app, View::Calibrate { step, client }) {
+        return;
+    }
+    if let Some(hud) = hud_state(app) {
+        // Stays until the clicks, the cancel button, Escape or the calibration's timeout.
+        hud.timer.fetch_add(1, Ordering::SeqCst);
+    }
+    show_over(app, client, true);
+}
+
+/// The client area of the running calibration view.
+pub fn calibration_client(app: &AppHandle) -> Option<ScreenRect> {
+    let hud = hud_state(app)?;
+    match lock(&hud.current).as_ref()? {
+        View::Calibrate { client, .. } => Some(*client),
+        _ => None,
+    }
+}
+
 /// Hides the HUD (a timer ran out, the overlay opened).
 pub fn hide(app: &AppHandle) {
     if let Some(hud) = hud_state(app) {
@@ -259,13 +371,9 @@ async fn sleep(d: Duration) {
 
 /// Shows a toast for a couple of seconds; clicks go through it.
 pub fn toast(app: &AppHandle, toast: Toast) {
-    let Some(hud) = hud_state(app) else {
+    if !set_view(app, View::Toast { toast }) {
         return;
-    };
-    let view = View::Toast { toast };
-    *lock(&hud.current) = Some(view.clone());
-    hud.held.store(false, Ordering::SeqCst);
-    emit(app, &view);
+    }
     show_at_cursor(app, TOAST_SIZE, false);
     hide_after(app, TOAST_FOR);
 }
@@ -302,7 +410,7 @@ pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: 
 
 /// The arrow for `item`: against the captured gear when a build is imported, else against
 /// the build's items (which then are the captured gear). Memory only.
-async fn verdict(state: &Arc<State>, item: &Item) -> Option<GearVerdict> {
+pub(crate) async fn verdict(state: &Arc<State>, item: &Item) -> Option<GearVerdict> {
     let (profile, _) = state.builds.profile_and_cost().await.ok().flatten()?;
     let equipped = if state.builds.has_code() {
         state
@@ -369,6 +477,9 @@ pub fn price(
             }
             None => None,
         };
+        if let Some(p) = &price {
+            crate::inventory::set_price(&app, id, &p.each);
+        }
         if update(&app, id, |b| {
             b.price = price;
             b.loading = false;

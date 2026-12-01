@@ -52,6 +52,12 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 3. Price-related changes (a new currency category, a renamed league field) get a JSON fixture in `crates/pricing/tests/fixtures/` from the live answer, and an offline test.
 4. `Client.txt` lines → `crates/log_watcher/tests/fixtures/` with made-up character names (the file header says so), CRLF kept.
 
+## Mini HUD: in-game checks (Denilson)
+
+- [ ] **Badge and toasts:** F2 over an item shows the badge next to the mouse and the game keeps the focus (keep moving with the keyboard); a click on the badge opens the overlay on the item; F6 shows "Busca aplicada" and clicks pass through the toast.
+- [ ] **Inventory grid:** at 1920×1080, F2 over the top-left and the bottom-right inventory cells, then press I: the icons sit on those two cells. If not, measure the grid (left, top, cell size at 1080p) and fix `RIGHT_TO_GRID`, `BOTTOM_TO_GRID` and `CELL` in `crates/domain/src/inventory.rs`; check 2560×1440, an ultrawide and 4:3 if at hand. **Calibrate** in Settings must line them up in any case.
+- [ ] **The inventory key still opens the inventory** with the hook on, and Escape still closes the game's panels.
+
 ## Loot filter: in-game checks (Denilson)
 
 The loot filter writes a new `.filter` that the player selects in the game; GGG does not document tools that write filters, so check these on Windows with the game open, and answer in the issue before relying on them:

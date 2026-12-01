@@ -43,6 +43,7 @@ pub mod capture;
 pub mod catalog;
 pub mod craft;
 pub mod guide;
+pub mod inventory;
 pub mod kind;
 pub mod lifecycle;
 pub mod price;
