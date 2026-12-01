@@ -23,6 +23,8 @@ pub const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 /// Longest URL accepted.
 pub const MAX_URL_LEN: usize = 2048;
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// A `.part` file older than this is a leftover of an interrupted write and is removed.
+const PART_MAX_AGE: Duration = Duration::from_secs(10 * 60);
 
 /// Why an icon is not available. The text is short and never contains the URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,9 +60,26 @@ pub fn validate_url(raw: &str) -> Result<reqwest::Url, IconError> {
     if raw.is_empty() || raw.len() > MAX_URL_LEN {
         return Err(IconError::Url);
     }
+    // Plain printable ASCII only: no backslash (browsers read it as a slash), no spaces or
+    // control characters, no IDN spelled in Unicode.
+    if raw
+        .bytes()
+        .any(|b| !(0x21..=0x7e).contains(&b) || b == b'\\')
+    {
+        return Err(IconError::Url);
+    }
     let url = reqwest::Url::parse(raw).map_err(|_| IconError::Url)?;
     if url.scheme() != "https" {
         return Err(IconError::Scheme);
+    }
+    // The host as written: a percent-escaped host (`web%2Epoecdn.com`) is refused even
+    // though the parser would decode it to the allowed name.
+    let authority = raw
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""))
+        .unwrap_or("");
+    if authority.contains('%') {
+        return Err(IconError::Url);
     }
     if !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
         return Err(IconError::Url);
@@ -138,55 +157,79 @@ pub struct IconCache {
     client: reqwest::Client,
 }
 
+/// The HTTP client of [`IconCache`]: short timeouts, no redirects, no cookies or credentials.
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(TIMEOUT)
+        .connect_timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(concat!(
+            "exiled/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://exiled.denilsonlehner.com)"
+        ))
+        .build()
+        .expect("valid reqwest client")
+}
+
+/// One GET of an icon: refuses a non-2xx answer (a redirect included), a body over
+/// [`MAX_ICON_BYTES`] (checked as it streams, so a server that sends no length is cut off)
+/// and anything that is not a raster image. Returns the bytes and their MIME type.
+pub(crate) async fn download(
+    client: &reqwest::Client,
+    url: &reqwest::Url,
+) -> Result<(Vec<u8>, &'static str), IconError> {
+    let mut res = client
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|_| IconError::Network)?;
+    if !res.status().is_success() {
+        return Err(IconError::Http);
+    }
+    if let Some(len) = res.content_length() {
+        check_size(usize::try_from(len).unwrap_or(usize::MAX))?;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| IconError::Network)? {
+        bytes.extend_from_slice(&chunk);
+        check_size(bytes.len())?;
+    }
+    let mime = image_mime(&bytes).ok_or(IconError::Format)?;
+    Ok((bytes, mime))
+}
+
+/// Marks a cache file as just used, so eviction removes the least recently used first.
+fn touch(path: &Path) {
+    if let Ok(file) = fs::File::options().write(true).open(path) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
 impl IconCache {
     pub fn new(cache_dir: &Path) -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .connect_timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!(
-                "exiled/",
-                env!("CARGO_PKG_VERSION"),
-                " (+https://exiled.denilsonlehner.com)"
-            ))
-            .build()
-            .expect("valid reqwest client");
         Self {
             dir: cache_dir.join("icons"),
-            client,
+            client: client(),
         }
     }
 
-    /// The icon at `raw` as a `data:` URL. Reads the disk cache first; otherwise downloads
-    /// it (plain GET, no credentials, no redirects), checks it and stores it.
+    /// The icon at `raw` as a `data:` URL. A cache hit is read (and marked used); otherwise
+    /// the icon is downloaded, checked and stored. A failed write never hides the icon.
     pub async fn get(&self, raw: &str) -> Result<String, IconError> {
         let url = validate_url(raw)?;
         let path = self.dir.join(cache_key(url.as_str()));
         if let Ok(bytes) = fs::read(&path) {
-            if let Some(mime) = image_mime(&bytes).filter(|_| bytes.len() <= MAX_ICON_BYTES) {
+            if bytes.len() <= MAX_ICON_BYTES
+                && let Some(mime) = image_mime(&bytes)
+            {
+                touch(&path);
                 return Ok(data_url(&bytes, mime));
             }
             let _ = fs::remove_file(&path);
         }
-        let mut res = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|_| IconError::Network)?;
-        if !res.status().is_success() {
-            return Err(IconError::Http);
-        }
-        if let Some(len) = res.content_length() {
-            check_size(usize::try_from(len).unwrap_or(usize::MAX))?;
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(|_| IconError::Network)? {
-            bytes.extend_from_slice(&chunk);
-            check_size(bytes.len())?;
-        }
-        let mime = image_mime(&bytes).ok_or(IconError::Format)?;
-        self.store(&path, &bytes)?;
+        let (bytes, mime) = download(&self.client, &url).await?;
+        let _ = self.store(&path, &bytes);
         Ok(data_url(&bytes, mime))
     }
 
@@ -195,30 +238,37 @@ impl IconCache {
         let tmp = path.with_extension("part");
         fs::write(&tmp, bytes).map_err(|_| IconError::Io)?;
         fs::rename(&tmp, path).map_err(|_| IconError::Io)?;
-        // Eviction is best effort: a failed listing keeps the file just written.
-        let _ = self.evict(MAX_CACHE_BYTES);
+        self.evict(MAX_CACHE_BYTES);
         Ok(())
     }
 
-    fn evict(&self, cap: u64) -> std::io::Result<()> {
+    /// Best effort, file by file: an entry that cannot be read or removed is skipped. Stale
+    /// `.part` files go; the rest is trimmed to `cap`, least recently used first.
+    fn evict(&self, cap: u64) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
         let mut files = Vec::new();
-        for entry in fs::read_dir(&self.dir)? {
-            let entry = entry?;
-            let meta = entry.metadata()?;
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
             if !meta.is_file() {
                 continue;
             }
+            let name = entry.file_name().to_string_lossy().into_owned();
             let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            files.push((
-                entry.file_name().to_string_lossy().into_owned(),
-                meta.len(),
-                modified,
-            ));
+            if name.ends_with(".part") {
+                if modified.elapsed().is_ok_and(|age| age > PART_MAX_AGE) {
+                    let _ = fs::remove_file(entry.path());
+                }
+                continue;
+            }
+            files.push((name, meta.len(), modified));
         }
         for name in plan_eviction(&files, cap) {
-            fs::remove_file(self.dir.join(name))?;
+            let _ = fs::remove_file(self.dir.join(name));
         }
-        Ok(())
     }
 }
 
@@ -340,5 +390,156 @@ mod tests {
     fn data_url_carries_the_mime_and_base64() {
         assert_eq!(data_url(b"abc", "image/png"), "data:image/png;base64,YWJj");
         assert_eq!(data_url(b"", "image/gif"), "data:image/gif;base64,");
+    }
+}
+
+#[cfg(test)]
+mod url_tricks {
+    use super::*;
+
+    #[test]
+    fn idn_and_punycode_hosts_are_not_the_cdn() {
+        assert_eq!(
+            validate_url("https://wéb.poecdn.com/a.png"),
+            Err(IconError::Url)
+        );
+        assert_eq!(
+            validate_url("https://xn--bcher-kva.example/a.png"),
+            Err(IconError::Host)
+        );
+        assert_eq!(
+            validate_url("https://web.poecdn.com.xn--bcher-kva.example/a.png"),
+            Err(IconError::Host)
+        );
+        assert_eq!(
+            validate_url("https://xn--bcher-kva.com/a.png"),
+            Err(IconError::Host)
+        );
+    }
+
+    #[test]
+    fn ip_literals_are_refused() {
+        assert_eq!(
+            validate_url("https://127.0.0.1/a.png"),
+            Err(IconError::Host)
+        );
+        assert_eq!(
+            validate_url("https://2130706433/a.png"),
+            Err(IconError::Host)
+        );
+        assert_eq!(validate_url("https://[::1]/a.png"), Err(IconError::Host));
+        assert_eq!(
+            validate_url("https://[::ffff:198.51.100.7]/a.png"),
+            Err(IconError::Host)
+        );
+    }
+
+    #[test]
+    fn backslash_tricks_are_refused() {
+        assert_eq!(
+            validate_url("https://web.poecdn.com\\@evil.test/a.png"),
+            Err(IconError::Url)
+        );
+        assert_eq!(
+            validate_url("https://evil.test\\web.poecdn.com/a.png"),
+            Err(IconError::Url)
+        );
+        assert_eq!(
+            validate_url("https:\\\\evil.test/web.poecdn.com/a.png"),
+            Err(IconError::Url)
+        );
+    }
+
+    #[test]
+    fn percent_encoded_hosts_are_refused_even_when_they_decode_to_the_cdn() {
+        assert_eq!(
+            validate_url("https://web%2Epoecdn%2Ecom/a.png"),
+            Err(IconError::Url)
+        );
+        assert_eq!(
+            validate_url("https://%77eb.poecdn.com/a.png"),
+            Err(IconError::Url)
+        );
+        assert_eq!(
+            validate_url("https://evil.test%2F@web.poecdn.com/a.png"),
+            Err(IconError::Url)
+        );
+        assert!(validate_url("https://web.poecdn.com/gen/image/%20a.png").is_ok());
+    }
+
+    #[test]
+    fn spaces_and_control_characters_are_refused() {
+        assert_eq!(
+            validate_url("https://web.poecdn.com/a b.png"),
+            Err(IconError::Url)
+        );
+        assert_eq!(
+            validate_url("https://web.poecdn.com/a\n.png"),
+            Err(IconError::Url)
+        );
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// A local server that answers one connection per canned response, then stops.
+    fn serve(responses: Vec<Vec<u8>>) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind localhost");
+        let port = listener.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            for response in responses {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(&response);
+                let _ = stream.flush();
+            }
+        });
+        port
+    }
+
+    /// A response without Content-Length, read until the close: a server that streams.
+    fn streamed(body: &[u8]) -> Vec<u8> {
+        let mut out =
+            b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: image/png\r\n\r\n".to_vec();
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn streaming_cap_sniffing_and_redirects_over_http() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&[0u8; 64]);
+        let port = serve(vec![
+            streamed(&vec![b'a'; MAX_ICON_BYTES + 1]),
+            streamed(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"),
+            streamed(&png),
+            b"HTTP/1.1 302 Found\r\nLocation: https://example.com/\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+        ]);
+        let url = reqwest::Url::parse(&format!("http://127.0.0.1:{port}/icon.png")).expect("url");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let client = client();
+            let too_big = download(&client, &url).await;
+            assert_eq!(too_big, Err(IconError::TooLarge));
+            let svg = download(&client, &url).await;
+            assert_eq!(svg, Err(IconError::Format));
+            let (bytes, mime) = download(&client, &url).await.expect("png");
+            assert_eq!(mime, "image/png");
+            assert_eq!(bytes.len(), png.len());
+            let redirect = download(&client, &url).await;
+            assert_eq!(redirect, Err(IconError::Http));
+        });
     }
 }

@@ -1001,4 +1001,5 @@ export const es: Catalog = {
   "settings.section.updates": "Actualizaciones",
   "settings.tag.sends": "envía datos",
   "settings.tag.local": "solo local",
+  "filter.next.fileFallback": "exiled - <nombre>.filter",
 };

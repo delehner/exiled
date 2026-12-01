@@ -1001,6 +1001,7 @@ export const en = {
   "settings.section.updates": "Updates",
   "settings.tag.sends": "sends data",
   "settings.tag.local": "local only",
+  "filter.next.fileFallback": "exiled - <name>.filter",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

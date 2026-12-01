@@ -1001,4 +1001,5 @@ export const ja: Catalog = {
   "settings.section.updates": "更新",
   "settings.tag.sends": "データを送信",
   "settings.tag.local": "ローカルのみ",
+  "filter.next.fileFallback": "exiled - <名前>.filter",
 };

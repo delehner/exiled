@@ -27,9 +27,20 @@ Código: `crates/icons/src/lib.rs` (`MAX_ICON_BYTES`, `MAX_CACHE_BYTES`, `plan_e
 - **WHEN** uma nova imagem faz o cache passar de 32 MB
 - **THEN** os arquivos mais antigos são removidos até o cache caber no limite
 
+### Requirement: Lista estática da trade só com a trade ligada
+
+Com a configuração de trade ligada, o app SHALL ler uma vez por sessão a lista estática de itens do site de trade (`/api/trade2/data/static`, sem busca) para preencher os ícones que o poe2scout não tem. Com a trade desligada, o app MUST NOT contactar o site de trade para isso.
+
+Código: `crates/pricing/src/trade/mod.rs` (`static_icon_map`, `icons_of_static`), `src-tauri/src/money.rs` (`get_currency_rates`, só com `trade_enabled`)
+
+#### Scenario: Trade desligada
+
+- **WHEN** a configuração de trade está desligada
+- **THEN** nenhuma requisição vai ao site de trade, e os ícones vêm só do poe2scout
+
 ### Requirement: Carregamento sob demanda e sem bloquear a interface
 
-Um ícone SHALL ser pedido só quando a view que o mostra está aberta, no máximo três ao mesmo tempo, e a interface MUST NOT esperar por ele. Uma falha (offline, não em cache, recusado) SHALL mostrar o fallback e não ser pedida de novo na mesma sessão.
+Um ícone SHALL ser pedido só quando a view que o mostra está aberta, no máximo três ao mesmo tempo, e a interface MUST NOT esperar por ele. Uma falha (offline, não em cache, recusado) SHALL mostrar o fallback e ser pedida de novo só depois de 60 s.
 
 Código: `src/lib/gameIcon.ts` (`iconSource`, `MAX_IN_FLIGHT`), `src/lib/GameIcon.svelte`
 

@@ -1001,4 +1001,5 @@ export const zhCN: Catalog = {
   "settings.section.updates": "更新",
   "settings.tag.sends": "发送数据",
   "settings.tag.local": "仅本地",
+  "filter.next.fileFallback": "exiled - <名称>.filter",
 };

@@ -1001,4 +1001,5 @@ export const ko: Catalog = {
   "settings.section.updates": "업데이트",
   "settings.tag.sends": "데이터 전송",
   "settings.tag.local": "로컬 전용",
+  "filter.next.fileFallback": "exiled - <이름>.filter",
 };

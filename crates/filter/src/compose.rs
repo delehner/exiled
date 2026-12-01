@@ -140,12 +140,20 @@ fn header(original_name: &str, meta: &Meta<'_>, mode: Mode) -> Vec<String> {
     lines
 }
 
+/// What every generated file name starts with; the shell refuses to save any other name.
+pub const OUTPUT_PREFIX: &str = "exiled - ";
+
 /// The name of the generated file: `exiled - <original name>.filter`, safe for Windows.
 pub fn output_file_name(original_name: &str) -> String {
-    let stem = original_name
-        .trim()
-        .strip_suffix(".filter")
-        .unwrap_or(original_name.trim());
+    let trimmed = original_name.trim();
+    let stem = match trimmed.len().checked_sub(".filter".len()) {
+        Some(at)
+            if trimmed.is_char_boundary(at) && trimmed[at..].eq_ignore_ascii_case(".filter") =>
+        {
+            &trimmed[..at]
+        }
+        _ => trimmed,
+    };
     let clean: String = stem
         .chars()
         .filter(|c| {
@@ -154,11 +162,11 @@ pub fn output_file_name(original_name: &str) -> String {
         .take(120)
         .collect();
     let clean = clean.trim().trim_end_matches('.').trim();
-    let clean = clean.strip_prefix("exiled - ").unwrap_or(clean);
+    let clean = clean.strip_prefix(OUTPUT_PREFIX).unwrap_or(clean);
     if clean.is_empty() {
-        "exiled - filter.filter".to_string()
+        format!("{OUTPUT_PREFIX}filter.filter")
     } else {
-        format!("exiled - {clean}.filter")
+        format!("{OUTPUT_PREFIX}{clean}.filter")
     }
 }
 
@@ -329,6 +337,7 @@ mod tests {
             output_file_name("NeverSink's filter 2 - 2-SEMI-STRICT.filter"),
             "exiled - NeverSink's filter 2 - 2-SEMI-STRICT.filter"
         );
+        assert_eq!(output_file_name("Mine.FILTER"), "exiled - Mine.filter");
         assert_eq!(output_file_name("a/b:c*?.filter"), "exiled - abc.filter");
         assert_eq!(
             output_file_name("exiled - Mine.filter"),

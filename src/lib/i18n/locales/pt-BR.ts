@@ -1001,4 +1001,5 @@ export const ptBR: Catalog = {
   "settings.section.updates": "Atualizações",
   "settings.tag.sends": "envia dados",
   "settings.tag.local": "somente local",
+  "filter.next.fileFallback": "exiled - <nome>.filter",
 };
