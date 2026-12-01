@@ -3,6 +3,8 @@
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Chip from "./lib/ui/Chip.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
+  import UndoToast from "./lib/ui/UndoToast.svelte";
+  import { undo } from "./lib/undo.svelte";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
@@ -410,7 +412,7 @@
     {/each}
   </nav>
 
-  <div class="content">
+  <div class="content" class:undo-room={undo.current}>
 
   {#if hotkeyIssues.length && !hotkeyWarningDismissed}
     <div class="warning" role="alert">
@@ -615,6 +617,7 @@
 
     <footer>{t("app.notAffiliated")}</footer>
   </div>
+  <UndoToast />
 </main>
 <div class="grip" aria-hidden="true" title={t("app.dragToResize")} onpointerdown={startResize}></div>
 
@@ -769,6 +772,10 @@
     padding: var(--space-3) var(--pad-x) var(--space-3);
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
+  }
+  /* Room under the last line for the undo toast while it is up. */
+  .content.undo-room {
+    padding-bottom: 64px;
   }
   .notice,
   .warning {

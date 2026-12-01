@@ -1465,4 +1465,10 @@ export const ja: Catalog = {
   "f2.notGame": "ゲームにフォーカスがありません。ゲームをクリックして F2 を押してください。",
   "quote.uniqueBaseTip": "poe2scout の名前だけによるこのユニークの価格で、ロールは考慮されません（下限）。この個体の価格はロールによるトレード検索から得られます。",
   "quote.uniqueBase": "ユニークの基準価格",
+  "undo.action": "元に戻す",
+  "undo.build": "ビルドを削除しました",
+  "undo.wealth": "記録を削除しました",
+  "undo.inventory": "インベントリの記憶を消去しました",
+  "undo.apiKey": "API キーを削除しました",
+  "undo.character": "キャラクターの装備を削除しました",
 };

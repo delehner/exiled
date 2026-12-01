@@ -46,6 +46,7 @@
     border: 1px solid var(--ui-border-soft);
     border-bottom: 3px solid var(--c);
     border-radius: var(--ui-radius);
+    box-shadow: var(--frame-sm);
   }
   .tile.high {
     --c: var(--danger);
@@ -63,6 +64,7 @@
     border-style: dashed;
     border-bottom-width: 1px;
     background: transparent;
+    box-shadow: none;
     color: var(--ui-detail);
   }
   .tile.selected {

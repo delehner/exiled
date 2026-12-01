@@ -50,7 +50,7 @@
                 <Chip tone="ok" glyph="✓">{t("cmp.meets")}</Chip>
               {:else}
                 {#each short(r) as d}
-                  <Chip tone="warn" glyph="!">{d.template}: {fmt(d.candidate)} / {fmt(d.target)}</Chip>
+                  <Chip tone="warn" glyph="!" caps={false}>{d.template}: {fmt(d.candidate)} / {fmt(d.target)}</Chip>
                 {/each}
               {/if}
             </span>

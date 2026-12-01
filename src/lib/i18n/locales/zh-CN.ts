@@ -1465,4 +1465,10 @@ export const zhCN: Catalog = {
   "f2.notGame": "游戏未获得焦点：请点击游戏后再按 F2。",
   "quote.uniqueBaseTip": "poe2scout 按名称给出的该暗金价格，与词缀数值无关：只是下限。此物品的价格来自按词缀数值的交易搜索。",
   "quote.uniqueBase": "暗金基础价",
+  "undo.action": "撤销",
+  "undo.build": "已移除构筑",
+  "undo.wealth": "已删除记录",
+  "undo.inventory": "已清除背包记忆",
+  "undo.apiKey": "已移除 API 密钥",
+  "undo.character": "已删除该角色的装备记录",
 };

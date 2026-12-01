@@ -502,7 +502,7 @@
     min-width: 2.2em;
     padding: 0 6px;
     border: 1px solid var(--line-strong);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-2);

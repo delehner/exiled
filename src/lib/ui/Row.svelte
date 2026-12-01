@@ -68,11 +68,13 @@
     background: var(--ui-surface);
     border: 1px solid var(--ui-border-soft);
     border-radius: var(--ui-radius);
+    box-shadow: var(--frame-sm);
     list-style: none;
   }
   .row.flat {
     background: transparent;
     border-color: transparent;
+    box-shadow: none;
     padding-left: 0;
     padding-right: 0;
   }

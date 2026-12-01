@@ -1056,7 +1056,7 @@
     max-width: 100%;
     padding: 2px 8px;
     border: 1px solid var(--r-magic);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     font-size: var(--fs-xs);
     color: var(--r-magic);
     background: color-mix(in srgb, var(--r-magic) 9%, transparent);
@@ -1332,7 +1332,7 @@
     font-weight: 700;
     color: var(--on-accent);
     background: var(--accent);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
   }
   .tabs {
     display: flex;

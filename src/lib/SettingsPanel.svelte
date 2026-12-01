@@ -32,6 +32,7 @@
   import TelemetryToggle from "./TelemetryToggle.svelte";
   import { trackSettingsChange } from "./telemetry";
   import { loadMoney, short, unitNames } from "./moneyStore.svelte";
+  import { deferDestructive, isPending, undo } from "./undo.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -153,17 +154,21 @@
   }
 
   // Inventory icons (src-tauri/src/inventory.rs): remembered items and the calibration.
-  let inventoryCount = $state(0);
+  let rememberedCount = $state(0);
+  // While "Clear" can still be undone, the memory is shown as empty (src/lib/undo.svelte.ts).
+  const inventoryCount = $derived(isPending("inventory") ? 0 : rememberedCount);
   $effect(() => {
+    void undo.revision;
     invoke<number>("inventory_count")
-      .then((n) => (inventoryCount = n))
+      .then((n) => (rememberedCount = n))
       .catch(() => {});
   });
 
   function clearInventory() {
-    invoke("inventory_clear")
-      .then(() => (inventoryCount = 0))
-      .catch((e) => console.warn("could not clear the inventory icons", e));
+    void deferDestructive("inventory", t("undo.inventory"), async () => {
+      await invoke("inventory_clear");
+      rememberedCount = 0;
+    }, { onError: (e) => console.warn("could not clear the inventory icons", e) });
   }
 
   function calibrateInventory() {
