@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { t } from "./i18n/index.svelte";
   import { reasonText } from "./i18n/errors";
   import { GAME_LANGUAGE_NAMES, slotName } from "./i18n/names";
@@ -135,12 +136,12 @@
   {:else if quote}
     <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} />
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
-    <p class="muted">{t("app.price.tradeOff")}</p>
+    <Hint tip={t("app.price.tradeOff")} />
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
   {:else if check.status === "no_price"}
     <p class="muted">{reasonText(check.reason, check.code)}</p>
   {:else}
-    <p class="muted hint">{t("hub.selected")}</p>
+    <Hint tip={t("hub.selected")} />
   {/if}
 
   {#if hub.error === "no_listings"}
@@ -204,7 +205,7 @@
     >{/if}
   </nav>
   {/if}
-  {#if hasBar}<p class="muted fine">{t("hub.acts.note")} <InfoTip label={t("hub.acts.why")}><p>{t("hub.acts.explain")}</p></InfoTip></p>{/if}
+  {#if hasBar}<p class="muted fine"><Chip tone="neutral" glyph="◌">{t("hub.acts.short")}</Chip> <InfoTip label={t("hub.acts.note")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></InfoTip></p>{/if}
 
   {#if hub.panel === "filters"}
     {#if search}

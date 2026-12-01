@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { textOf } from "./i18n/text";
   import { withoutFinalStop } from "./sentence";
   import { t, type MessageKey } from "./i18n/index.svelte";
@@ -250,7 +251,8 @@
     cost !== null &&
       cost.totals.budget.value === cost.totals.recommended.value &&
       cost.totals.recommended.value === cost.totals.ideal.value &&
-      cost.totals.recommended.missing > 0,
+      cost.totals.recommended.missing > 0 &&
+      cost.slots.every((sc) => sc.source === "poe2scout" || Object.values(sc.tiers).every((o) => o.status !== "priced")),
   );
   /** A slot's price as text, for the grid's accessible names. */
   function cellText(c: SlotCell): string {
@@ -362,7 +364,7 @@
       {/if}
       <div class="chips">
         {#if total?.missing}<Chip tone="caution" glyph="?">+{total.missing} {t("cost.missingSlots")}</Chip>{/if}
-        {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale")}</Chip>{/if}
+        {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
         {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
       </div>
       <div class="seg" role="group" aria-label={t("cost.tierLabel")}>
@@ -373,7 +375,7 @@
           </button>
         {/each}
       </div>
-      {#if sameTiers}<p class="same">{t("cost.sameTiers")}</p>{/if}
+      {#if sameTiers}<p class="same"><Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} /></p>{/if}
     </div>
     {#if parts.length}
       <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(total.value, cost) : ""} />
@@ -454,11 +456,7 @@
     {/if}
   </div>
   {#if clickThrough}
-    <p class="note">
-      {#if currentHotkeys.click_through}<Rich text={t("common.clickThroughKey")}
-          >{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich
-        >{:else}{t("common.clickThroughTray")}{/if}
-    </p>
+    <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("common.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("common.clickThroughTray")}{/if}</Hint></p>
   {/if}
 
   {#if busy}

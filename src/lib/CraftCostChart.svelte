@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { t } from "./i18n/index.svelte";
   import type { Snippet } from "svelte";
   import { spread } from "./craftFlow";
@@ -60,7 +61,7 @@
         <li><span class="key {m.id}" aria-hidden="true"></span>{m.label}: <strong>{@render amount(m.v)}</strong></li>
       {/each}
     </ul>
-    <p class="hint">{t("craft.chart.hint")}</p>
+    <Hint tip={t("craft.chart.hint")} />
   </figure>
 {/if}
 

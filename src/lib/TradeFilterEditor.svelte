@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
+  import Chip from "./Chip.svelte";
   import { formatNumber, t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { reasonText } from "./i18n/errors";
@@ -126,11 +128,7 @@
   <summary>{t("trade.edit")}</summary>
 
   {#if clickThrough}
-    <p class="note">
-      {#if currentHotkeys.click_through}<Rich text={t("trade.clickThroughKey")}
-          >{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich
-        >{:else}{t("trade.clickThroughTray")}{/if}
-    </p>
+    <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("trade.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("trade.clickThroughTray")}{/if}</Hint></p>
   {/if}
 
   <fieldset disabled={clickThrough || busy}>

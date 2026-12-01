@@ -1,6 +1,8 @@
 <script lang="ts">
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
+  import Chip from "./lib/Chip.svelte";
+  import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
   import { reasonText } from "./lib/i18n/errors";
@@ -19,10 +21,9 @@
   import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
   import ItemHub from "./lib/ItemHub.svelte";
   import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
-  import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import { CLASS_SUGGESTIONS } from "./lib/classes";
   import { gear, listenGear } from "./lib/gear.svelte";
-  import { currentHotkeys } from "./lib/hotkeys.svelte";
+  import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import GuidePanel from "./lib/GuidePanel.svelte";
@@ -403,8 +404,13 @@
   {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
     <div class="notice" role="status">
       <p>
-        <Rich text={t("app.copyNotice")}
+        <Rich text={t("app.copyNotice.short")}
           >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
+        >
+        <Hint name={t("common.moreInfo")}
+          ><Rich text={t("app.copyNotice")}
+            >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
+          ></Hint
         >
       </p>
       <button onclick={dismissCopyNotice} aria-label={t("app.dismissCopyNotice")}>×</button>
@@ -450,7 +456,7 @@
         <span>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</span>
         {#if p.character === null}
           <span>
-            {#if !p.class && !p.level}<span class="muted">{t("app.log.characterUnknown")}</span>{/if}
+            {#if !p.class && !p.level}<Chip tone="caution" glyph="?">{t("app.log.characterUnknown")}</Chip> <Hint tip={t("app.log.characterUnknown.tip")} />{/if}
             <button class="link" onclick={() => openPicker(p)} title={p.manual ? t("app.log.character.manual") : undefined}>
               {p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
             </button>
@@ -467,7 +473,7 @@
               onclick={() => pickKnown(c)}
               title={c.name}
             >
-              {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
+              {c.name} · {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
             </button>
           {/each}
         </div>
@@ -539,14 +545,14 @@
     {/if}
   {:else if check.status === "not_an_item"}
     {#if settings.copy_item}
-      <p class="muted">{t("app.price.notAnItem")}</p>
+      <p class="muted">{t("app.price.notAnItem.short")} <Hint tip={t("app.price.notAnItem")} /></p>
     {:else}
       <p class="muted">{t("app.price.notAnItemClipboard")}</p>
     {/if}
   {:else if check.status === "unsupported_language"}
-    <p class="muted">{t("app.price.unsupportedLanguage")}</p>
+    <p class="muted">{t("app.price.unsupportedLanguage.short")} <Hint tip={t("app.price.unsupportedLanguage")} /></p>
   {:else if check.status === "unknown_language"}
-    <p class="muted">{t("app.price.unknownLanguage")}</p>
+    <p class="muted">{t("app.price.unknownLanguage.short")} <Hint tip={t("app.price.unknownLanguage")} /></p>
   {:else}
     {#key hub.seq}
       <ItemHub

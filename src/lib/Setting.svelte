@@ -3,6 +3,7 @@
   import { t } from "./i18n/index.svelte";
   import InfoPanel from "./InfoPanel.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import Hint from "./Hint.svelte";
 
   // One setting row: the control on the first line, its help below. Help that discloses what is
   // read or sent (`visible`) stays on screen next to the control, as the control's
@@ -11,8 +12,9 @@
     note,
     children,
     visible = false,
+    short = "",
     id = `note-${Math.random().toString(36).slice(2, 9)}`,
-  }: { note: Snippet; children: Snippet; visible?: boolean; id?: string } = $props();
+  }: { note: Snippet; children: Snippet; visible?: boolean; short?: string; id?: string } = $props();
   let open = $state(false);
 </script>
 
@@ -21,7 +23,7 @@
     {@render children()}
     {#if !visible}<InfoTip label={t("common.moreInfo")} bind:open panel={false} controls={id} />{/if}
   </div>
-  {#if visible}<p {id} class="note">{@render note()}</p>{:else if open}<InfoPanel {id}>{@render note()}</InfoPanel>{/if}
+  {#if visible && short}<p {id} class="note">{short} <Hint tip="" name={t("common.moreInfo")}>{@render note()}</Hint></p>{:else if visible}<p {id} class="note">{@render note()}</p>{:else if open}<InfoPanel {id}>{@render note()}</InfoPanel>{/if}
 </div>
 
 <style>

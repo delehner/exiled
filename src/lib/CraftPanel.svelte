@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { formatDate, formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
@@ -789,7 +790,7 @@
     </div>
     {#if ownedOpen}
       <div class="owned">
-        <p class="note">{t("craft.currencies.note")}</p>
+        <Hint tip={t("craft.currencies.note")} />
         {#each currencies as c}
           <label class="cur">
             <input type="checkbox" checked={owned.includes(c.name)} onchange={() => toggleOwned(c.name)} disabled={clickThrough} />
@@ -993,7 +994,7 @@
           >{t(costlyOpen ? "craft.hideCostly" : "craft.showCostly", { count: split.costly.length })}</button
         >
         {#if costlyOpen}
-          <p class="note">{t("craft.costlyNote", { factor: COSTLY_FACTOR })}</p>
+          <Hint tip={t("craft.costlyNote", { factor: COSTLY_FACTOR })} />
           <ol class="plans">
             {#each split.costly as o, i (o.id)}{@render planItem(o, split.shown.length + i + 1)}{/each}
           </ol>

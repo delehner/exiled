@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import { textOf } from "./i18n/text";
   import { slotName } from "./i18n/names";
@@ -75,8 +76,7 @@
 </script>
 
 <section class="vendor" aria-labelledby="vendor-title">
-  <h3 id="vendor-title">{t("vendor.title")}</h3>
-  <p class="muted">{t("vendor.intro")}</p>
+  <h3 id="vendor-title">{t("vendor.title")} <Hint tip={t("vendor.intro")} /></h3>
   <div class="presets" role="radiogroup" aria-label={t("vendor.search")}>
     {#each PRESETS as p (p.id)}
       <button

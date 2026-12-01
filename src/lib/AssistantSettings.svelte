@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { t, type MessageKey } from "./i18n/index.svelte";
   // The assistant's section of the settings: the player's own API key (BYOK, kept in the
   // Windows Credential Manager by the Rust side; this view never reads it back), the
@@ -81,7 +82,7 @@
 
 <h3 id="assistant-title">{t("assistant.title")}</h3>
 <div role="group" aria-labelledby="assistant-title">
-  <p class="note">{t("assistant.intro")}</p>
+  <p class="note">{t("assistant.intro.short")} <Hint tip={t("assistant.intro")} name={t("common.moreInfo")} /></p>
 
   <div class="row">
     {#if hasKey === null}
@@ -126,7 +127,7 @@
     {#each MODELS as model (model.id)}<option value={model.id}>{t(model.label)}</option>{/each}
   </datalist>
 
-  <Setting visible id="assistant-trade-note">
+  <Setting visible id="assistant-trade-note" short={t("assistant.trade.short")}>
     <label class="row">
       <input
         aria-describedby="assistant-trade-note"
@@ -141,7 +142,7 @@
     {#snippet note()}{t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
 
-  <Setting visible id="assistant-progress-note">
+  <Setting visible id="assistant-progress-note" short={t("assistant.progress.short")}>
     <label class="row">
       <input
         aria-describedby="assistant-progress-note"
@@ -156,7 +157,7 @@
     {#snippet note()}{t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
   </Setting>
 
-  <Setting visible id="assistant-passives-note">
+  <Setting visible id="assistant-passives-note" short={t("assistant.passives.short")}>
     <label class="row">
       <input
         aria-describedby="assistant-passives-note"

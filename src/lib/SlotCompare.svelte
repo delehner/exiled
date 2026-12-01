@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
   import { formatNumber, t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   // The last price-checked item side by side with a slot of the build: what the slot has
@@ -86,7 +87,7 @@
         {/each}
       </tbody>
     </table>
-    <p class="muted">{t("compare.note")}</p>
+    <Hint tip={t("compare.note")} />
   {:else}
     <p class="muted">{t("compare.comparing")}</p>
   {/if}
