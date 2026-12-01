@@ -321,6 +321,8 @@ pub fn run() {
                         Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
                         None => {}
                     }
+                    // Minimized while the action ran: what it showed hides too.
+                    lifecycle::after_hotkey(app);
                 })
                 .build(),
         )

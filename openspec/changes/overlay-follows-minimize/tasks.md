@@ -9,4 +9,5 @@
 - [x] 2.2 Reserva: cada olhada do ciclo de vida lê `IsIconic` da janela do jogo
 - [x] 2.3 Esconde e traz de volta overlay, lançador e HUD sem ativar nem focar; o HUD guarda a vista (`hud::suspend`/`resume`) e não mostra nada sozinho com o jogo minimizado (`lifecycle::shown`)
 - [x] 2.4 Atalhos ignorados com o jogo minimizado
-- [ ] 2.5 Teste manual no Windows: minimizar e restaurar com overlay, lançador, badge e pílula do guia; o foco fica com o jogo
+- [x] 2.5 Revisão: fechar o jogo minimizado não devolve as janelas; atalho no instante do minimizar também esconde; overlay fechado durante o minimizar fica fechado; toast não volta; jogo reiniciado ganha hook novo
+- [ ] 2.6 Teste manual no Windows: minimizar e restaurar com overlay, lançador, badge e pílula do guia; o foco fica com o jogo
