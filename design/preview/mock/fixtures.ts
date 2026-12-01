@@ -46,6 +46,7 @@ export const CHECK: CheckEvent = {
     source: "trade",
     fetched_at: null,
     ninja_unreachable: false,
+    ninja_pair: null,
     source_url: null,
     league: LEAGUE,
     value: 3.5,

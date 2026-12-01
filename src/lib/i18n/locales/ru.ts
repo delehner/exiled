@@ -528,6 +528,8 @@ export const ru: Catalog = {
   "quote.ago": "{minutes} мин назад",
   "quote.pinSource": "ваша цена",
   "quote.ninjaUnreachable": "poe.ninja недоступен, поэтому показана оценка poe2scout. Некоторые провайдеры блокируют poe.ninja; обычно помогает VPN или Cloudflare WARP.",
+  "quote.ninjaExalted": "poe.ninja (пара с Exalted)",
+  "quote.ninjaDivine": "poe.ninja (через Divine)",
   "pin.label": "Ваша цена за штуку",
   "pin.unit": "Единица вашей цены",
   "pin.save": "Сохранить",

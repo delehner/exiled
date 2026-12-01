@@ -43,3 +43,19 @@ Código: `crates/pricing/src/lib.rs` (`Pricer::set_pin`), `src-tauri/src/pins.rs
 
 - **WHEN** o jogador salva 19 Exalted Orb para um Omen na liga A e depois troca para a liga B
 - **THEN** na liga A o preço mostrado é "seu preço" e na liga B vale o poe.ninja
+
+### Requirement: Par Exalted Orb do item precificado
+
+Ao precificar um empilhável pelo poe.ninja, o app SHALL pedir direto ao poe.ninja os detalhes só desse item (uma requisição por checagem, cache de 30 min por item e liga) e SHALL usar a taxa do par Exalted Orb quando ao menos uma unidade foi negociada nele; senão, a visão geral em divine pela taxa da divine. A fonte SHALL dizer o par.
+
+Código: `crates/pricing/src/ninja.rs` (`Client::pair`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Omen pelo par Exalted
+
+- **WHEN** o jogador precifica Omen of Amelioration e o par Exalted Orb dele negociou 45,86 ex por unidade com volume de algumas unidades
+- **THEN** o preço mostrado é 45,86 Exalted Orb e a fonte diz "poe.ninja (Exalted pair)"
+
+#### Scenario: Par Exalted sem volume
+
+- **WHEN** o par Exalted Orb do item negociou menos que uma unidade, não tem taxa ou os detalhes falharam
+- **THEN** o preço é o da visão geral em divine convertido pela taxa da divine e a fonte diz "poe.ninja (via Divine)"

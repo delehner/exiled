@@ -8,4 +8,5 @@ O preço do poe2scout para empilháveis atrasa em relação à Currency Exchange
 - Sem resposta do poe.ninja (conexão falha), ele fica de lado por 1 min e vale o poe2scout, rotulado "poe2scout (estimativa)" com uma dica sobre VPN ou Cloudflare WARP.
 - Preço digitado pelo jogador ("seu preço"), por item e por liga, guardado só no computador, vale mais que qualquer fonte.
 - A linha de fonte mostra "poe.ninja · <liga> · há X min".
+- O preço vem do par Exalted Orb do próprio item (detalhes do poe.ninja, uma requisição só para o item precificado, cache de 30 min por item e liga) quando ao menos uma unidade foi negociada nele; senão, do preço em divine da visão geral convertido pela taxa da divine. Motivo: Omen of Amelioration saía a 109 ex pela conversão via divine, contra 50 ex : 1 no jogo e 45,86 ex no par Exalted do poe.ninja. A linha de fonte diz de qual par veio o preço.
 - Texto de privacidade e `CLAUDE.md` passam a citar o poe.ninja; ADR 0011 substitui o ponto 5 do ADR 0004.

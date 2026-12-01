@@ -71,7 +71,7 @@
 {/if}
 
 <p class="source">
-  {trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}
+  {trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : ninja && quote.ninja_pair ? t(quote.ninja_pair === "exalted" ? "quote.ninjaExalted" : "quote.ninjaDivine") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}
   {#if estimate && quote.ninja_unreachable}<InfoTip label={t("quote.ninjaUnreachable")}><p>{t("quote.ninjaUnreachable")}</p></InfoTip>{/if}
 </p>
 
