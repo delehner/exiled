@@ -21,6 +21,7 @@
   import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import { CLASS_SUGGESTIONS } from "./lib/classes";
+import { gear, listenGear } from "./lib/gear.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
   import GuidePanel from "./lib/GuidePanel.svelte";
@@ -58,6 +59,20 @@
     pickError = null;
     picking = true;
   }
+
+  async function pickKnown(c: { class: string; level: number | null }) {
+    pickError = null;
+    try {
+      await invoke("set_log_character", { class: c.class, level: c.level });
+      picking = false;
+    } catch (e) {
+      pickError = t("app.log.picker.error", { message: String(e) });
+    }
+  }
+
+  $effect(() => {
+    listenGear();
+  });
 
   async function savePicker(clear: boolean) {
     pickError = null;
@@ -411,6 +426,22 @@
           </span>
         {/if}
       </p>
+      {#if p.character === null && gear.info && gear.info.characters.length > 0}
+        <div class="known" role="group" aria-label={t("app.log.known")}>
+          <span class="muted">{t("app.log.known")}</span>
+          {#each gear.info.characters as c (c.name)}
+            <button
+              type="button"
+              aria-pressed={p.manual && p.class === c.class && p.level === c.level}
+              onclick={() => pickKnown(c)}
+              title={c.name}
+            >
+              {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
+            </button>
+          {/each}
+        </div>
+        {#if pickError && !picking}<p class="bad">{pickError}</p>{/if}
+      {/if}
       {#if picking && p.character === null}
         <form class="picker" onsubmit={(e) => { e.preventDefault(); savePicker(false); }}>
           <label>
@@ -738,6 +769,18 @@
     border-color: transparent;
     text-decoration: underline;
     cursor: pointer;
+  }
+  .known {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-xs);
+  }
+  .known button[aria-pressed="true"] {
+    border-color: var(--primary);
+    color: var(--accent);
   }
   .picker {
     display: flex;
