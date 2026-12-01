@@ -13,8 +13,8 @@
 
 ## 3. UI
 
-- [ ] 3.1 Tela "Filter" com fonte, opções, rigor, prévia, Save filter, FilterBlade e instruções
-- [ ] 3.2 Textos nos 7 idiomas; só tokens do tema
+- [x] 3.1 Tela "Filter" com fonte, opções, rigor, prévia, Save filter, FilterBlade e instruções
+- [x] 3.2 Textos nos 7 idiomas; só tokens do tema
 
 ## 4. Documentação
 

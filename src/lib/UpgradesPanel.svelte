@@ -162,6 +162,7 @@
 
 <section class="upgrades" aria-labelledby="upgrades-title">
   <h2 id="upgrades-title">{t("upgrades.title")}</h2>
+  <p class="actions"><button onclick={() => navigate({ view: "filter" })}>{t("filter.open")}</button></p>
 
   {#if !context}
     <p class="muted">{t("common.loading")}</p>
