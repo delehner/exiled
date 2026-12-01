@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The weapon, gloves and boots of the test17 build (PoE 2, Forbidden Rites), as PoB
+  exported them (unique ids removed). Their build cost made Budget look dearer than
+  Recommended and Ideal: see `build_cost/tests.rs` (`test17_*`).
+-->
+<PathOfBuilding2>
+	<Build level="90" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1" viewMode="ITEMS" characterLevelAutoMode="false"/>
+	<Items activeItemSet="1" useSecondWeaponSet="false">
+		<Item id="1">
+			Rarity: RARE
+Onslaught Core
+Gemini Crossbow
+Item Level: 86
+Quality: 20
+Sockets: S S S
+Rune: Perfect Iron Rune
+Rune: Perfect Iron Rune
+Rune: Saqawal&apos;s Rune of the Sky
+LevelReq: 78
+Implicits: 5
+{enchant}{rune}40% increased Physical Damage
+{enchant}{rune}Bonded: 40% increased effect of Fully Broken Armour
+{enchant}{rune}Bonded: 8% chance to gain an additional random Charge when you gain a Charge
+{enchant}{rune}Gain 5% of Damage as Extra Damage of all Elements
+Loads an additional bolt
+{fractured}135% increased Elemental Damage with Attacks
+Adds 55 to 64 Physical Damage
++5 to Level of all Projectile Skills
+Gain 40 Mana per enemy killed
+{desecrated}Adds 9 to 313 Lightning Damage
+{crafted}24% chance to gain Onslaught on Killing Hits with this Weapon
+Corrupted
+			<ModRange range="0.5" id="5"/>
+			<ModRange range="0.5" id="6"/>
+			<ModRange range="0.5" id="7"/>
+			<ModRange range="0.5" id="8"/>
+			<ModRange range="0.5" id="9"/>
+			<ModRange range="0.5" id="10"/>
+			<ModRange range="0.5" id="11"/>
+		</Item>
+		<Item id="2">
+			Rarity: RARE
+Dusk Dash
+Dragonscale Boots
+Evasion: 941
+Item Level: 82
+Quality: 20
+Sockets: S
+Rune: Greater Desert Rune
+LevelReq: 75
+Implicits: 3
+{enchant}{rune}Bonded: +20 to maximum Life
+{enchant}{rune}Bonded: +20 to maximum Mana
+{enchant}{rune}+18% to Fire Resistance
+35% increased Movement Speed
+94% increased Evasion Rating
++44% to Cold Resistance
++36% to Lightning Resistance
+Gain Deflection Rating equal to 20% of Evasion Rating
+{desecrated}+160 to Evasion Rating
+			<ModRange range="0.5" id="4"/>
+			<ModRange range="0.5" id="5"/>
+			<ModRange range="0.5" id="6"/>
+			<ModRange range="0.5" id="7"/>
+			<ModRange range="0.5" id="8"/>
+			<ModRange range="0.5" id="9"/>
+		</Item>
+		<Item id="3">
+			Rarity: RARE
+Blood Talons
+Stalking Bracers
+Evasion: 435
+Item Level: 81
+Quality: 25
+Sockets: S S
+Rune: Serle&apos;s Triumph
+Rune: Kolr&apos;s Hunt
+LevelReq: 65
+Implicits: 3
+{enchant}{rune}+1 Suffix Modifier allowed
+{enchant}{rune}Bonded: 20% increased Projectile Damage
+{enchant}{rune}Can roll Marksman modifiers
+{fractured}+2 to Level of all Projectile Skills
+41% increased Evasion Rating
++47 to maximum Life
+15% increased Attack Speed
++22 to Dexterity
+Gain Deflection Rating equal to 18% of Evasion Rating
+33% increased Projectile Damage
+{desecrated}94% increased Evasion Rating
+			<ModRange range="0.5" id="4"/>
+			<ModRange range="0.5" id="5"/>
+			<ModRange range="0.5" id="6"/>
+			<ModRange range="0.5" id="7"/>
+			<ModRange range="0.5" id="8"/>
+			<ModRange range="0.5" id="9"/>
+			<ModRange range="0.5" id="10"/>
+			<ModRange range="0.5" id="11"/>
+		</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot name="Weapon 1" itemId="1" itemPbURL=""/>
+			<Slot name="Boots" itemId="2" itemPbURL=""/>
+			<Slot name="Gloves" itemId="3" itemPbURL=""/>
+		</ItemSet>
+	</Items>
+</PathOfBuilding2>

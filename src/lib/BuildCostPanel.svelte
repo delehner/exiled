@@ -239,7 +239,7 @@
     return k
       ? cells.flatMap((c) => {
           const sc = costOf(c.slot);
-          const v = sc ? baseOf(sc.tiers[tier]) : null;
+          const v = sc ? sc.price[tier] : null;
           return v !== null && v > 0
             ? [{ id: c.slot, value: v, tone: c.need === "high" ? "bad" : c.need === "mid" ? "caution" : c.need === "ok" ? "good" : "neutral", label: `${slotName(c.slot)}: ${fmtBase(v, k)}` } satisfies BarPart]
             : [];
@@ -247,19 +247,23 @@
       : [];
   });
   const total = $derived(cost ? cost.totals[tier] : null);
+  /** Slots left out of the compared totals: not priced in every tier. The tiers are only
+   * compared on the same slots, so the totals are a lower bound ("≥") when any is left out. */
+  const excluded = $derived(cost ? cost.slots.length - cost.compared_slots : 0);
+  const atLeast = (s: string) => (excluded > 0 ? `≥ ${s}` : s);
   const sameTiers = $derived(
     cost !== null &&
-      cost.totals.budget.value === cost.totals.recommended.value &&
-      cost.totals.recommended.value === cost.totals.ideal.value &&
-      cost.totals.recommended.missing > 0 &&
+      cost.totals.budget.compared === cost.totals.recommended.compared &&
+      cost.totals.recommended.compared === cost.totals.ideal.compared &&
+      excluded > 0 &&
       cost.slots.every((sc) => sc.source === "poe2scout" || Object.values(sc.tiers).every((o) => o.status !== "priced")),
   );
   /** A slot's price as text, for the grid's accessible names. */
   function cellText(c: SlotCell): string {
     const sc = costOf(c.slot);
     if (!sc || !cost) return "";
-    const v = baseOf(sc.tiers[tier]);
-    return v !== null ? fmtBase(v, cost) : cell(sc.tiers[tier], cost);
+    const v = sc.price[tier];
+    return v !== null ? `${sc.capped[tier] ? "≤ " : ""}${fmtBase(v, cost)}` : cell(sc.tiers[tier], cost);
   }
   const toDivine = (v: number, c: BuildCost) => (c.unit ? fmtIn(v, "Divine Orb", c.unit) : "");
 
@@ -297,11 +301,6 @@
     return `${fmtNum(v)} ${short(c.unit ?? "")}`;
   }
 
-  /** The base-unit amount of a priced tier, else null. */
-  function baseOf(o: TierOutcome): number | null {
-    return o.status === "priced" ? o.base : null;
-  }
-
   function cell(o: TierOutcome, c: BuildCost): string {
     switch (o.status) {
       case "priced":
@@ -315,10 +314,15 @@
     }
   }
 
-  function title(o: TierOutcome): string {
+  function title(o: TierOutcome, sc?: SlotCost, tr?: Tier): string {
     switch (o.status) {
-      case "priced":
-        return o.listings !== null ? t("cost.listings", { count: o.listings }) : "";
+      case "priced": {
+        const parts: string[] = [];
+        if (o.listings !== null) parts.push(t("cost.listings", { count: o.listings }));
+        if (o.at !== null) parts.push(t("cost.priced", { age: age(now - o.at) }));
+        if (sc && tr && sc.capped[tr] && cost && o.base !== null) parts.push(t("cost.capped", { amount: fmtBase(o.base, cost) }));
+        return parts.join(" · ");
+      }
       case "failed":
         return o.reason;
       case "trade_disabled":
@@ -348,22 +352,27 @@
     <div class="total">
       <BigNumber label={t("cost.total")} win note={oldest !== null ? t("cost.priced", { age: age(now - oldest) }) : ""}>
         {#if total && cost.unit}
-          {#if money.rates}<Money {...moneyIn(total.value, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.value, cost)}{/if}
+          {#if excluded > 0}≥ {/if}{#if money.rates}<Money {...moneyIn(total.compared, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.compared, cost)}{/if}
         {:else}—{/if}
       </BigNumber>
-      {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.value, cost)}</p>{/if}
+      {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.compared, cost)}</p>{/if}
+      {#if total && cost.unit && total.value !== total.compared}
+        <!-- This tier's own sum covers other slots than the comparison: shown apart, never compared. -->
+        <p class="alt">{t("cost.own", { amount: fmtBase(total.value, cost), missing: total.missing })}</p>
+      {/if}
       {#if set === "gear" && total && buildCost && buildCost.unit === cost.unit}
         <!-- Only the slots that were captured: a slot with no capture is not "missing" gear. -->
         {@const have = new Set(cost.slots.flatMap((s) => s.slots))}
         {@const wanted = buildCost.slots.filter((s) => s.slots.some((x) => have.has(x)))}
-        {@const gap = wanted.reduce((n, s) => n + (baseOf(s.tiers[tier]) ?? 0), 0) - cost.slots.reduce((n, s) => n + (baseOf(s.tiers[tier]) ?? 0), 0)}
+        {@const gap = wanted.reduce((n, s) => n + (s.price[tier] ?? 0), 0) - cost.slots.reduce((n, s) => n + (s.price[tier] ?? 0), 0)}
         {@const uncaptured = buildCost.slots.length - wanted.length}
         <p class="gap" role="status" title={uncaptured > 0 ? t("cmp.gapPartial", { count: uncaptured }) : undefined}>
           {gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}{#if uncaptured > 0}<span class="muted"> (+{uncaptured})</span>{/if}
         </p>
       {/if}
       <div class="chips">
-        {#if total?.missing}<Chip tone="caution" glyph="?">+{total.missing} {t("cost.missingSlots")}</Chip>{/if}
+        {#if excluded > 0}<Chip tone="caution" glyph="?">+{excluded} {t("cost.missingSlots")}</Chip> <Hint tip={t("cost.comparedTip", { count: cost.compared_slots, total: cost.slots.length })} />{/if}
+        {#if cost.mixed_runs && oldest !== null && cost.newest_price_at !== null}<Chip tone="caution" glyph="≠">{t("cost.mixed.short")}</Chip> <Hint tip={t("cost.mixed", { from: age(now - oldest), to: age(now - cost.newest_price_at) })} />{/if}
         {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
         {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
         {#if sameTiers}<Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} />{/if}
@@ -372,13 +381,13 @@
         {#each TIERS as tr}
           <button type="button" aria-pressed={tier === tr} class:on={tier === tr} onclick={() => (tier = tr)}>
             <span>{t(TIER_LABEL[tr])}</span>
-            <b>{cost.unit ? fmtBase(cost.totals[tr].value, cost) : "—"}</b>
+            <b>{cost.unit ? atLeast(fmtBase(cost.totals[tr].compared, cost)) : "—"}</b>
           </button>
         {/each}
       </div>
     </div>
     {#if parts.length}
-      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(total.value, cost) : ""} />
+      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(parts.reduce((n, p) => n + p.value, 0), cost) : ""} />
     {/if}
   {/if}
 
@@ -386,8 +395,8 @@
     {#snippet price(c)}
       {@const sc = costOf(c.slot)}
       {#if sc && cost}
-        {@const v = baseOf(sc.tiers[tier])}
-        {#if v !== null}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}<span class="faint">{cell(sc.tiers[tier], cost)}</span>{/if}
+        {@const v = sc.price[tier]}
+        {#if v !== null}{#if sc.capped[tier]}≤ {/if}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}<span class="faint">{cell(sc.tiers[tier], cost)}</span>{/if}
       {/if}
     {/snippet}
   </SlotGrid>
@@ -408,12 +417,12 @@
       {#if sc && cost}
         <ul class="tiers">
           {#each TIERS as tr}
-            {@const v = baseOf(sc.tiers[tr])}
-            {@const max = Math.max(0, ...TIERS.map((x) => baseOf(sc.tiers[x]) ?? 0))}
-            <li class:on={tier === tr} title={title(sc.tiers[tr])}>
+            {@const v = sc.price[tr]}
+            {@const max = Math.max(0, ...TIERS.map((x) => sc.price[x] ?? 0))}
+            <li class:on={tier === tr} title={title(sc.tiers[tr], sc, tr)}>
               <span class="bar" style:height="{v !== null && max > 0 ? Math.max(8, (v / max) * 36) : 4}px"></span>
               <span class="tl">{t(TIER_LABEL[tr])}</span>
-              <span class="tv">{#if money.rates && v !== null}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{cell(sc.tiers[tr], cost)}{/if}</span>
+              <span class="tv">{#if v !== null}{#if sc.capped[tr]}≤ {/if}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}{cell(sc.tiers[tr], cost)}{/if}</span>
             </li>
           {/each}
         </ul>

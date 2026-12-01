@@ -582,11 +582,19 @@ export interface SlotCost {
   source: "poe2scout" | "trade" | "none";
   tiers: PerTier<TierOutcome>;
   skipped_mods: string[];
+  /** Each tier's price as shown and summed (base unit): never above a stricter tier's;
+   * null when not priced. */
+  price: PerTier<number | null>;
+  /** Tiers lowered to a stricter tier's price (their own search came out dearer). */
+  capped: PerTier<boolean>;
 }
 
 export interface TierTotal {
+  /** The tier's own sum, over the slots it has a price for. */
   value: number;
   missing: number;
+  /** Sum over the slots priced in every tier: what the tiers are compared by. */
+  compared: number;
 }
 
 export interface BuildCost {
@@ -605,6 +613,12 @@ export interface BuildCost {
   priced_at: number;
   /** Tiers kept from the last result by a "Price missing only" run. */
   reused: number;
+  /** Slots priced in all three tiers (the ones `TierTotal.compared` sums). */
+  compared_slots: number;
+  /** Newest price in the result (Unix seconds). */
+  newest_price_at: number | null;
+  /** Prices from different runs: kept from an earlier run, or 30 minutes or more apart. */
+  mixed_runs: boolean;
 }
 
 /** `pricing::PriceMode`: what a build price click prices. */

@@ -216,15 +216,29 @@ pub struct SlotCost {
     /// Mod lines no trade stat matched; left out of every tier.
     #[serde(default)]
     pub skipped_mods: Vec<String>,
+    /// Each tier's price in [`BuildCost::unit`] as shown, compared and summed: the tier's
+    /// own price, lowered to the price of a higher tier when it is above it (a looser
+    /// search never costs more than a stricter one); `None` when the tier is not priced or
+    /// its currency can't be converted. Derived by [`BuildCost::settle`].
+    #[serde(default)]
+    pub price: PerTier<Option<f64>>,
+    /// Tiers whose own price was above a higher tier's and was lowered to it (`price`).
+    #[serde(default)]
+    pub capped: PerTier<bool>,
 }
 
 /// Sum of one tier over the slots.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct TierTotal {
-    /// In [`BuildCost::unit`].
+    /// The tier's own sum, over the slots it has a price for ([`SlotCost::price`]), in
+    /// [`BuildCost::unit`]. Tiers with different slots priced are not comparable by it.
     pub value: f64,
     /// Slots left out of `value` (not priced, or in a currency that can't be converted).
     pub missing: usize,
+    /// Sum over the slots priced in every tier ([`BuildCost::compared_slots`]): the total
+    /// the tiers are compared by, so budget ≤ recommended ≤ ideal always holds.
+    #[serde(default)]
+    pub compared: f64,
 }
 
 /// A build's price: per slot and in total.
@@ -254,9 +268,87 @@ pub struct BuildCost {
     /// Tiers kept from the last result by a [`PriceMode::Missing`] run.
     #[serde(default)]
     pub reused: usize,
+    /// Slots priced in all three tiers: the ones [`TierTotal::compared`] sums. Derived by
+    /// [`BuildCost::settle`].
+    #[serde(default)]
+    pub compared_slots: usize,
+    /// The newest price in the result (Unix seconds); with
+    /// [`BuildCost::oldest_price_at`], the time the prices span. Derived.
+    #[serde(default)]
+    pub newest_price_at: Option<u64>,
+    /// The prices come from different runs: tiers kept from an earlier run, or prices
+    /// [`CACHE_TTL`] or more apart. The view marks the comparison. Derived.
+    #[serde(default)]
+    pub mixed_runs: bool,
 }
 
 impl BuildCost {
+    /// Derives what the view and the totals read from the tier outcomes: each slot's
+    /// [`SlotCost::price`] with the tier order enforced (a tier priced above a higher one
+    /// is lowered to it and flagged in [`SlotCost::capped`]), the totals (each tier's own
+    /// and the compared one, over the slots priced in every tier), and whether the prices
+    /// come from different runs. Called at the end of every run and on every saved result
+    /// read back, so an older file gets the same rules.
+    pub fn settle(&mut self) {
+        for slot in &mut self.slots {
+            slot.price = PerTier::from_fn(|t| match slot.tiers.get(t) {
+                TierOutcome::Priced { base, .. } => base.filter(|b| b.is_finite()),
+                _ => None,
+            });
+            slot.capped = PerTier::default();
+            // From the strictest tier down: no tier above the nearest priced tier over it.
+            let mut ceiling: Option<f64> = None;
+            for tier in [Tier::Ideal, Tier::Recommended, Tier::Budget] {
+                let Some(own) = *slot.price.get(tier) else {
+                    continue;
+                };
+                let shown = match ceiling {
+                    Some(c) if own > c => {
+                        *slot.capped.get_mut(tier) = true;
+                        c
+                    }
+                    _ => own,
+                };
+                *slot.price.get_mut(tier) = Some(shown);
+                ceiling = Some(shown);
+            }
+        }
+
+        let common: Vec<&SlotCost> = self
+            .slots
+            .iter()
+            .filter(|s| Tier::ALL.iter().all(|t| s.price.get(*t).is_some()))
+            .collect();
+        self.compared_slots = common.len();
+        self.totals = PerTier::from_fn(|tier| {
+            let mut total = TierTotal::default();
+            for slot in &self.slots {
+                match slot.price.get(tier) {
+                    Some(v) => total.value += v,
+                    None => total.missing += 1,
+                }
+            }
+            total.compared = common.iter().filter_map(|s| *s.price.get(tier)).sum();
+            total
+        });
+
+        let times = || {
+            self.slots
+                .iter()
+                .flat_map(|s| Tier::ALL.map(|t| s.tiers.get(t)))
+                .filter_map(|o| match o {
+                    TierOutcome::Priced { at, .. } => *at,
+                    _ => None,
+                })
+        };
+        self.newest_price_at = times().max();
+        let spread = times()
+            .min()
+            .zip(self.newest_price_at)
+            .map_or(0, |(old, new)| new.saturating_sub(old));
+        self.mixed_runs = self.reused > 0 || spread >= CACHE_TTL.as_secs();
+    }
+
     /// Whether some tier is still to be priced: not reached (`pending`) or skipped because
     /// trade was off while it is on now. What "Price missing only" would search.
     pub fn has_missing(&self, trade_enabled: bool) -> bool {
@@ -391,6 +483,8 @@ impl Pricer {
                 source: PriceSource::None,
                 tiers: PerTier::from_fn(|_| TierOutcome::Pending),
                 skipped_mods: Vec::new(),
+                price: PerTier::default(),
+                capped: PerTier::default(),
             };
             match slot.item.rarity {
                 Rarity::Unique => {
@@ -537,32 +631,24 @@ impl Pricer {
                 *out[job.slot].tiers.get_mut(*tier) = outcome.clone();
             }
         }
-        let totals = PerTier::from_fn(|tier| {
-            let mut total = TierTotal::default();
-            for slot in &out {
-                match slot.tiers.get(tier) {
-                    TierOutcome::Priced {
-                        base: Some(base), ..
-                    } => total.value += base,
-                    _ => total.missing += 1,
-                }
-            }
-            total
-        });
-
-        BuildCost {
+        let mut cost = BuildCost {
             league,
             unit: rates.map(|s| s.unit.clone()),
             divine_price: rates.and_then(|s| s.divine_price),
             slots: out,
-            totals,
+            totals: PerTier::default(),
             trade_enabled: options.trade_enabled,
             searches,
             stopped_text: stopped.as_ref().map(|s| s.1.clone()),
             stopped: stopped.map(|s| s.0),
             priced_at: now_secs(),
             reused,
-        }
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
+        };
+        cost.settle();
+        cost
     }
 
     /// The trade searches of one slot (one per distinct tier search) and its skipped lines.
