@@ -37,6 +37,16 @@ Código: `crates/crafting/src/engine.rs` (`assign_slots`), `crates/crafting/src/
 - **WHEN** um mod que dá todas as resistências elementais é o único mod do item e o alvo pede 2 de {fogo, gelo, raio}
 - **THEN** ele cumpre um espaço só, não os dois
 
+#### Scenario: Híbrido num alvo com grupo
+
+- **WHEN** o alvo tem qualquer grupo ampliado (mesmo de um só mod) e um mod híbrido cumpriria dois requisitos
+- **THEN** o híbrido conta uma vez só, para um espaço; em alvos sem grupo ele continua cumprindo os dois requisitos simples
+
+#### Scenario: Espaços que não cabem
+
+- **WHEN** os espaços do alvo (mods simples e grupos) não podem ser preenchidos por mods diferentes, por exemplo um grupo {fogo, gelo} em que fogo não rola, ao lado de um gelo simples
+- **THEN** o planner devolve o motivo traduzido (grupo com poucos mods, contagem fora de 1 a 6, grupos demais ou espaços sem mods suficientes), a tela marca o chip do grupo, oferece reduzir a contagem ou planejar sem o grupo, e o botão Planejar espera enquanto o editor mostra a contagem acima do possível
+
 ### Requirement: Predefinições derivadas dos dados
 
 As predefinições de grupos SHALL ser derivadas das tags e dos ids de stat dos mods do pool da base no item level, nunca de uma lista de mods escrita à mão. Uma predefinição só aparece com pelo menos dois mods, lista exatamente os mods do pool que inclui, e o jogador pode desmarcar membros.

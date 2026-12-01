@@ -399,13 +399,17 @@ export type CraftError =
 
 /** `domain::CraftIssue`: one reason a target can't be crafted. `stats` are the rows it is
  * about and `drop` the rows to leave out to fix it (indices into the target's stats). */
-export type CraftIssue = { stats: number[]; drop: number[] } & (
+export type CraftIssue = { stats: number[]; drop: number[]; groups?: number[]; drop_groups?: number[] } & (
   | { code: "too_many_affixes"; side: "prefix" | "suffix" | "total"; have: number; max: number }
   | { code: "same_group"; a: string; b: string }
   | { code: "not_in_pool"; template: string; base: string }
   | { code: "level_too_low"; template: string; level: number; needs: number }
   | { code: "tier_unreachable"; template: string; best: number }
   | { code: "no_desecration"; template: string }
+  | { code: "group_too_few"; count: number; available: number }
+  | { code: "group_count"; count: number; max: number }
+  | { code: "too_many_groups"; have: number; max: number }
+  | { code: "groups_shortage"; slots: number; mods: number }
 );
 
 /** `domain::ToolError`, as the agent view shows a failed tool call. */
@@ -514,4 +518,6 @@ export type CustomIssue =
   | { code: "too_many_origin"; origin: "fractured" | "desecrated"; max: number }
   | { code: "too_many_stats"; max: number }
   | { code: "too_long"; max: number }
-  | { code: "group_too_few"; count: number; available: number };
+  | { code: "group_too_few"; count: number; available: number }
+  | { code: "group_count"; count: number; max: number }
+  | { code: "groups_shortage"; slots: number; mods: number };

@@ -649,6 +649,8 @@ fn a_hybrid_counts_once_against_the_affix_cap() {
             max: 1,
             stats: vec![0, 1, 2],
             drop: vec![2],
+            groups: vec![],
+            drop_groups: vec![],
         }]
     );
     assert_eq!(issues[0].english(), "2 prefixes but a rare holds 1");
