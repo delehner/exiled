@@ -532,7 +532,7 @@ fn emit(app: &AppHandle, view: &View) {
 /// through (toasts).
 fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
     // Only while Path of Exile 2 runs (`lifecycle`).
-    if !crate::lifecycle::in_game(app) {
+    if !crate::lifecycle::shown(app) {
         return;
     }
     let Some(window) = app.get_webview_window(HUD) else {
@@ -612,7 +612,7 @@ fn pill_size(width: f64, height: f64) -> (f64, f64) {
 
 /// Places the window over `rect` (physical pixels) and shows it without taking the focus.
 fn show_over(app: &AppHandle, rect: ScreenRect, clickable: bool) {
-    if !crate::lifecycle::in_game(app) {
+    if !crate::lifecycle::shown(app) {
         return;
     }
     let Some(window) = app.get_webview_window(HUD) else {
@@ -701,6 +701,46 @@ pub fn hide(app: &AppHandle) {
     }
     // A persistent guide prompt the badge or a toast covered comes back.
     crate::active_guide::hud_free(app);
+}
+
+/// The game was minimized (`lifecycle`, change `overlay-follows-minimize`): the window
+/// hides and the view stays, so the restore brings it back as it was ([`resume`]); the
+/// view's own timers keep running. `true` when the HUD was on screen or about to show (a
+/// guide pill waiting for its size).
+pub fn suspend(app: &AppHandle) -> bool {
+    let has_view = hud_state(app).is_some_and(|h| lock(&h.current).is_some());
+    let Some(w) = app.get_webview_window(HUD) else {
+        return false;
+    };
+    let visible = w.is_visible().unwrap_or(false);
+    if visible {
+        let _ = w.hide();
+    }
+    visible || has_view
+}
+
+/// The HUD still has something to show after a minimize: its view did not time out (a
+/// badge, a toast, the icons) or is a guide pill that was already shown.
+pub fn resumable(app: &AppHandle) -> bool {
+    let Some(hud) = hud_state(app) else {
+        return false;
+    };
+    let current = lock(&hud.current);
+    match current.as_ref() {
+        None => false,
+        Some(View::Guide(_)) => lock(&hud.guide).is_some_and(|p| p.shown),
+        Some(_) => true,
+    }
+}
+
+/// The game is back: the window shows again where it was, with its view (the HUD is not
+/// focusable, so it never takes the focus). No move or resize: the op budget is untouched.
+pub fn resume(app: &AppHandle) {
+    if resumable(app)
+        && let Some(w) = app.get_webview_window(HUD)
+    {
+        let _ = w.show();
+    }
 }
 
 /// Hides the HUD `after` from now, with a short fade, unless something newer was shown,
@@ -797,7 +837,7 @@ fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
 /// (nothing shown) when the HUD is not ready, the game is not running or the HUD shows the
 /// F2 badge, the inventory icons or the calibration.
 pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
-    if !crate::lifecycle::in_game(app) {
+    if !crate::lifecycle::shown(app) {
         return false;
     }
     let Some(window) = app.get_webview_window(HUD) else {
@@ -871,7 +911,7 @@ fn show_guide_window(app: &AppHandle, id: u64) {
             _ => return,
         }
     };
-    if crate::lifecycle::in_game(app)
+    if crate::lifecycle::shown(app)
         && let Some(window) = app.get_webview_window(HUD)
     {
         // Shown by the fallback too: ✓ and ✕ must be reachable (the prompt has no timer).
@@ -906,7 +946,7 @@ pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: 
     let view = View::Item(badge);
     // The anchor is stored before the page hears of the pill, so its `hud_fit` always finds
     // it; a size that still comes first is kept by `PillFit`.
-    let in_game = crate::lifecycle::in_game(app);
+    let in_game = crate::lifecycle::shown(app);
     let anchor = if in_game {
         pill_anchor(app, state)
     } else {
