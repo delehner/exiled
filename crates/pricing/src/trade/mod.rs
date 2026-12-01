@@ -162,18 +162,19 @@ impl TradeSource {
     }
 
     /// The trade site's league ids (`/api/trade2/data/leagues`, PoE 2 realm only, no SSF or
-    /// private league): exactly what a search takes. One request, under the data policy
-    /// (shared with the stat list: its backoff after a failure, and any `Retry-After`).
+    /// private league): exactly what a search takes. One request, under a policy of its own
+    /// (its backoff after a failure, and any `Retry-After`), so a failed league list never
+    /// holds back the stat list the next rare's price check needs.
     async fn download_leagues(&self) -> Result<Vec<String>, Error> {
         self.lock_limiter()
-            .acquire(&[Policy::Stats], Instant::now())
+            .acquire(&[Policy::Leagues], Instant::now())
             .map_err(|wait| Error::Cooldown {
                 wait_secs: round_up(wait),
             })?;
         let url = format!("{}/api/trade2/data/leagues", self.base_url);
         let downloaded = async {
             let res = self.http.get(&url).send().await.map_err(unavailable)?;
-            let res = check_status(res, Policy::Stats, &self.limiter).await?;
+            let res = check_status(res, Policy::Leagues, &self.limiter).await?;
             let body: LeaguesResponse = read_json(res).await?;
             let list = leagues_of(body);
             if list.is_empty() {
@@ -186,7 +187,7 @@ impl TradeSource {
             && !matches!(e, Error::RateLimited { .. })
         {
             self.lock_limiter()
-                .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+                .block(Policy::Leagues, Instant::now(), STATS_BACKOFF);
         }
         downloaded
     }
@@ -1228,6 +1229,17 @@ mod league_tests {
             "not asked again right after a failure"
         );
         assert_eq!(down.requests().len(), 1);
+
+        // A failed league list never holds back the stat list a rare's price check needs.
+        let stats = include_str!("../../tests/fixtures/trade_stats.json");
+        let leagues_down = crate::test_server::TestServer::start(move |_, path| match path {
+            "/api/trade2/data/stats" => (200, stats.into()),
+            _ => (503, "{}".into()),
+        });
+        let source = TradeSource::new(&leagues_down.url, "exiled-test", Duration::from_secs(60));
+        assert!(source.leagues().await.is_err());
+        assert!(source.stat_index().await.is_ok());
+        assert_eq!(leagues_down.count("/api/trade2/data/stats"), 1);
 
         let html = crate::test_server::TestServer::start(|_, _| (200, "<html>".into()));
         let source = TradeSource::new(&html.url, "exiled-test", Duration::from_secs(60));
