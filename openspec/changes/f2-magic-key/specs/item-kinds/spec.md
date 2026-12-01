@@ -69,6 +69,16 @@ Código: `crates/domain/src/capture.rs` (`GearStore::use_item`), `src-tauri/src/
 
 Código: `crates/domain/src/capture.rs` (`BuildTargets`), `src-tauri/src/builds.rs` (`set_targets`, `Builds::active`), `src-tauri/src/targets.rs`
 
+#### Scenario: Sem novo Ctrl+C
+
+- **WHEN** o jogador define o alvo da build ou usa o item como atual
+- **THEN** não há leitura da área de transferência nem Ctrl+C: o item é o do último aperto
+
+#### Scenario: Outra build
+
+- **WHEN** o jogador importa outra build
+- **THEN** os alvos e as gemas locais da build anterior ficam inativos, e voltam se ela for importada de novo
+
 #### Scenario: Definir e restaurar
 
 - **WHEN** o jogador define um elmo como alvo e depois restaura
@@ -79,6 +89,11 @@ Código: `crates/domain/src/capture.rs` (`BuildTargets`), `src-tauri/src/builds.
 Para uma gema lapidada, a view SHALL mostrar nível e qualidade e dizer se algum grupo de habilidade da build importada a usa (como habilidade ou suporte); "Adicionar à build" SHALL guardar uma entrada local de habilidade quando ela não está lá.
 
 Código: `crates/build/src/summary.rs` (`BuildSummary::gem_uses`), `src-tauri/src/targets.rs` (`gem_in_build`, `add_gem_to_build`)
+
+#### Scenario: Adicionar gema sem novo Ctrl+C
+
+- **WHEN** o jogador adiciona a gema à build
+- **THEN** não há leitura da área de transferência nem Ctrl+C
 
 #### Scenario: Gema que a build usa
 

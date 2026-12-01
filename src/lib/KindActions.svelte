@@ -7,7 +7,7 @@
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   import Chip from "./Chip.svelte";
-  import type { GemCheck, Item, KindInfo } from "./types";
+  import type { BuildEdits, GemCheck, Item, KindInfo } from "./types";
 
   let { item, info, clickThrough }: { item: Item; info: KindInfo; clickThrough: boolean } = $props();
 
@@ -23,8 +23,8 @@
   let gem = $state<GemCheck | null>(null);
 
   $effect(() => {
-    invoke<string[]>("get_build_targets").then((s) => (overridden = s)).catch(() => {});
-    const un = listen<string[]>("build-targets-changed", (e) => (overridden = e.payload));
+    invoke<BuildEdits>("get_build_edits").then((e) => (overridden = e.targets.map((t) => t.slot))).catch(() => {});
+    const un = listen<BuildEdits>("build-targets-changed", (e) => (overridden = e.payload.targets.map((t) => t.slot)));
     return () => void un.then((f) => f());
   });
 
@@ -117,6 +117,12 @@
     {#each effectProps as p}<p>{p.name}: {p.value}</p>{/each}
     {#each info.effect as line}<p>{line}</p>{/each}
     {#if !effectProps.length && !info.effect.length}<p class="muted">{t("kind.doesNone")}</p>{/if}
+  </section>
+{/if}
+
+{#if info.kind === "quest"}
+  <section class="kind" role="status">
+    <p class="muted">{t("kind.questNote")}</p>
   </section>
 {/if}
 

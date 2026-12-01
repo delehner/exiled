@@ -28,9 +28,9 @@ use crate::{BusyGuard, State};
 
 const FILE: &str = "build.json";
 const PRICE_FILE: &str = "build-price.json";
-/// Event with a `pricing::BuildProgress` payload while a build is priced.
+/// Event with a `ProgressOut` payload (a `pricing::BuildProgress` and its set) while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
-/// Event when a run ends: the `pricing::BuildCost`, or `null` when it ended without one.
+/// Event when a run ends: a `PriceDone` (the set and its `pricing::BuildCost`, `null` when it ended without one).
 const DONE_EVENT: &str = "build-price-done";
 
 /// Which set of items a price run or a price read is about: the build's (the imported
@@ -85,6 +85,14 @@ pub struct Builds {
     /// The set the running (or last) price run is for.
     running_set: Mutex<PriceSet>,
     cancel: AtomicBool,
+}
+
+/// Payload of the `build-price` event: the progress and the set it is for.
+#[derive(Serialize, Clone)]
+struct ProgressOut {
+    set: PriceSet,
+    #[serde(flatten)]
+    progress: pricing::BuildProgress,
 }
 
 /// Payload of the `build-price-done` event.
@@ -255,8 +263,17 @@ impl Builds {
         *lock(&self.overlay) = overlay;
         self.generation.fetch_add(1, Ordering::SeqCst);
         *lock(&self.composed) = None;
-        *lock(&self.cost) = None;
+        // The imported build's own price does not depend on the captured gear.
+        if !self.has_code() {
+            *lock(&self.cost) = None;
+        }
         *lock(&self.gear_cost) = None;
+    }
+
+    /// A hash of the imported code (the key the player's local edits of the build are kept
+    /// under); `None` without an imported build.
+    pub(crate) fn build_key(&self) -> Option<String> {
+        lock(&self.stored_code).as_deref().map(pricing::code_hash)
     }
 
     /// The build's class and level come from the game log or the player's pick, not from
@@ -445,6 +462,20 @@ fn load_prices(file: &Path) -> pricing::SavedBuildPrices {
     }
 }
 
+/// Removes temp files of writes a crash left behind (`<name>.json.<pid>.<n>.tmp`).
+pub(crate) fn clean_stale_tmp(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.contains(".json.") && name.ends_with(".tmp") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Writes a file atomically (temp file + rename).
 pub(crate) fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
@@ -457,7 +488,15 @@ pub(crate) fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let result = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, file));
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        // On disk before the rename makes it the file: a crash leaves the old or the new one.
+        f.sync_all()?;
+        std::fs::rename(&tmp, file)
+    };
+    let result = write();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -501,7 +540,11 @@ pub async fn get_build(
     Ok(state.builds.active().await?.map(|b| {
         let mut summary = b.summary();
         // Gems the player added by hand show as one more skill group.
-        summary.skill_groups.extend(state.targets.gem_group());
+        summary.skill_groups.extend(
+            state
+                .targets
+                .gem_group(&state.builds.build_key().unwrap_or_default()),
+        );
         summary
     }))
 }
@@ -563,6 +606,7 @@ pub async fn import_build(
         lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
     *lock(&builds.cost) = restored;
     state.crafting.on_build_changed();
+    state.targets.push_to_builds(&state);
     Ok(summary)
 }
 
@@ -587,6 +631,7 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     *lock(&builds.cost) = None;
     crate::passives::on_import(&state);
     state.crafting.on_build_changed();
+    state.targets.push_to_builds(&state);
     Ok(())
 }
 
@@ -757,7 +802,7 @@ async fn run_price(
     let progress_state = state.clone();
     let progress = move |p: pricing::BuildProgress| {
         *lock(&progress_state.builds.progress) = Some(p.clone());
-        let _ = emitter.emit(PROGRESS_EVENT, p);
+        let _ = emitter.emit(PROGRESS_EVENT, ProgressOut { set, progress: p });
     };
     // The same result the view counted "missing" tiers from (`get_build_cost`).
     let previous = match mode {

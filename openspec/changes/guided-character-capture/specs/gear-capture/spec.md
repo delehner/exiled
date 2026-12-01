@@ -75,16 +75,11 @@ Código: `src-tauri/src/gear.rs` (`Gear::follow_log`), `crates/domain/src/captur
 - **WHEN** o log nomeia um personagem que não tem equipamento salvo
 - **THEN** o equipamento do personagem anterior deixa de aparecer na build
 
-### Requirement: Equipamento atual nas views Build, Upgrades e Craft
+### Requirement: Equipamento capturado como build quando não há build importada
 
-Os itens capturados do personagem ativo SHALL substituir os da build importada nos mesmos slots, e os slots pulados num percurso completo SHALL ficar vazios; sem equipamento capturado a build MUST ficar como estava. O preço da build MUST ser guardado por equipamento, nunca mostrado para outro.
+Sem código do PoB importado, o equipamento capturado do personagem ativo SHALL formar a build (`Build::from_character`), lida por Build, Upgrades e Craft, com o preço guardado por equipamento.
 
-Código: `crates/build/src/overlay.rs` (`Build::with_equipment`), `src-tauri/src/builds.rs` (`Builds::active`, `price_key`)
-
-#### Scenario: Elmo capturado sobre a build
-
-- **WHEN** há uma build importada e o elmo capturado difere do dela
-- **THEN** Build, Upgrades e Craft mostram o elmo capturado e os demais slots da build
+Código: `crates/build/src/overlay.rs` (`Build::from_character`, `Build::with_equipment`), `src-tauri/src/builds.rs` (`Builds::active`, `price_key`)
 
 #### Scenario: Sem código do PoB
 

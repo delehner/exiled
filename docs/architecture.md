@@ -136,7 +136,7 @@ Events (Rust → UI):
 |---|---|---|
 | `check` | `CheckEvent` | price check press (`parsed` first; `priced`/`no_price` only with the price automatic or after "Check price") |
 | `wealth-updated` | `StackApplied` | the press, with "Update Wealth when I check a currency" on |
-| `build-price`, `build-price-done` | `BuildProgress`, `BuildCost` | build pricing (exists) |
+| `build-price`, `build-price-done` | `BuildProgress` + `set`, `{set, cost}` | build or current-gear pricing (`set` is `build` or `gear`) |
 | `log-status` | `LogStatus` | log watcher (exists) |
 | `build-changed` | `BuildProfile` or `null` | import/clear; guide, upgrades and crafting reset their caches |
 | `guide-position` | `GuidePosition` | level or zone changed, manual level set |
