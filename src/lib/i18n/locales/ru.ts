@@ -1469,6 +1469,5 @@ export const ru: Catalog = {
   "undo.build": "Билд удалён",
   "undo.wealth": "Запись удалена",
   "undo.inventory": "Память инвентаря очищена",
-  "undo.apiKey": "API-ключ удалён",
   "undo.character": "Экипировка персонажа забыта",
 };

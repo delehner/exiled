@@ -189,6 +189,9 @@
     padding: 0 8px 0 2px;
     white-space: nowrap;
     font-size: var(--fs-sm);
+    /* The HUD keeps its own type (hud_fit measures it): not the site's button font of theme.css. */
+    font-weight: 400;
+    letter-spacing: normal;
     line-height: 1;
     background: var(--ui-surface);
     border: 1px solid var(--ui-border);

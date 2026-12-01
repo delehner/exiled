@@ -1469,6 +1469,5 @@ export const ja: Catalog = {
   "undo.build": "ビルドを削除しました",
   "undo.wealth": "記録を削除しました",
   "undo.inventory": "インベントリの記憶を消去しました",
-  "undo.apiKey": "API キーを削除しました",
   "undo.character": "キャラクターの装備を削除しました",
 };

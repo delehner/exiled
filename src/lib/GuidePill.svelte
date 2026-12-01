@@ -99,6 +99,8 @@
     color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--fs-sm);
+    font-weight: 400;
+    letter-spacing: normal;
     line-height: 1.2;
     white-space: nowrap;
     background: var(--ui-surface);
@@ -128,6 +130,7 @@
     margin: 0;
     padding: 0 4px 0 0;
     font: inherit;
+    letter-spacing: inherit;
     line-height: inherit;
     color: inherit;
     text-align: left;
@@ -174,6 +177,8 @@
     margin: 0;
     padding: 0;
     min-height: 0;
+    font: inherit;
+    letter-spacing: inherit;
     color: var(--text-muted);
     background: transparent;
     border: 1px solid transparent;

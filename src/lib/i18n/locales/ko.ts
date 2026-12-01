@@ -1469,6 +1469,5 @@ export const ko: Catalog = {
   "undo.build": "빌드를 제거했습니다",
   "undo.wealth": "기록을 삭제했습니다",
   "undo.inventory": "인벤토리 기억을 지웠습니다",
-  "undo.apiKey": "API 키를 삭제했습니다",
   "undo.character": "캐릭터 장비를 삭제했습니다",
 };

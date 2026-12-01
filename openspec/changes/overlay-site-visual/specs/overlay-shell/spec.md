@@ -23,9 +23,9 @@ Código: `src/theme.css`, `src/lib/ui/`, `src/Hud.svelte`, `src/lib/GuidePill.sv
 
 ### Requirement: Desfazer ações destrutivas
 
-Remover a build, apagar registro da Riqueza, limpar a memória do inventário, remover a chave da API e esquecer o personagem SHALL ficar pendentes por cerca de 6 s, com um aviso e "Desfazer". Pendente, a ação MUST NOT ser executada: o item some da vista e "Desfazer" o devolve. Ao expirar, roda o mesmo comando de antes.
+Remover a build, apagar registro da Riqueza, limpar a memória do inventário e esquecer o personagem SHALL ficar pendentes por cerca de 6 s, com um aviso e "Desfazer". Pendente, a ação MUST NOT ser executada: o item some da vista e "Desfazer" o devolve. Ao expirar, roda o mesmo comando de antes.
 
-Código: `src/lib/undo.svelte.ts`, `src/lib/ui/UndoToast.svelte`
+Código: `src/lib/undoQueue.ts`, `src/lib/undo.svelte.ts`, `src/lib/ui/UndoToast.svelte`, `src-tauri/src/lib.rs`
 
 #### Scenario: Pausa no aviso
 
@@ -47,7 +47,17 @@ Código: `src/lib/undo.svelte.ts`, `src/lib/ui/UndoToast.svelte`
 - **WHEN** há um registro pendente e o jogador apaga outro
 - **THEN** o primeiro é apagado na hora e o aviso passa a ser do segundo
 
-#### Scenario: Nova chave com a remoção pendente
+#### Scenario: Chave da API sem desfazer
 
-- **WHEN** a remoção da chave da API está pendente e o jogador salva uma chave nova
-- **THEN** a remoção é concluída antes e a chave nova fica salva
+- **WHEN** o jogador remove a chave da API
+- **THEN** ela é removida na hora, sem aviso de desfazer, por ser um dado sensível
+
+#### Scenario: Sair pelo tray com uma ação pendente
+
+- **WHEN** o jogador escolhe Sair no tray com uma ação pendente
+- **THEN** o app pede ao overlay que conclua a ação e espera até 500 ms pela resposta antes de fechar
+
+#### Scenario: Fechamento sem aviso
+
+- **WHEN** o app trava ou é encerrado à força com uma ação pendente
+- **THEN** a ação não é executada e o dado continua lá

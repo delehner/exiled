@@ -1469,6 +1469,5 @@ export const es: Catalog = {
   "undo.build": "Build quitada",
   "undo.wealth": "Registro borrado",
   "undo.inventory": "Memoria del inventario limpiada",
-  "undo.apiKey": "Clave de API quitada",
   "undo.character": "Equipo del personaje olvidado",
 };

@@ -487,9 +487,11 @@
       <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
     {:else}
       <p class="log" title={logStatus.path}>
-        <Chip tone="neutral">{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</Chip>
-        {#if p.class}<Chip tone="neutral">{p.class}</Chip>{/if}
-        <Chip tone="neutral">{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip>
+        <Chip tone="neutral" compact>{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</Chip>
+        {#if p.class}<span class="fit" title={p.class}><Chip tone="neutral" compact>{p.class}</Chip></span>{/if}
+        <span class="fit zone" title={`${p.area ?? t("app.log.zoneUnknown")}${p.area_level ? ` ${t("app.log.areaLevel", { level: p.area_level })}` : ""}`}
+          ><Chip tone="neutral" compact>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip></span
+        >
         {#if p.character === null}
           {@const unknown = !p.class && !p.level}
           <button
@@ -832,16 +834,34 @@
     padding: 0;
   }
 
+  /* The status line stays on one line at any width and in any language: level, class and the
+     character button keep their size, and the class and zone end in an ellipsis (full text in
+     the tooltip) when the row runs out of room. */
   .log {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    min-width: 0;
     align-items: center;
     gap: var(--space-1, 4px) var(--space-2);
     margin: 0 0 var(--space-3);
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
+  .log > :global(*) {
+    flex: none;
+  }
+  .log > .fit {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 2.5em;
+  }
+  .log > .zone {
+    min-width: 4em;
+  }
   .log.missing {
+    white-space: normal;
+    flex-wrap: wrap;
     color: var(--warn);
   }
   .chipbtn,
@@ -854,6 +874,10 @@
     font-size: var(--ui-detail-fs);
     line-height: 1.3;
     border-radius: var(--ui-radius-pill);
+  }
+  .log .chipbtn {
+    min-height: 18px;
+    padding: 0 6px;
   }
   .chipbtn {
     color: var(--primary);

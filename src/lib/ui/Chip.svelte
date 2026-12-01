@@ -9,18 +9,21 @@
   // warning. Colour is always paired with a glyph or the text itself (`glyph` is decorative and
   // small; put the meaning in the text or in `label`). Neutral is the site's dashed stone tag;
   // the tones are its solid, tinted .tag-launch. `dashed` marks "not yet". `caps={false}` keeps
-  // sentence case for chips that hold a sentence or a mod line rather than a label.
+  // sentence case for chips that hold a sentence or a mod line rather than a label. `compact`
+  // (dense rows such as the overlay's status line): tighter padding and tracking, one line, and
+  // the text ends in an ellipsis when the row runs out of room.
   let {
     tone = "neutral",
     glyph = "",
     dashed = false,
     caps = true,
+    compact = false,
     label,
     children,
-  }: { tone?: ChipTone; glyph?: string; dashed?: boolean; caps?: boolean; label?: string; children: Snippet } = $props();
+  }: { tone?: ChipTone; glyph?: string; dashed?: boolean; caps?: boolean; compact?: boolean; label?: string; children: Snippet } = $props();
 </script>
 
-<span class="chip {tone}" class:dashed class:caps>
+<span class="chip {tone}" class:dashed class:caps class:compact>
   {#if glyph}<span class="g" aria-hidden="true">{glyph}</span>{/if}
   <span class="t">{@render children()}</span>
   {#if label}<span class="sr">{label}</span>{/if}
@@ -49,6 +52,19 @@
     font-weight: var(--ui-tag-weight);
     letter-spacing: var(--ui-tag-tracking);
     text-transform: var(--ui-tag-case);
+  }
+  .chip.compact {
+    min-width: 0;
+    min-height: 18px;
+    padding: 0 5px;
+    gap: 3px;
+    letter-spacing: 0.03em;
+  }
+  .chip.compact .t {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
   }
   .chip.neutral,
   .chip.dashed {
