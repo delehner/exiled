@@ -134,7 +134,8 @@ Events (Rust → UI):
 
 | Event | Payload | When |
 |---|---|---|
-| `check` | `CheckEvent` | price check (exists) |
+| `check` | `CheckEvent` | price check press (`parsed` first; `priced`/`no_price` only with the price automatic or after "Check price") |
+| `wealth-updated` | `StackApplied` | the press, with "Update Wealth when I check a currency" on |
 | `build-price`, `build-price-done` | `BuildProgress`, `BuildCost` | build pricing (exists) |
 | `log-status` | `LogStatus` | log watcher (exists) |
 | `build-changed` | `BuildProfile` or `null` | import/clear; guide, upgrades and crafting reset their caches |

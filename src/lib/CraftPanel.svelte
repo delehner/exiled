@@ -19,6 +19,8 @@
   import { customTarget } from "./craftCustomStore.svelte";
   import { fmtIn, money as units, moneyIn, unitOf } from "./money.svelte";
   import Money from "./Money.svelte";
+  import ListingsList from "./ListingsList.svelte";
+  import { describeSearchError } from "./searchError";
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
   import type {
@@ -32,6 +34,7 @@
     StatTarget,
     WeightsOrigin,
   } from "./domain";
+  import type { ListingsPage } from "./types";
 
   let {
     source,
@@ -303,6 +306,30 @@
   }
 
   $effect(() => () => clearWatchdog());
+
+  /** "See listings" on the Buy side: the trade search for the target item, ten at a time. */
+  let listingsPage = $state<ListingsPage | null>(null);
+  let loadingListings = $state(false);
+  let listingsError = $state<string | null>(null);
+
+  async function seeListings() {
+    if (loadingListings || clickThrough) return;
+    loadingListings = true;
+    listingsError = null;
+    try {
+      listingsPage = await invoke<ListingsPage>("craft_listings", { source });
+    } catch (e) {
+      const d = describeSearchError(e);
+      listingsPage = null;
+      listingsError = d.noListings
+        ? t("craft.noListings")
+        : d.waitSecs > 0
+          ? t("craft.rateLimit", { seconds: d.waitSecs })
+          : d.text;
+    } finally {
+      loadingListings = false;
+    }
+  }
 
   async function searchBuyPrice() {
     if (searching || clickThrough) return;
@@ -591,6 +618,9 @@
         <button onclick={searchBuyPrice} disabled={searching || clickThrough}
           >{searching ? t("craft.searching") : t("craft.searchBuy")}</button
         >
+        <button onclick={seeListings} disabled={loadingListings || clickThrough}
+          >{loadingListings ? t("craft.searching") : t("craft.seeListings")}</button
+        >
       {:else}
         <p class="note">
           <Rich text={t("craft.tradeOffLink")}
@@ -599,6 +629,8 @@
         </p>
       {/if}
       {#if searchError}<p class="error">{searchError}</p>{/if}
+      {#if listingsError}<p class="error" role="alert">{listingsError}</p>{/if}
+      {#if listingsPage}<ListingsList bind:page={listingsPage} {clickThrough} buy={true} />{/if}
     </div>
 
     {#snippet planItem(o: CraftPlanOption)}

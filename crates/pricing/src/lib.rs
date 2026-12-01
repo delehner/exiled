@@ -578,6 +578,19 @@ impl Pricer {
         self.rare.editable_search(item, options.clamped())
     }
 
+    /// The item's default trade search as editable filters, for the item view's "Filters"
+    /// button: only the stat list (static data, downloaded once a day), never a search.
+    pub async fn item_search(
+        &self,
+        item: &Item,
+        options: RareOptions,
+    ) -> Result<ItemSearch, Error> {
+        if !matches!(item.rarity, Rarity::Normal | Rarity::Magic | Rarity::Rare) {
+            return Err(Error::NotTradeable);
+        }
+        self.rare.filters(item, options.clamped()).await
+    }
+
     /// The listings of the item's default search, or of the filters the player edited:
     /// ten at most, one search and one fetch at most (none when the same search was just
     /// priced), through the same rate limiter and cache as [`Pricer::price_rare`]. Only

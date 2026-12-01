@@ -373,6 +373,7 @@ pub fn run() {
             league::get_leagues,
             search_again,
             check_price,
+            get_item_search,
             get_listings,
             more_listings,
             copy_whisper,
@@ -735,6 +736,28 @@ async fn search_again(
             log::warn!("trade search again failed: {e}");
             SearchError::from(e)
         })
+}
+
+/// "Filters" in the item view: the default trade search of the last checked item as
+/// editable filters. Builds it from the stat list (downloaded at most once a day); no
+/// search, no listing fetch, no clipboard.
+#[tauri::command]
+async fn get_item_search(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<pricing::ItemSearch, SearchError> {
+    let state = state.inner().clone();
+    let settings = state.settings();
+    if !settings.trade_enabled {
+        return Err(SearchError::new(TRADE_DISABLED));
+    }
+    let item = state
+        .last_check()
+        .ok_or_else(|| SearchError::new("no item to search for"))?;
+    state
+        .pricer
+        .item_search(&item, rare_options(&settings))
+        .await
+        .map_err(SearchError::from)
 }
 
 /// "Listings": the listings of the trade search, ten at most, on the player's click (or on

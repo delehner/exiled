@@ -506,9 +506,51 @@ const WEALTH: WealthView = {
   ],
   currencies: ["Divine Orb", "Exalted Orb", "Chaos Orb", "Regal Orb"],
   last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
+  held: { "Divine Orb": { count: 4, at: NOW - 3600 }, "Exalted Orb": { count: 200, at: NOW - 2 * 86400 } },
+  gear: { value: 948, unit: "Exalted Orb", missing: 0, priced_at: NOW - 86400 },
 };
 
+const LISTING_PRICES: [number, string, string][] = [
+  [2.8, "divine", "Divine Orb"], [2.9, "divine", "Divine Orb"], [3.0, "divine", "Divine Orb"], [3.2, "divine", "Divine Orb"], [3.4, "divine", "Divine Orb"],
+  [3.5, "divine", "Divine Orb"], [3.6, "divine", "Divine Orb"], [3.8, "divine", "Divine Orb"], [4.0, "divine", "Divine Orb"], [4.2, "divine", "Divine Orb"],
+];
+const listing = (i: number) => ({
+  id: `l${i}`,
+  amount: LISTING_PRICES[i][0],
+  currency: LISTING_PRICES[i][1],
+  currency_name: LISTING_PRICES[i][2],
+  indexed: new Date(Date.now() - (i + 1) * 5 * 3600 * 1000).toISOString(),
+  seller_status: i % 3 === 0 ? "online" : i % 3 === 1 ? "afk" : null,
+  item_level: 78 + (i % 4),
+  mods: [
+    { kind: "implicit", text: "+24% to Cold Resistance" },
+    { kind: "explicit", text: `Adds ${8 + (i % 3)} to ${15 + (i % 4)} Physical Damage to Attacks` },
+    { kind: "explicit", text: `+${80 + i} to maximum Life` },
+    { kind: "explicit", text: `+${36 + (i % 5)}% to Lightning Resistance` },
+    { kind: "explicit", text: "+14 to Intelligence" },
+  ],
+  can_whisper: i !== 4,
+});
+const listingsPage = (shown: number) => ({
+  league: LEAGUE,
+  search_id: "preview-search",
+  total: 34,
+  listings: Array.from({ length: shown }, (_, i) => listing(i)),
+  has_more: true,
+  url: "https://www.pathofexile.com/trade2/search/poe2/Standard/preview-search",
+  filters,
+  skipped_mods: ["+18 to Dexterity"],
+});
+
 export const COMMANDS: Record<string, unknown> = {
+  get_wealth_target: null,
+  check_price: null,
+  get_item_search: { filters, skipped_mods: ["+18 to Dexterity"] },
+  get_listings: listingsPage(10),
+  craft_listings: listingsPage(10),
+  more_listings: listingsPage(10),
+  copy_whisper: null,
+  open_trade_page: null,
   get_settings: SETTINGS,
   set_settings: (a: unknown) => (a as { settings: Settings }).settings,
   get_hotkey_issues: [],
@@ -681,6 +723,8 @@ export const COMMANDS: Record<string, unknown> = {
   check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),
 };
 
+const SELECTED_ONLY = new URLSearchParams(location.search).get("state") === "selected";
+
 export const EVENTS: Record<string, unknown> = {
-  check: CHECK,
+  check: SELECTED_ONLY ? { status: "parsed", item: ring, pricing: false } : CHECK,
 };

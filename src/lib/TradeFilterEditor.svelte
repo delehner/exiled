@@ -19,6 +19,7 @@
     onquote,
     onnolistings,
     onsearch,
+    onedit,
   }: {
     /** The item's default search, from the hotkey price check (Reset goes back to it). */
     initial: TradeFilters;
@@ -30,6 +31,8 @@
     onnolistings: () => void;
     /** A "Search again" started: the previous outcome no longer applies. */
     onsearch: () => void;
+    /** The filters as they are now, after every edit (for "Listings" to search with them). */
+    onedit?: (filters: TradeFilters) => void;
   } = $props();
 
   /** A fresh, deep copy of the item's default search. */
@@ -37,6 +40,9 @@
 
   // The editor is remounted for every price check, so the initial filters are read once.
   let filters = $state<TradeFilters>(fresh());
+  $effect(() => {
+    onedit?.($state.snapshot(filters));
+  });
   let busy = $state(false);
   let error = $state<string | null>(null);
   let waitUntil = $state(0);

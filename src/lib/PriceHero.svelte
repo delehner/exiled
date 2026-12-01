@@ -1,0 +1,88 @@
+<script lang="ts">
+  import { t } from "./i18n/index.svelte";
+  import Money from "./Money.svelte";
+  import InfoTip from "./InfoTip.svelte";
+  import ListingStrip from "./ListingStrip.svelte";
+  import ConfidenceBar from "./ConfidenceBar.svelte";
+  import type { Quote } from "./types";
+
+  // The price, big: the median, the strip of the cheapest listings and how much to trust it.
+  // Its own component so the look can be adjusted without touching the item view's logic.
+  let {
+    quote,
+    points = [],
+    edited = false,
+  }: {
+    quote: Quote;
+    /** Listing prices in the quote's unit, when the listings are loaded and share it. */
+    points?: number[];
+    /** The search has edits: the price is not the item's default search's. */
+    edited?: boolean;
+  } = $props();
+
+  const trade = $derived(quote.source === "trade");
+  const count = $derived(quote.volume ?? 0);
+</script>
+
+<div class="hero">
+  <p class="big"><Money amount={quote.value} unit={quote.unit} /></p>
+  <p class="sub">
+    {#if trade}
+      {t("quote.median", { count })}{#if edited}<span class="edited"> · {t("quote.edited")}</span>{/if}
+    {:else if quote.low !== null && quote.high !== null}
+      {t("quote.range", { low: quote.low.toFixed(1), high: quote.high.toFixed(1), unit: quote.unit })}
+    {/if}
+    <InfoTip label={t("hub.price.why")}
+      ><p>{trade ? t("hub.price.explainTrade") : t("hub.price.explainScout")}</p></InfoTip
+    >
+  </p>
+</div>
+
+{#if trade && quote.low !== null && quote.high !== null}
+  <ListingStrip
+    low={quote.low}
+    high={quote.high}
+    median={quote.value}
+    {points}
+    label={t("quote.spread", { count, low: quote.low.toFixed(1), high: quote.high.toFixed(1), unit: quote.unit })}
+  />
+  <ConfidenceBar {count} />
+{/if}
+
+<p class="source">
+  {trade ? t("quote.tradeSite") : quote.source} · {quote.league}{#if !trade && quote.volume !== null}
+    · {t("quote.volume", { volume: quote.volume })}{/if}
+</p>
+
+<style>
+  .hero {
+    text-align: center;
+    padding: var(--space-2) 0 0;
+    background: radial-gradient(60% 90% at 50% 40%, var(--gold-haze), transparent);
+  }
+  .big {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-price);
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: 0.02em;
+    color: var(--r-currency, var(--text));
+    filter: var(--text-shadow-deep);
+  }
+  .sub {
+    margin: 2px 0 0;
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+  }
+  .edited {
+    color: var(--accent);
+  }
+  .source {
+    margin: 0;
+    text-align: center;
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
+  }
+</style>
