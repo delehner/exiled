@@ -304,6 +304,12 @@ pub fn run() {
                     let Some(registry) = app.try_state::<hotkeys::Registry>() else {
                         return;
                     };
+                    // The game is minimized: its windows stay hidden until it is restored
+                    // (change `overlay-follows-minimize`).
+                    if lifecycle::game_minimized(app) {
+                        log::debug!("hotkey ignored: Path of Exile 2 is minimized");
+                        return;
+                    }
                     let action = registry.action(shortcut);
                     if let Some(action) = action {
                         telemetry::on_hotkey(app, action);

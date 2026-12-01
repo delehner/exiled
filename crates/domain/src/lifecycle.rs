@@ -5,7 +5,8 @@
 //!
 //! Pure rules, tested without a desktop: the state machine fed by the shell's poll of the
 //! game window ([`GameWatch`]), how the app was started ([`launched_in_background`]) and
-//! what to do with the "start with Windows" entry ([`autostart_plan`]). The shell
+//! what to do with the "start with Windows" entry ([`autostart_plan`]) and which windows
+//! hide and come back when the game is minimized and restored ([`MinimizeWatch`]). The shell
 //! (`src-tauri/src/lifecycle.rs`) looks for the window, writes the registry and shows or
 //! hides the windows. Nothing here sends anything to the game.
 
@@ -97,6 +98,88 @@ impl GameWatch {
     }
 }
 
+/// The exiled windows on screen (or to bring back): the overlay, the launcher button and
+/// the mini HUD (the F2 badge, a toast, the inventory icons or the guide pill).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Windows {
+    pub overlay: bool,
+    pub launcher: bool,
+    pub hud: bool,
+}
+
+impl Windows {
+    /// At least one of them.
+    pub fn any(self) -> bool {
+        self.overlay || self.launcher || self.hud
+    }
+}
+
+/// A change of the game window's minimized state the shell acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Minimize {
+    /// The game was minimized: hide these (the ones that were showing).
+    Hide(Windows),
+    /// The game is back: show these again, without taking the focus.
+    Restore(Windows),
+}
+
+/// The exiled windows follow the game window's minimize and restore (change
+/// `overlay-follows-minimize`): what was showing when the game was minimized hides, and
+/// only that comes back when it is restored. Fed by the shell's minimize hook and by its
+/// poll (both may report the same state: a repeat does nothing).
+#[derive(Debug, Clone, Default)]
+pub struct MinimizeWatch {
+    /// What was hidden at the minimize; `Some` while the game is minimized.
+    stash: Option<Windows>,
+}
+
+impl MinimizeWatch {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The game is minimized, as far as the watch knows.
+    pub fn minimized(&self) -> bool {
+        self.stash.is_some()
+    }
+
+    /// The game's window is now `minimized` or not. `showing`: the exiled windows on screen
+    /// now (read at a minimize). `wanted`: what may still come back (read at a restore):
+    /// the launcher's setting, and whether the HUD still has something to show (a badge
+    /// whose time ran out while the game was minimized does not come back; a pending guide
+    /// prompt does). The overlay comes back only if it was showing, the HUD only if it was
+    /// showing and still has its view; the launcher follows its setting (it is only ever
+    /// hidden while the game runs when the setting is off, and the setting may change while
+    /// the game is minimized).
+    pub fn observe(
+        &mut self,
+        minimized: bool,
+        showing: Windows,
+        wanted: Windows,
+    ) -> Option<Minimize> {
+        match (self.stash, minimized) {
+            (None, true) => {
+                self.stash = Some(showing);
+                Some(Minimize::Hide(showing))
+            }
+            (Some(stash), false) => {
+                self.stash = None;
+                Some(Minimize::Restore(Windows {
+                    overlay: stash.overlay && wanted.overlay,
+                    launcher: wanted.launcher,
+                    hud: stash.hud && wanted.hud,
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    /// The game closed (or started again): nothing to bring back.
+    pub fn reset(&mut self) {
+        self.stash = None;
+    }
+}
+
 /// The app was started by the "start with Windows" entry (it passes [`BACKGROUND_ARG`]),
 /// not by the player. `args` without the program name.
 pub fn launched_in_background<I, S>(args: I) -> bool
@@ -181,6 +264,95 @@ mod tests {
                 Change::Exited
             ]
         );
+    }
+
+    const ALL: Windows = Windows {
+        overlay: true,
+        launcher: true,
+        hud: true,
+    };
+    const NONE: Windows = Windows {
+        overlay: false,
+        launcher: false,
+        hud: false,
+    };
+
+    #[test]
+    fn a_minimize_hides_what_was_showing_and_a_restore_brings_back_only_that() {
+        let mut watch = MinimizeWatch::new();
+        let showing = Windows {
+            overlay: false,
+            launcher: true,
+            hud: true,
+        };
+        assert_eq!(
+            watch.observe(true, showing, ALL),
+            Some(Minimize::Hide(showing))
+        );
+        assert!(watch.minimized());
+        // The hook and the poll both see it: a repeat does nothing.
+        assert_eq!(watch.observe(true, NONE, ALL), None);
+        // The overlay was hidden before the minimize: it stays hidden.
+        assert_eq!(
+            watch.observe(false, NONE, ALL),
+            Some(Minimize::Restore(showing))
+        );
+        // A launcher turned on while the game was minimized shows at the restore.
+        let launcher_off = Windows {
+            launcher: false,
+            ..ALL
+        };
+        watch.observe(true, launcher_off, ALL);
+        assert_eq!(
+            watch.observe(false, NONE, ALL),
+            Some(Minimize::Restore(ALL))
+        );
+        assert!(!watch.minimized());
+        assert_eq!(watch.observe(false, ALL, ALL), None);
+    }
+
+    #[test]
+    fn a_restore_leaves_out_what_went_away_while_minimized() {
+        let mut watch = MinimizeWatch::new();
+        watch.observe(true, ALL, ALL);
+        // The badge's time ran out and the launcher was turned off meanwhile.
+        let wanted = Windows {
+            overlay: true,
+            launcher: false,
+            hud: false,
+        };
+        assert_eq!(
+            watch.observe(false, NONE, wanted),
+            Some(Minimize::Restore(Windows {
+                overlay: true,
+                launcher: false,
+                hud: false,
+            }))
+        );
+    }
+
+    #[test]
+    fn nothing_showing_means_nothing_to_bring_back() {
+        let mut watch = MinimizeWatch::new();
+        assert_eq!(watch.observe(true, NONE, ALL), Some(Minimize::Hide(NONE)));
+        let launcher_off = Windows {
+            launcher: false,
+            ..ALL
+        };
+        let restored = watch.observe(false, NONE, launcher_off);
+        assert_eq!(restored, Some(Minimize::Restore(NONE)));
+        assert!(!NONE.any());
+        assert!(ALL.any());
+    }
+
+    #[test]
+    fn a_game_closed_while_minimized_forgets_the_windows() {
+        let mut watch = MinimizeWatch::new();
+        watch.observe(true, ALL, ALL);
+        watch.reset();
+        assert!(!watch.minimized());
+        // The next game starts restored: no restore of the old session's windows.
+        assert_eq!(watch.observe(false, NONE, ALL), None);
     }
 
     #[test]
