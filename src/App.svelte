@@ -24,6 +24,7 @@
   import GuidePanel from "./lib/GuidePanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
   import UpgradesPanel from "./lib/UpgradesPanel.svelte";
+  import FilterPanel from "./lib/FilterPanel.svelte";
   import WealthPanel from "./lib/WealthPanel.svelte";
   import CraftPanel from "./lib/CraftPanel.svelte";
   import CraftSources from "./lib/CraftSources.svelte";
@@ -170,6 +171,10 @@
     { view: "agent", label: "app.tab.agent", icon: "agent" },
   ];
 
+  /** The loot filter is a sub-view of Upgrades: that tab stays lit while it is open. */
+  const isActive = (view: string) =>
+    nav.route.view === view || (view === "upgrades" && nav.route.view === "filter");
+
   function toggleSettings() {
     if (nav.route.view === "settings") back();
     else navigate({ view: "settings" });
@@ -258,8 +263,8 @@
           if (tab.view === "craft" && nav.route.view === "craft") return;
           navigate({ view: tab.view });
         }}
-        aria-current={nav.route.view === tab.view ? "page" : undefined}
-        class:active={nav.route.view === tab.view}><Icon name={tab.icon} size={20} /><span>{t(tab.label)}</span></button
+        aria-current={isActive(tab.view) ? "page" : undefined}
+        class:active={isActive(tab.view)}><Icon name={tab.icon} size={20} /><span>{t(tab.label)}</span></button
       >
     {/each}
   </nav>
@@ -329,6 +334,8 @@
     {#key nav.route}
       <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />
     {/key}
+  {:else if nav.route.view === "filter"}
+    <FilterPanel />
   {:else if nav.route.view === "craft" && !nav.route.target}
     <CraftSources item={check && "item" in check ? check.item : null} {clickThrough} />
   {:else if nav.route.view === "craft" && nav.route.target}
