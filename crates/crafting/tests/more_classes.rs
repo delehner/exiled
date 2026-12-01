@@ -394,8 +394,18 @@ fn waystones_plan_with_rare_caps_and_the_usual_methods() {
         .unwrap()
         .push(serde_json::json!({
             "id": "Map", "name": "Waystones", "tags": [],
-            "rarities": {"normal": lim(0, 0), "magic": lim(1, 1), "rare": lim(3, 3)}
+            "rarities": {"normal": lim(0, 0), "magic": lim(1, 1), "rare": lim(3, 3)},
+            "excluded_methods": ["fracturing"]
         }));
+    data["methods"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "fracturing", "name": "Fracturing Orb",
+            "requires": {"rarity": ["rare"], "min_total_mods": 4, "max_fractured": 0},
+            "effects": [{"op": "fracture"}]
+        }));
+    data["limits"] = serde_json::json!({"crafted": 1, "desecrated": 1});
     data["bases"]
         .as_array_mut()
         .unwrap()
@@ -455,6 +465,37 @@ fn waystones_plan_with_rare_caps_and_the_usual_methods() {
     for id in ["regal", "exalt", "chaos", "alchemy", "transmute", "annul"] {
         assert!(engine.usable_on("way16", id), "{id}");
     }
+    // The class excludes the Fracturing Orb (data: `excluded_methods`), even on a full rare;
+    // Divine is allowed; a class that doesn't exclude it (the ring) can use it.
+    assert!(!engine.usable_on("way16", "fracturing"));
+    assert!(engine.usable_on("way16", "divine"));
+    assert!(engine.usable_on("iron_ring", "fracturing"));
+    let full = Item {
+        rarity: Rarity::Rare,
+        mods: (0..4)
+            .map(|i| crafting::ItemMod {
+                id: format!("way_{}", [0, 1, 3, 4][i]),
+                values: vec![],
+                fractured: false,
+                desecrated: false,
+            })
+            .collect(),
+        ..Item::normal("way16", 82)
+    };
+    assert!(
+        engine
+            .step(&full, "fracturing", None)
+            .unwrap()
+            .blocked
+            .is_some()
+    );
+    assert!(
+        engine
+            .step(&full, "divine", None)
+            .unwrap()
+            .blocked
+            .is_none()
+    );
     // Bones are for weapons, armour and jewellery by tag: not for waystones.
     let planner = EnginePlanner::new(engine, "synthetic waystone data");
     let target = CraftTarget {

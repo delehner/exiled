@@ -625,6 +625,13 @@ fn generate(opts: &Options) -> Result<(), String> {
                     .collect()
             })
             .unwrap_or_default();
+        // Every kept mod gives a real stat: a mod left with none (all placeholders) is a
+        // generator error, not something to ship.
+        if stats.is_empty() {
+            return Err(format!(
+                "mod `{id}` has no stat after dropping placeholders"
+            ));
+        }
         let text = m["text"]
             .as_str()
             .map(template)

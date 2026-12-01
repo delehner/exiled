@@ -722,3 +722,77 @@ fn real_tablet_mods_roll_only_on_tablets() {
         assert!(names.contains(&"Ritual Tablet"), "{names:?}");
     }
 }
+
+/// The currencies (no omens, no essences) a class can use, by id.
+fn usable_currencies(engine: &Engine, class: &str) -> Vec<String> {
+    let base = engine
+        .data()
+        .bases
+        .iter()
+        .find(|b| b.class == class)
+        .unwrap_or_else(|| panic!("no {class} base"));
+    let mut ids: Vec<String> = engine
+        .data()
+        .methods
+        .iter()
+        .filter(|m| !m.id.contains("essence") && !m.id.contains('+'))
+        .filter(|m| engine.usable_on(&base.id, &m.id))
+        .map(|m| m.id.clone())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Waystones and tablets: the orbs that make or change rares and Divine are usable; the
+/// Fracturing Orb, Hinekora's Lock-independent bones and every desecration method are not.
+#[test]
+fn real_waystones_and_tablets_use_exactly_these_currencies() {
+    let Some((_, engine)) = real() else { return };
+    let expected = [
+        "alchemy",
+        "annul",
+        "augment",
+        "chaos",
+        "divine",
+        "exalt",
+        "greater_augment",
+        "greater_chaos",
+        "greater_exalt",
+        "greater_regal",
+        "greater_transmute",
+        "hinekora",
+        "perfect_augment",
+        "perfect_chaos",
+        "perfect_exalt",
+        "perfect_regal",
+        "perfect_transmute",
+        "regal",
+        "transmute",
+    ];
+    for class in ["Map", "TowerAugmentation"] {
+        let got = usable_currencies(&engine, class);
+        assert_eq!(got, expected, "{class}");
+        assert!(!got.iter().any(|id| id == "fracturing"), "{class}");
+    }
+    // No bone or desecration method of the data applies to them, essences included.
+    let base = engine
+        .data()
+        .bases
+        .iter()
+        .find(|b| b.class == "Map")
+        .unwrap();
+    for m in &engine.data().methods {
+        let desecrates = m.effects.iter().any(|e| {
+            matches!(
+                e,
+                crafting::data::Effect::AddRandom {
+                    pool: ModKind::Desecrated,
+                    ..
+                }
+            )
+        });
+        if desecrates {
+            assert!(!engine.usable_on(&base.id, &m.id), "{} on a waystone", m.id);
+        }
+    }
+}

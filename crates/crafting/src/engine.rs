@@ -114,6 +114,8 @@ pub struct Engine {
     base_tags: Vec<Vec<String>>,
     /// Affix caps, per base (the class's, else the dataset's).
     base_caps: Vec<RarityLimits>,
+    /// Per base, whether each method is excluded for its class (`ItemClass::excluded_methods`).
+    base_excluded: Vec<std::sync::Arc<Vec<bool>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -183,6 +185,8 @@ pub(crate) struct RemoveC {
 #[derive(Debug, Clone)]
 pub(crate) struct Ctx {
     pub(crate) tags: Vec<String>,
+    /// Per method, whether the base's class can't use it.
+    pub(crate) excluded: std::sync::Arc<Vec<bool>>,
     pub(crate) caps: RarityLimits,
     pub(crate) item_level: u32,
     /// Desecrated mods that can roll here, with their weight (a pool of their own).
@@ -341,6 +345,7 @@ impl Engine {
 
         let mut base_tags = Vec::with_capacity(data.bases.len());
         let mut base_caps = Vec::with_capacity(data.bases.len());
+        let mut base_excluded_classes: Vec<usize> = Vec::with_capacity(data.bases.len());
         for base in &data.bases {
             let Some(&class) = class_index.get(&base.class) else {
                 return bad(format!(
@@ -352,6 +357,7 @@ impl Engine {
             tags.extend(base.tags.iter().cloned());
             base_tags.push(tags);
             base_caps.push(data.classes[class].rarities.unwrap_or(data.rarities));
+            base_excluded_classes.push(class);
         }
 
         let mut groups: HashMap<String, u32> = HashMap::new();
@@ -447,6 +453,28 @@ impl Engine {
             }
         }
 
+        // Methods a class can't use, by method id (an omen variant follows its method).
+        let mut by_class: HashMap<usize, Arc<Vec<bool>>> = HashMap::new();
+        let mut base_excluded = Vec::with_capacity(base_excluded_classes.len());
+        for class in base_excluded_classes {
+            let list = by_class.entry(class).or_insert_with(|| {
+                let names = &data.classes[class].excluded_methods;
+                Arc::new(
+                    defs.iter()
+                        .map(|d| {
+                            names.iter().any(|n| {
+                                d.id == *n
+                                    || d.id
+                                        .strip_prefix(n.as_str())
+                                        .is_some_and(|r| r.starts_with('+'))
+                            })
+                        })
+                        .collect(),
+                )
+            });
+            base_excluded.push(list.clone());
+        }
+
         Ok(Self {
             data,
             weights: Arc::new(DataWeights),
@@ -460,6 +488,7 @@ impl Engine {
             variant_of,
             base_tags,
             base_caps,
+            base_excluded,
         })
     }
 
@@ -520,7 +549,8 @@ impl Engine {
         };
         let def = &self.methods[mi];
         let req = &def.requires;
-        (req.rarity.is_empty() || req.rarity.iter().any(|r| holds(*r)))
+        !self.base_excluded[b][mi]
+            && (req.rarity.is_empty() || req.rarity.iter().any(|r| holds(*r)))
             && (req.any_tag.is_empty() || req.any_tag.iter().any(|t| self.base_tags[b].contains(t)))
             && def
                 .effects
@@ -863,6 +893,7 @@ impl Engine {
             .collect();
         let ctx = Ctx {
             tags,
+            excluded: self.base_excluded[base].clone(),
             caps: self.base_caps[base],
             item_level: item.item_level,
             special,
@@ -1486,6 +1517,9 @@ impl Engine {
     pub(crate) fn check(&self, ctx: &Ctx, st: &State, method: usize) -> Result<(), Blocked> {
         let def = &self.methods[method];
         let req = &def.requires;
+        if ctx.excluded[method] {
+            return Err(Blocked::ItemClass);
+        }
         if !req.rarity.is_empty() && !req.rarity.contains(&st.rarity) {
             return Err(Blocked::Rarity);
         }

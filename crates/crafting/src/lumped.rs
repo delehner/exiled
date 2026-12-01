@@ -398,6 +398,9 @@ impl<'a> Lumped<'a> {
     fn check(&self, s: &LState, method: usize) -> Result<(), Blocked> {
         let def = &self.engine.methods[method];
         let req = &def.requires;
+        if self.ctx.excluded[method] {
+            return Err(Blocked::ItemClass);
+        }
         if !req.rarity.is_empty() && !req.rarity.contains(&s.rarity) {
             return Err(Blocked::Rarity);
         }
