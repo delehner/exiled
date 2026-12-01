@@ -39,10 +39,9 @@ export function forgetCharacter(name: string, onError?: (e: unknown) => void) {
       }
     },
     { onUndo: restore, onError },
-  ).then(() => {
-    forgetting.add(name);
-    gear.info = visible(gear.info);
-  });
+  );
+  forgetting.add(name);
+  gear.info = visible(gear.info);
 }
 
 export async function refreshGear() {

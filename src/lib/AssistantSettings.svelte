@@ -10,7 +10,6 @@
   import type { Settings } from "./types";
   import Chip from "./ui/Chip.svelte";
   import Setting from "./Setting.svelte";
-  import { deferDestructive, flush, isPending, undo } from "./undo.svelte";
 
   interface Props {
     settings: Settings;
@@ -27,9 +26,7 @@
     { id: "claude-opus-5-5", label: "assistant.model.opus" },
   ];
 
-  let keySaved = $state<boolean | null>(null);
-  // While "Remove key" can still be undone, the key is shown as removed (src/lib/undo.svelte.ts).
-  const hasKey = $derived(keySaved && isPending("api-key") ? false : keySaved);
+  let hasKey = $state<boolean | null>(null);
   let keyInput = $state("");
   let modelInput = $state("");
   let busy = $state(false);
@@ -38,9 +35,8 @@
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   $effect(() => {
-    void undo.revision;
     invoke<boolean>("has_api_key")
-      .then((h) => (keySaved = h))
+      .then((h) => (hasKey = h))
       .catch((e: unknown) => (error = errorText(e)));
   });
 
@@ -53,10 +49,9 @@
     busy = true;
     error = null;
     try {
-      await flush("api-key");
       await invoke("set_api_key", { key: keyInput });
       keyInput = "";
-      keySaved = true;
+      hasKey = true;
     } catch (e: unknown) {
       error = errorText(e);
     } finally {
@@ -64,14 +59,18 @@
     }
   }
 
-  function removeKey() {
+  async function removeKey() {
+    busy = true;
     error = null;
-    void deferDestructive("api-key", t("undo.apiKey"), async () => {
+    try {
       await invoke("clear_api_key");
-      keySaved = false;
-    }, { onError: (e) => (error = errorText(e)) });
+      hasKey = false;
+    } catch (e: unknown) {
+      error = errorText(e);
+    } finally {
+      busy = false;
+    }
   }
-
 
   function openKeysPage() {
     invoke("open_api_key_page").catch((e: unknown) => (error = errorText(e)));

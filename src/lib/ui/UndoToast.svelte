@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Icon from "../Icon.svelte";
   import { t } from "../i18n/index.svelte";
   import { UNDO_MS, cancelPending, pausePending, undo } from "../undo.svelte";
@@ -6,13 +7,29 @@
   // The undo toast (src/lib/undo.svelte.ts): what was just removed and "Undo", at the bottom of
   // the overlay, with a draining bar for the time left. Hover or focus pauses the countdown.
   const current = $derived(undo.current);
+
+  // After "Undo" the toast (and its focused button) goes away: focus moves to the heading of
+  // the view, where the restored item is, so keyboard and screen reader users are not left on
+  // the page body.
+  async function undoIt() {
+    cancelPending();
+    await tick();
+    const target = document.querySelector<HTMLElement>(".content h2") ?? document.querySelector<HTMLElement>(".content");
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus();
+  }
 </script>
+
+<!-- Always mounted, only its text changes, so screen readers announce each new toast. -->
+<p class="sr" role="status" aria-live="polite" data-testid="undo-live">{current?.message ?? ""}</p>
 
 {#if current}
   {#key current.id}
     <div
       class="undo"
-      role="status"
+      role="group"
+      aria-label={current.message}
       data-testid="undo-toast"
       onpointerenter={() => pausePending(true)}
       onpointerleave={() => pausePending(false)}
@@ -21,7 +38,7 @@
     >
       <span class="ic"><Icon name="trash" size={16} /></span>
       <span class="msg">{current.message}</span>
-      <button type="button" class="act" data-testid="undo-action" onclick={cancelPending}>
+      <button type="button" class="act" data-testid="undo-action" onclick={undoIt}>
         <Icon name="undo" size={14} />{t("undo.action")}
       </button>
       <span class="bar" class:paused={current.paused} style:animation-duration="{UNDO_MS}ms" aria-hidden="true"></span>
@@ -46,6 +63,15 @@
     border-radius: var(--ui-radius);
     box-shadow: var(--frame-sm), var(--shadow);
     animation: rise var(--dur) ease-out;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .ic {
     flex: none;

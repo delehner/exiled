@@ -1469,6 +1469,5 @@ export const ptBR: Catalog = {
   "undo.build": "Build removida",
   "undo.wealth": "Registro apagado",
   "undo.inventory": "Memória do inventário limpa",
-  "undo.apiKey": "Chave da API removida",
   "undo.character": "Equipamento do personagem esquecido",
 };

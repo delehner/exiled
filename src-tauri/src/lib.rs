@@ -413,6 +413,7 @@ pub fn run() {
             app.manage(hotkeys::Registry::default());
             app.manage(TrayText::default());
             app.manage(lifecycle::Lifecycle::default());
+            app.manage(QuitFlush::default());
 
             // Without a tray the overlay still works by hotkey; don't abort over it.
             if let Err(e) = build_tray(app, &[]) {
@@ -440,6 +441,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
             toggle_overlay,
+            pending_flushed,
             hud::get_hud,
             hud::hud_open,
             hud::hud_hold,
@@ -1576,8 +1578,47 @@ fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
             updater::check_in_background(app, true);
         }
         MENU_LOG_FOLDER => logging::open_folder(app),
-        MENU_QUIT => app.exit(0),
+        MENU_QUIT => quit_after_flush(app),
         _ => {}
+    }
+}
+
+/// The overlay's pending undo (src/lib/undo.svelte.ts): Quit asks it to commit that action and
+/// waits up to `QUIT_FLUSH_WAIT` for `pending_flushed`, then exits either way. A crash or a
+/// killed process leaves the action undone, which is the safe side.
+#[derive(Default)]
+struct QuitFlush(Mutex<Option<std::sync::mpsc::Sender<()>>>);
+
+const QUIT_FLUSH_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn quit_after_flush(app: &AppHandle) {
+    let app = app.clone();
+    // Off the event loop: the overlay's answer is an IPC call that needs it running.
+    std::thread::spawn(move || {
+        if let Some(window) = app.get_webview_window(OVERLAY) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            *app.state::<QuitFlush>()
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+            if window.emit("flush-pending", ()).is_ok() {
+                let _ = rx.recv_timeout(QUIT_FLUSH_WAIT);
+            }
+        }
+        app.exit(0);
+    });
+}
+
+/// The overlay has committed its pending undo (or had none): Quit may go on.
+#[tauri::command]
+fn pending_flushed(flush: tauri::State<'_, QuitFlush>) {
+    if let Some(tx) = flush
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
+        let _ = tx.send(());
     }
 }
 

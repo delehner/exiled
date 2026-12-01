@@ -8,7 +8,9 @@
 ## 2. Desfazer
 
 - [x] 2.1 `src/lib/undo.svelte.ts` (uma ação pendente, 6 s, pausa, concluir antes de outra) e `src/lib/ui/UndoToast.svelte`
-- [x] 2.2 Remover build, apagar registro da Riqueza, limpar memória do inventário, remover chave da API, esquecer personagem
+- [x] 2.2 Remover build, apagar registro da Riqueza, limpar memória do inventário, esquecer personagem (a chave da API sai na hora)
+- [x] 2.4 Fila de conclusões em `src/lib/undoQueue.ts` com testes; Sair do tray conclui a pendente (`src-tauri/src/lib.rs`)
+- [x] 2.5 Linha de status numa linha a 520 px em todos os idiomas
 - [x] 2.3 Chaves `undo.*` nos 7 idiomas
 
 ## 3. Verificação

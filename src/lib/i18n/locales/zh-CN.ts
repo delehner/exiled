@@ -1469,6 +1469,5 @@ export const zhCN: Catalog = {
   "undo.build": "已移除构筑",
   "undo.wealth": "已删除记录",
   "undo.inventory": "已清除背包记忆",
-  "undo.apiKey": "已移除 API 密钥",
   "undo.character": "已删除该角色的装备记录",
 };

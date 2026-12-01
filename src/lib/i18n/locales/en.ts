@@ -1469,7 +1469,6 @@ export const en = {
   "undo.build": "Build removed",
   "undo.wealth": "Snapshot deleted",
   "undo.inventory": "Inventory memory cleared",
-  "undo.apiKey": "API key removed",
   "undo.character": "Character's gear forgotten",
 } satisfies Record<string, Message>;
 
