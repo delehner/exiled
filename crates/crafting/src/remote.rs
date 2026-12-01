@@ -3,7 +3,7 @@
 //!
 //! The game-derived data is not in the repository. `cargo xtask crafting-publish` builds a
 //! bundle per league and an index; the release workflow uploads them next to the updater
-//! files (`https://exiled.denilsonlehner.com/updates/crafting-data/`):
+//! files (`https://exiledoverlay.com/updates/crafting-data/`):
 //!
 //! - `index.json` (no cache): every league with the path, size and SHA-256 of its bundle;
 //! - `<id>/<sha256>.json` (immutable, cached a year): the league's files in one JSON.
@@ -237,7 +237,7 @@ impl std::error::Error for StoreError {}
 /// Downloads and caches league bundles.
 #[derive(Debug, Clone)]
 pub struct LeagueStore {
-    /// `https://exiled.denilsonlehner.com/updates/crafting-data/index.json`.
+    /// `https://exiledoverlay.com/updates/crafting-data/index.json`.
     pub index_url: String,
     /// One folder per league under it, bundles named by their hash.
     pub cache_dir: PathBuf,
@@ -246,8 +246,7 @@ pub struct LeagueStore {
 }
 
 /// The published index.
-pub const DEFAULT_INDEX_URL: &str =
-    "https://exiled.denilsonlehner.com/updates/crafting-data/index.json";
+pub const DEFAULT_INDEX_URL: &str = "https://exiledoverlay.com/updates/crafting-data/index.json";
 
 impl LeagueStore {
     pub fn new(cache_dir: impl Into<PathBuf>) -> Self {

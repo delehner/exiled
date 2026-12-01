@@ -7,7 +7,7 @@
 //!
 //! The repository keeps only the generator ([`from_ggg_export`], run by the
 //! `gen-passive-tree` binary) and the manifest with the hashes; the generated file is
-//! published under `https://exiled.denilsonlehner.com/updates/data/passive-tree/` by the
+//! published under `https://exiledoverlay.com/updates/data/passive-tree/` by the
 //! release workflow, and the app checks its SHA-256 against the manifest compiled into it
 //! ([`TreeData::from_verified_bytes`]) before using it.
 
@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 pub const SCHEMA_VERSION: u32 = 2;
 
 /// Base URL the release workflow publishes the generated tree data under.
-pub const PUBLISH_BASE_URL: &str = "https://exiled.denilsonlehner.com/updates/data/passive-tree/";
+pub const PUBLISH_BASE_URL: &str = "https://exiledoverlay.com/updates/data/passive-tree/";
 
 #[derive(Debug, thiserror::Error)]
 pub enum TreeDataError {

@@ -382,7 +382,7 @@ fn host(site: &str) -> &str {
 fn load_site(site: &str, cache: &Path, download: bool) -> Result<Site, String> {
     fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let client = reqwest::blocking::Client::builder()
-        .user_agent("exiled-xtask (item text dictionaries; +https://exiled.denilsonlehner.com)")
+        .user_agent("exiled-xtask (item text dictionaries; +https://exiledoverlay.com)")
         .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;

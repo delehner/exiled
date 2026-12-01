@@ -392,7 +392,7 @@ async fn download(manifest: &guide::Manifest) -> Result<Vec<u8>, String> {
         .user_agent(concat!(
             "exiled/",
             env!("CARGO_PKG_VERSION"),
-            " (+https://exiled.denilsonlehner.com)"
+            " (+https://exiledoverlay.com)"
         ))
         .build()
         .map_err(|e| format!("HTTP client: {e}"))?;

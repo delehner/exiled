@@ -154,7 +154,7 @@ impl Default for Config {
             user_agent: concat!(
                 "exiled/",
                 env!("CARGO_PKG_VERSION"),
-                " (+https://exiled.denilsonlehner.com)"
+                " (+https://exiledoverlay.com)"
             )
             .into(),
             refresh: Duration::from_secs(60 * 60),

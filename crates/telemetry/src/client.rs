@@ -9,9 +9,9 @@ use crate::record::Batch;
 use crate::weights::{MAX_WEIGHTS_BYTES, WeightsFile, league_slug};
 
 /// The telemetry API (Lambda behind API Gateway, `exiled-site` repository).
-pub const API_URL: &str = "https://exiled-api.denilsonlehner.com";
+pub const API_URL: &str = "https://api.exiledoverlay.com";
 /// The site that publishes the aggregates (`/telemetry/<league>/weights.json`).
-pub const SITE_URL: &str = "https://exiled.denilsonlehner.com";
+pub const SITE_URL: &str = "https://exiledoverlay.com";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
@@ -63,7 +63,7 @@ impl Client {
             concat!(
                 "exiled/",
                 env!("CARGO_PKG_VERSION"),
-                " (+https://exiled.denilsonlehner.com)"
+                " (+https://exiledoverlay.com)"
             ),
         )
     }

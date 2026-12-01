@@ -39,7 +39,10 @@ on:
         - cron: "17 6 * * 1"
 
 env:
-    SITE_HOSTNAME: exiled.denilsonlehner.com
+    # Public host (ADR 0011) and the legacy host: same bucket, one distribution each. The
+    # bucket is named after the legacy host.
+    SITE_HOSTNAME: exiledoverlay.com
+    LEGACY_SITE_HOSTNAME: exiled.denilsonlehner.com
     AWS_REGION: us-east-1
 
 permissions:
@@ -232,17 +235,23 @@ jobs:
 
             - name: Resolve targets
               run: |
-                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
-                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
-                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
-                    --output text)
-                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
-                    echo "::error::No CloudFront distribution with alias ${SITE_HOSTNAME}. Deploy the site (delehner/exiled-site) first."
-                    exit 1
-                  fi
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${LEGACY_SITE_HOSTNAME}"
+                  # Two distributions serve the same bucket (ADR 0011): the legacy host's and the
+                  # public host's. Both need the invalidation.
+                  DISTRIBUTION_IDS=""
+                  for host in "${LEGACY_SITE_HOSTNAME}" "${SITE_HOSTNAME}"; do
+                    id=$(aws cloudfront list-distributions \
+                      --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${host}')].Id | [0]" \
+                      --output text)
+                    if [ -z "${id}" ] || [ "${id}" = "None" ]; then
+                      echo "::error::No CloudFront distribution with alias ${host}. Deploy the site (delehner/exiled-site) first."
+                      exit 1
+                    fi
+                    DISTRIBUTION_IDS="${DISTRIBUTION_IDS} ${id}"
+                  done
                   {
                     echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
-                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                    echo "DISTRIBUTION_IDS=${DISTRIBUTION_IDS# }"
                   } >> "$GITHUB_ENV"
 
             - name: Upload to S3
@@ -276,10 +285,12 @@ jobs:
 
             - name: Invalidate index.json
               run: |
-                  aws cloudfront create-invalidation \
-                    --distribution-id "${DISTRIBUTION_ID}" \
-                    --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
-                    --query 'Invalidation.Id' --output text
+                  for id in ${DISTRIBUTION_IDS}; do
+                    aws cloudfront create-invalidation \
+                      --distribution-id "${id}" \
+                      --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
+                      --query 'Invalidation.Id' --output text
+                  done
 
             - name: Summary
               run: |

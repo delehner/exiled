@@ -16,8 +16,8 @@ use std::time::Duration;
 use item_parser::lang::{Dictionary, FORMAT, Index, IndexEntry, Published, candidates};
 use item_parser::{ClientLanguage, Item, ParseError};
 
-const INDEX_URL: &str = "https://exiled.denilsonlehner.com/updates/data/item-text/index.json";
-const BASE_URL: &str = "https://exiled.denilsonlehner.com/updates/data/item-text/";
+const INDEX_URL: &str = "https://exiledoverlay.com/updates/data/item-text/index.json";
+const BASE_URL: &str = "https://exiledoverlay.com/updates/data/item-text/";
 const MAX_INDEX_BYTES: u64 = 1 << 20;
 const MAX_FILE_BYTES: u64 = 16 << 20;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -274,7 +274,7 @@ async fn get(url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
         .user_agent(concat!(
             "exiled/",
             env!("CARGO_PKG_VERSION"),
-            " (+https://exiled.denilsonlehner.com)"
+            " (+https://exiledoverlay.com)"
         ))
         .build()
         .map_err(|e| format!("HTTP client: {e}"))?;

@@ -1,5 +1,5 @@
 # Builds a signed release of the overlay and publishes it to the auto-update
-# endpoint https://exiled.denilsonlehner.com/updates/latest.json (ADR 0003,
+# endpoint https://exiledoverlay.com/updates/latest.json (ADR 0003 and 0011,
 # docs/release.md):
 #   1. verify: the tag (vX.Y.Z) is on main and matches the version in
 #      tauri.conf.json, src-tauri/Cargo.toml, package.json and Cargo.lock,
@@ -54,7 +54,12 @@ on:
 
 env:
     TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-    SITE_HOSTNAME: exiled.denilsonlehner.com
+    # Public host (ADR 0011): the app's first updater endpoint.
+    SITE_HOSTNAME: exiledoverlay.com
+    # Legacy host: apps installed before ADR 0011 poll it and only trust installers on it, so
+    # latest.json keeps pointing the installer there. It also names the deployment bucket
+    # (terraform-aws-website names it after the first alias) and has its own distribution.
+    LEGACY_SITE_HOSTNAME: exiled.denilsonlehner.com
     AWS_REGION: us-east-1
 
 permissions:
@@ -136,8 +141,9 @@ jobs:
                     exit 1
                   fi
                   ENDPOINT="https://${SITE_HOSTNAME}/updates/latest.json"
-                  jq -e --arg e "${ENDPOINT}" '.bundle.createUpdaterArtifacts == true and .plugins.updater.endpoints == [$e]' "${CONF}" > /dev/null || {
-                    echo "::error::${CONF} must have bundle.createUpdaterArtifacts = true and plugins.updater.endpoints = [\"${ENDPOINT}\"]."
+                  LEGACY_ENDPOINT="https://${LEGACY_SITE_HOSTNAME}/updates/latest.json"
+                  jq -e --arg e "${ENDPOINT}" --arg l "${LEGACY_ENDPOINT}" '.bundle.createUpdaterArtifacts == true and .plugins.updater.endpoints == [$e, $l]' "${CONF}" > /dev/null || {
+                    echo "::error::${CONF} must have bundle.createUpdaterArtifacts = true and plugins.updater.endpoints = [\"${ENDPOINT}\", \"${LEGACY_ENDPOINT}\"]."
                     exit 1
                   }
 
@@ -395,7 +401,7 @@ jobs:
                     --rawfile notes release-notes.txt \
                     --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
                     --rawfile signature "release/${INSTALLER_FILE}.sig" \
-                    --arg url "https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE}" \
+                    --arg url "https://${LEGACY_SITE_HOSTNAME}/updates/${INSTALLER_FILE}" \
                     '{
                       version: $version,
                       notes: ($notes | rtrimstr("\n")),
@@ -426,19 +432,25 @@ jobs:
 
             - name: Resolve targets
               run: |
-                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
-                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
-                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
-                    --output text)
-                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
-                    echo "::error::No CloudFront distribution with alias ${SITE_HOSTNAME}. Deploy the site (delehner/exiled-site) first."
-                    exit 1
-                  fi
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${LEGACY_SITE_HOSTNAME}"
+                  # Two distributions serve the same bucket (ADR 0011): the legacy host's and the
+                  # public host's. Both need the invalidation.
+                  DISTRIBUTION_IDS=""
+                  for host in "${LEGACY_SITE_HOSTNAME}" "${SITE_HOSTNAME}"; do
+                    id=$(aws cloudfront list-distributions \
+                      --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${host}')].Id | [0]" \
+                      --output text)
+                    if [ -z "${id}" ] || [ "${id}" = "None" ]; then
+                      echo "::error::No CloudFront distribution with alias ${host}. Deploy the site (delehner/exiled-site) first."
+                      exit 1
+                    fi
+                    DISTRIBUTION_IDS="${DISTRIBUTION_IDS} ${id}"
+                  done
                   {
                     echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
-                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                    echo "DISTRIBUTION_IDS=${DISTRIBUTION_IDS# }"
                   } >> "$GITHUB_ENV"
-                  echo "Target: bucket ${DEPLOYMENT_BUCKET}, distribution ${DISTRIBUTION_ID}"
+                  echo "Target: bucket ${DEPLOYMENT_BUCKET}, distributions ${DISTRIBUTION_IDS}"
 
             - name: Refuse to replace a different build
               run: |
@@ -482,11 +494,13 @@ jobs:
 
             - name: Invalidate latest.json
               run: |
-                  INVALIDATION_ID=$(aws cloudfront create-invalidation \
-                    --distribution-id "${DISTRIBUTION_ID}" \
-                    --paths "/updates/latest.json" \
-                    --query 'Invalidation.Id' --output text)
-                  echo "Invalidation ${INVALIDATION_ID} on ${DISTRIBUTION_ID}"
+                  for id in ${DISTRIBUTION_IDS}; do
+                    INVALIDATION_ID=$(aws cloudfront create-invalidation \
+                      --distribution-id "${id}" \
+                      --paths "/updates/latest.json" \
+                      --query 'Invalidation.Id' --output text)
+                    echo "Invalidation ${INVALIDATION_ID} on ${id}"
+                  done
 
             - name: Smoke test
               run: |
@@ -506,7 +520,7 @@ jobs:
                     echo "| Field | Value |"
                     echo "| ----- | ----- |"
                     echo "| Commit | \`$(git rev-parse HEAD)\` |"
-                    echo "| Installer | https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
+                    echo "| Installer | https://${LEGACY_SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
                     echo "| Endpoint | https://${SITE_HOSTNAME}/updates/latest.json |"
                   } >> "$GITHUB_STEP_SUMMARY"
 
@@ -621,17 +635,23 @@ jobs:
 
             - name: Resolve targets
               run: |
-                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
-                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
-                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
-                    --output text)
-                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
-                    echo "::error::No CloudFront distribution with alias ${SITE_HOSTNAME}. Deploy the site (delehner/exiled-site) first."
-                    exit 1
-                  fi
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${LEGACY_SITE_HOSTNAME}"
+                  # Two distributions serve the same bucket (ADR 0011): the legacy host's and the
+                  # public host's. Both need the invalidation.
+                  DISTRIBUTION_IDS=""
+                  for host in "${LEGACY_SITE_HOSTNAME}" "${SITE_HOSTNAME}"; do
+                    id=$(aws cloudfront list-distributions \
+                      --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${host}')].Id | [0]" \
+                      --output text)
+                    if [ -z "${id}" ] || [ "${id}" = "None" ]; then
+                      echo "::error::No CloudFront distribution with alias ${host}. Deploy the site (delehner/exiled-site) first."
+                      exit 1
+                    fi
+                    DISTRIBUTION_IDS="${DISTRIBUTION_IDS} ${id}"
+                  done
                   {
                     echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
-                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                    echo "DISTRIBUTION_IDS=${DISTRIBUTION_IDS# }"
                   } >> "$GITHUB_ENV"
 
             - name: Upload to S3
@@ -661,10 +681,12 @@ jobs:
 
             - name: Invalidate index.json
               run: |
-                  aws cloudfront create-invalidation \
-                    --distribution-id "${DISTRIBUTION_ID}" \
-                    --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
-                    --query 'Invalidation.Id' --output text
+                  for id in ${DISTRIBUTION_IDS}; do
+                    aws cloudfront create-invalidation \
+                      --distribution-id "${id}" \
+                      --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
+                      --query 'Invalidation.Id' --output text
+                  done
 
             - name: Summary
               run: |

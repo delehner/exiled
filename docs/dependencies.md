@@ -65,7 +65,7 @@ Not a package: the Cinzel heading font (SIL OFL 1.1, the site's Basic Latin subs
 |---|---|---|
 | poe2scout (`api.poe2scout.com`) | Aggregated prices of currency and uniques | **Single price source** (ADR 0004) |
 | PoE 2 trade API (`/api/trade2`) | Rare prices | Optional, off by default (ADR 0002) |
-| `exiled.denilsonlehner.com/updates/` | Auto-update manifest and installers | Ours (ADR 0003) |
+| `exiledoverlay.com/updates/` | Auto-update manifest and installers | Ours (ADR 0003) |
 | Anthropic Messages API (`api.anthropic.com`) | The assistant (Phase 5), with the player's own key (BYOK) | Optional: only when the player saves a key and sends a message. The player pays Anthropic; exiled hosts no AI and charges nothing (Denilson, 2026-11-30). Other providers can come later behind `agent::LlmProvider` |
 | GitHub (`raw.githubusercontent.com`, `NeverSinkDev/NeverSink-Filter-for-PoE2`) | NeverSink's PoE 2 loot filter (MIT) | Only on the player's **Download** click in the Loot filter view: one GET of a file at a pinned commit, size and SHA-256 checked, kept in the app cache folder; nothing about the player is sent (change `loot-filter`) |
 | FilterBlade (`www.FilterBlade.xyz`) | NeverSink's filter editor | **Link only**: opened in the browser on a click; exiled makes no request to it |

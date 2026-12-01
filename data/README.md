@@ -44,7 +44,7 @@ Between releases, **App: Data** (`.github/workflows/data.yml`, from `main`, by h
 
 ## In the app
 
-`crafting::remote::LeagueStore` (no network in the crate: the app passes an HTTPS `Fetch`, off the UI thread) reads `https://exiled.denilsonlehner.com/updates/crafting-data/index.json`, reuses the cached bundle whose hash the index names, else downloads it (size limited to what the index says), checks size, SHA-256, format, league id, loader and engine, then caches it (`<cache>/<league>/<sha256>.json`, last two kept). On any failure it falls back to the newest cached bundle that still verifies, then to `data/synthetic/` bundled with the app, and reports which one it used and why (`DataOrigin`), so the UI can say the figures are stale or synthetic.
+`crafting::remote::LeagueStore` (no network in the crate: the app passes an HTTPS `Fetch`, off the UI thread) reads `https://exiledoverlay.com/updates/crafting-data/index.json`, reuses the cached bundle whose hash the index names, else downloads it (size limited to what the index says), checks size, SHA-256, format, league id, loader and engine, then caches it (`<cache>/<league>/<sha256>.json`, last two kept). On any failure it falls back to the newest cached bundle that still verifies, then to `data/synthetic/` bundled with the app, and reports which one it used and why (`DataOrigin`), so the UI can say the figures are stale or synthetic.
 
 ## Item text dictionaries
 
