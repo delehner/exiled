@@ -54,7 +54,7 @@
         <ul>
           {#each open as p (p.key)}
             <li>
-              <span class="what">{promptLines(p).join(" · ")}</span>
+              <span class="what">{promptLines(p).filter(Boolean).join(" — ")}</span>
               <button class="act" onclick={() => done(p.key)} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>✓</button>
               <button class="act" onclick={() => dismiss(p.key)} title={t("activeGuide.dismissHint")} aria-label={t("activeGuide.dismiss")}>✕</button>
             </li>

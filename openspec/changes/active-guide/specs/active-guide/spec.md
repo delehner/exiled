@@ -139,7 +139,7 @@ Código: `crates/guide/data/campaign.json`, `crates/guide/data/maps.json`, `crat
 
 ### Requirement: Pílula no mini HUD
 
-O aviso SHALL aparecer como uma pílula com o olho do exiled, uma linha (duas para mapas), centrada a 20% da altura do jogo (abaixo do nome da zona), no mini HUD não focável e só com o jogo rodando. Ela SHALL ter ✓ "Feito" e ✕ "Dispensar" (dica e rótulo nos 7 idiomas) e, quando houver, "Ver no guia", que abre o overlay na aba Guia. A janela SHALL cobrir só a pílula.
+O aviso SHALL aparecer como uma pílula centrada a 20% da altura do jogo (abaixo do nome da zona), no mini HUD não focável, só com o jogo rodando. Todo tipo SHALL ter o mesmo layout, altura, fontes, cores e largura máxima: o olho, um título claro e um detalhe esmaecido, e ✓ "Feito" e ✕ "Dispensar" à direita. Clicar no texto abre a aba Guia. A janela SHALL cobrir só a pílula.
 
 Código: `src-tauri/src/hud.rs` (`guide`, `top_center`, `hud_open_guide`, `hud_guide_fit`), `src/lib/GuidePill.svelte`
 
@@ -148,9 +148,14 @@ Código: `src-tauri/src/hud.rs` (`guide`, `top_center`, `hud_open_guide`, `hud_g
 - **WHEN** o jogador entra em Clearfell e o jogo mostra o nome da zona no topo
 - **THEN** a pílula aparece abaixo do nome, sem cobri-lo
 
+#### Scenario: Mesmo padrão
+
+- **WHEN** aparecem um aviso de zona, um de nível e um de mapa
+- **THEN** os três têm a mesma altura e o mesmo layout, por exemplo "The Grelwood · WP" sobre "Derrote The Brambleghast → The Red Vale" e "Nível 12" sobre "1 ponto de passiva para alocar · gemas: Lightning Arrow"
+
 #### Scenario: Ver no guia
 
-- **WHEN** o jogador clica em "Ver no guia"
+- **WHEN** o jogador clica no texto da pílula (dica "Abrir na aba Guia")
 - **THEN** o overlay abre na aba Guia e o jogo continua em primeiro plano
 
 ### Requirement: Aviso fica até o jogador agir
