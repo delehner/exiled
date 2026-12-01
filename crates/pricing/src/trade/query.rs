@@ -2,9 +2,9 @@
 //!
 //! Mod lines are matched to trade stat ids through the public `data/stats` list by their
 //! `template` ("+#% to Fire Resistance"). Matching ignores case and the `+` sign before a
-//! number, prefers the "(Local)" variant on weapons and armour, and falls back to the
-//! opposite wording ("reduced" ↔ "increased", "fewer" ↔ "additional", "less" ↔ "more")
-//! with the value negated, to the literal line for stats stored with a fixed number, and
+//! number, prefers the "(Local)" variant on weapons and for the defences of armour, and
+//! falls back to the opposite wording ("reduced" ↔ "increased", "fewer" ↔ "additional",
+//! "less" ↔ "more") with the value negated, to the literal line for stats stored with a fixed number, and
 //! to plurals folded ("2 Charm Slots" ↔ "# Charm Slot"). Stats whose text spans several
 //! lines (tablet implicits with their uses remaining) are matched on the lines of one
 //! modifier joined. Resistances, life, mana and attributes are summed into the pseudo
@@ -108,7 +108,7 @@ impl StatIndex {
 
     /// Stat id and the value to search for one or more lines of one modifier, read as a
     /// single stat text. Tried in order: the template as is (the "(Local)" variant first
-    /// on weapons and armour), the opposite wording with the value negated ("10% reduced
+    /// where [`Local`] says so), the opposite wording with the value negated ("10% reduced
     /// X" is stored as "#% increased X" with -10, "4 fewer" as "# additional" with -4),
     /// the literal text for stats stored with a fixed number ("... for 60 seconds"), and
     /// last the same templates with plurals folded ("2 Charm Slots" ↔ "# Charm Slot").
@@ -116,7 +116,7 @@ impl StatIndex {
         &self,
         group: &str,
         lines: &[&ModLine],
-        local: bool,
+        local: Local,
     ) -> Option<(String, Option<f64>)> {
         let join = |f: fn(&ModLine) -> &str| {
             normalize(&lines.iter().map(|l| f(l)).collect::<Vec<_>>().join(" "))
@@ -126,7 +126,7 @@ impl StatIndex {
         let value = average(lines);
         let flipped = flip_wording(&text);
         let negated = value.map(|v| -v);
-        let local_of = |t: &str| local.then(|| format!("{t} (local)"));
+        let local_of = |t: &str| local.applies(t).then(|| format!("{t} (local)"));
         let templates = [
             (local_of(&text), value),
             (Some(text.clone()), value),
@@ -150,9 +150,7 @@ impl StatIndex {
     /// the item has mods but none of them match.
     pub(crate) fn filters(&self, item: &Item, options: RareOptions) -> Result<Search, Error> {
         let category = category(item.item_class.as_deref());
-        let local = category.is_some_and(|c| {
-            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
-        });
+        let local = Local::of(category);
 
         let unique = item.rarity == Rarity::Unique;
         let mut pseudo: Vec<(String, f64)> = Vec::new();
@@ -265,8 +263,9 @@ impl StatIndex {
                     _ => TradeRarity::Nonunique,
                 },
                 name: if unique { item.name.clone() } else { None },
-                // Without mods to search on, the base type is what sets the price. Magic
-                // base lines still carry the affix names, so they can't be used as a type.
+                // Without mods to search on, the base type is what sets the price. A magic
+                // item is searched by its mods, never by type: from simple text its base
+                // line still carries the affix names.
                 base_type: ((lines == 0 || unique) && item.rarity != Rarity::Magic)
                     .then(|| item.base_type.clone()),
                 groups: Vec::new(),
@@ -285,9 +284,7 @@ impl StatIndex {
         options: RareOptions,
     ) -> Result<Search, Error> {
         let category = category(item.item_class.as_deref());
-        let local = category.is_some_and(|c| {
-            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
-        });
+        let local = Local::of(category);
         let mut stats = Vec::new();
         let mut skipped = Vec::new();
         for line in item
@@ -342,10 +339,10 @@ impl StatIndex {
     }
 
     /// The stat id of a mod template ("+#% to Fire Resistance") in the `explicit` list, the
-    /// "(Local)" variant first on weapons and armour.
-    fn explicit_id(&self, template: &str, local: bool) -> Option<String> {
+    /// "(Local)" variant first where [`Local`] says the item has one.
+    fn explicit_id(&self, template: &str, local: Local) -> Option<String> {
         let text = normalize(template);
-        let local_text = local.then(|| format!("{text} (local)"));
+        let local_text = local.applies(&text).then(|| format!("{text} (local)"));
         local_text
             .iter()
             .chain([&text])
@@ -366,9 +363,7 @@ impl StatIndex {
         options: RareOptions,
     ) -> Result<Search, Error> {
         let category = category(target.item_class.as_deref());
-        let local = category.is_some_and(|c| {
-            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
-        });
+        let local = Local::of(category);
         let mut skipped = Vec::new();
         let mut filter = |stat: &StatTarget| -> Option<StatFilter> {
             let Some(id) = self.explicit_id(&stat.template, local) else {
@@ -529,6 +524,40 @@ fn blocks(item: &Item) -> Vec<Block<'_>> {
         }
     }
     blocks
+}
+
+/// Which stats of an item are local, so their "(Local)" trade variant is searched first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Local {
+    /// Jewellery, jewels, flasks, quivers...: every stat is global.
+    None,
+    /// Weapons: their attack speed, accuracy and damage are the weapon's own.
+    Weapon,
+    /// Armour: only the defences are the item's own. Attack speed or accuracy on gloves
+    /// and helmets is global, though the trade list has a "(Local)" variant of both (the
+    /// weapon's); searching that one finds no gloves at all.
+    Armour,
+}
+
+impl Local {
+    fn of(category: Option<&str>) -> Self {
+        match category {
+            Some(c) if c.starts_with("weapon") => Self::Weapon,
+            Some(c) if c.starts_with("armour") && c != "armour.quiver" => Self::Armour,
+            _ => Self::None,
+        }
+    }
+
+    /// The "(Local)" variant of this normalized stat text is the one to try first.
+    fn applies(self, text: &str) -> bool {
+        match self {
+            Self::None => false,
+            Self::Weapon => true,
+            Self::Armour => ["armour", "evasion", "energy shield", "block"]
+                .iter()
+                .any(|w| text.contains(w)),
+        }
+    }
 }
 
 /// A matched stat while building: the item lines behind it and their summed value.
@@ -941,6 +970,96 @@ mod tests {
             )
             .unwrap();
         filter(&built, "explicit.stat_681332047");
+    }
+
+    /// The bug report's item: magic gloves with added physical damage and attack speed.
+    /// Both are global on gloves; the "(Local)" attack speed is a weapon's and would find
+    /// no gloves at all.
+    #[test]
+    fn magic_gloves_search_global_attack_stats() {
+        for fixture in ["magic_gloves_advanced.txt", "magic_gloves_simple.txt"] {
+            let built = index()
+                .build(&fixture_item(fixture), RareOptions::default())
+                .unwrap();
+            assert!(built.skipped.is_empty(), "{fixture}: {:?}", built.skipped);
+            let q = &built.body["query"];
+            assert_eq!(
+                q["filters"]["type_filters"]["filters"]["category"]["option"],
+                "armour.gloves"
+            );
+            assert_eq!(
+                q["filters"]["type_filters"]["filters"]["rarity"]["option"],
+                "nonunique"
+            );
+            // Searched by its mods: no type, no item level.
+            assert!(q.get("type").is_none(), "{fixture}");
+            assert!(
+                q["filters"]["type_filters"]["filters"]
+                    .get("ilvl")
+                    .is_none(),
+                "{fixture}"
+            );
+            let speed = filter(&built, "explicit.stat_681332047");
+            assert_eq!(speed["value"]["min"], 5.0);
+            assert_eq!(speed["value"]["max"], 7.0);
+            // Adds 2 to 3 → 2.5 ± 10%.
+            let phys = filter(&built, "explicit.stat_3032590688");
+            assert_eq!(phys["value"]["min"], 2.25);
+            assert_eq!(phys["value"]["max"], 2.75);
+            assert_eq!(filters(&built).len(), 2, "{fixture}");
+        }
+    }
+
+    #[test]
+    fn armour_keeps_local_defences_only() {
+        let built = index()
+            .build(
+                &with_mods(
+                    "Helmets",
+                    "Rare",
+                    "+50 to Accuracy Rating\n20% increased Evasion Rating\n+30 to maximum Energy Shield",
+                ),
+                RareOptions::default(),
+            )
+            .unwrap();
+        filter(&built, "explicit.stat_803737631"); // # to Accuracy Rating (global)
+        filter(&built, "explicit.stat_124859000"); // #% increased Evasion Rating (Local)
+        filter(&built, "explicit.stat_4052037485"); // # to maximum Energy Shield (Local)
+        // A weapon still takes the local attack stats.
+        let built = index()
+            .build(
+                &with_mods("Bows", "Magic", "10% increased Attack Speed"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        filter(&built, "explicit.stat_210067635");
+        // A quiver is not armour here: global.
+        let built = index()
+            .build(
+                &with_mods("Quivers", "Magic", "10% increased Attack Speed"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        filter(&built, "explicit.stat_681332047");
+    }
+
+    /// A normal item has no mods: it is searched by its base type and the normal rarity.
+    #[test]
+    fn normal_items_search_their_base() {
+        let built = index()
+            .build(&fixture_item("normal_gloves.txt"), RareOptions::default())
+            .unwrap();
+        let q = &built.body["query"];
+        assert_eq!(q["type"], "Gauze Wraps");
+        assert_eq!(
+            q["filters"]["type_filters"]["filters"]["rarity"]["option"],
+            "normal"
+        );
+        assert_eq!(
+            q["filters"]["type_filters"]["filters"]["category"]["option"],
+            "armour.gloves"
+        );
+        assert!(filters(&built).is_empty());
     }
 
     #[test]

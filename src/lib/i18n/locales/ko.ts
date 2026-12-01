@@ -517,6 +517,7 @@ export const ko: Catalog = {
   "quote.edited": "수정한 검색",
   "quote.median": { other: "등록 {count}개의 중앙값" },
   "quote.noListings": "이 검색의 등록이 없습니다.",
+  "quote.relax": "필터 완화",
   "quote.notSearched": "검색 안 함: {mods}",
   "quote.range": "범위 {low}–{high} {unit}",
   "quote.perUnit": "개당",

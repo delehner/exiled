@@ -517,6 +517,7 @@ export const en = {
   "quote.edited": "edited search",
   "quote.median": { one: "median of {count} listing", other: "median of {count} listings" },
   "quote.noListings": "No listings for this search.",
+  "quote.relax": "Relax filters",
   "quote.notSearched": "Not searched: {mods}",
   "quote.range": "range {low}–{high} {unit}",
   "quote.perUnit": "per unit",

@@ -517,6 +517,7 @@ export const es: Catalog = {
   "quote.edited": "búsqueda editada",
   "quote.median": { one: "mediana de {count} oferta", many: "mediana de {count} ofertas", other: "mediana de {count} ofertas" },
   "quote.noListings": "No hay ofertas para esta búsqueda.",
+  "quote.relax": "Relajar filtros",
   "quote.notSearched": "Sin buscar: {mods}",
   "quote.range": "rango {low}–{high} {unit}",
   "quote.perUnit": "por unidad",

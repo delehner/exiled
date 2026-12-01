@@ -517,6 +517,7 @@ export const zhCN: Catalog = {
   "quote.edited": "已编辑搜索",
   "quote.median": { other: "{count} 条挂单的中位数" },
   "quote.noListings": "此搜索没有挂单。",
+  "quote.relax": "放宽筛选",
   "quote.notSearched": "未搜索：{mods}",
   "quote.range": "范围 {low}–{high} {unit}",
   "quote.perUnit": "每个",

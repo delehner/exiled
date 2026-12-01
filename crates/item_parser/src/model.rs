@@ -6,9 +6,12 @@ pub struct Item {
     /// `Item Class:` header (e.g. "Body Armours", "Stackable Currency").
     pub item_class: Option<String>,
     pub rarity: Rarity,
-    /// Rare/unique name (e.g. "Oblivion Strike"). `None` for normal, magic and currency.
+    /// Rare/unique name (e.g. "Oblivion Strike"); for a magic item from advanced text, its
+    /// full name ("Glinting Gauze Wraps of Skill"). `None` for normal and currency items,
+    /// and for magic items from simple text.
     pub name: Option<String>,
-    /// Base type line. For magic items this is the full magic name until base data is wired in.
+    /// Base type ("Gauze Wraps"). For a magic item from simple text, which names no
+    /// affixes, the full magic name line as the game wrote it.
     pub base_type: String,
     pub item_level: Option<u32>,
     /// Quality in percent, from the `Quality:` property (also `Quality (Fire Modifiers):`).

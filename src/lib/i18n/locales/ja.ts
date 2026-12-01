@@ -517,6 +517,7 @@ export const ja: Catalog = {
   "quote.edited": "編集した検索",
   "quote.median": { other: "出品 {count} 件の中央値" },
   "quote.noListings": "この検索の出品はありません。",
+  "quote.relax": "条件をゆるめる",
   "quote.notSearched": "未検索：{mods}",
   "quote.range": "範囲 {low}–{high} {unit}",
   "quote.perUnit": "1個あたり",

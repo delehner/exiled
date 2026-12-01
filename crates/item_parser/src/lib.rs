@@ -157,7 +157,45 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
         }
     }
 
+    split_magic_name(&mut item);
     Ok(item)
+}
+
+/// A magic item's text has no base line: its one name line is "<prefix> <Base> <suffix>".
+/// Advanced text names the affixes, so the base is that line without them, and the line
+/// becomes the item's name. Simple text has no affix names: the line stays the base, as
+/// the game wrote it (consumers that need the base look for a known base inside it).
+fn split_magic_name(item: &mut Item) {
+    if item.rarity != Rarity::Magic || item.name.is_some() {
+        return;
+    }
+    let affix = |kind: ModKind| {
+        item.modifiers
+            .iter()
+            .filter(|m| m.kind == kind)
+            .filter_map(|m| m.name.as_deref())
+            .map(str::trim)
+            .find(|n| !n.is_empty())
+    };
+    let line = item.base_type.trim();
+    let mut base = line;
+    if let Some(prefix) = affix(ModKind::Prefix)
+        && let Some(rest) = base.strip_prefix(prefix)
+        && rest.starts_with(' ')
+    {
+        base = rest.trim_start();
+    }
+    if let Some(suffix) = affix(ModKind::Suffix)
+        && let Some(rest) = base.strip_suffix(suffix)
+        && rest.ends_with(' ')
+    {
+        base = rest.trim_end();
+    }
+    if base.len() < line.len() && !base.is_empty() {
+        let base = base.to_string();
+        item.name = Some(line.to_string());
+        item.base_type = base;
+    }
 }
 
 fn parse_header(header: &[&str]) -> Result<Item, ParseError> {

@@ -1,0 +1,10 @@
+Item Class: Gloves
+Rarity: Normal
+Gauze Wraps
+--------
+Evasion Rating: 11
+Energy Shield: 6
+--------
+Requires: Level 5
+--------
+Item Level: 7
