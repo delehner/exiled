@@ -1,7 +1,6 @@
 <script lang="ts">
   import Hint from "./Hint.svelte";
   import { formatDate, formatNumber, t, type MessageKey } from "./i18n/index.svelte";
-  import Rich from "./i18n/Rich.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
   import { textOf, textsOf, type RustText } from "./i18n/text";
   import { slotName as slotLabel } from "./i18n/names";
@@ -29,6 +28,7 @@
   import CraftPlanView from "./CraftPlanView.svelte";
   import BigNumber from "./BigNumber.svelte";
   import Chip from "./Chip.svelte";
+  import Icon from "./Icon.svelte";
   import InfoTip from "./InfoTip.svelte";
   import RangeBar from "./RangeBar.svelte";
   import CraftIcon from "./CraftIcon.svelte";
@@ -619,6 +619,7 @@
       .sort((a, b) => (a.base_value ?? 0) - (b.base_value ?? 0))[0] ?? null,
   );
   const bestCraft = $derived(view?.plans.options[0]?.plan ?? null);
+  const isUnrealistic = $derived(!!bestCraft && unrealistic(bestCraft.expected_cost));
 
   function verdict(): string | null {
     if (bestCraft && unrealistic(bestCraft.expected_cost)) {
@@ -804,7 +805,9 @@
       <button class="primary" onclick={plan} disabled={running || clickThrough || tooFewNow}>{running ? t("craft.planning") : t("craft.plan")}</button>
       {#if running}<button onclick={cancel}>{t("craft.cancel")}</button>{/if}
       {#if isSlot && slotName}
-        <button class="link" onclick={() => navigate({ view: "upgrades", slot: slotName })}>{t("craft.upgradesForSlot")}</button>
+        <button class="link" title={t("craft.upgradesForSlot")} onclick={() => navigate({ view: "upgrades", slot: slotName })}
+          ><Icon name="upgrades" size={14} />{t("upgrades.title")}</button
+        >
       {/if}
     </div>
   {:else}
@@ -861,7 +864,7 @@
           label={t("craft.vs.buy")}
           win={versus.winner === "buy"}
           ribbon={versus.winner === "buy" ? t("craft.vs.cheaper") : ""}
-          note={bestBuy ? buyLabel(bestBuy.label) : isSlot ? t("craft.noBuyPriceSlot") : t("craft.noBuyPrice")}
+          note={bestBuy ? buyLabel(bestBuy.label) : t("craft.noBuyPrice")}
         >
           {@render amount(bestBuy?.base_value ?? null)}
         </BigNumber>
@@ -875,10 +878,13 @@
           {@render amount(bestCraft?.expected_cost ?? null)}
         </BigNumber>
       </div>
-      {#if versus.winner && versus.percent > 0}
-        <p class="save"><span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}</p>
+      {#if (versus.winner && versus.percent > 0) || verdict()}
+        <p class="save">
+          {#if isUnrealistic}<Chip tone="caution" glyph="!">{t("craft.verdict.unrealisticShort")}</Chip>
+          {:else if versus.winner && versus.percent > 0}<span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}{/if}
+          {#if verdict()}<Hint tip={verdict() ?? ""} />{/if}
+        </p>
       {/if}
-      {#if verdict()}<p class="verdict">{verdict()}</p>{/if}
       {#if view.buy.length > 1}
         <details>
           <summary>{t("craft.vs.otherPrices", { count: view.buy.length })}</summary>
@@ -893,17 +899,18 @@
         </details>
       {/if}
       {#if tradeEnabled}
-        <button onclick={searchBuyPrice} disabled={searching || clickThrough}
-          >{searching ? t("craft.searching") : t("craft.searchBuy")}</button
-        >
-        <button onclick={seeListings} disabled={loadingListings || clickThrough}
-          >{loadingListings ? t("craft.searching") : t("craft.seeListings")}</button
-        >
-      {:else}
-        <p class="note">
-          <Rich text={t("craft.tradeOffLink")}
-            >{#snippet link()}<button class="link" onclick={onopensettings}>{t("craft.openSettings")}</button>{/snippet}</Rich
+        <div class="actions">
+          <button onclick={searchBuyPrice} disabled={searching || clickThrough}
+            ><Icon name="price" size={16} />{searching ? t("craft.searching") : t("craft.searchBuy")}</button
           >
+          <button onclick={seeListings} disabled={loadingListings || clickThrough}
+            ><Icon name="listings" size={16} />{loadingListings ? t("craft.searching") : t("hub.act.listings")}</button
+          >
+        </div>
+      {:else}
+        <p class="note actions">
+          {t("craft.tradeOff")}
+          <button class="ico" onclick={onopensettings} aria-label={t("craft.openSettings")} title={t("craft.openSettings")}><Icon name="settings" size={16} /></button>
         </p>
       {/if}
       {#if searchError}<p class="error">{searchError}</p>{/if}
@@ -1170,9 +1177,20 @@
     color: var(--text-muted);
   }
   .save {
-    text-align: center;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
     font-weight: 700;
     color: var(--success);
+  }
+  .ico {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
   }
   .origin {
     margin-left: 4px;
@@ -1181,9 +1199,6 @@
     color: var(--text-muted);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
-  }
-  .verdict {
-    color: var(--text);
   }
   .plans-title {
     margin: var(--space-3) 0 0;

@@ -203,7 +203,8 @@ pub struct Quote {
     /// A stackable shown from poe2scout as an estimate because poe.ninja could not be reached.
     pub ninja_unreachable: bool,
     /// poe.ninja quotes: the exchange pair the price comes from, `"exalted"` (the item's
-    /// own Exalted Orb pair) or `"divine"` (the overview's divine price at the divine rate).
+    /// own Exalted Orb pair) or `"divine"` (the overview's divine price at the divine rate);
+    /// `None` for the Divine and Exalted Orbs, priced by the rate itself.
     pub ninja_pair: Option<String>,
 }
 

@@ -199,23 +199,25 @@
 
   {#if hasBar}
   <nav class="acts" aria-label={t("app.itemActions")}>
-    {#if can("filters")}<button class="act" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters}
-      ><Icon name="filters" size={22} /><span>{t("hub.act.filters")}</span></button
+    {#if can("filters")}<button class="act ico" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters} aria-label={t("hub.act.filters")} title={t("hub.act.filters")}
+      ><Icon name="filters" size={18} /></button
     >{/if}
     {#if can("price")}<button class="act" disabled={!canAct || hub.pricing} onclick={checkPrice}
-      ><Icon name="price" size={22} /><span>{hub.pricing ? "…" : t("hub.act.price")}</span></button
+      ><Icon name="price" size={18} /><span>{hub.pricing ? "…" : t("hub.act.price")}</span></button
     >{/if}
     {#if can("listings")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")}
-      ><Icon name="listings" size={22} /><span>{t("hub.act.listings")}</span></button
+      ><Icon name="listings" size={18} /><span>{t("hub.act.listings")}</span></button
     >{/if}
     {#if can("craft")}<button
-      class="act"
+      class="act ico"
       disabled={!craftable}
+      aria-label={t("hub.act.craft")}
+      title={t("hub.act.craft")}
       onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-      ><Icon name="craft" size={22} /><span>{t("hub.act.craft")}</span></button
+      ><Icon name="craft" size={18} /></button
     >{/if}
     {#if can("buy")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")}
-      ><Icon name="buy" size={22} /><span>{t("hub.act.buy")}</span></button
+      ><Icon name="buy" size={18} /><span>{t("hub.act.buy")}</span></button
     >{/if}
     <Hint name={t("hub.acts.note")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></Hint>
   </nav>
@@ -462,15 +464,20 @@
     justify-content: center;
     gap: var(--space-2);
   }
+  /* Icon and a one-word label in a row; filters and craft are icon-only (aria-label + title). */
   .act {
-    flex: 1 1 72px;
-    max-width: 104px;
-    display: grid;
-    justify-items: center;
-    gap: 2px;
-    padding: 6px 2px;
-    min-height: 48px;
-    font-size: var(--fs-xs);
+    gap: 6px;
+    min-height: 2.25rem;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+  .act.ico {
+    width: 2.25rem;
+    padding: 0;
+  }
+  .act[aria-pressed="true"] {
+    color: var(--primary-strong);
+    border-color: var(--primary);
   }
   .links {
     display: flex;

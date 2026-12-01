@@ -179,6 +179,8 @@
   <div class="status">
     {#if hasKey === false}
       <Chip tone="bad" glyph="×">{t("agent.chip.noKey")}</Chip>
+      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
+      <Hint tip={t("agent.ownKey")} />
     {:else if hasKey}
       <Chip tone="good" glyph="✓">{t("agent.chip.keySet")}</Chip>
     {/if}
@@ -190,13 +192,6 @@
     {/if}
   </div>
   <p class="sent">{sharing ? t("agent.sentWithProgress.short") : t("agent.sent.short")} <Hint tip={sharing ? t("agent.sentWithProgress") : t("agent.sent")} name={t("common.moreInfo")} /></p>
-
-  {#if hasKey === false}
-    <p class="muted">
-      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
-      <Hint tip={t("agent.ownKey")} />
-    </p>
-  {/if}
 
   {#if !lines.length && hasKey}
     <ul class="suggest" aria-label={t("agent.suggest.label")}>
