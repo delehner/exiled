@@ -244,11 +244,20 @@ impl State {
         }
     }
 
+    /// The last check, without its price when that price is of another league than the one
+    /// in use now (Settings changed it, or the auto-detected league moved).
     fn last_checked(&self) -> Option<LastCheck> {
-        self.last_check
+        let mut check = self
+            .last_check
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+            .clone()?;
+        if let (Some(quote), Some(league)) = (&check.quote, self.pricer.current_league())
+            && !quote.league.eq_ignore_ascii_case(&league)
+        {
+            check.quote = None;
+        }
+        Some(check)
     }
 }
 

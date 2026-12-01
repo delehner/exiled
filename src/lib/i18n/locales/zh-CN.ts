@@ -522,6 +522,7 @@ export const zhCN: Catalog = {
   "quote.spread": "最便宜到第 {count} 条：{low}–{high} {unit}",
   "quote.tradeSite": "交易网站",
   "quote.volume": "成交量 {volume}",
+  "quote.volumeHour": "成交量 {volume}/小时",
   "quote.scoutEstimate": "poe2scout(估价)",
   "quote.scoutEstimateTip": "poe2scout 的数字来自近期交易,可能滞后于游戏内的通货交易所,后者的价格可能不同。如果你知道价格,请在下方输入。",
   "quote.ago": "{minutes} 分钟前",

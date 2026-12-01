@@ -522,6 +522,7 @@ export const ja: Catalog = {
   "quote.spread": "最安から {count} 番目まで：{low}–{high} {unit}",
   "quote.tradeSite": "トレードサイト",
   "quote.volume": "取引量 {volume}",
+  "quote.volumeHour": "出来高 {volume}/時",
   "quote.scoutEstimate": "poe2scout(推定)",
   "quote.scoutEstimateTip": "poe2scout の価格は最近の取引から算出され、ゲーム内の通貨取引所より遅れることがあり、価格が異なる場合があります。分かっている場合は下に自分の価格を入力してください。",
   "quote.ago": "{minutes} 分前",
