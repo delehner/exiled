@@ -310,6 +310,20 @@ mod tests {
     }
 
     #[test]
+    fn a_1440p_calibration_finds_the_corner_cells() {
+        // A real calibration at 2560×1440 (reported case): it agrees with the layout, and a
+        // press on the centre of each corner cell lands on it.
+        let c = client(2560, 1440);
+        let cal = Calibration::from_clicks(c, (1729, 820), (2505, 1102)).unwrap();
+        let g = grid(c, &[cal]);
+        let d = default_grid(c);
+        assert!((g.left - d.left).abs() < 5.0 && (g.cell_width - d.cell_width).abs() < 1.0);
+        assert_eq!(g.cell_at(1729.0, 820.0), Some(Cell { column: 0, row: 0 }));
+        assert_eq!(g.cell_at(2505.0, 1102.0), Some(Cell { column: 11, row: 4 }));
+        assert_eq!(g.cell_at(1600.0, 900.0), None);
+    }
+
+    #[test]
     fn slipped_clicks_are_refused() {
         let c = client(1920, 1080);
         assert!(Calibration::from_clicks(c, (1300, 600), (1302, 602)).is_none());
