@@ -62,7 +62,7 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 
 - [ ] **Lines:** with **Read game log** on, entering Clearfell shows "Clearfell: Defeat Beira of the Rotten Pack · WP · → The Grelwood" centered below the zone name (20% down), whole (not cut), without flicker, and the game keeps the focus; the app log has one "active guide: prompt N shown" line per prompt and no "window moves in one second" warning; the pill stays until ✓ or ✕ (or until you enter The Grelwood, which replaces it); ✓ checks the zone on the Guide tab; F2 over it shows the badge, then the prompt comes back; a level-up shows the passive point and closes once the point is spent. If nothing shows, check the 1.0 wording of `: You have entered <area>.` and the level-up line in `Client.txt` (`crates/log_watcher/src/parse.rs`).
 - [ ] **Names:** 1.0 may rename or add zones and maps: compare the areas the log writes with `crates/guide/data/campaign.json` and `maps.json` (unknown names just show nothing) and add the new ones.
-- [ ] **Place and click:** the pill does not cover the game's own top UI; **See in the guide** opens the Guide tab; clicks pass through pills without it.
+- [ ] **Place and click:** the pill does not cover the game's own top UI; clicking the pill's text opens the Guide tab; every prompt has the same two-line layout; clicks pass through pills without it.
 
 ## Loot filter: in-game checks (Denilson)
 

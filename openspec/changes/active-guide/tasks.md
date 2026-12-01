@@ -25,4 +25,5 @@
 - [x] 4.1 fmt, clippy do workspace e do app para Windows, `cargo test --workspace --exclude exiled`, `npm run check && npm run build && npm test`, `openspec validate --all --strict`
 - [x] 4.1a Correção (teste no jogo, piscar e travadas): pílula medida na largura inteira e janela dimensionada uma vez por aviso, mostrada só depois; movimentos idênticos ignorados; limite de 20 movimentos/s com aviso no log; pílula a 20% da altura, abaixo do nome da zona
 - [x] 4.1b Aviso persistente (pedido do Denilson): sem sumir por tempo; ✓ Feito e ✕ Dispensar na pílula e na lista "Avisos abertos" da aba Guia; fecha sozinho quando o log mostra a etapa feita; zona nova substitui; volta depois do selo do F2 e no próximo início do jogo
+- [x] 4.1c Mesmo padrão para todos os avisos (o da pílula de mapa): olho, duas linhas e ✓ ✕; o texto abre a aba Guia
 - [ ] 4.2 Conferir no Windows com o jogo 1.0: linhas de zona e nível, nomes das áreas do 1.0, posição da pílula, "Ver no guia", nenhum foco roubado
