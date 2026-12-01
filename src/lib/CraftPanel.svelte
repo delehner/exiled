@@ -17,6 +17,8 @@
   import type { ItemSource } from "./nav.svelte";
   import { navigate } from "./nav.svelte";
   import { customTarget } from "./craftCustomStore.svelte";
+  import CraftGroupEditor from "./CraftGroupEditor.svelte";
+  import { broaden, presetOf, toOne } from "./craftGroups";
   import { fmtIn, money as units, moneyIn, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import ListingsList from "./ListingsList.svelte";
@@ -33,11 +35,14 @@
   import { dropStats, issueMessage, issueStats, rowsOf } from "./craftIssues";
   import type {
     CraftError,
+    CraftGroup,
     CraftIssue,
     CraftPlanOption,
     CraftPlans,
     CraftRequest,
+    CraftPreset,
     CraftTarget,
+    PoolMod,
     Price,
     PriceOrigin,
     StatTarget,
@@ -111,9 +116,23 @@
     on: boolean;
   }
 
+  /** A broadened target as the view edits it. */
+  interface EditGroup {
+    id: number;
+    group: CraftGroup;
+    on: boolean;
+  }
+
   let start = $state<CraftStart | null>(null);
   let startError = $state<string | null>(null);
   let stats = $state<EditStat[]>([]);
+  let groups = $state<EditGroup[]>([]);
+  /** The group whose editor is open. */
+  let editing = $state<number | null>(null);
+  let nextGroupId = 1;
+  /** What the base can roll and the presets over it, for the group editor (nothing is searched online). */
+  let pool = $state<PoolMod[]>([]);
+  let presets = $state<CraftPreset[]>([]);
   /** Why the last plan was refused, and which row of `stats` each stat the plan was sent
    * with came from (the issues point at the sent stats). */
   let issues = $state<CraftIssue[]>([]);
@@ -186,6 +205,8 @@
         on: true,
       }));
       issues = [];
+      groups = (s.target?.groups ?? []).map((group) => ({ id: nextGroupId++, group: structuredClone($state.snapshot(group)), on: true }));
+      editing = null;
       itemLevel = s.target?.min_item_level ?? null;
       fracturedPrice = null;
       fracturedError = null;
@@ -225,7 +246,89 @@
       ...start.target,
       min_item_level: itemLevel && itemLevel > 0 ? Math.round(itemLevel) : null,
       stats: sent.stats,
+      // The plan names a group in the overlay's language.
+      groups: groups.filter((g) => g.on && g.group.members.length).map((g) => ({ ...$state.snapshot(g.group), label: groupName(g.group) })),
     };
+  }
+
+  const PRESET_NAME: Record<string, MessageKey> = {
+    elemental_resistance: "craft.preset.elemental_resistance",
+    resistance: "craft.preset.resistance",
+    attribute: "craft.preset.attribute",
+    flat_elemental_damage: "craft.preset.flat_elemental_damage",
+    flat_damage: "craft.preset.flat_damage",
+    skill_levels: "craft.preset.skill_levels",
+    elemental_damage_percent: "craft.preset.elemental_damage_percent",
+    damage_percent: "craft.preset.damage_percent",
+    life_and_energy_shield: "craft.preset.life_and_energy_shield",
+    defences: "craft.preset.defences",
+    critical: "craft.preset.critical",
+  };
+
+  /** "Elemental resistance (any)" for a preset's own mods, else "any of N mods". */
+  function groupName(g: CraftGroup): string {
+    const p = presetOf(g, presets) ?? (g.preset ? { id: g.preset } : null);
+    if (p && PRESET_NAME[p.id]) return t(PRESET_NAME[p.id]);
+    if (g.members.length === 1) return g.members[0].template;
+    return t("craft.group.custom", { n: g.members.length });
+  }
+
+  // The base's pool and presets, for the group editor and the "Broaden" button.
+  $effect(() => {
+    const base = start?.target?.base_type ?? null;
+    const level = itemLevel && itemLevel > 0 ? Math.min(100, Math.round(itemLevel)) : 82;
+    if (!base) {
+      pool = [];
+      presets = [];
+      return;
+    }
+    let stale = false;
+    invoke<PoolMod[]>("craft_mod_pool", { base, itemLevel: level })
+      .then((p) => !stale && (pool = p))
+      .catch((e) => !stale && ((pool = []), console.warn("could not read the mod pool", e)));
+    invoke<CraftPreset[]>("craft_presets", { base, itemLevel: level })
+      .then((p) => !stale && (presets = p))
+      .catch((e) => !stale && ((presets = []), console.warn("could not read the presets", e)));
+    return () => (stale = true);
+  });
+
+  /** One chip becomes a group: the first preset that lists it, its mods ticked, N = 1. */
+  function broadenStat(s: EditStat) {
+    const group = broaden(s.stat, pool, presets);
+    stats = stats.filter((x) => x !== s);
+    const id = nextGroupId++;
+    groups = [...groups, { id, group, on: s.on }];
+    editing = id;
+  }
+
+  /** A group from nothing: any elemental resistance when the base has it, else the first preset. */
+  function addGroup() {
+    const preset = presets.find((p) => p.id === "elemental_resistance") ?? presets[0];
+    const members = preset ? preset.members : [];
+    const group: CraftGroup = {
+      count: 1,
+      members: members.map((tpl) => {
+        const m = pool.find((x) => x.template === tpl && !x.desecrated);
+        return { template: tpl, min: null, max_tier: null, kind: m?.affix ?? "explicit", values: [], origin: "rolled", weight: 1 };
+      }),
+      preset: preset?.id ?? null,
+      label: null,
+    };
+    const id = nextGroupId++;
+    groups = [...groups, { id, group, on: true }];
+    editing = id;
+  }
+
+  function groupToOne(g: EditGroup) {
+    const one = toOne(g.group);
+    groups = groups.filter((x) => x !== g);
+    if (one) stats = [...stats, { stat: one, extra: [], on: g.on }];
+    editing = null;
+  }
+
+  function removeGroup(g: EditGroup) {
+    groups = groups.filter((x) => x !== g);
+    editing = null;
   }
 
   async function plan() {
@@ -379,7 +482,7 @@
     searching = true;
     searchError = null;
     try {
-      const price = await invoke<Price>("craft_buy_price", { source });
+      const price = await invoke<Price>("craft_buy_price", { source, target: groups.some((g) => g.on) ? editedTarget() : null });
       if (view) {
         view.buy = [
           ...view.buy.filter((b) => b.label !== "Trade search"),
@@ -591,9 +694,44 @@
           {:else}
             <span class="tier">{tierLabel(s.stat)}</span>
           {/if}
+          {#if s.stat.origin === "rolled" && !s.extra.length && pool.length}
+            <button class="broaden" onclick={() => broadenStat(s)} disabled={clickThrough} title={t("craft.group.broadenTitle", { mod: s.stat.template })} aria-label={t("craft.group.broadenTitle", { mod: s.stat.template })}>⇆</button>
+          {/if}
+        </li>
+      {/each}
+      {#each groups as g (g.id)}
+        {@const name = groupName(g.group)}
+        <li class="group" class:off={!g.on}>
+          <label>
+            <input type="checkbox" bind:checked={g.on} disabled={clickThrough} />
+            {t("craft.group.chip", { count: g.group.count, name })}
+          </label>
+          <button
+            class="broaden"
+            onclick={() => (editing = editing === g.id ? null : g.id)}
+            aria-expanded={editing === g.id}
+            aria-label={t("craft.group.edit", { name })}
+            title={t("craft.group.edit", { name })}>{editing === g.id ? "▴" : "▾"}</button
+          >
         </li>
       {/each}
     </ul>
+    {#each groups as g (g.id)}
+      {#if editing === g.id}
+        <CraftGroupEditor
+          group={g.group}
+          {pool}
+          {presets}
+          disabled={clickThrough}
+          onchange={(next) => (g.group = next)}
+          ontoone={() => groupToOne(g)}
+          onremove={() => removeGroup(g)}
+        />
+      {/if}
+    {/each}
+    {#if pool.length && presets.length}
+      <button class="text add-group" onclick={addGroup} disabled={clickThrough}>+ {t("craft.group.add")}</button>
+    {/if}
     {#if start.target.notes.length}
       <InfoTip label={t("craft.notesLabel")}>
         {#each textsOf(start.note_texts, start.target.notes) as n}<p>{n}</p>{/each}
@@ -887,6 +1025,21 @@
     font-size: var(--fs-xs);
     color: var(--r-magic);
     background: color-mix(in srgb, var(--r-magic) 9%, transparent);
+  }
+  .stats li.group {
+    border-style: solid;
+    border-color: var(--info);
+    color: var(--info);
+    background: color-mix(in srgb, var(--info) 9%, transparent);
+  }
+  .broaden {
+    padding: 0 4px;
+    min-width: 1.6em;
+    font-size: var(--fs-xs);
+    line-height: 1.3;
+  }
+  .add-group {
+    margin: 0 0 6px;
   }
   .stats li.bad {
     border-color: var(--danger);

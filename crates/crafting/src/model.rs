@@ -47,6 +47,8 @@ pub(crate) struct Concrete<'a> {
     pub(crate) start: &'a State,
     pub(crate) reqs: &'a [ReqC],
     pub(crate) split: &'a RollSplit,
+    /// Requirements `..n_target` are the target's slots, each filled by a different mod.
+    pub(crate) n_target: usize,
 }
 
 impl Model for Concrete<'_> {
@@ -62,11 +64,7 @@ impl Model for Concrete<'_> {
     }
 
     fn sat(&self, s: &State) -> u64 {
-        self.reqs
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| self.engine.req_met(self.ctx, r, s))
-            .fold(0, |acc, (i, _)| acc | (1 << i))
+        self.engine.met_mask(self.ctx, self.reqs, self.n_target, s)
     }
 
     fn has_free(&self, s: &State, affix: Affix) -> bool {

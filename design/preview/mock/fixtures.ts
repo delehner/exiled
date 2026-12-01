@@ -599,18 +599,40 @@ export const COMMANDS: Record<string, unknown> = {
       mod("#% increased Physical Damage", "prefix", 9, level >= 82 ? 1 : 3),
       mod("Adds # to # Physical Damage", "prefix", 9, level >= 82 ? 1 : 3),
       mod("+# to Level of all Projectile Skills", "prefix", 3, level >= 80 ? 1 : 2),
+      mod("Adds # to # Fire Damage", "prefix", 8, 1),
+      mod("Adds # to # Cold Damage", "prefix", 8, 1),
+      mod("Adds # to # Lightning Damage", "prefix", 8, 1),
       mod("#% increased Attack Speed", "suffix", 8, level >= 77 ? 1 : 2),
       mod("+#% to Critical Hit Chance", "suffix", 8, level >= 79 ? 1 : 3),
       mod("+# to Accuracy Rating", "suffix", 8, 1),
       mod("#% of Damage is taken from Mana before Life", "suffix", 3, 1, true),
     ];
   },
+  craft_presets: () => [
+    { id: "flat_elemental_damage", members: ["Adds # to # Fire Damage", "Adds # to # Cold Damage", "Adds # to # Lightning Damage"] },
+    { id: "flat_damage", members: ["Adds # to # Physical Damage", "Adds # to # Fire Damage", "Adds # to # Cold Damage", "Adds # to # Lightning Damage"] },
+    { id: "critical", members: ["+#% to Critical Hit Chance", "+#% to Critical Damage Bonus"] },
+  ],
   craft_validate_custom: (args: unknown) => {
     const t = (args as { target?: { stats: { kind: string }[] } } | undefined)?.target;
     const suffixes = t?.stats.filter((s) => s.kind === "suffix").length ?? 0;
     return suffixes > 3 ? [{ code: "too_many", affix: "suffix", max: 3, have: suffixes }] : [];
   },
-  craft_plan: CRAFT_VIEW,
+  // A broadened target is cheaper (preview numbers, not the planner's).
+  craft_plan: (args: unknown) => {
+    const t = (args as { target?: { groups?: unknown[]; stats: unknown[] } } | undefined)?.target;
+    if (!t?.groups?.length) return CRAFT_VIEW;
+    const k = 0.37;
+    const v = JSON.parse(JSON.stringify(CRAFT_VIEW));
+    const scale = (o: Record<string, unknown>) => {
+      for (const f of ["expected_cost", "cost_std_dev", "p10", "p50", "p90"]) if (typeof o[f] === "number") o[f] = (o[f] as number) * k;
+      if (Array.isArray(o.cost_quantiles)) o.cost_quantiles = (o.cost_quantiles as number[]).map((x) => x * k);
+      if (typeof o.success_chance === "number") o.success_chance = Math.min(0.95, (o.success_chance as number) / k);
+    };
+    for (const o of v.plans.options) scale(o.plan);
+    v.plans.target = { ...v.plans.target, groups: t.groups, stats: t.stats };
+    return v;
+  },
   get_guide: {
     steps: GUIDE_STEPS,
     position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },

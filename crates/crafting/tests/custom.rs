@@ -32,6 +32,7 @@ fn target(level: u32, stats: Vec<StatTarget>) -> CraftTarget {
         base_type: Some("Iron Ring".into()),
         min_item_level: Some(level),
         stats,
+        groups: Vec::new(),
         notes: Vec::new(),
     }
 }

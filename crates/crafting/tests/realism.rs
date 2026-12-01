@@ -476,3 +476,72 @@ fn real_crossbow_policy_has_a_flow_and_a_spread_within_the_budget() {
         }
     }
 }
+
+/// Broadening the real crossbow's target (change `craft-flexible-targets`): the added
+/// physical damage replaced by "any flat damage" (physical or an element) can only make the
+/// best policy cheaper, within the same time budget. Prints both costs.
+#[test]
+fn real_crossbow_broadened_target_is_never_more_expensive() {
+    let Some(league) = real_league() else {
+        eprintln!("skipped: no real league data (data/forbidden-rites/ or EXILED_CRAFTING_DATA)");
+        return;
+    };
+    let planner = EnginePlanner::from_league(&league).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../item_parser/tests/fixtures/rare_crossbow_fractured_corrupted_simple.txt");
+    let narrow = target(&fixture);
+    let request = CraftRequest {
+        top: 30,
+        time_budget_ms: Some(20_000),
+        ..CraftRequest::default()
+    };
+    let policy_mean = |t: &CraftTarget| -> (f64, std::time::Duration) {
+        let started = std::time::Instant::now();
+        let plans = planner.plans(t, &rates(), Some(1.0), &request).unwrap();
+        let best = plans
+            .options
+            .iter()
+            .filter(|o| o.policy)
+            .filter_map(|o| o.plan.expected_cost)
+            .fold(f64::INFINITY, f64::min);
+        (best, started.elapsed())
+    };
+    let (before, took_before) = policy_mean(&narrow);
+
+    let phys = "Adds # to # Physical Damage";
+    let mut broad = narrow.clone();
+    broad.stats.retain(|s| s.template != phys);
+    let members = planner
+        .presets("Gemini Crossbow", 86)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == "flat_damage")
+        .expect("flat damage preset")
+        .members;
+    assert!(
+        members.iter().any(|m| m == phys) && members.len() >= 3,
+        "{members:?}"
+    );
+    let template = narrow.stats.iter().find(|s| s.template == phys).unwrap();
+    broad.groups.push(domain::CraftGroup {
+        count: 1,
+        members: members
+            .iter()
+            .map(|m| domain::StatTarget {
+                template: m.clone(),
+                ..template.clone()
+            })
+            .collect(),
+        preset: Some("flat_damage".into()),
+        label: None,
+    });
+    let (after, took_after) = policy_mean(&broad);
+    eprintln!(
+        "crossbow best policy mean: {before:.0} ex ({took_before:?}) narrow, {after:.0} ex ({took_after:?}) with added physical broadened to any flat damage"
+    );
+    assert!(
+        took_after < std::time::Duration::from_secs(21),
+        "{took_after:?}"
+    );
+    assert!(after <= before, "{after} > {before}");
+}

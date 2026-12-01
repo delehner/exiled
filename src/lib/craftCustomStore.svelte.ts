@@ -55,6 +55,7 @@ export function customTarget(): CraftTarget {
     base_type: custom.base || null,
     min_item_level: Math.round(custom.level),
     stats,
+    groups: [],
     notes: [],
   };
 }

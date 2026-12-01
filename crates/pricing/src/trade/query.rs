@@ -13,11 +13,14 @@
 
 use std::collections::HashMap;
 
+use domain::{CraftTarget, StatTarget};
 use item_parser::{Item, ModKind, ModLine, Rarity};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity, valid_id};
+use crate::filters::{
+    GroupFilter, RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity, valid_id,
+};
 use crate::{Error, RareOptions};
 
 #[derive(Debug, Deserialize)]
@@ -257,6 +260,7 @@ impl StatIndex {
                 // base lines still carry the affix names, so they can't be used as a type.
                 base_type: (lines == 0 && item.rarity != Rarity::Magic)
                     .then(|| item.base_type.clone()),
+                groups: Vec::new(),
             },
             skipped,
         })
@@ -321,6 +325,111 @@ impl StatIndex {
                 category: category.map(str::to_string),
                 rarity: TradeRarity::Nonunique,
                 base_type: Some(item.base_type.clone()),
+                groups: Vec::new(),
+            },
+            skipped,
+        })
+    }
+
+    /// The stat id of a mod template ("+#% to Fire Resistance") in the `explicit` list, the
+    /// "(Local)" variant first on weapons and armour.
+    fn explicit_id(&self, template: &str, local: bool) -> Option<String> {
+        let text = normalize(template);
+        let local_text = local.then(|| format!("{text} (local)"));
+        local_text
+            .iter()
+            .chain([&text])
+            .find_map(|t| self.get("explicit", t))
+            .or_else(|| self.get_singular("explicit", &text))
+            .map(str::to_string)
+    }
+
+    /// The search for the finished item of a craft target (crafting's "Buy" price for a
+    /// broadened target): the base type, each wanted stat that is a plain mod as a filter, and
+    /// each broadened group as a trade `count` group with the group's `count` as minimum, so
+    /// a listing matches when the craft would have been accepted. A stat with a tier asks
+    /// for the stat only (the trade site has no tiers here); one with a minimum value asks
+    /// for it less `range_pct`. Errors when nothing in the target matches the stat list.
+    pub(crate) fn craft_target(
+        &self,
+        target: &CraftTarget,
+        options: RareOptions,
+    ) -> Result<Search, Error> {
+        let category = category(target.item_class.as_deref());
+        let local = category.is_some_and(|c| {
+            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
+        });
+        let mut skipped = Vec::new();
+        let mut filter = |stat: &StatTarget| -> Option<StatFilter> {
+            let Some(id) = self.explicit_id(&stat.template, local) else {
+                skipped.push(stat.template.clone());
+                return None;
+            };
+            let min = match (stat.max_tier, stat.min) {
+                (None, Some(v)) if v.is_finite() => Some(bounds(v, options.range_pct).0),
+                _ => None,
+            };
+            Some(StatFilter {
+                id,
+                label: stat.template.clone(),
+                enabled: true,
+                value: stat.min,
+                min,
+                max: None,
+            })
+        };
+        let mut stats: Vec<StatFilter> = Vec::new();
+        for stat in target.stats.iter().filter(|s| s.kind.is_craftable()) {
+            if let Some(f) = filter(stat)
+                && !stats.iter().any(|s| s.id == f.id)
+            {
+                stats.push(f);
+            }
+        }
+        let mut groups = Vec::new();
+        for group in &target.groups {
+            let mut members: Vec<StatFilter> = Vec::new();
+            for m in &group.members {
+                if let Some(f) = filter(m)
+                    && !members.iter().any(|s| s.id == f.id)
+                {
+                    members.push(f);
+                }
+            }
+            if members.is_empty() {
+                continue;
+            }
+            let label = group.label.clone().unwrap_or_else(|| {
+                members
+                    .iter()
+                    .map(|m| m.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            });
+            groups.push(GroupFilter {
+                label,
+                enabled: true,
+                min_count: group.count.clamp(1, members.len() as u32),
+                stats: members,
+            });
+        }
+        if stats.is_empty() && groups.is_empty() {
+            return Err(Error::NoMatchingMods { skipped });
+        }
+        Ok(Search {
+            filters: TradeFilters {
+                stats,
+                item_level: RangeFilter::default(),
+                quality: RangeFilter::default(),
+                required_level: RangeFilter::default(),
+                corrupted: ToggleFilter {
+                    enabled: false,
+                    value: false,
+                },
+                category: category.map(str::to_string),
+                rarity: TradeRarity::Nonunique,
+                base_type: target.base_type.clone(),
+                groups,
             },
             skipped,
         })
@@ -458,6 +567,23 @@ pub(crate) fn default_body(filters: &TradeFilters) -> Value {
             None => json!({ "id": s.id }),
         })
         .collect();
+    // The trade API's `count` group: at least `min` of its stats.
+    let mut stat_groups: Vec<Value> = vec![json!({ "type": "and", "filters": stats })];
+    stat_groups.extend(filters.groups.iter().filter(|g| g.enabled).filter_map(|g| {
+        let members: Vec<Value> = g
+            .stats
+            .iter()
+            .filter(|s| s.enabled)
+            .map(|s| match bounds_json(s.min, s.max) {
+                Some(value) => json!({ "id": s.id, "value": value }),
+                None => json!({ "id": s.id }),
+            })
+            .collect();
+        (!members.is_empty()).then(|| {
+            let min = g.min_count.clamp(1, members.len() as u32);
+            json!({ "type": "count", "value": { "min": min }, "filters": members })
+        })
+    }));
 
     let mut type_filters = Map::new();
     if let Some(c) = &filters.category {
@@ -499,7 +625,7 @@ pub(crate) fn default_body(filters: &TradeFilters) -> Value {
 
     let mut query = json!({
         "status": { "option": "available" },
-        "stats": [{ "type": "and", "filters": stats }],
+        "stats": stat_groups,
         "filters": Value::Object(search_filters),
     });
     if let Some(base) = &filters.base_type {
@@ -1438,5 +1564,159 @@ mod tests {
         assert_eq!(category(Some("Precursor Tablets")), Some("map.tablet"));
         assert_eq!(category(Some("Made Up")), None);
         assert_eq!(category(None), None);
+    }
+
+    // ---- broadened craft targets: the trade API's `count` group ----
+
+    fn craft_stat(template: &str) -> StatTarget {
+        StatTarget {
+            template: template.into(),
+            min: None,
+            max_tier: Some(2),
+            kind: domain::StatKind::Explicit,
+            values: Vec::new(),
+            origin: domain::StatOrigin::Rolled,
+            weight: 1.0,
+            hybrid: None,
+        }
+    }
+
+    fn craft_target(stats: Vec<StatTarget>, groups: Vec<domain::CraftGroup>) -> CraftTarget {
+        CraftTarget {
+            slot: None,
+            item_class: Some("Rings".into()),
+            base_type: Some("Sapphire Ring".into()),
+            min_item_level: Some(82),
+            stats,
+            groups,
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_broadened_group_is_a_count_group_with_the_wanted_minimum() {
+        let target = craft_target(
+            vec![craft_stat("+# to maximum Life")],
+            vec![domain::CraftGroup {
+                count: 2,
+                members: vec![
+                    craft_stat("+#% to Fire Resistance"),
+                    craft_stat("+#% to Cold Resistance"),
+                    craft_stat("+#% to Lightning Resistance"),
+                ],
+                preset: Some("elemental_resistance".into()),
+                label: None,
+            }],
+        );
+        let search = index()
+            .craft_target(&target, RareOptions::default())
+            .unwrap();
+        assert!(search.skipped.is_empty(), "{:?}", search.skipped);
+        let body = default_body(&search.filters);
+        let stats = body["query"]["stats"].as_array().unwrap();
+        assert_eq!(stats.len(), 2);
+        assert_eq!(stats[0]["type"], "and");
+        assert_eq!(stats[0]["filters"].as_array().unwrap().len(), 1);
+        assert_eq!(stats[1]["type"], "count");
+        assert_eq!(stats[1]["value"], json!({ "min": 2 }));
+        let members = stats[1]["filters"].as_array().unwrap();
+        assert_eq!(members.len(), 3);
+        assert!(members.iter().all(|m| valid_id(m["id"].as_str().unwrap())));
+        // The base type is searched too, and the whole search validates as edited filters.
+        assert_eq!(body["query"]["type"], "Sapphire Ring");
+        super::body(&search.filters).unwrap();
+    }
+
+    #[test]
+    fn members_missing_from_the_stat_list_are_skipped_and_the_count_follows() {
+        let target = craft_target(
+            Vec::new(),
+            vec![domain::CraftGroup {
+                count: 3,
+                members: vec![
+                    craft_stat("+#% to Fire Resistance"),
+                    craft_stat("+#% to Cold Resistance"),
+                    craft_stat("+# to a mod nobody has"),
+                ],
+                preset: None,
+                label: Some("resistances".into()),
+            }],
+        );
+        let search = index()
+            .craft_target(&target, RareOptions::default())
+            .unwrap();
+        assert_eq!(search.skipped, ["+# to a mod nobody has"]);
+        let group = &search.filters.groups[0];
+        assert_eq!(
+            (group.label.as_str(), group.min_count, group.stats.len()),
+            ("resistances", 2, 2)
+        );
+        // No plain stats: the `and` group is empty and the count group does the work.
+        let nothing = craft_target(Vec::new(), Vec::new());
+        assert!(matches!(
+            index().craft_target(&nothing, RareOptions::default()),
+            Err(Error::NoMatchingMods { .. })
+        ));
+    }
+
+    #[test]
+    fn a_disabled_group_and_an_empty_one_send_nothing() {
+        let mut search = index()
+            .craft_target(
+                &craft_target(
+                    vec![craft_stat("+# to maximum Life")],
+                    vec![domain::CraftGroup {
+                        count: 1,
+                        members: vec![craft_stat("+#% to Fire Resistance")],
+                        preset: None,
+                        label: None,
+                    }],
+                ),
+                RareOptions::default(),
+            )
+            .unwrap();
+        search.filters.groups[0].enabled = false;
+        let body = default_body(&search.filters);
+        assert_eq!(body["query"]["stats"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn edited_groups_are_validated() {
+        let search = index()
+            .craft_target(
+                &craft_target(
+                    Vec::new(),
+                    vec![domain::CraftGroup {
+                        count: 1,
+                        members: vec![craft_stat("+#% to Fire Resistance")],
+                        preset: None,
+                        label: None,
+                    }],
+                ),
+                RareOptions::default(),
+            )
+            .unwrap();
+        let mut f = search.filters.clone();
+        f.groups[0].min_count = 2;
+        assert!(super::body(&f).is_err(), "more than the stats it has");
+        f.groups[0].min_count = 0;
+        assert!(super::body(&f).is_err(), "at least one");
+        let mut f = search.filters;
+        f.groups[0].stats[0].id = "not an id".into();
+        assert!(super::body(&f).is_err());
+    }
+
+    #[test]
+    fn filters_from_older_uis_have_no_groups() {
+        let search = index()
+            .craft_target(
+                &craft_target(vec![craft_stat("+# to maximum Life")], Vec::new()),
+                RareOptions::default(),
+            )
+            .unwrap();
+        let mut json = serde_json::to_value(&search.filters).unwrap();
+        json.as_object_mut().unwrap().remove("groups");
+        let back: TradeFilters = serde_json::from_value(json).unwrap();
+        assert!(back.groups.is_empty());
     }
 }

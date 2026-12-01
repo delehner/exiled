@@ -26,7 +26,7 @@ pub use build_cost::{
     PriceMode, PriceSource, ProgressionStat, SlotCost, Tier, TierOutcome, TierTotal, now_secs,
     progression_fraction,
 };
-pub use filters::{RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
+pub use filters::{GroupFilter, RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 pub use page::{ListedMod, ListingsPage, SellerStatus, TradeListing};
 pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
 pub use wealth::{HeldCount, StackMode, WealthLog, WealthSnapshot, wealth_currencies};
@@ -315,6 +315,9 @@ pub enum RareSearch<'a> {
     /// A base with the item's fractured mod (crafting): base type, fractured stat, item
     /// level, not corrupted.
     FracturedBase(&'a Item),
+    /// The finished item of a craft target, its broadened groups as trade `count` groups
+    /// (crafting's "Buy" price).
+    Craft(&'a domain::CraftTarget),
 }
 
 /// One rare price lookup handed to a [`RarePriceSource`].
@@ -578,6 +581,18 @@ impl Pricer {
         }
         self.rare_quote(RareSearch::FracturedBase(item), options)
             .await
+    }
+
+    /// Price of the finished item of a craft target: base type, wanted stats, and each
+    /// broadened group as a trade `count` group (at least N of its members), so the listings
+    /// match what the craft would accept. One search and one fetch at most, through the same
+    /// rate limiter, only on the player's click.
+    pub async fn price_craft_target(
+        &self,
+        target: &domain::CraftTarget,
+        options: RareOptions,
+    ) -> Result<Quote, Error> {
+        self.rare_quote(RareSearch::Craft(target), options).await
     }
 
     /// The item's default trade search as editable filters, without searching and
@@ -1387,6 +1402,7 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            groups: Vec::new(),
         };
         let q = pricer
             .search_rare(

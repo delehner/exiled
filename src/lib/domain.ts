@@ -113,8 +113,27 @@ export interface CraftTarget {
   base_type: string | null;
   min_item_level: number | null;
   stats: StatTarget[];
+  /** Broadened targets ("at least N of these mods"); a plain stat is the group of one. Absent in targets saved before this existed. */
+  groups?: CraftGroup[];
   /** What the target leaves out and why (runes, corruption) and what the planner did with a line marked crafted. */
   notes: string[];
+}
+
+/** `domain::CraftGroup`: at least `count` mods out of `members`, whichever they are. */
+export interface CraftGroup {
+  count: number;
+  members: StatTarget[];
+  /** The preset (`craft_presets`) the members came from, when they are all of it. */
+  preset?: string | null;
+  /** How the plan names the group, in the overlay's language. */
+  label?: string | null;
+}
+
+/** `crafting::presets::Preset`: a group of pool mods that usually serve one purpose. */
+export interface CraftPreset {
+  id: string;
+  /** The pool lines (`PoolMod.template`) it includes. */
+  members: string[];
 }
 
 /** `domain::Figures`. */
@@ -484,4 +503,5 @@ export type CustomIssue =
   | { code: "tier_unreachable"; template: string; best: number }
   | { code: "too_many_origin"; origin: "fractured" | "desecrated"; max: number }
   | { code: "too_many_stats"; max: number }
-  | { code: "too_long"; max: number };
+  | { code: "too_long"; max: number }
+  | { code: "group_too_few"; count: number; available: number };

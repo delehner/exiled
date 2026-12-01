@@ -70,6 +70,7 @@ fn ring(stats: Vec<StatTarget>) -> CraftTarget {
         base_type: Some("Iron Ring".into()),
         min_item_level: None,
         stats,
+        groups: Vec::new(),
         notes: Vec::new(),
     }
 }
@@ -488,6 +489,7 @@ fn real_data_ring_plan() {
             stat("+# to maximum Life", StatKind::Prefix, None, None),
             stat("+#% to Fire Resistance", StatKind::Suffix, None, None),
         ],
+        groups: Vec::new(),
         notes: Vec::new(),
     };
     let started = std::time::Instant::now();
