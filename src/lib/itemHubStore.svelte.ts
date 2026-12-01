@@ -9,6 +9,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { describeSearchError } from "./searchError";
+import { track } from "./telemetry";
 import type { ItemSearch, ListingsPage, Quote, TradeFilters } from "./types";
 
 export type HubPanel = "none" | "filters" | "listings" | "buy";
@@ -64,11 +65,13 @@ function fail(e: unknown) {
   const d = describeSearchError(e);
   if (d.waitSecs > 0) hub.waitUntil = Date.now() + d.waitSecs * 1000;
   hub.error = d.noListings ? null : d.text;
+  if (!d.noListings) track({ type: "error_shown", code: d.waitSecs > 0 ? "rate_limited" : "trade_search" });
 }
 
 /** The listings of the item's search (the edited filters when there are any): one search and one fetch at most. */
 export async function loadListings(panel: "listings" | "buy") {
   if (hub.loading) return;
+  track({ type: "hub_action", action: "listings" });
   const seq = hub.seq;
   hub.panel = panel;
   hub.loading = true;
@@ -108,6 +111,7 @@ export async function loadDefaultSearch() {
 /** "Check price": the same lookup the hotkey runs when it is automatic; the answer arrives as a `check` event. */
 export async function checkPrice() {
   if (hub.pricing) return;
+  track({ type: "hub_action", action: "check_price" });
   hub.pricing = true;
   hub.error = null;
   try {

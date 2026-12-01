@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { track } from "./telemetry";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   import { back } from "./nav.svelte";
@@ -128,6 +129,9 @@
     }
   }
 
+  // Usage telemetry: one "generated" per visit of the view, not one per preview refresh.
+  let reportedGenerated = false;
+
   // The preview follows the choices; a slower older answer never replaces a newer one.
   $effect(() => {
     const request = source ? { source, options: sendOptions() } : null;
@@ -141,6 +145,10 @@
     invoke<FilterPreview>("filter_preview", { request })
       .then((p) => {
         if (!stale) preview = p;
+        if (!stale && !reportedGenerated) {
+          reportedGenerated = true;
+          track({ type: "filter_generated" });
+        }
       })
       .catch((e) => {
         if (!stale) {
@@ -177,8 +185,10 @@
       if (saved) {
         savedAs = saved;
         saveNote = t("filter.saved", { file: saved });
+        track({ type: "filter_saved" });
       }
     } catch (e) {
+      track({ type: "error_shown", code: "filter_save" });
       saveNote = String(e);
       saveError = true;
     } finally {

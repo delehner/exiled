@@ -198,6 +198,7 @@ fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_w
     drop(inner);
     // Not under the lock: it reads the log status itself.
     crate::gear::on_log_progress(app, &progress);
+    crate::telemetry::on_log_progress(app, &progress);
 }
 
 #[cfg(test)]

@@ -770,17 +770,31 @@ export const COMMANDS: Record<string, unknown> = {
   ],
   has_api_key: false,
   get_agent_history: [],
-  get_telemetry: {
-    state: "off",
-    terms_version: 1,
-    data_types: [],
-    accepted_at: null,
-    has_install_id: false,
-    queued: 0,
-    last_sent_at: null,
-    last_error: null,
-    weights_origin: "data",
+  // ?telemetry=on shows the state after accepting the terms with Craft and App usage on.
+  get_telemetry: () => {
+    const on = new URLSearchParams(location.search).get("telemetry") === "on";
+    return {
+      state: on ? "on" : "off",
+      terms_version: 2,
+      offered_data_types: ["crafting_outcomes", "app_usage", "gameplay"],
+      data_types: on ? ["crafting_outcomes", "app_usage"] : [],
+      accepted_at: on ? "2026-12-11T18:00:00Z" : null,
+      has_install_id: on,
+      install_id: "3f9a1c5e7b2d4086a1f3c9e5d7b20486",
+      queued: on ? 2 : 0,
+      queued_events: on ? 4 : 0,
+      last_sent_at: null,
+      last_error: null,
+      weights_origin: "data",
+    };
   },
+  get_telemetry_events: [
+    { kind: "usage", at: 1796000300, json: '{"at":1796000300,"weight":1,"character":null,"event":{"type":"hub_action","action":"check_price"}}' },
+    { kind: "usage", at: 1796000290, json: '{"at":1796000290,"weight":1,"character":null,"event":{"type":"view_time","view":"craft","secs":42}}' },
+    { kind: "usage", at: 1796000248, json: '{"at":1796000248,"weight":1,"character":null,"event":{"type":"view_opened","view":"craft"}}' },
+    { kind: "craft", at: null, json: '{"type":"check","item_class":"Rings","base":"Ruby Ring","item_level":75,"rarity":"rare","mods":[{"key":"+# to maximum Life","affix":"prefix","tier":2,"fractured":false}]}' },
+  ],
+  copy_telemetry_id: null,
   pending_update: null,
   get_wealth: WEALTH,
   get_currency_rates: {

@@ -729,6 +729,7 @@ mod tests {
             telemetry: domain::TelemetryConsent::accept(
                 "2026-12-11T00:00:00Z".into(),
                 "0123456789abcdef0123456789abcdef".into(),
+                domain::telemetry::OFFERED_DATA_TYPES,
             ),
             ui_scale_pct: 125,
             text_size_pct: 115,
