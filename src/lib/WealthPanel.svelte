@@ -10,10 +10,9 @@
   // backend values the counts with poe2scout's rates (no trade search, no clipboard) and
   // keeps the snapshots locally (wealth.json, capped). The chart is a small SVG, no library.
   import { invoke } from "@tauri-apps/api/core";
-  import { fmtNum, iconOf, loadMoney, money, short, unitOf, unitValue } from "./moneyStore.svelte";
+  import { fmtNum, iconOf, loadMoney, money, setUnit, short, unitOf, unitValue } from "./moneyStore.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Money from "./Money.svelte";
-  import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
   import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
@@ -56,7 +55,11 @@
       .catch(fail);
   });
 
-  const unit = $derived(unitOf("wealth"));
+  // Wealth switches between exalteds and divines only (the toggle by the total); the choice is
+  // the view's unit preference (`set_view_unit`), and any other saved unit reads as exalteds.
+  const EX = "Exalted Orb";
+  const DIV = "Divine Orb";
+  const unit = $derived(unitOf("wealth") === DIV ? DIV : EX);
 
   // One league only (prices and stashes don't carry over): the backend sends just the
   // league selected in Settings, so no other league's snapshots or counts reach here.
@@ -98,18 +101,24 @@
     }
   }
 
-  /** A snapshot value (in its own base unit) in the chosen unit: divines at that
-   * snapshot's divine price, other units at today's rates; null when unknown. */
-  function inUnit(v: number, s: WealthSnapshot): number | null {
-    if (unit === s.unit) return v;
-    if (unit === "Divine Orb" && s.divine_price) return v / s.divine_price;
-    const rate = money.rates && money.rates.unit === s.unit ? unitValue(unit) : null;
+  /** A snapshot value (in its own base unit) in `to`: divines at that snapshot's divine price
+   * (same league), other units at today's rates of this league only; null when unknown. */
+  function inUnit(v: number, s: WealthSnapshot, to: string = unit): number | null {
+    if (to === s.unit) return v;
+    if (to === DIV && s.divine_price) return v / s.divine_price;
+    const rates = money.rates && money.rates.unit === s.unit && sameLeague(money.rates.league, league) ? money.rates : null;
+    const rate = rates ? unitValue(to, rates) : null;
     return rate ? v / rate : null;
   }
 
+  const convertible = (to: string) => snapshots.every((s) => inUnit(1, s, to) !== null);
+  /** Both units have this league's rate for every snapshot: the toggle works. */
+  const rateOk = $derived(convertible(EX) && convertible(DIV));
   const shownUnit = $derived(
-    snapshots.length && snapshots.every((s) => inUnit(1, s) !== null) ? unit : (snapshots[0]?.unit ?? unit),
+    snapshots.length && convertible(unit) ? unit : (snapshots[0]?.unit ?? unit),
   );
+  /** The total is shown in another unit than it was valued in. */
+  const converted = $derived(snapshots.some((s) => s.unit !== shownUnit));
 
   function val(v: number | null, s: WealthSnapshot): number | null {
     if (v === null) return null;
@@ -183,16 +192,39 @@
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
   </p>
   {:else}
-  <div class="bar">
-    <UnitSelect view="wealth" />
-    {#if shownUnit !== unit}<span class="note">{t("wealth.otherUnit", { unit: short(unit), shown: short(shownUnit) })}</span>{/if}
-  </div>
-
   {#if kpis.length}
+    <div class="hero">
+      <BigNumber label={t("cost.total")} win>
+        <Money amount={kpis[0].cur} unit={shownUnit} fineDivines />
+      </BigNumber>
+      <div class="unit-pick">
+        <div class="chips" role="group" aria-label={t("wealth.unitToggle")}>
+          {#each [EX, DIV] as u (u)}
+            <button
+              type="button"
+              class:on={shownUnit === u}
+              aria-pressed={shownUnit === u}
+              aria-label={gameName(u)}
+              title={gameName(u)}
+              disabled={!rateOk}
+              onclick={() => setUnit("wealth", u)}
+            >
+              <GameIcon url={iconOf(u)} alt="" size="22px">{#snippet fallback()}{short(u)}{/snippet}</GameIcon>
+            </button>
+          {/each}
+        </div>
+        {#if !rateOk}
+          <Hint tip={t("wealth.noRate", { league, unit: gameName(shownUnit) })} />
+        {:else if converted}
+          <Hint tip={t("wealth.convertedAt", { league })} />
+        {/if}
+      </div>
+    </div>
+    {#if money.unitError}<p class="error" role="alert">{money.unitError}</p>{/if}
     <div class="kpis">
-      {#each kpis as k (k.id)}
-        <BigNumber size="md" label={k.label} win={k.id === "total"}>
-          <Money amount={k.cur} unit={shownUnit} />
+      {#each kpis.slice(1) as k (k.id)}
+        <BigNumber size="md" label={k.label}>
+          <Money amount={k.cur} unit={shownUnit} fineDivines />
         </BigNumber>
       {/each}
     </div>
@@ -202,7 +234,7 @@
           <li class:up={k.diff > 0} class:down={k.diff < 0}>
             <span class="dk">{k.label}</span>
             <span aria-hidden="true">{k.diff > 0 ? "▲" : k.diff < 0 ? "▼" : "="}</span>
-            {k.diff > 0 ? "+" : ""}<Money amount={k.diff} unit={shownUnit} />
+            {k.diff > 0 ? "+" : ""}<Money amount={k.diff} unit={shownUnit} fineDivines />
           </li>
         {/if}
       {/each}
@@ -282,12 +314,12 @@
           <tr>
             <td title={s.league ?? ""}>{dateTime(s.at)}</td>
             <td class="num" title={s.unpriced.length ? t("wealth.noPrice", { names: s.unpriced.join(", ") }) : ""}>
-              <Money amount={val(s.currency, s)} unit={shownUnit} />{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
+              <Money amount={val(s.currency, s)} unit={shownUnit} fineDivines />{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
             </td>
             <td class="num" title={s.gear === null ? t("wealth.noGearPrice") : ""}>
-              <Money amount={val(s.gear, s)} unit={shownUnit} />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
+              <Money amount={val(s.gear, s)} unit={shownUnit} fineDivines />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
             </td>
-            <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} /></td>
+            <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} fineDivines /></td>
             <td><button class="link" onclick={() => remove(s.at)} aria-label={t("wealth.delete", { date: dateTime(s.at) })}>×</button></td>
           </tr>
         {/each}
@@ -321,11 +353,37 @@
     align-items: center;
     gap: 4px;
   }
-  .bar {
-    display: flex;
-    gap: 8px;
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
     align-items: center;
-    margin: 6px 0;
+    margin: var(--space-2) 0;
+  }
+  .hero :global(.num) {
+    font-size: var(--fs-price);
+  }
+  .unit-pick {
+    display: grid;
+    gap: var(--space-1);
+    justify-items: center;
+  }
+  .chips {
+    display: flex;
+    gap: 4px;
+  }
+  .chips button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    min-height: 2.25rem;
+    padding: 2px 6px;
+    font-size: var(--fs-xs);
+  }
+  .chips button.on {
+    background: var(--surface-active);
+    border-color: var(--focus);
   }
   svg {
     width: 100%;
@@ -379,7 +437,7 @@
   }
   .kpis {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
     margin: var(--space-2) 0;
   }
