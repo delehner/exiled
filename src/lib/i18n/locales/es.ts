@@ -901,4 +901,8 @@ export const es: Catalog = {
   "cost.tierLabel": "Nivel del equipo",
   "cost.share": "A dónde va el coste",
   "cost.needLegend": "Necesidad de mejora",
+  "upgrades.spend": "Inversión",
+  "upgrades.gauge": "Gastado {spent} de {budget}",
+  "upgrades.budgetLeft": "resto del presupuesto",
+  "upgrades.perDivine": "Ganancia por divine gastado",
 };

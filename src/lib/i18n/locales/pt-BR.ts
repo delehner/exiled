@@ -901,4 +901,8 @@ export const ptBR: Catalog = {
   "cost.tierLabel": "Nível do equipamento",
   "cost.share": "Para onde vai o custo",
   "cost.needLegend": "Necessidade de melhoria",
+  "upgrades.spend": "Investimento",
+  "upgrades.gauge": "Gasto {spent} de {budget}",
+  "upgrades.budgetLeft": "sobra do orçamento",
+  "upgrades.perDivine": "Ganho por divine gasto",
 };

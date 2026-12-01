@@ -30,7 +30,7 @@
     max-width: 100%;
     padding: 1px 10px;
     border: 1px solid var(--c);
-    border-radius: 99px;
+    border-radius: 14px;
     font-size: var(--fs-xs);
     line-height: 1.4;
     color: var(--c);

@@ -901,4 +901,8 @@ export const zhCN: Catalog = {
   "cost.tierLabel": "装备档位",
   "cost.share": "成本构成",
   "cost.needLegend": "升级需求",
+  "upgrades.spend": "花费",
+  "upgrades.gauge": "已花费 {spent} / {budget}",
+  "upgrades.budgetLeft": "预算剩余",
+  "upgrades.perDivine": "每神圣石收益",
 };

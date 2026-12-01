@@ -901,4 +901,8 @@ export const ko: Catalog = {
   "cost.tierLabel": "장비 등급",
   "cost.share": "비용 구성",
   "cost.needLegend": "업그레이드 필요",
+  "upgrades.spend": "비용",
+  "upgrades.gauge": "{budget} 중 {spent} 사용",
+  "upgrades.budgetLeft": "남은 예산",
+  "upgrades.perDivine": "디바인당 이득",
 };

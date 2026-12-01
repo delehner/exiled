@@ -901,4 +901,8 @@ export const ru: Catalog = {
   "cost.tierLabel": "Уровень экипировки",
   "cost.share": "На что уходят расходы",
   "cost.needLegend": "Потребность в улучшении",
+  "upgrades.spend": "Затраты",
+  "upgrades.gauge": "Потрачено {spent} из {budget}",
+  "upgrades.budgetLeft": "остаток бюджета",
+  "upgrades.perDivine": "Прирост на божественную сферу",
 };

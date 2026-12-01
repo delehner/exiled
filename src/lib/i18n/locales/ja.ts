@@ -901,4 +901,8 @@ export const ja: Catalog = {
   "cost.tierLabel": "装備の水準",
   "cost.share": "コストの内訳",
   "cost.needLegend": "強化の必要性",
+  "upgrades.spend": "費用",
+  "upgrades.gauge": "{budget} 中 {spent} を使用",
+  "upgrades.budgetLeft": "予算の残り",
+  "upgrades.perDivine": "ディバイン当たりの上昇",
 };

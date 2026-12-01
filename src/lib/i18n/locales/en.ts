@@ -901,6 +901,10 @@ export const en = {
   "cost.tierLabel": "Gear level",
   "cost.share": "Where the cost goes",
   "cost.needLegend": "Upgrade need",
+  "upgrades.spend": "Spend",
+  "upgrades.gauge": "Spent {spent} of {budget}",
+  "upgrades.budgetLeft": "left in the budget",
+  "upgrades.perDivine": "Gain per divine spent",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;
