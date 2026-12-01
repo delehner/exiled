@@ -284,6 +284,8 @@ export interface Settings {
   launcher_enabled: boolean;
   /** Where the launcher was left; saved by the app. */
   launcher_position: WindowGeometry | null;
+  /** Start with Windows, in the tray, and follow Path of Exile 2. On by default. */
+  start_with_windows: boolean;
   /** Currency units: the global default (here) and the last unit per view (saved by the views). */
   currency_units: UnitPrefs;
   /** Overlay language (BCP 47); null = the system's, English when it is not translated. */
@@ -297,8 +299,8 @@ export interface Settings {
 /** Mirrors `settings::AssistantProvider`. */
 export type AssistantProvider = "anthropic";
 
-/** A league of the picker (`get_leagues`): poe.ninja's economy leagues merged with
- * poe2scout's, as a suggestion for the league field. */
+/** A league of the picker (`get_leagues`): the trade site's leagues merged with poe.ninja's
+ * and poe2scout's running ones; Standard and Hardcore last. Any other name can be typed. */
 export interface LeagueInfo {
   name: string;
   /** The league prices are of while the setting is blank: one at most, none when two
@@ -334,6 +336,7 @@ export const DEFAULT_SETTINGS: Settings = {
   window: null,
   launcher_enabled: true,
   launcher_position: null,
+  start_with_windows: true,
   currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   ui_language: null,
   game_language: null,

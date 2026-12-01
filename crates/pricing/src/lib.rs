@@ -371,6 +371,12 @@ pub trait RarePriceSource: Send + Sync {
     /// Loads static data (e.g. the stat list) ahead of the first check.
     fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>>;
 
+    /// The leagues the trade site searches in (its own ids), for the league list. One
+    /// request; [`Error::NotTradeable`] for a source without a trade site.
+    fn leagues(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
+        Box::pin(async { Err(Error::NotTradeable) })
+    }
+
     /// Icon URLs of the trade site's static data, by name. Loaded once per session; empty
     /// for a source without a trade site.
     fn static_icons(&self) -> BoxFuture<'_, Result<Arc<HashMap<String, String>>, Error>> {
@@ -439,7 +445,8 @@ pub fn is_trade_page_url(url: &str) -> bool {
 /// this long, so a dead aggregator doesn't stall every trade lookup.
 const SCOUT_RETRY: Duration = Duration::from_secs(60);
 
-/// A league of the picker (poe.ninja's economy leagues and poe2scout's).
+/// A league of the picker (the trade site's leagues, merged with poe.ninja's and
+/// poe2scout's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LeagueInfo {
     pub name: String,
@@ -477,6 +484,33 @@ pub struct Pricer {
     build_cache: build_cost::Cache,
     ninja: ninja::Client,
     pins: std::sync::RwLock<HashMap<(String, String), PricePin>>,
+    /// The league list (see [`Pricer::refresh_leagues`]).
+    leagues: std::sync::Mutex<LeagueState>,
+    /// One league list fetch at a time.
+    leagues_lock: tokio::sync::Mutex<()>,
+}
+
+/// The league list as last fetched.
+#[derive(Default)]
+struct LeagueState {
+    /// The trade site's last good list (kept while trade is on).
+    trade: Option<Arc<Vec<String>>>,
+    /// The last merged list a source gave.
+    merged: Vec<leagues::Listed>,
+    refreshed_at: Option<Instant>,
+    /// The list saved to disk, for when no source answers.
+    saved: Vec<String>,
+}
+
+/// The picker's view of a merged list.
+fn infos(list: Vec<leagues::Listed>) -> Vec<LeagueInfo> {
+    let default = leagues::default_league(&list).map(str::to_owned);
+    list.into_iter()
+        .map(|l| LeagueInfo {
+            current: default.as_deref() == Some(l.name.as_str()),
+            name: l.name,
+        })
+        .collect()
 }
 
 /// Most prices the player can keep typed in.
@@ -528,6 +562,8 @@ impl Pricer {
             build_cache: build_cost::Cache::default(),
             ninja: ninja::Client::new(&config_prices, &config_agent, config_refresh, config_retry),
             pins: std::sync::RwLock::new(HashMap::new()),
+            leagues: std::sync::Mutex::new(LeagueState::default()),
+            leagues_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -568,37 +604,102 @@ impl Pricer {
         self.target_league()
     }
 
-    /// The leagues for the league picker: poe.ninja's economy leagues merged with
-    /// poe2scout's, running ones first (see [`leagues::merge`]). One poe2scout request,
-    /// and one poe.ninja request when its cached list is old. Without poe.ninja, poe2scout's
-    /// list alone; an error only when neither answered. A name missing here can still be
-    /// typed in the field.
-    pub async fn leagues(&self) -> Result<Vec<LeagueInfo>, Error> {
-        let (list, _) = self.league_lists().await?;
-        let default = leagues::default_league(&list).map(str::to_owned);
-        Ok(list
-            .into_iter()
-            .map(|l| LeagueInfo {
-                current: default.as_deref() == Some(l.name.as_str()),
-                name: l.name,
-            })
-            .collect())
+    /// Seeds the league list with the one saved to disk (the last list a source gave), so
+    /// an offline start still has it. Used only while no source answers; makes no request.
+    pub fn seed_leagues(&self, names: Vec<String>) {
+        lock(&self.leagues).saved = names;
     }
 
-    /// Both league lists (poe.ninja's first: cached, and capped at a few seconds): the merged one, and poe2scout's own (for the
-    /// download) or its error. `Err` only when neither source answered.
+    /// The league list as last fetched (else as saved), running leagues first; no request.
+    /// `current` marks the league a blank League setting prices in (none when two leagues
+    /// run at once).
+    pub fn known_leagues(&self) -> Vec<LeagueInfo> {
+        let state = lock(&self.leagues);
+        if state.merged.is_empty() {
+            let saved = leagues::merge(leagues::Sources {
+                saved: Some(&state.saved),
+                ..leagues::Sources::default()
+            });
+            return infos(saved);
+        }
+        infos(state.merged.clone())
+    }
+
+    /// How long ago [`Pricer::refresh_leagues`] last ran; `None` before the first time.
+    pub fn leagues_age(&self) -> Option<Duration> {
+        lock(&self.leagues).refreshed_at.map(|at| at.elapsed())
+    }
+
+    /// Fetches the league list: the trade site's (`with_trade`: only while the player has
+    /// trade on; one request under its rate limiter) merged with poe.ninja's economy
+    /// leagues (cached) and poe2scout's running ones (see [`leagues::merge`]). One log line
+    /// per source fetched, with its count or its failure. `Ok` with the list when at least
+    /// one source answered (worth saving); `Err` when none did, the last list kept.
+    pub async fn refresh_leagues(&self, with_trade: bool) -> Result<Vec<LeagueInfo>, Error> {
+        let _one = self.leagues_lock.lock().await;
+        if with_trade {
+            match self.rare.leagues().await {
+                Ok(list) => {
+                    log::info!("league list from the trade site: {} leagues", list.len());
+                    lock(&self.leagues).trade = Some(Arc::new(list));
+                }
+                Err(Error::NotTradeable) => {}
+                Err(e) => log::warn!("league list from the trade site failed: {e}"),
+            }
+        } else {
+            // Trade off: the app never asks the trade site, and an old list of it goes.
+            lock(&self.leagues).trade = None;
+        }
+        let lists = self.league_lists().await;
+        lock(&self.leagues).refreshed_at = Some(Instant::now());
+        let (list, scout, live) = lists?;
+        if live {
+            Ok(infos(list))
+        } else {
+            Err(scout
+                .err()
+                .unwrap_or_else(|| Error::ScoutUnavailable("no answer".into())))
+        }
+    }
+
+    /// The merged league list (the trade site's last list, poe.ninja's, poe2scout's; the
+    /// saved one when none of them answered), poe2scout's own list (for the download) or
+    /// its error, and whether any source answered. `Err` only when there is no list at all.
     async fn league_lists(
         &self,
-    ) -> Result<(Vec<leagues::Listed>, Result<Vec<scout::League>, Error>), Error> {
+    ) -> Result<
+        (
+            Vec<leagues::Listed>,
+            Result<Vec<scout::League>, Error>,
+            bool,
+        ),
+        Error,
+    > {
         let ninja = self.ninja.leagues().await;
         let scout = self.scout.leagues().await;
-        if ninja.is_none()
+        match &scout {
+            Ok(list) => log::info!("league list from poe2scout: {} leagues", list.len()),
+            Err(e) => log::warn!("league list from poe2scout failed: {e}"),
+        }
+        let mut state = lock(&self.leagues);
+        let trade = state.trade.clone();
+        let live = trade.is_some() || ninja.is_some() || scout.is_ok();
+        let merged = leagues::merge(leagues::Sources {
+            trade: trade.as_deref().map(Vec::as_slice),
+            ninja: ninja.as_deref().map(Vec::as_slice),
+            scout: scout.as_deref().ok(),
+            saved: Some(&state.saved),
+        });
+        if live {
+            state.merged = merged.clone();
+        }
+        drop(state);
+        if merged.is_empty()
             && let Err(e) = scout
         {
             return Err(e);
         }
-        let merged = leagues::merge(ninja.as_deref().map(Vec::as_slice), scout.as_deref().ok());
-        Ok((merged, scout))
+        Ok((merged, scout, live))
     }
 
     /// With the League setting blank: the only current league of the merged list (see
@@ -606,7 +707,7 @@ impl Pricer {
     /// at once, or none), with poe2scout's entry for the download. When neither source
     /// answered, `detected` is left as it was.
     async fn blank_league(&self) -> Result<scout::League, Error> {
-        let (list, scout) = self.league_lists().await?;
+        let (list, scout, _) = self.league_lists().await?;
         let name = leagues::default_league(&list).map(str::to_owned);
         *lock(&self.detected) = name.clone();
         let name = name.ok_or(Error::NoLeague)?;
@@ -1924,19 +2025,103 @@ mod tests {
         let server = scout_server(leagues(&[("Old", false), ("New", true)]));
         let pricer = pricer_with(scout_config(&server.url, Duration::ZERO), fake_rare());
         assert_eq!(
-            pricer.leagues().await.unwrap(),
-            vec![
-                LeagueInfo {
-                    name: "New".into(),
-                    current: true
-                },
-                LeagueInfo {
-                    name: "Old".into(),
-                    current: false
-                },
-            ],
-            "poe.ninja unreachable: poe2scout's list alone, running leagues first"
+            pricer.refresh_leagues(false).await.unwrap(),
+            vec![LeagueInfo {
+                name: "New".into(),
+                current: true
+            }],
+            "poe.ninja unreachable: poe2scout's running leagues alone, no past league"
         );
+        assert_eq!(pricer.known_leagues().len(), 1);
+        assert!(pricer.leagues_age().is_some());
+    }
+
+    const TRADE_LEAGUES: &str = include_str!("../tests/fixtures/trade_leagues.json");
+    const TRADE_PATH: &str = "/api/trade2/data/leagues";
+
+    /// A pricer with the real trade source on a fake trade site serving the real league
+    /// list, poe2scout naming only one of the two running leagues, poe.ninja unreachable.
+    fn with_trade_site() -> (Pricer, test_server::TestServer, test_server::TestServer) {
+        let scout = scout_server(leagues(&[
+            ("Dawn of the Hunt", false),
+            ("Runes of Aldur", true),
+            ("HC Runes of Aldur", true),
+            ("Standard", false),
+        ]));
+        let trade = test_server::TestServer::start(|_, path| match path {
+            TRADE_PATH => (200, TRADE_LEAGUES.into()),
+            _ => (404, "{}".into()),
+        });
+        let config = Config {
+            trade_url: trade.url.clone(),
+            ..scout_config(&scout.url, Duration::ZERO)
+        };
+        (Pricer::new(config), trade, scout)
+    }
+
+    #[tokio::test]
+    async fn the_trade_site_gives_every_league_even_when_poe2scout_lags() {
+        let (pricer, trade, _scout) = with_trade_site();
+        let names = |l: Vec<LeagueInfo>| l.into_iter().map(|l| l.name).collect::<Vec<_>>();
+        let every = vec![
+            "Forbidden Rites",
+            "Runes of Aldur",
+            "HC Forbidden Rites",
+            "HC Runes of Aldur",
+            "Standard",
+            "Hardcore",
+        ];
+        let list = pricer.refresh_leagues(true).await.unwrap();
+        assert!(list.iter().all(|l| !l.current), "two leagues running");
+        assert_eq!(names(list), every);
+        assert_eq!(names(pricer.known_leagues()), every);
+        assert_eq!(trade.count(TRADE_PATH), 1);
+        // Two leagues running and a blank setting: nothing is guessed.
+        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
+
+        // Trade off: the trade site is never asked, and its old list goes.
+        assert_eq!(
+            names(pricer.refresh_leagues(false).await.unwrap()),
+            vec!["Runes of Aldur", "HC Runes of Aldur", "Standard"]
+        );
+        assert_eq!(trade.count(TRADE_PATH), 1);
+    }
+
+    /// `cargo test -p pricing -- --ignored live_league_list --nocapture` prints the merged
+    /// list the picker shows (trade site, poe.ninja, poe2scout).
+    #[tokio::test]
+    #[ignore]
+    async fn live_league_list() {
+        let pricer = Pricer::new(Config::default());
+        let list = pricer
+            .refresh_leagues(true)
+            .await
+            .expect("a source answers");
+        eprintln!("league list: {list:?}");
+        assert!(list.iter().any(|l| l.name == "Standard"));
+    }
+
+    #[tokio::test]
+    async fn the_saved_list_is_shown_while_no_source_answers() {
+        let down = test_server::TestServer::start(|_, _| (503, "{}".into()));
+        let config = Config {
+            trade_url: down.url.clone(),
+            ..scout_config(&down.url, Duration::ZERO)
+        };
+        let pricer = Pricer::new(config);
+        pricer.seed_leagues(vec![
+            "Forbidden Rites".into(),
+            "Runes of Aldur".into(),
+            "Standard".into(),
+        ]);
+        assert_eq!(pricer.known_leagues().len(), 3, "before any fetch");
+        assert!(
+            pricer.refresh_leagues(true).await.is_err(),
+            "nothing to save"
+        );
+        let names: Vec<String> = pricer.known_leagues().into_iter().map(|l| l.name).collect();
+        assert_eq!(names, vec!["Forbidden Rites", "Runes of Aldur", "Standard"]);
+        assert!(pricer.leagues_age().is_some(), "not asked again at once");
     }
 
     const NINJA_INDEX: &str = include_str!("fixtures/ninja_index_state.json");
@@ -1975,7 +2160,7 @@ mod tests {
         config.ninja_url = ninja.url.clone();
         config.ninja_retry = Duration::from_secs(60);
         let pricer = pricer_with(config, fake_rare());
-        let list = pricer.leagues().await.unwrap();
+        let list = pricer.refresh_leagues(false).await.unwrap();
         let names: Vec<&str> = list.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(
             names,
@@ -1986,14 +2171,13 @@ mod tests {
                 "HC Runes of Aldur",
                 "Standard",
                 "Hardcore",
-                "Dawn of the Hunt",
             ]
         );
         assert!(
             list.iter().all(|l| !l.current),
             "two leagues running: none is the blank league"
         );
-        pricer.leagues().await.unwrap();
+        pricer.refresh_leagues(false).await.unwrap();
         assert_eq!(ninja.count(INDEX), 1, "cached for ninja_refresh");
     }
 
@@ -2007,9 +2191,15 @@ mod tests {
         config.ninja_retry = Duration::from_secs(60);
         let pricer = pricer_with(config, fake_rare());
         let names = |l: Vec<LeagueInfo>| l.into_iter().map(|l| l.name).collect::<Vec<_>>();
-        assert_eq!(names(pricer.leagues().await.unwrap()), vec!["New", "Old"]);
+        assert_eq!(
+            names(pricer.refresh_leagues(false).await.unwrap()),
+            vec!["New"]
+        );
         status.store(200, std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(names(pricer.leagues().await.unwrap()), vec!["New", "Old"]);
+        assert_eq!(
+            names(pricer.refresh_leagues(false).await.unwrap()),
+            vec!["New"]
+        );
         assert_eq!(ninja.count(INDEX), 1, "not asked again within ninja_retry");
 
         // poe2scout down too: poe.ninja's list alone would do, but it is paused.
@@ -2017,12 +2207,16 @@ mod tests {
         let mut config = scout_config(&down.url, Duration::ZERO);
         config.ninja_url = ninja.url.clone();
         let pricer = pricer_with(config, fake_rare());
-        assert_eq!(pricer.leagues().await.unwrap().len(), 6, "poe.ninja alone");
+        assert_eq!(
+            pricer.refresh_leagues(false).await.unwrap().len(),
+            6,
+            "poe.ninja alone"
+        );
         let mut config = scout_config(&down.url, Duration::ZERO);
         config.ninja_url = test_server::closed_url();
         let pricer = pricer_with(config, fake_rare());
         assert!(matches!(
-            pricer.leagues().await,
+            pricer.refresh_leagues(false).await,
             Err(Error::ScoutUnavailable(_))
         ));
     }

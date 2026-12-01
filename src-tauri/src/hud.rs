@@ -182,6 +182,10 @@ fn emit(app: &AppHandle, view: &View) {
 /// Places the window near the cursor, on the cursor's monitor (the game's: the player is
 /// pointing at it), sized for `logical`, and shows it without taking the focus.
 fn show_at_cursor(app: &AppHandle, logical: (f64, f64), clickable: bool) {
+    // Only while Path of Exile 2 runs (`lifecycle`).
+    if !crate::lifecycle::in_game(app) {
+        return;
+    }
     let Some(window) = app.get_webview_window(HUD) else {
         return;
     };

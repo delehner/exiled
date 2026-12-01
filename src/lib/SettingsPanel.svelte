@@ -153,6 +153,10 @@
     save({ ...settings, launcher_enabled: e.currentTarget.checked });
   }
 
+  function onStartWithWindowsToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, start_with_windows: e.currentTarget.checked });
+  }
+
   function onLogToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, log_enabled: e.currentTarget.checked });
   }
@@ -163,10 +167,41 @@
     if (next !== settings.log_path) save({ ...settings, log_path: next });
   }
 
-  function onLeague() {
+  /** The picker's "Other…" entry: shows the field where any league name can be typed. */
+  const OTHER_LEAGUE = "\u0000other";
+  let typingLeague = $state(false);
+
+  /** Every listed league, plus the one set when no source lists it (typed by hand). */
+  const leagueChoices = $derived.by(() => {
+    const names = leagues.map((l) => l.name);
+    const set = settings.league;
+    return set && !names.some((n) => n.toLowerCase() === set.toLowerCase()) ? [set, ...names] : names;
+  });
+
+  const leagueSelected = $derived.by(() => {
+    if (typingLeague) return OTHER_LEAGUE;
+    const set = settings.league;
+    if (!set) return "";
+    return leagueChoices.find((n) => n.toLowerCase() === set.toLowerCase()) ?? set;
+  });
+
+  function onLeaguePick(e: Event & { currentTarget: HTMLSelectElement }) {
+    const value = e.currentTarget.value;
+    if (value === OTHER_LEAGUE) {
+      leagueInput = settings.league ?? "";
+      typingLeague = true;
+      return;
+    }
+    typingLeague = false;
+    const next = value === "" ? null : value;
+    if (next !== settings.league) save({ ...settings, league: next });
+  }
+
+  async function onLeague() {
     const name = leagueInput.trim();
     const next = name === "" ? null : name;
-    if (next !== settings.league) save({ ...settings, league: next });
+    if (next !== settings.league && !(await save({ ...settings, league: next }))) return;
+    typingLeague = false;
   }
 
   function onRange() {
@@ -272,19 +307,22 @@
   <Setting>
     <label class="row path">
       {t("settings.league")}
-      <input
-        type="text"
-        list="league-options"
-        bind:value={leagueInput}
-        disabled={!loaded}
-        onchange={onLeague}
-        placeholder={currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}
-        spellcheck="false"
-      />
+      <select value={leagueSelected} disabled={!loaded} onchange={onLeaguePick}>
+        <option value="">{currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}</option>
+        {#each leagueChoices as name (name)}<option value={name}>{name}</option>{/each}
+        <option value={OTHER_LEAGUE}>{t("settings.league.other")}</option>
+      </select>
+      {#if typingLeague}
+        <input
+          type="text"
+          bind:value={leagueInput}
+          disabled={!loaded}
+          onchange={onLeague}
+          aria-label={t("settings.league.other")}
+          spellcheck="false"
+        />
+      {/if}
     </label>
-    <datalist id="league-options">
-      {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
-    </datalist>
     {#snippet note()}{t("settings.league.note")}{/snippet}
   </Setting>
 
@@ -440,6 +478,19 @@
       {t("settings.launcher")}
     </label>
     {#snippet note()}{t("settings.launcher.note")}{/snippet}
+  </Setting>
+
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.start_with_windows}
+        disabled={!loaded}
+        onchange={onStartWithWindowsToggle}
+      />
+      {t("settings.startWithWindows")}
+    </label>
+    {#snippet note()}{t("settings.startWithWindows.note")}{/snippet}
   </Setting>
 
   <div id="settings-assistant" tabindex="-1"><AssistantSettings {settings} {loaded} {save} /></div>

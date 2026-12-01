@@ -20,6 +20,8 @@
 //! Modules:
 //!
 //! - [`capture`]: guided gear capture (session, slot check, gear per character).
+//! - [`lifecycle`]: the overlay follows the game (game watch state machine, background
+//!   start, the "start with Windows" entry).
 //! - [`slot`]: PoB slot names, canonical order, slot ↔ item class.
 //! - [`progress`]: the character's level and zone, from the game log (local unless the
 //!   player opts in to share it with the AI provider).
@@ -42,6 +44,7 @@ pub mod catalog;
 pub mod craft;
 pub mod guide;
 pub mod kind;
+pub mod lifecycle;
 pub mod price;
 pub mod progress;
 pub mod slot;
