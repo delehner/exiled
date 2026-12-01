@@ -79,9 +79,16 @@ impl BuildCost {
                     ideal: slot.price.ideal,
                 })
                 .collect(),
-            budget: total(self.totals.budget.value),
-            recommended: total(self.totals.recommended.value),
-            ideal: total(self.totals.ideal.value),
+            // Compared on the same slots (`BuildCost::settle`): own sums of tiers that
+            // priced different slots would put a cheaper tier above a dearer one.
+            budget: total(self.totals.budget.compared),
+            recommended: total(self.totals.recommended.compared),
+            ideal: total(self.totals.ideal.compared),
+            compared_slots: self.compared_slots,
+            not_compared: self.slots.len().saturating_sub(self.compared_slots),
+            budget_own: total(self.totals.budget.value),
+            recommended_own: total(self.totals.recommended.value),
+            ideal_own: total(self.totals.ideal.value),
             budget_missing: self.totals.budget.missing,
             recommended_missing: self.totals.recommended.missing,
             ideal_missing: self.totals.ideal.missing,
@@ -285,7 +292,10 @@ mod tests {
         let summary = cost.summary();
         assert!(summary.partial);
         assert_eq!(summary.budget_missing, 0);
-        assert_eq!(summary.budget, Some(200.0));
+        assert_eq!(summary.budget_own, Some(200.0));
+        // Not priced in every tier: out of the compared totals.
+        assert_eq!(summary.budget, Some(0.0));
+        assert_eq!((summary.compared_slots, summary.not_compared), (0, 1));
         assert_eq!(summary.slots[0].budget, Some(200.0));
         assert_eq!(summary.slots[0].recommended, None);
         assert_eq!(summary.slots[0].origin, Some(PriceOrigin::Trade));

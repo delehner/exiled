@@ -101,7 +101,9 @@ impl ToolName {
             ToolName::BuildCost => ToolSpec {
                 name: "build_cost",
                 description: "The last build price (budget, recommended and ideal per slot \
-                    and in total). Never starts a new pricing run; if there is none, tell \
+                    and in total). The totals are compared on the slots priced in all three \
+                    tiers (`not_compared` slots left out); `*_own` are each tier's own sum \
+                    and are not comparable across tiers. Never starts a new pricing run; if there is none, tell \
                     the player to click \"Price this build\".",
                 input_schema: r#"{"type":"object","properties":{}}"#,
                 network: NetworkUse::Local,

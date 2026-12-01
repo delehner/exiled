@@ -95,10 +95,19 @@ export interface BuildCostSummary {
   unit: string | null;
   divine_price: number | null;
   slots: SlotCostSummary[];
+  /** Totals compared on the same slots (priced in all three tiers): budget ≤ recommended ≤ ideal. */
   budget: number | null;
   recommended: number | null;
   ideal: number | null;
-  /** Slots left out of each total. */
+  /** Slots priced in all three tiers (the ones the totals sum). */
+  compared_slots: number;
+  /** Slots left out of the totals: not priced in every tier. */
+  not_compared: number;
+  /** Each tier's own sum over every slot it priced; never compared across tiers. */
+  budget_own: number | null;
+  recommended_own: number | null;
+  ideal_own: number | null;
+  /** Slots left out of each tier's own sum. */
   budget_missing: number;
   recommended_missing: number;
   ideal_missing: number;

@@ -228,6 +228,7 @@ Item Level: 81
             recommended_missing: 0,
             ideal_missing: 0,
             partial: false,
+            ..BuildCostSummary::default()
         };
         let p = &plan(
             &profile(),

@@ -1301,8 +1301,45 @@ fn test17_gear_searches_nest_from_budget_to_ideal() {
                 ]
             );
             assert_eq!(tiers.budget.category.as_deref(), Some("armour.gloves"));
+            // The gloves' "41% increased Evasion Rating" and desecrated "94% increased
+            // Evasion Rating": the trade list keeps desecrated mods in their own group, so
+            // Recommended asks for the explicit 41% only (at least 36%), which these very
+            // gloves have, not the 135% sum (at least 121%) that missed them.
+            assert!(item.modifiers.iter().any(|m| m.desecrated));
+            let evasion = |f: &TradeFilters| {
+                f.stats
+                    .iter()
+                    .find(|s| s.enabled && s.id == "explicit.stat_124859000")
+                    .and_then(|s| s.min)
+            };
+            assert_eq!(evasion(&tiers.recommended), Some(36.0));
+            assert_eq!(evasion(&tiers.ideal), Some(46.0));
+            // Every Recommended minimum is within what the gloves themselves have.
+            for stat in tiers.recommended.stats.iter().filter(|s| s.enabled) {
+                assert!(
+                    stat.min.unwrap_or(0.0) <= stat.value.unwrap_or(0.0),
+                    "{}",
+                    stat.id
+                );
+            }
         }
         seen += 1;
     }
     assert_eq!(seen, 3);
+}
+
+#[test]
+fn test17_summary_compares_the_tiers_on_the_same_slots() {
+    // What upgrades and the assistant read: the compared totals, never Budget above
+    // Recommended because it priced more slots.
+    let s = test17().summary();
+    let (b, r, i) = (s.budget.unwrap(), s.recommended.unwrap(), s.ideal.unwrap());
+    assert!(b <= r && r <= i, "{b} {r} {i}");
+    assert!((r - 12_889.497_703_610_87).abs() < 1e-6);
+    assert_eq!((s.compared_slots, s.not_compared), (7, 7));
+    assert!(s.partial);
+    // Each tier's own sum stays available, labelled as such.
+    assert!(s.budget_own.unwrap() > s.recommended_own.unwrap());
+    assert_eq!(s.recommended_own, s.recommended);
+    assert_eq!((s.budget_missing, s.recommended_missing), (4, 7));
 }
