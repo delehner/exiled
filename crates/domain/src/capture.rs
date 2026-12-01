@@ -24,6 +24,8 @@ use crate::slot;
 pub const CAPTURE_SLOTS: &[&str] = &[
     "Weapon 1",
     "Weapon 2",
+    "Weapon 1 Swap",
+    "Weapon 2 Swap",
     "Helmet",
     "Body Armour",
     "Gloves",
@@ -64,10 +66,12 @@ pub fn slot_fits(slot: &str, item_class: Option<&str>) -> bool {
     let Some(class) = item_class else {
         return false;
     };
-    if slot == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
+    // The weapon swap set (I/II in the game) takes what the main sets take.
+    let base = slot.trim_end_matches(" Swap");
+    if base == "Weapon 1" && OFFHAND_ONLY.contains(&class) {
         return false;
     }
-    slot::slots_for_item_class(class).contains(&slot)
+    slot::slots_for_item_class(class).contains(&base)
 }
 
 /// Who the capture belongs to: the name and class the game log gave (or the player typed
@@ -650,6 +654,9 @@ mod tests {
         assert!(slot_fits("Weapon 2", Some("Daggers")));
         assert!(!slot_fits("Weapon 1", Some("Shields")));
         assert!(!slot_fits("Weapon 1", Some("Foci")));
+        assert!(slot_fits("Weapon 1 Swap", Some("Crossbows")));
+        assert!(slot_fits("Weapon 2 Swap", Some("Shields")));
+        assert!(!slot_fits("Weapon 1 Swap", Some("Shields")));
         assert!(slot_fits("Flask 1", Some("Life Flasks")));
         assert!(slot_fits("Charm 3", Some("Charms")));
         assert!(!slot_fits("Belt", None));
@@ -668,6 +675,8 @@ mod tests {
         );
         assert_eq!(s.current(), Some("Weapon 2"));
         s.skip();
+        s.skip();
+        s.skip();
         assert_eq!(
             s.offer(item("Helmets", "H")),
             Offer::Stored {
@@ -681,8 +690,9 @@ mod tests {
     #[test]
     fn a_misfit_waits_for_confirmation_or_a_new_press() {
         let mut s = CaptureSession::full(me());
-        s.skip();
-        s.skip();
+        for _ in 0..4 {
+            s.skip();
+        }
         assert_eq!(s.current(), Some("Helmet"));
         assert_eq!(
             s.offer(item("Boots", "B")),
@@ -782,7 +792,9 @@ mod tests {
     fn walk(character: CharacterId) -> CaptureSession {
         let mut s = CaptureSession::full(character);
         s.offer(item("Crossbows", "Bow"));
-        s.skip();
+        for _ in 0..3 {
+            s.skip();
+        }
         s.offer(item("Helmets", "Hat"));
         s.mark_empty();
         while !s.is_done() {

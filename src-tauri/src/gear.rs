@@ -377,6 +377,60 @@ fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
     let _ = app.emit(GEAR_EVENT, gear.info(state));
 }
 
+/// One slot of the Build view's "current vs build" comparison.
+#[derive(Serialize)]
+pub struct SlotCompare {
+    slot: String,
+    /// The captured item (the character's), when there is one.
+    current: Option<String>,
+    current_rarity: Option<item_parser::Rarity>,
+    /// The build's item for the slot (the Path of Building one), when there is one.
+    build: Option<String>,
+    build_rarity: Option<String>,
+    /// The captured item against what the build wants of the slot (stats and weights only).
+    comparison: Option<domain::SlotComparison>,
+}
+
+/// The captured items next to the build's, slot by slot, with the stat differences. Memory
+/// only: no request, no clipboard.
+#[tauri::command]
+pub async fn compare_gear(state: tauri::State<'_, Arc<State>>) -> Result<Vec<SlotCompare>, String> {
+    let state = state.inner().clone();
+    let Some((profile, _)) = state.builds.profile_and_cost().await? else {
+        return Ok(Vec::new());
+    };
+    let (items, _) = state.builds.gear_items().unwrap_or_default();
+    let mut slots: Vec<String> = profile
+        .slots
+        .iter()
+        .flat_map(|t| t.slots.iter().cloned())
+        .chain(items.iter().map(|(s, _)| s.clone()))
+        .collect();
+    slots.sort_by_key(|s| domain::slot::slot_rank(s));
+    slots.dedup();
+    Ok(slots
+        .into_iter()
+        .map(|slot| {
+            let target = profile.slot(&slot);
+            let item = items.iter().find(|(s, _)| *s == slot).map(|(_, i)| i);
+            SlotCompare {
+                current: item.map(|i| i.name.clone().unwrap_or_else(|| i.base_type.clone())),
+                current_rarity: item.map(|i| i.rarity),
+                build: target.map(|t| t.name.clone()),
+                build_rarity: target.and_then(|t| t.rarity.clone()),
+                comparison: item.and_then(|i| upgrades::compare_slot(&profile, &slot, i)),
+                slot,
+            }
+        })
+        .collect())
+}
+
+/// The captured gear as equipped items, for the Build view's "current" side.
+#[tauri::command]
+pub fn get_current_equipment(state: tauri::State<'_, Arc<State>>) -> Vec<build::EquippedItem> {
+    state.builds.gear_equipment()
+}
+
 #[tauri::command]
 pub fn get_gear(state: tauri::State<'_, Arc<State>>) -> GearInfo {
     state.gear.info(&state)

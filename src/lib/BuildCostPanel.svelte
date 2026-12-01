@@ -47,7 +47,13 @@
     clickThrough,
     tradeEnabled,
     onopensettings,
-  }: { equipment: EquippedItem[]; clickThrough: boolean; tradeEnabled: boolean; onopensettings: () => void } = $props();
+    set = "build",
+  }: { equipment: EquippedItem[]; clickThrough: boolean; tradeEnabled: boolean; onopensettings: () => void; set?: "build" | "gear" } = $props();
+
+  /** With the gear set: the build's own price, for the gap ("X missing for the build"). */
+  let buildCost = $state<BuildCost | null>(null);
+  /** This panel's set is the one a running price run is for (the other set's events are not ours). */
+  let mine = false;
 
   let cost = $state<BuildCost | null>(null);
   let busy = $state(false);
@@ -110,21 +116,29 @@
   $effect(() => {
     // A done event that arrives before a reply below makes that reply stale.
     let doneSeen = false;
-    invoke<BuildCost | null>("get_build_cost")
+    invoke<BuildCost | null>("get_build_cost", { set })
       .then((c) => {
         if (!doneSeen) cost = c;
       })
       .catch((e) => console.warn("could not read the build cost", e));
+    if (set === "gear") {
+      invoke<BuildCost | null>("get_build_cost", { set: "build" })
+        .then((c) => (buildCost = c))
+        .catch((e) => console.warn("could not read the build cost", e));
+    }
     const unlisten = [
       listen<BuildProgress>("build-price", (e) => {
+        if (!mine) return;
         busy = true;
         progress = e.payload;
       }),
-      // `null` when the run ended without a result (error, cancelled while loading).
-      listen<BuildCost | null>("build-price-done", (e) => {
+      // `cost` is null when the run ended without a result (error, cancelled while loading).
+      listen<{ set: "build" | "gear"; cost: BuildCost | null }>("build-price-done", (e) => {
+        if (e.payload.set !== set) return;
         doneSeen = true;
-        if (e.payload) cost = e.payload;
+        if (e.payload.cost) cost = e.payload.cost;
         busy = false;
+        mine = false;
         cancelling = false;
         progress = null;
       }),
@@ -133,7 +147,8 @@
     Promise.all(unlisten)
       .then(() => invoke<BuildPriceState>("get_build_price_state"))
       .then((s) => {
-        if (!s.running || doneSeen) return;
+        if (!s.running || doneSeen || s.set !== set) return;
+        mine = true;
         busy = true;
         cancelling = s.cancelling;
         progress = s.progress;
@@ -247,18 +262,20 @@
   async function price(mode: PriceMode) {
     if (busy || clickThrough) return;
     busy = true;
+    mine = true;
     cancelling = false;
     error = null;
     cancelledEarly = false;
     progress = null;
     try {
-      cost = await invoke<BuildCost>("price_build", { mode });
+      cost = await invoke<BuildCost>("price_build", { mode, set });
     } catch (e: unknown) {
       // The backend answers "cancelled" when Cancel came before the first search.
       if (String(e) === "cancelled") cancelledEarly = true;
       else error = String(e);
     } finally {
       busy = false;
+      mine = false;
       progress = null;
     }
   }
@@ -331,6 +348,12 @@
         {:else}—{/if}
       </BigNumber>
       {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.value, cost)}</p>{/if}
+      {#if set === "gear" && total && buildCost && buildCost.unit === cost.unit}
+        {@const gap = buildCost.totals[tier].value - total.value}
+        <p class="gap" role="status">
+          {gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}
+        </p>
+      {/if}
       <div class="chips">
         {#if total?.missing}<Chip tone="caution" glyph="?">+{total.missing} {t("cost.missingSlots")}</Chip>{/if}
         {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale")}</Chip>{/if}
@@ -416,7 +439,7 @@
       <button onclick={() => price("all")} disabled={busy || clickThrough}>{t("cost.repriceAll")}</button>
     {:else}
       <button class="primary" onclick={() => price("all")} disabled={busy || clickThrough}>
-        {cost ? t("cost.repriceAll") : t("cost.priceBuild")}
+        {cost ? t("cost.repriceAll") : set === "gear" ? t("cmp.priceCurrent") : t("cost.priceBuild")}
       </button>
     {/if}
     <UnitSelect view="build_cost" />
@@ -494,6 +517,12 @@
   }
   .total > :global(.big) {
     width: 100%;
+  }
+  .gap {
+    margin: 2px 0 0;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    color: var(--warn);
   }
   .alt {
     margin: 0;
