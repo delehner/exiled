@@ -13,6 +13,8 @@ use crate::Error;
 
 /// At most this many stat filters in one search (items have far fewer mods).
 const MAX_STATS: usize = 64;
+/// At most this many `count` groups in one search.
+const MAX_GROUPS: usize = 8;
 const MAX_ID_LEN: usize = 64;
 const MAX_BASE_TYPE_LEN: usize = 128;
 /// Bounds beyond this are typos, not searches.
@@ -40,6 +42,21 @@ pub struct TradeFilters {
     pub rarity: TradeRarity,
     /// Searched base type, only for items without mods. Not editable.
     pub base_type: Option<String>,
+    /// "At least N of these stats" (the trade API's `count` stat group): a broadened craft
+    /// target. Missing in filters from older UIs = none.
+    #[serde(default)]
+    pub groups: Vec<GroupFilter>,
+}
+
+/// A trade `count` group: the listing needs at least `min_count` of the `stats`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroupFilter {
+    /// What the player sees ("2 of any elemental resistance").
+    pub label: String,
+    pub enabled: bool,
+    /// At least this many of the enabled stats.
+    pub min_count: u32,
+    pub stats: Vec<StatFilter>,
 }
 
 /// One trade stat filter.
@@ -106,6 +123,28 @@ impl TradeFilters {
                 check_bounds(stat.min, stat.max)?;
             }
         }
+        if self.groups.len() > MAX_GROUPS {
+            return invalid(format!("more than {MAX_GROUPS} stat groups"));
+        }
+        for group in &self.groups {
+            if group.stats.len() > MAX_STATS {
+                return invalid(format!("more than {MAX_STATS} stats in a group"));
+            }
+            for stat in &group.stats {
+                if !valid_id(&stat.id) {
+                    return invalid("unknown stat id".into());
+                }
+                if stat.enabled {
+                    check_bounds(stat.min, stat.max)?;
+                }
+            }
+            let enabled = group.stats.iter().filter(|s| s.enabled).count();
+            if group.enabled && (group.min_count == 0 || group.min_count as usize > enabled) {
+                return invalid(
+                    "a group needs at least one and at most as many as its stats".into(),
+                );
+            }
+        }
         if self.item_level.enabled {
             check_bounds(self.item_level.min, self.item_level.max)?;
         }
@@ -127,7 +166,8 @@ impl TradeFilters {
         {
             return invalid("invalid base type".into());
         }
-        let any_stat = self.stats.iter().any(|s| s.enabled);
+        let any_stat =
+            self.stats.iter().any(|s| s.enabled) || self.groups.iter().any(|g| g.enabled);
         if !self.stats.is_empty() && self.base_type.is_none() && !any_stat {
             return invalid("select at least one mod".into());
         }
@@ -199,6 +239,7 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            groups: Vec::new(),
         }
     }
 

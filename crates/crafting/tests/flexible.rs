@@ -354,3 +354,159 @@ fn custom_validation_checks_groups() {
             .contains(&CustomIssue::NoStats)
     );
 }
+
+// ---- real data (ignored; needs `cargo xtask crafting-data --id forbidden-rites`) ----
+
+mod real {
+    use std::path::Path;
+    use std::time::Instant;
+
+    use super::*;
+    use crafting::League;
+    use domain::CraftPlans;
+
+    struct Prices;
+
+    impl Rates for Prices {
+        fn league(&self) -> &str {
+            "test"
+        }
+        fn base_unit(&self) -> &str {
+            "Exalted Orb"
+        }
+        fn divine_price(&self) -> Option<f64> {
+            Some(400.0)
+        }
+        fn value_of(&self, currency: &str) -> Option<f64> {
+            Some(match currency {
+                "Orb of Transmutation" => 0.05,
+                "Greater Orb of Transmutation" => 0.5,
+                "Orb of Augmentation" => 0.1,
+                "Greater Orb of Augmentation" => 0.5,
+                "Regal Orb" => 0.5,
+                "Greater Regal Orb" => 2.0,
+                "Exalted Orb" => 1.0,
+                "Greater Exalted Orb" => 8.0,
+                "Orb of Alchemy" => 0.3,
+                "Chaos Orb" => 3.0,
+                "Greater Chaos Orb" => 10.0,
+                "Orb of Annulment" => 5.0,
+                "Divine Orb" => 400.0,
+                "Omen of Sinistral Exaltation" | "Omen of Dextral Exaltation" => 12.0,
+                "Omen of Whittling" => 30.0,
+                "Omen of Light" => 30.0,
+                "Omen of Sinistral Erasure" | "Omen of Dextral Erasure" => 8.0,
+                _ if currency.contains("Essence") => 1.5,
+                _ if currency.contains("Jawbone") || currency.contains("Collarbone") => 2.0,
+                _ => return None,
+            })
+        }
+    }
+
+    fn planner() -> Option<EnginePlanner> {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/forbidden-rites");
+        folder
+            .join("mods.json")
+            .is_file()
+            .then(|| EnginePlanner::from_league(&League::load(&folder).unwrap()).unwrap())
+    }
+
+    fn run(p: &EnginePlanner, label: &str, t: &CraftTarget) -> Option<CraftPlans> {
+        let request = CraftRequest {
+            top: 30,
+            time_budget_ms: Some(20_000),
+            ..CraftRequest::default()
+        };
+        let started = Instant::now();
+        let plans = match p.plans(t, &Prices, Some(1.0), &request) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("{label}: {e}");
+                return None;
+            }
+        };
+        let policy = plans
+            .options
+            .iter()
+            .filter(|o| o.policy)
+            .filter_map(|o| o.plan.expected_cost);
+        let policy = policy.fold(f64::INFINITY, f64::min);
+        let any = plans
+            .options
+            .iter()
+            .filter_map(|o| o.plan.expected_cost)
+            .fold(f64::INFINITY, f64::min);
+        eprintln!(
+            "{label}: best policy mean {policy:.0} ex, best plan mean {any:.0} ex, took {:?}, timed out {}",
+            started.elapsed(),
+            plans.timed_out
+        );
+        Some(plans)
+    }
+
+    fn members(p: &EnginePlanner, base: &str, level: u32, preset: &str) -> Vec<StatTarget> {
+        p.presets(base, level)
+            .unwrap()
+            .into_iter()
+            .find(|x| x.id == preset)
+            .unwrap_or_else(|| panic!("no preset {preset}"))
+            .members
+            .iter()
+            .map(|t| stat(t))
+            .collect()
+    }
+
+    fn group_of(p: &EnginePlanner, base: &str, level: u32, preset: &str, count: u32) -> CraftGroup {
+        CraftGroup {
+            count,
+            members: members(p, base, level, preset),
+            preset: Some(preset.into()),
+            label: None,
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the real league data; prints the cost before and after broadening"]
+    fn ring_before_and_after_broadening() {
+        let Some(p) = planner() else {
+            eprintln!("skipped: no data/forbidden-rites/");
+            return;
+        };
+        // The player's example: 2 of any elemental resistance instead of fire + cold.
+        let ring = |stats: Vec<StatTarget>, groups: Vec<CraftGroup>| CraftTarget {
+            slot: None,
+            item_class: Some("Rings".into()),
+            base_type: Some("Sapphire Ring".into()),
+            min_item_level: Some(82),
+            stats,
+            groups,
+            notes: Vec::new(),
+        };
+        let life = StatTarget {
+            max_tier: Some(2),
+            ..stat("+# to maximum Life")
+        };
+        let fire = StatTarget {
+            max_tier: Some(2),
+            ..stat("+#% to Fire Resistance")
+        };
+        let cold = StatTarget {
+            max_tier: Some(2),
+            ..stat("+#% to Cold Resistance")
+        };
+        run(
+            &p,
+            "ring life + fire + cold",
+            &ring(vec![life.clone(), fire, cold], vec![]),
+        );
+        let mut g = group_of(&p, "Sapphire Ring", 82, "elemental_resistance", 2);
+        for m in &mut g.members {
+            m.max_tier = Some(2);
+        }
+        run(
+            &p,
+            "ring life + 2 of any elemental resistance",
+            &ring(vec![life], vec![g]),
+        );
+    }
+}

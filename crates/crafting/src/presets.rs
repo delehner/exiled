@@ -56,7 +56,9 @@ const RULES: &[(&str, Rule)] = &[
         f.flat_damage() && f.tag("elemental")
     }),
     ("flat_damage", |f| f.flat_damage()),
-    ("skill_levels", |f| f.tag("gem")),
+    ("skill_levels", |f| {
+        f.stat(|s| s.ends_with("skill_gem_level_+"))
+    }),
     ("elemental_damage_percent", |f| {
         f.tag("elemental_damage") && !f.flat_damage() && f.damage_percent()
     }),
