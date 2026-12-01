@@ -216,7 +216,7 @@ Código: `src-tauri/src/inventory.rs` (`on_key`), `src-tauri/src/hud.rs` (`show_
 
 ### Requirement: Log da tecla e dos ícones
 
-Cada decisão da tecla do inventário (só o nome da tecla observada e o estado presumido) SHALL ir ao log em `debug`; cada item lembrado (célula e contagem, sem o nome) e cada exibição dos ícones (contagem de células) SHALL ir em `info`. Nenhuma outra tecla MUST ir ao log.
+Cada decisão da tecla do inventário (só a decisão e o estado presumido, nunca o nome ou o código da tecla, ADR 0012) SHALL ir ao log em `debug`; cada item lembrado (célula e contagem, sem o nome) e cada exibição dos ícones (contagem de células) SHALL ir em `info`. Nenhuma tecla apertada MUST ir ao log; só a tecla configurada, quando o hook liga.
 
 Código: `src-tauri/src/inventory.rs` (`remember`, `on_key`, `apply`), `crates/hotkey/src/watch.rs` (`key_name`)
 

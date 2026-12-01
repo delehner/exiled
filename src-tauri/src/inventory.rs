@@ -5,8 +5,9 @@
 //! An F2 press on a grid cell remembers the item however the inventory opened (its key,
 //! the stash, a vendor) and marks the inventory open; the inventory key toggles that
 //! belief and shows the icons when its press opens the inventory (`domain::inventory::
-//! Panel`). Each key decision is logged at debug level (the watched key's name only), each
-//! remembered item and each showing of the icons at info level with a count.
+//! Panel`). Each key decision is logged at debug level (the decision and the believed
+//! state, never the key: ADR 0012), each remembered item and each showing of the icons at
+//! info level with a count; `apply` names the configured key (a setting, not a press).
 //!
 //! Policy (CLAUDE.md, ADRs 0007 and 0012):
 //! - Nothing is read from the game or the screen. A cell is computed from the cursor
@@ -251,19 +252,18 @@ fn on_key(app: &AppHandle, vk: u16) {
     let Some(inv) = inventory(app) else {
         return;
     };
-    let name = hotkey::watch::key_name(vk).unwrap_or_default();
     if !inv.watching.load(Ordering::SeqCst) || !crate::lifecycle::in_game(app) {
-        log::debug!("inventory key {name}: ignored, not watching");
+        log::debug!("inventory key event: ignored, not watching");
         return;
     }
     if !crate::capture::game_is_foreground() {
-        log::debug!("inventory key {name}: ignored, the game is not in front");
+        log::debug!("inventory key event: ignored, the game is not in front");
         return;
     }
     let showing = hud::showing(app);
     if vk == hotkey::watch::VK_ESCAPE {
         // Escape closes the game's panels, the inventory included.
-        log::debug!("inventory key {name}: inventory believed closed");
+        log::debug!("inventory key event: believed closed");
         lock(&inv.panel).close();
         if matches!(
             showing,
@@ -276,13 +276,13 @@ fn on_key(app: &AppHandle, vk: u16) {
         return;
     }
     let Some(client) = game::client_rect() else {
-        log::debug!("inventory key {name}: ignored, no game window");
+        log::debug!("inventory key event: ignored, no game window");
         return;
     };
     let now = Instant::now();
     let calibrating = lock(&inv.calibrating).is_some_and(|until| now < until);
     if calibrating {
-        log::debug!("inventory key {name}: calibrating, inventory believed open");
+        log::debug!("inventory key event: calibrating, believed open");
         lock(&inv.panel).seen_open(now);
         if showing != Some(hud::Showing::Calibrate) {
             *lock(&inv.first_click) = None;
@@ -292,7 +292,7 @@ fn on_key(app: &AppHandle, vk: u16) {
     }
     // The key toggles the inventory.
     let toggle = lock(&inv.panel).key(now);
-    log::debug!("inventory key {name}: inventory believed {toggle:?}");
+    log::debug!("inventory key event: believed {toggle:?}");
     if toggle == Toggle::Closed {
         if showing == Some(hud::Showing::Inventory) {
             hud::hide(app);
@@ -321,7 +321,7 @@ fn on_key(app: &AppHandle, vk: u16) {
         })
         .unwrap_or_default();
     if cells.is_empty() {
-        log::debug!("inventory key {name}: no item remembered, no icons");
+        log::debug!("inventory key event: believed open, no item remembered");
         return;
     }
     let grid = geo::grid(client, &settings.inventory_calibration);
