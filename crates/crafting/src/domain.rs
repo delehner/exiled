@@ -15,9 +15,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ::domain::{
-    BuildProfile, CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
-    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, StatKind, StatOrigin,
-    StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
+    BuildProfile, CraftError, CraftGroup, CraftPlanOption, CraftPlanSummary, CraftPlanner,
+    CraftPlans, CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, Rates, StatKind,
+    StatOrigin, StatTarget, ToolError, ToolOutput, WeightsOrigin as DomainWeights,
 };
 
 use crate::data::{Affix, Effect, ModDef, ModKind};
@@ -26,7 +26,7 @@ use crate::evaluate::Prices;
 use crate::from_parsed::normalize;
 use crate::loader::League;
 use crate::strategies::{OptimizeRequest, Optimized, Ranked, Risk, Tiers, meets, rollable};
-use crate::target::{Requirement, Target};
+use crate::target::{Alternative, Requirement, Target};
 use crate::weights::WeightsOrigin;
 
 /// How an unpriced fractured base is listed in `unpriced`.
@@ -45,6 +45,8 @@ const DEFAULT_TOP: usize = 5;
 const DEFAULT_TIME_BUDGET: Duration = Duration::from_secs(20);
 /// Item level used when nothing narrows it (the highest a drop has in 1.0 endgame maps).
 const MAX_ITEM_LEVEL: u32 = 82;
+/// Most mods one broadened group may ask for (an item has six affixes).
+const MAX_GROUP_COUNT: u32 = 6;
 
 /// The crafting engine behind `domain::CraftPlanner`, with the label of its data.
 #[derive(Debug, Clone)]
@@ -231,12 +233,27 @@ impl EnginePlanner {
                 }
             }
         }
+        for group in &target.groups {
+            let slots = self.group_slots(
+                tags,
+                &tiers,
+                group,
+                item_level,
+                tier_tolerance,
+                &mut unmatched,
+            )?;
+            if let Some(slots) = slots {
+                requirements.extend(slots);
+            }
+        }
         if requirements.is_empty() {
-            return Err(CraftError::Unsupported(if target.stats.is_empty() {
-                "pick at least one stat to craft for".into()
-            } else {
-                "none of the target's stats is in the crafting data".into()
-            }));
+            return Err(CraftError::Unsupported(
+                if target.stats.is_empty() && target.groups.is_empty() {
+                    "pick at least one stat to craft for".into()
+                } else {
+                    "none of the target's stats is in the crafting data".into()
+                },
+            ));
         }
 
         let item_level = match item_level {
@@ -278,6 +295,61 @@ impl EnginePlanner {
             desecrated,
             notes,
         })
+    }
+
+    /// The `count` identical slots of a broadened group: each filled by any member that can
+    /// roll on the base. `None` when no member is in the data (listed in `unmatched`).
+    fn group_slots(
+        &self,
+        tags: &[String],
+        tiers: &Tiers,
+        group: &CraftGroup,
+        item_level: Option<u32>,
+        tolerance: u32,
+        unmatched: &mut Vec<String>,
+    ) -> Result<Option<Vec<Requirement>>, CraftError> {
+        let mut alts: Vec<Alternative> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
+        for member in &group.members {
+            match self.requirement(tags, tiers, member, item_level, tolerance) {
+                Ok(Some((r, _))) => {
+                    names.push(member.template.clone());
+                    for a in r.alternatives() {
+                        if !alts.iter().any(|x| x.group == a.group) {
+                            alts.push(a);
+                        }
+                    }
+                }
+                Ok(None) => unmatched.push(member.template.clone()),
+                // A member the base can't roll just isn't an option.
+                Err(CraftError::Unreachable) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if alts.is_empty() {
+            if group.members.is_empty() {
+                return Ok(None);
+            }
+            return Err(CraftError::Unreachable);
+        }
+        let count = group.count.clamp(1, MAX_GROUP_COUNT) as usize;
+        if count > alts.len() {
+            return Err(CraftError::Unsupported(format!(
+                "a group wants {count} mods but only {} of its members can roll together",
+                alts.len()
+            )));
+        }
+        let label = group
+            .label
+            .clone()
+            .unwrap_or_else(|| match names.as_slice() {
+                [one] => one.clone(),
+                [a, b] => format!("{a} / {b}"),
+                [a, b, rest @ ..] => format!("{a} / {b} / +{}", rest.len()),
+                [] => String::new(),
+            });
+        let slot = Requirement::any_of(alts, Some(label)).ok_or(CraftError::Unreachable)?;
+        Ok(Some(vec![slot; count]))
     }
 
     /// The requirement for one stat line and the tier its rolled values were mapped to
@@ -393,6 +465,7 @@ impl EnginePlanner {
             stat: stat_id,
             min_value,
             label: Some(label(stat, max_tier, min_value)),
+            or: Vec::new(),
         };
         // A minimum above every roll of the group on this base can't be met.
         let reachable = on_base.iter().any(|(d, _)| meets(tiers, d, &requirement));
@@ -463,6 +536,7 @@ impl EnginePlanner {
                     .flatten(),
                 min_value: None,
                 label: Some(format!("{} (from {names})", stat.template)),
+                or: Vec::new(),
             },
             names,
         ))

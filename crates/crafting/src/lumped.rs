@@ -95,6 +95,8 @@ pub(crate) struct Lumped<'a> {
     junk_left: HashMap<(usize, u32), Vec<f64>>,
     start: LState,
     approximate: bool,
+    /// Broadened target slots: each filled by a different mod.
+    exclusive: u64,
 }
 
 impl<'a> Lumped<'a> {
@@ -104,6 +106,7 @@ impl<'a> Lumped<'a> {
         ctx: &'a Ctx,
         start: &State,
         reqs: &[ReqC],
+        n_target: usize,
         split: &RollSplit,
     ) -> Result<Self, Error> {
         let guaranteed: Vec<usize> = engine
@@ -122,7 +125,10 @@ impl<'a> Lumped<'a> {
         candidates.dedup();
 
         // Tracked groups: the requirements', then every group of a mod touching one.
-        let mut tracked: Vec<u32> = reqs.iter().map(|r| r.group).collect();
+        let mut tracked: Vec<u32> = reqs
+            .iter()
+            .flat_map(|r| r.alts.iter().map(|a| a.group))
+            .collect();
         tracked.sort_unstable();
         tracked.dedup();
         loop {
@@ -168,11 +174,12 @@ impl<'a> Lumped<'a> {
                 junk_fr: [0; 2],
             },
             approximate: false,
+            exclusive: crate::engine::exclusive_slots(reqs, n_target),
         };
         let mut intern: HashMap<ClassKey, u16> = HashMap::new();
         let value_read = |m: usize| {
             reqs.iter()
-                .any(|r| r.min_value.is_some() && engine.req_kind_matches(ctx, r, m))
+                .any(|r| r.reads_value() && engine.req_kind_matches(ctx, r, m))
         };
         let mut class_of = |model: &mut Self, m: usize, vals: &[i32]| -> u16 {
             let inst = Inst {
@@ -456,9 +463,12 @@ impl<'a> Lumped<'a> {
 
     /// Requirements each class meets, for describing states.
     fn sat_of(&self, s: &LState) -> u64 {
-        s.rel
+        let masks: Vec<u64> = s
+            .rel
             .iter()
-            .fold(0, |acc, (c, _)| acc | self.classes[*c as usize].sat)
+            .map(|(c, _)| self.classes[*c as usize].sat)
+            .collect();
+        crate::engine::assign_slots(&masks, self.exclusive)
     }
 
     pub(crate) fn rarity(&self, s: &LState) -> Rarity {
@@ -761,7 +771,7 @@ impl Engine {
             return Err(Error::TooLarge);
         }
         let split = self.roll_split(&ctx, &reqs);
-        let model = Lumped::new(self, &ctx, &st, &reqs, &split)?;
+        let model = Lumped::new(self, &ctx, &st, &reqs, reqs.len(), &split)?;
         let ids: Vec<usize> = methods
             .iter()
             .map(|m| self.method(m))

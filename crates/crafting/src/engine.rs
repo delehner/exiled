@@ -211,15 +211,82 @@ pub(crate) struct Inst {
     pub(crate) desecrated: bool,
 }
 
-/// A requirement with its group resolved.
+/// Which slots can be filled when each mod fills at most one of the `exclusive` ones (the
+/// broadened slots of a target): the first slots a maximum matching can fill, in index
+/// order. `masks[k]` has the slots mod `k` could fill. Every other bit is set when any mod
+/// could fill it, as before (a hybrid mod meets two plain requirements).
+pub(crate) fn assign_slots(masks: &[u64], exclusive: u64) -> u64 {
+    let plain = masks.iter().fold(0, |acc, m| acc | (m & !exclusive));
+    // No two mods compete for an exclusive slot: nothing to assign.
+    let mut seen = 0u64;
+    let mut clash = false;
+    for m in masks {
+        clash |= seen & m & exclusive != 0 || (m & exclusive).count_ones() > 1;
+        seen |= m & exclusive;
+    }
+    if !clash {
+        return seen | plain;
+    }
+    fn fill(slot: usize, masks: &[u64], owner: &mut [Option<usize>], tried: &mut [bool]) -> bool {
+        for (k, m) in masks.iter().enumerate() {
+            if m & (1 << slot) == 0 || tried[k] {
+                continue;
+            }
+            tried[k] = true;
+            if owner[k].is_none_or(|o| fill(o, masks, owner, tried)) {
+                owner[k] = Some(slot);
+                return true;
+            }
+        }
+        false
+    }
+    let masks: Vec<u64> = masks.iter().map(|m| m & exclusive).collect();
+    let mut owner: Vec<Option<usize>> = vec![None; masks.len()];
+    let mut met = 0u64;
+    for slot in (0..64).filter(|s| seen & (1u64 << s) != 0) {
+        let mut tried = vec![false; masks.len()];
+        if fill(slot, &masks, &mut owner, &mut tried) {
+            met |= 1 << slot;
+        }
+    }
+    met | plain
+}
+
+/// A requirement with its groups resolved.
 #[derive(Debug, Clone)]
 pub(crate) struct ReqC {
-    pub(crate) group: u32,
-    /// The side the group's mods are on, when they all agree.
+    /// The mods that fill the slot (one for a plain requirement).
+    pub(crate) alts: Vec<AltC>,
+    /// The side the groups' mods are on, when they all agree.
     pub(crate) affix: Option<Affix>,
+}
+
+/// One mod a requirement accepts, with its group resolved.
+#[derive(Debug, Clone)]
+pub(crate) struct AltC {
+    pub(crate) group: u32,
     pub(crate) max_tier: Option<u32>,
     pub(crate) stat: Option<String>,
     pub(crate) min_value: Option<i32>,
+}
+
+/// Bits of the target's slots (`..n_target`) filled by different mods: all of them when any
+/// is broadened (a mod then counts for one slot only, whichever kind), none otherwise (a
+/// hybrid mod meeting two plain requirements meets both, as it always did).
+pub(crate) fn exclusive_slots(reqs: &[ReqC], n_target: usize) -> u64 {
+    let n = n_target.min(64);
+    if reqs.iter().take(n).any(|r| r.alts.len() > 1) {
+        if n == 64 { u64::MAX } else { (1u64 << n) - 1 }
+    } else {
+        0
+    }
+}
+
+impl ReqC {
+    /// Some alternative reads a rolled value.
+    pub(crate) fn reads_value(&self) -> bool {
+        self.alts.iter().any(|a| a.min_value.is_some())
+    }
 }
 
 /// For the exact evaluators: the value outcomes worth telling apart for each mod. Each mod's
@@ -770,16 +837,29 @@ impl Engine {
     }
 
     pub(crate) fn requirement(&self, r: &Requirement) -> Result<ReqC, Error> {
-        let group = *self.groups.get(&r.group).ok_or_else(|| Error::Unknown {
-            kind: "mod group",
-            id: r.group.clone(),
-        })?;
+        let mut alts = Vec::new();
+        let mut affix: Option<Option<Affix>> = None;
+        for a in r.alternatives() {
+            let group = *self.groups.get(&a.group).ok_or_else(|| Error::Unknown {
+                kind: "mod group",
+                id: a.group.clone(),
+            })?;
+            let side = self.group_affix(&a.group);
+            affix = Some(match affix {
+                None => side,
+                Some(prev) if prev == side => prev,
+                Some(_) => None,
+            });
+            alts.push(AltC {
+                group,
+                max_tier: a.max_tier,
+                stat: a.stat,
+                min_value: a.min_value,
+            });
+        }
         Ok(ReqC {
-            group,
-            affix: self.group_affix(&r.group),
-            max_tier: r.max_tier,
-            stat: r.stat.clone(),
-            min_value: r.min_value,
+            alts,
+            affix: affix.flatten(),
         })
     }
 
@@ -807,7 +887,11 @@ impl Engine {
     /// Group and tier match, values aside.
     /// Group and tier (on this base) match, values aside.
     pub(crate) fn req_kind_matches(&self, ctx: &Ctx, r: &ReqC, m: usize) -> bool {
-        self.mods[m].groups.contains(&r.group) && r.max_tier.is_none_or(|t| ctx.tiers[m] <= t)
+        r.alts.iter().any(|a| self.alt_kind_matches(ctx, a, m))
+    }
+
+    fn alt_kind_matches(&self, ctx: &Ctx, a: &AltC, m: usize) -> bool {
+        self.mods[m].groups.contains(&a.group) && a.max_tier.is_none_or(|t| ctx.tiers[m] <= t)
     }
 
     pub(crate) fn affix_of(&self, m: usize) -> Affix {
@@ -815,23 +899,43 @@ impl Engine {
     }
 
     pub(crate) fn req_met_by(&self, ctx: &Ctx, r: &ReqC, inst: &Inst) -> bool {
-        if !self.req_kind_matches(ctx, r, inst.m) {
-            return false;
-        }
-        match r.min_value {
-            None => true,
-            Some(min) => self
-                .stat_pos(inst.m, r.stat.as_deref())
-                .is_some_and(|i| inst.vals[i] >= min),
-        }
+        r.alts
+            .iter()
+            .filter(|a| self.alt_kind_matches(ctx, a, inst.m))
+            .any(|a| match a.min_value {
+                None => true,
+                Some(min) => self
+                    .stat_pos(inst.m, a.stat.as_deref())
+                    .is_some_and(|i| inst.vals[i] >= min),
+            })
+    }
+
+    /// Bit `i` set when requirement `i` is met by some mod of `st`, each target slot
+    /// (`..n_target`) filled by a different mod ([`assign_slots`]); later requirements, which
+    /// conditions read on their own, are met by any mod.
+    pub(crate) fn met_mask(&self, ctx: &Ctx, reqs: &[ReqC], n_target: usize, st: &State) -> u64 {
+        let masks: Vec<u64> = st
+            .mods
+            .iter()
+            .map(|i| {
+                reqs.iter()
+                    .enumerate()
+                    .filter(|(_, r)| self.req_met_by(ctx, r, i))
+                    .fold(0, |acc, (k, _)| acc | (1 << k))
+            })
+            .collect();
+        assign_slots(&masks, exclusive_slots(reqs, n_target))
     }
 
     pub(crate) fn req_met(&self, ctx: &Ctx, r: &ReqC, st: &State) -> bool {
         st.mods.iter().any(|i| self.req_met_by(ctx, r, i))
     }
 
+    /// Every slot of `reqs` is filled, each by a different mod.
     pub(crate) fn all_met(&self, ctx: &Ctx, reqs: &[ReqC], st: &State) -> bool {
-        reqs.iter().all(|r| self.req_met(ctx, r, st))
+        let n = reqs.len();
+        let full = if n >= 64 { u64::MAX } else { (1u64 << n) - 1 };
+        self.met_mask(ctx, reqs, n, st) == full
     }
 
     /// Requirements no mod could ever meet on this base (no eligible mod of the group at
@@ -1094,9 +1198,10 @@ impl Engine {
                 for (pos, &(lo, hi)) in ranges.iter().enumerate() {
                     let mut cuts: Vec<i32> = reqs
                         .iter()
-                        .filter(|r| self.req_kind_matches(ctx, r, m))
-                        .filter(|r| self.stat_pos(m, r.stat.as_deref()) == Some(pos))
-                        .filter_map(|r| r.min_value)
+                        .flat_map(|r| r.alts.iter())
+                        .filter(|a| self.alt_kind_matches(ctx, a, m))
+                        .filter(|a| self.stat_pos(m, a.stat.as_deref()) == Some(pos))
+                        .filter_map(|a| a.min_value)
                         .filter(|&t| t > lo && t <= hi)
                         .collect();
                     cuts.sort_unstable();
@@ -2079,5 +2184,31 @@ fn omen_def(method: &MethodDef, omen: &OmenDef) -> MethodDef {
         cost,
         requires: method.requires.clone(),
         effects: method.effects.clone(),
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::assign_slots;
+
+    #[test]
+    fn a_mod_fills_one_broadened_slot_only() {
+        // Slots 0 and 1 both accept mod 0 (say "all resistances"): it fills one.
+        assert_eq!(assign_slots(&[0b11], 0b11), 0b01);
+        // A second mod that only fits slot 0 pushes the first to slot 1: both are filled.
+        assert_eq!(assign_slots(&[0b11, 0b01], 0b11), 0b11);
+        assert_eq!(assign_slots(&[0b01, 0b11], 0b11), 0b11);
+        // Two mods that both fit only slot 0: one slot.
+        assert_eq!(assign_slots(&[0b01, 0b01], 0b11), 0b01);
+        // No mods, no slots.
+        assert_eq!(assign_slots(&[], 0b11), 0);
+    }
+
+    #[test]
+    fn plain_slots_keep_counting_a_mod_for_each() {
+        // A hybrid mod meeting two plain requirements meets both.
+        assert_eq!(assign_slots(&[0b11], 0), 0b11);
+        // Plain bit 2 and a broadened pair: plain is not taken by the matching.
+        assert_eq!(assign_slots(&[0b111, 0b001], 0b011), 0b111);
     }
 }

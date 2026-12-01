@@ -50,9 +50,9 @@ pub mod vendor;
 
 pub use build::{BuildProfile, SlotTarget, StatKind, StatOrigin, StatTarget};
 pub use craft::{
-    CraftError, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans, CraftRequest,
-    CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind, FlowMethodKind, FlowMod, FlowOutcome,
-    FlowStep,
+    CraftError, CraftGroup, CraftPlanOption, CraftPlanSummary, CraftPlanner, CraftPlans,
+    CraftRequest, CraftRisk, CraftSkipped, CraftTarget, Figures, FlowKind, FlowMethodKind, FlowMod,
+    FlowOutcome, FlowStep,
 };
 pub use guide::{GearProgression, GearStat, GemAction, GuidePosition, GuideStep, GuideStepKind};
 pub use price::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
