@@ -33,7 +33,7 @@ Código: `src-tauri/src/inventory.rs` (`remember`, `set_result`), `crates/domain
 
 ### Requirement: Tecla do inventário observada passivamente
 
-A tecla do inventário (padrão `I`), Esc e Espaço SHALL ser observados por um hook de baixo nível que MUST sempre passá-los adiante (`CallNextHookEx`), nunca registrados como atalho. O hook SHALL repassar só essas três teclas, só o primeiro key-down, nunca teclas injetadas, junto com se Ctrl, Alt, Shift ou Windows estava pressionado, e existir só com o jogo rodando e a opção ligada (ADRs 0012 e 0013). Nenhuma entrada MUST ser enviada ao jogo.
+A tecla do inventário (padrão `I`), Esc e Enter SHALL ser observados por um hook de baixo nível que MUST sempre passá-los adiante (`CallNextHookEx`), nunca registrados como atalho. O hook SHALL repassar só essas três teclas, só o primeiro key-down, nunca teclas injetadas, junto com se Ctrl, Alt, Shift ou Windows estava pressionado, e existir só com o jogo rodando e a opção ligada (ADRs 0012 e 0014). O Espaço (a esquiva do Path of Exile 2) MUST NOT ser observado. Nenhuma entrada MUST ser enviada ao jogo.
 
 Código: `src-tauri/src/inventory.rs` (`hook`, `apply`, `KeyDown`), `crates/hotkey/src/watch.rs` (`watched_key`, `VK_SPACE`)
 
@@ -44,20 +44,21 @@ Código: `src-tauri/src/inventory.rs` (`hook`, `apply`, `KeyDown`), `crates/hotk
 
 #### Scenario: O jogo recebe a tecla
 
-- **WHEN** o jogador aperta I, Esc ou Espaço com o hook ativo
-- **THEN** o jogo recebe a tecla normalmente (abre o inventário, fecha os painéis)
+- **WHEN** o jogador aperta I, Esc ou Enter com o hook ativo
+- **THEN** o jogo recebe a tecla normalmente (abre o inventário, fecha os painéis, abre o chat)
 
 ### Requirement: Ícones ao abrir o inventário
 
 Os ícones SHALL seguir o painel que o exiled acredita estar aberto (`domain::inventory::Panel`), com o jogo em primeiro plano. Com ele aberto, o mini HUD SHALL mostrar cada célula e slot lembrados da liga e personagem (seta e preço quando os tem, senão um ponto) e os slots equipados com preço do equipamento capturado. As regras, em ordem:
 
 - A tecla do inventário apertada sozinha SHALL abrir um painel fechado e fechar um aberto; com Ctrl, Alt, Shift ou Windows MUST NOT mudar nada.
-- Esc e Espaço ("fechar todos os painéis") SHALL sempre fechar o painel e esconder os ícones.
+- Enter SHALL abrir o chat, e Enter ou Esc SHALL fechá-lo; enquanto uma linha do chat é digitada, a tecla do inventário é uma letra e MUST NOT mudar o painel, e o Esc fecha só o chat. Um chat sem Enter nem Esc por 60 s SHALL ser tido como fechado.
+- Esc, fora do chat, SHALL sempre fechar o painel e esconder os ícones.
 - O jogo sair do primeiro plano (alt-tab, clique em outra janela, minimizar) SHALL esconder os ícones na hora; a volta do jogo SHALL mostrá-los de novo se o painel estava aberto (o jogo o mantém aberto).
 - O cursor fora da área do painel (equipamento, grade e moldura) por 4 s SHALL esconder os ícones até ele voltar à área; o painel continua aberto, e a tecla o fecha.
 - O F2 MUST NOT mudar o estado. O selo do F2 cobre os ícones enquanto aparece; eles voltam quando ele some, com o painel aberto. Um aviso do guia ativo espera atrás dos ícones.
 
-Outros painéis (mapa, social, opções) abrem com teclas que o exiled não conhece e MUST NOT ser adivinhados: um fechamento que o exiled não vê (o botão de fechar, outro painel) deixa os ícones só enquanto o cursor está sobre onde o painel estava, até o próximo Esc ou Espaço. Nada MUST ser enviado ao jogo e nada lido da tela.
+Outros painéis (mapa, social, opções) abrem com teclas que o exiled não conhece e MUST NOT ser adivinhados: um fechamento que o exiled não vê (o botão de fechar, outro painel) deixa os ícones só enquanto o cursor está sobre onde o painel estava, até o próximo Esc. Nada MUST ser enviado ao jogo e nada lido da tela.
 
 Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `AWAY_FOR`, testes), `src-tauri/src/inventory.rs` (`on_key`, `watch_panel`, `reconcile`, `show`), `src/Hud.svelte`
 
@@ -76,10 +77,20 @@ Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `AWAY_FO
 - **WHEN** o jogador aperta Esc sem o inventário aberto
 - **THEN** nada muda, e o próximo B mostra os ícones
 
-#### Scenario: Fechar com Espaço
+#### Scenario: Digitar no chat com o inventário aberto
 
-- **WHEN** o jogador abre o inventário com B e fecha todos os painéis com Espaço
-- **THEN** os ícones somem na hora e não ficam flutuando sobre o mundo do jogo
+- **WHEN** o jogador abre o inventário com B, aperta Enter, digita "trade bob", aperta Enter e depois B
+- **THEN** os "b" digitados não mudam nada, e o último B fecha o inventário e esconde os ícones
+
+#### Scenario: Esc no chat
+
+- **WHEN** o inventário está aberto, o jogador abre o chat com Enter e o fecha com Esc
+- **THEN** só o chat fecha: os ícones continuam, e o próximo B os esconde
+
+#### Scenario: Esquiva com Espaço
+
+- **WHEN** o jogador se esquiva com Espaço com o inventário aberto
+- **THEN** nada muda nos ícones (o Espaço não é observado)
 
 #### Scenario: Alt-tab
 
@@ -109,7 +120,7 @@ Código: `src-tauri/src/inventory.rs` (`remember`, `on_key`, `watch_panel`, `sho
 
 #### Scenario: Diagnóstico
 
-- **WHEN** o jogador aperta F2 sobre um item da grade, abre o inventário com a tecla e fecha com Espaço
+- **WHEN** o jogador aperta F2 sobre um item da grade, abre o inventário com a tecla e fecha com Esc
 - **THEN** o log tem uma linha `info` "item remembered", uma "icons shown" com o número de lugares e uma `debug` "close signal", sem dizer qual tecla
 
 ### Requirement: Ícones do inventário em pílula
@@ -162,9 +173,14 @@ Código: `src-tauri/src/hud.rs` (`hud_icons_fit`, `icon_hit`, `set_icons_clickab
 
 O clique num ícone SHALL abrir o overlay na tela do item com o item e o resultado guardados daquele F2, sem tirar o foco do jogo e sem rodar as ações do aperto. Ele MUST NOT fazer busca nova; buscar de novo só pelo botão da tela do item, no clique do jogador. No slot com preço do equipamento capturado, o clique SHALL abrir a aba Build.
 
-Código: `src-tauri/src/inventory.rs` (`inventory_open`), `src/Hud.svelte`, `src/App.svelte` (`stored`, `open-build`)
+Código: `inventory.rs` (`inventory_open`), `overlay.rs` (`show_without_focus`), `Hud.svelte`, `App.svelte`
 
 #### Scenario: Clique no ícone de um frasco
 
 - **WHEN** o jogador clica no ícone de um frasco lembrado com preço
 - **THEN** o overlay abre na tela do item com esse frasco e o preço guardado, nenhuma busca vai ao trade e o jogo continua em primeiro plano
+
+#### Scenario: O overlay só ganha o foco no clique dentro dele
+
+- **WHEN** o overlay abriu pelo clique num ícone e o jogador volta a apertar teclas no jogo
+- **THEN** as teclas vão ao jogo, os ícones continuam, e o overlay só recebe o foco se o jogador clicar dentro dele

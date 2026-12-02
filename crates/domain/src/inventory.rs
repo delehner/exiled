@@ -400,14 +400,21 @@ pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
 /// comes back (the panel itself may still be open).
 pub const AWAY_FOR: Duration = Duration::from_secs(4);
 
+/// A chat line being typed is believed to end after this long without Enter or Escape
+/// (a chat closed in a way exiled cannot observe, such as a click on the game world).
+pub const CHAT_FOR: Duration = Duration::from_secs(60);
+
 /// What the inventory panel is believed to be (change `inventory-icons-follow-panel`).
 ///
 /// exiled cannot see the game's panel: it follows what the player does, observed
 /// passively, and any sign of a close wins.
 ///
 /// - The inventory key, pressed alone with the game in front, opens a closed panel and
-///   closes an open one.
-/// - Escape and Space (the game's "close all panels") always close it.
+///   closes an open one, except while a chat line is being typed.
+/// - Enter opens the chat, and Enter or Escape closes it (Escape then closes only the
+///   chat); while the chat is open, the inventory key types a letter and changes nothing.
+///   A chat left open is believed closed after [`CHAT_FOR`].
+/// - Escape, outside the chat, always closes the panel.
 /// - The game leaving the foreground (alt-tab, a click on another window, minimize) hides
 ///   the icons at once; the panel stays open in the game, so they come back when the game
 ///   is in front again.
@@ -419,6 +426,8 @@ pub const AWAY_FOR: Duration = Duration::from_secs(4);
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
     state: PanelState,
+    /// The chat was opened then (Enter), and has not been closed since.
+    chat: Option<Instant>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -438,8 +447,10 @@ pub enum Signal {
     /// The inventory key went down alone (no Ctrl, Alt, Shift or Windows key) with the game
     /// in front.
     InventoryKey,
-    /// Escape or Space went down with the game in front.
-    CloseKey,
+    /// Escape went down with the game in front.
+    Escape,
+    /// Enter went down with the game in front (opens or sends the chat line).
+    Enter,
     /// The game window became (`true`) or stopped being (`false`) the foreground window; a
     /// minimized game is not.
     Foreground(bool),
@@ -467,15 +478,36 @@ impl Panel {
         matches!(self.state, PanelState::Open { hidden: false, .. })
     }
 
+    /// A chat line is believed to be typed at `now`.
+    pub fn in_chat(&self, now: Instant) -> bool {
+        self.chat
+            .is_some_and(|since| now.saturating_duration_since(since) < CHAT_FOR)
+    }
+
     /// Applies `signal` at `now`.
     pub fn signal(&mut self, signal: Signal, now: Instant) -> Change {
         let was = self.shows();
+        let chat = self.in_chat(now);
+        if !chat {
+            self.chat = None;
+        }
         self.state = match (self.state, signal) {
+            // The chat: Enter opens or sends it, Escape closes it; the keys typed in it
+            // are letters, not the inventory key.
+            (state, Signal::Enter) => {
+                self.chat = if chat { None } else { Some(now) };
+                state
+            }
+            (state, Signal::Escape) if chat => {
+                self.chat = None;
+                state
+            }
+            (state, Signal::InventoryKey) if chat => state,
             (PanelState::Closed, Signal::InventoryKey) => PanelState::Open {
                 near: now,
                 hidden: false,
             },
-            (_, Signal::InventoryKey | Signal::CloseKey) => PanelState::Closed,
+            (_, Signal::InventoryKey | Signal::Escape) => PanelState::Closed,
             (PanelState::Open { .. }, Signal::Foreground(false)) => PanelState::Background,
             (PanelState::Background, Signal::Foreground(true)) => PanelState::Open {
                 near: now,
@@ -498,9 +530,10 @@ impl Panel {
         }
     }
 
-    /// The game closed, or the icons were turned off: closed.
+    /// The game closed, or the icons were turned off: closed, no chat.
     pub fn reset(&mut self) {
         self.state = PanelState::Closed;
+        self.chat = None;
     }
 }
 
@@ -775,7 +808,7 @@ mod tests {
         let t = Instant::now();
         let mut p = Panel::default();
         p.signal(Signal::InventoryKey, t);
-        assert_eq!(p.signal(Signal::CloseKey, t + secs(1)), Change::Hide);
+        assert_eq!(p.signal(Signal::Escape, t + secs(1)), Change::Hide);
         // Closed for sure: the next press is an open.
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Show);
     }
@@ -784,22 +817,59 @@ mod tests {
     fn escape_while_closed_changes_nothing() {
         let t = Instant::now();
         let mut p = Panel::default();
-        assert_eq!(p.signal(Signal::CloseKey, t), Change::Keep);
+        assert_eq!(p.signal(Signal::Escape, t), Change::Keep);
         assert!(!p.is_open());
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(1)), Change::Show);
     }
 
     #[test]
-    fn space_closes_every_panel() {
-        // The reported case: closing with Space left the icons over the game world.
+    fn letters_typed_in_the_chat_are_not_the_key() {
+        // B, Enter, "b b" typed in the chat, Enter, B: the panel opened by the first B is
+        // closed by the last one, whatever was typed.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        assert_eq!(p.signal(Signal::InventoryKey, t), Change::Show);
+        assert_eq!(p.signal(Signal::Enter, t + secs(1)), Change::Keep);
+        assert!(p.in_chat(t + secs(1)));
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Keep);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Keep);
+        assert!(p.shows());
+        assert_eq!(p.signal(Signal::Enter, t + secs(4)), Change::Keep);
+        assert!(!p.in_chat(t + secs(4)));
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(5)), Change::Hide);
+        // Closed: a chat line with b in it does not open it either.
+        p.signal(Signal::Enter, t + secs(6));
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(7)), Change::Keep);
+        p.signal(Signal::Enter, t + secs(8));
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(9)), Change::Show);
+    }
+
+    #[test]
+    fn escape_in_the_chat_closes_only_the_chat() {
         let t = Instant::now();
         let mut p = Panel::default();
         p.signal(Signal::InventoryKey, t);
-        assert_eq!(p.signal(Signal::CloseKey, t + secs(5)), Change::Hide);
-        assert!(!p.is_open());
-        // And the key opens again, in step.
-        assert_eq!(p.signal(Signal::InventoryKey, t + secs(6)), Change::Show);
-        assert_eq!(p.signal(Signal::InventoryKey, t + secs(7)), Change::Hide);
+        p.signal(Signal::Enter, t + secs(1));
+        assert_eq!(p.signal(Signal::Escape, t + secs(2)), Change::Keep);
+        assert!(p.shows() && !p.in_chat(t + secs(2)));
+        // Out of the chat, the key closes the panel and Escape would too.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Hide);
+        p.signal(Signal::InventoryKey, t + secs(4));
+        assert_eq!(p.signal(Signal::Escape, t + secs(5)), Change::Hide);
+    }
+
+    #[test]
+    fn a_chat_left_open_ends_by_itself() {
+        // The chat closed unseen (a click on the game world): after CHAT_FOR the key counts
+        // again.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::Enter, t);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(5)), Change::Keep);
+        assert_eq!(p.signal(Signal::InventoryKey, t + CHAT_FOR), Change::Show);
+        // That stale chat is gone: the next Enter opens a new one.
+        p.signal(Signal::Enter, t + CHAT_FOR + secs(1));
+        assert!(p.in_chat(t + CHAT_FOR + secs(2)));
     }
 
     #[test]
@@ -849,7 +919,7 @@ mod tests {
             p.signal(Signal::Foreground(true), t + secs(60)),
             Change::Show
         );
-        assert_eq!(p.signal(Signal::CloseKey, t + secs(61)), Change::Hide);
+        assert_eq!(p.signal(Signal::Escape, t + secs(61)), Change::Hide);
         // Minimized while closed, restored: still closed.
         p.signal(Signal::Foreground(false), t + secs(62));
         assert_eq!(
@@ -891,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unseen_close_shows_only_over_the_panel_and_space_resyncs() {
+    fn an_unseen_close_shows_only_over_the_panel_and_escape_resyncs() {
         // The player closes the inventory with a mouse click exiled cannot see: the icons
         // stay only while the cursor is on where the panel was, and hide once it leaves.
         let t = Instant::now();
@@ -902,8 +972,8 @@ mod tests {
             p.signal(Signal::Cursor(false), t + secs(1) + AWAY_FOR),
             Change::Hide
         );
-        // Space (or Escape) is a close for sure: in step again.
-        p.signal(Signal::CloseKey, t + secs(30));
+        // Escape is a close for sure: in step again.
+        p.signal(Signal::Escape, t + secs(30));
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(31)), Change::Show);
     }
 
@@ -912,7 +982,8 @@ mod tests {
         let t = Instant::now();
         let mut p = Panel::default();
         p.signal(Signal::InventoryKey, t);
+        p.signal(Signal::Enter, t);
         p.reset();
-        assert!(!p.is_open());
+        assert!(!p.is_open() && !p.in_chat(t));
     }
 }

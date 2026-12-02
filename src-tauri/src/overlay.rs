@@ -261,8 +261,22 @@ pub fn show(window: &WebviewWindow, state: &State) {
     }
     // The overlay shows the item itself: the mini HUD's badge is not needed.
     crate::hud::hide(window.app_handle());
-    let _ = window.show();
+    if let Err(e) = show_without_focus(window) {
+        log::warn!("could not show the overlay: {e}");
+    }
     let _ = window.emit_to(LAUNCHER, "overlay-visible", true);
+}
+
+/// Shows the overlay without activating it, so the game keeps the focus: a plain show of a
+/// focusable window activates it, so it is made not focusable (`WS_EX_NOACTIVATE`) for the
+/// show and focusable again right after. Only the player's own click inside the overlay
+/// then gives it the focus. Used by every show the player did not start by clicking the
+/// overlay (a hotkey, a click on the mini HUD or an inventory icon, the game's restore).
+pub fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    let _ = window.set_focusable(false);
+    let shown = window.show();
+    let _ = window.set_focusable(true);
+    shown
 }
 
 /// Hides the overlay and tells the launcher.
