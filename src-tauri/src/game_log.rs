@@ -155,12 +155,13 @@ impl GameLog {
     }
 
     /// The player's answer to "Is X you?" (`answer_log_character`).
-    pub fn answer(&self, app: &AppHandle, yes: bool) -> LogStatus {
+    /// With a "yes", also the level-ups held while waiting, to pass on ([`pass_on`]).
+    pub fn answer(&self, app: &AppHandle, yes: bool) -> (LogStatus, Vec<log_watcher::Event>) {
         let mut inner = self.lock();
-        inner.identity.answer(yes);
+        let replay = inner.identity.answer(yes);
         let status = merged(&inner);
         let _ = app.emit(EVENT, &status);
-        status
+        (status, replay)
     }
 
     /// Sets the class and level by hand, for the character the log does not know. Both
@@ -287,9 +288,17 @@ fn report_events(
     if let Some(progress) = changed.as_ref().and_then(progress_of) {
         crate::gear::on_log_progress(app, progress);
     }
-    crate::passives::on_events(app, &kept, backfill);
-    crate::telemetry::on_log_events(app, &kept, backfill);
-    crate::active_guide::on_events(app, &kept, backfill);
+    pass_on(app, &kept, backfill);
+}
+
+/// Hands the player's events to the live passive tree, telemetry and the active guide.
+pub fn pass_on(app: &AppHandle, events: &[log_watcher::Event], backfill: bool) {
+    if events.is_empty() {
+        return;
+    }
+    crate::passives::on_events(app, events, backfill);
+    crate::telemetry::on_log_events(app, events, backfill);
+    crate::active_guide::on_events(app, events, backfill);
 }
 
 /// The events of one poll after the detection saw them: level-ups that are not the player's

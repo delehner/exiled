@@ -312,3 +312,81 @@ fn a_death_line_of_a_known_character_names_it() {
         Some(("Dead_Again", "Ranger", Some(33), Source::Death))
     );
 }
+
+#[test]
+fn level_ups_held_while_asking_are_replayed_on_yes_and_dropped_on_no() {
+    let lines = [
+        ": Pal has joined the area.",
+        ": New_One (Druid) is now level 2",
+        ": New_One (Druid) is now level 3",
+    ];
+    let mut id = Identity::default();
+    for l in lines {
+        id.observe(&parse_line(l).unwrap(), &[]);
+    }
+    // Held without the name (only class and level), so a "no" leaves no name behind.
+    let mut no = id.clone();
+    assert!(no.answer(false).is_empty());
+    assert!(!format!("{no:?}").contains("New_One"));
+    // A "yes" gives the held level-ups back, in log order, as the player's.
+    let replay = id.answer(true);
+    assert_eq!(
+        replay,
+        vec![
+            log_watcher::Event::LevelUp {
+                character: "New_One".into(),
+                class: "Druid".into(),
+                level: 2
+            },
+            log_watcher::Event::LevelUp {
+                character: "New_One".into(),
+                class: "Druid".into(),
+                level: 3
+            },
+        ]
+    );
+    assert_eq!(who(&id).map(|w| w.2), Some(Some(3)));
+}
+
+#[test]
+fn held_level_ups_are_bounded_and_dropped_by_a_login_or_another_candidate() {
+    let mut id = Identity::default();
+    for level in 2..40 {
+        id.observe(
+            &parse_line(&format!(": Grinder (Monk) is now level {level}")).unwrap(),
+            &[],
+        );
+    }
+    let mut bounded = id.clone();
+    let replay = bounded.answer(true);
+    assert_eq!(replay.len(), log_watcher::HELD_MAX);
+    assert!(matches!(
+        replay.last(),
+        Some(log_watcher::Event::LevelUp { level: 39, .. })
+    ));
+
+    let mut other = id.clone();
+    other.observe(
+        &parse_line(": Someone (Witch) is now level 7").unwrap(),
+        &[],
+    );
+    assert_eq!(other.answer(true).len(), 1);
+
+    id.observe(&log_watcher::Event::CharacterSelect, &[]);
+    assert!(id.answer(true).is_empty());
+    assert!(!format!("{id:?}").contains("Grinder"));
+}
+
+#[test]
+fn a_pick_keeps_the_saved_base_class() {
+    use log_watcher::pick_class;
+    assert_eq!(pick_class(Some("Monk"), None), Ok("Monk".into()));
+    assert_eq!(
+        pick_class(Some("Monk"), Some(" Invoker ")),
+        Ok("Invoker".into())
+    );
+    assert!(pick_class(Some("Monk"), Some("Titan")).is_err());
+    assert_eq!(pick_class(None, Some("Titan")), Ok("Titan".into()));
+    assert!(pick_class(None, None).is_err());
+    assert!(pick_class(None, Some("  ")).is_err());
+}
