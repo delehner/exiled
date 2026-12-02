@@ -1,6 +1,6 @@
 # 0013. Inventory icons follow the panel: Space observed too, clickable icons
 
-- Status: accepted
+- Status: superseded by [ADR 0014](0014-inventory-icons-chat-not-space.md)
 - Date: 2026-12-01
 - Extends: [ADR 0012](0012-passive-inventory-key.md) (the passive inventory key)
 

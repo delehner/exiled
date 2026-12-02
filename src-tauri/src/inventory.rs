@@ -10,7 +10,8 @@
 //! captured gear, when it has one.
 //!
 //! Whether the panel is open is `domain::inventory::Panel`: the inventory key pressed alone
-//! opens or closes it, Escape and Space close it, the game leaving the foreground hides the
+//! opens or closes it (not while a chat line is typed: Enter opens and sends the chat,
+//! Escape closes it), Escape closes it, the game leaving the foreground hides the
 //! icons (back on return), and the cursor away from the panel for a few seconds hides them
 //! until it comes back. A poll ([`watch_panel`], only while the hook runs and the panel is
 //! believed open) reads the cursor and the foreground window for those rules, and lets only
@@ -27,7 +28,7 @@
 //!   the inventory layout (`domain::inventory`); the item is the one that press already
 //!   copied (its one Ctrl+C). No hover, no scan, no other clipboard read. The poll reads
 //!   only the cursor position and which window is in front.
-//! - The inventory key (default `I`), Escape and Space are only observed, with a passive
+//! - The inventory key (default `I`), Escape and Enter are only observed, with a passive
 //!   low-level keyboard hook that always passes every key on (`CallNextHookEx`, never a
 //!   non-zero return): the game gets them untouched. None is a registered hotkey (that
 //!   would take the key from the game). The hook forwards only those keys, only their first
@@ -63,8 +64,9 @@ const CALIBRATION_FOR: Duration = Duration::from_secs(90);
 const POLL_EVERY: Duration = Duration::from_millis(50);
 /// How often it reads the foreground window and the game's client area.
 const FOREGROUND_EVERY: u32 = 5;
-/// How long the poll waits to show the icons again after a try that had nothing to show.
-const RETRY_EVERY: Duration = Duration::from_millis(500);
+/// While the panel is open but its icons are hidden (the game in the background, the
+/// cursor away), the poll only waits for them to come back, this often.
+const HIDDEN_POLL_EVERY: Duration = Duration::from_millis(250);
 
 /// What is remembered about an item.
 #[derive(Clone)]
@@ -98,7 +100,14 @@ pub struct Inventory {
     panel: Mutex<Panel>,
     /// Bumped by each start of the panel poll, so an older poll stops.
     poll: AtomicU64,
+    /// Bumped by every change of the remembered items, so the poll tries to show them
+    /// again only when something changed.
+    entries_gen: AtomicU64,
 }
+
+/// Bumped by every settings save and calibration change: the panel poll reads the
+/// calibrations again only then, never the whole settings on each tick.
+static CALIBRATION_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -224,6 +233,7 @@ pub fn remember(
         geo::remember(list, entry);
         list.len()
     };
+    inv.entries_gen.fetch_add(1, Ordering::SeqCst);
     match place {
         Place::Cell(cell) => log::info!(
             "inventory: item remembered at cell ({}, {}); {count} remembered",
@@ -256,6 +266,9 @@ fn update(app: &AppHandle, id: u64, change: impl FnOnce(&mut Entry)) {
             .map(|e| change(&mut e.data))
             .is_some()
     };
+    if found {
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+    }
     // Icons on the screen show the new arrow or price.
     if found && hud::showing(app) == Some(hud::Showing::Inventory) {
         show(app);
@@ -281,6 +294,7 @@ pub fn set_result(app: &AppHandle, id: u64, event: &CheckEvent) {
 pub fn forget_all(app: &AppHandle) {
     if let Some(inv) = inventory(app) {
         lock(&inv.entries).clear();
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -296,6 +310,8 @@ pub fn apply(app: &AppHandle) {
     };
     let _one_at_a_time = lock(&inv.applying);
     let settings = state.settings();
+    // A settings save may have changed the calibrations.
+    CALIBRATION_GEN.fetch_add(1, Ordering::SeqCst);
     let key = hotkey::watch::watched_key(
         settings.inventory_icons,
         crate::lifecycle::in_game(app),
@@ -361,17 +377,23 @@ fn on_key(app: &AppHandle, key: KeyDown) {
     }
     let showing = hud::showing(app);
     let now = Instant::now();
-    let close = matches!(key.vk, hotkey::watch::VK_ESCAPE | hotkey::watch::VK_SPACE);
-    if close {
-        // Escape and Space close the game's panels, the inventory included.
-        let change = lock(&inv.panel).signal(Signal::CloseKey, now);
+    if key.vk == hotkey::watch::VK_RETURN {
+        // Enter opens or sends the chat line: no panel change, only whether the keys that
+        // follow are typed letters.
+        lock(&inv.panel).signal(Signal::Enter, now);
+        log::debug!("inventory key event: chat signal");
+        return;
+    }
+    if key.vk == hotkey::watch::VK_ESCAPE {
+        // Escape closes the chat when one is typed, else the game's panels.
+        let change = lock(&inv.panel).signal(Signal::Escape, now);
         log::debug!("inventory key event: close signal, icons {change:?}");
-        if showing == Some(hud::Showing::Calibrate) && key.vk == hotkey::watch::VK_ESCAPE {
+        if showing == Some(hud::Showing::Calibrate) {
             *lock(&inv.calibrating) = None;
             *lock(&inv.first_click) = None;
             hud::hide(app);
         }
-        if showing == Some(hud::Showing::Inventory) {
+        if showing == Some(hud::Showing::Inventory) && !lock(&inv.panel).shows() {
             hud::hide(app);
         }
         return;
@@ -381,7 +403,12 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         log::debug!("inventory key event: ignored, a modifier was held");
         return;
     }
-    let Some(client) = game::client_rect() else {
+    if lock(&inv.panel).in_chat(now) {
+        log::debug!("inventory key event: ignored, a chat line is being typed");
+        return;
+    }
+    // The game was just checked to be in front.
+    let Some(client) = game::foreground_client_rect() else {
         log::debug!("inventory key event: ignored, no game window");
         return;
     };
@@ -476,10 +503,10 @@ fn gear_icons(
     pressed: &[EquipSlot],
 ) -> Vec<hud::Icon> {
     let league = state.pricer.current_league();
-    let Some(cost) = state.builds.current_gear_cost(league.as_deref()) else {
+    let Some(prices) = state.builds.with_gear_cost(league.as_deref(), gear_prices) else {
         return Vec::new();
     };
-    gear_prices(&cost)
+    prices
         .into_iter()
         .filter(|(slot, _)| !pressed.contains(slot))
         .map(|(slot, price)| hud::Icon {
@@ -526,10 +553,14 @@ fn gear_prices(cost: &pricing::BuildCost) -> Vec<(EquipSlot, Amount)> {
         .collect()
 }
 
-/// Starts the panel poll (no-op while one runs): while the panel is believed open, every
-/// [`POLL_EVERY`] it reads the cursor position (the icons' hit test, the cursor rule) and,
-/// less often, which window is in front (the foreground rule). It only reads them; it stops
-/// when the panel closes, the hook stops or the game closes.
+/// Starts the panel poll, replacing an older one, while the panel is believed open. With the
+/// icons on the screen it reads the cursor every [`POLL_EVERY`] (the icons' hit test, the
+/// cursor rule) and which window is in front every [`FOREGROUND_EVERY`] ticks. With the
+/// panel open but the icons hidden (the game in the background, the cursor away) it does
+/// no hit test and no HUD work: it only waits, every [`HIDDEN_POLL_EVERY`], for the game or
+/// the cursor to come back, the only events that show them again (neither is observable
+/// without a look). It stops when the panel closes, the hook stops or the game closes. It
+/// only reads the cursor position and the foreground window.
 fn watch_panel(app: &AppHandle) {
     let Some(inv) = inventory(app) else {
         return;
@@ -542,10 +573,15 @@ fn watch_panel(app: &AppHandle) {
             let mut tick: u32 = 0;
             let mut grid: Option<Grid> = None;
             let mut in_front = true;
-            // After a show that found nothing (or could not show), wait before the next try.
-            let mut retry_at = Instant::now();
+            // The calibrations, read again only when a save changed them.
+            let mut calibrations: (u64, Vec<Calibration>) = (u64::MAX, Vec::new());
+            // The entries' generation a show found nothing to draw for: not tried again
+            // until they change or the icons hide and show again.
+            let mut empty_at: Option<u64> = None;
+            let mut shown_before = true;
             loop {
-                std::thread::sleep(POLL_EVERY);
+                let shows = inventory(&app).is_some_and(|inv| lock(&inv.panel).shows());
+                std::thread::sleep(if shows { POLL_EVERY } else { HIDDEN_POLL_EVERY });
                 let Some(inv) = inventory(&app) else {
                     return;
                 };
@@ -557,32 +593,50 @@ fn watch_panel(app: &AppHandle) {
                     return;
                 }
                 let now = Instant::now();
-                if tick.is_multiple_of(FOREGROUND_EVERY) {
+                if !shows || tick.is_multiple_of(FOREGROUND_EVERY) {
                     let front = crate::capture::game_is_foreground();
                     if front != in_front {
                         in_front = front;
                         let change = lock(&inv.panel).signal(Signal::Foreground(front), now);
                         log::debug!("inventory: game in front {front}, icons {change:?}");
                     }
-                    if front && let Some(client) = game::client_rect() {
-                        let calibrations = app
-                            .try_state::<Arc<State>>()
-                            .map(|s| s.settings().inventory_calibration)
-                            .unwrap_or_default();
-                        grid = Some(geo::grid(client, &calibrations));
+                    if front && let Some(client) = game::foreground_client_rect() {
+                        let calibration_gen = CALIBRATION_GEN.load(Ordering::SeqCst);
+                        if calibrations.0 != calibration_gen {
+                            let list = app
+                                .try_state::<Arc<State>>()
+                                .map(|s| {
+                                    s.settings
+                                        .read()
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .inventory_calibration
+                                        .clone()
+                                })
+                                .unwrap_or_default();
+                            calibrations = (calibration_gen, list);
+                        }
+                        grid = Some(geo::grid(client, &calibrations.1));
                     }
                 }
                 tick = tick.wrapping_add(1);
-                let cursor = app.cursor_position().ok();
+                let cursor = game::cursor();
                 if in_front && let (Some(c), Some(g)) = (cursor, grid) {
-                    let on_panel = g.panel_area().contains(c.x, c.y);
+                    let on_panel = g.panel_area().contains(c.0, c.1);
                     let change = lock(&inv.panel).signal(Signal::Cursor(on_panel), now);
                     if change != Change::Keep {
                         log::debug!("inventory: cursor on the panel {on_panel}, icons {change:?}");
                     }
                 }
-                if !reconcile(&app, &inv, cursor.map(|c| (c.x, c.y)), now >= retry_at) {
-                    retry_at = now + RETRY_EVERY;
+                let shows_now = lock(&inv.panel).shows();
+                if shows_now && !shown_before {
+                    // Shown again: try even if the last try found nothing.
+                    empty_at = None;
+                }
+                shown_before = shows_now;
+                let entries_gen = inv.entries_gen.load(Ordering::SeqCst);
+                let may_show = empty_at != Some(entries_gen);
+                if !reconcile(&app, &inv, cursor, may_show) {
+                    empty_at = Some(entries_gen);
                 }
             }
         });
@@ -597,9 +651,8 @@ fn watch_panel(app: &AppHandle) {
 /// is tried only when `may_show`; `false` when one was tried and showed nothing.
 fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_show: bool) -> bool {
     let shows = lock(&inv.panel).shows();
-    let showing = hud::showing(app);
     let mut shown = true;
-    match (shows, showing) {
+    match (shows, hud::showing(app)) {
         // Nothing to show leaves the HUD free (the panel stays open).
         (true, None | Some(hud::Showing::Guide)) if may_show => {
             shown = crate::lifecycle::shown(app) && show(app);
@@ -611,6 +664,7 @@ fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_s
     hud::set_icons_clickable(app, over_icon);
     shown
 }
+
 /// **Calibrate** in the settings: the overlay hides and the next inventory key press (the
 /// inventory open, the game in front) shows the two click targets over the game.
 #[tauri::command]
@@ -748,6 +802,7 @@ pub fn inventory_open(
                 e.data.id = check_id;
             }
         }
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
         log::info!(
             "inventory: icon clicked, stored result shown ({})",
             if result.is_some() {
@@ -817,6 +872,7 @@ async fn write(state: &Arc<State>, next: settings::Settings) -> Result<(), Strin
         .settings
         .write()
         .unwrap_or_else(PoisonError::into_inner) = next;
+    CALIBRATION_GEN.fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
 
@@ -911,9 +967,31 @@ pub(crate) mod game {
 
     /// The game's client area, when Path of Exile 2 is the foreground window.
     pub fn client_rect() -> Option<ScreenRect> {
+        if !crate::capture::game_is_foreground() {
+            return None;
+        }
+        foreground_client_rect()
+    }
+
+    /// The client area of the foreground window, for a caller that just checked that it is
+    /// the game (`capture::game_is_foreground`): not checked again.
+    pub fn foreground_client_rect() -> Option<ScreenRect> {
         #[cfg(windows)]
         {
-            win::client_rect()
+            win::foreground_client_rect()
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
+    /// The cursor in physical screen pixels (`GetCursorPos`, read directly: no trip through
+    /// the event loop, which the poll would wait on every tick).
+    pub fn cursor() -> Option<(f64, f64)> {
+        #[cfg(windows)]
+        {
+            win::cursor()
         }
         #[cfg(not(windows))]
         {
@@ -947,18 +1025,21 @@ pub(crate) mod game {
             GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            CallNextHookEx, GetClientRect, GetForegroundWindow, GetMessageW, HC_ACTION,
-            KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PostThreadMessageW, SetWindowsHookExW,
+            CallNextHookEx, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
+            HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PostThreadMessageW, SetWindowsHookExW,
             UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
         };
 
         use super::super::{AppHandle, KeyDown, ScreenRect, on_key};
-        use hotkey::watch::{VK_ESCAPE, VK_SPACE};
+        use hotkey::watch::{VK_ESCAPE, VK_RETURN};
 
-        pub fn client_rect() -> Option<ScreenRect> {
-            if !crate::capture::game_is_foreground() {
-                return None;
-            }
+        pub fn cursor() -> Option<(f64, f64)> {
+            let mut p = POINT { x: 0, y: 0 };
+            // SAFETY: `p` is a valid out pointer; a read of the cursor position only.
+            (unsafe { GetCursorPos(&mut p) } != 0).then(|| (f64::from(p.x), f64::from(p.y)))
+        }
+
+        pub fn foreground_client_rect() -> Option<ScreenRect> {
             // SAFETY: no arguments; returns a window handle or null.
             let hwnd = unsafe { GetForegroundWindow() };
             if hwnd.is_null() {
@@ -989,7 +1070,7 @@ pub(crate) mod game {
         static KEY: AtomicU16 = AtomicU16::new(0);
         static KEY_DOWN: AtomicBool = AtomicBool::new(false);
         static ESC_DOWN: AtomicBool = AtomicBool::new(false);
-        static SPACE_DOWN: AtomicBool = AtomicBool::new(false);
+        static ENTER_DOWN: AtomicBool = AtomicBool::new(false);
         /// The hook thread's id while it runs ([`STARTING`] while it starts, 0 = none).
         static THREAD: AtomicU32 = AtomicU32::new(0);
         const STARTING: u32 = u32::MAX;
@@ -1005,7 +1086,7 @@ pub(crate) mod game {
         }
 
         /// The hook procedure: looks at the key and always passes it on. Only the inventory
-        /// key, Escape and Space, only their first key-down, never injected keys, leave it
+        /// key, Escape and Enter, only their first key-down, never injected keys, leave it
         /// (with whether a modifier was held), through a non-blocking send.
         unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             if code == HC_ACTION as i32 && lparam != 0 {
@@ -1017,8 +1098,8 @@ pub(crate) mod game {
                     Some(&KEY_DOWN)
                 } else if vk == VK_ESCAPE {
                     Some(&ESC_DOWN)
-                } else if vk == VK_SPACE {
-                    Some(&SPACE_DOWN)
+                } else if vk == VK_RETURN {
+                    Some(&ENTER_DOWN)
                 } else {
                     None
                 };
@@ -1049,7 +1130,7 @@ pub(crate) mod game {
             // the next press as a repeat.
             KEY_DOWN.store(false, Ordering::SeqCst);
             ESC_DOWN.store(false, Ordering::SeqCst);
-            SPACE_DOWN.store(false, Ordering::SeqCst);
+            ENTER_DOWN.store(false, Ordering::SeqCst);
             TX.get_or_init(|| {
                 let (tx, rx) = sync_channel::<KeyDown>(8);
                 let app = app.clone();

@@ -239,6 +239,26 @@ impl Builds {
         current
     }
 
+    /// Runs `f` on the captured gear's last price in `league`, without copying it when this
+    /// session already holds it (the inventory icons read it on every show).
+    pub(crate) fn with_gear_cost<R>(
+        &self,
+        league: Option<&str>,
+        f: impl FnOnce(&pricing::BuildCost) -> R,
+    ) -> Option<R> {
+        {
+            let cost = lock(&self.gear_cost);
+            if let (Some(c), Some(league)) = (cost.as_ref(), league)
+                && c.league
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(league))
+            {
+                return Some(f(c));
+            }
+        }
+        self.current_gear_cost(league).as_ref().map(f)
+    }
+
     /// The captured items (and the slots marked empty) of the active character.
     pub(crate) fn gear_items(&self) -> Option<(GearItems, Vec<String>)> {
         lock(&self.overlay)

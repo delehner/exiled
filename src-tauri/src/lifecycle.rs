@@ -325,12 +325,9 @@ fn restore(app: &AppHandle, back: Windows) {
     }
     if back.overlay
         && let Some(w) = app.get_webview_window(OVERLAY)
+        && let Err(e) = overlay::show_without_focus(&w)
     {
-        let _ = w.set_focusable(false);
-        if let Err(e) = w.show() {
-            log::warn!("could not show the overlay again: {e}");
-        }
-        let _ = w.set_focusable(true);
+        log::warn!("could not show the overlay again: {e}");
     }
     if back.hud {
         crate::hud::resume(app);
