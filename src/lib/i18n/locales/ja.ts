@@ -56,6 +56,7 @@ export const ja: Catalog = {
   "hub.hideout.tip": "公式トレードサイトでこの検索を開きます。ログインした状態で「Travel to Hideout」をクリックしてください。exiled はセッションを使いません。",
   "hub.instant.tag": "即時購入",
   "hub.instant.tip": "出品者のマーチャントタブ：ウィスパーなしで隠れ家で購入できます。",
+  "number.clamped": "{from} から {to} に調整しました（許容範囲）",
   "settings.trade.short": "送信：トレードサイトへのアイテム検索 · クリック時のみ",
   "settings.log.short": "読取：Client.txt（読み取り専用）· 外部送信なし",
   "settings.copyItem.short": "送信：ゲームへ Ctrl+C を1回 · クリップボードを1回読取 · キー押下時のみ",

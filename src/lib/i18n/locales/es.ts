@@ -56,6 +56,7 @@ export const es: Catalog = {
   "hub.hideout.tip": "Abre esta búsqueda en el sitio oficial de comercio, donde tú, con tu sesión iniciada, pulsas \"Travel to Hideout\". exiled nunca usa tu sesión.",
   "hub.instant.tag": "Compra instantánea",
   "hub.instant.tip": "Pestaña de mercader del vendedor: cómpralo en su guarida sin susurro.",
+  "number.clamped": "Ajustado de {from} a {to} (el rango permitido)",
   "settings.trade.short": "Envía: búsqueda del objeto al sitio de trade · solo con tu clic",
   "settings.log.short": "Lee: Client.txt, solo lectura · nada sale de tu PC",
   "settings.copyItem.short": "Envía: un Ctrl+C al juego · lee el portapapeles una vez · solo con tu tecla",

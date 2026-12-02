@@ -1,15 +1,17 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
-  import { i18n } from "../i18n/index.svelte";
+  import { i18n, t } from "../i18n/index.svelte";
   import { clamp, commit, decimalSeparator, format, parse, sanitize } from "../numberInput";
 
   // Every numeric input of the overlay (change inputs-monkey-hideout): a text field that only
   // ever holds digits, one decimal separator where `decimals` allows it (typed as "." or ",",
-  // shown as the locale's) and a minus where `min` is negative. Typing, paste, drop and IME
+  // shown as the locale's: typing reads only the locale's separator as decimal, a paste guesses
+  // only when it is unambiguous) and a minus where `min` is negative. Typing, paste, drop and IME
   // all go through `sanitize`, so letters, emoji or "1e309" never land in it. `value` is
   // always a finite number in [min, max] or null: NaN never leaves this component. On blur or
   // Enter the text is rewritten from the value; an empty field becomes null, 0 or the previous
-  // value (`empty`). `oncommit` runs then, with the committed value.
+  // value (`empty`). `oncommit` runs then, with the committed value. A value from the parent
+  // outside the range is clamped with a hint on the field (its tooltip), never silently.
   let {
     value = $bindable(null),
     min,
@@ -40,6 +42,8 @@
   let dirty = false;
   /** The last invalid value replaced, so a parent setter that writes it back cannot loop. */
   let replaced: unknown = undefined;
+  /** A parent value outside [min, max] that was clamped: shown as a hint until the next edit. */
+  let clampedFrom = $state<number | null>(null);
 
   // A value set from outside (a reset, a loaded setting) shows in the field; a value that is
   // not a finite number in range is replaced at once, so the parent never keeps NaN.
@@ -48,6 +52,8 @@
     const safe = clamp(v, rules);
     if (v !== safe && v !== undefined && !Object.is(v, replaced)) {
       replaced = v;
+      const outside = typeof v === "number" && Number.isFinite(v) && ((min !== undefined && v < min) || (max !== undefined && v > max));
+      clampedFrom = outside ? v : null;
       value = safe;
       return;
     }
@@ -69,7 +75,10 @@
     if ((e as InputEvent).isComposing) return;
     editing = true;
     dirty = true;
-    const clean = sanitize(el.value, rules, sep);
+    clampedFrom = null;
+    const type = (e as InputEvent).inputType ?? "";
+    const pasted = type === "insertFromPaste" || type === "insertFromDrop" || type === "insertFromPasteAsQuotation";
+    const clean = sanitize(el.value, rules, sep, pasted ? "paste" : "type");
     if (clean !== el.value) {
       const caret = Math.max(0, (el.selectionStart ?? clean.length) - (el.value.length - clean.length));
       el.value = clean;
@@ -107,6 +116,9 @@
 <input
   {...rest}
   class="num {cls}"
+  class:clamped={clampedFrom !== null}
+  title={clampedFrom !== null ? t("number.clamped", { from: String(clampedFrom), to: format(value, rules, sep) }) : rest.title}
+  data-value={value ?? ""}
   type="text"
   inputmode={decimals > 0 ? "decimal" : "numeric"}
   autocomplete="off"
@@ -118,3 +130,10 @@
   onblur={done}
   {onkeydown}
 />
+
+<style>
+  .clamped {
+    border-color: var(--caution) !important;
+    border-style: dashed !important;
+  }
+</style>

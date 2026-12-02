@@ -56,6 +56,7 @@ export const en = {
   "hub.hideout.tip": "Opens this search on the official trade site, where you, logged in, click \"Travel to Hideout\". exiled never uses your session.",
   "hub.instant.tag": "Instant buyout",
   "hub.instant.tip": "The seller's merchant tab: buy it in their hideout without a whisper.",
+  "number.clamped": "Adjusted from {from} to {to} (the allowed range)",
   "settings.trade.short": "Sends: item search to the trade site · only on your click",
   "settings.log.short": "Reads: Client.txt, read-only · nothing leaves your PC",
   "settings.copyItem.short": "Sends: one Ctrl+C to the game · reads the clipboard once · only on your key",

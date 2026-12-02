@@ -56,6 +56,7 @@ export const zhCN: Catalog = {
   "hub.hideout.tip": "在官方交易网站打开此搜索，你登录后在那里点击\"Travel to Hideout\"。exiled 从不使用你的会话。",
   "hub.instant.tag": "即时购买",
   "hub.instant.tip": "卖家的商人页：无需私聊，在其藏身处直接购买。",
+  "number.clamped": "已从 {from} 调整为 {to}（允许的范围）",
   "settings.trade.short": "发送：物品搜索到交易网站 · 仅在你点击时",
   "settings.log.short": "读取：Client.txt，只读 · 数据不离开本机",
   "settings.copyItem.short": "发送：一次 Ctrl+C 到游戏 · 读取一次剪贴板 · 仅在你按键时",

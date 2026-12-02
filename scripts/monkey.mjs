@@ -6,7 +6,8 @@
 //   - a console error, a Svelte dev warning or an uncaught exception;
 //   - "NaN", "undefined" or "[object Object]" in the visible text;
 //   - the page wider than the viewport (horizontal overflow);
-//   - a numeric field holding anything but a number after it loses focus;
+//   - a numeric field holding anything but a number after it loses focus, or a value other
+//     than the number it shows;
 //   - the two-step confirm (ConfirmAction) not going back after Esc or Cancel.
 //
 //   npm run monkey                    seed 1, 60 iterations per view
@@ -122,6 +123,12 @@ function checkPage() {
     if (input === document.activeElement) continue;
     const v = input.value;
     if (v !== "" && !/^-?\d+([.,]\d+)?$/.test(v)) problems.push(`numeric field ${input.getAttribute("aria-label") ?? input.id ?? ""} holds "${v.slice(0, 40)}" after blur`);
+    // The value the field holds (NumberField's data-value) must be the number it shows.
+    const held = input.dataset.value;
+    if (held !== undefined && /^-?\d+([.,]\d+)?$|^$/.test(v)) {
+      const same = v === "" ? held === "" : held !== "" && Number(v.replace(",", ".")) === Number(held);
+      if (!same) problems.push(`numeric field ${input.getAttribute("aria-label") ?? input.id ?? ""} shows "${v}" but holds ${held === "" ? "nothing" : held}`);
+    }
   }
   return problems;
 }
