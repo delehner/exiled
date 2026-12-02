@@ -360,6 +360,8 @@ pub fn exited(app: &AppHandle) {
 pub(crate) struct KeyDown {
     pub vk: u16,
     pub modified: bool,
+    /// Alt was held (Alt+Enter is the game's fullscreen toggle, not the chat).
+    pub alt: bool,
 }
 
 /// A watched key went down (from the hook's thread, never the hook procedure itself).
@@ -380,7 +382,7 @@ fn on_key(app: &AppHandle, key: KeyDown) {
     if key.vk == hotkey::watch::VK_RETURN {
         // Enter opens or sends the chat line: no panel change, only whether the keys that
         // follow are typed letters.
-        lock(&inv.panel).signal(Signal::Enter, now);
+        lock(&inv.panel).signal(Signal::Enter { alt: key.alt }, now);
         log::debug!("inventory key event: chat signal");
         return;
     }
@@ -1026,8 +1028,9 @@ pub(crate) mod game {
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CallNextHookEx, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
-            HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PostThreadMessageW, SetWindowsHookExW,
-            UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
+            HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, MSG, PostThreadMessageW,
+            SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT,
+            WM_SYSKEYDOWN,
         };
 
         use super::super::{AppHandle, KeyDown, ScreenRect, on_key};
@@ -1115,6 +1118,7 @@ pub(crate) mod game {
                         let _ = tx.try_send(KeyDown {
                             vk,
                             modified: modifier_held(),
+                            alt: kb.flags & LLKHF_ALTDOWN != 0,
                         });
                     }
                 }

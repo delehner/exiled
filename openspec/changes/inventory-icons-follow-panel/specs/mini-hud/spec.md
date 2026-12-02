@@ -52,7 +52,7 @@ Código: `src-tauri/src/inventory.rs` (`hook`, `apply`, `KeyDown`), `crates/hotk
 Os ícones SHALL seguir o painel que o exiled acredita estar aberto (`domain::inventory::Panel`), com o jogo em primeiro plano. Com ele aberto, o mini HUD SHALL mostrar cada célula e slot lembrados da liga e personagem (seta e preço quando os tem, senão um ponto) e os slots equipados com preço do equipamento capturado. As regras, em ordem:
 
 - A tecla do inventário apertada sozinha SHALL abrir um painel fechado e fechar um aberto; com Ctrl, Alt, Shift ou Windows MUST NOT mudar nada.
-- Enter SHALL abrir o chat, e Enter ou Esc SHALL fechá-lo; enquanto uma linha do chat é digitada, a tecla do inventário é uma letra e MUST NOT mudar o painel, e o Esc fecha só o chat. Um chat sem Enter nem Esc por 60 s SHALL ser tido como fechado.
+- Enter SHALL abrir o chat, e Enter ou Esc SHALL fechá-lo; enquanto uma linha do chat é digitada, a tecla do inventário é uma letra e MUST NOT mudar o painel, e o Esc fecha só o chat. Alt+Enter (tela cheia) MUST NOT mudar o chat. Um chat sem Enter nem Esc por 20 s SHALL ser tido como fechado.
 - Esc, fora do chat, SHALL sempre fechar o painel e esconder os ícones.
 - O jogo sair do primeiro plano (alt-tab, clique em outra janela, minimizar) SHALL esconder os ícones na hora; a volta do jogo SHALL mostrá-los de novo se o painel estava aberto (o jogo o mantém aberto).
 - O cursor fora da área do painel (equipamento, grade e moldura) por 4 s SHALL esconder os ícones até ele voltar à área; o painel continua aberto, e a tecla o fecha.
