@@ -21,7 +21,11 @@ test("only digits stay in a whole-number field", () => {
 test("one separator and the allowed decimals in a decimal field", () => {
   assert.equal(sanitize("1,5", money, ","), "1,5");
   assert.equal(sanitize("1.5", money, ","), "1,5");
-  assert.equal(sanitize("1.2.3", money), "1.23");
+  assert.equal(sanitize("1.2.3", money), "12.3");
+  assert.equal(sanitize("1,500.25", money), "1500.25");
+  assert.equal(sanitize("1.500,25", money, ","), "1500,25");
+  assert.equal(sanitize("1,500", money), "1500");
+  assert.equal(sanitize("1.500", whole, ","), "1500");
   assert.equal(sanitize("0.12345", money), "0.12");
   assert.equal(sanitize("-3.5", money), "3.5");
   assert.equal(sanitize("-3.5", signed), "-3.5");

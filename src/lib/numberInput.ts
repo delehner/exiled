@@ -39,27 +39,46 @@ function asciiDigits(text: string): string {
  * What the field may hold while typing: digits, at most one separator (`.` or `,`, kept as the
  * locale's) when decimals are allowed, at most `decimals` digits after it, and a leading minus
  * when negatives are allowed. Anything else (letters, emoji, `e`, spaces) is dropped.
+ *
+ * Only the last `.` or `,` can be the decimal separator; the others are thousands grouping
+ * ("1,500.25" and "1.500,25" are both 1500.25). The last one is grouping too when exactly
+ * three digits follow it and the field takes fewer decimals ("1,500" in a money field is
+ * 1500, not 1.5); otherwise extra decimals are cut ("0.12345" → "0.12").
  */
 export function sanitize(text: string, rules: NumberRules, sep = "."): string {
   const decimals = rules.decimals ?? 0;
   const negative = (rules.min ?? 0) < 0;
+  const chars = [...asciiDigits(text)].filter((ch) => (ch >= "0" && ch <= "9") || ch === "." || ch === "," || ch === "-" || ch === "\u2212");
+  let decimalAt = -1;
+  if (decimals > 0) {
+    for (let i = chars.length - 1; i >= 0; i--) {
+      if (chars[i] === "." || chars[i] === ",") {
+        decimalAt = i;
+        break;
+      }
+    }
+    if (decimalAt >= 0) {
+      const after = chars.slice(decimalAt + 1).filter((ch) => ch >= "0" && ch <= "9").length;
+      if (after === 3 && decimals < 3) decimalAt = -1;
+    }
+  }
   let out = "";
-  let seenSep = false;
   let after = 0;
-  for (const ch of asciiDigits(text)) {
+  let seenSep = false;
+  chars.forEach((ch, i) => {
     if (ch >= "0" && ch <= "9") {
       if (seenSep) {
-        if (after >= decimals) continue;
+        if (after >= decimals) return;
         after++;
       }
       out += ch;
-    } else if ((ch === "." || ch === ",") && decimals > 0 && !seenSep) {
+    } else if (i === decimalAt) {
       seenSep = true;
       out += sep;
-    } else if ((ch === "-" || ch === "−") && negative && out === "") {
+    } else if ((ch === "-" || ch === "\u2212") && negative && out === "") {
       out += "-";
     }
-  }
+  });
   // Long junk never makes a number past what a double holds exactly.
   return out.slice(0, 16 + (seenSep ? 1 : 0) + (out.startsWith("-") ? 1 : 0));
 }

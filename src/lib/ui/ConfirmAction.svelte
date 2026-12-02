@@ -50,7 +50,7 @@
   async function ask() {
     if (disabled) return;
     asking = true;
-    timer = setTimeout(() => cancel(false), CONFIRM_MS);
+    timer = setTimeout(() => cancel(), CONFIRM_MS);
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("keydown", onKey, true);
     await tick();
@@ -66,11 +66,19 @@
     if (refocus && hadFocus) root?.querySelector<HTMLButtonElement>("button")?.focus();
   }
 
-  function confirm() {
+  async function confirm() {
     if (!asking) return;
     stop();
     asking = false;
+    await tick();
+    // Keyboard users keep their place when the item stays (e.g. the command failed).
+    if (root?.isConnected && document.activeElement === document.body) root.querySelector<HTMLButtonElement>("button")?.focus();
     void onconfirm();
+  }
+
+  /** Tabbing away from the question cancels it, like a click elsewhere. */
+  function onfocusout(e: FocusEvent) {
+    if (asking && root && e.relatedTarget instanceof Node && !root.contains(e.relatedTarget)) void cancel(false);
   }
 
   function outside(e: PointerEvent) {
@@ -78,7 +86,8 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") {
+    // Only while the focus is on the question (or nowhere): Esc elsewhere keeps its own job.
+    if (e.key === "Escape" && (document.activeElement === document.body || root?.contains(document.activeElement))) {
       e.preventDefault();
       e.stopPropagation();
       void cancel();
@@ -92,7 +101,7 @@
   onDestroy(stop);
 </script>
 
-<span class="confirm {cls}" bind:this={root}>
+<span class="confirm {cls}" bind:this={root} {onfocusout}>
   {#if asking}
     <span class="ask" role="group" aria-label={label} data-testid="{testid}-row">
       <span class="q">{prompt ?? t("confirm.prompt")}</span>

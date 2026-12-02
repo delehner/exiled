@@ -36,13 +36,18 @@
   /** The last value this field committed, for `empty: "previous"`. */
   let previous: number | null = null;
   let editing = false;
+  /** Typed since the last commit: `oncommit` runs once per edit (not on Enter and blur both). */
+  let dirty = false;
+  /** The last invalid value replaced, so a parent setter that writes it back cannot loop. */
+  let replaced: unknown = undefined;
 
   // A value set from outside (a reset, a loaded setting) shows in the field; a value that is
   // not a finite number in range is replaced at once, so the parent never keeps NaN.
   $effect(() => {
     const v = value;
     const safe = clamp(v, rules);
-    if (v !== safe && v !== undefined) {
+    if (v !== safe && v !== undefined && !Object.is(v, replaced)) {
+      replaced = v;
       value = safe;
       return;
     }
@@ -63,6 +68,7 @@
     const el = e.currentTarget as HTMLInputElement;
     if ((e as InputEvent).isComposing) return;
     editing = true;
+    dirty = true;
     const clean = sanitize(el.value, rules, sep);
     if (clean !== el.value) {
       const caret = Math.max(0, (el.selectionStart ?? clean.length) - (el.value.length - clean.length));
@@ -87,11 +93,14 @@
     text = format(v, rules, sep);
     previous = v;
     value = v;
-    oncommit?.(v);
+    if (dirty) {
+      dirty = false;
+      oncommit?.(v);
+    }
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "Enter") done();
+    if (e.key === "Enter" && !e.isComposing) done();
   }
 </script>
 
