@@ -28,13 +28,18 @@ Código: `src/lib/ui/NumberField.svelte`, `src/lib/numberInput.ts`, comandos em 
 
 #### Scenario: Colar com separador
 
-- **WHEN** o jogador cola "1.500,25" ou "1,500.25" num campo com duas casas, ou "12.5" em pt-BR
-- **THEN** o valor é 1500,25 (ou 12,5): com os dois separadores o último é decimal; um separador sozinho só é agrupamento antes de exatamente três dígitos e com parte inteira que não é vazia nem zero ("1.500" é 1500), senão é decimal; colar ".25" depois de "1500" dá 1500,25, nunca junta os dígitos
+- **WHEN** o jogador cola "1.375", "1,375" ou "12.5" num campo com casas decimais, em qualquer idioma
+- **THEN** o valor é 1,375 ou 12,5: um separador sozinho é sempre a vírgula decimal; agrupamento só quando não há ambiguidade ("1.000.000", ou os dois tipos como em "1.500,25" e "1,500.25", em que o último é decimal); o pior caso é 1000 → 1, visível, nunca 1000× em silêncio; colar ".25" depois de "1500" dá 1500,25
 
 #### Scenario: Colar num campo de inteiros
 
 - **WHEN** o jogador cola "1.500" ou "2,5" num campo de inteiros
 - **THEN** o valor é 1500 ou 2 (a fração é cortada) e o campo avisa como leu o texto colado, também para leitores de tela
+
+#### Scenario: Colar um sinal de menos no meio
+
+- **WHEN** o jogador cola "-5" depois de "12"
+- **THEN** o campo continua "12", a colagem é ignorada e o campo avisa
 
 #### Scenario: Valor fora da faixa vindo de fora
 

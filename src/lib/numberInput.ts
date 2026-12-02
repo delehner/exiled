@@ -41,12 +41,14 @@ function asciiDigits(text: string): string {
  * Typing: the first "." or "," is the decimal point, whatever the locale (the numpad key and
  * English habits type "." in pt-BR too); later ones are ignored. Never grouping, so "12.5"
  * is 12.5 in any locale and "1" "." "5" "0" "0" is 1.50, never 1500.
- * Paste: both separators present → the last one is decimal ("1,500.25", "1.500,25"); one kind
- * repeated → grouping ("1.000.000"); a lone separator is grouping only when exactly three
- * digits follow it and the integer part is not empty or "0" ("1.500", "2,000"), otherwise it
- * is the decimal point in any locale ("12.5", "2,5", ".25", "0.125").
+ * Paste: grouping only when it cannot be ambiguous: one kind repeated ("1.000.000") or both
+ * kinds present, the last one being decimal ("1,500.25", "1.500,25"). A lone separator is
+ * the decimal point in any locale ("1.375" and "1,375" are 1.375, "12.5" is 12.5): the worst
+ * case is a visible 1000 → 1, never a silent 1000× increase. Whole-number fields (`whole`)
+ * read a lone separator before exactly three digits, after a real integer part, as grouping
+ * ("1.500" is 1500) and any other one as a decimal point to cut at ("2,5" is 2).
  */
-function decimalIndex(chars: string[], mode: "type" | "paste"): number {
+function decimalIndex(chars: string[], mode: "type" | "paste", whole: boolean): number {
   const at = (c: string) => chars.reduce((last, ch, i) => (ch === c ? i : last), -1);
   if (mode === "type") {
     const dot = chars.indexOf(".");
@@ -60,6 +62,7 @@ function decimalIndex(chars: string[], mode: "type" | "paste"): number {
   if (!only) return -1;
   if (dots + commas > 1) return -1;
   const i = chars.indexOf(only);
+  if (!whole) return i;
   const integer = chars.slice(0, i).filter((c) => c >= "0" && c <= "9").join("");
   const after = chars.slice(i + 1).filter((c) => c >= "0" && c <= "9").length;
   const grouping = after === 3 && integer !== "" && !/^0+$/.test(integer);
@@ -79,7 +82,7 @@ export function sanitize(text: string, rules: NumberRules, sep = ".", mode: "typ
   const negative = (rules.min ?? 0) < 0;
   const chars = [...asciiDigits(text)].filter((ch) => (ch >= "0" && ch <= "9") || ch === "." || ch === "," || ch === "-" || ch === "\u2212");
   // A whole-number field ignores separators while typing ("1.500" is 1500).
-  const decimalAt = mode === "type" && decimals === 0 ? -1 : decimalIndex(chars, mode);
+  const decimalAt = mode === "type" && decimals === 0 ? -1 : decimalIndex(chars, mode, decimals === 0);
   let out = "";
   let after = 0;
   let inFraction = false;
@@ -131,9 +134,11 @@ export function format(n: number | null | undefined, rules: NumberRules, sep = "
  * A paste or drop into a field: `pasted` is read with the paste rules on its own, then put in
  * place of the selection, and the whole is read with the typing rules. So a separator in the
  * pasted text never joins the digits around it into one number (pasting ".25" after "1500" is
- * 1500.25), and digits already in the field keep their meaning. `notice` is set when a
- * whole-number field read a separator in the paste (grouping, or a cut fraction): the field
- * shows it, since the value differs from the pasted text.
+ * 1500.25), and digits already in the field keep their meaning. A minus sign that cannot stay
+ * (the paste does not start the field, or the field takes no negatives) drops the whole paste:
+ * "-5" pasted after "12" leaves "12", never 125. `notice` is set when the value differs from
+ * the pasted text in a way the player should see: a whole-number field read a separator
+ * (grouping or a cut fraction), or the paste was dropped.
  */
 export function pasteInto(
   current: string,
@@ -143,9 +148,14 @@ export function pasteInto(
   rules: NumberRules,
   sep = ".",
 ): { text: string; caret: number; notice: boolean } {
+  const negative = (rules.min ?? 0) < 0;
+  const before = current.slice(0, start);
+  const after = current.slice(end);
+  if (/[-\u2212]/.test(pasted) && (!negative || before !== "")) {
+    return { text: current, caret: end, notice: true };
+  }
   const piece = sanitize(pasted, rules, sep, "paste");
-  const joined = current.slice(0, start) + piece + current.slice(end);
-  const text = sanitize(joined, rules, sep, "type");
+  const text = sanitize(before + piece + after, rules, sep, "type");
   const caret = Math.min(text.length, start + piece.length);
   const notice = (rules.decimals ?? 0) === 0 && /[.,\uFF0C\uFF0E]/.test(pasted);
   return { text, caret, notice };
