@@ -109,11 +109,17 @@ pub enum Verdict {
     Neutral,
 }
 
+/// Most level-ups held while the player has not answered "Is X you?".
+pub const HELD_MAX: usize = 16;
+
 /// The detection state of the current login.
 #[derive(Debug, Clone, Default)]
 pub struct Identity {
     own: Option<OwnCharacter>,
     confirm: Option<Candidate>,
+    /// The pending candidate's level-ups (class, level; no name), oldest first, at most
+    /// [`HELD_MAX`]: replayed on a "yes", dropped on a "no", another candidate or a login.
+    held: Vec<(String, u32)>,
     /// Tags of other players seen in this login.
     others: BTreeSet<u64>,
     /// Tags the player said are not theirs.
@@ -157,6 +163,7 @@ impl Identity {
                     {
                         // The one we were about to ask about is in the area: not the player.
                         self.confirm = None;
+                        self.held.clear();
                     }
                 }
                 Verdict::Neutral
@@ -186,23 +193,36 @@ impl Identity {
         }
     }
 
-    /// The player's answer to "Is X you?".
-    pub fn answer(&mut self, yes: bool) {
+    /// The player's answer to "Is X you?". On a "yes", the candidate's level-ups held while
+    /// waiting come back (in log order, as level-up events of the confirmed character) for
+    /// the app to pass on as if they had just been read; on a "no" they are dropped.
+    pub fn answer(&mut self, yes: bool) -> Vec<Event> {
+        let held = std::mem::take(&mut self.held);
         let Some(c) = self.confirm.take() else {
-            return;
+            return Vec::new();
         };
         if yes {
             self.others.remove(&player_tag(&c.name));
+            let replay = held
+                .into_iter()
+                .map(|(class, level)| Event::LevelUp {
+                    character: c.name.clone(),
+                    class,
+                    level,
+                })
+                .collect();
             self.own = Some(OwnCharacter {
                 name: c.name,
                 class: c.class,
                 level: Some(c.level),
                 source: Source::Confirmed,
             });
+            replay
         } else {
             let tag = player_tag(&c.name);
             self.rejected.insert(tag);
             self.others.insert(tag);
+            Vec::new()
         }
     }
 
@@ -210,6 +230,7 @@ impl Identity {
     pub fn pick(&mut self, name: &str, class: &str, level: Option<u32>) {
         self.others.remove(&player_tag(name));
         self.confirm = None;
+        self.held.clear();
         self.just_logged_in = false;
         self.own = Some(OwnCharacter {
             name: name.to_owned(),
@@ -261,6 +282,7 @@ impl Identity {
                 source,
             });
             this.confirm = None;
+            this.held.clear();
             this.others.remove(&tag);
             Verdict::Own
         };
@@ -290,7 +312,15 @@ impl Identity {
         {
             return set_own(self, Source::LevelUp);
         }
-        // An unknown name: no proof it is the player's. Ask; the latest one waits.
+        // An unknown name: no proof it is the player's. Ask; the latest one waits, with its
+        // level-ups held for a "yes".
+        if self.confirm.as_ref().is_none_or(|c| c.name != name) {
+            self.held.clear();
+        }
+        if self.held.len() == HELD_MAX {
+            self.held.remove(0);
+        }
+        self.held.push((class.to_owned(), level));
         self.confirm = Some(Candidate {
             name: name.to_owned(),
             class: class.to_owned(),
@@ -319,6 +349,7 @@ impl Identity {
             source: Source::Death,
         });
         self.confirm = None;
+        self.held.clear();
         Verdict::Own
     }
 }
@@ -354,6 +385,19 @@ pub fn base_class(class: &str) -> Option<&'static str> {
             || ascendancies.iter().any(|a| a.eq_ignore_ascii_case(class)))
         .then_some(*base)
     })
+}
+
+/// The class a pick saves (`pick_log_character`): the one given, else the saved record's;
+/// a saved character keeps its base class (an ascendancy of it is fine).
+pub fn pick_class(saved: Option<&str>, given: Option<&str>) -> Result<String, &'static str> {
+    let given = given.map(str::trim).filter(|c| !c.is_empty());
+    let class = given.or(saved).ok_or("invalid class")?;
+    if let Some(saved) = saved
+        && !same_base_class(saved, class)
+    {
+        return Err("class does not match the saved character");
+    }
+    Ok(class.to_owned())
 }
 
 /// Two classes can be the same character: same base class, or one of them unknown.

@@ -26,8 +26,8 @@ mod watch;
 
 pub use discover::{candidates, discover, steam_library_paths};
 pub use identity::{
-    Candidate, Identity, KnownCharacter, OwnCharacter, Source, Verdict, base_class, player_tag,
-    same_base_class,
+    Candidate, HELD_MAX, Identity, KnownCharacter, OwnCharacter, Source, Verdict, base_class,
+    pick_class, player_tag, same_base_class,
 };
 pub use parse::{Event, parse_line};
 pub use tail::{TailOptions, Tailer};
