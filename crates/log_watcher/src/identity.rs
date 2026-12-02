@@ -7,16 +7,23 @@
 //!
 //! 1. A level-up of a character the player already has (the `roster`, kept by the app) is
 //!    the player's own, when its class fits (same base class: a Monk can become an Invoker).
-//! 2. A level-up of an unknown name while no other player has been seen in this login
-//!    (no `has joined the area` / `has left the area` line) is the player's own.
-//! 3. Otherwise it is ambiguous: the overlay asks once ("Is X you?"), and a "no" is kept
+//! 2. A level-up of any other name is never taken on trust: a party member may already have
+//!    been in the town at the login (no `has joined the area` line) or level up in another
+//!    area. The overlay asks once ("Is X you?"); until the answer the name is only held in
+//!    memory, never saved, and never changes what counts as the player's. A "no" is kept
 //!    (as a one-way tag, in memory) until the next login.
-//! 4. Once a level-up named the player's own character, a level-up of another name in the
-//!    same login is a party member: you cannot change character without a new login.
+//! 3. Players seen joining or leaving the area are someone else: their level-ups are not
+//!    asked about.
+//! 4. Once the player's own character is proven (a known name's level-up or death, or the
+//!    player's "yes"), a level-up of another name in the same login is a party member: you
+//!    cannot change character without a new login.
 //! 5. Right after a login, the first zone entered is matched against the zone each known
 //!    character was last seen in: a single match is a guess (`Source::LastZone`) shown at
 //!    once, which the next level-up confirms or replaces.
 //! 6. A death line (`<name> has been slain.`) of a known character names it too.
+//!
+//! So every character shown here is one the player already has or confirmed: the app may
+//! save it (its record) without ever saving another player's name.
 //!
 //! Privacy: other players' names are never kept. `OtherPlayer` lines only carry a tag
 //! ([`player_tag`]), and a party member's level-up only leaves its tag behind. The one
@@ -59,7 +66,8 @@ pub struct KnownCharacter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// A level-up line of this login.
+    /// A level-up line of this login, of a character the player already has (or of the one
+    /// already proven in this login).
     LevelUp,
     /// A death line of a known character.
     Death,
@@ -282,13 +290,7 @@ impl Identity {
         {
             return set_own(self, Source::LevelUp);
         }
-        let picked = self
-            .own
-            .as_ref()
-            .is_some_and(|o| o.source == Source::Picked);
-        if self.others.is_empty() && !picked {
-            return set_own(self, Source::LevelUp);
-        }
+        // An unknown name: no proof it is the player's. Ask; the latest one waits.
         self.confirm = Some(Candidate {
             name: name.to_owned(),
             class: class.to_owned(),

@@ -34,8 +34,25 @@ fn who(id: &Identity) -> Option<(&str, &str, Option<u32>, Source)> {
 }
 
 #[test]
-fn login_then_own_level_up_alone() {
-    let (id, _) = run(include_str!("fixtures/identity_login.txt"), &[]);
+fn login_then_level_up_of_a_new_name_is_asked_even_alone() {
+    let (id, verdicts) = run(include_str!("fixtures/identity_login.txt"), &[]);
+    // No proof it is the player's: asked, never taken on trust.
+    assert_eq!(who(&id), None);
+    assert!(verdicts.contains(&Verdict::Unsure));
+    let ask = id.pending().expect("asks");
+    assert_eq!((ask.name.as_str(), ask.level), ("Solo_Monk", 16));
+    let mut id = id;
+    id.answer(true);
+    assert_eq!(
+        who(&id),
+        Some(("Solo_Monk", "Monk", Some(16), Source::Confirmed))
+    );
+}
+
+#[test]
+fn login_then_own_level_up_of_a_known_character() {
+    let roster = [known("Solo_Monk", "Monk", 15, "The Grelwood", 16)];
+    let (id, _) = run(include_str!("fixtures/identity_login.txt"), &roster);
     assert_eq!(
         who(&id),
         Some(("Solo_Monk", "Monk", Some(16), Source::LevelUp))
@@ -45,7 +62,8 @@ fn login_then_own_level_up_alone() {
 
 #[test]
 fn party_member_level_up_is_never_the_player() {
-    let (id, verdicts) = run(include_str!("fixtures/identity_party.txt"), &[]);
+    let roster = [known("Mine_Ranger", "Ranger", 30, "Somewhere", 1)];
+    let (id, verdicts) = run(include_str!("fixtures/identity_party.txt"), &roster);
     assert_eq!(
         who(&id),
         Some(("Mine_Ranger", "Deadeye", Some(32), Source::LevelUp))
@@ -58,6 +76,34 @@ fn party_member_level_up_is_never_the_player() {
     // Other players' names are never kept, not even in memory.
     let debug = format!("{id:?}");
     assert!(!debug.contains("Party_Pal"), "{debug}");
+}
+
+#[test]
+fn party_member_already_in_town_levels_up_first() {
+    // No join line: the party member was there before the login. Its level-up is only
+    // asked about, and never turns the player's own level-ups into "someone else".
+    let fixture = include_str!("fixtures/identity_party_present.txt");
+    let first = fixture.find(": Mine_Known").unwrap();
+    let (early, verdicts) = run(&fixture[..first], &[]);
+    assert_eq!(who(&early), None);
+    assert_eq!(verdicts.last(), Some(&Verdict::Unsure));
+    assert_eq!(early.pending().map(|c| c.name.as_str()), Some("Party_Pal"));
+
+    // Without any record: still nobody, the latest unknown name waits for the answer.
+    let (alone, _) = run(fixture, &[]);
+    assert_eq!(who(&alone), None);
+    assert!(alone.pending().is_some());
+
+    // With the player's record: the player's level-ups count, the party member's do not.
+    let roster = [known("Mine_Known", "Ranger", 31, "Somewhere", 1)];
+    let (id, verdicts) = run(fixture, &roster);
+    assert_eq!(
+        who(&id),
+        Some(("Mine_Known", "Deadeye", Some(33), Source::LevelUp))
+    );
+    assert!(id.pending().is_none());
+    assert_eq!(verdicts.iter().filter(|v| **v == Verdict::Own).count(), 2);
+    assert!(!format!("{id:?}").contains("Party_Pal"));
 }
 
 #[test]
@@ -129,15 +175,26 @@ fn a_known_name_with_another_base_class_is_asked_about() {
 #[test]
 fn character_swap_forgets_the_old_one() {
     let fixture = include_str!("fixtures/identity_swap.txt");
-    let (id, _) = run(fixture, &[]);
+    let roster = [
+        known("Old_Merc", "Mercenary", 10, "Clearfell Encampment", 11),
+        known("New_Witch", "Witch", 96, "Elsewhere", 1),
+    ];
+    let (id, _) = run(fixture, &roster);
     assert_eq!(
         who(&id),
         Some(("New_Witch", "Blood Mage", Some(97), Source::LevelUp))
     );
     // Between the second login and the new level-up nobody is shown.
     let cut = fixture.find(": New_Witch").unwrap();
-    let (mid, _) = run(&fixture[..cut], &[]);
+    let (mid, _) = run(&fixture[..cut], &roster);
     assert_eq!(who(&mid), None);
+    // Unknown names in the same log are asked about, never shown.
+    let (unknown, _) = run(fixture, &[]);
+    assert_eq!(who(&unknown), None);
+    assert_eq!(
+        unknown.pending().map(|c| c.name.as_str()),
+        Some("New_Witch")
+    );
 }
 
 #[test]
@@ -168,7 +225,7 @@ fn relog_is_recognised_by_the_zone_the_character_was_last_in() {
 }
 
 #[test]
-fn a_wrong_zone_guess_gives_way_to_the_real_level_up() {
+fn a_zone_guess_and_an_unknown_level_up_ask_before_changing() {
     let fixture = include_str!("fixtures/identity_relog.txt");
     let login = fixture.rfind("Async connecting").unwrap();
     let login = fixture[..login].rfind('\n').unwrap() + 1;
@@ -178,10 +235,12 @@ fn a_wrong_zone_guess_gives_way_to_the_real_level_up() {
         &parse_line(": Brand_New (Huntress) is now level 2").unwrap(),
         &roster,
     );
-    assert_eq!(v, Verdict::Own);
+    assert_eq!(v, Verdict::Unsure);
+    assert_eq!(who(&id).map(|w| w.0), Some("Relog_Lich"));
+    id.answer(true);
     assert_eq!(
         who(&id),
-        Some(("Brand_New", "Huntress", Some(2), Source::LevelUp))
+        Some(("Brand_New", "Huntress", Some(2), Source::Confirmed))
     );
 }
 

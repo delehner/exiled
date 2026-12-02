@@ -2,14 +2,19 @@
 
 ### Requirement: Personagem do jogador pela subida de nível
 
-A linha do overlay SHALL mostrar nome e nível do personagem do jogador, não "?". Uma subida de nível do login atual SHALL ser do jogador quando o nome é de um personagem conhecido de mesma classe base, ou é desconhecido e nenhum outro jogador foi visto no login. Chat e outro idioma MUST NOT nomear personagem.
+A linha do overlay SHALL mostrar nome e nível do personagem do jogador, não "?". Uma subida de nível do login atual SHALL ser do jogador só com prova: o nome é de um personagem conhecido de mesma classe base, ou o jogador confirmou. Nome desconhecido MUST NOT ser aceito sem confirmação, mesmo sem outro jogador visto. Chat e outro idioma MUST NOT nomear personagem.
 
 Código: `crates/log_watcher/src/identity.rs` (`Identity`)
 
 #### Scenario: Login e subida de nível jogando sozinho
 
-- **WHEN** o log mostra um login e depois `: Solo_Monk (Monk) is now level 16`, sem outro jogador na área
-- **THEN** a linha do overlay mostra "Level 16", "Monk" e "Solo_Monk"
+- **WHEN** o log mostra um login e depois `: Solo_Monk (Monk) is now level 16`, Solo_Monk sem registro
+- **THEN** o overlay pergunta se Solo_Monk é o jogador, e depois do "sim" mostra "Level 16", "Monk" e "Solo_Monk"
+
+#### Scenario: Membro do grupo já na cidade sobe de nível primeiro
+
+- **WHEN** sem linha de entrada na área, chega `: Party_Pal (Titan) is now level 29` antes de qualquer subida de nível do jogador
+- **THEN** o overlay só pergunta, nada é gravado em `gear.json`, e as subidas de nível seguintes do jogador continuam valendo
 
 #### Scenario: Linha em outro idioma
 
@@ -40,7 +45,7 @@ Código: `crates/log_watcher/src/identity.rs` (`guess_from_zone`, `death`)
 
 ### Requirement: Pergunta única quando há dúvida
 
-Quando chega a subida de nível de um nome desconhecido com outro jogador visto no login, ou depois de uma escolha à mão de outro nome, o overlay SHALL perguntar uma vez "X (classe, nível N) é você?" (`answer_log_character`). "Sim" SHALL tornar o personagem o do jogador; "não" SHALL valer até o próximo login. O nome em dúvida MUST ficar só em memória.
+Quando chega a subida de nível de um nome desconhecido, o overlay SHALL perguntar uma vez "X (classe, nível N) é você?" (`answer_log_character`). "Sim" SHALL tornar o personagem o do jogador; "não" SHALL valer até o próximo login. O nome em dúvida MUST ficar só em memória, MUST NOT ser gravado antes da resposta e MUST NOT fazer as subidas de nível do jogador contarem como de outro.
 
 Código: `crates/log_watcher/src/identity.rs` (`Identity::answer`), `src-tauri/src/lib.rs` (`answer_log_character`)
 
@@ -51,18 +56,18 @@ Código: `crates/log_watcher/src/identity.rs` (`Identity::answer`), `src-tauri/s
 
 ### Requirement: Registro do personagem detectado
 
-O personagem detectado SHALL ganhar registro local em `gear.json`, mesmo sem gear, com classe, nível e última zona, e virar o ativo. Um registro criado assim MUST NOT tirar lugar de um registro com gear capturado.
+O personagem detectado (conhecido, confirmado ou escolhido) SHALL ganhar registro local em `gear.json`, mesmo sem gear, com classe, nível e última zona, e virar o ativo. Um registro criado assim MUST NOT tirar lugar de um registro com gear capturado.
 
 Código: `crates/domain/src/capture.rs` (`GearStore::remember`), `src-tauri/src/gear.rs` (`follow_log`)
 
 #### Scenario: Primeira subida de nível de um personagem novo
 
-- **WHEN** o log detecta Solo_Monk, que não tem registro
+- **WHEN** o jogador confirma Solo_Monk, que não tem registro
 - **THEN** `gear.json` ganha Solo_Monk (Monk, nível 16, última zona) e ele fica ativo
 
 ### Requirement: Salvar o personagem à mão sempre funciona
 
-Escolher um personagem conhecido, ou digitar nome, classe e nível, SHALL salvar o registro e torná-lo o personagem do log até o próximo login (`pick_log_character`). Escolher quem tem "esquecer" pendente SHALL desfazer o esquecer; o "esquecer" pendente de outro MUST NOT impedir a escolha.
+Escolher um personagem conhecido, ou digitar nome, classe e nível, SHALL salvar o registro e torná-lo o personagem do log até o próximo login (`pick_log_character`). A classe MUST ter a mesma classe base do registro salvo. Escolher quem tem "esquecer" pendente SHALL desfazer o esquecer; o "esquecer" pendente de outro MUST NOT impedir a escolha.
 
 Código: `src/lib/logCharacter.ts` (`pickCharacter`), `src-tauri/src/lib.rs`
 

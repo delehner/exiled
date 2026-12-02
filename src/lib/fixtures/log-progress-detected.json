@@ -6,6 +6,6 @@
   "area_level": 16,
   "switches": 1,
   "manual": false,
-  "source": "level_up",
+  "source": "confirmed",
   "confirm": null
 }

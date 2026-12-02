@@ -55,6 +55,19 @@ impl App {
             let roster = self.roster();
             self.identity.observe(event, &roster);
             self.raw.apply(event);
+            self.sync();
+        }
+    }
+
+    /// The player's answer to "Is X you?" (`answer_log_character`).
+    fn answer(&mut self, yes: bool) {
+        self.identity.answer(yes);
+        self.sync();
+    }
+
+    /// `gear.rs::follow_log`: the shown character's record saved and made active.
+    fn sync(&mut self) {
+        {
             let shown = self.shown();
             if let (Some(name), Some(class)) = (&shown.character, &shown.class) {
                 let id = CharacterId::new(name, class).expect("a valid id");
@@ -85,12 +98,17 @@ fn log_line_to_saved_record_to_status_line() {
     let mut watcher = LogWatcher::new(&path, TailOptions::default());
     let mut app = App::default();
 
-    // 1. A login and a level-up while playing alone.
+    // 1. A login and a level-up of a name the app does not know: asked, nothing saved yet.
     app.take(&watcher.poll().unwrap().unwrap());
+    assert!(app.store.characters.is_empty());
+    let ask = app.shown().confirm.expect("asks");
+    assert_eq!((ask.name.as_str(), ask.level), ("Solo_Monk", 16));
+    // The player says "yes, it's me".
+    app.answer(true);
     let shown = app.shown();
     assert_eq!(shown.character.as_deref(), Some("Solo_Monk"));
     assert_eq!(shown.level, Some(16));
-    assert_eq!(shown.source, Some(Source::LevelUp));
+    assert_eq!(shown.source, Some(Source::Confirmed));
     // The record is saved, active, with its last zone.
     let record = app.store.character("Solo_Monk").expect("record saved");
     assert_eq!((record.class.as_str(), record.level), ("Monk", Some(16)));
@@ -132,23 +150,64 @@ fn log_line_to_saved_record_to_status_line() {
     let _ = fs::remove_file(&path);
 }
 
+fn events(fixture: &str) -> Vec<Event> {
+    fixture
+        .lines()
+        .filter_map(log_watcher::parse_line)
+        .collect()
+}
+
+fn names(store: &GearStore) -> Vec<&str> {
+    store.characters.iter().map(|c| c.name.as_str()).collect()
+}
+
 #[test]
 fn party_members_are_never_saved() {
     let mut app = App::default();
-    let events: Vec<Event> = include_str!("fixtures/identity_party.txt")
-        .lines()
-        .filter_map(log_watcher::parse_line)
-        .collect();
-    app.take(&events);
-    let names: Vec<&str> = app
-        .store
-        .characters
-        .iter()
-        .map(|c| c.name.as_str())
-        .collect();
-    assert_eq!(names, ["Mine_Ranger"]);
+    app.take(&events(include_str!("fixtures/identity_party.txt")));
+    // Unknown names are only asked about: nothing written before the answer.
+    assert!(app.store.characters.is_empty());
+    assert_eq!(
+        app.shown().confirm.map(|c| c.name),
+        Some("Mine_Ranger".to_string())
+    );
+    app.answer(true);
+    assert_eq!(names(&app.store), ["Mine_Ranger"]);
     let json = serde_json::to_string(&app.store).unwrap();
     assert!(!json.contains("Party_Pal"), "{json}");
+}
+
+#[test]
+fn party_member_present_at_login_is_never_written() {
+    let fixture = include_str!("fixtures/identity_party_present.txt");
+    let first = fixture.find(": Mine_Known").unwrap();
+    // Nothing known yet: the party member's level-up is asked about, the store stays empty.
+    let mut app = App::default();
+    app.take(&events(&fixture[..first]));
+    assert!(app.store.characters.is_empty());
+    assert_eq!(
+        app.shown().confirm.map(|c| c.name),
+        Some("Party_Pal".to_string())
+    );
+    assert_eq!(app.shown().character, None);
+    // "No": it is not asked again, and still nothing is written.
+    app.answer(false);
+    app.take(&events(&fixture[first..]));
+    assert!(
+        !serde_json::to_string(&app.store)
+            .unwrap()
+            .contains("Party_Pal")
+    );
+
+    // With the player's record already saved: the player's level-ups update it.
+    let mut app = App::default();
+    let mine = CharacterId::new("Mine_Known", "Ranger").unwrap();
+    app.store.remember(&mine, Some(31), None, None, 1);
+    app.take(&events(fixture));
+    assert_eq!(names(&app.store), ["Mine_Known"]);
+    assert_eq!(app.store.character("Mine_Known").unwrap().level, Some(33));
+    assert_eq!(app.shown().character.as_deref(), Some("Mine_Known"));
+    assert_eq!(app.shown().confirm, None);
 }
 
 #[test]
