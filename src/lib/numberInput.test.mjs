@@ -12,24 +12,56 @@ test("only digits stay in a whole-number field", () => {
   assert.equal(sanitize("1e309", whole), "1309");
   assert.equal(sanitize("NaN", whole), "");
   assert.equal(sanitize("-5", whole), "5");
-  assert.equal(sanitize("1.5", whole), "15");
   assert.equal(sanitize("🙂 ٣ 💥", whole), "3");
   assert.equal(sanitize("１２３", whole), "123");
   assert.equal(sanitize("9".repeat(500), whole).length, 16);
 });
 
-test("one separator and the allowed decimals in a decimal field", () => {
+test("typing: only the locale's separator is decimal, extra decimals are cut", () => {
+  // en: "." decimal, "," ignored.
+  assert.equal(sanitize("0.125", money, "."), "0.12");
+  assert.equal(sanitize("12.345", money, "."), "12.34");
+  assert.equal(sanitize("1,500", money, "."), "1500");
+  assert.equal(sanitize("1.2.3", money, "."), "1.23");
+  // pt-BR: "," decimal, "." ignored.
   assert.equal(sanitize("1,5", money, ","), "1,5");
-  assert.equal(sanitize("1.5", money, ","), "1,5");
-  assert.equal(sanitize("1.2.3", money), "12.3");
-  assert.equal(sanitize("1,500.25", money), "1500.25");
-  assert.equal(sanitize("1.500,25", money, ","), "1500,25");
-  assert.equal(sanitize("1,500", money), "1500");
-  assert.equal(sanitize("1.500", whole, ","), "1500");
-  assert.equal(sanitize("0.12345", money), "0.12");
+  assert.equal(sanitize("1.500", money, ","), "1500");
+  assert.equal(sanitize("0,125", money, ","), "0,12");
+  // A whole-number field never turns decimals into digits.
+  assert.equal(sanitize("1.5", whole, "."), "1");
+  assert.equal(sanitize("0.125", whole, "."), "0");
   assert.equal(sanitize("-3.5", money), "3.5");
   assert.equal(sanitize("-3.5", signed), "-3.5");
   assert.equal(sanitize("3-5", signed), "35");
+});
+
+test('typing "1" "." "5" "0" "0" stays 1.5, never 1500', () => {
+  let text = "";
+  const values = [];
+  for (const key of ["1", ".", "5", "0", "0"]) {
+    text = sanitize(text + key, money, ".");
+    values.push(parse(text));
+  }
+  assert.equal(text, "1.50");
+  assert.deepEqual(values, [1, 1, 1.5, 1.5, 1.5]);
+});
+
+test("paste: guess only when it is unambiguous, else the locale decides", () => {
+  assert.equal(sanitize("1,500.25", money, ".", "paste"), "1500.25");
+  assert.equal(sanitize("1,500.25", money, ",", "paste"), "1500,25");
+  assert.equal(sanitize("1.500,25", money, ",", "paste"), "1500,25");
+  assert.equal(sanitize("1.500,25", money, ".", "paste"), "1500.25");
+  assert.equal(sanitize("1.000.000", money, ".", "paste"), "1000000");
+  // An empty or zero integer part: always decimal.
+  assert.equal(sanitize("0.125", money, ",", "paste"), "0,12");
+  assert.equal(sanitize(".5", money, ",", "paste"), ",5");
+  assert.equal(sanitize("0,125", money, ".", "paste"), "0.12");
+  // Ambiguous: the locale's separator is decimal, the other is grouping.
+  assert.equal(sanitize("1.500", money, ",", "paste"), "1500");
+  assert.equal(sanitize("1.500", money, ".", "paste"), "1.50");
+  assert.equal(sanitize("12.345", money, ".", "paste"), "12.34");
+  assert.equal(sanitize("1.500", whole, ",", "paste"), "1500");
+  assert.equal(sanitize("1.500", whole, ".", "paste"), "1");
 });
 
 test("parse never gives NaN", () => {

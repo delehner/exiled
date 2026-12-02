@@ -36,51 +36,64 @@ function asciiDigits(text: string): string {
 }
 
 /**
- * What the field may hold while typing: digits, at most one separator (`.` or `,`, kept as the
- * locale's) when decimals are allowed, at most `decimals` digits after it, and a leading minus
- * when negatives are allowed. Anything else (letters, emoji, `e`, spaces) is dropped.
+ * Which of `chars` is the decimal separator (its index), or -1.
  *
- * Only the last `.` or `,` can be the decimal separator; the others are thousands grouping
- * ("1,500.25" and "1.500,25" are both 1500.25). The last one is grouping too when exactly
- * three digits follow it and the field takes fewer decimals ("1,500" in a money field is
- * 1500, not 1.5); otherwise extra decimals are cut ("0.12345" → "0.12").
+ * Typing: only the locale's separator (`sep`) is decimal; the other one is ignored. Never a
+ * guess, so "1" "." "5" "0" "0" is 1.500 cut to the allowed decimals, never 1500.
+ * Paste: both separators present → the last one is decimal ("1,500.25", "1.500,25"); one kind
+ * repeated → grouping ("1.000.000"); one separator after an empty or "0" integer part → decimal
+ * ("0.125", ".5"); otherwise ambiguous, so the locale decides (its separator is decimal).
  */
-export function sanitize(text: string, rules: NumberRules, sep = "."): string {
+function decimalIndex(chars: string[], sep: string, mode: "type" | "paste"): number {
+  const at = (c: string) => chars.reduce((last, ch, i) => (ch === c ? i : last), -1);
+  if (mode === "type") {
+    return chars.indexOf(sep);
+  }
+  const dots = chars.filter((c) => c === ".").length;
+  const commas = chars.filter((c) => c === ",").length;
+  if (dots && commas) return Math.max(at("."), at(","));
+  const only = dots ? "." : commas ? "," : null;
+  if (!only) return -1;
+  if (dots + commas > 1) return -1;
+  const i = chars.indexOf(only);
+  const integer = chars.slice(0, i).filter((c) => c >= "0" && c <= "9").join("");
+  if (integer === "" || /^0+$/.test(integer)) return i;
+  return only === sep ? i : -1;
+}
+
+/**
+ * What the field may hold: digits, at most one decimal separator (shown as the locale's) when
+ * decimals are allowed, and a leading minus when negatives are allowed. Anything else
+ * (letters, emoji, `e`, spaces, grouping separators) is dropped. Decimals past the allowed
+ * precision are cut, never turned into more integer digits: "0.125" in a field with two
+ * decimals is "0.12", and in a whole-number field "0". `mode` says how the separator is read
+ * (see `decimalIndex`): "type" for keys and IME, "paste" for paste and drop.
+ */
+export function sanitize(text: string, rules: NumberRules, sep = ".", mode: "type" | "paste" = "type"): string {
   const decimals = rules.decimals ?? 0;
   const negative = (rules.min ?? 0) < 0;
   const chars = [...asciiDigits(text)].filter((ch) => (ch >= "0" && ch <= "9") || ch === "." || ch === "," || ch === "-" || ch === "\u2212");
-  let decimalAt = -1;
-  if (decimals > 0) {
-    for (let i = chars.length - 1; i >= 0; i--) {
-      if (chars[i] === "." || chars[i] === ",") {
-        decimalAt = i;
-        break;
-      }
-    }
-    if (decimalAt >= 0) {
-      const after = chars.slice(decimalAt + 1).filter((ch) => ch >= "0" && ch <= "9").length;
-      if (after === 3 && decimals < 3) decimalAt = -1;
-    }
-  }
+  const decimalAt = decimalIndex(chars, sep, mode);
   let out = "";
   let after = 0;
-  let seenSep = false;
+  let inFraction = false;
   chars.forEach((ch, i) => {
     if (ch >= "0" && ch <= "9") {
-      if (seenSep) {
+      if (inFraction) {
         if (after >= decimals) return;
         after++;
       }
       out += ch;
     } else if (i === decimalAt) {
-      seenSep = true;
-      out += sep;
+      inFraction = true;
+      if (decimals > 0) out += sep;
     } else if ((ch === "-" || ch === "\u2212") && negative && out === "") {
       out += "-";
     }
   });
+  const hasSep = decimals > 0 && inFraction;
   // Long junk never makes a number past what a double holds exactly.
-  return out.slice(0, 16 + (seenSep ? 1 : 0) + (out.startsWith("-") ? 1 : 0));
+  return out.slice(0, 16 + (hasSep ? 1 : 0) + (out.startsWith("-") ? 1 : 0));
 }
 
 /** The number in `text` (any separator), or null when there is none. Never NaN. */

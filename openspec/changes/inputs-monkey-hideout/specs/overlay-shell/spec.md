@@ -21,10 +21,20 @@ Código: `src/lib/ui/NumberField.svelte`, `src/lib/numberInput.ts`, comandos em 
 - **WHEN** o jogador apaga a faixa do trade nas Configurações e sai do campo
 - **THEN** o campo volta ao valor anterior e nada é salvo
 
-#### Scenario: Separador do idioma
+#### Scenario: Separador do idioma ao digitar
 
-- **WHEN** o idioma é pt-BR e o jogador digita "12.5" no preço fixado
-- **THEN** o campo mostra "12,5" e o valor é 12,5
+- **WHEN** o idioma é pt-BR e o jogador digita "1", ",", "5", "0", "0" no orçamento do Craft
+- **THEN** o campo mostra "1,50" e o valor é 1,5: só a vírgula do idioma é decimal, o "." é ignorado e casas além das permitidas são cortadas, nunca viram dígitos inteiros
+
+#### Scenario: Colar com separador
+
+- **WHEN** o jogador cola "1.500,25" ou "1,500.25" num campo com duas casas
+- **THEN** o valor é 1500,25; "0.125" colado vira 0,12 (parte inteira vazia ou zero é sempre decimal), e um caso ambíguo como "1.500" segue o separador do idioma
+
+#### Scenario: Valor fora da faixa vindo de fora
+
+- **WHEN** um valor carregado está fora da faixa do campo
+- **THEN** o campo mostra o valor ajustado com uma dica ("Ajustado de X para Y"), não em silêncio
 
 ### Requirement: Confirmação de ações destrutivas
 

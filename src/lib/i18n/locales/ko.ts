@@ -56,6 +56,7 @@ export const ko: Catalog = {
   "hub.hideout.tip": "공식 거래 사이트에서 이 검색을 엽니다. 로그인한 상태에서 \"Travel to Hideout\"을 누르세요. exiled는 세션을 사용하지 않습니다.",
   "hub.instant.tag": "즉시 구매",
   "hub.instant.tip": "판매자의 상인 탭: 귓속말 없이 은신처에서 구매합니다.",
+  "number.clamped": "{from}에서 {to}(으)로 조정됨 (허용 범위)",
   "settings.trade.short": "전송: 거래 사이트로 아이템 검색 · 클릭할 때만",
   "settings.log.short": "읽기: Client.txt, 읽기 전용 · 내 PC 밖으로 나가지 않음",
   "settings.copyItem.short": "전송: 게임에 Ctrl+C 한 번 · 클립보드 한 번 읽기 · 키를 누를 때만",
