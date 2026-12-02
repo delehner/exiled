@@ -208,6 +208,7 @@ impl Gear {
         state: &Arc<State>,
         slot: &str,
         item: item_parser::Item,
+        price: Option<domain::Price>,
         who: Option<CharacterId>,
     ) -> Result<(), domain::capture::UseError> {
         {
@@ -222,11 +223,30 @@ impl Gear {
                 .or_else(|| log_character(state).map(|(id, _)| id))
                 .ok_or(domain::capture::UseError::NoCharacter)?;
             inner.store.use_item_for(&id, slot, item, now())?;
+            inner.store.set_price(&id.name, slot, price);
         }
         self.commit();
         self.push_to_builds(state);
         let _ = app.emit(GEAR_EVENT, self.info(state));
         Ok(())
+    }
+
+    /// The active character's equipped slots, each with the F2 price the item put in it
+    /// had (Wealth's gear value); empty without captured gear.
+    pub(crate) fn equipped(&self) -> Vec<pricing::EquippedSlot> {
+        lock(&self.inner)
+            .store
+            .active_gear()
+            .map(|g| {
+                g.slots
+                    .iter()
+                    .map(|(slot, c)| pricing::EquippedSlot {
+                        slot: slot.clone(),
+                        checked: c.price.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// The active character's name (`passives.rs` keys the live tree by it).

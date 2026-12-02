@@ -1,8 +1,9 @@
 <script lang="ts">
   import { formatDate, i18n, t } from "./i18n/index.svelte";
   import { ageOf } from "./listingText";
-  // Wealth over time: the build's gear value (the last "Price this build" result,
-  // recommended tier) and the currency the player holds, per snapshot.
+  // Wealth over time: what the equipped items are worth (per captured slot: the captured
+  // gear's price run, else the F2 price of the item put there; never the build's target
+  // price, change pricing-sanity) and the currency the player holds, per snapshot.
   //
   // Policy (CLAUDE.md non-negotiables): there is no allowed way to read the stash (no
   // memory or screen reading; GGG's account stash OAuth needs an approved app, future
@@ -285,7 +286,7 @@
 
   <p class="gear-line">
     <Chip tone="ok">{t("wealth.auto")}</Chip>
-    {#if data?.gear}
+    {#if data?.gear && data.gear.value !== null}
       {t("wealth.gearAuto", { value: fmtNum(data.gear.value), unit: short(data.gear.unit) })}
       {#if data.gear.missing}· {t("wealth.gearMissing", { count: data.gear.missing })}{/if}
       {#if data.gear.priced_at}<Hint tip={t("wealth.gearPricedAt", { date: dateTime(data.gear.priced_at) })} />{/if}

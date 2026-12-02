@@ -1,0 +1,404 @@
+{
+ "_about": "Anonymised trade listing sets for the build cost sanity tests (change pricing-sanity). No account, character or whisper data: only how far each listing's mods are above the build item's values (q) and its price.",
+ "sets": {
+  "realistic": [
+   {
+    "q": 0.62,
+    "amount": 1,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.66,
+    "amount": 1,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.7,
+    "amount": 2,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.72,
+    "amount": 2,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.75,
+    "amount": 3,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.78,
+    "amount": 3,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.8,
+    "amount": 4,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.83,
+    "amount": 4,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.86,
+    "amount": 5,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.88,
+    "amount": 6,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.9,
+    "amount": 8,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.92,
+    "amount": 9,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.94,
+    "amount": 10,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.97,
+    "amount": 12,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.0,
+    "amount": 14,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.02,
+    "amount": 16,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.05,
+    "amount": 18,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.08,
+    "amount": 22,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.1,
+    "amount": 30,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.12,
+    "amount": 35,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.15,
+    "amount": 40,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.18,
+    "amount": 48,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.22,
+    "amount": 60,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.26,
+    "amount": 75,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.3,
+    "amount": 90,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.4,
+    "amount": 120,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.6,
+    "amount": 160,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.8,
+    "amount": 220,
+    "currency": "exalted"
+   },
+   {
+    "q": 2.0,
+    "amount": 300,
+    "currency": "exalted"
+   },
+   {
+    "q": 2.2,
+    "amount": 380,
+    "currency": "exalted"
+   }
+  ],
+  "outliers": [
+   {
+    "q": 0.7,
+    "amount": 3,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.74,
+    "amount": 4,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.78,
+    "amount": 4,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.82,
+    "amount": 5,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.86,
+    "amount": 6,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.9,
+    "amount": 9,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.93,
+    "amount": 10,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.96,
+    "amount": 12,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.99,
+    "amount": 14,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.04,
+    "amount": 16,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.95,
+    "amount": 1,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.12,
+    "amount": 1,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.25,
+    "amount": 1,
+    "currency": "exalted"
+   },
+   {
+    "q": 2.1,
+    "amount": 1,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.3,
+    "amount": 900,
+    "currency": "divine"
+   },
+   {
+    "q": 2.2,
+    "amount": 250,
+    "currency": "divine"
+   }
+  ],
+  "empty": [],
+  "partial": [
+   {
+    "q": 0.7,
+    "amount": 2,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.72,
+    "amount": 2,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.75,
+    "amount": 3,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.8,
+    "amount": 4,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.85,
+    "amount": 5,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.88,
+    "amount": 6,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.9,
+    "amount": 7,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.93,
+    "amount": 8,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.96,
+    "amount": 9,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.99,
+    "amount": 10,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.02,
+    "amount": 12,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.05,
+    "amount": 13,
+    "currency": "exalted"
+   }
+  ],
+  "mixed": [
+   {
+    "q": 0.7,
+    "amount": 2,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.73,
+    "amount": 1,
+    "currency": "chaos"
+   },
+   {
+    "q": 0.76,
+    "amount": 3,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.8,
+    "amount": 2,
+    "currency": "chaos"
+   },
+   {
+    "q": 0.84,
+    "amount": 5,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.88,
+    "amount": 1,
+    "currency": "regal"
+   },
+   {
+    "q": 0.9,
+    "amount": 8,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.92,
+    "amount": 3,
+    "currency": "weird-shard"
+   },
+   {
+    "q": 0.95,
+    "amount": 10,
+    "currency": "exalted"
+   },
+   {
+    "q": 0.98,
+    "amount": 1,
+    "currency": "chaos"
+   },
+   {
+    "q": 1.0,
+    "amount": 12,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.05,
+    "amount": 15,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.1,
+    "amount": 25,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.14,
+    "amount": 1,
+    "currency": "divine"
+   },
+   {
+    "q": 1.18,
+    "amount": 45,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.25,
+    "amount": 2,
+    "currency": "divine"
+   },
+   {
+    "q": 1.4,
+    "amount": 70,
+    "currency": "exalted"
+   },
+   {
+    "q": 1.6,
+    "amount": 1,
+    "currency": "divine"
+   },
+   {
+    "q": 1.9,
+    "amount": 180,
+    "currency": "exalted"
+   },
+   {
+    "q": 2.2,
+    "amount": 1.5,
+    "currency": "divine"
+   }
+  ]
+ }
+}

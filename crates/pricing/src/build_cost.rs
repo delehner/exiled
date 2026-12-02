@@ -3,8 +3,11 @@
 //! - Uniques: poe2scout (no trade request), the same price in every tier.
 //! - Normal, magic and rare items: the trade search built from the item's mods (the same
 //!   stat matching as the price check), loosened or tightened per tier (see [`Tier`]). Each
-//!   tier is one search plus one fetch; its price is the median of the 10 cheapest
-//!   listings (one fetch returns at most 10).
+//!   tier is one search plus one fetch; its price is robust to outliers
+//!   ([`robust_price`]: price fixers dropped, then the 3rd cheapest of the 10 cheapest
+//!   listings one fetch returns), and a price with too few listings, or far above what an
+//!   item of its level and rarity sells for without a strong signal, is marked doubtful
+//!   ([`Doubt`]) and left out of the totals.
 //!
 //! Policy (`docs/adr/0006`): this only runs when the player clicks "Price this build". The
 //! searches go one at a time through the trade source's rate limiter: before each one we
@@ -45,6 +48,21 @@ const WAIT_STEP: Duration = Duration::from_millis(250);
 
 /// Budget keeps at most this many stats.
 pub(crate) const BUDGET_MAX_STATS: usize = 3;
+/// The robust price is the n-th cheapest valid listing (a low percentile of the 10 one fetch
+/// returns): it never rests on one seller, and for two searches where one matches a subset
+/// of the other's listings, the stricter never comes out cheaper.
+pub const ROBUST_RANK: usize = 3;
+/// The price above this many times the cheapest valid listing: the sample is too
+/// scattered to trust ([`Doubt::Scattered`]).
+pub const SCATTER: f64 = 10.0;
+/// Fewer valid listings than this: the price is doubtful ([`Doubt::FewListings`]).
+pub const MIN_LISTINGS: u32 = 3;
+/// A price above [`sanity_cap`] needs at least this many valid listings to count.
+pub const STRONG_LISTINGS: u32 = 8;
+/// A listing below this share of the sample's median is a price fixer's (or a mistake),
+/// dropped from the cheap end, at most half of the sample.
+pub const FIXER_RATIO: f64 = 0.35;
+
 /// Minimum per stat, as a fraction of the item's value, for each tier.
 pub(crate) const BUDGET_MIN: f64 = 0.7;
 pub(crate) const RECOMMENDED_MIN: f64 = 0.9;
@@ -180,7 +198,7 @@ pub enum TierOutcome {
         unit: String,
         /// `value` in [`BuildCost::unit`]; `None` when it can't be converted.
         base: Option<f64>,
-        /// Trade: listings the median is based on. poe2scout: daily volume.
+        /// Trade: valid listings the robust price is based on. poe2scout: daily volume.
         listings: Option<u32>,
         /// Trade search or poe2scout page.
         url: Option<String>,
@@ -188,6 +206,10 @@ pub enum TierOutcome {
         /// timestamps were kept.
         #[serde(default)]
         at: Option<u64>,
+        /// Trade: the cheapest valid listing, in `unit` (price fixers dropped); `None` for
+        /// poe2scout and in results saved before it was kept.
+        #[serde(default)]
+        low: Option<f64>,
     },
     /// No price (no listings, no poe2scout entry, no matching mods...). `transient`: the
     /// failure may go away by itself (rates or a source missing for a moment), so
@@ -216,29 +238,173 @@ pub struct SlotCost {
     /// Mod lines no trade stat matched; left out of every tier.
     #[serde(default)]
     pub skipped_mods: Vec<String>,
-    /// Each tier's price in [`BuildCost::unit`] as shown, compared and summed: the tier's
-    /// own price, lowered to the price of a higher tier when it is above it (a looser
-    /// search never costs more than a stricter one); `None` when the tier is not priced or
-    /// its currency can't be converted. Derived by [`BuildCost::settle`].
+    /// Each tier's trusted price in [`BuildCost::unit`], as shown and summed: the tier's
+    /// own search's price; `None` when the tier is not priced, its currency can't be
+    /// converted, or the price is doubtful ([`SlotCost::doubt`]). Derived by
+    /// [`BuildCost::settle`].
     #[serde(default)]
     pub price: PerTier<Option<f64>>,
-    /// Tiers whose own price was above a higher tier's and was lowered to it (`price`).
+    /// The item's level for the sanity bounds ([`sanity_cap`]): its level requirement or
+    /// item level, the higher; `None` when unknown (results saved before it was kept).
     #[serde(default)]
-    pub capped: PerTier<bool>,
+    pub level: Option<u32>,
+    /// Why a priced tier is doubtful (shown with "?", left out of `price` and the totals).
+    /// Derived by [`BuildCost::settle`].
+    #[serde(default)]
+    pub doubt: PerTier<Option<Doubt>>,
+}
+
+/// Why a trade price is not trusted: shown with "?" and its value in the tip, never summed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doubt {
+    /// Fewer than [`MIN_LISTINGS`] valid listings.
+    FewListings,
+    /// Above [`sanity_cap`] for the item's level and rarity, with fewer than
+    /// [`STRONG_LISTINGS`] listings.
+    AboveLevel,
+    /// More than [`SCATTER`] times the cheapest valid listing: a lone dear listing over a
+    /// few cheap ones.
+    Scattered,
+    /// Cheaper than a looser tier of the same slot: a stricter search matches a subset of
+    /// the looser one's listings, so its sample is price fixers.
+    BelowLooser,
+}
+
+/// Highest believable price, in divines, of a non-unique item of `level` (see
+/// [`SlotCost::level`]) and `rarity` without a strong signal; `None` = no bound (endgame
+/// items, unknown level, uniques).
+pub fn sanity_cap(level: Option<u32>, rarity: Rarity) -> Option<f64> {
+    let level = level?;
+    match rarity {
+        Rarity::Rare => match level {
+            0..=20 => Some(2.0),
+            21..=40 => Some(10.0),
+            41..=60 => Some(50.0),
+            _ => None,
+        },
+        Rarity::Magic => match level {
+            0..=40 => Some(1.0),
+            41..=60 => Some(10.0),
+            _ => None,
+        },
+        Rarity::Normal => match level {
+            0..=40 => Some(0.5),
+            41..=60 => Some(5.0),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The level the sanity bounds use: the level requirement or the item level (above 1,
+/// which is what an export without one gets), the higher.
+pub(crate) fn sanity_level(item: &Item) -> Option<u32> {
+    let req = item.requirements.level.filter(|l| *l > 0);
+    let ilvl = item.item_level.filter(|l| *l > 1);
+    match (req, ilvl) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// A robust trade price: see [`robust_price`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RobustPrice {
+    pub value: f64,
+    /// The cheapest valid listing.
+    pub low: f64,
+    /// Valid listings (after dropping the price fixers).
+    pub used: u32,
+    /// Listings dropped as price fixers.
+    pub dropped: u32,
+}
+
+/// The price of a listing sample (any order, one currency): listings below
+/// [`FIXER_RATIO`] of the median dropped from the cheap end (at most half), then the
+/// [`ROBUST_RANK`]-th cheapest of the rest (the most expensive when fewer). `None` when
+/// nothing is left.
+pub fn robust_price(samples: &[f64]) -> Option<RobustPrice> {
+    let mut sorted: Vec<f64> = samples
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .collect();
+    if sorted.is_empty() {
+        return None;
+    }
+    sorted.sort_by(f64::total_cmp);
+    let len = sorted.len();
+    let median = if len % 2 == 1 {
+        sorted[len / 2]
+    } else {
+        (sorted[len / 2 - 1] + sorted[len / 2]) / 2.0
+    };
+    let dropped = sorted
+        .iter()
+        .take_while(|v| **v < median * FIXER_RATIO)
+        .count()
+        .min(len / 2);
+    let valid = &sorted[dropped..];
+    let value = valid[ROBUST_RANK.min(valid.len()) - 1];
+    Some(RobustPrice {
+        value,
+        low: valid[0],
+        used: u32::try_from(valid.len()).unwrap_or(u32::MAX),
+        dropped: u32::try_from(dropped).unwrap_or(u32::MAX),
+    })
+}
+
+/// Why a tier's price is doubtful, if it is: only trade prices are checked.
+fn doubt_of(
+    source: PriceSource,
+    rarity: Rarity,
+    level: Option<u32>,
+    outcome: &TierOutcome,
+    divine: Option<f64>,
+) -> Option<Doubt> {
+    let TierOutcome::Priced {
+        value,
+        base,
+        listings,
+        low,
+        ..
+    } = outcome
+    else {
+        return None;
+    };
+    if source != PriceSource::Trade {
+        return None;
+    }
+    let n = listings.unwrap_or(0);
+    if n < MIN_LISTINGS {
+        return Some(Doubt::FewListings);
+    }
+    if low.is_some_and(|low| low > 0.0 && *value > SCATTER * low) {
+        return Some(Doubt::Scattered);
+    }
+    if let (Some(cap), Some(divine), Some(base)) = (sanity_cap(level, rarity), divine, base)
+        && base / divine > cap
+        && n < STRONG_LISTINGS
+    {
+        return Some(Doubt::AboveLevel);
+    }
+    None
 }
 
 /// Sum of one tier over the slots.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct TierTotal {
-    /// The tier's own sum, over the slots it has a price for ([`SlotCost::price`]), in
-    /// [`BuildCost::unit`]. Tiers with different slots priced are not comparable by it.
+    /// The tier's own sum, over the slots it has a trusted price for
+    /// ([`SlotCost::price`]), in [`BuildCost::unit`]. Each tier is priced by its own
+    /// searches; the view shows each with its own `missing`.
     pub value: f64,
-    /// Slots left out of `value` (not priced, or in a currency that can't be converted).
+    /// Slots left out of `value`: not priced, in a currency that can't be converted, or
+    /// doubtful (`doubtful` of them).
     pub missing: usize,
-    /// Sum over the slots priced in every tier ([`BuildCost::compared_slots`]): the total
-    /// the tiers are compared by, so budget ≤ recommended ≤ ideal always holds.
+    /// Slots left out of `value` because their price is doubtful ([`Doubt`]).
     #[serde(default)]
-    pub compared: f64,
+    pub doubtful: usize,
 }
 
 /// A build's price: per slot and in total.
@@ -265,11 +431,11 @@ pub struct BuildCost {
     /// When the run ended (Unix seconds); 0 in results saved before it was kept.
     #[serde(default)]
     pub priced_at: u64,
-    /// Tiers kept from the last result by a [`PriceMode::Missing`] run.
+    /// Tier prices (one per slot and tier) kept from the last result by a
+    /// [`PriceMode::Missing`] run.
     #[serde(default)]
     pub reused: usize,
-    /// Slots priced in all three tiers: the ones [`TierTotal::compared`] sums. Derived by
-    /// [`BuildCost::settle`].
+    /// Slots with a trusted price in all three tiers. Derived by [`BuildCost::settle`].
     #[serde(default)]
     pub compared_slots: usize,
     /// The newest price in the result (Unix seconds); with
@@ -283,52 +449,71 @@ pub struct BuildCost {
 }
 
 impl BuildCost {
-    /// Derives what the view and the totals read from the tier outcomes: each slot's
-    /// [`SlotCost::price`] with the tier order enforced (a tier priced above a higher one
-    /// is lowered to it and flagged in [`SlotCost::capped`]), the totals (each tier's own
-    /// and the compared one, over the slots priced in every tier), and whether the prices
-    /// come from different runs. Called at the end of every run and on every saved result
-    /// read back, so an older file gets the same rules.
+    /// Derives what the view and the totals read from the tier outcomes: which prices are
+    /// doubtful ([`SlotCost::doubt`]: too few listings, a scattered sample, above
+    /// [`sanity_cap`] without a strong signal, or a stricter tier cheaper than a looser
+    /// one), each slot's trusted [`SlotCost::price`] (each tier its own search's price,
+    /// never lowered or raised to another tier's), each tier's own total with its own
+    /// missing slots, and whether the prices come from different runs. Called at the end
+    /// of every run and on every saved result read back, so an older file gets the same
+    /// rules.
     pub fn settle(&mut self) {
+        let divine = self.divine_price.filter(|d| d.is_finite() && *d > 0.0);
         for slot in &mut self.slots {
-            slot.price = PerTier::from_fn(|t| match slot.tiers.get(t) {
-                TierOutcome::Priced { base, .. } => base.filter(|b| b.is_finite()),
+            let doubt = PerTier::from_fn(|t| {
+                doubt_of(
+                    slot.source,
+                    slot.rarity,
+                    slot.level,
+                    slot.tiers.get(t),
+                    divine,
+                )
+            });
+            slot.doubt = doubt;
+            slot.price = PerTier::from_fn(|t| match (slot.tiers.get(t), slot.doubt.get(t)) {
+                (TierOutcome::Priced { base, .. }, None) => base.filter(|b| b.is_finite()),
                 _ => None,
             });
-            slot.capped = PerTier::default();
-            // From the strictest tier down: no tier above the nearest priced tier over it.
-            let mut ceiling: Option<f64> = None;
-            for tier in [Tier::Ideal, Tier::Recommended, Tier::Budget] {
+            // From the loosest tier up: a stricter search matches a subset of a looser one's
+            // listings, so its robust price can't be lower; when it is, its sample is the
+            // price fixers the looser one dropped. Only results with the robust price
+            // (`low` kept); older ones are shown as they are.
+            let mut floor: Option<f64> = None;
+            for tier in Tier::ALL {
                 let Some(own) = *slot.price.get(tier) else {
                     continue;
                 };
-                let shown = match ceiling {
-                    Some(c) if own > c => {
-                        *slot.capped.get_mut(tier) = true;
-                        c
-                    }
-                    _ => own,
-                };
-                *slot.price.get_mut(tier) = Some(shown);
-                ceiling = Some(shown);
+                let robust = matches!(
+                    slot.tiers.get(tier),
+                    TierOutcome::Priced { low: Some(_), .. }
+                );
+                if robust && floor.is_some_and(|f| own < f) {
+                    *slot.price.get_mut(tier) = None;
+                    *slot.doubt.get_mut(tier) = Some(Doubt::BelowLooser);
+                    continue;
+                }
+                floor = Some(own);
             }
         }
 
-        let common: Vec<&SlotCost> = self
+        self.compared_slots = self
             .slots
             .iter()
             .filter(|s| Tier::ALL.iter().all(|t| s.price.get(*t).is_some()))
-            .collect();
-        self.compared_slots = common.len();
+            .count();
         self.totals = PerTier::from_fn(|tier| {
             let mut total = TierTotal::default();
             for slot in &self.slots {
                 match slot.price.get(tier) {
                     Some(v) => total.value += v,
-                    None => total.missing += 1,
+                    None => {
+                        total.missing += 1;
+                        if slot.doubt.get(tier).is_some() {
+                            total.doubtful += 1;
+                        }
+                    }
                 }
             }
-            total.compared = common.iter().filter_map(|s| *s.price.get(tier)).sum();
             total
         });
 
@@ -484,7 +669,8 @@ impl Pricer {
                 tiers: PerTier::from_fn(|_| TierOutcome::Pending),
                 skipped_mods: Vec::new(),
                 price: PerTier::default(),
-                capped: PerTier::default(),
+                level: sanity_level(&slot.item),
+                doubt: PerTier::default(),
             };
             match slot.item.rarity {
                 Rarity::Unique => {
@@ -1010,14 +1196,21 @@ fn unique_outcome(rates: Option<&Snapshot>, item: &Item) -> TierOutcome {
     }
 }
 
+/// A tier's outcome from a quote: a trade quote's robust price over its listings
+/// ([`robust_price`]), else the quote's own value (poe2scout).
 fn priced(rates: Option<&Snapshot>, quote: &Quote, at: u64) -> TierOutcome {
+    let (value, listings, low) = match robust_price(&quote.samples) {
+        Some(r) => (r.value, Some(r.used), Some(r.low)),
+        None => (quote.value, quote.volume, None),
+    };
     TierOutcome::Priced {
-        value: quote.value,
+        value,
         unit: quote.unit.clone(),
-        base: rates.and_then(|s| s.currency_value(&quote.unit).map(|r| quote.value * r)),
-        listings: quote.volume,
+        base: rates.and_then(|s| s.currency_value(&quote.unit).map(|r| value * r)),
+        listings,
         url: quote.source_url.clone(),
         at: Some(at),
+        low,
     }
 }
 
@@ -1049,6 +1242,7 @@ fn rebased(rates: Option<&Snapshot>, outcome: &TierOutcome) -> TierOutcome {
             listings,
             url,
             at,
+            low,
         } => TierOutcome::Priced {
             value: *value,
             unit: unit.clone(),
@@ -1058,6 +1252,7 @@ fn rebased(rates: Option<&Snapshot>, outcome: &TierOutcome) -> TierOutcome {
             listings: *listings,
             url: url.clone(),
             at: *at,
+            low: *low,
         },
         other => other.clone(),
     }

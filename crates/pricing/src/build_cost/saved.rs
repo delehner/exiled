@@ -188,6 +188,7 @@ mod tests {
                         listings: Some(10),
                         url: None,
                         at: Some(at),
+                        low: None,
                     },
                     recommended: TierOutcome::Pending,
                     ideal: TierOutcome::Failed {
@@ -197,13 +198,14 @@ mod tests {
                 },
                 skipped_mods: Vec::new(),
                 price: PerTier::default(),
-                capped: PerTier::default(),
+                level: None,
+                doubt: PerTier::default(),
             }],
             totals: PerTier {
                 budget: TierTotal {
                     value: 3.0,
                     missing: 0,
-                    compared: 0.0,
+                    doubtful: 0,
                 },
                 ..PerTier::default()
             },
