@@ -1,7 +1,10 @@
 //! Wealth over time: snapshots of what the player owns, for the Wealth chart.
 //!
-//! - **Gear:** the recommended total of the last build price (what the build's items are
-//!   worth; no new search).
+//! - **Gear:** what the character's equipped items are worth: the sum of each captured
+//!   slot's price ([`Snapshot::gear_value`]), from the price of the captured gear
+//!   ("Price current gear", its trusted recommended price) or from the F2 price check of
+//!   the item put in the slot ("Use as my current item"). Never the build's target price
+//!   (change `pricing-sanity`); no new search.
 //! - **Currency:** counts the player types in (there is no allowed way to read the stash:
 //!   no memory or screen reading, and GGG's account stash OAuth needs an approved app),
 //!   valued at poe2scout's prices of the moment.
@@ -43,14 +46,47 @@ pub struct WealthSnapshot {
     /// Currencies in `counts` without a price (left out of `currency`).
     #[serde(default)]
     pub unpriced: Vec<String>,
-    /// Recommended total of the last build price; `None` without one (or in another unit).
+    /// What the equipped items were worth ([`GearValue`]); `None` when unknown.
     pub gear: Option<f64>,
-    /// Slots without a price in `gear`.
+    /// Equipped slots without a price in `gear`.
     #[serde(default)]
     pub gear_missing: usize,
-    /// When that build price ended (Unix seconds).
+    /// When the captured gear's price run ended (Unix seconds), when it was used.
     #[serde(default)]
     pub gear_priced_at: Option<u64>,
+    /// Where `gear` comes from. Snapshots without it took the build's target price as the
+    /// gear (before change `pricing-sanity`): their gear is dropped when read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear_source: Option<GearSource>,
+}
+
+/// Where a snapshot's gear value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearSource {
+    /// The prices of the character's equipped (captured) items.
+    Equipped,
+}
+
+/// One equipped slot of the active character: its canonical slot name and the price the
+/// F2 price check gave the item put in it ("Use as my current item"), when there was one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EquippedSlot {
+    pub slot: String,
+    pub checked: Option<domain::Price>,
+}
+
+/// What the equipped items are worth now, in `unit`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GearValue {
+    /// Sum of the priced slots; `None` when no equipped slot has a price (unknown).
+    pub value: Option<f64>,
+    pub unit: String,
+    /// Equipped slots with a price, and without one.
+    pub priced: usize,
+    pub missing: usize,
+    /// When the captured gear's price run ended, when one of its prices is in `value`.
+    pub priced_at: Option<u64>,
 }
 
 impl WealthSnapshot {
@@ -223,6 +259,15 @@ impl LeagueWealth {
         };
         snapshots.sort_by_key(|s| s.at);
         snapshots.dedup_by_key(|s| s.at);
+        // Gear from before `pricing-sanity` was the build's target price, not the gear
+        // worn: dropped (shown as "—"), the currency kept.
+        for s in &mut snapshots {
+            if s.gear_source.is_none() {
+                s.gear = None;
+                s.gear_missing = 0;
+                s.gear_priced_at = None;
+            }
+        }
         let held = match held {
             Some(Value::Object(raw)) => raw
                 .iter()
@@ -413,19 +458,66 @@ impl Snapshot {
         (total, unpriced)
     }
 
-    /// A snapshot of `counts` and the gear value of `gear` (the last build price), at `at`.
-    pub fn wealth_snapshot(
+    /// What the `equipped` slots are worth: per slot, the trusted recommended price of the
+    /// captured gear's price run (`gear_cost`, only when of this league and unit), else
+    /// the F2 price of the item put in it (only when of this league), else no price. The
+    /// sum of the slots with a price; never the build's target price.
+    pub fn gear_value(
         &self,
-        counts: BTreeMap<String, u64>,
-        gear: Option<&BuildCost>,
-        at: u64,
-    ) -> WealthSnapshot {
-        let (currency, unpriced) = self.value_currency(&counts);
-        // Same unit and same league only: never another league's gear in this snapshot.
-        let gear = gear.filter(|c| {
+        equipped: &[EquippedSlot],
+        gear_cost: Option<&BuildCost>,
+    ) -> GearValue {
+        // Same unit and same league only: never another league's prices.
+        let gear_cost = gear_cost.filter(|c| {
             c.unit.as_deref() == Some(self.unit.as_str())
                 && crate::build_cost::same_league(c.league.as_deref(), Some(&self.league))
         });
+        let mut out = GearValue {
+            value: None,
+            unit: self.unit.clone(),
+            priced: 0,
+            missing: 0,
+            priced_at: None,
+        };
+        for slot in equipped {
+            let from_run = gear_cost.and_then(|c| {
+                c.slots
+                    .iter()
+                    .find(|s| s.slots.contains(&slot.slot))
+                    .and_then(|s| s.price.recommended)
+            });
+            let from_check = || {
+                let p = slot.checked.as_ref()?;
+                if !crate::build_cost::same_league(p.league.as_deref(), Some(&self.league)) {
+                    return None;
+                }
+                let base = self.currency_value(&p.unit).map(|r| p.value * r)?;
+                base.is_finite().then_some(base)
+            };
+            match from_run.or_else(from_check) {
+                Some(v) => {
+                    out.value = Some(out.value.unwrap_or(0.0) + v);
+                    out.priced += 1;
+                    if from_run.is_some() {
+                        out.priced_at = gear_cost.map(|c| c.priced_at).filter(|t| *t > 0);
+                    }
+                }
+                None => out.missing += 1,
+            }
+        }
+        out
+    }
+
+    /// A snapshot of `counts` and the equipped gear's value `gear` (see
+    /// [`Snapshot::gear_value`]), at `at`.
+    pub fn wealth_snapshot(
+        &self,
+        counts: BTreeMap<String, u64>,
+        gear: Option<&GearValue>,
+        at: u64,
+    ) -> WealthSnapshot {
+        let (currency, unpriced) = self.value_currency(&counts);
+        let gear = gear.filter(|g| g.unit == self.unit && g.value.is_some());
         WealthSnapshot {
             at,
             league: Some(self.league.clone()),
@@ -434,9 +526,10 @@ impl Snapshot {
             counts,
             currency,
             unpriced,
-            gear: gear.map(|c| c.totals.recommended.value),
-            gear_missing: gear.map_or(0, |c| c.totals.recommended.missing),
-            gear_priced_at: gear.map(|c| c.priced_at).filter(|t| *t > 0),
+            gear: gear.and_then(|g| g.value),
+            gear_missing: gear.map_or(0, |g| g.missing),
+            gear_priced_at: gear.and_then(|g| g.priced_at),
+            gear_source: gear.map(|_| GearSource::Equipped),
         }
     }
 }
@@ -470,17 +563,20 @@ pub fn clean_counts(counts: BTreeMap<String, u64>) -> Result<BTreeMap<String, u6
 
 impl Pricer {
     /// A wealth snapshot now: `counts` at poe2scout's current prices (refreshed when
-    /// stale; no trade request) and the gear value of `gear`.
+    /// stale; no trade request) and the value of the `equipped` slots
+    /// ([`Snapshot::gear_value`]).
     pub async fn wealth_snapshot(
         &self,
         counts: BTreeMap<String, u64>,
-        gear: Option<&BuildCost>,
+        equipped: &[EquippedSlot],
+        gear_cost: Option<&BuildCost>,
     ) -> Result<WealthSnapshot, Error> {
         let counts = clean_counts(counts)?;
         let snap = self.rates().await.ok_or_else(|| {
             Error::ScoutUnavailable("no currency prices to value the snapshot with".into())
         })?;
-        Ok(snap.wealth_snapshot(counts, gear, crate::now_secs()))
+        let gear = snap.gear_value(equipped, gear_cost);
+        Ok(snap.wealth_snapshot(counts, Some(&gear), crate::now_secs()))
     }
 }
 
@@ -508,17 +604,39 @@ mod tests {
         }
     }
 
+    /// A captured gear price run: Helmet 300, Gloves 100 (trusted recommended prices),
+    /// Boots priced only by a doubtful 900 div listing (no trusted price). Its tier totals
+    /// are set absurdly high on purpose: Wealth must never read them.
     fn gear(unit: &str) -> BuildCost {
+        let slot = |name: &str, recommended: Option<f64>| crate::SlotCost {
+            slots: vec![name.to_string()],
+            name: name.to_string(),
+            rarity: item_parser::Rarity::Rare,
+            source: crate::PriceSource::Trade,
+            tiers: PerTier::from_fn(|_| crate::TierOutcome::Pending),
+            skipped_mods: Vec::new(),
+            price: PerTier {
+                budget: None,
+                recommended,
+                ideal: None,
+            },
+            level: Some(15),
+            doubt: PerTier::default(),
+        };
         BuildCost {
             league: Some("Standard".into()),
             unit: Some(unit.into()),
             divine_price: Some(200.0),
-            slots: Vec::new(),
+            slots: vec![
+                slot("Helmet", Some(300.0)),
+                slot("Gloves", Some(100.0)),
+                slot("Boots", None),
+            ],
             totals: PerTier {
                 recommended: TierTotal {
-                    value: 1_000.0,
-                    missing: 2,
-                    compared: 0.0,
+                    value: 236_350.0,
+                    missing: 3,
+                    doubtful: 0,
                 },
                 ..PerTier::default()
             },
@@ -534,12 +652,42 @@ mod tests {
         }
     }
 
+    /// An F2 price: value, unit and league.
+    type Checked<'a> = (f64, &'a str, &'a str);
+
+    fn equipped(slots: &[(&str, Option<Checked<'_>>)]) -> Vec<EquippedSlot> {
+        slots
+            .iter()
+            .map(|(slot, checked)| EquippedSlot {
+                slot: slot.to_string(),
+                checked: checked.map(|(value, unit, league)| domain::Price {
+                    origin: domain::PriceOrigin::Trade,
+                    league: Some(league.to_string()),
+                    value,
+                    unit: unit.to_string(),
+                    low: None,
+                    high: None,
+                    base_value: None,
+                    listings: Some(10),
+                    url: None,
+                }),
+            })
+            .collect()
+    }
+
     fn counts(items: &[(&str, u64)]) -> BTreeMap<String, u64> {
         items.iter().map(|(n, c)| (n.to_string(), *c)).collect()
     }
 
     #[test]
     fn values_currency_and_gear() {
+        let worn = equipped(&[
+            ("Helmet", None),
+            ("Gloves", None),
+            ("Boots", Some((1.0, "Divine Orb", "Standard"))),
+            ("Amulet", None),
+        ]);
+        let value = snap().gear_value(&worn, Some(&gear("Exalted Orb")));
         let s = snap().wealth_snapshot(
             counts(&[
                 ("Divine Orb", 2),
@@ -547,26 +695,110 @@ mod tests {
                 ("Exalted Orb", 5),
                 ("Odd Orb", 3),
             ]),
-            Some(&gear("Exalted Orb")),
+            Some(&value),
             100,
         );
         assert_eq!(s.currency, 400.0 + 80.0 + 5.0);
         assert_eq!(s.unpriced, ["Odd Orb"]);
-        assert_eq!(s.gear, Some(1_000.0));
-        assert_eq!(s.gear_missing, 2);
+        // Helmet and Gloves from the gear's price run, Boots from its F2 price (1 div),
+        // the Amulet has none: never the run's tier total.
+        assert_eq!(s.gear, Some(300.0 + 100.0 + 200.0));
+        assert_eq!(s.gear_missing, 1);
         assert_eq!(s.gear_priced_at, Some(42));
-        assert_eq!(s.total(), 1_485.0);
+        assert_eq!(s.gear_source, Some(GearSource::Equipped));
+        assert_eq!(s.total(), 485.0 + 600.0);
 
-        let other_unit = snap().wealth_snapshot(BTreeMap::new(), Some(&gear("Chaos Orb")), 100);
-        assert_eq!(other_unit.gear, None, "never mixes units");
+        let other_unit = snap().gear_value(&worn, Some(&gear("Chaos Orb")));
+        assert_eq!(other_unit.value, Some(200.0), "never mixes units");
 
         let mut other_league = gear("Exalted Orb");
         other_league.league = Some("Hardcore".into());
-        let s = snap().wealth_snapshot(BTreeMap::new(), Some(&other_league), 100);
-        assert_eq!(s.gear, None, "never another league's gear");
+        let g = snap().gear_value(&worn, Some(&other_league));
+        assert_eq!(g.value, Some(200.0), "never another league's gear");
         other_league.league = Some("STANDARD".into());
-        let s = snap().wealth_snapshot(BTreeMap::new(), Some(&other_league), 100);
-        assert_eq!(s.gear, Some(1_000.0), "league letter case does not matter");
+        let g = snap().gear_value(&worn, Some(&other_league));
+        assert_eq!(g.value, Some(600.0), "league letter case does not matter");
+
+        // An F2 price of another league is not used.
+        let g = snap().gear_value(
+            &equipped(&[("Boots", Some((1.0, "Divine Orb", "Hardcore")))]),
+            None,
+        );
+        assert_eq!((g.value, g.missing), (None, 1));
+    }
+
+    #[test]
+    fn wealth_gear_is_the_sum_of_the_equipped_slots() {
+        // Property-style: for many random mixes of run prices, F2 prices and unpriced
+        // slots, the gear value is exactly the sum of the priced equipped slots.
+        let mut seed = 0x9e37_79b9_u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let names = [
+            "Helmet",
+            "Body Armour",
+            "Gloves",
+            "Boots",
+            "Amulet",
+            "Ring 1",
+            "Belt",
+        ];
+        for _ in 0..200 {
+            let mut cost = gear("Exalted Orb");
+            cost.slots.clear();
+            let mut worn = Vec::new();
+            let mut want = 0.0;
+            let mut priced = 0;
+            for name in names {
+                let run = (next() % 3 == 0).then(|| (next() % 5_000) as f64);
+                let check = (next() % 2 == 0).then(|| (next() % 50) as f64 / 10.0);
+                let mut c = gear("Exalted Orb").slots.remove(0);
+                c.slots = vec![name.to_string()];
+                c.price.recommended = run;
+                cost.slots.push(c);
+                worn.extend(equipped(&[(
+                    name,
+                    check.map(|v| (v, "Divine Orb", "Standard")),
+                )]));
+                if let Some(v) = run.or(check.map(|d| d * 200.0)) {
+                    want += v;
+                    priced += 1;
+                }
+            }
+            let g = snap().gear_value(&worn, Some(&cost));
+            assert_eq!(g.priced, priced);
+            assert_eq!(g.missing, names.len() - priced);
+            if priced == 0 {
+                assert_eq!(g.value, None, "unknown, never 0");
+            } else {
+                assert!((g.value.unwrap() - want).abs() < 1e-6);
+            }
+            // The build's (absurd) tier total never leaks in.
+            assert!(g.value.unwrap_or(0.0) < cost.totals.recommended.value);
+        }
+    }
+
+    #[test]
+    fn old_snapshots_drop_the_build_price_as_gear() {
+        // test20: a snapshot whose gear was the build's 1182 div target price.
+        let text = r#"{"version":2,"leagues":{"Standard":{"snapshots":[{"at":5,"league":"Standard","unit":"Exalted Orb","divine_price":416.6,"counts":{"Chaos Orb":1},"currency":33.3,"gear":492346.0,"gear_missing":3,"gear_priced_at":4}]}}}"#;
+        let (log, ok) = WealthLog::from_json(text);
+        assert!(ok);
+        let s = &log.league("Standard").unwrap().snapshots[0];
+        assert_eq!((s.gear, s.gear_missing, s.gear_priced_at), (None, 0, None));
+        assert_eq!(s.total(), 33.3);
+        // A snapshot of the equipped gear is kept as is.
+        let mut kept = s.clone();
+        kept.gear = Some(10.0);
+        kept.gear_source = Some(GearSource::Equipped);
+        let mut file = WealthLog::default();
+        file.league_mut("Standard").push(kept.clone());
+        let (back, _) = WealthLog::from_json(&file.to_json());
+        assert_eq!(back.league("Standard").unwrap().snapshots[0], kept);
     }
 
     #[test]

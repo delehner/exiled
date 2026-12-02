@@ -266,14 +266,17 @@ pub fn use_as_current(
     name: Option<String>,
     class: Option<String>,
 ) -> Result<(), String> {
-    let item = checked(&state)?;
+    let check = state.last_checked().ok_or_else(|| "no_item".to_string())?;
+    // The check's own price (of the league in use; `last_checked` drops another league's)
+    // goes with the item: Wealth's gear value is what the equipped items are worth.
+    let price = check.price(None);
     let who = match (name.as_deref(), class.as_deref()) {
         (Some(n), Some(c)) => domain::capture::CharacterId::new(n, c),
         _ => None,
     };
     state
         .gear
-        .use_item(&app, &state, &slot, item, who)
+        .use_item(&app, &state, &slot, check.item, price, who)
         .map_err(gear_error)
 }
 

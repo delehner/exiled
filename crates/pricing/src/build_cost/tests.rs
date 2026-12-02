@@ -96,6 +96,7 @@ impl RarePriceSource for FakeTrade {
                 fetched_at: None,
                 ninja_unreachable: false,
                 ninja_pair: None,
+                samples: Vec::new(),
                 source: "trade".into(),
                 source_url: Some(format!("https://example.invalid/search/{n}")),
                 league: req.league.to_string(),
@@ -670,6 +671,7 @@ fn build_cost_json_shape() {
         listings: Some(10),
         url: None,
         at: Some(1),
+        low: None,
     };
     let json = serde_json::to_value(&outcome).unwrap();
     assert_eq!(json["status"], "priced");
@@ -1118,17 +1120,15 @@ fn test17_own_sums_are_not_comparable() {
 }
 
 #[test]
-fn test17_tiers_are_compared_on_the_same_slots() {
+fn test17_tiers_are_never_collapsed_to_the_common_slots() {
     let cost = test17();
-    // Only the 7 uniques have a price in every tier; the comparison sums those.
+    // Only the 7 uniques have a price in every tier, but no total is cut down to them:
+    // each tier shows its own sum with its own missing slots (pricing-sanity).
     assert_eq!(cost.compared_slots, 7);
     let t = &cost.totals;
-    assert!((t.budget.compared - 12_889.497_703_610_87).abs() < 1e-6);
-    assert!(t.budget.compared <= t.recommended.compared);
-    assert!(t.recommended.compared <= t.ideal.compared);
-    // Ideal equals Recommended because both priced exactly the uniques, not a fallback.
-    assert_eq!(t.recommended.compared, t.ideal.compared);
-    assert_eq!(t.recommended.value, t.recommended.compared);
+    assert!((t.recommended.value - 12_889.497_703_610_87).abs() < 1e-6);
+    assert!(t.budget.value > t.recommended.value);
+    assert!(t.recommended.missing > t.budget.missing);
 }
 
 #[test]
@@ -1153,6 +1153,7 @@ fn tiered(budget: Option<f64>, recommended: Option<f64>, ideal: Option<f64>) -> 
             listings: Some(3),
             url: None,
             at: Some(1_000),
+            low: None,
         },
         None => TierOutcome::Failed {
             reason: "no listings".into(),
@@ -1171,7 +1172,8 @@ fn tiered(budget: Option<f64>, recommended: Option<f64>, ideal: Option<f64>) -> 
         },
         skipped_mods: Vec::new(),
         price: PerTier::default(),
-        capped: PerTier::default(),
+        level: None,
+        doubt: PerTier::default(),
     }
 }
 
@@ -1184,38 +1186,76 @@ fn settled(slots: Vec<SlotCost>, reused: usize) -> BuildCost {
 }
 
 #[test]
-fn a_tier_above_a_stricter_one_is_capped_and_flagged() {
-    // Gloves at 22.5 div in Budget (10 listings) and 9 div in Recommended (3 listings:
-    // the median of fewer, cheaper ones): Budget is shown at Recommended's price.
+fn tiers_are_never_lowered_to_another_tier() {
+    // test17's gloves (medians saved before the robust price): Budget 22.5 div over 10
+    // listings, Recommended 9 div over 3. Each tier shows its own search's price; nothing
+    // is lowered to another tier, so the tiers can't collapse into one number.
     let cost = settled(vec![tiered(Some(9_159.0), Some(3_663.0), Some(5_000.0))], 0);
     let s = &cost.slots[0];
-    assert_eq!(s.price.budget, Some(3_663.0));
-    assert!(s.capped.budget);
+    assert_eq!(s.price.budget, Some(9_159.0));
     assert_eq!(s.price.recommended, Some(3_663.0));
-    assert!(!s.capped.recommended && !s.capped.ideal);
-    // The listing price itself is kept for the detail.
-    assert!(matches!(s.tiers.budget, TierOutcome::Priced { base: Some(b), .. } if b == 9_159.0));
-    assert_eq!(cost.totals.budget.compared, 3_663.0);
+    assert_eq!(s.price.ideal, Some(5_000.0));
+    assert_eq!(s.doubt, PerTier::default());
+    assert_eq!(cost.totals.budget.value, 9_159.0);
 
-    // Ideal cheaper than Recommended: both lower tiers come down to it.
-    let cost = settled(vec![tiered(Some(9_159.0), Some(3_663.0), Some(2_000.0))], 0);
+    // A robust price (with its cheapest listing kept) of a stricter tier below a looser
+    // one's: the stricter one's sample is price fixers, so it is doubtful, not summed.
+    let mut robust = tiered(Some(4_000.0), Some(1_000.0), Some(6_000.0));
+    for tier in Tier::ALL {
+        if let TierOutcome::Priced { low, base, .. } = robust.tiers.get_mut(tier) {
+            *low = *base;
+        }
+    }
+    let cost = settled(vec![robust], 0);
     let s = &cost.slots[0];
-    assert_eq!(s.price.budget, Some(2_000.0));
-    assert_eq!(s.price.recommended, Some(2_000.0));
-    assert!(s.capped.budget && s.capped.recommended && !s.capped.ideal);
-
-    // Recommended with no listings: Budget is checked against Ideal.
-    let cost = settled(vec![tiered(Some(9_159.0), None, Some(5_000.0))], 0);
-    assert_eq!(cost.slots[0].price.budget, Some(5_000.0));
-    assert!(cost.slots[0].capped.budget);
+    assert_eq!(s.price.budget, Some(4_000.0));
+    assert_eq!(s.price.recommended, None);
+    assert_eq!(s.doubt.recommended, Some(Doubt::BelowLooser));
+    assert_eq!(s.price.ideal, Some(6_000.0));
+    assert_eq!(
+        (
+            cost.totals.recommended.missing,
+            cost.totals.recommended.doubtful
+        ),
+        (1, 1)
+    );
     // In order already: nothing changes.
     let cost = settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 0);
-    assert_eq!(cost.slots[0].capped, PerTier::default());
+    assert_eq!(cost.slots[0].doubt, PerTier::default());
     assert_eq!(cost.slots[0].price.budget, Some(1.0));
 }
 
 #[test]
-fn compared_totals_keep_the_tier_order_whatever_is_priced() {
+fn doubtful_prices_are_marked_and_left_out() {
+    // test20: Boots at 900 div in Recommended from one listing, a level-15 build.
+    let mut boots = tiered(Some(380.0), Some(900.0 * 380.0), None);
+    boots.level = Some(15);
+    if let TierOutcome::Priced { listings, .. } = &mut boots.tiers.recommended {
+        *listings = Some(1);
+    }
+    let mut amulet = tiered(Some(10.0), Some(249.0 * 380.0), Some(300.0 * 380.0));
+    amulet.level = Some(15);
+    let mut cost = settled(vec![boots, amulet], 0);
+    cost.divine_price = Some(380.0);
+    cost.settle();
+    let (boots, amulet) = (&cost.slots[0], &cost.slots[1]);
+    assert_eq!(boots.doubt.recommended, Some(Doubt::FewListings));
+    assert_eq!(boots.price.recommended, None);
+    // 249 div for a level-15 amulet with 3 listings: above the level's bound.
+    assert_eq!(amulet.doubt.recommended, Some(Doubt::AboveLevel));
+    assert_eq!(amulet.doubt.budget, None);
+    assert_eq!(cost.totals.recommended.value, 0.0);
+    assert_eq!(cost.totals.recommended.doubtful, 2);
+    // With a strong signal (8 listings or more) the same price counts.
+    if let TierOutcome::Priced { listings, .. } = &mut cost.slots[1].tiers.recommended {
+        *listings = Some(STRONG_LISTINGS);
+    }
+    cost.settle();
+    assert_eq!(cost.slots[1].price.recommended, Some(249.0 * 380.0));
+}
+
+#[test]
+fn each_tier_sums_its_own_trusted_prices() {
     let cost = settled(
         vec![
             tiered(Some(9_159.0), None, None),
@@ -1228,15 +1268,15 @@ fn compared_totals_keep_the_tier_order_whatever_is_priced() {
     assert_eq!(cost.compared_slots, 2);
     let t = &cost.totals;
     assert_eq!(
-        (t.budget.compared, t.recommended.compared, t.ideal.compared),
-        (14.0, 24.0, 36.0)
+        (t.budget.value, t.recommended.value, t.ideal.value),
+        (9_159.0 + 10.0 + 50.0 + 5.0, 64.0, 36.0)
     );
-    // Own sums: budget has every slot, ideal two.
+    // Budget has every slot, ideal two: each tier says how many it misses.
     assert_eq!(
         (t.budget.missing, t.recommended.missing, t.ideal.missing),
         (0, 1, 2)
     );
-    assert_eq!(t.budget.value, 9_159.0 + 10.0 + 40.0 + 4.0);
+    assert_eq!((t.budget.doubtful, t.ideal.doubtful), (0, 0));
 }
 
 #[test]
@@ -1329,17 +1369,16 @@ fn test17_gear_searches_nest_from_budget_to_ideal() {
 }
 
 #[test]
-fn test17_summary_compares_the_tiers_on_the_same_slots() {
-    // What upgrades and the assistant read: the compared totals, never Budget above
-    // Recommended because it priced more slots.
+fn test17_summary_gives_each_tier_its_own_total() {
+    // What upgrades and the assistant read: each tier's own total with its missing slots.
     let s = test17().summary();
-    let (b, r, i) = (s.budget.unwrap(), s.recommended.unwrap(), s.ideal.unwrap());
-    assert!(b <= r && r <= i, "{b} {r} {i}");
+    let r = s.recommended.unwrap();
     assert!((r - 12_889.497_703_610_87).abs() < 1e-6);
     assert_eq!((s.compared_slots, s.not_compared), (7, 7));
     assert!(s.partial);
-    // Each tier's own sum stays available, labelled as such.
-    assert!(s.budget_own.unwrap() > s.recommended_own.unwrap());
     assert_eq!(s.recommended_own, s.recommended);
+    assert_eq!(s.budget_own, s.budget);
     assert_eq!((s.budget_missing, s.recommended_missing), (4, 7));
 }
+
+mod sanity;

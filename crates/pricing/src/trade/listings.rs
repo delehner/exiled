@@ -232,6 +232,8 @@ pub(crate) struct Summary {
     pub low: f64,
     pub high: f64,
     pub count: u32,
+    /// The prices the summary is based on, cheapest first, in `unit`.
+    pub samples: Vec<f64>,
 }
 
 /// Median, min and max of the cheapest `n` listings, in one currency.
@@ -317,6 +319,7 @@ pub(crate) fn summarize(
         low: low / scale,
         high: high / scale,
         count: values.len() as u32,
+        samples: values.iter().map(|v| v / scale).collect(),
     })
 }
 

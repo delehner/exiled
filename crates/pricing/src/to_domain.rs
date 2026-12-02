@@ -73,17 +73,18 @@ impl BuildCost {
                         PriceSource::Trade => Some(PriceOrigin::Trade),
                         PriceSource::None => None,
                     },
-                    // As shown: a tier never above a higher one (`BuildCost::settle`).
+                    // As shown: trusted prices only, a tier never above a higher one
+                    // (`BuildCost::settle`).
                     budget: slot.price.budget,
                     recommended: slot.price.recommended,
                     ideal: slot.price.ideal,
                 })
                 .collect(),
-            // Compared on the same slots (`BuildCost::settle`): own sums of tiers that
-            // priced different slots would put a cheaper tier above a dearer one.
-            budget: total(self.totals.budget.compared),
-            recommended: total(self.totals.recommended.compared),
-            ideal: total(self.totals.ideal.compared),
+            // Each tier's own total over its trusted prices (`BuildCost::settle`); the
+            // slots it misses are in `*_missing`.
+            budget: total(self.totals.budget.value),
+            recommended: total(self.totals.recommended.value),
+            ideal: total(self.totals.ideal.value),
             compared_slots: self.compared_slots,
             not_compared: self.slots.len().saturating_sub(self.compared_slots),
             budget_own: total(self.totals.budget.value),
@@ -168,6 +169,7 @@ mod tests {
             fetched_at: None,
             ninja_unreachable: false,
             ninja_pair: None,
+            samples: Vec::new(),
             source: "trade".into(),
             source_url: Some("https://example.invalid/search".into()),
             league: "Standard".into(),
@@ -197,12 +199,12 @@ mod tests {
                 budget: TierTotal {
                     value: 10.0,
                     missing: 0,
-                    compared: 0.0,
+                    doubtful: 0,
                 },
                 recommended: TierTotal {
                     value: 10.0,
                     missing: 2,
-                    compared: 0.0,
+                    doubtful: 0,
                 },
                 ideal: TierTotal::default(),
             },
@@ -228,6 +230,7 @@ mod tests {
             fetched_at: None,
             ninja_unreachable: false,
             ninja_pair: None,
+            samples: Vec::new(),
             source: "poe2scout".into(),
             source_url: None,
             league: "Standard".into(),
@@ -251,6 +254,7 @@ mod tests {
             listings: Some(10),
             url: None,
             at: None,
+            low: None,
         };
         let mut cost = BuildCost {
             league: Some("Standard".into()),
@@ -268,13 +272,14 @@ mod tests {
                 },
                 skipped_mods: Vec::new(),
                 price: PerTier::default(),
-                capped: PerTier::default(),
+                level: None,
+                doubt: PerTier::default(),
             }],
             totals: PerTier {
                 budget: TierTotal {
                     value: 200.0,
                     missing: 0,
-                    compared: 0.0,
+                    doubtful: 0,
                 },
                 ..PerTier::default()
             },
@@ -293,8 +298,8 @@ mod tests {
         assert!(summary.partial);
         assert_eq!(summary.budget_missing, 0);
         assert_eq!(summary.budget_own, Some(200.0));
-        // Not priced in every tier: out of the compared totals.
-        assert_eq!(summary.budget, Some(0.0));
+        // Each tier's own total; the slot is not priced in every tier.
+        assert_eq!(summary.budget, Some(200.0));
         assert_eq!((summary.compared_slots, summary.not_compared), (0, 1));
         assert_eq!(summary.slots[0].budget, Some(200.0));
         assert_eq!(summary.slots[0].recommended, None);
