@@ -1304,7 +1304,6 @@ export const zhCN: Catalog = {
   "wealth.updated": "更新于 {age}",
   "wealth.auto": "自动",
   "wealth.gearAuto": "装备 {value} {unit}，来自你身上的装备",
-  "wealth.gearPricedAt": "估价于 {date}",
   "wealth.gearMissing": "无价格的栏位：{count}",
   "wealth.gearNone": "装备：— 已装备的物品还没有价格。记录装备并在 BD 页（当前装备）估价，或对已装备物品按 F2 并选择“作为我的当前装备”。",
   "wealth.gearNoneShort": "装备：—",

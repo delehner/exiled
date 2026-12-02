@@ -845,6 +845,11 @@ async fn run_price(
             PriceSet::Build => *lock(&builds.cost) = Some(cost.clone()),
             PriceSet::Gear => *lock(&builds.gear_cost) = Some(cost.clone()),
         }
+        // The captured items' own prices (Wealth's gear value), kept per slot and item:
+        // a run of the captured gear, or of the build when the captured gear is the build.
+        if set == PriceSet::Gear || !builds.has_code() {
+            state.gear.record_run_prices(&cost);
+        }
         if let Some(key) = key {
             let text = {
                 let mut saved = lock(&builds.saved);

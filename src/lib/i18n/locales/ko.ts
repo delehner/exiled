@@ -1304,7 +1304,6 @@ export const ko: Catalog = {
   "wealth.updated": "업데이트 {age}",
   "wealth.auto": "자동",
   "wealth.gearAuto": "장비 {value} {unit} (착용 아이템 기준)",
-  "wealth.gearPricedAt": "평가 {date}",
   "wealth.gearMissing": "가격 없는 슬롯: {count}",
   "wealth.gearNone": "장비: — 착용 아이템에 아직 가격이 없습니다. 장비를 기록하고 빌드(현재 장비)에서 가격을 매기거나, 착용 아이템에서 F2를 누르고 ‘현재 아이템으로 사용’을 쓰세요.",
   "wealth.gearNoneShort": "장비: —",

@@ -1304,7 +1304,6 @@ export const ptBR: Catalog = {
   "wealth.updated": "atualizado {age}",
   "wealth.auto": "Automático",
   "wealth.gearAuto": "Equipamento {value} {unit}, dos itens equipados",
-  "wealth.gearPricedAt": "precificado em {date}",
   "wealth.gearMissing": "casas sem preço: {count}",
   "wealth.gearNone": "Equipamento: — nenhum item equipado tem preço ainda. Capture o equipamento e precifique na Build (equipamento atual), ou aperte F2 num item equipado e use “Usar como meu item atual”.",
   "wealth.gearNoneShort": "Equipamento: —",

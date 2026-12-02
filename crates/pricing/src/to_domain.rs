@@ -16,6 +16,12 @@ impl Pricer {
     pub async fn rates_snapshot(&self) -> Option<Arc<Snapshot>> {
         self.rates().await
     }
+
+    /// The poe2scout snapshot already in memory (of the target league), without any
+    /// request: for reads that must not refresh anything (opening Wealth).
+    pub fn cached_rates(&self) -> Option<Arc<Snapshot>> {
+        self.matching()
+    }
 }
 
 impl Rates for Snapshot {
