@@ -1,5 +1,5 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
-import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
+import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type PerTier, type PriceDoubt, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
 import { ACTIVE_GUIDE } from "./activeGuide";
 import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
@@ -141,7 +141,8 @@ const slotCost = (slot: string, name: string, rarity: "rare" | "unique", b: numb
   },
   skipped_mods: [],
   price: { budget: b, recommended: r, ideal: i } as { budget: number; recommended: number; ideal: number | null },
-  capped: { budget: false, recommended: false, ideal: false },
+  level: 80,
+  doubt: { budget: null, recommended: null, ideal: null } as PerTier<PriceDoubt | null>,
 });
 
 export const BUILD_COST: BuildCost = {
@@ -159,11 +160,18 @@ export const BUILD_COST: BuildCost = {
       tiers: { budget: priced(40, "Exalted Orb", 40), recommended: priced(160, "Exalted Orb", 160), ideal: { status: "failed", reason: "no listings" } },
       price: { budget: 40, recommended: 160, ideal: null },
     },
+    {
+      // test20: one 900 div listing in Ideal: shown with "?", never summed.
+      ...slotCost("Amulet", "Beast Charm", "rare", 20, 70, 234000),
+      tiers: { budget: priced(20, "Exalted Orb", 20), recommended: priced(70, "Exalted Orb", 70), ideal: { ...priced(900, "Divine Orb", 234000), listings: 1 } },
+      price: { budget: 20, recommended: 70, ideal: null },
+      doubt: { budget: null, recommended: null, ideal: "few_listings" },
+    },
   ],
   totals: {
-    budget: { value: 268, missing: 0, compared: 228 },
-    recommended: { value: 948, missing: 0, compared: 788 },
-    ideal: { value: 3233, missing: 1, compared: 3233 },
+    budget: { value: 288, missing: 0, doubtful: 0 },
+    recommended: { value: 1018, missing: 0, doubtful: 0 },
+    ideal: { value: 3233, missing: 2, doubtful: 1 },
   },
   trade_enabled: true,
   searches: 15,
@@ -545,6 +553,7 @@ const snap = (ago: number, currency: number, gear: number, counts: Record<string
   gear,
   gear_missing: 0,
   gear_priced_at: NOW - ago * day,
+  gear_source: "equipped" as const,
 });
 const WEALTH: WealthView = {
   league: LEAGUE,
@@ -557,7 +566,7 @@ const WEALTH: WealthView = {
   currencies: ["Chaos Orb", "Exalted Orb", "Divine Orb", "Mirror of Kalandra", "Orb of Annulment", "Fracturing Orb", "Perfect Exalted Orb", "Perfect Chaos Orb", "Vaal Orb", "Regal Orb", "Orb of Alchemy", "Gemcutter's Prism", "Artificer's Orb", "Orb of Augmentation", "Orb of Transmutation"],
   last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
   held: { "Divine Orb": { count: 4, at: NOW - 3600 }, "Exalted Orb": { count: 200, at: NOW - 2 * 86400 } },
-  gear: { value: 948, unit: "Exalted Orb", missing: 0, priced_at: NOW - 86400 },
+  gear: { value: 948, unit: "Exalted Orb", priced: 6, missing: 1, priced_at: NOW - 86400 },
 };
 
 const LISTING_PRICES: [number, string, string][] = [

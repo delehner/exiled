@@ -339,6 +339,7 @@ impl Loaded {
                 }
                 .into()
             }),
+            samples: Vec::new(),
         })
     }
 }

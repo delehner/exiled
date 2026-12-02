@@ -8,7 +8,7 @@
 //! dropped). If the API starts asking for a login, we report it instead of working around
 //! it. See `docs/adr/0002` and `0005`.
 
-mod listings;
+pub(crate) mod listings;
 pub(crate) mod query;
 mod rate_limit;
 
@@ -683,7 +683,12 @@ impl RarePriceSource for TradeSource {
     }
 }
 
-fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option<String>) -> Quote {
+pub(crate) fn trade_quote(
+    league: &str,
+    url: &str,
+    summary: listings::Summary,
+    icon: Option<String>,
+) -> Quote {
     Quote {
         source: "trade".into(),
         source_url: Some(url.to_string()),
@@ -699,6 +704,7 @@ fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option
         fetched_at: None,
         ninja_unreachable: false,
         ninja_pair: None,
+        samples: summary.samples,
     }
 }
 

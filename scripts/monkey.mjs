@@ -182,9 +182,15 @@ async function monkey(browser, base, [name, qs]) {
   page.on("dialog", (d) => void d.dismiss());
   await page.goto(`${base}?${qs}`);
   await page.waitForTimeout(1200);
+  // The overlay is one page: any navigation after the first load (a form submitted without
+  // preventDefault, a link) reloads it and loses what the player typed.
+  let navigated = false;
+  page.on("framenavigated", (f) => {
+    if (f === page.mainFrame()) navigated = true;
+  });
 
   for (let i = 0; i < ITER && failures.length === 0; i++) {
-    const targets = await page.evaluate(tagTargets);
+    const targets = await page.evaluate(tagTargets).catch(() => ({ click: [], text: [], num: [], select: [] }));
     const roll = r();
     try {
       if (roll < 0.4 && targets.click.length) {
@@ -233,13 +239,11 @@ async function monkey(browser, base, [name, qs]) {
       }
     }
     await page.waitForTimeout(40);
-    if (page.url().split("?")[0] !== base) {
-      await fail(`navigated away to ${page.url()}`);
+    if (navigated) {
+      await fail(`the page navigated (reload or link) to ${page.url()}`);
       break;
     }
-    // Resize back to the overlay's width before the layout check: the overflow rule is
-    // about the overlay's real width (and anything wider), not a phone.
-    const problems = await page.evaluate(checkPage);
+    const problems = await page.evaluate(checkPage).catch((e) => [`could not check the page: ${String(e).split("\n")[0]}`]);
     for (const p of problems) await fail(p);
   }
   if (failures.length === 0) failures.push(...(await confirmFlow(page, name)));

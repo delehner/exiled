@@ -575,6 +575,8 @@ export type TierOutcome =
       url: string | null;
       /** When the price was fetched (Unix seconds); null in results saved before timestamps. */
       at: number | null;
+      /** Trade: the cheapest valid listing in `unit` (price fixers dropped); null otherwise. */
+      low?: number | null;
     }
   /** `transient`: may go away by itself; "Price missing only" tries it again. */
   | { status: "failed"; reason: string; transient?: boolean }
@@ -588,19 +590,25 @@ export interface SlotCost {
   source: "poe2scout" | "trade" | "none";
   tiers: PerTier<TierOutcome>;
   skipped_mods: string[];
-  /** Each tier's price as shown and summed (base unit): never above a stricter tier's;
-   * null when not priced. */
+  /** Each tier's trusted price as shown and summed (base unit), its own search's;
+   * null when not priced or doubtful. */
   price: PerTier<number | null>;
-  /** Tiers lowered to a stricter tier's price (their own search came out dearer). */
-  capped: PerTier<boolean>;
+  /** Level used for the sanity bounds; null when unknown. */
+  level?: number | null;
+  /** Why a priced tier is doubtful (shown with "?", never summed); null when trusted. */
+  doubt?: PerTier<PriceDoubt | null>;
 }
 
+/** `pricing::Doubt`: why a trade price is not trusted. */
+export type PriceDoubt = "few_listings" | "above_level" | "scattered" | "below_looser";
+
 export interface TierTotal {
-  /** The tier's own sum, over the slots it has a price for. */
+  /** The tier's own sum of its trusted prices (each tier priced by its own searches). */
   value: number;
+  /** Slots left out of `value`: unpriced or doubtful. */
   missing: number;
-  /** Sum over the slots priced in every tier: what the tiers are compared by. */
-  compared: number;
+  /** Of `missing`, the doubtful ones. */
+  doubtful?: number;
 }
 
 export interface BuildCost {
@@ -617,9 +625,9 @@ export interface BuildCost {
   stopped_text?: RustText | null;
   /** When the run ended (Unix seconds); 0 when unknown. */
   priced_at: number;
-  /** Tiers kept from the last result by a "Price missing only" run. */
+  /** Tier prices (one per slot and tier) kept from the last result by a "Price missing only" run. */
   reused: number;
-  /** Slots priced in all three tiers (the ones `TierTotal.compared` sums). */
+  /** Slots with a trusted price in all three tiers. */
   compared_slots: number;
   /** Newest price in the result (Unix seconds). */
   newest_price_at: number | null;
@@ -665,6 +673,8 @@ export interface WealthSnapshot {
   gear: number | null;
   gear_missing: number;
   gear_priced_at: number | null;
+  /** "equipped" when `gear` is the equipped items' value. */
+  gear_source?: "equipped";
 }
 
 /** `wealth::WealthView`. */
@@ -676,8 +686,9 @@ export interface WealthView {
   last_counts: Record<string, number>;
   /** When each count was last set (typed or from a copied stack). */
   held: Record<string, HeldCount>;
-  /** The gear value of the next snapshot, from the last build price (automatic). */
-  gear: { value: number; unit: string; missing: number; priced_at: number | null } | null;
+  /** The gear value of the next snapshot: what the equipped items are worth (automatic);
+   * `value` null when no equipped slot has a price. */
+  gear: { value: number | null; unit: string; priced: number; missing: number; priced_at: number | null } | null;
 }
 
 /** Payload of the `build-price` event. */
