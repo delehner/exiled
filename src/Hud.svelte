@@ -6,8 +6,8 @@
   import { gameName } from "./lib/i18n/gameNames.svelte";
   import { iconOf, loadMoney, short } from "./lib/moneyStore.svelte";
   import { APP_ICON } from "./lib/appIcon";
-  import { shortAmount, summary, TOAST_KEYS, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
-  import type { HudShown } from "./lib/types";
+  import { iconSummary, shortAmount, summary, TOAST_KEYS, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
+  import type { HudIcon, HudShown } from "./lib/types";
   import GuidePill from "./lib/GuidePill.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
 
@@ -76,6 +76,34 @@
   const open = () => invoke("hud_open").catch((e) => console.warn("could not open the overlay", e));
   const hold = (on: boolean) => invoke("hud_hold", { hold: on }).catch(() => {});
 
+  // The inventory icons: the window covers the equipment and the grid, and lets clicks
+  // through except on the icons. Rust hit-tests the cursor against where they are drawn
+  // (`hud_icons_fit`, CSS pixels from the window's corner), so a click elsewhere reaches the
+  // game; a click on an icon opens that press's stored result (`inventory_open`).
+  let grid = $state<HTMLDivElement | null>(null);
+  function fitIcons() {
+    if (!grid || view?.kind !== "inventory") return;
+    const rects = [...grid.querySelectorAll<HTMLElement>(".tag")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height];
+    });
+    invoke("hud_icons_fit", { rects }).catch(() => {});
+  }
+  $effect(() => {
+    void shown;
+    fitIcons();
+  });
+  $effect(() => {
+    if (!grid) return;
+    const observer = new ResizeObserver(() => fitIcons());
+    observer.observe(grid);
+    grid.querySelectorAll(".tag").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  });
+  const openIcon = (icon: HudIcon) =>
+    invoke("inventory_open", { id: icon.id, slot: icon.slot }).catch((e) => console.warn("could not open the item", e));
+  const iconLabel = (icon: HudIcon) => `${iconSummary(icon)}. ${t("hud.open")}`;
+
   // Calibration: the window covers the game's client area exactly, so a click's offset in
   // physical pixels is its place in the client area.
   function calibrateClick(e: MouseEvent) {
@@ -124,15 +152,22 @@
     <span class="t">{t(TOAST_KEYS[view.toast])}</span>
   </div>
 {:else if view?.kind === "inventory"}
-  <div class="grid" class:fading style:--cols={view.columns} style:--rows={view.rows} aria-hidden="true">
-    {#each view.cells as cell (`${cell.column}:${cell.row}`)}
-      <span class="cell" style:grid-column={cell.column + 1} style:grid-row={cell.row + 1}>
-        <span class="tag {cell.trend ?? ''}">
+  <div class="grid" class:fading bind:this={grid}>
+    {#each view.icons as icon (`${icon.id ?? icon.slot}:${icon.area.join(",")}`)}
+      <span
+        class="cell"
+        class:equipped={icon.equipped}
+        style:left="{icon.area[0]}%"
+        style:top="{icon.area[1]}%"
+        style:width="{icon.area[2]}%"
+        style:height="{icon.area[3]}%"
+      >
+        <button class="tag {icon.trend ?? ''}" title={iconLabel(icon)} aria-label={iconLabel(icon)} onclick={() => openIcon(icon)}>
           <img class="eye" src={APP_ICON} alt="" width="12" height="12" draggable="false" />
-          {#if cell.trend}<b>{TREND_GLYPH[cell.trend]}</b>{/if}
-          {#if cell.price}<span class="price">{@render amount(cell.price.amount, cell.price.unit)}</span>{/if}
-          {#if !cell.trend && !cell.price}<b class="none">·</b>{/if}
-        </span>
+          {#if icon.trend}<b aria-hidden="true">{TREND_GLYPH[icon.trend]}</b>{/if}
+          {#if icon.price}<span class="price">{@render amount(icon.price.amount, icon.price.unit)}</span>{/if}
+          {#if !icon.trend && !icon.price}<b class="none" aria-hidden="true">·</b>{/if}
+        </button>
       </span>
     {/each}
   </div>
@@ -279,25 +314,34 @@
     white-space: nowrap;
   }
   .grid {
-    display: grid;
-    grid-template-columns: repeat(var(--cols), 1fr);
-    grid-template-rows: repeat(var(--rows), 1fr);
+    position: relative;
     width: 100vw;
     height: 100vh;
     transition: opacity 0.25s ease-in;
     animation: in var(--dur) ease-out;
   }
+  /* A grid cell or an equipment slot, placed by Rust in percent of the window. */
   .cell {
-    position: relative;
+    position: absolute;
+    box-sizing: border-box;
     min-width: 0;
     min-height: 0;
     container-type: inline-size;
+    pointer-events: none;
   }
-  /* The inventory icon: the same pill, smaller, in the cell's bottom-right corner. */
+  /* The inventory icon: the same pill, smaller, in the cell's bottom-right corner; a
+     button (only the icons take clicks: Rust hit-tests them). */
   .tag {
     position: absolute;
     right: 1px;
     bottom: 1px;
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-weight: 400;
+    letter-spacing: normal;
+    cursor: pointer;
+    pointer-events: auto;
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
@@ -316,6 +360,19 @@
   .tag .eye {
     width: 12px;
     height: 12px;
+  }
+  .tag:hover {
+    border-color: var(--ui-border-hot);
+    box-shadow: inset 0 0 6px -1px var(--glow);
+  }
+  .tag:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  /* An equipped slot's icon: a little inset from the slot's frame. */
+  .equipped .tag {
+    right: 4px;
+    bottom: 4px;
   }
   .tag b {
     font-weight: 700;

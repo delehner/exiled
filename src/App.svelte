@@ -174,6 +174,13 @@
   function onCheck(event: CheckEvent) {
     check = event;
     const first = event.status === "parsed" || !("item" in event);
+    if (first && event.status === "parsed" && event.stored) {
+      // A remembered item's stored result (a click on its inventory icon): shown as it was,
+      // none of the press's actions run again, so nothing is searched.
+      showPriceCheck();
+      resetHub(event.pricing, false);
+      return;
+    }
     if (first) {
       showPriceCheck();
       const pricing = event.status === "parsed" && event.pricing;
@@ -207,6 +214,8 @@
       listen("open-settings", () => navigate({ view: "settings" })),
       // The mini HUD's "see in the guide" (active guide).
       listen("open-guide", () => navigate({ view: "guide" })),
+      // A click on an equipped slot's icon priced from the captured gear.
+      listen("open-build", () => navigate({ view: "build" })),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;

@@ -24,6 +24,8 @@ permissions = [
   "allow-inventory-calibration-reset",
   "allow-inventory-clear",
   "allow-inventory-count",
+  "allow-inventory-open",
+  "allow-hud-icons-fit",
   "allow-get-settings",
   "allow-set-settings",
   "allow-get-hotkey-issues",
