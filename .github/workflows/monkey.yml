@@ -1,0 +1,65 @@
+# Monkey test of the overlay (scripts/monkey.mjs, change inputs-monkey-hideout): the design
+# preview in headless Chromium, random clicks, junk typing and pasting, keys and resizes for
+# a fixed seed; fails on console errors, NaN/undefined on screen, horizontal overflow and
+# numeric fields holding text. Runs only when the frontend, the preview or the script change
+# (docs-only changes trigger nothing), and not on draft PRs.
+name: "App: Monkey"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "design/preview/**"
+      - "scripts/monkey.mjs"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.*"
+      - "svelte.config.*"
+      - "tsconfig*.json"
+      - ".github/workflows/monkey.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/**"
+      - "design/preview/**"
+      - "scripts/monkey.mjs"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.*"
+      - "svelte.config.*"
+      - "tsconfig*.json"
+      - ".github/workflows/monkey.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: monkey-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  monkey:
+    name: Monkey test (preview)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run monkey
+        env:
+          MONKEY_SEED: "1"
+          MONKEY_ITER: "40"
+          MONKEY_OUT: monkey-failures
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: monkey-failures-${{ github.sha }}
+          path: monkey-failures
+          if-no-files-found: ignore

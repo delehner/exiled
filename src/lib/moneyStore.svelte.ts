@@ -48,7 +48,9 @@ export function loadMoney(force = false): Promise<void> {
       money.error = null;
       loadedAt = Date.now();
     }),
-    invoke<UnitPrefs>("get_unit_prefs").then((p) => (money.prefs = p)),
+    invoke<UnitPrefs>("get_unit_prefs").then((p) => {
+      money.prefs = p;
+    }),
   ])
     .then(() => undefined)
     .catch((e: unknown) => {

@@ -67,14 +67,14 @@ Código: `crates/domain/src/capture.rs` (`GearStore::remember`), `src-tauri/src/
 
 ### Requirement: Salvar o personagem à mão sempre funciona
 
-Escolher um personagem conhecido, ou digitar nome, classe e nível, SHALL salvar o registro e torná-lo o personagem do log até o próximo login (`pick_log_character`). A classe MUST ter a mesma classe base do registro salvo. Escolher quem tem "esquecer" pendente SHALL desfazer o esquecer; o "esquecer" pendente de outro MUST NOT impedir a escolha.
+Escolher um personagem conhecido, ou digitar nome, classe e nível, SHALL salvar o registro e torná-lo o personagem do log até o próximo login (`pick_log_character`). A classe MUST ter a mesma classe base do registro salvo. O "esquecer" roda na hora depois da confirmação no botão (change `inputs-monkey-hideout`): a escolha SHALL funcionar depois de um esquecer confirmado ou cancelado.
 
 Código: `src/lib/logCharacter.ts` (`pickCharacter`), `src-tauri/src/lib.rs`
 
-#### Scenario: Escolha com undo pendente
+#### Scenario: Escolha depois de esquecer
 
-- **WHEN** o "esquecer" de Solo_Monk está pendente e o jogador escolhe Solo_Monk
-- **THEN** o esquecer é desfeito e o registro de Solo_Monk fica salvo e ativo
+- **WHEN** o jogador confirma "esquecer" Solo_Monk (ou cancela) e depois escolhe Solo_Monk
+- **THEN** o registro de Solo_Monk é salvo e fica ativo
 
 #### Scenario: Nome digitado
 
@@ -94,7 +94,7 @@ Código: `crates/log_watcher/src/identity.rs` (`player_tag`)
 
 ### Requirement: Harness da detecção
 
-A detecção SHALL ter testes no CI: fixtures anonimizadas de login, subida de nível, grupo, troca, relogin e outro idioma; o fluxo da linha ao registro salvo e ao payload da linha de status; e o front-end renderizando esse payload e salvando com undo pendente. O payload MUST ser o mesmo arquivo nos dois lados.
+A detecção SHALL ter testes no CI: fixtures anonimizadas de login, subida de nível, grupo, troca, relogin e outro idioma; o fluxo da linha ao registro salvo e ao payload da linha de status; e o front-end renderizando esse payload e salvando depois de um esquecer confirmado e de um cancelado. O payload MUST ser o mesmo arquivo nos dois lados.
 
 Código: `crates/log_watcher/tests/`, `src/lib/logCharacter.test.mjs`
 

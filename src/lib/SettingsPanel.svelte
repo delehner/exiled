@@ -32,7 +32,8 @@
   import TelemetryToggle from "./TelemetryToggle.svelte";
   import { trackSettingsChange } from "./telemetry";
   import { loadMoney, short, unitNames } from "./moneyStore.svelte";
-  import { deferDestructive, isPending, undo } from "./undo.svelte";
+  import NumberField from "./ui/NumberField.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -154,21 +155,17 @@
   }
 
   // Inventory icons (src-tauri/src/inventory.rs): remembered items and the calibration.
-  let rememberedCount = $state(0);
-  // While "Clear" can still be undone, the memory is shown as empty (src/lib/undo.svelte.ts).
-  const inventoryCount = $derived(isPending("inventory") ? 0 : rememberedCount);
+  let inventoryCount = $state(0);
   $effect(() => {
-    void undo.revision;
     invoke<number>("inventory_count")
-      .then((n) => (rememberedCount = n))
+      .then((n) => (inventoryCount = n))
       .catch(() => {});
   });
 
   function clearInventory() {
-    void deferDestructive("inventory", t("undo.inventory"), async () => {
-      await invoke("inventory_clear");
-      rememberedCount = 0;
-    }, { onError: (e) => console.warn("could not clear the inventory icons", e) });
+    invoke("inventory_clear")
+      .then(() => (inventoryCount = 0))
+      .catch((e) => console.warn("could not clear the inventory icons", e));
   }
 
   function calibrateInventory() {
@@ -237,7 +234,7 @@
   }
 
   function onRange() {
-    // bind:value on a number input yields number | null (null when empty).
+    // NumberField commits a whole number in range, or the previous value when emptied.
     const n = rangeInput === null ? NaN : Math.round(rangeInput);
     if (!Number.isFinite(n)) {
       rangeInput = settings.trade_range_pct;
@@ -332,15 +329,14 @@
 
   <label class="row">
     {t("settings.range")}
-    <input
-      type="number"
+    <NumberField
       min={TRADE_RANGE_MIN}
       max={TRADE_RANGE_MAX}
-      step="1"
-      inputmode="numeric"
+      empty="previous"
+      size={4}
       bind:value={rangeInput}
       disabled={!loaded || !settings.trade_enabled}
-      onchange={onRange}
+      oncommit={onRange}
     />
     %
   </label>
@@ -499,13 +495,12 @@
       {#if settings.inventory_calibration.length > 0}
         <IconAction icon="undo" label={t("settings.inventoryCalibrate.reset")} onclick={resetCalibration} />
       {/if}
-      <IconAction
-        icon="trash"
-        tone="danger"
+      <ConfirmAction
         label={inventoryCount > 0 ? `${t("settings.inventoryClear")} (${inventoryCount})` : t("settings.inventoryClear")}
         tip={`${t("settings.inventoryClear")}: ${t("settings.inventoryCount", { count: inventoryCount })}`}
         disabled={inventoryCount === 0}
-        onclick={clearInventory}
+        testid="clear-inventory"
+        onconfirm={clearInventory}
       />
       <Hint tip={t("settings.inventoryCalibrate.note")} name={t("common.moreInfo")} />
     </span>

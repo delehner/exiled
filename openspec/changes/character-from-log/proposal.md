@@ -24,13 +24,13 @@ Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do hand
   5. Logo depois do login, a primeira zona (com sua linha `Generating level`) é comparada com a última zona de cada personagem conhecido: uma só coincidência é um palpite mostrado na hora (marcado com "?"), que a próxima subida de nível confirma ou troca.
   6. Linha de morte (`<nome> has been slain.`) de um personagem conhecido também o nomeia.
 - **Registro criado ou atualizado sozinho**: o personagem detectado (conhecido, confirmado ou escolhido; nunca um nome não confirmado) ganha registro em `gear.json` (sem gear, se ainda não tem), com classe, nível e última zona, e vira o ativo. Um registro criado assim nunca tira lugar de um com gear capturado.
-- **Salvar à mão sempre funciona**: o atalho dos conhecidos e o seletor (agora com nome opcional) chamam `pick_log_character`, que cria ou atualiza o registro e o ativa. O seletor só de classe e nível continua como último recurso. Escolher um personagem cujo "esquecer" está pendente desfaz o esquecer.
+- **Salvar à mão sempre funciona**: o atalho dos conhecidos e o seletor (agora com nome opcional) chamam `pick_log_character`, que cria ou atualiza o registro e o ativa. O seletor só de classe e nível continua como último recurso. Depois da change `inputs-monkey-hideout`, o "esquecer" roda na hora após a confirmação no botão, então não há esquecer pendente para desfazer.
 - **Subidas de nível de outros jogadores não chegam** à árvore passiva ao vivo, à telemetria nem ao guia ativo.
 - **Privacidade**: só o nome do próprio personagem fica salvo (já era a chave do registro). Nomes de outros jogadores nunca são guardados: as linhas de entrada e saída da área viram uma marca de mão única (`player_tag`) em memória, e o nome da pergunta pendente fica só em memória até a resposta ou o próximo login. Nada disso vai para telemetria nem para o `exiled.log`. O `Client.txt` continua lido de forma incremental, nunca copiado.
 - **Harness** para isso nunca mais quebrar em silêncio:
   - `crates/log_watcher/tests/identity.rs`: fixtures sintéticas e anonimizadas (`tests/fixtures/identity_*.txt`) de login, subida de nível, membro do grupo (inclusive já presente no login, `identity_party_present.txt`), troca de personagem, logout e relogin, pergunta e linhas em outro idioma; cada teste afirma o personagem detectado.
   - `crates/log_watcher/tests/character_flow.rs`: fluxo inteiro, linha no disco → evento → personagem detectado → registro salvo (`domain::capture::GearStore`) → payload da linha de status, comparado com `src/lib/fixtures/log-progress-detected.json`.
-  - `src/lib/logCharacter.test.mjs` (`npm test`): renderiza esse mesmo payload (nome e nível, nunca "?") e salva o personagem com um undo pendente.
+  - `src/lib/logCharacter.test.mjs` (`npm test`): renderiza esse mesmo payload (nome e nível, nunca "?") e salva o personagem depois de um esquecer confirmado e de um cancelado.
   - Os dois rodam no CI que já existe (`cargo test --workspace --exclude exiled` em **Rust: Libraries**, `npm test` em **App: Build**); o `rust.yml` também roda quando muda `src/lib/fixtures/`.
 
 ## Capabilities

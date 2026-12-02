@@ -24,6 +24,7 @@
   import IconAction from "./ui/IconAction.svelte";
   import Section from "./ui/Section.svelte";
   import CampaignStep from "./CampaignStep.svelte";
+  import NumberField from "./ui/NumberField.svelte";
 
   /** `guide::GuideView` (src-tauri/src/guide.rs). */
   interface GuideView {
@@ -43,7 +44,7 @@
   let guide = $state<GuideView | null>(null);
   let loaded = $state(false);
   let error = $state<string | null>(null);
-  let levelText = $state("");
+  let levelValue = $state<number | null>(null);
   let showAll = $state(false);
   let showDone = $state(false);
   let confirmReset = $state(false);
@@ -186,7 +187,7 @@
       error = null;
       if (guide) {
         loadDone(guide.steps);
-        levelText = guide.typed_level?.toString() ?? "";
+        levelValue = guide.typed_level ?? null;
       }
     } catch (e: unknown) {
       error = String(e);
@@ -226,9 +227,8 @@
 
   function submitLevel(e: SubmitEvent) {
     e.preventDefault();
-    const text = levelText.trim();
-    if (!text) return setLevel(null);
-    const level = Number(text);
+    const level = levelValue;
+    if (level === null) return setLevel(null);
     if (!Number.isInteger(level) || level < 1 || level > 100) {
       error = t("guide.levelRange");
       return;
@@ -323,7 +323,7 @@
     <p class="position">{source}</p>
     <form class="level" onsubmit={submitLevel}>
       <label for="guide-level">{t("guide.myLevel")}</label>
-      <input id="guide-level" inputmode="numeric" maxlength="3" bind:value={levelText} placeholder="—" />
+      <NumberField id="guide-level" min={1} max={100} size={3} bind:value={levelValue} placeholder="—" />
       <IconAction icon="check" tone="ok" type="submit" label={t("guide.set")} />
       {#if guide.typed_level !== null}
         <IconAction icon="undo" label={t("guide.follow")} onclick={() => setLevel(null)} />
@@ -464,7 +464,7 @@
     margin: 4px 0;
     font-size: var(--fs-sm);
   }
-  .level input {
+  .level :global(input.num) {
     width: 3.5em;
     padding: 1px 4px;
     font: inherit;

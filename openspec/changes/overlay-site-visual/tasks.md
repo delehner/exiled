@@ -5,7 +5,7 @@
 - [x] 1.3 `Section` com o filete e o losango do site; `Row` e `Tile` com a moldura dos cartões
 - [x] 1.4 Mini HUD e `GuidePill` só pelos tokens, sem mudar tamanhos
 
-## 2. Desfazer
+## 2. Desfazer (substituído pela confirmação em dois passos da change `inputs-monkey-hideout`)
 
 - [x] 2.1 `src/lib/undo.svelte.ts` (uma ação pendente, 6 s, pausa, concluir antes de outra) e `src/lib/ui/UndoToast.svelte`
 - [x] 2.2 Remover build, apagar registro da Riqueza, limpar memória do inventário, esquecer personagem (a chave da API sai na hora)

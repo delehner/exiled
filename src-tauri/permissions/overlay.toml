@@ -8,7 +8,6 @@ description = "All of exiled's own commands: the overlay is the app's main windo
 permissions = [
   "allow-hide-overlay",
   "allow-toggle-overlay",
-  "allow-pending-flushed",
   "allow-get-hud",
   "allow-hud-open",
   "allow-hud-hold",
