@@ -34,6 +34,59 @@ pub enum Gift {
     Item,
 }
 
+/// What a highlight is about; the pill draws a small glyph per kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HighlightKind {
+    /// A boss (and how it fights).
+    Boss,
+    /// A quest objective (talk, find, deliver, use).
+    Quest,
+    /// A quest item to pick up.
+    Item,
+    /// A permanent reward (passive or weapon set points, spirit, resistances, life, mana,
+    /// attributes, charm slot, flask) or a crafting bench unlocked.
+    Reward,
+    /// An ascendancy trial.
+    Trial,
+    /// The zone's waypoint.
+    Waypoint,
+    /// Where the route goes from here.
+    Exit,
+    /// An optional zone that starts here.
+    Side,
+    /// A merchant or an NPC event.
+    Npc,
+    /// Valuable loot (a chest, a guaranteed drop).
+    Loot,
+    /// A mechanic of the area or its boss.
+    Mechanic,
+    /// A danger to watch (boss move, map modifier).
+    Danger,
+    /// A layout tip.
+    Layout,
+    /// League content present (breach, ritual, expedition, delirium, abyss, strongbox,
+    /// essence...).
+    Content,
+}
+
+/// One thing worth knowing in a zone or map. `id` is unique across the data (marks are kept
+/// by id); `priority` 1 is the most important, 5 the least; `text` per overlay language
+/// (`en` and `pt-BR` always, the others when translated, else the overlay shows `en`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Highlight {
+    pub id: String,
+    pub kind: HighlightKind,
+    pub priority: u8,
+    pub text: BTreeMap<String, String>,
+    /// The area this highlight leads to (an exit, a side zone): done once entered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Not checked against a second source yet: to verify on launch day.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verify: bool,
+}
+
 /// One objective in a zone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -76,6 +129,9 @@ pub struct Zone {
     /// Optional detours that start here (by area).
     #[serde(default)]
     pub sides: Vec<String>,
+    /// Everything worth knowing here, for the pill and the Guide tab.
+    #[serde(default)]
+    pub highlights: Vec<Highlight>,
 }
 
 /// An ascendancy trial and the zone after which it can be done.
@@ -143,6 +199,8 @@ pub struct MapNote {
     /// machine-assisted).
     #[serde(default)]
     pub tip: BTreeMap<String, String>,
+    #[serde(default)]
+    pub highlights: Vec<Highlight>,
 }
 
 /// A content area (league mechanic, trial, pinnacle arena).
@@ -150,6 +208,8 @@ pub struct MapNote {
 pub struct Content {
     pub area: String,
     pub mechanic: Mechanic,
+    #[serde(default)]
+    pub highlights: Vec<Highlight>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -279,6 +339,65 @@ mod tests {
                 assert!(text.chars().count() <= 90, "{} {lang}: {text}", n.area);
             }
         }
+    }
+
+    /// Every zone of the route, every map and every content area has highlights; texts are
+    /// not empty, short, in en and pt-BR; ids are unique; kinds are known (an unknown kind
+    /// fails the parse above); an exit or side highlight points to a zone of the data.
+    #[test]
+    fn every_place_has_valid_highlights() {
+        const LANGS: [&str; 7] = ["en", "pt-BR", "es", "ru", "zh-CN", "ja", "ko"];
+        let c = Campaign::parse(CAMPAIGN).expect("campaign.json");
+        let m = Maps::parse(MAPS).expect("maps.json");
+        let mut ids = std::collections::HashSet::new();
+        let mut check = |area: &str, list: &[Highlight]| {
+            assert!(!list.is_empty(), "{area} has no highlights");
+            for h in list {
+                assert!(!h.id.trim().is_empty(), "{area}: empty id");
+                assert!(ids.insert(h.id.clone()), "duplicate highlight id {}", h.id);
+                assert!((1..=5).contains(&h.priority), "{}: priority", h.id);
+                assert!(
+                    h.text.contains_key("en") && h.text.contains_key("pt-BR"),
+                    "{}: en and pt-BR",
+                    h.id
+                );
+                for (lang, text) in &h.text {
+                    assert!(LANGS.contains(&lang.as_str()), "{}: {lang}", h.id);
+                    assert!(!text.trim().is_empty(), "{} {lang}: empty text", h.id);
+                    assert!(text.chars().count() <= 90, "{} {lang}: {text}", h.id);
+                }
+                if let Some(to) = &h.to {
+                    assert!(c.find(to).is_some(), "{}: {to} is not a zone", h.id);
+                }
+            }
+        };
+        for z in &c.zones {
+            check(&z.area, &z.highlights);
+            // The route's facts are in the highlights too.
+            let has = |k: HighlightKind| z.highlights.iter().any(|h| h.kind == k);
+            if z.next.is_some() {
+                assert!(has(HighlightKind::Exit), "{}: no exit", z.area);
+            }
+            if z.waypoint && !z.town {
+                assert!(has(HighlightKind::Waypoint), "{}: no waypoint", z.area);
+            }
+            for side in &z.sides {
+                assert!(
+                    z.highlights
+                        .iter()
+                        .any(|h| h.kind == HighlightKind::Side && h.to.as_deref() == Some(side)),
+                    "{}: no side {side}",
+                    z.area
+                );
+            }
+        }
+        for n in &m.maps {
+            check(&n.area, &n.highlights);
+        }
+        for x in &m.content {
+            check(&x.area, &x.highlights);
+        }
+        assert!(c.zones.len() >= 85 && m.maps.len() >= 71 && m.content.len() >= 43);
     }
 
     #[test]

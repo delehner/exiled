@@ -765,6 +765,8 @@ export const COMMANDS: Record<string, unknown> = {
     return v;
   },
   get_active_guide: ACTIVE_GUIDE,
+  hud_guide_expand: true,
+  active_guide_tick: null,
   get_guide: {
     steps: GUIDE_STEPS,
     position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },

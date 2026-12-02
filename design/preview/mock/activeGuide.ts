@@ -1,10 +1,27 @@
 // The active guide's states for the preview (change `active-guide`):
 // ?view=hud&hud=guide-zone|guide-town|guide-level|guide-reward|guide-trial|guide-side|guide-waypoint|guide-idle|guide-map|guide-content
 // and the Guide tab's campaign step (`get_active_guide`, made-up progress in act 1).
-import type { GuidePrompt, GuideState } from "../../../src/lib/activeGuide";
+// The highlights come from the real data (crates/guide/data), sorted as `guide::active`
+// sorts them: not done first, then by priority (change `guide-full-highlights`).
+import type { GuidePrompt, GuideState, HighlightView } from "../../../src/lib/activeGuide";
 import type { HudView } from "../../../src/lib/types";
+import campaignData from "../../../crates/guide/data/campaign.json";
+import mapsData from "../../../crates/guide/data/maps.json";
 
-const pill = (id: number, prompt: GuidePrompt): HudView => ({ kind: "guide", id, prompt });
+type Raw = { id: string; kind: HighlightView["kind"]; priority: number; text: Record<string, string> };
+const places: { area: string; highlights: Raw[] }[] = [...campaignData.zones, ...mapsData.maps, ...mapsData.content] as never;
+
+/** The highlights of `area`, with `done` the ids already done. */
+export function highlightsOf(area: string, done: string[] = []): HighlightView[] {
+  const raw = places.find((p) => p.area === area)?.highlights ?? [];
+  return raw
+    .map((h, i) => ({ id: h.id, kind: h.kind, priority: h.priority, text: h.text, done: done.includes(h.id), i }))
+    .sort((a, b) => Number(a.done) - Number(b.done) || a.priority - b.priority || a.i - b.i)
+    .map(({ i: _i, ...h }) => h);
+}
+
+type Draft = Omit<GuidePrompt, "highlights"> & { highlights?: HighlightView[] };
+const pill = (id: number, prompt: Draft): HudView => ({ kind: "guide", id, prompt: { highlights: [], ...prompt } });
 
 export const GUIDE_VIEWS: Record<string, HudView> = {
   "guide-zone": pill(11, {
@@ -12,8 +29,30 @@ export const GUIDE_VIEWS: Record<string, HudView> = {
     category: "zone",
     guide: true,
     body: { kind: "zone", area: "The Grelwood", act: 1, task: { kind: "boss", name: "The Brambleghast" }, waypoint: true, next: "The Red Vale" },
+    highlights: highlightsOf("The Grelwood"),
   }),
-  "guide-town": pill(12, { key: "town:grim tangle", category: "zone", guide: true, body: { kind: "town", area: "Clearfell Encampment", next: "The Grim Tangle" } }),
+  // The test20 zone: Clearfell with everything, Mud Burrow already entered (ticked).
+  "guide-zone-full": pill(21, {
+    key: "zone:clearfell",
+    category: "zone",
+    guide: true,
+    body: { kind: "zone", area: "Clearfell", act: 1, task: { kind: "boss", name: "Beira of the Rotten Pack" }, waypoint: true, next: "The Grelwood" },
+    highlights: highlightsOf("Clearfell", ["clearfell:side"]),
+  }),
+  "guide-hub": pill(22, {
+    key: "zone:cemetery of the eternals",
+    category: "zone",
+    guide: true,
+    body: { kind: "zone", area: "Cemetery of the Eternals", act: 1, task: { kind: "boss", name: "Lachlann of Endless Lament" }, waypoint: true, next: "Tomb of the Consort" },
+    highlights: highlightsOf("Cemetery of the Eternals"),
+  }),
+  "guide-town": pill(12, {
+    key: "town:grim tangle",
+    category: "zone",
+    guide: true,
+    body: { kind: "town", area: "Clearfell Encampment", next: "The Grim Tangle" },
+    highlights: highlightsOf("Clearfell Encampment"),
+  }),
   "guide-level": pill(13, { key: "level:12", category: "level", guide: true, body: { kind: "level_up", level: 12, points: 1, gems: ["Lightning Arrow"] } }),
   "guide-reward": pill(14, { key: "reward:freythorn", category: "reminder", guide: true, body: { kind: "reward", npc: "Finn", gift: "support_gem" } }),
   "guide-trial": pill(15, { key: "trial:trial of the sekhemas", category: "reminder", guide: true, body: { kind: "trial", area: "Trial of the Sekhemas" } }),
@@ -32,8 +71,15 @@ export const GUIDE_VIEWS: Record<string, HudView> = {
       like: "Candlemass, the Living Rite",
       tip: { en: "Switches on pillars open the locked sections.", "pt-BR": "Interruptores nos pilares abrem as partes trancadas." },
     },
+    highlights: highlightsOf("Crypt"),
   }),
-  "guide-content": pill(20, { key: "content:twisted domain", category: "map", guide: false, body: { kind: "content", area: "Twisted Domain", mechanic: "breach" } }),
+  "guide-content": pill(20, {
+    key: "content:twisted domain",
+    category: "map",
+    guide: false,
+    body: { kind: "content", area: "Twisted Domain", mechanic: "breach" },
+    highlights: highlightsOf("Twisted Domain"),
+  }),
 };
 
 const zone = (area: string, done: boolean, extra: Partial<GuideState["campaign"]["zones"][number]> = {}) => ({
@@ -58,9 +104,16 @@ export const ACTIVE_GUIDE: GuideState = {
     passives_pending: 1,
     trial: null,
     open: [
-      { key: "zone:the grim tangle", category: "zone", guide: true, body: { kind: "zone", area: "The Grim Tangle", act: 1, task: { kind: "boss", name: "The Rotten Druid" }, waypoint: true, next: "Cemetery of the Eternals" } },
-      { key: "idle", category: "reminder", guide: true, body: { kind: "passives", points: 1 } },
+      {
+        key: "zone:the grim tangle",
+        category: "zone",
+        guide: true,
+        body: { kind: "zone", area: "The Grim Tangle", act: 1, task: { kind: "boss", name: "The Rotten Druid" }, waypoint: true, next: "Cemetery of the Eternals" },
+        highlights: highlightsOf("The Grim Tangle"),
+      },
+      { key: "idle", category: "reminder", guide: true, body: { kind: "passives", points: 1 }, highlights: [] },
     ],
+    place: { area: "The Grim Tangle", kind: "zone", highlights: highlightsOf("The Grim Tangle", ["grim-tangle:waypoint"]) },
     zones: [
       zone("The Riverbank", true, { waypoint: false, tasks: [{ task: { kind: "boss", name: "The Bloated Miller" }, done: true }] }),
       zone("Clearfell Encampment", false, { town: true }),

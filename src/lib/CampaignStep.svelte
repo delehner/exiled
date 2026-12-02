@@ -5,7 +5,7 @@
   import Hint from "./Hint.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import Row from "./ui/Row.svelte";
-  import { actName, promptLines, taskText, type GuideState } from "./activeGuide";
+  import { actName, HIGHLIGHT_GLYPH, HIGHLIGHT_KEYS, highlightText, promptLines, taskText, type GuideState } from "./activeGuide";
 
   // The campaign step of the active guide (change `active-guide`) on the Guide tab: the act
   // the player is in, the zone they are in highlighted, and each zone's objectives checked
@@ -29,6 +29,11 @@
   const current = $derived(campaign?.zones.find((z) => z.current) ?? null);
   const open = $derived(campaign?.open ?? []);
   const done = (key: string) => invoke("active_guide_done", { key }).catch((e) => console.warn("could not mark it done", e));
+  // The card of the place the player is in (change `guide-full-highlights`): every
+  // highlight with a checkbox; a tick is kept for the app's run (`active_guide_tick`).
+  const place = $derived(campaign?.place ?? null);
+  const tick = (id: string, done: boolean) =>
+    invoke("active_guide_tick", { id, done }).catch((e) => console.warn("could not tick it", e));
   const dismiss = (key: string) => invoke("active_guide_dismiss", { key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
 
@@ -41,8 +46,26 @@
   </div>
   {#if !state?.active}
     <p class="muted">{t("guide.campaign.off")}</p>
-  {:else if !campaign || campaign.zones.length === 0}
-    <p class="muted">{t("guide.campaign.none")}</p>
+  {:else}
+    {#if place}
+      <div class="place" role="group" aria-labelledby="place-title">
+        <h4 id="place-title" title={t("guide.place.hint")}>{t("guide.place.title", { area: place.area })}</h4>
+        <ul class="highlights">
+          {#each place.highlights as h (h.id)}
+            <li class:done={h.done}>
+              <label>
+                <input type="checkbox" checked={h.done} onchange={(e) => tick(h.id, (e.currentTarget as HTMLInputElement).checked)} />
+                <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-hidden="true">{HIGHLIGHT_GLYPH[h.kind]}</span>
+                <span class="sr">{t(HIGHLIGHT_KEYS[h.kind])}:</span>
+                <span class="text">{highlightText(h)}</span>
+              </label>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  {#if !campaign || campaign.zones.length === 0}
+    {#if !place}<p class="muted">{t("guide.campaign.none")}</p>{/if}
   {:else}
     {#if campaign.trial || campaign.passives_pending > 0}
       <p class="pending">
@@ -91,9 +114,10 @@
         </li>
       {/each}
     </ol>
-    {#if current === null && campaign.area}
+    {#if current === null && campaign.area && !place}
       <p class="muted small">{campaign.area}</p>
     {/if}
+  {/if}
   {/if}
 </section>
 
@@ -134,6 +158,58 @@
   }
   .open {
     margin: var(--space-1) 0 var(--space-2);
+  }
+  .place {
+    margin: var(--space-2) 0;
+    padding: var(--space-2);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface-2, var(--ui-surface));
+  }
+  .place h4 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--fs-sm);
+  }
+  .highlights {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 2px;
+  }
+  .highlights label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .highlights input {
+    margin: 0;
+    flex: none;
+    transform: translateY(2px);
+  }
+  .highlights .done .text {
+    color: var(--text-muted);
+    text-decoration: line-through;
+  }
+  .glyph {
+    flex: none;
+    width: 14px;
+    text-align: center;
+    color: var(--primary-strong);
+  }
+  .glyph.danger,
+  .glyph.boss {
+    color: var(--danger, var(--text));
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .open h4 {
     margin: 0 0 var(--space-1);

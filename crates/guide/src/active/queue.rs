@@ -40,14 +40,17 @@ impl Queue {
     }
 
     /// Adds a prompt. A prompt about where the player is replaces the waiting ones about
-    /// an older place (they moved on); the same key replaces the older copy; beyond
+    /// an older place (they moved on) and goes first: the pill shows the zone the player is
+    /// in, and reminders wait behind it. The same key replaces the older copy; beyond
     /// [`MAX_WAITING`] the oldest goes, reminders first.
     pub fn push(&mut self, now: u64, prompt: Prompt) {
+        self.items.retain(|(_, p)| p.key != prompt.key);
         if about_the_place(&prompt) {
             self.items.retain(|(_, p)| !about_the_place(p));
+            self.items.push_front((now, prompt));
+        } else {
+            self.items.push_back((now, prompt));
         }
-        self.items.retain(|(_, p)| p.key != prompt.key);
-        self.items.push_back((now, prompt));
         while self.items.len() > MAX_WAITING {
             let victim = self
                 .items

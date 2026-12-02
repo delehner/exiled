@@ -527,12 +527,7 @@ fn free_order_acts_check_off_a_zone_only_once_left_forward() {
 
 #[test]
 fn the_queue_keeps_one_place_and_a_few_reminders() {
-    let mk = |key: &str, body: Body, category| Prompt {
-        key: key.into(),
-        category,
-        guide: false,
-        body,
-    };
+    let mk = |key: &str, body: Body, category| Prompt::new(key.into(), category, false, body);
     let zone = |a: &str| {
         mk(
             a,
@@ -583,6 +578,7 @@ fn a_prompt_the_hud_refused_stays_at_the_head_until_stale() {
         key: k.into(),
         category: Category::Map,
         guide: false,
+        highlights: Vec::new(),
         body: Body::Content {
             area: k.into(),
             mechanic: Mechanic::Breach,
@@ -595,6 +591,7 @@ fn a_prompt_the_hud_refused_stays_at_the_head_until_stale() {
             key: "b".into(),
             category: Category::Reminder,
             guide: true,
+            highlights: Vec::new(),
             body: Body::Passives { points: 1 },
         },
     );
@@ -702,4 +699,277 @@ fn reminders_about_leaving_a_zone_last_until_the_next_entry() {
     assert!(r.guide.relevant(&side));
     r.live(&[": You have entered The Red Vale."]);
     assert!(!r.guide.relevant(&side));
+}
+
+/// The mini HUD as the shell drives it (`active_guide.rs::pump`): the pill on screen, a
+/// busy flag (the F2 badge or the overlay) and the pill ids.
+struct FakeHud {
+    on_screen: Option<(u64, Prompt)>,
+    busy: bool,
+    next_id: u64,
+}
+
+struct Shell {
+    run: Run,
+    pump: Pump,
+    hud: FakeHud,
+}
+
+impl Shell {
+    fn new() -> Self {
+        let mut run = Run::new();
+        run.show = false;
+        Self {
+            run,
+            pump: Pump::default(),
+            hud: FakeHud {
+                on_screen: None,
+                busy: false,
+                next_id: 1,
+            },
+        }
+    }
+
+    /// One log line, then the pump runs until it settles (as `on_events` does).
+    fn enter(&mut self, area: &str) {
+        self.observe(area);
+        self.settle();
+    }
+
+    fn observe(&mut self, area: &str) {
+        let made = self
+            .run
+            .feed(&[&format!(": You have entered {area}.")], true);
+        for p in made {
+            self.pump.queue.push(self.run.now, p);
+        }
+    }
+
+    fn decide(&mut self) -> Step {
+        let on_screen = self.hud.on_screen.as_ref().map(|(id, _)| *id);
+        let free = !self.hud.busy && on_screen.is_none();
+        self.pump
+            .next(&self.run.guide, on_screen, free, self.run.now)
+    }
+
+    /// The HUD draws `prompt` (outside the shell's lock), then the shell confirms it.
+    fn show(&mut self, prompt: Prompt) {
+        let id = self.hud.next_id;
+        self.hud.next_id += 1;
+        self.hud.on_screen = Some((id, prompt.clone()));
+        if !self
+            .pump
+            .shown(&mut self.run.guide, id, prompt, self.run.now)
+        {
+            self.hud.on_screen = None;
+        }
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..8 {
+            match self.decide() {
+                Step::Idle | Step::Wait => return,
+                Step::Close(id) => {
+                    if self.hud.on_screen.as_ref().is_some_and(|(i, _)| *i == id) {
+                        self.hud.on_screen = None;
+                    }
+                }
+                Step::Show(p) => self.show(p),
+            }
+        }
+        panic!("the pump never settled");
+    }
+
+    /// The pill on screen, if any, is about the area the player is in.
+    fn assert_matches_zone(&self) {
+        let Some((_, p)) = &self.hud.on_screen else {
+            return;
+        };
+        if let Some(place) = p.place() {
+            let here = self.run.guide.area().map(normalize);
+            assert_eq!(
+                Some(normalize(place)),
+                here,
+                "the pill shows {place} but the player is in {here:?}"
+            );
+            let expected = self.run.guide.highlights_of(place);
+            assert_eq!(
+                p.highlights, expected,
+                "the pill's highlights are {place}'s"
+            );
+        }
+    }
+
+    fn on_screen_place(&self) -> Option<String> {
+        self.hud
+            .on_screen
+            .as_ref()
+            .and_then(|(_, p)| p.place().map(str::to_string))
+    }
+}
+
+/// The test20 bug: the pill said "Hunting Grounds" while the player stood in Cemetery of
+/// the Eternals. A zone the route counts as gone past (a hub the player comes back to) must
+/// still get its own pill, and the old zone's pill must never stay.
+#[test]
+fn the_pill_follows_the_zone_back_to_a_hub() {
+    let mut sh = Shell::new();
+    for z in [
+        "Clearfell",
+        "The Grelwood",
+        "The Red Vale",
+        "The Grim Tangle",
+        "Cemetery of the Eternals",
+        "Tomb of the Consort",
+        "Mausoleum of the Praetor",
+        "Hunting Grounds",
+    ] {
+        sh.enter(z);
+        sh.assert_matches_zone();
+        assert_eq!(sh.on_screen_place().as_deref(), Some(z));
+    }
+    // Back to the Cemetery by waypoint (more than the cooldown later).
+    sh.run.now += 200;
+    sh.enter("Cemetery of the Eternals");
+    sh.assert_matches_zone();
+    assert_eq!(
+        sh.on_screen_place().as_deref(),
+        Some("Cemetery of the Eternals")
+    );
+    // Gone past by the route: its highlights show ticked, not hidden.
+    let (_, p) = sh.hud.on_screen.as_ref().unwrap();
+    assert!(p.highlights.iter().all(|h| h.done));
+}
+
+/// The race behind the stale pill: the pump picked a zone's prompt, the log moved to
+/// another zone while the HUD drew it, and the old pill must not stay on screen.
+#[test]
+fn a_zone_change_while_the_hud_draws_never_leaves_the_old_pill() {
+    let mut sh = Shell::new();
+    sh.enter("Clearfell");
+    sh.run.now += 200;
+    // The F2 badge covers the pill (the HUD shows the badge, not the pill).
+    sh.hud.on_screen = None;
+    sh.hud.busy = true;
+    sh.observe("The Grelwood");
+    sh.settle();
+    assert_eq!(sh.on_screen_place(), None);
+    // The badge goes; the pump picks The Grelwood's prompt...
+    sh.hud.busy = false;
+    let Step::Show(picked) = sh.decide() else {
+        panic!("a prompt to show")
+    };
+    assert_eq!(picked.place(), Some("The Grelwood"));
+    // ...and while it draws, the log says the player went on to The Red Vale.
+    sh.observe("The Red Vale");
+    sh.show(picked);
+    assert_eq!(sh.on_screen_place(), None, "the outdated pill is refused");
+    sh.settle();
+    sh.assert_matches_zone();
+    assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
+}
+
+/// A long walk through acts, maps, towns and back, with the HUD sometimes busy: after every
+/// step the pill on screen is about the area the player is in, with that area's highlights.
+#[test]
+fn the_pill_always_matches_the_current_zone() {
+    let route = [
+        "Clearfell Encampment",
+        "Clearfell",
+        "Mud Burrow",
+        "Clearfell",
+        "The Grelwood",
+        "Clearfell Encampment",
+        "The Grelwood",
+        "The Red Vale",
+        "The Grelwood",
+        "The Grim Tangle",
+        "Cemetery of the Eternals",
+        "Mausoleum of the Praetor",
+        "Cemetery of the Eternals",
+        "Tomb of the Consort",
+        "Cemetery of the Eternals",
+        "Hunting Grounds",
+        "Freythorn",
+        "Hunting Grounds",
+        "Cemetery of the Eternals",
+        "Ogham Farmlands",
+        "My Hideout",
+        "Crypt",
+        "Twisted Domain",
+        "Rustbowl",
+        "Nowhere Special",
+        "Willow",
+    ];
+    for busy_every in [0usize, 2, 3] {
+        let mut sh = Shell::new();
+        for (i, z) in route.iter().enumerate() {
+            sh.run.now += 7;
+            sh.hud.busy = busy_every > 0 && i % busy_every == 0;
+            sh.enter(z);
+            sh.assert_matches_zone();
+            // The badge goes away: whatever comes back still matches.
+            sh.hud.busy = false;
+            sh.settle();
+            sh.assert_matches_zone();
+            // A tick of the done marks (a highlight ticked in the Guide tab) keeps it right.
+            if let Some(h) = sh.run.guide.highlights_of(z).into_iter().find(|h| !h.done) {
+                sh.run.guide.tick_highlight(&h.id, true);
+                assert!(
+                    sh.run
+                        .guide
+                        .highlights_of(z)
+                        .iter()
+                        .any(|x| x.id == h.id && x.done)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn highlights_done_from_the_log_and_ticks() {
+    let mut run = Run::new();
+    run.live(&[": You have entered Clearfell."]);
+    let hl = run.guide.highlights_of("Clearfell");
+    assert!(hl.iter().all(|h| !h.done));
+    // Highest priority first: Beira's permanent reward.
+    assert_eq!(hl[0].kind, HighlightKind::Reward);
+    run.live(&[": You have entered Mud Burrow."]);
+    let side = run
+        .guide
+        .highlights_of("Clearfell")
+        .into_iter()
+        .find(|h| h.kind == HighlightKind::Side)
+        .unwrap();
+    assert!(side.done, "the side zone was entered");
+    // Not done comes first, done last.
+    let hl = run.guide.highlights_of("Clearfell");
+    assert!(hl.last().unwrap().done);
+    // A tick from the Guide tab, and its undo.
+    run.guide.tick_highlight("clearfell:reward", true);
+    assert!(
+        run.guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && h.done)
+    );
+    run.guide.tick_highlight("clearfell:reward", false);
+    assert!(
+        run.guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && !h.done)
+    );
+    // Ticks survive a relog.
+    run.guide.tick_highlight("clearfell:reward", true);
+    run.live(&["[INFO Client 77] Connecting to instance server at 1.2.3.4:6112"]);
+    run.guide
+        .observe(&Signal::Login, run.now, true, &Config::default(), &[]);
+    assert_eq!(run.guide.ticked(), vec!["clearfell:reward".to_string()]);
+    // The Guide tab's card for the place the player is in.
+    run.live(&[": You have entered Crypt."]);
+    let place = run.guide.view().place.unwrap();
+    assert_eq!((place.area.as_str(), place.kind), ("Crypt", "map"));
+    assert!(place.highlights.len() >= 3);
 }
