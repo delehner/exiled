@@ -1299,7 +1299,6 @@ export const es: Catalog = {
   "wealth.updated": "actualizado {age}",
   "wealth.auto": "Automático",
   "wealth.gearAuto": "Equipo {value} {unit}, de tus objetos equipados",
-  "wealth.gearPricedAt": "valorado el {date}",
   "wealth.gearMissing": "casillas sin precio: {count}",
   "wealth.gearNone": "Equipo: — ningún objeto equipado tiene precio aún. Captura tu equipo y valóralo en Build (equipo actual), o pulsa F2 sobre un objeto equipado y usa “Usar como mi objeto actual”.",
   "wealth.gearNoneShort": "Equipo: —",

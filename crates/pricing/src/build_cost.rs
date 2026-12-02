@@ -475,24 +475,36 @@ impl BuildCost {
                 _ => None,
             });
             // From the loosest tier up: a stricter search matches a subset of a looser one's
-            // listings, so its robust price can't be lower; when it is, its sample is the
-            // price fixers the looser one dropped. Only results with the robust price
-            // (`low` kept); older ones are shown as they are.
-            let mut floor: Option<f64> = None;
+            // listings, so its robust price can't be lower when both looked at the same
+            // market; when it is, its sample is the price fixers the looser one dropped.
+            // Only between robust prices (`low` kept: a median saved before is no floor)
+            // fetched within one cache window of each other (a market that moved between
+            // two runs is no evidence either).
+            let mut floors: Vec<(f64, u64)> = Vec::new();
             for tier in Tier::ALL {
                 let Some(own) = *slot.price.get(tier) else {
                     continue;
                 };
-                let robust = matches!(
-                    slot.tiers.get(tier),
-                    TierOutcome::Priced { low: Some(_), .. }
-                );
-                if robust && floor.is_some_and(|f| own < f) {
+                let robust_at = match slot.tiers.get(tier) {
+                    TierOutcome::Priced {
+                        low: Some(_),
+                        at: Some(at),
+                        ..
+                    } => Some(*at),
+                    _ => None,
+                };
+                let Some(at) = robust_at else {
+                    continue;
+                };
+                let below = floors
+                    .iter()
+                    .any(|(f, f_at)| own < *f && f_at.abs_diff(at) < CACHE_TTL.as_secs());
+                if below {
                     *slot.price.get_mut(tier) = None;
                     *slot.doubt.get_mut(tier) = Some(Doubt::BelowLooser);
                     continue;
                 }
-                floor = Some(own);
+                floors.push((own, at));
             }
         }
 

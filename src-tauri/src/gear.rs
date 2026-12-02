@@ -242,11 +242,25 @@ impl Gear {
                     .iter()
                     .map(|(slot, c)| pricing::EquippedSlot {
                         slot: slot.clone(),
-                        checked: c.price.clone(),
+                        price: c.price.clone(),
                     })
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Puts the trusted prices of a price run of the captured gear on the captured items it
+    /// priced (`GearStore::set_run_prices`: per slot and item, so an item changed later
+    /// drops only its own price), and saves when any changed.
+    pub(crate) fn record_run_prices(&self, cost: &pricing::BuildCost) {
+        let prices = pricing::run_prices(cost);
+        if prices.is_empty() {
+            return;
+        }
+        let changed = lock(&self.inner).store.set_run_prices(&prices);
+        if changed > 0 {
+            self.commit();
+        }
     }
 
     /// The active character's name (`passives.rs` keys the live tree by it).

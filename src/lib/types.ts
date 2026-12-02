@@ -682,7 +682,7 @@ export interface WealthView {
   held: Record<string, HeldCount>;
   /** The gear value of the next snapshot: what the equipped items are worth (automatic);
    * `value` null when no equipped slot has a price. */
-  gear: { value: number | null; unit: string; priced: number; missing: number; priced_at: number | null } | null;
+  gear: { value: number | null; unit: string; priced: number; missing: number } | null;
 }
 
 /** Payload of the `build-price` event. */

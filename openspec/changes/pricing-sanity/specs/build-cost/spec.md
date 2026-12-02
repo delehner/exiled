@@ -41,9 +41,14 @@ Código: `crates/pricing/src/build_cost.rs` (`TierTotal`, `BuildCost::settle`), 
 
 ### Requirement: Preço duvidoso fora do total
 
-Um preço de trade SHALL ser duvidoso, mostrado com "?" e o motivo e o valor na dica, e MUST NOT entrar no total quando tem menos de 3 anúncios válidos, passa de 10× o anúncio válido mais barato, ou é mais barato que um tier menos exigente do mesmo slot. Vale no fim de cada execução e em cada resultado salvo lido.
+Um preço de trade SHALL ser duvidoso, mostrado com "?" e o motivo e o valor na dica, e MUST NOT entrar no total quando tem menos de 3 anúncios válidos, passa de 10× o anúncio válido mais barato, ou é mais barato que um tier menos exigente do mesmo slot com preço robusto da mesma janela de 30 min. Vale no fim de cada execução e em cada resultado salvo lido.
 
 Código: `crates/pricing/src/build_cost.rs` (`Doubt`, `MIN_LISTINGS`, `SCATTER`, `BuildCost::settle`), `src/lib/BuildCostPanel.svelte`
+
+#### Scenario: Retomada sobre preço antigo
+
+- **WHEN** o budget salvo antes desta change é uma mediana e "Price missing only" precifica o recommended abaixo dela
+- **THEN** o recommended conta no total, sem "?"
 
 #### Scenario: Um anúncio só
 
