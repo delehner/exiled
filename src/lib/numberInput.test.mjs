@@ -49,27 +49,45 @@ test('typing "1" "." "5" "0" "0" stays 1.5, never 1500', () => {
   assert.deepEqual(values, [1, 1, 1.5, 1.5, 1.5]);
 });
 
-test("paste: a lone separator is grouping only before exactly three digits", () => {
-  // Both separators: the last is decimal.
-  assert.equal(sanitize("1,500.25", money, ".", "paste"), "1500.25");
-  assert.equal(sanitize("1.500,25", money, ",", "paste"), "1500,25");
-  assert.equal(sanitize("1.000.000", money, ".", "paste"), "1000000");
-  // Lone separator, not three digits after: decimal in any locale.
-  assert.equal(sanitize("12.5", money, ",", "paste"), "12,5"); // pt-BR "12.5" → 12.5, not 125
-  assert.equal(sanitize("2,5", money, ".", "paste"), "2.5"); // en "2,5" → 2.5, not 25
-  assert.equal(sanitize(".25", money, ".", "paste"), ".25");
-  assert.equal(sanitize("0.125", money, ",", "paste"), "0,12");
-  assert.equal(sanitize("0,125", money, ".", "paste"), "0.12");
-  // Lone separator before exactly three digits, after a real integer part: grouping.
-  assert.equal(sanitize("1.500", money, ",", "paste"), "1500");
-  assert.equal(sanitize("1.500", money, ".", "paste"), "1500");
-  assert.equal(sanitize("2,000", money, ".", "paste"), "2000");
+test("paste in a decimal field: a lone separator is always the decimal point", () => {
+  const three = { min: 0, max: 10_000_000, decimals: 3 };
+  for (const sep of [".", ","]) {
+    const read = (t, r = three) => parse(sanitize(t, r, sep, "paste"));
+    assert.equal(read("1.375"), 1.375, `"1.375" with ${sep}`);
+    assert.equal(read("1,375"), 1.375, `"1,375" with ${sep}`);
+    assert.equal(read("12.5"), 12.5);
+    assert.equal(read("12,5"), 12.5);
+    assert.equal(read("1.000.000"), 1000000);
+    assert.equal(read("1,000,000"), 1000000);
+    assert.equal(read("1,500.25"), 1500.25);
+    assert.equal(read("1.500,25"), 1500.25);
+    assert.equal(read(".25"), 0.25);
+    assert.equal(read("0,125"), 0.125);
+    // Worst case: visible and small, never 1000×.
+    assert.equal(read("1.500"), 1.5);
+    assert.equal(read("0.125", money), 0.12);
+  }
 });
 
 test("paste into a whole-number field: grouping or a cut, with a notice", () => {
   assert.deepEqual(pasteInto("", 0, 0, "1.500", whole, ","), { text: "1500", caret: 4, notice: true });
   assert.deepEqual(pasteInto("", 0, 0, "2,5", whole, "."), { text: "2", caret: 1, notice: true });
   assert.deepEqual(pasteInto("", 0, 0, "42", whole, "."), { text: "42", caret: 2, notice: false });
+  for (const sep of [".", ","]) {
+    assert.equal(pasteInto("", 0, 0, "1.500", whole, sep).text, "1500");
+    assert.equal(pasteInto("", 0, 0, "1,500", whole, sep).text, "1500");
+    assert.equal(pasteInto("", 0, 0, "2,5", whole, sep).text, "2");
+    assert.equal(pasteInto("", 0, 0, "2.5", whole, sep).text, "2");
+  }
+});
+
+test("a minus that cannot stay drops the paste, with a notice", () => {
+  assert.deepEqual(pasteInto("12", 2, 2, "-5", whole, "."), { text: "12", caret: 2, notice: true });
+  assert.deepEqual(pasteInto("12", 2, 2, "-5", signed, ","), { text: "12", caret: 2, notice: true });
+  assert.equal(pasteInto("", 0, 0, "-5", whole, ".").text, "");
+  // At the start of a field that takes negatives, it stays.
+  assert.deepEqual(pasteInto("", 0, 0, "-5", signed, "."), { text: "-5", caret: 2, notice: false });
+  assert.equal(pasteInto("12", 0, 2, "-3,5", signed, ",").text, "-3,5");
 });
 
 test("paste in the middle never joins digits across the pasted separator", () => {
