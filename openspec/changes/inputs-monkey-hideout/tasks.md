@@ -29,3 +29,5 @@
 
 ## Bugs achados pelo monkey
 
+- [x] Texto em campo numérico (o "0dsadasd" do teste 20): Riqueza, nível do guia, preço fixado e orçamento das Melhorias eram `type="text"` sem filtro; os `type="number"` aceitavam `e`, `-` e colar. Todos agora no `NumberField`.
+- [x] Aviso `assignment_value_stale` do Svelte ao adicionar ou tirar runa no item personalizado do Craft (`CraftCustom.svelte`) e ao carregar as unidades (`moneyStore.svelte.ts`): atribuição de objeto a estado usada como valor de retorno. O mesmo padrão corrigido em `gear.svelte.ts` (evento `gear-changed`) e no editor de grupos do Craft.
