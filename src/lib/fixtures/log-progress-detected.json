@@ -1,0 +1,11 @@
+{
+  "character": "Solo_Monk",
+  "class": "Monk",
+  "level": 16,
+  "area": "The Grelwood",
+  "area_level": 16,
+  "switches": 1,
+  "manual": false,
+  "source": "level_up",
+  "confirm": null
+}

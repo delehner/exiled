@@ -152,7 +152,10 @@ fn signal(event: &log_watcher::Event) -> Option<Signal> {
             name: name.clone(),
             at: at.clone(),
         }),
-        Event::ZoneEntered { .. } | Event::AreaGenerated { .. } | Event::Death { .. } => {
+        Event::ZoneEntered { .. }
+        | Event::AreaGenerated { .. }
+        | Event::Death { .. }
+        | Event::OtherPlayer { .. } => {
             return None;
         }
     })

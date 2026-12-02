@@ -50,6 +50,10 @@ pub enum Event {
     /// `: <name> has been slain.`: a character died. The log writes it for every player in
     /// the area, so the reader must compare `character` with the one that is playing.
     Death { character: String },
+    /// `: <name> has joined the area.` / `: <name> has left the area.`: another player is
+    /// (or was) in the area, so the session is not solo. Only a one-way tag of the name is
+    /// kept ([`crate::player_tag`]): other players' names are never stored.
+    OtherPlayer { tag: u64 },
 }
 
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
@@ -59,7 +63,8 @@ pub fn parse_line(line: &str) -> Option<Event> {
     if let Some(system) = message.strip_prefix(": ") {
         return level_up(system)
             .or_else(|| entered(system))
-            .or_else(|| slain(system));
+            .or_else(|| slain(system))
+            .or_else(|| other_player(system));
     }
     scene(message)
         .or_else(|| generating(message))
@@ -151,6 +156,21 @@ fn slain(text: &str) -> Option<Event> {
     })
 }
 
+/// `<name> has joined the area.` / `<name> has left the area.`
+fn other_player(text: &str) -> Option<Event> {
+    let name = text
+        .strip_suffix(" has joined the area.")
+        .or_else(|| text.strip_suffix(" has left the area."))?;
+    let valid = !name.is_empty()
+        && name.chars().count() <= 40
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    valid.then(|| Event::OtherPlayer {
+        tag: crate::identity::player_tag(name),
+    })
+}
+
 fn level_up(text: &str) -> Option<Event> {
     let (head, level) = text.rsplit_once(" is now level ")?;
     let level: u32 = level.trim().parse().ok()?;
@@ -231,6 +251,32 @@ mod tests {
             ": Test Char has been slain.",
             ": Test_Char has been slain",
             ": has been slain.",
+        ] {
+            assert_eq!(parse_line(&format!("{H} {line}")), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn other_players_are_a_tag_never_a_name() {
+        let tag = crate::identity::player_tag("Party_Pal");
+        assert_eq!(
+            parse_line(&format!("{H} : Party_Pal has joined the area.\r\n")),
+            Some(Event::OtherPlayer { tag })
+        );
+        assert_eq!(
+            parse_line(&format!("{H} : Party_Pal has left the area.")),
+            Some(Event::OtherPlayer { tag })
+        );
+        let debug = format!(
+            "{:?}",
+            parse_line(&format!("{H} : Party_Pal has joined the area."))
+        );
+        assert!(!debug.contains("Party_Pal"), "{debug}");
+        for line in [
+            "#Global: Party_Pal has joined the area.",
+            "Someone: Party_Pal has joined the area.",
+            ": Two Words has joined the area.",
+            ": Party_Pal has joined the area",
         ] {
             assert_eq!(parse_line(&format!("{H} {line}")), None, "{line}");
         }

@@ -151,8 +151,16 @@ pub struct CharacterGear {
     /// was only skipped is in neither list and keeps what the imported build has.
     #[serde(default)]
     pub empty: BTreeSet<String>,
-    /// When the player last finished or changed a capture.
+    /// When the player last finished or changed a capture (or, for a record the game log
+    /// created, when the log first named the character).
     pub updated_at: u64,
+    /// The zone the game log last saw this character in, and its area level: right after a
+    /// login, entering that zone again points at this character (change
+    /// `character-from-log`). Local only, like the rest of the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_area: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_area_level: Option<u32>,
 }
 
 impl CharacterGear {
@@ -265,6 +273,67 @@ impl GearStore {
         }
     }
 
+    /// The game log named `id` as the player's own character (change `character-from-log`):
+    /// creates its record when there is none (no gear yet), and keeps its class, level and
+    /// last zone current. A record created here never pushes out one with captured gear:
+    /// at [`MAX_CHARACTERS`] the oldest record without gear makes room, else nothing is
+    /// created. `true` when something changed (the caller saves).
+    pub fn remember(
+        &mut self,
+        id: &CharacterId,
+        level: Option<u32>,
+        area: Option<&str>,
+        area_level: Option<u32>,
+        now: u64,
+    ) -> bool {
+        if let Some(c) = self.characters.iter_mut().find(|c| c.name == id.name) {
+            let mut changed = false;
+            if c.class != id.class {
+                c.class.clone_from(&id.class);
+                changed = true;
+            }
+            if level.is_some() && c.level != level {
+                c.level = level;
+                changed = true;
+            }
+            if let Some(area) = area
+                && (c.last_area.as_deref() != Some(area) || c.last_area_level != area_level)
+            {
+                c.last_area = Some(area.to_owned());
+                c.last_area_level = area_level;
+                changed = true;
+            }
+            return changed;
+        }
+        if self.characters.len() >= MAX_CHARACTERS {
+            let victim = self
+                .characters
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.slots.is_empty() && c.empty.is_empty())
+                .filter(|(_, c)| Some(&c.name) != self.active.as_ref())
+                .min_by_key(|(_, c)| c.updated_at)
+                .map(|(i, _)| i);
+            match victim {
+                Some(i) => {
+                    self.characters.remove(i);
+                }
+                None => return false,
+            }
+        }
+        self.characters.push(CharacterGear {
+            name: id.name.clone(),
+            class: id.class.clone(),
+            level,
+            slots: BTreeMap::new(),
+            empty: BTreeSet::new(),
+            updated_at: now,
+            last_area: area.map(str::to_owned),
+            last_area_level: area.and(area_level),
+        });
+        true
+    }
+
     pub fn forget(&mut self, name: &str) {
         self.characters.retain(|c| c.name != name);
         if self.active.as_deref() == Some(name) {
@@ -289,6 +358,8 @@ impl GearStore {
                 slots: BTreeMap::new(),
                 empty: BTreeSet::new(),
                 updated_at: now,
+                last_area: None,
+                last_area_level: None,
             });
         gear.class.clone_from(&done.character.class);
         if level.is_some() {

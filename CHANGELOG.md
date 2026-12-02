@@ -14,6 +14,8 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ### Added
 
+- The game log now names your character by itself: its own level-ups (never a party member's), the zone you log back in to, or a one-time "Is this you?" when another player is around. The character's record is saved on its own, and picking a known character or typing a name in the status line always saves it, even with an undo pending.
+
 - **Undo** after removing the build, deleting a Wealth snapshot, clearing the inventory memory or forgetting a character: a toast with "Undo" for about 6 seconds; nothing is deleted until it goes away.
 - **Capture gear** (Build tab): a guided walk over the character's slots. Open the character panel (C), hover each item and press the price-check hotkey; the items are saved per character and become the gear the Build, Upgrades and Craft tabs use. Each slot shows how old its capture is and can be captured again. Exiled cannot see the character panel, so nothing updates until you capture again; the passive tree still comes from your Path of Building code.
 - A **Craft** tab: choose what to craft from the last price-checked item, a slot of your build, or a custom item you build by hand (class, base type, item level, mods with a tier each, optionally one fractured or desecrated), with the checks on what an item can hold. "Change item" goes back to the choice.

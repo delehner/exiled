@@ -1,0 +1,26 @@
+2026/12/01 20:00:00 1200000000 cff94598 [INFO Client 4242] Synthetic Client.txt (the player logs out and back in with the same character, which does not level up after the login). Names are made up; the formats are the ones the game writes.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Connected to sao.login.pathofexile2.com in 47ms.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(unknown)]
+2026/12/01 20:01:00 1200100000 1186a0e0 [DEBUG Client 4242] Got Instance Details from login server
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Connecting to instance server at 192.0.2.10:21360 
+2026/12/01 20:01:05 1200105000 1186a0e0 [DEBUG Client 4242] Generating level 65 area "Test_Hideout" with seed 1
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] [SCENE] Set Source [Test Hideout]
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] : You have entered Test Hideout.
+2026/12/01 20:02:00 1200200000 1186a0e0 [DEBUG Client 4242] Generating level 68 area "MapAlpha" with seed 1
+2026/12/01 20:02:00 1200200000 cff94598 [INFO Client 4242] [SCENE] Set Source [Alpha Map]
+2026/12/01 20:02:00 1200200000 cff94598 [INFO Client 4242] : You have entered Alpha Map.
+2026/12/01 20:05:00 1200500000 cff94598 [INFO Client 4242] : Relog_Lich (Lich) is now level 88
+2026/12/01 20:10:00 1201000000 1186a0e0 [DEBUG Client 4242] Generating level 65 area "Test_Hideout" with seed 1
+2026/12/01 20:10:00 1201000000 cff94598 [INFO Client 4242] [SCENE] Set Source [Test Hideout]
+2026/12/01 20:10:00 1201000000 cff94598 [INFO Client 4242] : You have entered Test Hideout.
+2026/12/01 20:20:00 1202000000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/01 20:20:00 1202000000 cff94598 [INFO Client 4242] Connected to sao.login.pathofexile2.com in 47ms.
+2026/12/01 20:20:00 1202000000 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/12/01 20:20:00 1202000000 cff94598 [INFO Client 4242] [SCENE] Set Source [(unknown)]
+2026/12/01 20:20:00 1202000000 1186a0e0 [DEBUG Client 4242] Got Instance Details from login server
+2026/12/01 20:20:00 1202000000 cff94598 [INFO Client 4242] Connecting to instance server at 192.0.2.10:21360 
+2026/12/01 20:20:09 1202009000 1186a0e0 [DEBUG Client 4242] Generating level 65 area "Test_Hideout" with seed 1
+2026/12/01 20:20:09 1202009000 cff94598 [INFO Client 4242] [SCENE] Set Source [Test Hideout]
+2026/12/01 20:20:09 1202009000 cff94598 [INFO Client 4242] : You have entered Test Hideout.
