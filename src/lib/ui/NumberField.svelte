@@ -5,8 +5,8 @@
 
   // Every numeric input of the overlay (change inputs-monkey-hideout): a text field that only
   // ever holds digits, one decimal separator where `decimals` allows it (typed as "." or ",",
-  // shown as the locale's: typing reads only the locale's separator as decimal, a paste guesses
-  // only when it is unambiguous) and a minus where `min` is negative. Typing, paste, drop and IME
+  // shown as the locale's: while typing the first "." or "," is the decimal point in any locale,
+  // a paste guesses only when it is unambiguous) and a minus where `min` is negative. Typing, paste, drop and IME
   // all go through `sanitize`, so letters, emoji or "1e309" never land in it. `value` is
   // always a finite number in [min, max] or null: NaN never leaves this component. On blur or
   // Enter the text is rewritten from the value; an empty field becomes null, 0 or the previous
