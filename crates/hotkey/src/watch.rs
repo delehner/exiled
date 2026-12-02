@@ -59,6 +59,9 @@ pub fn watched_key(icons_on: bool, in_game: bool, key: &str) -> Option<u16> {
 
 /// Escape, which closes the game's panels: the icons hide with it.
 pub const VK_ESCAPE: u16 = 0x1B;
+/// Space, the game's "close all panels": the icons hide with it (change
+/// `inventory-icons-follow-panel`). Never named in the log.
+pub const VK_SPACE: u16 = 0x20;
 
 #[cfg(test)]
 mod tests {

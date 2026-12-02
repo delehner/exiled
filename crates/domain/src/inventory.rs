@@ -1,4 +1,5 @@
-//! Where the main inventory's cells are on the screen (change `mini-hud`, inventory icons):
+//! Where the main inventory's cells and equipment slots are on the screen (changes `mini-hud`
+//! and `inventory-icons-follow-panel`), and whether the panel is believed open ([`Panel`]):
 //! the 12×5 grid of the inventory panel at the right of the game window.
 //!
 //! Pure geometry, in physical pixels: the game's client area, the cursor, and the grid.
@@ -154,71 +155,352 @@ impl Grid {
     }
 }
 
-/// A remembered item at a cell.
+/// A rectangle in physical screen pixels with fractional edges (a cell, a slot, the panel).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Area {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Area {
+    /// Whether the point (`x`, `y`) is inside (left and top edges included).
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.left && x < self.left + self.width && y >= self.top && y < self.top + self.height
+    }
+
+    /// The smallest area holding both.
+    pub fn union(&self, other: &Area) -> Area {
+        let left = self.left.min(other.left);
+        let top = self.top.min(other.top);
+        let right = (self.left + self.width).max(other.left + other.width);
+        let bottom = (self.top + self.height).max(other.top + other.height);
+        Area {
+            left,
+            top,
+            width: right - left,
+            height: bottom - top,
+        }
+    }
+
+    /// Rounded outwards to whole pixels.
+    pub fn rect(&self) -> ScreenRect {
+        let left = self.left.floor();
+        let top = self.top.floor();
+        let right = (self.left + self.width).ceil();
+        let bottom = (self.top + self.height).ceil();
+        ScreenRect {
+            x: left as i32,
+            y: top as i32,
+            width: (right - left).max(0.0) as u32,
+            height: (bottom - top).max(0.0) as u32,
+        }
+    }
+}
+
+/// An equipment slot of the inventory panel (change `inventory-icons-follow-panel`), above
+/// the grid: the weapons of the shown set (I or II: exiled cannot see which), helmet, body
+/// armour, amulet, rings, gloves, belt, boots, the two flasks and the three charms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EquipSlot {
+    Weapon1,
+    Weapon2,
+    Helmet,
+    BodyArmour,
+    Amulet,
+    Ring1,
+    Ring2,
+    Gloves,
+    Belt,
+    Boots,
+    Flask1,
+    Flask2,
+    Charm1,
+    Charm2,
+    Charm3,
+}
+
+/// Each slot's rectangle in grid cells, from the grid's top-left corner (negative rows are
+/// above the grid): left, top, width, height. Measured on a 2560×1440 capture of the
+/// panel (test20, 47.png), with the panel's bottom edge 0.3 cell above the grid; an
+/// estimate like the grid's own layout until confirmed in game (`docs/launch-day.md`). A
+/// calibration moves and scales them with the grid.
+const SLOTS: [(EquipSlot, [f64; 4]); 15] = [
+    (EquipSlot::Weapon1, [0.88, -9.11, 2.14, 4.13]),
+    (EquipSlot::Helmet, [4.81, -9.34, 2.14, 2.10]),
+    (EquipSlot::Weapon2, [8.73, -9.11, 2.14, 4.13]),
+    (EquipSlot::BodyArmour, [4.81, -7.12, 2.14, 3.13]),
+    (EquipSlot::Amulet, [7.27, -7.34, 1.11, 1.11]),
+    (EquipSlot::Ring1, [3.32, -6.12, 1.11, 1.11]),
+    (EquipSlot::Ring2, [7.27, -6.12, 1.11, 1.11]),
+    (EquipSlot::Gloves, [2.32, -4.86, 2.14, 2.14]),
+    (EquipSlot::Belt, [4.81, -3.86, 2.14, 1.11]),
+    (EquipSlot::Boots, [7.27, -4.86, 2.14, 2.14]),
+    (EquipSlot::Flask1, [2.85, -2.64, 1.08, 2.08]),
+    (EquipSlot::Flask2, [7.80, -2.64, 1.08, 2.08]),
+    (EquipSlot::Charm1, [4.35, -2.11, 1.00, 1.04]),
+    (EquipSlot::Charm2, [5.38, -2.11, 1.00, 1.04]),
+    (EquipSlot::Charm3, [6.40, -2.11, 1.00, 1.04]),
+];
+
+/// The equipment panel's top edge, in cells above the grid.
+const EQUIPMENT_TOP: f64 = -9.65;
+/// The panel around the equipment and the grid, in cells: what counts as "the cursor is on
+/// the inventory" for [`Panel`] (the frame, the gold row under the grid).
+const PANEL_MARGIN: f64 = 0.5;
+const PANEL_BELOW: f64 = 1.0;
+
+impl EquipSlot {
+    pub const ALL: [EquipSlot; 15] = [
+        EquipSlot::Weapon1,
+        EquipSlot::Weapon2,
+        EquipSlot::Helmet,
+        EquipSlot::BodyArmour,
+        EquipSlot::Amulet,
+        EquipSlot::Ring1,
+        EquipSlot::Ring2,
+        EquipSlot::Gloves,
+        EquipSlot::Belt,
+        EquipSlot::Boots,
+        EquipSlot::Flask1,
+        EquipSlot::Flask2,
+        EquipSlot::Charm1,
+        EquipSlot::Charm2,
+        EquipSlot::Charm3,
+    ];
+
+    /// The slot's Path of Building name (`crate::slot::SLOT_ORDER`): the left ring is
+    /// "Ring 1", the life flask "Flask 1".
+    pub fn pob_name(self) -> &'static str {
+        match self {
+            EquipSlot::Weapon1 => "Weapon 1",
+            EquipSlot::Weapon2 => "Weapon 2",
+            EquipSlot::Helmet => "Helmet",
+            EquipSlot::BodyArmour => "Body Armour",
+            EquipSlot::Amulet => "Amulet",
+            EquipSlot::Ring1 => "Ring 1",
+            EquipSlot::Ring2 => "Ring 2",
+            EquipSlot::Gloves => "Gloves",
+            EquipSlot::Belt => "Belt",
+            EquipSlot::Boots => "Boots",
+            EquipSlot::Flask1 => "Flask 1",
+            EquipSlot::Flask2 => "Flask 2",
+            EquipSlot::Charm1 => "Charm 1",
+            EquipSlot::Charm2 => "Charm 2",
+            EquipSlot::Charm3 => "Charm 3",
+        }
+    }
+
+    /// The slot of a Path of Building slot name.
+    pub fn from_pob_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.pob_name() == name)
+    }
+
+    fn cells(self) -> [f64; 4] {
+        SLOTS
+            .iter()
+            .find(|(s, _)| *s == self)
+            .map(|(_, r)| *r)
+            .unwrap_or_default()
+    }
+}
+
+/// Where an item is: a cell of the grid or an equipment slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Place {
+    Cell(Cell),
+    Slot { slot: EquipSlot },
+}
+
+impl Grid {
+    fn area_in_cells(&self, [x, y, w, h]: [f64; 4]) -> Area {
+        Area {
+            left: self.left + x * self.cell_width,
+            top: self.top + y * self.cell_height,
+            width: w * self.cell_width,
+            height: h * self.cell_height,
+        }
+    }
+
+    /// One cell on the screen.
+    pub fn cell_area(&self, cell: Cell) -> Area {
+        self.area_in_cells([f64::from(cell.column), f64::from(cell.row), 1.0, 1.0])
+    }
+
+    /// One equipment slot on the screen, from the grid (so from the calibration too).
+    pub fn slot_area(&self, slot: EquipSlot) -> Area {
+        self.area_in_cells(slot.cells())
+    }
+
+    /// The equipment slot under the screen point (`x`, `y`).
+    pub fn slot_at(&self, x: f64, y: f64) -> Option<EquipSlot> {
+        EquipSlot::ALL
+            .into_iter()
+            .find(|s| self.slot_area(*s).contains(x, y))
+    }
+
+    /// The cell or the equipment slot under the screen point (`x`, `y`).
+    pub fn place_at(&self, x: f64, y: f64) -> Option<Place> {
+        self.cell_at(x, y)
+            .map(Place::Cell)
+            .or_else(|| self.slot_at(x, y).map(|slot| Place::Slot { slot }))
+    }
+
+    /// Where a place is on the screen.
+    pub fn place_area(&self, place: Place) -> Area {
+        match place {
+            Place::Cell(cell) => self.cell_area(cell),
+            Place::Slot { slot } => self.slot_area(slot),
+        }
+    }
+
+    /// The equipment and the grid together: the area the icons window covers.
+    pub fn icons_area(&self) -> Area {
+        self.area_in_cells([
+            0.0,
+            EQUIPMENT_TOP,
+            f64::from(COLUMNS),
+            f64::from(ROWS) - EQUIPMENT_TOP,
+        ])
+    }
+
+    /// The whole inventory panel with its frame: "the cursor is on the inventory".
+    pub fn panel_area(&self) -> Area {
+        self.area_in_cells([
+            -PANEL_MARGIN,
+            EQUIPMENT_TOP - PANEL_MARGIN,
+            f64::from(COLUMNS) + 2.0 * PANEL_MARGIN,
+            f64::from(ROWS) - EQUIPMENT_TOP + PANEL_MARGIN + PANEL_BELOW,
+        ])
+    }
+}
+
+/// A remembered item at a place (a cell or an equipment slot).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Remembered<T> {
-    pub cell: Cell,
+    pub place: Place,
     /// Same value for the same item (name, base, item level, mod lines): an item bigger than
-    /// one cell is remembered once, at the cell of its last press.
+    /// one cell is remembered once, at the place of its last press.
     pub identity: u64,
     pub data: T,
 }
 
-/// Remembers `new`: it replaces whatever was at its cell (the same item again, or another
-/// item put there since) and the same item at another cell (moved, or pressed on another
-/// of its cells).
+/// Remembers `new`: it replaces whatever was at its place (the same item again, or another
+/// item put there since) and the same item at another place (moved, equipped, or pressed on
+/// another of its cells).
 pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
-    entries.retain(|e| e.cell != new.cell && e.identity != new.identity);
+    entries.retain(|e| e.place != new.place && e.identity != new.identity);
     entries.push(new);
 }
 
-/// How long the icons stay when the inventory key is not pressed again.
-pub const ICONS_FOR: Duration = Duration::from_secs(30);
+/// The cursor has been away from the inventory panel this long: the icons hide until it
+/// comes back (the panel itself may still be open).
+pub const AWAY_FOR: Duration = Duration::from_secs(4);
 
-/// Whether the inventory icons are visible: the only state the inventory key toggles.
+/// What the inventory panel is believed to be (change `inventory-icons-follow-panel`).
 ///
-/// exiled cannot know whether the inventory is open (the stash, a vendor or another key
-/// open and close it unseen), so it does not try: a press of the inventory key hides the
-/// icons when they are visible and shows them otherwise, Escape hides them, and they hide
-/// by themselves after [`ICONS_FOR`]. A Select item press never touches this state. When
-/// the game's panel and the icons drift apart (icons over a closed inventory, or a press
-/// that hides them while it opens the inventory), the wrong state lasts at most
-/// [`ICONS_FOR`]: after that the next press shows them again.
+/// exiled cannot see the game's panel: it follows what the player does, observed
+/// passively, and any sign of a close wins.
+///
+/// - The inventory key, pressed alone with the game in front, opens a closed panel and
+///   closes an open one.
+/// - Escape and Space (the game's "close all panels") always close it.
+/// - The game leaving the foreground (alt-tab, a click on another window, minimize) hides
+///   the icons at once; the panel stays open in the game, so they come back when the game
+///   is in front again.
+/// - The cursor away from the panel for [`AWAY_FOR`] hides the icons; they come back when
+///   it returns to the panel. This bounds an icon left over a panel closed in a way exiled
+///   cannot observe (a mouse click on its close button, another panel's key): it shows only
+///   while the cursor is over where the panel was.
+/// - A Select item press never changes it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
-    /// The icons are visible until then (`None` = hidden).
-    visible_until: Option<Instant>,
+    state: PanelState,
 }
 
-/// What a press of the inventory key does to the icons.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum PanelState {
+    #[default]
+    Closed,
+    /// Open; `near` = the last time the cursor was on the panel (or the open), `hidden` =
+    /// the icons are hidden because the cursor stayed away.
+    Open { near: Instant, hidden: bool },
+    /// Open in the game, but the game is not the foreground window.
+    Background,
+}
+
+/// What the player or the game did, as exiled observes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Toggle {
+pub enum Signal {
+    /// The inventory key went down alone (no Ctrl, Alt, Shift or Windows key) with the game
+    /// in front.
+    InventoryKey,
+    /// Escape or Space went down with the game in front.
+    CloseKey,
+    /// The game window became (`true`) or stopped being (`false`) the foreground window; a
+    /// minimized game is not.
+    Foreground(bool),
+    /// Where the cursor is: on the inventory panel (`true`) or not.
+    Cursor(bool),
+}
+
+/// What the icons do after a [`Signal`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
     Show,
     Hide,
+    /// Nothing changes on the screen.
+    Keep,
 }
 
 impl Panel {
-    /// The icons are visible at `now`.
-    pub fn is_visible(&self, now: Instant) -> bool {
-        self.visible_until.is_some_and(|until| now < until)
+    /// The panel is believed open (the icons may still be hidden by the cursor rule).
+    pub fn is_open(&self) -> bool {
+        matches!(self.state, PanelState::Open { .. } | PanelState::Background)
     }
 
-    /// The inventory key went down at `now`: hides visible icons, else shows them for
-    /// [`ICONS_FOR`].
-    pub fn key(&mut self, now: Instant) -> Toggle {
-        if self.is_visible(now) {
-            self.visible_until = None;
-            Toggle::Hide
-        } else {
-            self.visible_until = Some(now + ICONS_FOR);
-            Toggle::Show
+    /// The icons should be on the screen.
+    pub fn shows(&self) -> bool {
+        matches!(self.state, PanelState::Open { hidden: false, .. })
+    }
+
+    /// Applies `signal` at `now`.
+    pub fn signal(&mut self, signal: Signal, now: Instant) -> Change {
+        let was = self.shows();
+        self.state = match (self.state, signal) {
+            (PanelState::Closed, Signal::InventoryKey) => PanelState::Open {
+                near: now,
+                hidden: false,
+            },
+            (_, Signal::InventoryKey | Signal::CloseKey) => PanelState::Closed,
+            (PanelState::Open { .. }, Signal::Foreground(false)) => PanelState::Background,
+            (PanelState::Background, Signal::Foreground(true)) => PanelState::Open {
+                near: now,
+                hidden: false,
+            },
+            (PanelState::Open { .. }, Signal::Cursor(true)) => PanelState::Open {
+                near: now,
+                hidden: false,
+            },
+            (PanelState::Open { near, hidden }, Signal::Cursor(false)) => PanelState::Open {
+                near,
+                hidden: hidden || now.saturating_duration_since(near) >= AWAY_FOR,
+            },
+            (state, _) => state,
+        };
+        match (was, self.shows()) {
+            (false, true) => Change::Show,
+            (true, false) => Change::Hide,
+            _ => Change::Keep,
         }
     }
 
-    /// The icons are not (or no longer) on the screen: Escape, nothing to show, another
-    /// view replaced them, the game closed.
-    pub fn hide(&mut self) {
-        self.visible_until = None;
+    /// The game closed, or the icons were turned off: closed.
+    pub fn reset(&mut self) {
+        self.state = PanelState::Closed;
     }
 }
 
@@ -333,11 +615,7 @@ mod tests {
 
     #[test]
     fn a_press_replaces_the_cell_and_the_same_item_elsewhere() {
-        let at = |column, row, identity, data| Remembered {
-            cell: Cell { column, row },
-            identity,
-            data,
-        };
+        let at = press_at;
         let mut e = Vec::new();
         remember(&mut e, at(0, 0, 1, "ring"));
         remember(&mut e, at(3, 1, 2, "boots"));
@@ -350,7 +628,10 @@ mod tests {
         // The boots pressed on another of their cells: one entry, the new cell.
         remember(&mut e, at(3, 2, 2, "boots"));
         assert_eq!(e.len(), 2);
-        assert!(e.iter().any(|r| r.cell == Cell { column: 3, row: 2 }));
+        assert!(
+            e.iter()
+                .any(|r| r.place == Place::Cell(Cell { column: 3, row: 2 }))
+        );
     }
 
     #[test]
@@ -360,45 +641,278 @@ mod tests {
         assert!(r.width >= 631 && r.height >= 263);
     }
 
+    fn press_at<T>(column: u32, row: u32, identity: u64, data: T) -> Remembered<T> {
+        Remembered {
+            place: Place::Cell(Cell { column, row }),
+            identity,
+            data,
+        }
+    }
+
+    // --- Equipment slots (47.png: 2560×1440, cells of 70.13 px) ---
+
     #[test]
-    fn the_key_toggles_the_icons() {
-        let t0 = Instant::now();
-        let s = Duration::from_secs;
-        let mut p = Panel::default();
-        assert!(!p.is_visible(t0));
-        assert_eq!(p.key(t0), Toggle::Show);
-        assert!(p.is_visible(t0 + s(1)));
-        assert_eq!(p.key(t0 + s(2)), Toggle::Hide);
-        assert_eq!(p.key(t0 + s(3)), Toggle::Show);
-        // Escape.
-        p.hide();
-        assert_eq!(p.key(t0 + s(4)), Toggle::Show);
+    fn equipment_slots_sit_above_the_grid() {
+        let g = default_grid(client(2560, 1440));
+        let cell = g.cell_width;
+        // The helmet: above the grid, centred over its 12 columns.
+        let helmet = g.slot_area(EquipSlot::Helmet);
+        assert!(helmet.top < g.top && helmet.top + helmet.height < g.top);
+        let centre_x = helmet.left + helmet.width / 2.0;
+        assert!((centre_x - (g.left + 6.0 * cell)).abs() < 0.2 * cell);
+        // Every slot is above the grid, inside its width and the icons area.
+        let icons = g.icons_area();
+        for slot in EquipSlot::ALL {
+            let a = g.slot_area(slot);
+            assert!(a.top + a.height <= g.top, "{slot:?}");
+            assert!(
+                a.left >= g.left && a.left + a.width <= g.left + 12.0 * cell,
+                "{slot:?}"
+            );
+            assert!(icons.contains(a.left, a.top), "{slot:?}");
+        }
+        // The panel holds the icons area.
+        let panel = g.panel_area();
+        assert!(panel.contains(icons.left, icons.top));
+        assert!(panel.contains(g.left + 11.9 * cell, g.top + 4.9 * cell));
     }
 
     #[test]
-    fn icons_hide_by_themselves() {
-        let t0 = Instant::now();
-        let mut p = Panel::default();
-        p.key(t0);
-        assert!(!p.is_visible(t0 + ICONS_FOR));
-        assert_eq!(p.key(t0 + ICONS_FOR), Toggle::Show);
+    fn a_press_on_an_equipped_item_finds_its_slot() {
+        let g = default_grid(client(2560, 1440));
+        // Points in 47.png (its bottom edge 0.3 cell above the grid, left edge on the grid's).
+        let at = |x: f64, y: f64| {
+            let cell = g.cell_width;
+            (g.left + x, g.top - 0.3 * cell - (654.0 - y))
+        };
+        let slot = |x, y| {
+            let (x, y) = at(x, y);
+            g.place_at(x, y)
+        };
+        let s = |slot| Some(Place::Slot { slot });
+        assert_eq!(slot(137.0, 180.0), s(EquipSlot::Weapon1));
+        assert_eq!(slot(412.0, 90.0), s(EquipSlot::Helmet));
+        assert_eq!(slot(687.0, 180.0), s(EquipSlot::Weapon2));
+        assert_eq!(slot(412.0, 286.0), s(EquipSlot::BodyArmour));
+        assert_eq!(slot(549.0, 199.0), s(EquipSlot::Amulet));
+        assert_eq!(slot(272.0, 285.0), s(EquipSlot::Ring1));
+        assert_eq!(slot(549.0, 285.0), s(EquipSlot::Ring2));
+        assert_eq!(slot(238.0, 409.0), s(EquipSlot::Gloves));
+        assert_eq!(slot(412.0, 443.0), s(EquipSlot::Belt));
+        assert_eq!(slot(585.0, 409.0), s(EquipSlot::Boots));
+        assert_eq!(slot(238.0, 563.0), s(EquipSlot::Flask1));
+        assert_eq!(slot(585.0, 563.0), s(EquipSlot::Flask2));
+        assert_eq!(slot(340.0, 563.0), s(EquipSlot::Charm1));
+        // The art between the slots is no slot.
+        assert_eq!(slot(20.0, 400.0), None);
+        assert_eq!(slot(290.0, 120.0), None);
+        // The grid still wins below.
+        assert_eq!(
+            g.place_at(g.left + 1.0, g.top + 1.0),
+            Some(Place::Cell(Cell { column: 0, row: 0 }))
+        );
     }
 
     #[test]
-    fn a_drift_recovers_within_one_cycle() {
-        // The player opens the inventory (icons shown), closes it with another key exiled
-        // cannot see, then opens it again with the key within 30 s: that press hides the
-        // icons (wrong), and the close after it shows them over a closed inventory
-        // (wrong). Once those icons time out, the next open shows them again (right).
-        let t0 = Instant::now();
-        let s = Duration::from_secs;
+    fn a_calibration_moves_the_slots_with_the_grid() {
+        let c = client(1920, 1080);
+        let cal = Calibration::from_clicks(c, (1230, 530), (1230 + 660, 530 + 240)).unwrap();
+        let g = grid(c, &[cal]);
+        let d = default_grid(c);
+        let ratio = g.cell_width / d.cell_width;
+        let a = g.slot_area(EquipSlot::Boots);
+        let b = d.slot_area(EquipSlot::Boots);
+        assert!((a.width - b.width * ratio).abs() < 0.01);
+        assert!((a.top - (g.top - (d.top - b.top) * ratio)).abs() < 0.01);
+    }
+
+    #[test]
+    fn slot_names_round_trip() {
+        for slot in EquipSlot::ALL {
+            assert_eq!(EquipSlot::from_pob_name(slot.pob_name()), Some(slot));
+            assert!(crate::slot::SLOT_ORDER.contains(&slot.pob_name()));
+        }
+        assert_eq!(EquipSlot::from_pob_name("Weapon 1 Swap"), None);
+    }
+
+    #[test]
+    fn an_equipped_item_leaves_its_old_cell() {
+        let mut e = Vec::new();
+        remember(&mut e, press_at(0, 0, 7, "ring"));
+        remember(
+            &mut e,
+            Remembered {
+                place: Place::Slot {
+                    slot: EquipSlot::Ring1,
+                },
+                identity: 7,
+                data: "ring",
+            },
+        );
+        assert_eq!(e.len(), 1);
+        assert!(matches!(e[0].place, Place::Slot { .. }));
+    }
+
+    // --- The panel (every sequence of the test20 report) ---
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn key_then_key_opens_and_closes() {
+        let t = Instant::now();
         let mut p = Panel::default();
-        assert_eq!(p.key(t0), Toggle::Show); // open
-        assert_eq!(p.key(t0 + s(10)), Toggle::Hide); // open again, unseen close before
-        assert_eq!(p.key(t0 + s(12)), Toggle::Show); // close: icons over nothing
-        let later = t0 + s(12) + ICONS_FOR;
-        assert!(!p.is_visible(later));
-        assert_eq!(p.key(later), Toggle::Show); // open: in step again
-        assert_eq!(p.key(later + s(5)), Toggle::Hide); // close
+        assert_eq!(p.signal(Signal::InventoryKey, t), Change::Show);
+        assert!(p.shows() && p.is_open());
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Hide);
+        assert!(!p.shows() && !p.is_open());
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Show);
+    }
+
+    #[test]
+    fn key_then_escape_closes_and_the_next_key_opens() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(p.signal(Signal::CloseKey, t + secs(1)), Change::Hide);
+        // Closed for sure: the next press is an open.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Show);
+    }
+
+    #[test]
+    fn escape_while_closed_changes_nothing() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        assert_eq!(p.signal(Signal::CloseKey, t), Change::Keep);
+        assert!(!p.is_open());
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(1)), Change::Show);
+    }
+
+    #[test]
+    fn space_closes_every_panel() {
+        // The reported case: closing with Space left the icons over the game world.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(p.signal(Signal::CloseKey, t + secs(5)), Change::Hide);
+        assert!(!p.is_open());
+        // And the key opens again, in step.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(6)), Change::Show);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(7)), Change::Hide);
+    }
+
+    #[test]
+    fn alt_tab_hides_and_the_return_brings_them_back() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(
+            p.signal(Signal::Foreground(false), t + secs(1)),
+            Change::Hide
+        );
+        assert!(!p.shows() && p.is_open());
+        // Nothing reaches the game meanwhile; the panel stays open in it.
+        assert_eq!(p.signal(Signal::Cursor(true), t + secs(2)), Change::Keep);
+        assert_eq!(
+            p.signal(Signal::Foreground(true), t + secs(30)),
+            Change::Show
+        );
+        // The panel is still open: the key closes it.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(31)), Change::Hide);
+    }
+
+    #[test]
+    fn alt_tab_while_closed_shows_nothing() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        assert_eq!(p.signal(Signal::Foreground(false), t), Change::Keep);
+        assert_eq!(
+            p.signal(Signal::Foreground(true), t + secs(5)),
+            Change::Keep
+        );
+        assert!(!p.is_open());
+    }
+
+    #[test]
+    fn minimize_and_restore() {
+        // A minimized game is not the foreground window: same as alt-tab.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(
+            p.signal(Signal::Foreground(false), t + secs(1)),
+            Change::Hide
+        );
+        // Escape in the restored game closes it.
+        assert_eq!(
+            p.signal(Signal::Foreground(true), t + secs(60)),
+            Change::Show
+        );
+        assert_eq!(p.signal(Signal::CloseKey, t + secs(61)), Change::Hide);
+        // Minimized while closed, restored: still closed.
+        p.signal(Signal::Foreground(false), t + secs(62));
+        assert_eq!(
+            p.signal(Signal::Foreground(true), t + secs(63)),
+            Change::Keep
+        );
+        assert!(!p.is_open());
+    }
+
+    #[test]
+    fn the_cursor_away_hides_them_until_it_returns() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(p.signal(Signal::Cursor(false), t + secs(1)), Change::Keep);
+        assert_eq!(p.signal(Signal::Cursor(false), t + AWAY_FOR), Change::Hide);
+        assert!(p.is_open() && !p.shows());
+        assert_eq!(p.signal(Signal::Cursor(false), t + secs(20)), Change::Keep);
+        assert_eq!(p.signal(Signal::Cursor(true), t + secs(21)), Change::Show);
+        // On the panel, the time away starts over.
+        assert_eq!(p.signal(Signal::Cursor(false), t + secs(22)), Change::Keep);
+        // Still open: the key closes it, and the next one opens it (in step).
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(23)), Change::Hide);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(24)), Change::Show);
+    }
+
+    #[test]
+    fn hidden_by_the_cursor_the_key_still_closes() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        p.signal(Signal::Cursor(false), t + AWAY_FOR + secs(1));
+        assert!(!p.shows());
+        // Closing an open panel whose icons are already hidden: nothing to hide, and the
+        // next press opens.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(10)), Change::Keep);
+        assert!(!p.is_open());
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(11)), Change::Show);
+    }
+
+    #[test]
+    fn an_unseen_close_shows_only_over_the_panel_and_space_resyncs() {
+        // The player closes the inventory with a mouse click exiled cannot see: the icons
+        // stay only while the cursor is on where the panel was, and hide once it leaves.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        p.signal(Signal::Cursor(false), t + secs(1));
+        assert_eq!(
+            p.signal(Signal::Cursor(false), t + secs(1) + AWAY_FOR),
+            Change::Hide
+        );
+        // Space (or Escape) is a close for sure: in step again.
+        p.signal(Signal::CloseKey, t + secs(30));
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(31)), Change::Show);
+    }
+
+    #[test]
+    fn reset_closes() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        p.reset();
+        assert!(!p.is_open());
     }
 }

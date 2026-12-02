@@ -6,7 +6,7 @@ import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
 import { fmtNum, short } from "./moneyStore.svelte";
 import type { GearTrend } from "./domain";
 import { promptLines } from "./activeGuide";
-import type { HudAmount, HudToast, HudView, QuoteSource } from "./types";
+import type { HudAmount, HudIcon, HudToast, HudView, QuoteSource } from "./types";
 
 export const TOAST_KEYS: Record<HudToast, MessageKey> = {
   filled: "hud.toast.filled",
@@ -52,11 +52,19 @@ export function shortAmount(n: number): string {
 
 const money = (a: HudAmount) => `${fmtNum(a.amount)} ${short(a.unit)}`;
 
+/** One inventory icon's tooltip: its arrow and price (or that it has none). */
+export function iconSummary(icon: HudIcon): string {
+  const parts: string[] = [];
+  if (icon.trend) parts.push(t(TREND_KEYS[icon.trend]));
+  parts.push(icon.price ? money(icon.price) : t("hud.noPrice"));
+  return parts.join(" · ");
+}
+
 /** One line for screen readers and the pill's tooltip: name, arrow, full price with its
  * source (or that it is loading, or that there is none) and a stack's total. */
 export function summary(view: HudView): string {
   if (view.kind === "toast") return t(TOAST_KEYS[view.toast]);
-  if (view.kind === "inventory") return t("hud.inventory", { count: view.cells.length });
+  if (view.kind === "inventory") return t("hud.inventory", { count: view.icons.length });
   if (view.kind === "guide") return promptLines(view.prompt).filter(Boolean).join(". ");
   if (view.kind === "calibrate") return t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last");
   const parts = [view.name];

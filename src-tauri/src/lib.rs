@@ -99,6 +99,11 @@ enum CheckEvent {
     Parsed {
         item: item_parser::Item,
         pricing: bool,
+        /// A remembered item's stored result shown again (a click on its inventory icon,
+        /// `inventory::inventory_open`): the view runs none of the press's actions (listings,
+        /// Craft), so nothing is searched again. Left out when `false`.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        stored: bool,
     },
     Priced {
         item: item_parser::Item,
@@ -457,6 +462,8 @@ pub fn run() {
             inventory::inventory_calibration_reset,
             inventory::inventory_clear,
             inventory::inventory_count,
+            inventory::inventory_open,
+            hud::hud_icons_fit,
             get_settings,
             set_settings,
             get_hotkey_issues,
@@ -1410,6 +1417,7 @@ fn price_check(app: &AppHandle) {
         CheckEvent::Parsed {
             item: item.clone(),
             pricing,
+            stored: false,
         },
     );
 
@@ -1460,6 +1468,8 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
         }
         // The mini HUD's badge of this press, if it shows one.
         hud::price(window.app_handle(), &state, check_id, quote, stack);
+        // Kept with the press's inventory icon, for a click on it.
+        inventory::set_result(window.app_handle(), check_id, &event);
         if state.check_id() == check_id {
             let _ = window.emit("check", event);
         }

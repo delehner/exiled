@@ -24,9 +24,12 @@ if (locale) setLocale(locale === "pseudo" ? "en" : locale, { pseudo: locale === 
 if (view === "hud") COMMANDS.get_hud = hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
 if (view === "hud") COMMANDS.hud_fit = null;
 // The inventory icons over a stand-in of the game's grid (preview only: the real window is transparent).
+// The window is 12 × 14.65 cells: the equipment (9.65 cells) above the 5 rows of the grid.
+// `&backdrop=<url>` puts a local capture of the panel behind it instead (never committed).
 if (view === "hud" && q.get("hud") === "inventory")
-  document.documentElement.style.background =
-    "repeating-linear-gradient(90deg, #3a3026 0 1px, transparent 1px calc(100% / 12)), repeating-linear-gradient(0deg, #3a3026 0 1px, transparent 1px calc(100% / 5)), #13100d";
+  document.documentElement.style.background = q.get("backdrop")
+    ? `url(${JSON.stringify(q.get("backdrop"))}) 0 0 / 100% 100% no-repeat, #13100d`
+    : "repeating-linear-gradient(90deg, #3a3026 0 1px, transparent 1px calc(100% / 12)) 0 100% / 100% calc(100% * 5 / 14.65) no-repeat, repeating-linear-gradient(0deg, #3a3026 0 1px, transparent 1px calc(100% / 5)) 0 100% / 100% calc(100% * 5 / 14.65) no-repeat, #13100d";
 mount(view === "launcher" ? Launcher : view === "hud" ? Hud : App, { target: document.getElementById("app")! });
 await tick();
 if (view === "craft-start") navigate({ view: "craft" });
