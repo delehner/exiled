@@ -1223,6 +1223,38 @@ fn tiers_are_never_lowered_to_another_tier() {
     let cost = settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 0);
     assert_eq!(cost.slots[0].doubt, PerTier::default());
     assert_eq!(cost.slots[0].price.budget, Some(1.0));
+
+    // A pre-change saved Budget (a median, no `low`) is no floor: "Price missing only"
+    // prices Recommended now at the 3rd cheapest, below that old median, and it counts.
+    let mut resumed = tiered(Some(4_000.0), Some(1_000.0), None);
+    if let TierOutcome::Priced { low, base, at, .. } = &mut resumed.tiers.recommended {
+        *low = *base;
+        *at = Some(1_000 + 5 * CACHE_TTL.as_secs());
+    }
+    let cost = settled(vec![resumed], 1);
+    assert_eq!(cost.slots[0].price.recommended, Some(1_000.0));
+    assert_eq!(cost.slots[0].doubt.recommended, None);
+
+    // Two robust prices from runs further apart than the cache window (the market moved):
+    // no floor either.
+    let mut moved = tiered(Some(4_000.0), Some(1_000.0), None);
+    for tier in [Tier::Budget, Tier::Recommended] {
+        if let TierOutcome::Priced { low, base, .. } = moved.tiers.get_mut(tier) {
+            *low = *base;
+        }
+    }
+    if let TierOutcome::Priced { at, .. } = &mut moved.tiers.recommended {
+        *at = Some(1_000 + CACHE_TTL.as_secs());
+    }
+    let cost = settled(vec![moved.clone()], 1);
+    assert_eq!(cost.slots[0].price.recommended, Some(1_000.0));
+    assert_eq!(cost.slots[0].doubt.recommended, None);
+    // The same two prices within one window: the stricter one is doubtful.
+    if let TierOutcome::Priced { at, .. } = &mut moved.tiers.recommended {
+        *at = Some(1_000 + CACHE_TTL.as_secs() - 1);
+    }
+    let cost = settled(vec![moved], 0);
+    assert_eq!(cost.slots[0].doubt.recommended, Some(Doubt::BelowLooser));
 }
 
 #[test]

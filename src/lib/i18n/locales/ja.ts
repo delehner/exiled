@@ -1311,7 +1311,6 @@ export const ja: Catalog = {
   "wealth.updated": "更新 {age}",
   "wealth.auto": "自動",
   "wealth.gearAuto": "装備 {value} {unit}（装着中のアイテムより）",
-  "wealth.gearPricedAt": "評価 {date}",
   "wealth.gearMissing": "価格のない枠: {count}",
   "wealth.gearNone": "装備: — 装着中のアイテムにまだ価格がありません。装備を記録してビルド（現在の装備）で価格付けするか、装着アイテムで F2 を押して「現在のアイテムにする」を使ってください。",
   "wealth.gearNoneShort": "装備: —",

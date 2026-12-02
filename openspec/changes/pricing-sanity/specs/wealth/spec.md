@@ -2,14 +2,29 @@
 
 ### Requirement: Equipamento pelos itens equipados
 
-O equipamento SHALL ser a soma dos slots equipados do personagem ativo: por slot, o preço recommended confiável do equipamento capturado, senão o do F2 do item posto no slot ("Use as my current item"), da liga selecionada. MUST NOT usar o preço-alvo da build nem precificar nada ao tirar o snapshot.
+O equipamento SHALL ser a soma dos preços guardados em cada item equipado (do último preço do equipamento capturado ou do F2), da liga selecionada. Trocar um item MUST NOT apagar o preço dos outros. MUST NOT usar o preço-alvo da build nem fazer requisição ao abrir o Wealth.
 
-Código: `crates/pricing/src/wealth.rs` (`Snapshot::gear_value`), `src-tauri/src/wealth.rs`
+Código: `crates/pricing/src/wealth.rs` (`gear_value`, `run_prices`), `crates/domain/src/capture.rs`
 
 #### Scenario: Equipamento da test20
 
 - **WHEN** a build tem total recommended de 1182 div (botas de 900 div) e o personagem tem capacete e luvas com preço e botas sem preço
 - **THEN** o equipamento do Wealth é a soma do capacete e das luvas, com "slots sem preço: 1", e nunca 1182 div
+
+#### Scenario: Troca de um item
+
+- **WHEN** o jogador usa "Use as my current item" num anel depois de precificar o equipamento
+- **THEN** só o anel perde o preço da execução (fica com o do F2, se houver) e os outros slots mantêm os seus
+
+#### Scenario: Mesmo item capturado de novo
+
+- **WHEN** o jogador captura de novo o equipamento com os mesmos itens (mesmo nome, raridade e mods)
+- **THEN** cada item mantém o seu preço e o Wealth não volta a "—"
+
+#### Scenario: Preço do equipamento salvo antes desta change
+
+- **WHEN** o último preço do equipamento capturado foi salvo antes de os preços ficarem nos itens
+- **THEN** ao abrir o Wealth, os preços confiáveis dele vão para os itens que ainda não têm preço, sem requisição
 
 ### Requirement: Equipamento desconhecido
 

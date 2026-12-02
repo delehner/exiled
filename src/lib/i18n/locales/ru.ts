@@ -1311,7 +1311,6 @@ export const ru: Catalog = {
   "wealth.updated": "обновлено {age}",
   "wealth.auto": "Автоматически",
   "wealth.gearAuto": "Экипировка {value} {unit} — по надетым предметам",
-  "wealth.gearPricedAt": "оценено {date}",
   "wealth.gearMissing": "слотов без цены: {count}",
   "wealth.gearNone": "Экипировка: — у надетых предметов ещё нет цены. Запишите экипировку и оцените её во вкладке «Сборка» (текущая экипировка) или нажмите F2 на надетом предмете и выберите «Мой текущий предмет».",
   "wealth.gearNoneShort": "Экипировка: —",

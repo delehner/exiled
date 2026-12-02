@@ -99,6 +99,11 @@ enum CheckEvent {
     Parsed {
         item: item_parser::Item,
         pricing: bool,
+        /// A remembered item's stored result shown again (a click on its inventory icon,
+        /// `inventory::inventory_open`): the view runs none of the press's actions (listings,
+        /// Craft), so nothing is searched again. Left out when `false`.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        stored: bool,
     },
     Priced {
         item: item_parser::Item,
@@ -455,6 +460,8 @@ pub fn run() {
             inventory::inventory_calibration_reset,
             inventory::inventory_clear,
             inventory::inventory_count,
+            inventory::inventory_open,
+            hud::hud_icons_fit,
             get_settings,
             set_settings,
             get_hotkey_issues,
@@ -754,16 +761,7 @@ async fn pick_log_character(
     level: Option<u32>,
 ) -> Result<(), String> {
     let saved = state.gear.record(name.trim());
-    let class = class
-        .filter(|c| !c.trim().is_empty())
-        .or_else(|| saved.as_ref().map(|(c, _)| c.clone()))
-        .ok_or_else(|| "invalid class".to_string())?;
-    // A saved character keeps its base class (an ascendancy of it is fine).
-    if let Some((saved_class, _)) = &saved
-        && !log_watcher::same_base_class(saved_class, class.trim())
-    {
-        return Err("class does not match the saved character".into());
-    }
+    let class = log_watcher::pick_class(saved.as_ref().map(|(c, _)| c.as_str()), class.as_deref())?;
     let level = level.or_else(|| saved.and_then(|(_, l)| l));
     if level.is_some_and(|l| !(1..=100).contains(&l)) {
         return Err("invalid level".into());
@@ -787,10 +785,12 @@ async fn answer_log_character(
     state: tauri::State<'_, Arc<State>>,
     yes: bool,
 ) -> Result<(), String> {
-    let status = state.game_log.answer(&app, yes);
+    let (status, replay) = state.game_log.answer(&app, yes);
     if let game_log::LogStatus::Watching(s) = &status {
         gear::on_log_progress(&app, &s.progress);
     }
+    // The level-ups held while the question waited, now known to be the player's.
+    game_log::pass_on(&app, &replay, false);
     Ok(())
 }
 
@@ -1414,6 +1414,7 @@ fn price_check(app: &AppHandle) {
         CheckEvent::Parsed {
             item: item.clone(),
             pricing,
+            stored: false,
         },
     );
 
@@ -1464,6 +1465,8 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
         }
         // The mini HUD's badge of this press, if it shows one.
         hud::price(window.app_handle(), &state, check_id, quote, stack);
+        // Kept with the press's inventory icon, for a click on it.
+        inventory::set_result(window.app_handle(), check_id, &event);
         if state.check_id() == check_id {
             let _ = window.emit("check", event);
         }

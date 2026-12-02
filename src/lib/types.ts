@@ -450,7 +450,7 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 
 export type CheckEvent =
   /** Copied and parsed. `pricing`: "Check price" ran with the press (automatic); else the item waits for the player's choice. */
-  | { status: "parsed"; item: Item; pricing: boolean }
+  | { status: "parsed"; item: Item; pricing: boolean; stored?: boolean }
   | { status: "priced"; item: Item; quote: Quote; base_price?: Quote }
   | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null; base_price?: Quote }
   | { status: "not_an_item" }
@@ -688,7 +688,7 @@ export interface WealthView {
   held: Record<string, HeldCount>;
   /** The gear value of the next snapshot: what the equipped items are worth (automatic);
    * `value` null when no equipped slot has a price. */
-  gear: { value: number | null; unit: string; priced: number; missing: number; priced_at: number | null } | null;
+  gear: { value: number | null; unit: string; priced: number; missing: number } | null;
 }
 
 /** Payload of the `build-price` event. */
@@ -789,9 +789,15 @@ export interface HudPrice {
 export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory";
 
 /** `hud::IconCell`: one remembered inventory cell. */
-export interface HudIconCell {
-  column: number;
-  row: number;
+/** `hud::Icon`: one icon over the inventory panel (a grid cell or an equipment slot). */
+export interface HudIcon {
+  /** The F2 press whose stored result a click opens (`inventory_open`). */
+  id: number | null;
+  /** An equipped slot priced by the Build view's captured gear: a click opens the Build view. */
+  slot: string | null;
+  /** The cell or slot in percent of the window: left, top, width, height. */
+  area: [number, number, number, number];
+  equipped: boolean;
   trend: GearTrend | null;
   price: HudAmount | null;
 }
@@ -808,7 +814,7 @@ export type HudView =
       loading: boolean;
     }
   | { kind: "toast"; toast: HudToast }
-  | { kind: "inventory"; columns: number; rows: number; cells: HudIconCell[] }
+  | { kind: "inventory"; icons: HudIcon[] }
   | { kind: "calibrate"; step: 0 | 1 }
   | { kind: "guide"; id: number; prompt: GuidePrompt };
 

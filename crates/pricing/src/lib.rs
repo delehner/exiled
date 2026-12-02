@@ -34,7 +34,7 @@ pub use page::{ListedMod, ListingsPage, SellerStatus, TradeListing};
 pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
 pub use wealth::{
     EquippedSlot, GearSource, GearValue, HeldCount, LeagueWealth, StackMode, WealthLog,
-    WealthSnapshot, wealth_currencies,
+    WealthSnapshot, run_prices, wealth_currencies,
 };
 
 use std::collections::HashMap;

@@ -1311,7 +1311,6 @@ export const en = {
   "wealth.updated": "updated {age}",
   "wealth.auto": "Automatic",
   "wealth.gearAuto": "Gear {value} {unit}, from your equipped items",
-  "wealth.gearPricedAt": "priced {date}",
   "wealth.gearMissing": "slots without a price: {count}",
   "wealth.gearNone": "Gear: — no equipped item has a price yet. Capture your gear and price it in Build (current gear), or press F2 on an equipped item and use “Use as my current item”.",
   "wealth.gearNoneShort": "Gear: —",

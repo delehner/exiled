@@ -277,7 +277,6 @@
     {#if data?.gear && data.gear.value !== null}
       {t("wealth.gearAuto", { value: fmtNum(data.gear.value), unit: short(data.gear.unit) })}
       {#if data.gear.missing}· {t("wealth.gearMissing", { count: data.gear.missing })}{/if}
-      {#if data.gear.priced_at}<Hint tip={t("wealth.gearPricedAt", { date: dateTime(data.gear.priced_at) })} />{/if}
     {:else}
       {t("wealth.gearNoneShort")} <Hint tip={t("wealth.gearNone")} />
     {/if}

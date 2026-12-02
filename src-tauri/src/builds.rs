@@ -239,6 +239,26 @@ impl Builds {
         current
     }
 
+    /// Runs `f` on the captured gear's last price in `league`, without copying it when this
+    /// session already holds it (the inventory icons read it on every show).
+    pub(crate) fn with_gear_cost<R>(
+        &self,
+        league: Option<&str>,
+        f: impl FnOnce(&pricing::BuildCost) -> R,
+    ) -> Option<R> {
+        {
+            let cost = lock(&self.gear_cost);
+            if let (Some(c), Some(league)) = (cost.as_ref(), league)
+                && c.league
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(league))
+            {
+                return Some(f(c));
+            }
+        }
+        self.current_gear_cost(league).as_ref().map(f)
+    }
+
     /// The captured items (and the slots marked empty) of the active character.
     pub(crate) fn gear_items(&self) -> Option<(GearItems, Vec<String>)> {
         lock(&self.overlay)
@@ -794,6 +814,8 @@ async fn run_price(
         return Err("There are no items to price".into());
     }
     let key = builds.key_of(set);
+    // The character whose gear this run prices (the active one may change meanwhile).
+    let character = state.gear.active_name();
     let options = pricing::BuildCostOptions {
         trade_enabled: state.settings().trade_enabled,
     };
@@ -844,6 +866,13 @@ async fn run_price(
         match set {
             PriceSet::Build => *lock(&builds.cost) = Some(cost.clone()),
             PriceSet::Gear => *lock(&builds.gear_cost) = Some(cost.clone()),
+        }
+        // The captured items' own prices (Wealth's gear value), kept per slot and item:
+        // a run of the captured gear, or of the build when the captured gear is the build.
+        if (set == PriceSet::Gear || !builds.has_code())
+            && let Some(character) = &character
+        {
+            state.gear.record_run_prices(character, &cost, false);
         }
         if let Some(key) = key {
             let text = {

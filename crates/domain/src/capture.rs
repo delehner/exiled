@@ -136,9 +136,10 @@ impl CharacterId {
 pub struct CapturedItem {
     pub item: Item,
     pub captured_at: u64,
-    /// The F2 price check's price of this very item, when the player put it in the slot
-    /// with "Use as my current item" after it was priced (Wealth's gear value). A capture
-    /// press never prices: `None` then.
+    /// What this very item is worth (Wealth's gear value): the trusted recommended price of
+    /// the last price run of the captured gear that priced it, or the F2 price check's price
+    /// when the player put it in the slot with "Use as my current item". Kept per slot and
+    /// item: a new item in the slot starts without one. A capture press never prices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<crate::Price>,
 }
@@ -371,12 +372,18 @@ impl GearStore {
             gear.level = level;
         }
         for (slot, item) in &done.captured {
+            // The same item captured again (same name, rarity and mods) keeps its price.
+            let price = gear
+                .slots
+                .get(slot)
+                .filter(|old| old.item == *item)
+                .and_then(|old| old.price.clone());
             gear.slots.insert(
                 slot.clone(),
                 CapturedItem {
                     item: item.clone(),
                     captured_at: now,
-                    price: None,
+                    price,
                 },
             );
             gear.empty.remove(slot);
@@ -439,6 +446,38 @@ impl GearStore {
         {
             c.price = price;
         }
+    }
+
+    /// Records the prices of a price run of the active character's gear: each `(slot,
+    /// item name, rarity, price)` goes on the captured item of that slot only when it is
+    /// still the item the run priced (same name, else base type, and rarity), so a slot
+    /// changed since, or one item put in later, never takes or drops another slot's price.
+    /// `character` is the one the run priced (not whoever is active when it ends);
+    /// `only_missing` leaves items that already have a price alone (the one-time copy of a
+    /// run saved before prices were kept on the items). Returns how many slots took a price.
+    pub fn set_run_prices(
+        &mut self,
+        character: &str,
+        prices: &[(String, String, item_parser::Rarity, crate::Price)],
+        only_missing: bool,
+    ) -> usize {
+        let Some(gear) = self.characters.iter_mut().find(|c| c.name == character) else {
+            return 0;
+        };
+        let mut n = 0;
+        for (slot, item_name, rarity, price) in prices {
+            if let Some(c) = gear.slots.get_mut(slot) {
+                let shown = c.item.name.as_deref().unwrap_or(&c.item.base_type);
+                if shown == item_name
+                    && c.item.rarity == *rarity
+                    && !(only_missing && c.price.is_some())
+                {
+                    c.price = Some(price.clone());
+                    n += 1;
+                }
+            }
+        }
+        n
     }
 
     /// The same for `id`, creating the character's record (and making it the active one)
@@ -1306,5 +1345,120 @@ mod tests {
         assert!(panel_alive(100, 100));
         assert!(panel_alive(100, 100 + ALIVE_SECS));
         assert!(!panel_alive(100, 100 + ALIVE_SECS + 1));
+    }
+
+    #[test]
+    fn run_prices_are_kept_per_slot_and_item() {
+        let price = |v: f64| crate::Price {
+            origin: crate::PriceOrigin::Trade,
+            league: Some("Standard".into()),
+            value: v,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            base_value: Some(v),
+            listings: None,
+            url: None,
+        };
+        let mut store = GearStore::default();
+        store
+            .use_item_for(&me(), "Ring 1", item("Rings", "Storm Loop"), 1)
+            .unwrap();
+        store
+            .use_item_for(&me(), "Helmet", item("Helmets", "Corpse Visor"), 1)
+            .unwrap();
+        let rare = item_parser::Rarity::Rare;
+        let run = vec![
+            (
+                "Ring 1".to_string(),
+                "Storm Loop".to_string(),
+                rare,
+                price(10.0),
+            ),
+            (
+                "Helmet".to_string(),
+                "Corpse Visor".to_string(),
+                rare,
+                price(20.0),
+            ),
+            // An item the run priced that is no longer there: ignored.
+            (
+                "Boots".to_string(),
+                "Old Boots".to_string(),
+                rare,
+                price(99.0),
+            ),
+        ];
+        assert_eq!(store.set_run_prices("Testchar", &run, false), 2);
+        // One "Use as my current item" on the ring: only the ring loses the run's price.
+        store
+            .use_item_for(&me(), "Ring 1", item("Rings", "Grim Coil"), 2)
+            .unwrap();
+        let gear = store.character("Testchar").unwrap();
+        assert_eq!(gear.slots["Ring 1"].price, None);
+        assert_eq!(gear.slots["Helmet"].price, Some(price(20.0)));
+        // The old run again: it priced another ring, so the new one takes nothing.
+        assert_eq!(store.set_run_prices("Testchar", &run, false), 1);
+        let gear = store.character("Testchar").unwrap();
+        assert_eq!(gear.slots["Ring 1"].price, None);
+    }
+
+    #[test]
+    fn the_same_item_captured_again_keeps_its_price_and_old_runs_fill_only_gaps() {
+        let price = |v: f64| crate::Price {
+            origin: crate::PriceOrigin::Trade,
+            league: Some("Standard".into()),
+            value: v,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            base_value: Some(v),
+            listings: None,
+            url: None,
+        };
+        let mut store = GearStore::default();
+        store
+            .use_item_for(&me(), "Helmet", item("Helmets", "Corpse Visor"), 1)
+            .unwrap();
+        store
+            .use_item_for(&me(), "Ring 1", item("Rings", "Storm Loop"), 1)
+            .unwrap();
+        let rare = item_parser::Rarity::Rare;
+        let run = |v: f64| {
+            vec![
+                (
+                    "Helmet".to_string(),
+                    "Corpse Visor".to_string(),
+                    rare,
+                    price(v),
+                ),
+                (
+                    "Ring 1".to_string(),
+                    "Storm Loop".to_string(),
+                    rare,
+                    price(v),
+                ),
+            ]
+        };
+        assert_eq!(store.set_run_prices("Testchar", &run(20.0), false), 2);
+        // Captured again, the same helmet: its price stays; a new ring starts without.
+        store
+            .use_item_for(&me(), "Helmet", item("Helmets", "Corpse Visor"), 5)
+            .unwrap();
+        store
+            .use_item_for(&me(), "Ring 1", item("Rings", "Grim Coil"), 5)
+            .unwrap();
+        let gear = store.character("Testchar").unwrap();
+        assert_eq!(gear.slots["Helmet"].price, Some(price(20.0)));
+        assert_eq!(gear.slots["Ring 1"].price, None);
+        // A run saved before (another value) fills only the slots without a price.
+        let mut old = run(7.0);
+        old[1].1 = "Grim Coil".into();
+        assert_eq!(store.set_run_prices("Testchar", &old, true), 1);
+        let gear = store.character("Testchar").unwrap();
+        assert_eq!(gear.slots["Helmet"].price, Some(price(20.0)));
+        assert_eq!(gear.slots["Ring 1"].price, Some(price(7.0)));
+        // Another character's run never lands here.
+        assert_eq!(store.set_run_prices("Someone", &run(1.0), false), 0);
     }
 }

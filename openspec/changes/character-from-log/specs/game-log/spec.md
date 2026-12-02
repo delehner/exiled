@@ -102,3 +102,14 @@ Código: `crates/log_watcher/tests/`, `src/lib/logCharacter.test.mjs`
 
 - **WHEN** uma mudança faz a linha de status voltar a "?" depois de uma subida de nível, ou guarda o nome de um membro do grupo
 - **THEN** `cargo test --workspace --exclude exiled` ou `npm test` falha no CI
+
+### Requirement: Subidas de nível retidas durante a pergunta
+
+Enquanto "X é você?" espera, as subidas de nível de X SHALL ficar em memória só como classe e nível, no máximo 16. Com "sim", SHALL ser repassadas em ordem à árvore passiva ao vivo, à telemetria e ao guia ativo como do jogador; com "não", outro candidato ou novo login, MUST ser descartadas.
+
+Código: `crates/log_watcher/src/identity.rs` (`held`, `Identity::answer`), `src-tauri/src/game_log.rs` (`pass_on`)
+
+#### Scenario: Sim depois de duas subidas de nível
+
+- **WHEN** New_One sobe para 2 e 3 antes da resposta e o jogador diz "sim"
+- **THEN** as duas subidas de nível chegam à árvore passiva, à telemetria e ao guia, na ordem

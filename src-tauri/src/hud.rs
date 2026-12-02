@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use domain::inventory::{COLUMNS, ROWS, ScreenRect};
+use domain::inventory::{Area, ScreenRect};
 use domain::{GearTrend, GearVerdict};
 use item_parser::{Item, Rarity};
 use serde::Serialize;
@@ -138,14 +138,40 @@ pub struct Badge {
     pub loading: bool,
 }
 
-/// One remembered inventory cell's icon (`inventory.rs`).
+/// One icon over the inventory panel (`inventory.rs`): a remembered item at a grid cell or
+/// an equipment slot, or an equipped slot priced by the Build view's captured gear.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct IconCell {
-    pub column: u32,
-    pub row: u32,
+pub struct Icon {
+    /// The F2 press whose stored result a click opens (`inventory_open`).
+    pub id: Option<u64>,
+    /// The equipped slot (PoB name) a captured gear price is shown on: a click opens the
+    /// Build view.
+    pub slot: Option<String>,
+    /// The cell or slot, in percent of the window (left, top, width, height).
+    pub area: [f64; 4],
+    /// The place is an equipment slot.
+    pub equipped: bool,
     pub trend: Option<GearTrend>,
     pub price: Option<Amount>,
 }
+
+/// Where `place` (physical pixels) is in the window over `window`, in percent.
+pub fn percent_of(window: ScreenRect, place: Area) -> [f64; 4] {
+    let (w, h) = (
+        f64::from(window.width.max(1)),
+        f64::from(window.height.max(1)),
+    );
+    [
+        (place.left - f64::from(window.x)) / w * 100.0,
+        (place.top - f64::from(window.y)) / h * 100.0,
+        place.width / w * 100.0,
+        place.height / h * 100.0,
+    ]
+}
+
+/// The most icons a window reports for hit-testing (`hud_icons_fit`): 60 cells and the
+/// equipment slots, with room to spare.
+const MAX_ICON_HITS: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -154,11 +180,10 @@ pub enum View {
     Toast {
         toast: Toast,
     },
-    /// The icons over the inventory grid (the window covers the grid exactly).
+    /// The icons over the inventory panel (the window covers the equipment and the grid;
+    /// only the icons take clicks).
     Inventory {
-        columns: u32,
-        rows: u32,
-        cells: Vec<IconCell>,
+        icons: Vec<Icon>,
     },
     /// The calibration targets over the game's client area (the window covers it):
     /// `step` 0 asks for the top-left cell, 1 for the bottom-right one.
@@ -376,6 +401,55 @@ pub struct Hud {
     guide: Mutex<Option<GuidePlace>>,
     /// Window moves and resizes this second.
     ops: Mutex<OpBudget>,
+    /// The icons view's window (physical pixels) and the drawn icons in it, for the hit test
+    /// that lets only the icons take clicks (`hud_icons_fit`, [`icon_hit`]).
+    icons: Mutex<IconHits>,
+    /// The window takes clicks now (only tracked for the icons view, to call the window
+    /// once per change).
+    clickable: AtomicBool,
+}
+
+/// The icons window's place and its icons' rectangles, in physical pixels.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct IconHits {
+    window: Option<ScreenRect>,
+    hits: Vec<Area>,
+}
+
+impl IconHits {
+    fn hit(&self, x: f64, y: f64) -> bool {
+        self.window.is_some() && self.hits.iter().any(|a| a.contains(x, y))
+    }
+}
+
+/// The page's icon rectangles (CSS pixels from the window's corner, `scale` physical
+/// pixels each) on the screen, without what is not finite, empty or outside the window.
+fn icon_areas(window: ScreenRect, scale: f64, rects: &[[f64; 4]]) -> Vec<Area> {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    rects
+        .iter()
+        .take(MAX_ICON_HITS)
+        .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
+        .map(|[x, y, w, h]| Area {
+            left: f64::from(window.x) + x * scale,
+            top: f64::from(window.y) + y * scale,
+            width: w * scale,
+            height: h * scale,
+        })
+        .filter(|a| {
+            let win = Area {
+                left: f64::from(window.x),
+                top: f64::from(window.y),
+                width: f64::from(window.width),
+                height: f64::from(window.height),
+            };
+            win.contains(a.left, a.top)
+        })
+        .collect()
 }
 
 /// Moves and sizes the HUD window, skipping what is already so (a no-op move or resize of a
@@ -630,6 +704,7 @@ fn set_view(app: &AppHandle, view: View) -> bool {
     *lock(&hud.current) = Some(view.clone());
     *lock(&hud.pill) = PillFit::default();
     *lock(&hud.guide) = None;
+    *lock(&hud.icons) = IconHits::default();
     hud.held.store(false, Ordering::SeqCst);
     emit(app, &view);
     true
@@ -648,20 +723,50 @@ pub fn showing(app: &AppHandle) -> Option<Showing> {
     })
 }
 
-/// The icons of the remembered cells over the inventory grid `grid`; clicks go through.
-pub fn show_icons(app: &AppHandle, grid: ScreenRect, cells: Vec<IconCell>, hide_in: Duration) {
-    if !set_view(
-        app,
-        View::Inventory {
-            columns: COLUMNS,
-            rows: ROWS,
-            cells,
-        },
-    ) {
+/// The icons over the inventory panel, the window over `area` (the equipment and the
+/// grid). No timer: `inventory.rs` hides them when the panel closes. The window lets clicks
+/// through until the page reports where its icons are (`hud_icons_fit`); then only a cursor
+/// on an icon makes it take clicks ([`set_icons_clickable`]).
+pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>) {
+    if !crate::lifecycle::shown(app) {
         return;
     }
-    show_over(app, grid, false);
-    hide_after(app, hide_in);
+    if !set_view(app, View::Inventory { icons }) {
+        return;
+    }
+    if let Some(hud) = hud_state(app) {
+        // No older view's timer hides the icons.
+        hud.timer.fetch_add(1, Ordering::SeqCst);
+        lock(&hud.icons).window = Some(area);
+        hud.clickable.store(false, Ordering::SeqCst);
+    }
+    show_over(app, area, false);
+}
+
+/// Whether the screen point (`x`, `y`, physical pixels) is on one of the icons shown.
+pub fn icon_hit(app: &AppHandle, x: f64, y: f64) -> bool {
+    hud_state(app).is_some_and(|h| {
+        matches!(lock(&h.current).as_ref(), Some(View::Inventory { .. }))
+            && lock(&h.icons).hit(x, y)
+    })
+}
+
+/// The icons window takes clicks (`true`: the cursor is on an icon) or lets them through to
+/// the game. The window is not focusable (`WS_EX_NOACTIVATE`): a click on an icon never
+/// activates it, the game stays the foreground window.
+pub fn set_icons_clickable(app: &AppHandle, clickable: bool) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
+    if !matches!(lock(&hud.current).as_ref(), Some(View::Inventory { .. })) {
+        return;
+    }
+    if hud.clickable.swap(clickable, Ordering::SeqCst) == clickable {
+        return;
+    }
+    if let Some(w) = app.get_webview_window(HUD) {
+        let _ = w.set_ignore_cursor_events(!clickable);
+    }
 }
 
 /// The calibration view over the game's client area, asking for cell `step`; it takes the
@@ -694,6 +799,8 @@ pub fn hide(app: &AppHandle) {
         *lock(&hud.current) = None;
         *lock(&hud.pill) = PillFit::default();
         *lock(&hud.guide) = None;
+        *lock(&hud.icons) = IconHits::default();
+        hud.clickable.store(false, Ordering::SeqCst);
     }
     if let Some(w) = app.get_webview_window(HUD) {
         let _ = w.set_ignore_cursor_events(true);
@@ -1143,6 +1250,27 @@ pub fn hud_fit(app: AppHandle, id: u64, width: f64, height: f64) {
     }
 }
 
+/// The icons page drew its icons at `rects` (CSS pixels from the window's top-left corner:
+/// x, y, width, height): only those take clicks. Bounded and checked: not finite, empty or
+/// outside the window is dropped.
+#[tauri::command]
+pub fn hud_icons_fit(app: AppHandle, rects: Vec<[f64; 4]>) {
+    let Some(hud) = hud_state(&app) else {
+        return;
+    };
+    if !matches!(lock(&hud.current).as_ref(), Some(View::Inventory { .. })) {
+        return;
+    }
+    let Some(window) = lock(&hud.icons).window else {
+        return;
+    };
+    let scale = app
+        .get_webview_window(HUD)
+        .and_then(|w| w.scale_factor().ok())
+        .unwrap_or(1.0);
+    lock(&hud.icons).hits = icon_areas(window, scale, &rects);
+}
+
 /// A click on the guide pill's "see in the guide": the overlay opens on the Guide tab
 /// (`open-guide` event), never taking the focus from the game; the HUD hides.
 #[tauri::command]
@@ -1287,6 +1415,90 @@ mod tests {
             height: 50,
         };
         assert_eq!(near_cursor(100, 25, tiny, 1.0, (248, 56)), (0, 0));
+    }
+
+    #[test]
+    fn only_the_drawn_icons_take_clicks() {
+        // The icons window at (1000, 100), 600×700 physical pixels, at 150%.
+        let window = ScreenRect {
+            x: 1000,
+            y: 100,
+            width: 600,
+            height: 700,
+        };
+        let areas = icon_areas(
+            window,
+            1.5,
+            &[
+                [10.0, 20.0, 40.0, 12.0],
+                // Not finite, empty and outside the window: dropped.
+                [f64::NAN, 0.0, 10.0, 10.0],
+                [5.0, 5.0, 0.0, 10.0],
+                [900.0, 5.0, 10.0, 10.0],
+            ],
+        );
+        assert_eq!(areas.len(), 1);
+        let hits = IconHits {
+            window: Some(window),
+            hits: areas,
+        };
+        // CSS (10, 20) → physical (1015, 130); 60×18 px.
+        assert!(hits.hit(1015.0, 130.0) && hits.hit(1074.0, 147.0));
+        assert!(!hits.hit(1076.0, 130.0) && !hits.hit(1014.0, 130.0));
+        // Anywhere else in the window lets the click through to the game.
+        assert!(!hits.hit(1300.0, 500.0));
+        // No window (hidden): nothing is hit.
+        assert!(
+            !IconHits {
+                window: None,
+                ..hits.clone()
+            }
+            .hit(1015.0, 130.0)
+        );
+        // At most MAX_ICON_HITS rectangles.
+        let many = vec![[1.0, 1.0, 5.0, 5.0]; 500];
+        assert_eq!(icon_areas(window, 1.0, &many).len(), MAX_ICON_HITS);
+    }
+
+    #[test]
+    fn icon_areas_in_percent_of_the_window() {
+        let window = ScreenRect {
+            x: 100,
+            y: 50,
+            width: 400,
+            height: 200,
+        };
+        let a = percent_of(
+            window,
+            Area {
+                left: 200.0,
+                top: 150.0,
+                width: 40.0,
+                height: 20.0,
+            },
+        );
+        assert_eq!(a, [25.0, 50.0, 10.0, 10.0]);
+    }
+
+    #[test]
+    fn inventory_view_json_shape() {
+        let view = View::Inventory {
+            icons: vec![Icon {
+                id: Some(7),
+                slot: None,
+                area: [1.0, 2.0, 3.0, 4.0],
+                equipped: true,
+                trend: Some(GearTrend::Upgrade),
+                price: None,
+            }],
+        };
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(json["kind"], "inventory");
+        assert_eq!(json["icons"][0]["id"], 7);
+        assert_eq!(json["icons"][0]["slot"], serde_json::Value::Null);
+        assert_eq!(json["icons"][0]["area"][3], 4.0);
+        assert_eq!(json["icons"][0]["equipped"], true);
+        assert_eq!(json["icons"][0]["trend"], "upgrade");
     }
 
     #[test]

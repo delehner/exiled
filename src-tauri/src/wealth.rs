@@ -161,24 +161,35 @@ async fn selected_league(state: &Arc<State>) -> Result<String, WealthError> {
     Ok(league)
 }
 
+/// A gear price run saved before prices were kept on the captured items: its trusted
+/// prices go onto the items that still have none (only items it priced, by slot and
+/// item). Memory and the saved file only, no request; a no-op once they have prices.
+fn adopt_saved_gear_run(state: &State, league: &str) {
+    let Some(character) = state.gear.active_name() else {
+        return;
+    };
+    if let Some(cost) = state.builds.current_gear_cost(Some(league)) {
+        state.gear.record_run_prices(&character, &cost, true);
+    }
+}
+
 /// What the active character's equipped items are worth in `league` (see
-/// `pricing::Snapshot::gear_value`): the captured gear's last price run of that league,
-/// else each item's F2 price. No request beyond the poe2scout refresh a snapshot makes.
-async fn gear_line(state: &State, league: &str) -> Option<pricing::GearValue> {
-    let snap = state.pricer.rates_snapshot().await?;
+/// `pricing::Snapshot::gear_value`): each captured item's own price. Read-only: the
+/// poe2scout rates already in memory, never a request (`None` without them).
+fn gear_line(state: &State, league: &str) -> Option<pricing::GearValue> {
+    adopt_saved_gear_run(state, league);
+    let snap = state.pricer.cached_rates()?;
     if !same_league(Some(&snap.league), league) {
         return None;
     }
-    let equipped = state.gear.equipped();
-    let cost = state.builds.current_gear_cost(Some(league));
-    Some(snap.gear_value(&equipped, cost.as_ref()))
+    Some(snap.gear_value(&state.gear.equipped()))
 }
 
 #[tauri::command]
 pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
-    let gear = gear_line(&state, &league).await;
+    let gear = gear_line(&state, &league);
     let log = lock(&state.wealth.log).clone();
     Ok(view(&league, &log, gear))
 }
@@ -193,11 +204,11 @@ pub async fn add_wealth_snapshot(
     check_counts(&counts)?;
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
+    adopt_saved_gear_run(&state, &league);
     let equipped = state.gear.equipped();
-    let gear_cost = state.builds.current_gear_cost(Some(&league));
     let snapshot = state
         .pricer
-        .wealth_snapshot(counts, &equipped, gear_cost.as_ref())
+        .wealth_snapshot(counts, &equipped)
         .await
         .map_err(WealthError::from)?;
     // Valued with the selected league's prices only (Settings may change meanwhile).
@@ -212,7 +223,7 @@ pub async fn add_wealth_snapshot(
             part.push(snapshot);
         })
         .await?;
-    let gear = gear_line(&state, &league).await;
+    let gear = gear_line(&state, &league);
     Ok(view(&league, &log, gear))
 }
 
@@ -472,7 +483,7 @@ pub async fn delete_wealth_snapshot(
             log.league_mut(&league).remove(at);
         })
         .await?;
-    let gear = gear_line(&state, &league).await;
+    let gear = gear_line(&state, &league);
     Ok(view(&league, &log, gear))
 }
 

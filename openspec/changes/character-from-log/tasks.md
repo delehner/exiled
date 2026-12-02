@@ -18,3 +18,8 @@
 - [x] 3.2 `tests/character_flow.rs`: linha → personagem → registro → payload da linha de status (fixture JSON compartilhada)
 - [x] 3.3 `src/lib/logCharacter.test.mjs` no `npm test`: linha de status e salvar depois de um esquecer confirmado e de um cancelado
 - [x] 3.4 `rust.yml` roda também quando muda `src/lib/fixtures/`
+
+## 4. Revisão
+
+- [x] 4.1 Subidas de nível do candidato retidas (classe e nível, no máximo 16) e repassadas no "sim"
+- [x] 4.2 `pick_class`: escolha mantém a classe base do registro salvo, com teste

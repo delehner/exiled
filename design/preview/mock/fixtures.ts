@@ -566,7 +566,7 @@ const WEALTH: WealthView = {
   currencies: ["Chaos Orb", "Exalted Orb", "Divine Orb", "Mirror of Kalandra", "Orb of Annulment", "Fracturing Orb", "Perfect Exalted Orb", "Perfect Chaos Orb", "Vaal Orb", "Regal Orb", "Orb of Alchemy", "Gemcutter's Prism", "Artificer's Orb", "Orb of Augmentation", "Orb of Transmutation"],
   last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
   held: { "Divine Orb": { count: 4, at: NOW - 3600 }, "Exalted Orb": { count: 200, at: NOW - 2 * 86400 } },
-  gear: { value: 948, unit: "Exalted Orb", priced: 6, missing: 1, priced_at: NOW - 86400 },
+  gear: { value: 948, unit: "Exalted Orb", priced: 6, missing: 1 },
 };
 
 const LISTING_PRICES: [number, string, string][] = [
