@@ -42,6 +42,9 @@ export const en = {
   "bar.tone.bad": "problem",
   "bar.tone.info": "info",
   "bar.tone.neutral": "other",
+  "confirm.no": "Cancel",
+  "confirm.prompt": "Remove?",
+  "confirm.yes": "Confirm",
   "cost.sameTiers.short": "Tiers equal",
   "cost.stale.short": "Stale",
   "cost.mixed.short": "Mixed runs",
@@ -49,6 +52,10 @@ export const en = {
   "app.price.unknownLanguage.short": "Item language not loaded",
   "app.price.unsupportedLanguage.short": "Realm not supported",
   "common.clickThrough.short": "Click-through on",
+  "hub.hideout.go": "Go to hideout",
+  "hub.hideout.tip": "Opens this search on the official trade site, where you, logged in, click \"Travel to Hideout\". exiled never uses your session.",
+  "hub.instant.tag": "Instant buyout",
+  "hub.instant.tip": "The seller's merchant tab: buy it in their hideout without a whisper.",
   "settings.trade.short": "Sends: item search to the trade site · only on your click",
   "settings.log.short": "Reads: Client.txt, read-only · nothing leaves your PC",
   "settings.copyItem.short": "Sends: one Ctrl+C to the game · reads the clipboard once · only on your key",
@@ -1472,11 +1479,6 @@ export const en = {
   "f2.notGame": "The game is not in focus: click it and press F2.",
   "quote.uniqueBaseTip": "poe2scout's price for this unique by name, whatever its rolls: a floor. The price of this copy comes from the trade search by its rolls.",
   "quote.uniqueBase": "Unique base price",
-  "undo.action": "Undo",
-  "undo.build": "Build removed",
-  "undo.wealth": "Snapshot deleted",
-  "undo.inventory": "Inventory memory cleared",
-  "undo.character": "Character's gear forgotten",
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

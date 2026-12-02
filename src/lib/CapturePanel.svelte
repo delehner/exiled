@@ -11,8 +11,8 @@
   import { slotName } from "./i18n/names";
   import { currentHotkeys } from "./hotkeys.svelte";
   import { CLASS_SUGGESTIONS } from "./classes";
-  import { gear, listenGear, activeCharacter, ageDays, forgetCharacter } from "./gear.svelte";
-  import { flush } from "./undo.svelte";
+  import { gear, listenGear, activeCharacter, ageDays } from "./gear.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
   import Hint from "./Hint.svelte";
   import Chip from "./ui/Chip.svelte";
@@ -74,7 +74,6 @@
   async function start(who?: { name: string; class: string }) {
     error = null;
     try {
-      await flush("character:");
       await invoke("capture_start", { name: who?.name ?? null, class: who?.class ?? null, slot: null });
       track({ type: "capture_step", step: "started" });
       asking = false;
@@ -138,7 +137,7 @@
     <h3 id="gear-title">{t("gear.title")}</h3>
     {#if !session && !asking}<Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint>{/if}
     {#if active && !session && !asking}
-      <IconAction class="forget" icon="trash" tone="danger" label={t("gear.forget")} onclick={() => forgetCharacter(active.name, (e) => (error = String(e)))} />
+      <ConfirmAction class="forget" label={t("gear.forget")} testid="forget-character" onconfirm={() => call("forget_character", { name: active.name })} />
     {/if}
   </div>
 

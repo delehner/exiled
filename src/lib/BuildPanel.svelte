@@ -18,15 +18,13 @@
   import BuildEditsList from "./BuildEditsList.svelte";
   import type { EquippedItem } from "./types";
   import { gear } from "./gear.svelte";
-  import { deferDestructive, flush, isPending, undo } from "./undo.svelte";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
 
-  let saved = $state<BuildSummary | null>(null);
-  // While "Remove" can still be undone, the build is shown as gone (src/lib/undo.svelte.ts).
-  const build = $derived(isPending("build") ? null : saved);
+  let build = $state<BuildSummary | null>(null);
   let loaded = $state(false);
   let importing = $state(false);
   let changing = $state(false);
@@ -46,7 +44,7 @@
     const key = gearKey;
     if (gearSeen !== null && gearSeen !== key) {
       invoke<BuildSummary | null>("get_build")
-        .then((b) => (saved = b))
+        .then((b) => (build = b))
         .catch((e: unknown) => (error = String(e)));
     }
     gearSeen = key;
@@ -70,7 +68,7 @@
 
   $effect(() => {
     invoke<BuildSummary | null>("get_build")
-      .then((b) => (saved = b))
+      .then((b) => (build = b))
       .catch((e: unknown) => (error = String(e)))
       .finally(() => (loaded = true));
     invoke<Settings>("get_settings")
@@ -88,8 +86,7 @@
     error = null;
     try {
       const kind = /^https?:\/\//i.test(code.trim()) ? "link" : "pob_code";
-      await flush("build");
-      saved = await invoke<BuildSummary>("import_build", { code });
+      build = await invoke<BuildSummary>("import_build", { code });
       track({ type: "build_imported", source: kind });
       code = "";
       changing = false;
@@ -102,27 +99,16 @@
     }
   }
 
-  function clear() {
+  async function clear() {
     error = null;
-    changing = false;
-    void deferDestructive("build", t("undo.build"), async () => {
+    try {
       await invoke("clear_build");
-      saved = null;
-    }, { onError: (e) => (error = String(e)) });
+      build = null;
+      changing = false;
+    } catch (e: unknown) {
+      error = String(e);
+    }
   }
-
-  // A build removed from another instance of this view (the toast outlives it): read it again.
-  let revisionSeen = undo.revision;
-  $effect(() => {
-    const r = undo.revision;
-    if (r === revisionSeen) return;
-    revisionSeen = r;
-    invoke<BuildSummary | null>("get_build")
-      .then((b) => (saved = b))
-      .catch(() => {});
-  });
-
-
 </script>
 
 <section class="build" aria-labelledby="build-title">
@@ -175,7 +161,7 @@
       <span class="acts">
         {#if hasCode}
           <IconAction icon="swap" label={t("build.change")} onclick={() => (changing = true)} />
-          <IconAction icon="trash" tone="danger" label={t("build.remove")} onclick={clear} />
+          <ConfirmAction label={t("build.remove")} testid="remove-build" onconfirm={clear} />
         {:else}
           <IconAction icon="tree" label={t("gear.treeImport")} onclick={() => (changing = true)} />
         {/if}

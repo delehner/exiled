@@ -5,7 +5,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { statusLine, pickCharacter } from "./logCharacter.ts";
-import { UndoQueue } from "./undoQueue.ts";
 
 const detected = JSON.parse(readFileSync(new URL("./fixtures/log-progress-detected.json", import.meta.url), "utf8"));
 
@@ -41,53 +40,34 @@ test("a level-up that may be a party member's is asked about", () => {
   assert.deepEqual(statusLine({ ...unknown, confirm: ask }, []).ask, ask);
 });
 
-/** An undo queue with a fake clock and a recorder of the backend calls, like App.svelte wires it. */
+/** A recorder of the backend calls, like App.svelte wires it, and the two answers of the
+ * inline confirm of "forget" (ConfirmAction): ✓ runs `forget_character` at once, ✕ runs nothing. */
 function setup() {
   const calls = [];
-  const timers = new Map();
-  let next = 1;
-  const clock = {
-    now: () => 0,
-    setTimeout: (fn) => {
-      timers.set(next, fn);
-      return next++;
-    },
-    clearTimeout: (id) => timers.delete(id),
-  };
-  const ui = { current: null };
-  const queue = new UndoQueue(6000, clock, {
-    current: (v) => (ui.current = v),
-    committing: () => {},
-    committed: () => {},
-  });
   const invoke = async (cmd, args) => {
     calls.push([cmd, args]);
   };
-  const deps = {
-    invoke,
-    pendingKey: () => ui.current?.key ?? null,
-    cancelPending: () => queue.cancel(),
-    flush: (prefix) => queue.flush(prefix),
+  const deps = { invoke };
+  const forget = async (name, answer) => {
+    if (answer === "confirm") await invoke("forget_character", { name });
   };
-  const forget = (name) => queue.defer(`character:${name}`, "forgotten", () => invoke("forget_character", { name }));
-  return { calls, deps, forget, ui };
+  return { calls, deps, forget };
 }
 
-test("saving works with another character's forget pending: that forget runs first", async () => {
+test("saving a character after a confirmed forget: the forget already ran, the pick saves", async () => {
   const { calls, deps, forget } = setup();
-  void forget("Old_Alt");
+  await forget("Solo_Monk", "confirm");
   await pickCharacter({ name: "Solo_Monk" }, deps);
   assert.deepEqual(calls, [
-    ["forget_character", { name: "Old_Alt" }],
+    ["forget_character", { name: "Solo_Monk" }],
     ["pick_log_character", { name: "Solo_Monk", class: null, level: null }],
   ]);
 });
 
-test("picking the character whose forget is pending undoes the forget: the record is never deleted", async () => {
-  const { calls, deps, forget, ui } = setup();
-  void forget("Solo_Monk");
+test("saving a character after a cancelled forget: nothing was forgotten", async () => {
+  const { calls, deps, forget } = setup();
+  await forget("Solo_Monk", "cancel");
   await pickCharacter({ name: "Solo_Monk" }, deps);
-  assert.equal(ui.current, null);
   assert.deepEqual(calls, [["pick_log_character", { name: "Solo_Monk", class: null, level: null }]]);
 });
 

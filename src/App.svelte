@@ -1,10 +1,9 @@
 <script lang="ts">
+  import NumberField from "./lib/ui/NumberField.svelte";
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Chip from "./lib/ui/Chip.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
-  import UndoToast from "./lib/ui/UndoToast.svelte";
-  import { undo, cancelPending, flush } from "./lib/undo.svelte";
   import { statusLine, pickCharacter } from "./lib/logCharacter";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
@@ -72,12 +71,10 @@
   }
 
   // Saving the character (change character-from-log): a known one or a typed name becomes the
-  // log's character and its record; a pending "forget" of that same character is undone.
+  // log's character and its record. "Forget" is confirmed at its button and runs at once
+  // (change inputs-monkey-hideout), so nothing is ever pending here.
   const pickDeps = {
     invoke: (cmd: string, args: Record<string, unknown>) => invoke(cmd, args),
-    pendingKey: () => undo.current?.key ?? null,
-    cancelPending,
-    flush,
   };
 
   async function pickKnown(c: { name: string }) {
@@ -104,7 +101,7 @@
 
   async function savePicker(clear: boolean) {
     pickError = null;
-    const level = pickLevel === null || `${pickLevel}` === "" ? null : Math.round(Number(pickLevel));
+    const level = pickLevel;
     try {
       if (!clear && pickName.trim()) {
         await pickCharacter({ name: pickName, class: pickClass, level }, pickDeps);
@@ -446,7 +443,7 @@
     {/each}
   </nav>
 
-  <div class="content" class:undo-room={undo.current}>
+  <div class="content">
 
   {#if hotkeyIssues.length && !hotkeyWarningDismissed}
     <div class="warning" role="alert">
@@ -576,7 +573,7 @@
           </datalist>
           <label>
             {t("app.log.picker.level")}
-            <input type="number" min="1" max="100" bind:value={pickLevel} />
+            <NumberField min={1} max={100} size={3} bind:value={pickLevel} />
           </label>
           <span class="picker-acts">
             <IconAction icon="check" tone="ok" type="submit" label={t("app.log.picker.save")} />
@@ -663,7 +660,6 @@
 
     <footer>{t("app.notAffiliated")}</footer>
   </div>
-  <UndoToast />
 </main>
 <div class="grip" aria-hidden="true" title={t("app.dragToResize")} onpointerdown={startResize}></div>
 
@@ -818,10 +814,6 @@
     padding: var(--space-3) var(--pad-x) var(--space-3);
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
-  }
-  /* Room under the last line for the undo toast while it is up. */
-  .content.undo-room {
-    padding-bottom: 64px;
   }
   .notice,
   .warning {
@@ -982,7 +974,7 @@
     gap: 2px;
     color: var(--text-muted);
   }
-  .picker input[type="number"] {
+  .picker :global(input.num) {
     width: 5em;
   }
   .picker .bad {

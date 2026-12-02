@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import Section from "./ui/Section.svelte";
   import Hint from "./Hint.svelte";
@@ -91,7 +92,7 @@
       <span class="muted">{t("assistant.checkingKey")}</span>
     {:else if hasKey}
       <span>{t("assistant.keySaved")}</span>
-      <IconAction icon="trash" tone="danger" label={t("assistant.removeKey")} disabled={busy} onclick={removeKey} />
+      <ConfirmAction label={t("assistant.removeKey")} disabled={busy} testid="remove-key" onconfirm={removeKey} />
     {:else}
       <span class="muted">{t("assistant.noKey")}</span>
       <IconAction icon="external" label={t("assistant.getKey")} onclick={openKeysPage} />
