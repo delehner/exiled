@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { i18n, t } from "./i18n/index.svelte";
   import { APP_ICON } from "./appIcon";
-  import { promptLines, type GuidePrompt } from "./activeGuide";
+  import { HIGHLIGHT_GLYPH, HIGHLIGHT_KEYS, highlightText, pillRows, promptLines, type GuidePrompt } from "./activeGuide";
 
   // One prompt of the active guide (change `active-guide`) in the mini HUD, the same layout
   // for every kind: exiled's eye, two lines (a bright title, a muted detail) and ✓ ✕. A
@@ -13,6 +13,12 @@
   // the Guide tab on the text. Nothing here is sent to the game.
   // The pill is drawn at its full width whatever the window's size (no max-width tied to
   // the window): a window still at an older view's size must not make it measure narrow.
+  // A place (zone, town, map, content area; change `guide-full-highlights`) lists its
+  // highlights under the title: the first three (not done first, then by priority) with a
+  // glyph per kind, done ones ticked, and "+N" that opens the rest. The rest is laid out
+  // from the start (zero height, hidden), so the width never changes; the page measures
+  // both heights once with the fit, and opening asks Rust for the measured height first
+  // (`hud_guide_expand`, one window move, no new measure), so nothing is cut or flickers.
   let { id, prompt, fading = false }: { id: number; prompt: GuidePrompt; fading?: boolean } = $props();
 
   const lines = $derived.by(() => {
@@ -27,9 +33,15 @@
     return [...lines.filter(Boolean), ...full].join("\n");
   });
 
+  const rows = $derived(pillRows(prompt.highlights ?? []));
+  const allDone = $derived(rows.shown.length > 0 && rows.shown.every((h) => h.done));
+  let expanded = $state(false);
+  let busy = false;
+
   let pill = $state<HTMLElement | null>(null);
   // Measured once per pill, after the fonts are in (a fallback font would measure narrow),
   // on the next frame. No ResizeObserver: the window's resize must never measure again.
+  // The height with every highlight is the short one plus the hidden rows' own heights.
   $effect(() => {
     const el = pill;
     if (!el) return;
@@ -39,13 +51,34 @@
       requestAnimationFrame(() => {
         if (cancelled) return;
         const r = el.getBoundingClientRect();
-        invoke("hud_guide_fit", { id, width: r.width, height: r.height }).catch(() => {});
+        let extra = 0;
+        el.querySelectorAll<HTMLElement>(".row.more").forEach((row) => (extra += row.scrollHeight));
+        invoke("hud_guide_fit", { id, width: r.width, height: r.height, expandedHeight: r.height + extra }).catch(() => {});
       }),
     );
     return () => {
       cancelled = true;
     };
   });
+
+  // Opening: the window grows first (Rust, measured height), then the rows show. Closing:
+  // the rows hide first, then the window shrinks on the next frame.
+  async function toggle() {
+    if (busy) return;
+    busy = true;
+    try {
+      if (!expanded) {
+        const ok = await invoke<boolean>("hud_guide_expand", { id, expanded: true }).catch(() => false);
+        if (ok) expanded = true;
+      } else {
+        expanded = false;
+        await new Promise((r) => requestAnimationFrame(() => r(null)));
+        await invoke("hud_guide_expand", { id, expanded: false }).catch(() => false);
+      }
+    } finally {
+      busy = false;
+    }
+  }
 
   const openGuide = () => invoke("hud_open_guide").catch((e) => console.warn("could not open the guide", e));
   // The prompt stays until one of these (or the log shows it done): ✓ marks the step done
@@ -55,9 +88,33 @@
     invoke("active_guide_dismiss", { key: prompt.key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
 
-<div bind:this={pill} class="pill {prompt.category}" class:fading role="status" {title}>
+{#snippet row(h: (typeof rows.shown)[number], more: boolean)}
+  <li class="row" class:more class:done={h.done} aria-hidden={more && !expanded ? "true" : undefined}>
+    <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-label={t(HIGHLIGHT_KEYS[h.kind])}>{h.done ? "✓" : HIGHLIGHT_GLYPH[h.kind]}</span>
+    <span class="text">{highlightText(h)}</span>
+  </li>
+{/snippet}
+
+<div bind:this={pill} class="pill {prompt.category}" class:list={rows.shown.length > 0} class:expanded class:fading role="status" {title}>
   <img class="eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
-  {#if prompt.guide}
+  {#if rows.shown.length > 0}
+    <div class="copy">
+      {#if prompt.guide}
+        <button class="line head open" onclick={openGuide} title={t("activeGuide.openGuide")} aria-label={`${lines[0]}. ${t("activeGuide.openGuide")}`}>{lines[0]}</button>
+      {:else}
+        <span class="line head">{lines[0]}</span>
+      {/if}
+      <ul class="rows" aria-label={allDone ? t("activeGuide.allDone") : lines[0]}>
+        {#each rows.shown as h (h.id)}{@render row(h, false)}{/each}
+        {#each rows.more as h (h.id)}{@render row(h, true)}{/each}
+      </ul>
+      {#if rows.more.length > 0}
+        <button class="toggle" onclick={toggle} aria-expanded={expanded}>
+          {expanded ? t("activeGuide.less") : t("activeGuide.more", { count: rows.more.length })}
+        </button>
+      {/if}
+    </div>
+  {:else if prompt.guide}
     <button class="copy open" onclick={openGuide} title={t("activeGuide.openGuide")} aria-label={`${lines.filter(Boolean).join(". ")}. ${t("activeGuide.openGuide")}`}>
       <span class="line">{lines[0]}</span>
       <span class="line sub">{lines[1] || "\u00a0"}</span>
@@ -111,6 +168,118 @@
   }
   .fading {
     opacity: 0;
+  }
+  /* A place with highlights: title, rows, "+N"; the acts stay at the top right. */
+  .pill.list {
+    align-items: flex-start;
+    height: auto;
+    min-height: 38px;
+    padding: 5px 6px 5px 5px;
+    border-radius: var(--ui-radius);
+  }
+  .pill.list .eye {
+    margin-top: 1px;
+  }
+  .pill.list .acts {
+    margin-top: -1px;
+  }
+  .head {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    font-weight: 600;
+    letter-spacing: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .head.open {
+    cursor: pointer;
+  }
+  .head.open:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 2px;
+    box-shadow: none;
+  }
+  .rows {
+    display: flex;
+    flex-direction: column;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .row {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    line-height: 16px;
+    font-size: var(--fs-xs, var(--fs-sm));
+    color: var(--text);
+  }
+  /* Laid out from the start for the width; zero height and hidden until opened. */
+  .row.more {
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .expanded .row.more {
+    height: auto;
+    visibility: visible;
+  }
+  .row.done {
+    color: var(--text-muted);
+  }
+  .row.done .text {
+    text-decoration: line-through;
+    text-decoration-color: var(--line-strong);
+  }
+  .glyph {
+    flex: none;
+    width: 12px;
+    text-align: center;
+    color: var(--primary-strong, var(--text-muted));
+    font-size: 11px;
+  }
+  .glyph.reward,
+  .glyph.trial {
+    color: var(--warning, var(--primary-strong));
+  }
+  .glyph.danger,
+  .glyph.boss {
+    color: var(--danger, var(--text));
+  }
+  .row.done .glyph {
+    color: var(--success);
+  }
+  .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 64ch;
+  }
+  .toggle {
+    margin: 1px 0 0 17px;
+    padding: 0;
+    min-height: 0;
+    font: inherit;
+    font-size: var(--fs-xs, var(--fs-sm));
+    letter-spacing: inherit;
+    color: var(--text-muted);
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .toggle:hover {
+    color: var(--text);
+    box-shadow: none;
+  }
+  .toggle:focus-visible,
+  .head.open:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+    border-radius: 4px;
   }
   .eye {
     flex: none;

@@ -29,9 +29,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use domain::{GemAction, GuideStep, GuideStepKind};
 use serde::Serialize;
 
-pub use data::{Gift, Layout, Mechanic, Task, normalize};
+pub use data::{Gift, Highlight, HighlightKind, Layout, Mechanic, Task, normalize};
 pub use queue::Queue;
-pub use screen::{Step, step};
+pub use screen::{Pump, Step, step};
 
 use data::{Campaign, Maps};
 
@@ -145,6 +145,54 @@ pub struct Prompt {
     /// "See in the guide" opens the overlay on the Guide tab.
     pub guide: bool,
     pub body: Body,
+    /// A place's highlights (zone, town, map, content area), not done first, then by
+    /// priority; empty for the other prompts. Refreshed each time the pill is shown.
+    pub highlights: Vec<HighlightView>,
+}
+
+impl Prompt {
+    pub fn new(key: String, category: Category, guide: bool, body: Body) -> Self {
+        Self {
+            key,
+            category,
+            guide,
+            body,
+            highlights: Vec::new(),
+        }
+    }
+
+    /// The area a prompt about a place is about (zone, town, map, content area).
+    pub fn place(&self) -> Option<&str> {
+        match &self.body {
+            Body::Zone { area, .. }
+            | Body::Town { area, .. }
+            | Body::Map { area, .. }
+            | Body::Content { area, .. } => Some(area),
+            _ => None,
+        }
+    }
+}
+
+/// One highlight of a place as the pill and the Guide tab show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HighlightView {
+    pub id: String,
+    pub kind: HighlightKind,
+    pub priority: u8,
+    /// Per overlay language (`en` always).
+    pub text: BTreeMap<String, String>,
+    /// Done from the log (zone gone past, exit or side zone entered, ascended) or ticked by
+    /// the player in the Guide tab.
+    pub done: bool,
+}
+
+/// The place the player is in, with every highlight (the Guide tab's card).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PlaceView {
+    pub area: String,
+    /// `zone`, `town`, `map` or `content`.
+    pub kind: &'static str,
+    pub highlights: Vec<HighlightView>,
 }
 
 /// One objective of a zone in the Guide tab, checked off from the log.
@@ -185,6 +233,8 @@ pub struct CampaignView {
     pub trial: Option<String>,
     /// Prompts shown and still open, newest first.
     pub open: Vec<Prompt>,
+    /// The zone, map or content area the player is in, with all its highlights.
+    pub place: Option<PlaceView>,
 }
 
 /// Classes before ascending; the log writes the ascendancy instead once there is one.
@@ -252,6 +302,8 @@ pub struct ActiveGuide {
     trial_ack: bool,
     /// Prompts shown and not yet done, dismissed or resolved (the Guide tab lists them).
     open: Vec<Prompt>,
+    /// Highlights the player ticked in the Guide tab (by id), kept like `marked`.
+    ticked: HashSet<String>,
 }
 
 /// Most prompts kept open for the Guide tab.
@@ -292,6 +344,7 @@ impl ActiveGuide {
             marked: HashSet::new(),
             trial_ack: false,
             open: Vec::new(),
+            ticked: HashSet::new(),
         }
     }
 
@@ -313,11 +366,13 @@ impl ActiveGuide {
                 let shown = std::mem::take(&mut self.shown);
                 let last_reminder = self.last_reminder;
                 let marked = std::mem::take(&mut self.marked);
+                let ticked = std::mem::take(&mut self.ticked);
                 let epoch = self.epoch + 1;
                 *self = Self::with_data(self.campaign, self.maps);
                 self.shown = shown;
                 self.last_reminder = last_reminder;
                 self.marked = marked;
+                self.ticked = ticked;
                 self.epoch = epoch;
             }
             Signal::Allocated => self.spent = self.spent.saturating_add(1),
@@ -337,6 +392,7 @@ impl ActiveGuide {
                             key: format!("level:{level}"),
                             category: Category::Level,
                             guide: true,
+                            highlights: Vec::new(),
                             body: Body::LevelUp {
                                 level: *level,
                                 points: gained,
@@ -348,8 +404,9 @@ impl ActiveGuide {
             }
             Signal::Zone(area) => self.enter(area, now, live, cfg, &mut out),
         }
-        for p in &out {
+        for p in &mut out {
             self.born.insert(p.key.clone(), self.epoch);
+            self.refresh(p);
         }
         self.prune_open();
         if !live {
@@ -384,8 +441,14 @@ impl ActiveGuide {
         let here = |area: &str| self.area.as_deref().map(normalize) == Some(normalize(area));
         let same_epoch = self.born.get(&prompt.key) == Some(&self.epoch);
         match &prompt.body {
+            // The zone the player is in, even one the route counts as gone past (a hub they
+            // come back to): only ✓ ends it. A zone left is never relevant (the stale pill).
             Body::Zone { area, .. } => {
-                here(area) && self.campaign.find(area).is_some_and(|z| !self.is_done(z))
+                here(area)
+                    && self
+                        .campaign
+                        .find(area)
+                        .is_some_and(|z| !self.marked.contains(&z))
             }
             Body::Town { area, .. } | Body::Map { area, .. } | Body::Content { area, .. } => {
                 here(area)
@@ -488,6 +551,7 @@ impl ActiveGuide {
             key: "idle".into(),
             category: Category::Reminder,
             guide: true,
+            highlights: Vec::new(),
             body,
         };
         // Idle nudges are rarer: at least the idle time apart, whatever the cooldown.
@@ -546,8 +610,122 @@ impl ActiveGuide {
             class: self.class.clone(),
             passives_pending: self.pending_passives(),
             trial: self.open_trial().map(str::to_string),
-            open: self.open.clone(),
+            open: self
+                .open
+                .iter()
+                .cloned()
+                .map(|mut p| {
+                    self.refresh(&mut p);
+                    p
+                })
+                .collect(),
+            place: self.place(),
         }
+    }
+
+    /// The area the log last named.
+    pub fn area(&self) -> Option<&str> {
+        self.area.as_deref()
+    }
+
+    /// Recomputes a place prompt's highlights (what is done changes after it was made).
+    pub fn refresh(&self, prompt: &mut Prompt) {
+        if let Some(area) = prompt.place() {
+            prompt.highlights = self.highlights_of(area);
+        }
+    }
+
+    /// The highlights of `area` (a campaign zone, a map or a content area): not done
+    /// first, then by priority, then in data order.
+    pub fn highlights_of(&self, area: &str) -> Vec<HighlightView> {
+        let (list, zone) = if let Some(z) = self.campaign.find(area) {
+            (&self.campaign.zone(z).highlights, Some(z))
+        } else if let Some(m) = self.maps.map(area) {
+            (&m.highlights, None)
+        } else if let Some(c) = self.maps.content(area) {
+            (&c.highlights, None)
+        } else {
+            return Vec::new();
+        };
+        let mut out: Vec<HighlightView> = list
+            .iter()
+            .map(|h| HighlightView {
+                id: h.id.clone(),
+                kind: h.kind,
+                priority: h.priority,
+                text: h.text.clone(),
+                done: self.highlight_done(h, zone),
+            })
+            .collect();
+        out.sort_by_key(|h| (h.done, h.priority));
+        out
+    }
+
+    fn highlight_done(&self, h: &Highlight, zone: Option<usize>) -> bool {
+        if self.ticked.contains(&h.id) || zone.is_some_and(|z| self.is_done(z)) {
+            return true;
+        }
+        match h.kind {
+            HighlightKind::Exit | HighlightKind::Side => {
+                h.to.as_deref()
+                    .and_then(|to| self.campaign.find(to))
+                    .is_some_and(|to| self.visited.contains(&to))
+            }
+            HighlightKind::Trial if zone.is_some() => {
+                self.class.as_deref().is_some_and(|c| !is_base_class(c))
+            }
+            _ => false,
+        }
+    }
+
+    /// The place the player is in, for the Guide tab's card.
+    fn place(&self) -> Option<PlaceView> {
+        let area = self.area.as_deref()?;
+        let kind = if let Some(z) = self.campaign.find(area) {
+            if self.campaign.zone(z).town {
+                "town"
+            } else {
+                "zone"
+            }
+        } else if self.maps.map(area).is_some() {
+            "map"
+        } else if self.maps.content(area).is_some() {
+            "content"
+        } else {
+            return None;
+        };
+        let name = self
+            .campaign
+            .find(area)
+            .map(|z| self.campaign.zone(z).area.clone())
+            .or_else(|| self.maps.map(area).map(|m| m.area.clone()))
+            .or_else(|| self.maps.content(area).map(|c| c.area.clone()))
+            .unwrap_or_else(|| area.to_string());
+        Some(PlaceView {
+            area: name,
+            kind,
+            highlights: self.highlights_of(area),
+        })
+    }
+
+    /// The player ticked (or unticked) highlight `id` in the Guide tab.
+    pub fn tick_highlight(&mut self, id: &str, done: bool) {
+        if done {
+            self.ticked.insert(id.to_string());
+        } else {
+            self.ticked.remove(id);
+        }
+    }
+
+    /// The highlights the player ticked (for the shell to keep across restarts).
+    pub fn ticked(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.ticked.iter().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    pub fn set_ticked(&mut self, ids: &[String]) {
+        self.ticked = ids.iter().cloned().collect();
     }
 
     fn last_zone(&self) -> Option<usize> {
@@ -609,6 +787,7 @@ impl ActiveGuide {
                     key: format!("zone:{}", normalize(&zone.area)),
                     category: Category::Zone,
                     guide: true,
+                    highlights: Vec::new(),
                     body: Body::Zone {
                         area: zone.area.clone(),
                         act: zone.act,
@@ -632,6 +811,7 @@ impl ActiveGuide {
                 key: format!("map:{}", normalize(&note.area)),
                 category: Category::Map,
                 guide: false,
+                highlights: Vec::new(),
                 body: Body::Map {
                     area: note.area.clone(),
                     layout: note.layout,
@@ -645,6 +825,7 @@ impl ActiveGuide {
                 key: format!("content:{}", normalize(&content.area)),
                 category: Category::Map,
                 guide: false,
+                highlights: Vec::new(),
                 body: Body::Content {
                     area: content.area.clone(),
                     mechanic: content.mechanic,
@@ -691,6 +872,7 @@ impl ActiveGuide {
                         key: format!("side:{}", normalize(side)),
                         category: Category::Reminder,
                         guide: true,
+                        highlights: Vec::new(),
                         body: Body::SkippedSide {
                             from: left.area.clone(),
                             side: c.zone(s).area.clone(),
@@ -710,6 +892,7 @@ impl ActiveGuide {
                 key: format!("waypoint:{}", normalize(&left.area)),
                 category: Category::Reminder,
                 guide: false,
+                highlights: Vec::new(),
                 body: Body::Waypoint {
                     area: left.area.clone(),
                 },
@@ -726,6 +909,7 @@ impl ActiveGuide {
                         key: format!("reward:{}", normalize(&c.zone(z).area)),
                         category: Category::Reminder,
                         guide: true,
+                        highlights: Vec::new(),
                         body,
                     });
                 }
@@ -735,6 +919,7 @@ impl ActiveGuide {
                     key: format!("trial:{}", normalize(trial)),
                     category: Category::Reminder,
                     guide: true,
+                    highlights: Vec::new(),
                     body: Body::Trial {
                         area: trial.to_string(),
                     },
@@ -749,6 +934,7 @@ impl ActiveGuide {
                     next.as_deref().map(normalize).unwrap_or_default()
                 ),
                 category: Category::Zone,
+                highlights: Vec::new(),
                 guide: true,
                 body: Body::Town {
                     area: c.zone(town).area.clone(),

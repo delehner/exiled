@@ -58,6 +58,9 @@ const PILL_MAX: (f64, f64) = (240.0, 40.0);
 /// The guide pill's size until the page reports its drawn one (`hud_guide_fit`); the window
 /// stays hidden until then (or [`GUIDE_SHOW_ANYWAY`]), so the player never sees a resize.
 const GUIDE_SIZE: (f64, f64) = (440.0, 40.0);
+/// The largest guide pill the page may report (logical pixels): a long line, and the
+/// title with every highlight of a busy zone.
+const GUIDE_MAX: (f64, f64) = (1200.0, 320.0);
 /// A pill whose size never arrives is shown at its first size after this long.
 const GUIDE_SHOW_ANYWAY: Duration = Duration::from_millis(500);
 /// Room added to the measured width, so a subpixel difference never cuts the last letter.
@@ -366,6 +369,9 @@ struct GuidePlace {
     shown: bool,
     /// Where its window was last put (position, size; physical pixels).
     rect: ((i32, i32), (u32, u32)),
+    /// The drawn size reported once by the page (logical pixels): width, height with the
+    /// short list, height with every highlight. Expanding reuses it (no new measure).
+    measured: Option<(f64, f64, f64)>,
 }
 
 /// A pill's fit moved the window after a newer pill replaced it (its check passed, then the
@@ -970,6 +976,7 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
         fitted: false,
         shown: false,
         rect: ((px, py), size),
+        measured: None,
     };
     let view = View::Guide(GuidePill { id, prompt });
     if !set_guide_view(app, view.clone(), place) {
@@ -1289,15 +1296,83 @@ pub fn hud_open_guide(app: AppHandle) {
 /// pill's anchor, and shows. Idempotent: ignored for another pill, for a pill already
 /// fitted, and for a size that is not usable, so a re-render can never start a resize loop.
 /// A move the per-second budget dropped is tried again a second later.
+/// `expanded_height`: the pill's height with every highlight shown (the "+N" list), kept
+/// for [`hud_guide_expand`]; the height itself when missing.
 #[tauri::command]
-pub fn hud_guide_fit(app: AppHandle, id: u64, width: f64, height: f64) {
+pub fn hud_guide_fit(
+    app: AppHandle,
+    id: u64,
+    width: f64,
+    height: f64,
+    expanded_height: Option<f64>,
+) {
     if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
         return;
     }
-    fit_guide(&app, id, width, height);
+    let expanded = expanded_height
+        .filter(|h| h.is_finite() && *h >= height)
+        .unwrap_or(height);
+    fit_guide(
+        &app,
+        id,
+        width.min(GUIDE_MAX.0),
+        height.min(GUIDE_MAX.1),
+        expanded.min(GUIDE_MAX.1),
+    );
 }
 
-fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64) {
+/// The player opened (`true`) or closed the pill's full list of highlights: the window
+/// takes the height the page measured with the fit (no new measure, so no loop), in one
+/// move within the per-second budget. Opening grows the window before the page draws the
+/// longer list, and closing shrinks it after the page drew the short one, so nothing is
+/// ever cut or flickers. `false` (the page keeps its state) for another pill, a pill not
+/// fitted yet, or a move the budget refused.
+#[tauri::command]
+pub fn hud_guide_expand(app: AppHandle, id: u64, expanded: bool) -> bool {
+    let Some(hud) = hud_state(&app) else {
+        return false;
+    };
+    let place = {
+        let current = lock(&hud.current);
+        if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
+            return false;
+        }
+        match *lock(&hud.guide) {
+            Some(p) if p.id == id && p.fitted => p,
+            _ => return false,
+        }
+    };
+    let Some((width, short, long)) = place.measured else {
+        return false;
+    };
+    let Some(window) = app.get_webview_window(HUD) else {
+        return false;
+    };
+    let (pos, size) = place.fit(width, if expanded { long } else { short });
+    if (pos, size) == place.rect {
+        return true;
+    }
+    if !move_window(&app, &window, pos, size) {
+        return false;
+    }
+    let redo = {
+        let mut guide = lock(&hud.guide);
+        match guide.as_mut() {
+            Some(p) if p.id == id => {
+                p.rect = (pos, size);
+                None
+            }
+            other => stale_move(other.as_deref(), id),
+        }
+    };
+    if let Some((pos, size)) = redo {
+        move_window(&app, &window, pos, size);
+        return false;
+    }
+    true
+}
+
+fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64, expanded: f64) {
     let Some(hud) = hud_state(app) else {
         return;
     };
@@ -1314,12 +1389,12 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64) {
     let Some(window) = app.get_webview_window(HUD) else {
         return;
     };
-    let (pos, size) = place.fit(width.min(1200.0), height.min(200.0));
+    let (pos, size) = place.fit(width, height);
     if !move_window(app, &window, pos, size) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             sleep(Duration::from_secs(1)).await;
-            fit_guide(&app, id, width, height);
+            fit_guide(&app, id, width, height, expanded);
         });
         return;
     }
@@ -1331,6 +1406,7 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64) {
             Some(p) if p.id == id => {
                 p.fitted = true;
                 p.rect = (pos, size);
+                p.measured = Some((width, height, expanded));
                 None
             }
             other => stale_move(other.as_deref(), id),
@@ -1686,6 +1762,7 @@ mod tests {
             fitted: false,
             shown: false,
             rect: ((780, 216), (660, 60)),
+            measured: None,
         };
         // 500 logical + slack at 150%: wider than the first size, centered on the anchor.
         let ((x, y), (w, h)) = place.fit(500.0, 27.0);
@@ -1697,6 +1774,12 @@ mod tests {
         assert_eq!((x, w), (0, 1920));
         // The same size gives the same place (a second fit would be a no-op anyway).
         assert_eq!(place.fit(500.0, 27.0), place.fit(500.0, 27.0));
+        // Opening the list keeps the width and the top, only the height grows (no flicker:
+        // the pill is drawn from the top-left corner).
+        let ((x2, y2), (w2, h2)) = place.fit(500.0, 120.0);
+        let ((x1, y1), (w1, _)) = place.fit(500.0, 27.0);
+        assert_eq!((x2, y2, w2), (x1, y1, w1));
+        assert_eq!(h2, 180);
     }
 
     #[test]
@@ -1712,6 +1795,7 @@ mod tests {
             fitted: false,
             shown: false,
             rect: ((740, 216), (440, 40)),
+            measured: None,
         };
         // Pill 1's move landed after pill 2 was placed: pill 2's rect goes back.
         assert_eq!(stale_move(Some(&newer), 1), Some(((740, 216), (440, 40))));
@@ -1746,10 +1830,22 @@ mod tests {
                     area: "Clearfell Encampment".into(),
                     next: Some("Clearfell".into()),
                 },
+                highlights: vec![guide::active::HighlightView {
+                    id: "clearfell-encampment:exit".into(),
+                    kind: guide::active::HighlightKind::Exit,
+                    priority: 3,
+                    text: [("en".to_string(), "Next: Clearfell".to_string())].into(),
+                    done: false,
+                }],
             },
         });
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["kind"], "guide");
+        assert_eq!(json["prompt"]["highlights"][0]["kind"], "exit");
+        assert_eq!(
+            json["prompt"]["highlights"][0]["text"]["en"],
+            "Next: Clearfell"
+        );
         assert_eq!(json["prompt"]["body"]["kind"], "town");
         assert_eq!(json["prompt"]["category"], "zone");
     }

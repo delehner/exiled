@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use guide::active::{ActiveGuide, Body, CampaignView, Queue, Signal, Step, step};
+use guide::active::{ActiveGuide, Body, CampaignView, Pump, Signal, Step};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -60,10 +60,9 @@ pub struct ActiveGuideState {
 
 struct Inner {
     guide: ActiveGuide,
-    queue: Queue,
-    /// The prompt on screen (or covered for a moment by the badge, a toast or the game
-    /// being closed) and its pill id.
-    current: Option<(u64, guide::active::Prompt)>,
+    /// The waiting prompts and the one on screen (or covered for a moment by the badge, a
+    /// toast or the game being closed), with its pill id.
+    pump: Pump,
     /// A retry is scheduled; another one is not needed.
     retrying: bool,
 }
@@ -73,8 +72,7 @@ impl Default for ActiveGuideState {
         Self {
             inner: Mutex::new(Inner {
                 guide: ActiveGuide::new(),
-                queue: Queue::default(),
-                current: None,
+                pump: Pump::default(),
                 retrying: false,
             }),
             in_game: Mutex::new(false),
@@ -188,10 +186,12 @@ pub fn on_log_restart(app: &AppHandle) {
     let closed = {
         let mut inner = g.lock();
         let marked = inner.guide.marked();
+        let ticked = inner.guide.ticked();
         inner.guide = ActiveGuide::new();
         inner.guide.set_marked(&marked);
-        inner.queue.clear();
-        inner.current.take()
+        inner.guide.set_ticked(&ticked);
+        inner.pump.queue.clear();
+        inner.pump.take_current()
     };
     if let Some((id, _)) = closed {
         hud::hide_guide(app, id);
@@ -226,7 +226,7 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
             };
             changed |= !matches!(signal, Signal::Allocated | Signal::Unallocated);
             for prompt in inner.guide.observe(&signal, now, live, &cfg, steps) {
-                inner.queue.push(now, prompt);
+                inner.pump.queue.push(now, prompt);
             }
         }
     }
@@ -241,7 +241,7 @@ fn tick(app: &AppHandle) {
         return;
     };
     if !crate::lifecycle::in_game(app) {
-        g.lock().queue.clear();
+        g.lock().pump.queue.clear();
         return;
     }
     let Some(settings) = settings(app) else {
@@ -250,7 +250,7 @@ fn tick(app: &AppHandle) {
     let now = g.now();
     let prompt = g.lock().guide.tick(now, &settings.config());
     if let Some(prompt) = prompt {
-        g.lock().queue.push(now, prompt);
+        g.lock().pump.queue.push(now, prompt);
     }
     // Also closes a prompt the time made irrelevant, and brings back a covered one.
     pump(app);
@@ -270,8 +270,8 @@ fn pump(app: &AppHandle) {
     if settings(app).is_none() {
         let closed = {
             let mut inner = g.lock();
-            inner.queue.clear();
-            inner.current.take()
+            inner.pump.queue.clear();
+            inner.pump.take_current()
         };
         if let Some((id, _)) = closed {
             hud::hide_guide(app, id);
@@ -283,37 +283,13 @@ fn pump(app: &AppHandle) {
     let now = g.now();
     let next = {
         let mut inner = g.lock();
-        let Inner {
-            guide,
-            queue,
-            current,
-            ..
-        } = &mut *inner;
-        queue.retain(|p| guide.relevant(p));
-        let relevant = current.as_ref().is_some_and(|(_, p)| guide.relevant(p));
-        if !relevant
-            && current
-                .as_ref()
-                .is_some_and(|(id, _)| on_screen != Some(*id))
-        {
-            *current = None;
-        }
-        let head_is_a_place = queue.head_is_a_place();
-        let head = queue.peek(now).cloned();
-        step(
-            current.as_ref(),
-            relevant,
-            head.as_ref(),
-            head_is_a_place,
-            on_screen,
-            free,
-        )
+        let Inner { guide, pump, .. } = &mut *inner;
+        pump.next(guide, on_screen, free, now)
     };
     match next {
         Step::Idle => {}
         Step::Wait => retry(app),
         Step::Close(id) => {
-            g.lock().current = None;
             log::info!("active guide: prompt {id} done");
             hud::hide_guide(app, id);
             emit_state(app);
@@ -328,21 +304,19 @@ fn pump(app: &AppHandle) {
                     body_kind(&prompt.body)
                 );
                 let now = g.now();
-                {
+                // Checked again under the lock: the HUD drew it outside the lock, and a zone
+                // entered meanwhile must not leave this (now old) pill on screen.
+                let fits = {
                     let mut inner = g.lock();
-                    if inner.queue.peek(now).is_some_and(|p| p.key == prompt.key) {
-                        inner.queue.pop(now);
-                    }
-                    if inner
-                        .current
-                        .as_ref()
-                        .is_none_or(|(_, p)| p.key != prompt.key)
-                    {
-                        inner.guide.shown(&prompt, now);
-                    }
-                    inner.current = Some((id, prompt));
-                }
+                    let Inner { guide, pump, .. } = &mut *inner;
+                    pump.shown(guide, id, prompt, now)
+                };
                 emit_state(app);
+                if !fits {
+                    log::info!("active guide: prompt {id} outdated as it showed");
+                    hud::hide_guide(app, id);
+                    retry(app);
+                }
             } else {
                 retry(app);
             }
@@ -401,21 +375,24 @@ fn close(app: &AppHandle, key: &str, done: bool) {
         } else {
             inner.guide.dismiss(key);
         }
-        inner.queue.retain(|p| p.key != key);
-        match &inner.current {
-            Some((id, p)) if p.key == key => {
-                let id = *id;
-                inner.current = None;
-                Some(id)
-            }
-            _ => None,
-        }
+        inner.pump.close(key)
     };
     emit_state(app);
     match closed {
         Some(id) => hud::hide_guide(app, id),
         None => pump(app),
     }
+}
+
+/// A tick on a highlight of the Guide tab's card (`id` from the data): done or not. Kept in
+/// memory for the app's run, like the zones marked done.
+#[tauri::command]
+pub fn active_guide_tick(app: AppHandle, id: String, done: bool) {
+    let Some(g) = guide_state(&app) else {
+        return;
+    };
+    g.lock().guide.tick_highlight(&id, done);
+    emit_state(&app);
 }
 
 /// A prompt's kind for the app log (no area, no name).
@@ -439,7 +416,7 @@ fn body_kind(body: &Body) -> &'static str {
 pub fn exited(app: &AppHandle) {
     set_in_game(app, false);
     if let Some(g) = guide_state(app) {
-        g.lock().queue.clear();
+        g.lock().pump.queue.clear();
     }
 }
 

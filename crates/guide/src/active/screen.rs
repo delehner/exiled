@@ -1,7 +1,109 @@
 //! What to do with the prompt on screen: keep it, replace it, close it or bring it back.
 //! Pure: the shell passes what the HUD shows.
 
-use super::Prompt;
+use super::{ActiveGuide, Prompt, Queue};
+
+/// The shell's pump state (`active_guide.rs`): the waiting prompts and the one on screen.
+/// The decision ([`Pump::next`]) is made under the shell's lock; the HUD shows the pill
+/// outside it, and [`Pump::shown`] then checks again, under the lock, that the prompt still
+/// fits: a zone change that came in between must not leave the old zone's pill on screen.
+#[derive(Debug, Default)]
+pub struct Pump {
+    pub queue: Queue,
+    /// The prompt on screen (or covered for a moment) and its pill id.
+    current: Option<(u64, Prompt)>,
+}
+
+impl Pump {
+    pub fn current(&self) -> Option<&(u64, Prompt)> {
+        self.current.as_ref()
+    }
+
+    /// Forgets the prompt on screen (the caller hides its pill).
+    pub fn take_current(&mut self) -> Option<(u64, Prompt)> {
+        self.current.take()
+    }
+
+    /// Closes the prompt `key` if it is the one on screen: its pill id, to hide.
+    pub fn close(&mut self, key: &str) -> Option<u64> {
+        self.queue.retain(|p| p.key != key);
+        match &self.current {
+            Some((id, p)) if p.key == key => {
+                let id = *id;
+                self.current = None;
+                Some(id)
+            }
+            _ => None,
+        }
+    }
+
+    /// The next step for the HUD. `on_screen`: the guide pill the HUD shows; `free`: the
+    /// HUD shows nothing and the overlay is closed. A prompt to show has its highlights
+    /// refreshed (what is done may have changed since it was made).
+    pub fn next(
+        &mut self,
+        guide: &ActiveGuide,
+        on_screen: Option<u64>,
+        free: bool,
+        now: u64,
+    ) -> Step {
+        self.queue.retain(|p| guide.relevant(p));
+        let relevant = self
+            .current
+            .as_ref()
+            .is_some_and(|(_, p)| guide.relevant(p));
+        if !relevant
+            && self
+                .current
+                .as_ref()
+                .is_some_and(|(id, _)| on_screen != Some(*id))
+        {
+            self.current = None;
+        }
+        let head_is_a_place = self.queue.head_is_a_place();
+        let head = self.queue.peek(now).cloned();
+        match step(
+            self.current.as_ref(),
+            relevant,
+            head.as_ref(),
+            head_is_a_place,
+            on_screen,
+            free,
+        ) {
+            Step::Close(id) => {
+                self.current = None;
+                Step::Close(id)
+            }
+            Step::Show(mut p) => {
+                guide.refresh(&mut p);
+                Step::Show(p)
+            }
+            other => other,
+        }
+    }
+
+    /// The HUD showed `prompt` as pill `id`. `false` when the prompt no longer fits (the
+    /// log moved on while the HUD drew it): the caller hides pill `id` at once and pumps
+    /// again. Its cooldown starts here.
+    pub fn shown(&mut self, guide: &mut ActiveGuide, id: u64, prompt: Prompt, now: u64) -> bool {
+        if self.queue.peek(now).is_some_and(|p| p.key == prompt.key) {
+            self.queue.pop(now);
+        }
+        if !guide.relevant(&prompt) {
+            self.current = None;
+            return false;
+        }
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|(_, p)| p.key != prompt.key)
+        {
+            guide.shown(&prompt, now);
+        }
+        self.current = Some((id, prompt));
+        true
+    }
+}
 
 /// What the shell's pump does with the prompt on screen (`active_guide.rs`).
 #[derive(Debug, PartialEq)]
@@ -70,6 +172,7 @@ mod tests {
         crate::active::Prompt {
             key: key.into(),
             category: crate::active::Category::Zone,
+            highlights: Vec::new(),
             guide: true,
             body: if place {
                 Body::Town {

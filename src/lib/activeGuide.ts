@@ -61,6 +61,35 @@ export type PromptBody =
     }
   | { kind: "content"; area: string; mechanic: Mechanic };
 
+/** `guide::active::HighlightKind`. */
+export type HighlightKind =
+  | "boss"
+  | "quest"
+  | "item"
+  | "reward"
+  | "trial"
+  | "waypoint"
+  | "exit"
+  | "side"
+  | "npc"
+  | "loot"
+  | "mechanic"
+  | "danger"
+  | "layout"
+  | "content";
+
+/** `guide::active::HighlightView`: one thing worth knowing about a place. */
+export interface HighlightView {
+  id: string;
+  kind: HighlightKind;
+  /** 1 is the most important. */
+  priority: number;
+  /** Per overlay language; `en` always. */
+  text: Record<string, string>;
+  /** Done from the log or ticked in the Guide tab. */
+  done: boolean;
+}
+
 /** `guide::active::Prompt`. */
 export interface GuidePrompt {
   key: string;
@@ -68,6 +97,15 @@ export interface GuidePrompt {
   /** "See in the guide" opens the overlay on the Guide tab. */
   guide: boolean;
   body: PromptBody;
+  /** A place's highlights, not done first, then by priority (empty for other prompts). */
+  highlights: HighlightView[];
+}
+
+/** `guide::active::PlaceView`: the place the player is in, for the Guide tab's card. */
+export interface PlaceView {
+  area: string;
+  kind: "zone" | "town" | "map" | "content";
+  highlights: HighlightView[];
 }
 
 /** `guide::active::ZoneView`. */
@@ -95,6 +133,8 @@ export interface GuideState {
     trial: string | null;
     /** Prompts shown and still pending, newest first. */
     open: GuidePrompt[];
+    /** The zone, map or content area the player is in, with every highlight. */
+    place: PlaceView | null;
   };
 }
 
@@ -136,6 +176,54 @@ export const MECHANIC_KEYS: Record<Mechanic, MessageKey> = {
   tower: "activeGuide.content.tower",
   unique_map: "activeGuide.content.uniqueMap",
 };
+
+/** Highlights the pill shows before its "+N". */
+export const PILL_ROWS = 3;
+
+/** The small glyph the pill and the Guide tab draw before a highlight, per kind. */
+export const HIGHLIGHT_GLYPH: Record<HighlightKind, string> = {
+  boss: "☠",
+  quest: "!",
+  item: "◆",
+  reward: "★",
+  trial: "⚑",
+  waypoint: "◈",
+  exit: "→",
+  side: "↳",
+  npc: "☺",
+  loot: "¤",
+  mechanic: "⚙",
+  danger: "⚠",
+  layout: "▦",
+  content: "✦",
+};
+
+export const HIGHLIGHT_KEYS: Record<HighlightKind, MessageKey> = {
+  boss: "activeGuide.kind.boss",
+  quest: "activeGuide.kind.quest",
+  item: "activeGuide.kind.item",
+  reward: "activeGuide.kind.reward",
+  trial: "activeGuide.kind.trial",
+  waypoint: "activeGuide.kind.waypoint",
+  exit: "activeGuide.kind.exit",
+  side: "activeGuide.kind.side",
+  npc: "activeGuide.kind.npc",
+  loot: "activeGuide.kind.loot",
+  mechanic: "activeGuide.kind.mechanic",
+  danger: "activeGuide.kind.danger",
+  layout: "activeGuide.kind.layout",
+  content: "activeGuide.kind.content",
+};
+
+/** A highlight in the overlay's language, else English (the data has en and pt-BR always). */
+export function highlightText(h: HighlightView, locale: string = i18n.locale): string {
+  return h.text[locale] ?? h.text.en ?? "";
+}
+
+/** The pill's rows: the first `PILL_ROWS` and how many more the "+N" opens. */
+export function pillRows(highlights: HighlightView[]): { shown: HighlightView[]; more: HighlightView[] } {
+  return { shown: highlights.slice(0, PILL_ROWS), more: highlights.slice(PILL_ROWS) };
+}
 
 /** One objective in words ("Defeat The Devourer"). */
 export function taskText(task: GuideTask): string {
