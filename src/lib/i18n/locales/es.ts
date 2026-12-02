@@ -57,6 +57,7 @@ export const es: Catalog = {
   "hub.instant.tag": "Compra instantánea",
   "hub.instant.tip": "Pestaña de mercader del vendedor: cómpralo en su guarida sin susurro.",
   "number.clamped": "Ajustado de {from} a {to} (el rango permitido)",
+  "number.pasted": "\"{from}\" pegado como {to}",
   "settings.trade.short": "Envía: búsqueda del objeto al sitio de trade · solo con tu clic",
   "settings.log.short": "Lee: Client.txt, solo lectura · nada sale de tu PC",
   "settings.copyItem.short": "Envía: un Ctrl+C al juego · lee el portapapeles una vez · solo con tu tecla",

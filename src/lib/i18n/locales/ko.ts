@@ -57,6 +57,7 @@ export const ko: Catalog = {
   "hub.instant.tag": "즉시 구매",
   "hub.instant.tip": "판매자의 상인 탭: 귓속말 없이 은신처에서 구매합니다.",
   "number.clamped": "{from}에서 {to}(으)로 조정됨 (허용 범위)",
+  "number.pasted": "\"{from}\"을(를) {to}(으)로 붙여 넣음",
   "settings.trade.short": "전송: 거래 사이트로 아이템 검색 · 클릭할 때만",
   "settings.log.short": "읽기: Client.txt, 읽기 전용 · 내 PC 밖으로 나가지 않음",
   "settings.copyItem.short": "전송: 게임에 Ctrl+C 한 번 · 클립보드 한 번 읽기 · 키를 누를 때만",

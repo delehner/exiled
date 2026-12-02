@@ -57,6 +57,7 @@ export const ptBR: Catalog = {
   "hub.instant.tag": "Compra instantânea",
   "hub.instant.tip": "Aba de mercador do vendedor: compre no hideout dele, sem sussurro.",
   "number.clamped": "Ajustado de {from} para {to} (a faixa permitida)",
+  "number.pasted": "\"{from}\" colado como {to}",
   "settings.trade.short": "Envia: busca do item ao site de trade · só no seu clique",
   "settings.log.short": "Lê: Client.txt, só leitura · nada sai do seu PC",
   "settings.copyItem.short": "Envia: um Ctrl+C ao jogo · lê a área de transferência uma vez · só na sua tecla",

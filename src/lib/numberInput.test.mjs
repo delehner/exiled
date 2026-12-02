@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clamp, commit, decimalSeparator, format, parse, sanitize } from "./numberInput.ts";
+import { clamp, commit, decimalSeparator, format, parse, pasteInto, sanitize } from "./numberInput.ts";
 
 const whole = { min: 0, max: 1_000_000_000 };
 const money = { min: 0, max: 10_000_000, decimals: 2 };
@@ -49,22 +49,39 @@ test('typing "1" "." "5" "0" "0" stays 1.5, never 1500', () => {
   assert.deepEqual(values, [1, 1, 1.5, 1.5, 1.5]);
 });
 
-test("paste: guess only when it is unambiguous, else the locale decides", () => {
+test("paste: a lone separator is grouping only before exactly three digits", () => {
+  // Both separators: the last is decimal.
   assert.equal(sanitize("1,500.25", money, ".", "paste"), "1500.25");
-  assert.equal(sanitize("1,500.25", money, ",", "paste"), "1500,25");
   assert.equal(sanitize("1.500,25", money, ",", "paste"), "1500,25");
-  assert.equal(sanitize("1.500,25", money, ".", "paste"), "1500.25");
   assert.equal(sanitize("1.000.000", money, ".", "paste"), "1000000");
-  // An empty or zero integer part: always decimal.
+  // Lone separator, not three digits after: decimal in any locale.
+  assert.equal(sanitize("12.5", money, ",", "paste"), "12,5"); // pt-BR "12.5" → 12.5, not 125
+  assert.equal(sanitize("2,5", money, ".", "paste"), "2.5"); // en "2,5" → 2.5, not 25
+  assert.equal(sanitize(".25", money, ".", "paste"), ".25");
   assert.equal(sanitize("0.125", money, ",", "paste"), "0,12");
-  assert.equal(sanitize(".5", money, ",", "paste"), ",5");
   assert.equal(sanitize("0,125", money, ".", "paste"), "0.12");
-  // Ambiguous: the locale's separator is decimal, the other is grouping.
+  // Lone separator before exactly three digits, after a real integer part: grouping.
   assert.equal(sanitize("1.500", money, ",", "paste"), "1500");
-  assert.equal(sanitize("1.500", money, ".", "paste"), "1.50");
-  assert.equal(sanitize("12.345", money, ".", "paste"), "12.34");
-  assert.equal(sanitize("1.500", whole, ",", "paste"), "1500");
-  assert.equal(sanitize("1.500", whole, ".", "paste"), "1");
+  assert.equal(sanitize("1.500", money, ".", "paste"), "1500");
+  assert.equal(sanitize("2,000", money, ".", "paste"), "2000");
+});
+
+test("paste into a whole-number field: grouping or a cut, with a notice", () => {
+  assert.deepEqual(pasteInto("", 0, 0, "1.500", whole, ","), { text: "1500", caret: 4, notice: true });
+  assert.deepEqual(pasteInto("", 0, 0, "2,5", whole, "."), { text: "2", caret: 1, notice: true });
+  assert.deepEqual(pasteInto("", 0, 0, "42", whole, "."), { text: "42", caret: 2, notice: false });
+});
+
+test("paste in the middle never joins digits across the pasted separator", () => {
+  // ".25" after "1500": 1500.25, not 150025.
+  assert.equal(pasteInto("1500", 4, 4, ".25", money, ".").text, "1500.25");
+  assert.equal(parse(pasteInto("1500", 4, 4, ".25", money, ",").text), 1500.25);
+  // Digits pasted after an existing decimal stay decimals (cut to the precision).
+  assert.equal(pasteInto("1,5", 3, 3, "00", money, ",").text, "1,50");
+  // Replacing a selection.
+  assert.equal(pasteInto("999", 0, 3, "12.5", money, ",").text, "12,5");
+  // A second decimal point pasted into a decimal number is ignored.
+  assert.equal(pasteInto("1.5", 3, 3, "0.25", money, ".").text, "1.50");
 });
 
 test("parse never gives NaN", () => {
