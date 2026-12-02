@@ -400,6 +400,37 @@ mod tests {
         assert!(c.zones.len() >= 85 && m.maps.len() >= 71 && m.content.len() >= 43);
     }
 
+    /// The pill draws each highlight on one line, at most 90ch wide (`GuidePill.svelte`):
+    /// a text wider than that (wide CJK characters count twice) would be cut with "…".
+    /// Lists every such text.
+    #[test]
+    fn pill_rows_fit_on_one_line() {
+        const PILL_CH: usize = 90;
+        let wide = |c: char| matches!(c as u32, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6);
+        let width = |t: &str| {
+            t.chars()
+                .map(|c| if wide(c) { 2 } else { 1 })
+                .sum::<usize>()
+        };
+        let c = Campaign::parse(CAMPAIGN).expect("campaign.json");
+        let m = Maps::parse(MAPS).expect("maps.json");
+        let all = c
+            .zones
+            .iter()
+            .flat_map(|z| &z.highlights)
+            .chain(m.maps.iter().flat_map(|n| &n.highlights))
+            .chain(m.content.iter().flat_map(|x| &x.highlights));
+        let cut: Vec<String> = all
+            .flat_map(|h| {
+                h.text
+                    .iter()
+                    .filter(|(_, t)| width(t) > PILL_CH)
+                    .map(|(lang, t)| format!("{} {lang} ({}): {t}", h.id, width(t)))
+            })
+            .collect();
+        assert!(cut.is_empty(), "cut in the pill:\n{}", cut.join("\n"));
+    }
+
     #[test]
     fn names_match_ignoring_case_spaces_and_the() {
         assert_eq!(normalize("  The  Grelwood "), "grelwood");

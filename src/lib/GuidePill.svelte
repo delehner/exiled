@@ -92,7 +92,7 @@
 {#snippet row(h: (typeof rows.shown)[number], more: boolean)}
   <li class="row" class:more class:done={h.done} aria-hidden={more && !expanded ? "true" : undefined}>
     <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-label={t(HIGHLIGHT_KEYS[h.kind])}>{h.done ? "✓" : HIGHLIGHT_GLYPH[h.kind]}</span>
-    <span class="text">{highlightText(h)}</span>
+    <span class="text" title={highlightText(h)}>{highlightText(h)}</span>
   </li>
 {/snippet}
 
@@ -212,10 +212,15 @@
     padding: 0;
     list-style: none;
   }
+  /* Every row is one line (the window height is measured once: a row must never wrap,
+     also after a tick reorders them); the full text is in its title. 90ch fits every
+     highlight of the data (crates/guide data test `pill_rows_fit_on_one_line`). */
   .row {
     display: flex;
     align-items: baseline;
     gap: 5px;
+    white-space: nowrap;
+    height: 16px;
     line-height: 16px;
     font-size: var(--fs-xs, var(--fs-sm));
     color: var(--text);
@@ -256,9 +261,11 @@
     color: var(--success);
   }
   .text {
+    min-width: 0;
     overflow: hidden;
+    white-space: nowrap;
     text-overflow: ellipsis;
-    max-width: 64ch;
+    max-width: 90ch;
   }
   .toggle {
     margin: 1px 0 0 17px;
