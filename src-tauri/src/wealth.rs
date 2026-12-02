@@ -8,7 +8,9 @@
 //!
 //! Policy: there is no allowed way to read the stash (no memory or screen reading; GGG's
 //! account stash OAuth needs an approved app), so the currency counts are typed by the
-//! player. The gear value is the last build price already in memory. A snapshot is taken
+//! player. The gear value is what the active character's equipped (captured) items are
+//! worth: per slot, the captured gear's last price run or the F2 price of the item put in
+//! it, already in memory (never the build's target price). A snapshot is taken
 //! only on the player's click and asks poe2scout for rates (refreshed when stale); never a
 //! trade search, never the clipboard. Nothing leaves the machine.
 
@@ -103,23 +105,12 @@ pub struct WealthView {
     last_counts: BTreeMap<String, u64>,
     /// When each count was last set (typed, or taken from a copied stack).
     held: BTreeMap<String, HeldCount>,
-    /// The gear value the next snapshot takes, from the last build price (automatic).
-    gear: Option<GearLine>,
+    /// The gear value the next snapshot takes, from the equipped items (automatic);
+    /// `None` without poe2scout rates.
+    gear: Option<pricing::GearValue>,
 }
 
-/// The gear line of Wealth: nothing to type, it comes from "Price this build".
-#[derive(Serialize)]
-pub struct GearLine {
-    /// Recommended total, in `unit`.
-    value: f64,
-    unit: String,
-    /// Slots without a price in `value`.
-    missing: usize,
-    /// When the build price ended (Unix seconds).
-    priced_at: Option<u64>,
-}
-
-fn view(league: &str, log: &WealthLog, gear: Option<GearLine>) -> WealthView {
+fn view(league: &str, log: &WealthLog, gear: Option<pricing::GearValue>) -> WealthView {
     let part = log.view_of(league);
     let mut currencies: Vec<String> = pricing::wealth_currencies().map(String::from).collect();
     // Currencies set from a copied stack (essences, omens...) join the form.
@@ -170,28 +161,30 @@ async fn selected_league(state: &Arc<State>) -> Result<String, WealthError> {
     Ok(league)
 }
 
-/// The gear line of `league`: the last build price only when it is of that league.
-fn gear_line(state: &State, league: &str) -> Option<GearLine> {
-    let cost = state.builds.current_cost(Some(league))?;
-    Some(GearLine {
-        value: cost.totals.recommended.value,
-        unit: cost.unit.clone()?,
-        missing: cost.totals.recommended.missing,
-        priced_at: Some(cost.priced_at).filter(|t| *t > 0),
-    })
+/// What the active character's equipped items are worth in `league` (see
+/// `pricing::Snapshot::gear_value`): the captured gear's last price run of that league,
+/// else each item's F2 price. No request beyond the poe2scout refresh a snapshot makes.
+async fn gear_line(state: &State, league: &str) -> Option<pricing::GearValue> {
+    let snap = state.pricer.rates_snapshot().await?;
+    if !same_league(Some(&snap.league), league) {
+        return None;
+    }
+    let equipped = state.gear.equipped();
+    let cost = state.builds.current_gear_cost(Some(league));
+    Some(snap.gear_value(&equipped, cost.as_ref()))
 }
 
 #[tauri::command]
 pub async fn get_wealth(state: tauri::State<'_, Arc<State>>) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
-    let gear = gear_line(&state, &league);
+    let gear = gear_line(&state, &league).await;
     let log = lock(&state.wealth.log).clone();
     Ok(view(&league, &log, gear))
 }
 
-/// Takes a snapshot now: the typed `counts` at poe2scout's prices and the last build
-/// price as the gear value. On the player's click only.
+/// Takes a snapshot now: the typed `counts` at poe2scout's prices and the equipped items'
+/// value as the gear. On the player's click only.
 #[tauri::command]
 pub async fn add_wealth_snapshot(
     state: tauri::State<'_, Arc<State>>,
@@ -199,10 +192,11 @@ pub async fn add_wealth_snapshot(
 ) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
-    let gear = state.builds.current_cost(Some(&league));
+    let equipped = state.gear.equipped();
+    let gear_cost = state.builds.current_gear_cost(Some(&league));
     let snapshot = state
         .pricer
-        .wealth_snapshot(counts, gear.as_ref())
+        .wealth_snapshot(counts, &equipped, gear_cost.as_ref())
         .await
         .map_err(WealthError::from)?;
     // Valued with the selected league's prices only (Settings may change meanwhile).
@@ -217,7 +211,8 @@ pub async fn add_wealth_snapshot(
             part.push(snapshot);
         })
         .await?;
-    Ok(view(&league, &log, gear_line(&state, &league)))
+    let gear = gear_line(&state, &league).await;
+    Ok(view(&league, &log, gear))
 }
 
 /// A Wealth error: the English text (for logs and as a fallback) and, when the overlay
@@ -455,5 +450,6 @@ pub async fn delete_wealth_snapshot(
             log.league_mut(&league).remove(at);
         })
         .await?;
-    Ok(view(&league, &log, gear_line(&state, &league)))
+    let gear = gear_line(&state, &league).await;
+    Ok(view(&league, &log, gear))
 }

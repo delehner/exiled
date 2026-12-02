@@ -24,15 +24,17 @@ mod to_domain;
 
 pub use build_cost::saved::{SavedBuildPrice, SavedBuildPrices, code_hash};
 pub use build_cost::{
-    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, PROGRESSION_MIN_FRACTION, PerTier,
-    PriceMode, PriceSource, ProgressionStat, SlotCost, Tier, TierOutcome, TierTotal, now_secs,
-    progression_fraction,
+    BuildCost, BuildCostOptions, BuildProgress, BuildSlot, Doubt, MIN_LISTINGS,
+    PROGRESSION_MIN_FRACTION, PerTier, PriceMode, PriceSource, ProgressionStat, ROBUST_RANK,
+    RobustPrice, SCATTER, STRONG_LISTINGS, SlotCost, Tier, TierOutcome, TierTotal, now_secs,
+    progression_fraction, robust_price, sanity_cap,
 };
 pub use filters::{GroupFilter, RangeFilter, StatFilter, ToggleFilter, TradeFilters, TradeRarity};
 pub use page::{ListedMod, ListingsPage, SellerStatus, TradeListing};
 pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
 pub use wealth::{
-    HeldCount, LeagueWealth, StackMode, WealthLog, WealthSnapshot, wealth_currencies,
+    EquippedSlot, GearSource, GearValue, HeldCount, LeagueWealth, StackMode, WealthLog,
+    WealthSnapshot, wealth_currencies,
 };
 
 use std::collections::HashMap;
@@ -208,6 +210,11 @@ pub struct Quote {
     /// own Exalted Orb pair) or `"divine"` (the overview's divine price at the divine rate);
     /// `None` for the Divine and Exalted Orbs, priced by the rate itself.
     pub ninja_pair: Option<String>,
+    /// Trade quotes: the prices of the listings the quote is based on, cheapest first, in
+    /// `unit` (empty for other sources). The build cost takes its robust price from them
+    /// (`build_cost::robust_price`); never sent to the view.
+    #[serde(skip)]
+    pub samples: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -262,6 +269,7 @@ impl Snapshot {
             fetched_at: None,
             ninja_unreachable: false,
             ninja_pair: None,
+            samples: Vec::new(),
         })
     }
 
@@ -787,6 +795,7 @@ impl Pricer {
                 fetched_at: None,
                 ninja_unreachable: false,
                 ninja_pair: None,
+                samples: Vec::new(),
             });
         }
         let loaded = match self.ninja.get(&league).await {
@@ -1376,6 +1385,7 @@ mod tests {
                     fetched_at: None,
                     ninja_unreachable: false,
                     ninja_pair: None,
+                    samples: Vec::new(),
                     source: "fake".into(),
                     source_url: None,
                     league: req.league.to_string(),

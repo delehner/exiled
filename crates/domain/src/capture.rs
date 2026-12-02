@@ -136,6 +136,11 @@ impl CharacterId {
 pub struct CapturedItem {
     pub item: Item,
     pub captured_at: u64,
+    /// The F2 price check's price of this very item, when the player put it in the slot
+    /// with "Use as my current item" after it was priced (Wealth's gear value). A capture
+    /// press never prices: `None` then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<crate::Price>,
 }
 
 /// The gear captured for one character.
@@ -300,6 +305,7 @@ impl GearStore {
                 CapturedItem {
                     item: item.clone(),
                     captured_at: now,
+                    price: None,
                 },
             );
             gear.empty.remove(slot);
@@ -349,6 +355,19 @@ impl GearStore {
             .map(CharacterGear::id)
             .ok_or(UseError::NoCharacter)?;
         self.use_item_for(&id, slot, item, now)
+    }
+
+    /// Records the F2 price of the item now in `slot` of `name`'s gear (after
+    /// [`GearStore::use_item_for`] put it there); nothing when the slot is empty.
+    pub fn set_price(&mut self, name: &str, slot: &str, price: Option<crate::Price>) {
+        if let Some(c) = self
+            .characters
+            .iter_mut()
+            .find(|c| c.name == name)
+            .and_then(|g| g.slots.get_mut(slot))
+        {
+            c.price = price;
+        }
     }
 
     /// The same for `id`, creating the character's record (and making it the active one)
