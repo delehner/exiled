@@ -579,7 +579,8 @@ const listing = (i: number) => ({
     { kind: "explicit", text: `+${36 + (i % 5)}% to Lightning Resistance` },
     { kind: "explicit", text: "+14 to Intelligence" },
   ],
-  can_whisper: i !== 4,
+  can_whisper: i % 2 === 1 && i !== 5,
+  instant_buyout: i % 2 === 0,
 });
 const listingsPage = (shown: number) => ({
   league: LEAGUE,

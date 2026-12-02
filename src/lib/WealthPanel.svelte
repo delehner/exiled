@@ -22,7 +22,11 @@
   import { gameName } from "./i18n/gameNames.svelte";
   import { commandErrorText, errorCode } from "./i18n/errors";
   import type { WealthSnapshot, WealthView } from "./types";
-  import { deferDestructive, flush, isPending, undo } from "./undo.svelte";
+  import NumberField from "./ui/NumberField.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
+
+  /** The most of one currency a snapshot takes (the backend refuses more: wealth.rs). */
+  const MAX_COUNT = 1_000_000_000;
 
   let {
     clickThrough,
@@ -31,7 +35,7 @@
   }: { clickThrough: boolean; onopenbuild: () => void; onopensettings: () => void } = $props();
 
   let data = $state<WealthView | null>(null);
-  let counts = $state<Record<string, string>>({});
+  let counts = $state<Record<string, number | null>>({});
   let busy = $state(false);
   let error = $state<string | null>(null);
   /** No league decidable (blank setting, two leagues running): Wealth shows nothing else. */
@@ -54,7 +58,7 @@
       .then((v) => {
         data = v;
         noLeague = false;
-        counts = Object.fromEntries(v.currencies.map((c) => [c, v.last_counts[c] ? String(v.last_counts[c]) : ""]));
+        counts = Object.fromEntries(v.currencies.map((c) => [c, v.last_counts[c] || null]));
       })
       .catch(fail);
   });
@@ -69,19 +73,15 @@
   // league selected in Settings, so no other league's snapshots or counts reach here.
   const league = $derived(data?.league ?? "");
   const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
-  // A snapshot whose delete can still be undone is shown as gone (src/lib/undo.svelte.ts).
-  const snapshots = $derived(
-    (data?.snapshots ?? []).filter((s) => sameLeague(s.league, league) && !isPending(`wealth:${s.at}`)),
-  );
+  const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
 
-  /** Parsed counts; null when one is not a whole number ≥ 0. */
+  /** The counts to send: whole numbers from 0 to MAX_COUNT (NumberField never holds
+   * anything else); null when one is somehow not, so "Add" stays off. */
   const parsed = $derived.by(() => {
     const out: Record<string, number> = {};
-    for (const [name, text] of Object.entries(counts)) {
-      const t = text.trim();
-      if (!t) continue;
-      const n = Number(t);
-      if (!Number.isInteger(n) || n < 0) return null;
+    for (const [name, n] of Object.entries(counts)) {
+      if (n === null || n === undefined) continue;
+      if (!Number.isInteger(n) || n < 0 || n > MAX_COUNT) return null;
       if (n > 0) out[name] = n;
     }
     return out;
@@ -92,7 +92,6 @@
     busy = true;
     error = null;
     try {
-      await flush("wealth:");
       data = await invoke<WealthView>("add_wealth_snapshot", { counts: parsed });
     } catch (e) {
       fail(e);
@@ -101,24 +100,13 @@
     }
   }
 
-  function remove(at: number) {
-    void deferDestructive(`wealth:${at}`, t("undo.wealth"), async () => {
+  async function remove(at: number) {
+    try {
       data = await invoke<WealthView>("delete_wealth_snapshot", { at });
-    }, { onError: fail });
+    } catch (e) {
+      fail(e);
+    }
   }
-
-  // A snapshot deleted from another instance of this view (the toast outlives it): read the
-  // snapshots again, leaving the counts being typed alone.
-  let revisionSeen = undo.revision;
-  $effect(() => {
-    const r = undo.revision;
-    if (r === revisionSeen) return;
-    revisionSeen = r;
-    invoke<WealthView>("get_wealth")
-      .then((v) => (data = v))
-      .catch(() => {});
-  });
-
 
   /** A snapshot value (in its own base unit) in `to`: divines at that snapshot's divine price
    * (same league), other units at today's rates of this league only; null when unknown. */
@@ -308,7 +296,7 @@
           <span class="txt"><span class="nm">{name}</span>
           {#if data?.held[name]}<small class="age" title={dateTime(data.held[name].at)}>{t("wealth.updated", { age: ageOf(new Date(data.held[name].at * 1000).toISOString(), i18n.locale) ?? "" })}</small>{/if}</span>
         </span>
-        <input type="text" inputmode="numeric" size="6" placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
+        <NumberField min={0} max={MAX_COUNT} size={6} placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
       </label>
     {/each}
     <div class="actions">
@@ -338,7 +326,7 @@
               <Money amount={val(s.gear, s)} unit={shownUnit} fineDivines />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
             </td>
             <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} fineDivines /></td>
-            <td><IconAction icon="trash" tone="danger" size={14} label={t("wealth.delete", { date: dateTime(s.at) })} onclick={() => remove(s.at)} /></td>
+            <td><ConfirmAction size={14} label={t("wealth.delete", { date: dateTime(s.at) })} testid="delete-snapshot" onconfirm={() => remove(s.at)} /></td>
           </tr>
         {/each}
       </tbody>
@@ -529,7 +517,7 @@
     overflow: hidden;
     overflow-wrap: break-word;
   }
-  .counts input {
+  .counts :global(input.num) {
     flex: none;
     box-sizing: border-box;
     width: 64px;

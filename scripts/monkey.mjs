@@ -1,0 +1,309 @@
+// Monkey test of the overlay (change inputs-monkey-hideout): opens every view of the design
+// preview (design/preview, the Tauri API mocked, nothing reaches the game or the network) in
+// headless Chromium and, for N seeded iterations per view, clicks random controls, types and
+// pastes junk (unicode, emoji, very long text, negatives, 1e309, NaN), presses keys and
+// resizes. It fails on:
+//   - a console error, a Svelte dev warning or an uncaught exception;
+//   - "NaN", "undefined" or "[object Object]" in the visible text;
+//   - the page wider than the viewport (horizontal overflow);
+//   - a numeric field holding anything but a number after it loses focus;
+//   - the two-step confirm (ConfirmAction) not going back after Esc or Cancel.
+//
+//   npm run monkey                    seed 1, 60 iterations per view
+//   MONKEY_SEED=7 MONKEY_ITER=200 npm run monkey
+//   MONKEY_VIEWS=wealth,settings npm run monkey
+//   MONKEY_OUT=dir                    screenshot of each failure there
+//
+// The same seed replays the same actions, so a failure reproduces with the seed it prints.
+import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const SEED = Number(process.env.MONKEY_SEED ?? 1) >>> 0;
+const ITER = Number(process.env.MONKEY_ITER ?? 60);
+const PORT = Number(process.env.MONKEY_PORT ?? 1431);
+const OUT = process.env.MONKEY_OUT ?? "";
+const ONLY = (process.env.MONKEY_VIEWS ?? "").split(",").filter(Boolean);
+
+/** Every screen of the preview (design/preview/main.ts), each in a locale. */
+const VIEWS = [
+  ["price", "view=price&locale=pt-BR"],
+  ["price-filters", "view=price&panel=filters&locale=en"],
+  ["listings", "view=price&panel=listings&locale=pt-BR"],
+  ["buy", "view=price&panel=buy&locale=ru"],
+  ["build", "view=build&gear=saved&locale=pt-BR"],
+  ["craft", "view=craft&locale=en"],
+  ["craft-start", "view=craft-start&locale=pt-BR"],
+  ["guide", "view=guide&locale=pt-BR"],
+  ["upgrades", "view=upgrades&locale=es"],
+  ["filter", "view=filter&locale=pt-BR"],
+  ["wealth", "view=wealth&gear=saved&locale=pt-BR"],
+  ["wealth-en", "view=wealth&locale=en"],
+  ["settings", "view=settings&locale=pt-BR"],
+  ["settings-pseudo", "view=settings&locale=pseudo"],
+  ["agent", "view=agent&locale=ja"],
+  ["launcher", "view=launcher&locale=pt-BR"],
+].filter(([name]) => ONLY.length === 0 || ONLY.includes(name));
+
+// Junk for numeric fields and for text fields. Text fields never get "NaN" or "undefined":
+// some echo what was typed (the assistant's prompt), which would trip the text check.
+const NUMERIC_JUNK = ["0dsadasd", "NaN", "1e309", "-5", "-0", "Infinity", "12,5", "3.14159", "１２３", "٣", "9".repeat(400), "🙂", "  42  ", "+7", "0x1F", "1_000", "—"];
+const TEXT_JUNK = ["🙂🔥💥", "ação ñ 中文 한국어 日本語", "x".repeat(600), "W".repeat(80), "-12", "1e309", "<b>hi</b>", "'; DROP TABLE x; --", "‮evil", "a\u0000b", "   "];
+const KEYS = ["Tab", "Enter", "Escape", "ArrowDown", "ArrowUp", "Backspace", "Delete", "Space", "Home", "End", "Shift+Tab"];
+
+/** mulberry32: a small seeded PRNG, so a run replays from its seed. */
+function rng(seed) {
+  let a = seed || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash(text) {
+  let h = 2166136261;
+  for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+
+async function startPreview() {
+  const vite = spawn(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "--config", "design/preview/vite.config.ts", "--port", String(PORT), "--strictPort", "--bypass-lock"], {
+    cwd: root,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
+  let log = "";
+  vite.stdout.on("data", (d) => (log += d));
+  vite.stderr.on("data", (d) => (log += d));
+  const url = `http://127.0.0.1:${PORT}/design/preview/`;
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(url)).ok) return { vite, url };
+    } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  stop(vite);
+  throw new Error(`the preview did not start:\n${log}`);
+}
+
+function stop(vite) {
+  try {
+    if (process.platform === "win32") vite.kill();
+    else process.kill(-vite.pid, "SIGTERM");
+  } catch {}
+}
+
+/** The invariants, checked in the page. Returns a list of problems. */
+function checkPage() {
+  const problems = [];
+  const text = document.body.innerText;
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\[object Object\]/]) {
+    const m = text.match(bad);
+    if (m) {
+      const at = text.indexOf(m[0]);
+      problems.push(`visible text has "${m[0]}": …${text.slice(Math.max(0, at - 40), at + 40).replace(/\s+/g, " ")}…`);
+    }
+  }
+  const doc = document.documentElement;
+  if (doc.scrollWidth > window.innerWidth + 1) {
+    const wide = [...document.querySelectorAll("body *")]
+      .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && e.getClientRects().length)
+      .map((e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : ""}`)
+      .slice(-3);
+    problems.push(`page is ${doc.scrollWidth}px wide in a ${window.innerWidth}px viewport (${wide.join(", ")})`);
+  }
+  for (const input of document.querySelectorAll("input.num, input[type=number]")) {
+    if (input === document.activeElement) continue;
+    const v = input.value;
+    if (v !== "" && !/^-?\d+([.,]\d+)?$/.test(v)) problems.push(`numeric field ${input.getAttribute("aria-label") ?? input.id ?? ""} holds "${v.slice(0, 40)}" after blur`);
+  }
+  return problems;
+}
+
+/** Visible, enabled controls the monkey may use, tagged so Playwright can find them. */
+function tagTargets() {
+  let n = 0;
+  const visible = (e) => {
+    const r = e.getBoundingClientRect();
+    const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+  };
+  const out = { click: [], text: [], num: [], select: [] };
+  for (const e of document.querySelectorAll("[data-monkey]")) e.removeAttribute("data-monkey");
+  const tag = (e, kind) => {
+    const id = `m${n++}`;
+    e.setAttribute("data-monkey", id);
+    out[kind].push(id);
+  };
+  for (const e of document.querySelectorAll("button, [role=button], summary, input[type=checkbox], input[type=radio], a:not([href^=http])")) {
+    if (!e.disabled && visible(e) && !e.closest("fieldset:disabled")) tag(e, "click");
+  }
+  for (const e of document.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea")) {
+    if (!e.disabled && !e.readOnly && visible(e)) tag(e, e.classList.contains("num") || e.type === "number" ? "num" : "text");
+  }
+  for (const e of document.querySelectorAll("select")) if (!e.disabled && visible(e)) tag(e, "select");
+  return out;
+}
+
+const pick = (r, list) => list[Math.floor(r() * list.length)];
+
+async function monkey(browser, base, [name, qs]) {
+  const r = rng(SEED ^ hash(name));
+  const failures = [];
+  const log = [];
+  const context = await browser.newContext({ viewport: { width: 520, height: 1100 }, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  const fail = async (why) => {
+    failures.push({ view: name, why, steps: log.slice(-6) });
+    if (OUT) {
+      mkdirSync(OUT, { recursive: true });
+      await page.screenshot({ path: join(OUT, `${name}-${failures.length}.png`) }).catch(() => {});
+    }
+  };
+  page.on("pageerror", (e) => void fail(`uncaught: ${e.message}`));
+  page.on("console", (m) => {
+    // Svelte's dev warnings (stale assignment, ownership, state outside an effect…) are bugs too.
+    if (m.type() === "warning" && m.text().includes("[svelte]")) {
+      void fail(`svelte warning: ${m.text().replace(/%c/g, "").split("\n").slice(0, 2).join(" ")}`);
+      return;
+    }
+    if (m.type() !== "error") return;
+    // The preview's icon proxy (design/preview/vite.config.ts) answers 404 when GGG's CDN is
+    // out of reach (offline, CI); the app's own icons come from the backend instead.
+    if (m.text().startsWith("Failed to load resource") && (m.location().url ?? "").includes("/__icon")) return;
+    void fail(`console error: ${m.text()} ${m.location().url ?? ""}`);
+  });
+  page.on("dialog", (d) => void d.dismiss());
+  await page.goto(`${base}?${qs}`);
+  await page.waitForTimeout(1200);
+
+  for (let i = 0; i < ITER && failures.length === 0; i++) {
+    const targets = await page.evaluate(tagTargets);
+    const roll = r();
+    try {
+      if (roll < 0.4 && targets.click.length) {
+        const id = pick(r, targets.click);
+        log.push(`${i}: click ${await describe(page, id)}`);
+        await page.locator(`[data-monkey="${id}"]`).click({ timeout: 1000, force: true });
+      } else if (roll < 0.6 && targets.num.length) {
+        const id = pick(r, targets.num);
+        const junk = pick(r, NUMERIC_JUNK);
+        const el = page.locator(`[data-monkey="${id}"]`);
+        log.push(`${i}: type ${JSON.stringify(junk.slice(0, 30))} in number ${await describe(page, id)}`);
+        await el.click({ timeout: 1000, force: true });
+        if (r() < 0.5) await el.pressSequentially(junk.slice(0, 60), { timeout: 2000 });
+        else await paste(page, junk);
+        await page.keyboard.press(r() < 0.5 ? "Tab" : "Enter");
+      } else if (roll < 0.72 && targets.text.length) {
+        const id = pick(r, targets.text);
+        const junk = pick(r, TEXT_JUNK);
+        const el = page.locator(`[data-monkey="${id}"]`);
+        log.push(`${i}: type ${JSON.stringify(junk.slice(0, 30))} in ${await describe(page, id)}`);
+        await el.click({ timeout: 1000, force: true });
+        if (r() < 0.5) await el.fill(junk, { timeout: 1000, force: true });
+        else await paste(page, junk);
+        if (r() < 0.5) await page.keyboard.press("Tab");
+      } else if (roll < 0.78 && targets.select.length) {
+        const id = pick(r, targets.select);
+        const options = await page.locator(`[data-monkey="${id}"] option`).evaluateAll((os) => os.map((o) => o.value));
+        if (options.length) {
+          const v = pick(r, options);
+          log.push(`${i}: select ${JSON.stringify(v)} in ${await describe(page, id)}`);
+          await page.locator(`[data-monkey="${id}"]`).selectOption(v, { timeout: 1000, force: true });
+        }
+      } else if (roll < 0.92) {
+        const key = pick(r, KEYS);
+        log.push(`${i}: key ${key}`);
+        await page.keyboard.press(key);
+      } else {
+        const width = 360 + Math.floor(r() * 560);
+        log.push(`${i}: resize ${width}`);
+        await page.setViewportSize({ width, height: 700 + Math.floor(r() * 500) });
+      }
+    } catch (e) {
+      // A control that went away between listing and acting is fine; anything else is logged.
+      if (!/detached|not attached|Timeout|outside of the viewport|not visible|intercepts pointer|not an HTMLInputElement|Element is not/.test(String(e))) {
+        await fail(`action failed: ${String(e).split("\n")[0]}`);
+      }
+    }
+    await page.waitForTimeout(40);
+    if (page.url().split("?")[0] !== base) {
+      await fail(`navigated away to ${page.url()}`);
+      break;
+    }
+    // Resize back to the overlay's width before the layout check: the overflow rule is
+    // about the overlay's real width (and anything wider), not a phone.
+    const problems = await page.evaluate(checkPage);
+    for (const p of problems) await fail(p);
+  }
+  if (failures.length === 0) failures.push(...(await confirmFlow(page, name)));
+  await context.close();
+  return failures;
+}
+
+/** The two-step confirm: Esc, ✕ and a click elsewhere go back without running the action. */
+async function confirmFlow(page, name) {
+  const asks = page.locator("[data-testid$=-ask]:visible:not([disabled])");
+  if ((await asks.count()) === 0) return [];
+  const failures = [];
+  const ask = asks.first();
+  const testid = (await ask.getAttribute("data-testid")).replace(/-ask$/, "");
+  const row = page.getByTestId(`${testid}-row`);
+  for (const [how, cancel] of [
+    ["Esc", () => page.keyboard.press("Escape")],
+    ["Cancel", () => page.getByTestId(`${testid}-no`).click()],
+    ["click elsewhere", () => page.mouse.click(2, 2)],
+  ]) {
+    await page.getByTestId(`${testid}-ask`).first().click({ timeout: 2000 }).catch(() => {});
+    if ((await row.count()) === 0) {
+      failures.push({ view: name, why: `confirm ${testid}: the first click did not ask`, steps: [] });
+      break;
+    }
+    await cancel();
+    await page.waitForTimeout(80);
+    if ((await row.count()) !== 0) failures.push({ view: name, why: `confirm ${testid}: ${how} did not cancel`, steps: [] });
+  }
+  return failures;
+}
+
+async function describe(page, id) {
+  return page
+    .locator(`[data-monkey="${id}"]`)
+    .evaluate((e) => `${e.tagName.toLowerCase()}[${(e.getAttribute("aria-label") ?? e.getAttribute("data-testid") ?? e.textContent ?? "").trim().slice(0, 30)}]`)
+    .catch(() => id);
+}
+
+async function paste(page, text) {
+  await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
+const { vite, url } = await startPreview();
+let failures = [];
+try {
+  const browser = await chromium.launch();
+  try {
+    for (const view of VIEWS) {
+      const found = await monkey(browser, url, view);
+      console.log(`${found.length ? "FAIL" : "ok  "} ${view[0]}${found.length ? "" : ` (${ITER} actions)`}`);
+      failures.push(...found);
+    }
+  } finally {
+    await browser.close();
+  }
+} finally {
+  stop(vite);
+}
+
+if (failures.length) {
+  console.log(`\n${failures.length} problem(s), seed ${SEED} (replay: MONKEY_SEED=${SEED} MONKEY_ITER=${ITER} MONKEY_VIEWS=<view> npm run monkey)`);
+  for (const f of failures) console.log(`\n[${f.view}] ${f.why}\n  ${f.steps.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`\nmonkey: ${VIEWS.length} views × ${ITER} actions, seed ${SEED}, no problem found`);

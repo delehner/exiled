@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
   import Hint from "./Hint.svelte";
   import Chip from "./ui/Chip.svelte";
   import { formatNumber, t } from "./i18n/index.svelte";
@@ -6,6 +7,7 @@
   import { reasonText } from "./i18n/errors";
   import { currentHotkeys } from "./hotkeys.svelte";
   import { changedFrom } from "./searchResult";
+
   // Edits the trade search of the current quote and searches again.
   //
   // Policy: a new trade search happens only when the player clicks "Search again" (never
@@ -14,6 +16,9 @@
   // the overlay to take clicks, so it is disabled while click-through is on.
   import { invoke } from "@tauri-apps/api/core";
   import type { Quote, RangeFilter, SearchError, StatFilter, TradeFilters, TradeRarity } from "./types";
+
+  /** The bounds of a stat filter (the backend refuses beyond 1e9: price-check spec). */
+  const STAT_LIMIT = 1_000_000_000;
 
   let {
     initial,
@@ -152,19 +157,19 @@
           {#if stat.id.startsWith("pseudo.")}<span class="tag">{t("trade.pseudo")}</span>{/if}
         </label>
         {#if stat.value !== null || stat.min !== null || stat.max !== null}
-          <input
-            class="num"
-            type="number"
-            step="any"
+          <NumberField
+            min={-STAT_LIMIT}
+            max={STAT_LIMIT}
+            decimals={2}
             bind:value={stat.min}
             disabled={!stat.enabled}
             aria-label={t("trade.minimumOf", { name: label(stat) })}
             aria-invalid={stat.enabled && badBounds(stat)}
           />
-          <input
-            class="num"
-            type="number"
-            step="any"
+          <NumberField
+            min={-STAT_LIMIT}
+            max={STAT_LIMIT}
+            decimals={2}
             bind:value={stat.max}
             disabled={!stat.enabled}
             placeholder={t("trade.any")}
@@ -183,19 +188,17 @@
           <input type="checkbox" bind:checked={filters[key].enabled} />
           {name}
         </label>
-        <input
-          class="num"
-          type="number"
-          step="1"
+        <NumberField
+          min={0}
+          max={100}
           bind:value={filters[key].min}
           disabled={!filters[key].enabled}
           aria-label={t("trade.minimumOf", { name })}
           aria-invalid={filters[key].enabled && badBounds(filters[key])}
         />
-        <input
-          class="num"
-          type="number"
-          step="1"
+        <NumberField
+          min={0}
+          max={100}
           bind:value={filters[key].max}
           disabled={!filters[key].enabled}
           placeholder={t("trade.any")}
@@ -313,7 +316,7 @@
     width: 116px;
     flex: none;
   }
-  input.num,
+  fieldset :global(input.num),
   select {
     box-sizing: border-box;
     padding: 1px 4px;
@@ -324,7 +327,7 @@
     border-radius: var(--radius-sm);
     user-select: text;
   }
-  input.num:disabled,
+  fieldset :global(input.num:disabled),
   select:disabled {
     opacity: 0.45;
   }

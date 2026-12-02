@@ -1,0 +1,63 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { clamp, commit, decimalSeparator, format, parse, sanitize } from "./numberInput.ts";
+
+const whole = { min: 0, max: 1_000_000_000 };
+const money = { min: 0, max: 10_000_000, decimals: 2 };
+const signed = { min: -1e9, max: 1e9, decimals: 2 };
+
+test("only digits stay in a whole-number field", () => {
+  assert.equal(sanitize("0dsadasd", whole), "0");
+  assert.equal(sanitize("12abc34", whole), "1234");
+  assert.equal(sanitize("1e309", whole), "1309");
+  assert.equal(sanitize("NaN", whole), "");
+  assert.equal(sanitize("-5", whole), "5");
+  assert.equal(sanitize("1.5", whole), "15");
+  assert.equal(sanitize("🙂 ٣ 💥", whole), "3");
+  assert.equal(sanitize("１２３", whole), "123");
+  assert.equal(sanitize("9".repeat(500), whole).length, 16);
+});
+
+test("one separator and the allowed decimals in a decimal field", () => {
+  assert.equal(sanitize("1,5", money, ","), "1,5");
+  assert.equal(sanitize("1.5", money, ","), "1,5");
+  assert.equal(sanitize("1.2.3", money), "1.23");
+  assert.equal(sanitize("0.12345", money), "0.12");
+  assert.equal(sanitize("-3.5", money), "3.5");
+  assert.equal(sanitize("-3.5", signed), "-3.5");
+  assert.equal(sanitize("3-5", signed), "35");
+});
+
+test("parse never gives NaN", () => {
+  assert.equal(parse(""), null);
+  assert.equal(parse("-"), null);
+  assert.equal(parse("1,5"), 1.5);
+  assert.equal(parse("abc"), null);
+  assert.equal(parse("1e309"), null);
+});
+
+test("values are clamped and rounded", () => {
+  assert.equal(clamp(NaN, whole), null);
+  assert.equal(clamp(Infinity, whole), null);
+  assert.equal(clamp(-4, whole), 0);
+  assert.equal(clamp(2e9, whole), 1e9);
+  assert.equal(clamp(1.239, money), 1.24);
+  assert.equal(clamp(-0.001, signed), 0);
+});
+
+test("an empty field commits to null, 0 or the previous value", () => {
+  assert.equal(commit("", whole, "null", 5), null);
+  assert.equal(commit("", whole, "zero", 5), 0);
+  assert.equal(commit("", { min: 1, max: 100 }, "previous", 42), 42);
+  assert.equal(commit("", { min: 1, max: 100 }, "previous", null), 1);
+  assert.equal(commit("250", { min: 1, max: 100 }, "previous", 42), 100);
+  assert.equal(commit("0", { min: 1, max: 100 }, "previous", 42), 1);
+});
+
+test("the locale's decimal separator is shown", () => {
+  assert.equal(decimalSeparator("pt-BR"), ",");
+  assert.equal(decimalSeparator("en"), ".");
+  assert.equal(format(1.5, money, ","), "1,5");
+  assert.equal(format(null, money), "");
+  assert.equal(format(NaN, money), "");
+});

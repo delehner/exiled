@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { onMount } from "svelte";
@@ -316,7 +317,7 @@
           <Hint tip={t("filter.option.hideNote")} />
           <label class="field">
             {t("filter.option.hideLevel")}
-            <input type="number" min="1" max="100" bind:value={options.hide_from_area_level} />
+            <NumberField min={1} max={100} empty="previous" size={3} bind:value={() => options.hide_from_area_level, (v) => (options.hide_from_area_level = v ?? options.hide_from_area_level)} />
           </label>
         {/if}
       </li>

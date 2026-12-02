@@ -28,6 +28,10 @@
   import Hint from "./Hint.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
   import StatBullet from "./StatBullet.svelte";
+  import NumberField from "./ui/NumberField.svelte";
+
+  /** The largest budget the planner takes (upgrades.rs, crafting.rs refuse more). */
+  const BUDGET_MAX = 10_000_000;
 
   interface UpgradeContext {
     has_build: boolean;
@@ -46,17 +50,11 @@
   let report = $state<UpgradeReport | null>(null);
   let error = $state<string | null>(null);
   let loading = $state(false);
-  let budgetText = $state("");
+  let budget = $state<number | null>(null);
   let view = $state<RiskView>("expected");
   // svelte-ignore state_referenced_locally
   let slotFilter = $state(slot ?? "");
 
-  const budget = $derived.by(() => {
-    const t = budgetText.trim().replace(",", ".");
-    if (!t) return null;
-    const n = Number(t);
-    return Number.isFinite(n) && n >= 0 ? n : NaN;
-  });
   const plan = $derived<InvestmentPlan | null>(report ? (view === "expected" ? report.expected : report.conservative) : null);
 
   $effect(() => {
@@ -69,7 +67,7 @@
   });
 
   async function refresh() {
-    if (loading || Number.isNaN(budget)) return;
+    if (loading) return;
     loading = true;
     error = null;
     try {
@@ -225,7 +223,7 @@
     >
       <label>
         {t("upgrades.budget")}
-        <input type="text" inputmode="decimal" placeholder={t("upgrades.noLimit")} bind:value={budgetText} size="6" aria-invalid={Number.isNaN(budget)} />
+        <NumberField min={0} max={BUDGET_MAX} decimals={2} placeholder={t("upgrades.noLimit")} bind:value={budget} size={6} />
       </label>
       <UnitSelect view="upgrades" label="" />
       <label>

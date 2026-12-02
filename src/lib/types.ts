@@ -148,6 +148,8 @@ export interface TradeListing {
   mods: { kind: "enchant" | "implicit" | "fractured" | "explicit" | "crafted" | "rune"; text: string }[];
   /** Whether "Copy whisper" has a text to copy. */
   can_whisper: boolean;
+  /** Instant buyout (merchant tab): "Travel to Hideout" on the trade site. */
+  instant_buyout: boolean;
 }
 
 /** `pricing::ListingsPage`: the listings of a search so far, cheapest first. */

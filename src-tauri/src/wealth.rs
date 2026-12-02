@@ -197,6 +197,7 @@ pub async fn add_wealth_snapshot(
     state: tauri::State<'_, Arc<State>>,
     counts: BTreeMap<String, u64>,
 ) -> Result<WealthView, WealthError> {
+    check_counts(&counts)?;
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
     let gear = state.builds.current_cost(Some(&league));
@@ -263,6 +264,27 @@ impl From<&str> for WealthError {
     fn from(message: &str) -> Self {
         message.to_string().into()
     }
+}
+
+/// The most of one currency a snapshot takes (the overlay's field stops there too).
+const MAX_COUNT: u64 = 1_000_000_000;
+/// The most currencies one snapshot lists.
+const MAX_CURRENCIES: usize = 256;
+
+/// Typed counts from the overlay: serde already refuses anything that is not a whole number
+/// from 0 up (text, NaN, negatives); here, the size of each count and of the list.
+fn check_counts(counts: &BTreeMap<String, u64>) -> Result<(), &'static str> {
+    if counts.len() > MAX_CURRENCIES
+        || counts
+            .keys()
+            .any(|name| name.trim().is_empty() || name.len() > 64)
+    {
+        return Err("those are not Wealth currencies");
+    }
+    if counts.values().any(|&n| n > MAX_COUNT) {
+        return Err("a count must be from 0 to 1,000,000,000");
+    }
+    Ok(())
 }
 
 fn same_league(a: Option<&str>, b: &str) -> bool {
@@ -456,4 +478,25 @@ pub async fn delete_wealth_snapshot(
         })
         .await?;
     Ok(view(&league, &log, gear_line(&state, &league)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_counts_are_bounded() {
+        let one = |name: &str, n: u64| BTreeMap::from([(name.to_string(), n)]);
+        assert!(check_counts(&one("Chaos Orb", 0)).is_ok());
+        assert!(check_counts(&one("Chaos Orb", MAX_COUNT)).is_ok());
+        assert!(check_counts(&one("Chaos Orb", MAX_COUNT + 1)).is_err());
+        assert!(check_counts(&one(" ", 1)).is_err());
+        assert!(check_counts(&one(&"x".repeat(65), 1)).is_err());
+        // Text, NaN and negatives never get here: serde refuses them for a u64.
+        assert!(
+            serde_json::from_str::<BTreeMap<String, u64>>(r#"{"Chaos Orb":"0dsadasd"}"#).is_err()
+        );
+        assert!(serde_json::from_str::<BTreeMap<String, u64>>(r#"{"Chaos Orb":-1}"#).is_err());
+        assert!(serde_json::from_str::<BTreeMap<String, u64>>(r#"{"Chaos Orb":1.5}"#).is_err());
+    }
 }

@@ -1,0 +1,28 @@
+## Why
+
+No teste 20 o Denilson achou três coisas (capturas em `~/.cache/exiled-feedback/test20/`):
+
+- **Campos numéricos aceitam texto** (48.png: "0dsadasd" no Chaos Orb da Riqueza): "consigo incluir textos em campos numéricos... tá faltando um monkey test ou monkey harness... tem coisa muito imbecil acontecendo ainda...".
+- **Só sussurro nos anúncios** (50.png): "só whisper? o jogo deixa eu me teleportar para o hideout do vendedor e comprar no trader...". Os anúncios de compra instantânea (aba de mercador) têm "Travel to Hideout" no site oficial do trade.
+- **Desfazer sem sentido**: "eu também não entendi onde eu DESFAÇO as coisas... não faz o menor sentido e não tem nenhum lugar onde eu posso testar isso... tá bem ruim também". O aviso de 6 s da change `overlay-site-visual` sai; no lugar, a confirmação em dois passos no próprio botão.
+
+Ele também perguntou "não tem como a gente aplicar um filtro no trade dentro do jogo? abre o trade com /, digita o filtro e FILTRA". O overlay nunca digita no jogo (inegociável). Ele decidiu esperar um recurso da GGG para isso: **filtrar o trade dentro do jogo fica para quando a GGG oferecer o recurso**; nada é feito nesta change.
+
+Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do handbook).
+
+## What Changes
+
+- **`NumberField`** (`src/lib/ui/NumberField.svelte`, lógica pura em `src/lib/numberInput.ts` com testes): todo campo numérico do overlay passa por ele (contagens da Riqueza, faixa do trade nas Configurações, nível do guia, nível do personagem do log, nível do item e orçamento do Craft, preço da base fraturada, orçamento das Melhorias, preço fixado, mínimo e máximo dos filtros do trade, nível do filtro de loot). Só dígitos, um separador decimal onde houver casas (digitado como "." ou ",", mostrado no do idioma), sinal de menos só onde o mínimo é negativo; digitação, colar, arrastar e IME (dígitos de largura total viram ASCII) passam pelo mesmo filtro. Valor sempre finito e dentro de [mín, máx]; vazio vira nulo, 0 ou o valor anterior, conforme o campo; `inputmode` numérico ou decimal. NaN nunca sai do componente.
+- **Validação no Rust também**: os comandos recusam número fora da faixa mesmo que a UI falhe. Riqueza: contagens `u64` (o serde já recusa texto, NaN, negativo e fração) até 1.000.000.000, no máximo 256 moedas; orçamento das Melhorias e do Craft e preço da base fraturada finitos de 0 a 10.000.000; nível do item do Craft de 1 a 100; preço fixado finito, acima de 0 e até 1.000.000. Os que já validavam (nível do guia, nível do log, faixa do trade, nível do filtro, filtros do trade) continuam.
+- **Monkey harness** (`scripts/monkey.mjs`, `npm run monkey`): Playwright (só de desenvolvimento) abre cada tela da prévia (`design/preview`, API do Tauri simulada) e, por N iterações com semente, clica controles ao acaso, digita e cola lixo (unicode, emoji, texto muito longo, negativos, `1e309`, `NaN`), aperta teclas e redimensiona. Falha com erro de console, aviso de dev do Svelte ou exceção; "NaN", "undefined" ou "[object Object]" no texto visível; página mais larga que a janela; campo numérico com algo que não é número depois do blur; confirmação que não volta com Esc, ✕ ou clique fora. A mesma semente repete as mesmas ações. Job curto no CI (`.github/workflows/monkey.yml`, filtro `paths:`, pula PR em draft).
+- **Compra instantânea e "Ir ao hideout"**: o fetch do trade marca o anúncio de compra instantânea pela presença do `hideout_token` (o token é descartado na leitura: nunca guardado, enviado ou mostrado). A lista mostra a etiqueta "Compra instantânea" e a ação de ícone "Ir ao hideout", que abre no navegador padrão a página do site oficial do trade desta mesma busca (o mesmo `open_trade_page` do "Abrir no site do trade"), onde o jogador, logado, clica em "Travel to Hideout". O site não tem endereço que destaque um anúncio, então a página é a da busca. "Copiar sussurro" continua para os anúncios com sussurro. O overlay não toca no cookie de sessão (POESESSID) nem em credencial alguma e não faz requisição além da busca e do fetch de sempre; viajar direto do overlay precisa do acesso OAuth/API da GGG, já planejado para depois da 1.0.
+- **Confirmação em dois passos no lugar do desfazer**: remover a build, apagar registro da Riqueza, limpar a memória do inventário, esquecer o personagem e remover a chave da API. O primeiro clique troca o ícone, no lugar, por "Remover?" com ✓ Confirmar e ✕ Cancelar; ✓ executa na hora (nada adiado, nada pendente); ✕, Esc, clique fora ou cerca de 5 s sem resposta cancelam. Primitivo `src/lib/ui/ConfirmAction.svelte`. Saem o aviso, a fila (`undo.svelte.ts`, `undoQueue.ts`, `UndoToast.svelte`), os filtros de pendente das vistas e o `quit_after_flush`/`pending_flushed` do Rust: Sair do tray volta a ser uma saída simples.
+- Textos novos (`confirm.*`, `hub.instant.*`, `hub.hideout.*`) nos 7 idiomas; as chaves `undo.*` saem.
+- Bugs achados pelo monkey: listados em `tasks.md`.
+
+## Impact
+
+- Frontend: `src/lib/ui/NumberField.svelte`, `src/lib/ui/ConfirmAction.svelte`, `src/lib/numberInput.ts`; os painéis com campos numéricos e ações destrutivas; `ListingsList.svelte`; `Icon.svelte` (ícone `portal`).
+- Rust: `crates/pricing` (`instant_buyout` no `TradeListing`), `src-tauri/src/{wealth,upgrades,crafting,pins,lib}.rs`; sai o comando `pending_flushed` (e a permissão `allow-pending-flushed`).
+- Dev: dependência de desenvolvimento `playwright` (fixada), `scripts/monkey.mjs`, `.github/workflows/monkey.yml`. Nenhuma dependência nova em tempo de execução.
+- A change `overlay-site-visual` perde o requisito "Desfazer ações destrutivas" (substituído pelo "Confirmação de ações destrutivas" desta).

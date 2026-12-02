@@ -5,12 +5,16 @@
   import Hint from "./Hint.svelte";
   import Icon from "./Icon.svelte";
   import type { Quote } from "./types";
+  import NumberField from "./ui/NumberField.svelte";
+
+  /** The highest pin the backend takes (pins.rs). */
+  const PIN_MAX = 1_000_000;
 
   let { name, quote }: { name: string; quote: Quote } = $props();
 
   const UNITS = ["Exalted Orb", "Divine Orb"];
   let open = $state(false);
-  let amount = $state("");
+  let amount = $state<number | null>(null);
   let unit = $state("Exalted Orb");
   let error = $state<string | null>(null);
   const pinned = $derived(quote.source === "pin");
@@ -19,7 +23,7 @@
     error = null;
     try {
       await invoke("set_price_pin", { name, value, unit });
-      amount = "";
+      amount = null;
       open = false;
       await checkPrice();
     } catch (e) {
@@ -29,8 +33,8 @@
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    const value = Number(amount.replace(",", "."));
-    if (!Number.isFinite(value) || value <= 0) {
+    const value = amount;
+    if (value === null || !Number.isFinite(value) || value <= 0) {
       error = t("pin.invalid");
       return;
     }
@@ -50,9 +54,10 @@
   >
   {#if open}
     <form onsubmit={submit}>
-      <input
-        type="text"
-        inputmode="decimal"
+      <NumberField
+        min={0}
+        max={PIN_MAX}
+        decimals={2}
         bind:value={amount}
         placeholder={t("pin.label")}
         aria-label={t("pin.label")}
@@ -95,7 +100,7 @@
     color: var(--primary);
     border-color: var(--primary);
   }
-  input {
+  form :global(input.num) {
     width: 8rem;
   }
   .error {

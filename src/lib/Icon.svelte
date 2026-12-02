@@ -40,6 +40,7 @@
     skip: "M5 6l8 6-8 6z M17 6v12",
     equals: "M5 9h14 M5 15h14",
     empty: "M12 4a8 8 0 100 16 8 8 0 000-16z M6.5 17.5l11-11",
+    portal: "M6 20V10a6 6 0 0112 0v10 M4 20h16 M9 20v-6a3 3 0 016 0v6",
     link: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1 M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1",
   } as const;
   export type IconName = keyof typeof PATHS;

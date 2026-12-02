@@ -1,10 +1,12 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { formatDate, formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
   import { textOf, textsOf, type RustText } from "./i18n/text";
   import { slotName as slotLabel } from "./i18n/names";
+
   // Craft view (issue #67): the best ways to craft a build slot or the last checked item,
   // and "buy vs craft".
   //
@@ -53,6 +55,9 @@
     WeightsOrigin,
   } from "./domain";
   import type { ListingsPage } from "./types";
+
+  /** The largest budget or price typed here (crafting.rs refuses more). */
+  const BUDGET_MAX = 10_000_000;
 
   let {
     source,
@@ -701,7 +706,7 @@
     <p class="base">
       {start.target.base_type ?? t("craft.unknownBase")}
       <label class="ilvl"
-        >{t("craft.ilvl")} <input type="number" min="1" max="100" bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
+        >{t("craft.ilvl")} <NumberField min={1} max={100} size={3} bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
       >
     </p>
     <CraftEffects effects={start.target.effects ?? []} />
@@ -752,7 +757,9 @@
           {pool}
           {presets}
           disabled={clickThrough}
-          onchange={(next) => (g.group = next)}
+          onchange={(next) => {
+            g.group = next;
+          }}
           ontoone={() => groupToOne(g)}
           onremove={() => removeGroup(g)}
         />
@@ -772,7 +779,7 @@
       >
       {#if hasFractured}
         <label title={t("craft.fracturedBase.title")}
-          >{t("craft.fracturedBase")} <input type="number" min="0" bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
+          >{t("craft.fracturedBase")} <NumberField min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
           {short(view?.plans.base_unit ?? "Exalted Orb")}</label
         >
         {#if tradeEnabled}
@@ -784,7 +791,7 @@
     </div>
     {#if fracturedError}<p class="error">{fracturedError}</p>{/if}
     <div class="controls">
-      <label>{t("upgrades.budget")} <input type="number" min="0" bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} /></label>
+      <label>{t("upgrades.budget")} <NumberField min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
         >{t("craft.currencies")}{#if owned.length}{" "}({owned.length}){/if}</button
@@ -1038,7 +1045,7 @@
     margin: 2px 0 4px;
     color: var(--r-rare);
   }
-  .ilvl input {
+  .ilvl :global(input.num) {
     width: 44px;
   }
   .stats {
@@ -1117,7 +1124,7 @@
     align-items: center;
     margin: 6px 0;
   }
-  .controls input {
+  .controls :global(input.num) {
     width: 60px;
   }
   .owned {

@@ -910,9 +910,17 @@ pub async fn craft_plan(
 ) -> Result<CraftView, CraftFailure> {
     let state = state.inner().clone();
     let crafting = &state.crafting;
+    let request = request.unwrap_or_default();
+    // Typed numbers from the overlay: finite and in range, or the plan is refused before it
+    // stops the running one (NaN or 1e309 never reach the planner).
+    if let Err(message) = check_typed_numbers(&request, target.as_ref()) {
+        return Err(CraftFailure::new(
+            crafting.generation.load(Ordering::SeqCst),
+            message,
+        ));
+    }
     let id = crafting.generation.fetch_add(1, Ordering::SeqCst) + 1;
     crafting.stop_running();
-    let request = request.unwrap_or_default();
     let limits = plan_limits(&request);
     let watch = ::crafting::bounded::Watch::new(Arc::new(AtomicBool::new(false)));
     {
@@ -1054,6 +1062,22 @@ fn no_data_failure(id: u64, error: CraftError, origin: &DataOrigin) -> CraftFail
 /// No poe2scout snapshot to price the plan with.
 const RATES_UNAVAILABLE: &str =
     "currency prices are unavailable (poe2scout): try again in a minute";
+
+/// The numbers the Craft view lets the player type: budget and fractured base price from 0 to
+/// [`crate::upgrades::BUDGET_MAX`], item level from 1 to 100.
+fn check_typed_numbers(request: &CraftRequest, target: Option<&CraftTarget>) -> Result<(), String> {
+    crate::upgrades::check_budget(request.budget)?;
+    crate::upgrades::check_budget(request.fractured_base_price).map_err(|_| {
+        "The fractured base price must be a number from 0 to 10,000,000".to_string()
+    })?;
+    if target
+        .and_then(|t| t.min_item_level)
+        .is_some_and(|l| !(1..=100).contains(&l))
+    {
+        return Err("The item level must be from 1 to 100".into());
+    }
+    Ok(())
+}
 
 /// Converts `request.budget`, typed in `unit`, to `rates`' base currency (the planner's
 /// unit). `None` = already in the base currency. Refused when the unit has no price.
@@ -1560,6 +1584,28 @@ mod tests {
             Some("forbidden-rites")
         );
         assert_eq!(league_id(&fetch, &dir, "Runes of Aldur"), None);
+    }
+
+    #[test]
+    fn typed_numbers_out_of_range_are_refused() {
+        let ok = CraftRequest {
+            budget: Some(12.5),
+            fractured_base_price: Some(0.0),
+            ..CraftRequest::default()
+        };
+        assert!(check_typed_numbers(&ok, None).is_ok());
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 2e7] {
+            let budget = CraftRequest {
+                budget: Some(bad),
+                ..CraftRequest::default()
+            };
+            assert!(check_typed_numbers(&budget, None).is_err(), "budget {bad}");
+            let price = CraftRequest {
+                fractured_base_price: Some(bad),
+                ..CraftRequest::default()
+            };
+            assert!(check_typed_numbers(&price, None).is_err(), "price {bad}");
+        }
     }
 
     #[test]

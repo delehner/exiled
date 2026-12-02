@@ -245,6 +245,8 @@ pub async fn suggest_upgrades(
     slot: Option<String>,
 ) -> Result<UpgradeReport, String> {
     let state = state.inner().clone();
+    check_budget(budget)?;
+    check_budget(budget_divines)?;
     let budget_divines = match (budget, budget_unit.as_deref()) {
         (Some(amount), Some(unit)) => Some(
             state
@@ -269,6 +271,20 @@ pub async fn suggest_upgrades(
         }
     };
     report(&app, &state, budget_divines, slot, &replaced).await
+}
+
+/// The most a typed budget may be, in any unit (the overlay's field stops there too).
+pub(crate) const BUDGET_MAX: f64 = 10_000_000.0;
+
+/// A typed budget is a finite number from 0 to [`BUDGET_MAX`] (or none): NaN, infinities and
+/// negatives never reach the conversion or the planner.
+pub(crate) fn check_budget(budget: Option<f64>) -> Result<(), String> {
+    match budget {
+        Some(b) if !b.is_finite() || !(0.0..=BUDGET_MAX).contains(&b) => {
+            Err("The budget must be a number from 0 to 10,000,000".into())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The report the view and the agent's `suggest_upgrades` tool share, so both give the
