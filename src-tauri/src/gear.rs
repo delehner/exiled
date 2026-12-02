@@ -249,15 +249,23 @@ impl Gear {
             .unwrap_or_default()
     }
 
-    /// Puts the trusted prices of a price run of the captured gear on the captured items it
-    /// priced (`GearStore::set_run_prices`: per slot and item, so an item changed later
-    /// drops only its own price), and saves when any changed.
-    pub(crate) fn record_run_prices(&self, cost: &pricing::BuildCost) {
+    /// Puts the trusted prices of a price run of `character`'s captured gear on the items
+    /// it priced (`GearStore::set_run_prices`: per slot and item, so an item changed later
+    /// drops only its own price), and saves when any changed. `only_missing`: only items
+    /// without a price (copying a run saved before prices were kept on the items).
+    pub(crate) fn record_run_prices(
+        &self,
+        character: &str,
+        cost: &pricing::BuildCost,
+        only_missing: bool,
+    ) {
         let prices = pricing::run_prices(cost);
         if prices.is_empty() {
             return;
         }
-        let changed = lock(&self.inner).store.set_run_prices(&prices);
+        let changed = lock(&self.inner)
+            .store
+            .set_run_prices(character, &prices, only_missing);
         if changed > 0 {
             self.commit();
         }
