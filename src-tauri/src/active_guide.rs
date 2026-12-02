@@ -391,8 +391,18 @@ pub fn active_guide_tick(app: AppHandle, id: String, done: bool) {
     let Some(g) = guide_state(&app) else {
         return;
     };
-    g.lock().guide.tick_highlight(&id, done);
+    let update = {
+        let mut inner = g.lock();
+        let Inner { guide, pump, .. } = &mut *inner;
+        guide.tick_highlight(&id, done);
+        pump.refresh_current(guide)
+    };
     emit_state(&app);
+    // The pill on screen shows the tick too: its content is replaced in place (same id, so
+    // no new measure; the rows only reorder, the height stays).
+    if let Some((pill, prompt)) = update {
+        hud::update_guide(&app, pill, prompt);
+    }
 }
 
 /// A prompt's kind for the app log (no area, no name).

@@ -966,10 +966,82 @@ fn highlights_done_from_the_log_and_ticks() {
     run.live(&["[INFO Client 77] Connecting to instance server at 1.2.3.4:6112"]);
     run.guide
         .observe(&Signal::Login, run.now, true, &Config::default(), &[]);
-    assert_eq!(run.guide.ticked(), vec!["clearfell:reward".to_string()]);
+    assert!(
+        run.guide
+            .ticked()
+            .contains(&("clearfell:reward".to_string(), true))
+    );
     // The Guide tab's card for the place the player is in.
     run.live(&[": You have entered Crypt."]);
     let place = run.guide.view().place.unwrap();
     assert_eq!((place.area.as_str(), place.kind), ("Crypt", "map"));
     assert!(place.highlights.len() >= 3);
+}
+
+/// Two pumps interleave: A picks The Grelwood, B picks and fully shows The Red Vale, then
+/// A's draw lands (outdated). B's prompt must stay current and come back on screen.
+#[test]
+fn an_outdated_draw_never_drops_a_newer_prompt() {
+    let mut sh = Shell::new();
+    sh.enter("Clearfell");
+    sh.run.now += 200;
+    sh.hud.on_screen = None;
+    sh.hud.busy = true;
+    sh.observe("The Grelwood");
+    sh.settle();
+    sh.hud.busy = false;
+    let Step::Show(a) = sh.decide() else {
+        panic!("A picks a prompt")
+    };
+    assert_eq!(a.place(), Some("The Grelwood"));
+    sh.observe("The Red Vale");
+    let Step::Show(b) = sh.decide() else {
+        panic!("B picks a prompt")
+    };
+    assert_eq!(b.place(), Some("The Red Vale"));
+    sh.show(b);
+    assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
+    // A's draw lands over B's and is refused (its pill hidden).
+    sh.show(a);
+    assert_eq!(sh.on_screen_place(), None);
+    assert_eq!(
+        sh.pump.current().and_then(|(_, p)| p.place()),
+        Some("The Red Vale")
+    );
+    sh.settle();
+    sh.assert_matches_zone();
+    assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
+}
+
+/// An explicit untick in the Guide tab wins over "the route passed this zone", and a tick
+/// refreshes the pill on screen in place.
+#[test]
+fn unticks_override_the_log_and_ticks_refresh_the_pill() {
+    let mut sh = Shell::new();
+    sh.enter("Clearfell");
+    sh.enter("The Grelwood");
+    assert!(
+        sh.run
+            .guide
+            .highlights_of("Clearfell")
+            .iter()
+            .all(|h| h.done)
+    );
+    sh.run.guide.tick_highlight("clearfell:reward", false);
+    assert!(
+        sh.run
+            .guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && !h.done)
+    );
+    let id = sh.run.guide.highlights_of("The Grelwood")[0].id.clone();
+    sh.run.guide.tick_highlight(&id, true);
+    let (pill, p) = sh.pump.refresh_current(&sh.run.guide).expect("changed");
+    assert_eq!(Some(pill), sh.hud.on_screen.as_ref().map(|(i, _)| *i));
+    assert!(p.highlights.iter().any(|h| h.id == id && h.done));
+    assert!(
+        sh.pump.refresh_current(&sh.run.guide).is_none(),
+        "no change, no update"
+    );
 }

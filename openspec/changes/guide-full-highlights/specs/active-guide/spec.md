@@ -44,9 +44,14 @@ Código: `src/lib/GuidePill.svelte` (`toggle`), `src-tauri/src/hud.rs` (`hud_gui
 - **WHEN** o jogador clica em "+N"
 - **THEN** a janela cresce para a altura já medida e todas as linhas aparecem, sem cortar nem piscar
 
+#### Scenario: Fechar com o limite de movimentos esgotado
+
+- **WHEN** o jogador fecha a lista e o limite de 20 movimentos por segundo recusa o encolhimento
+- **THEN** o encolhimento é tentado de novo a cada segundo até a janela voltar à altura curta
+
 ### Requirement: Highlights feitos pelo log
 
-Um highlight SHALL contar como feito quando o log mostra: entrada na zona de uma saída ou zona opcional; a classe virou ascendência (prova); a rota já passou da zona; ou o jogador marcou a zona com ✓ ou o highlight na aba Guia. As marcas da aba Guia duram enquanto o app roda e sobrevivem a um novo login e ao reinício do watcher.
+Um highlight SHALL contar como feito quando o log mostra: entrada na zona de uma saída ou zona opcional; a classe virou ascendência (prova); a rota já passou da zona; ou o jogador marcou a zona com ✓.
 
 Código: `crates/guide/src/active/mod.rs` (`highlights_of`, `tick_highlight`), `src-tauri/src/active_guide.rs` (`active_guide_tick`)
 
@@ -54,6 +59,17 @@ Código: `crates/guide/src/active/mod.rs` (`highlights_of`, `tick_highlight`), `
 
 - **WHEN** o jogador entra em Mud Burrow e volta a Clearfell
 - **THEN** o highlight "Zona opcional a partir daqui: Mud Burrow" aparece riscado com ✓ e vai para o fim da lista
+
+### Requirement: Marcas do jogador
+
+Marcar ou desmarcar um highlight na aba Guia SHALL valer acima do que o log sugere e atualizar a pílula na tela sem medi-la de novo. As marcas duram enquanto o app roda e sobrevivem a um novo login e ao reinício do watcher.
+
+Código: `crates/guide/src/active/mod.rs` (`tick_highlight`), `crates/guide/src/active/screen.rs` (`Pump::refresh_current`), `src-tauri/src/hud.rs` (`update_guide`)
+
+#### Scenario: Desmarcar numa zona passada
+
+- **WHEN** a rota já passou de Clearfell e o jogador desmarca "Mate Beira of the Rotten Pack" na aba Guia
+- **THEN** o highlight volta a aparecer como não feito
 
 ### Requirement: Cartão do lugar na aba Guia
 
@@ -87,3 +103,8 @@ Código: `crates/guide/src/active/screen.rs` (`Pump::shown`), `src-tauri/src/act
 
 - **WHEN** a bomba escolheu o aviso de The Grelwood e o log mostra The Red Vale antes de o HUD confirmar
 - **THEN** a pílula de The Grelwood é recusada e a de The Red Vale aparece
+
+#### Scenario: Desenho atrasado de outra bomba
+
+- **WHEN** uma bomba escolheu The Grelwood, outra mostrou The Red Vale, e o desenho da primeira chega depois
+- **THEN** a pílula de The Grelwood é recusada e a de The Red Vale continua a atual e volta à tela

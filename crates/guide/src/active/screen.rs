@@ -82,6 +82,15 @@ impl Pump {
         }
     }
 
+    /// The prompt on screen with its highlights recomputed (a tick in the Guide tab), when
+    /// they changed: the shell updates the pill's content in place.
+    pub fn refresh_current(&mut self, guide: &ActiveGuide) -> Option<(u64, Prompt)> {
+        let (id, p) = self.current.as_mut()?;
+        let before = p.highlights.clone();
+        guide.refresh(p);
+        (p.highlights != before).then(|| (*id, p.clone()))
+    }
+
     /// The HUD showed `prompt` as pill `id`. `false` when the prompt no longer fits (the
     /// log moved on while the HUD drew it): the caller hides pill `id` at once and pumps
     /// again. Its cooldown starts here.
@@ -90,7 +99,15 @@ impl Pump {
             self.queue.pop(now);
         }
         if !guide.relevant(&prompt) {
-            self.current = None;
+            // Only forget it if it is the one we hold: a newer prompt another pump showed
+            // meanwhile stays current, so the next pump brings it back.
+            if self
+                .current
+                .as_ref()
+                .is_some_and(|(_, p)| p.key == prompt.key)
+            {
+                self.current = None;
+            }
             return false;
         }
         if self
