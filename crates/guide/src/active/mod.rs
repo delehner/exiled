@@ -302,8 +302,9 @@ pub struct ActiveGuide {
     trial_ack: bool,
     /// Prompts shown and not yet done, dismissed or resolved (the Guide tab lists them).
     open: Vec<Prompt>,
-    /// Highlights the player ticked in the Guide tab (by id), kept like `marked`.
-    ticked: HashSet<String>,
+    /// Highlights the player ticked (`true`) or unticked (`false`) in the Guide tab, by id;
+    /// an explicit choice wins over what the log suggests. Kept like `marked`.
+    ticked: HashMap<String, bool>,
 }
 
 /// Most prompts kept open for the Guide tab.
@@ -344,7 +345,7 @@ impl ActiveGuide {
             marked: HashSet::new(),
             trial_ack: false,
             open: Vec::new(),
-            ticked: HashSet::new(),
+            ticked: HashMap::new(),
         }
     }
 
@@ -662,7 +663,10 @@ impl ActiveGuide {
     }
 
     fn highlight_done(&self, h: &Highlight, zone: Option<usize>) -> bool {
-        if self.ticked.contains(&h.id) || zone.is_some_and(|z| self.is_done(z)) {
+        if let Some(&done) = self.ticked.get(&h.id) {
+            return done;
+        }
+        if zone.is_some_and(|z| self.is_done(z)) {
             return true;
         }
         match h.kind {
@@ -710,21 +714,21 @@ impl ActiveGuide {
 
     /// The player ticked (or unticked) highlight `id` in the Guide tab.
     pub fn tick_highlight(&mut self, id: &str, done: bool) {
-        if done {
-            self.ticked.insert(id.to_string());
-        } else {
-            self.ticked.remove(id);
-        }
+        self.ticked.insert(id.to_string(), done);
     }
 
-    /// The highlights the player ticked (for the shell to keep across restarts).
-    pub fn ticked(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.ticked.iter().cloned().collect();
+    /// The player's ticks and unticks, by id (for the shell to keep across restarts).
+    pub fn ticked(&self) -> Vec<(String, bool)> {
+        let mut ids: Vec<(String, bool)> = self
+            .ticked
+            .iter()
+            .map(|(id, done)| (id.clone(), *done))
+            .collect();
         ids.sort();
         ids
     }
 
-    pub fn set_ticked(&mut self, ids: &[String]) {
+    pub fn set_ticked(&mut self, ids: &[(String, bool)]) {
         self.ticked = ids.iter().cloned().collect();
     }
 

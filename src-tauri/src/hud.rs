@@ -372,6 +372,8 @@ struct GuidePlace {
     /// The drawn size reported once by the page (logical pixels): width, height with the
     /// short list, height with every highlight. Expanding reuses it (no new measure).
     measured: Option<(f64, f64, f64)>,
+    /// The player opened the list (the height the window should have).
+    expanded: bool,
 }
 
 /// A pill's fit moved the window after a newer pill replaced it (its check passed, then the
@@ -977,6 +979,7 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
         shown: false,
         rect: ((px, py), size),
         measured: None,
+        expanded: false,
     };
     let view = View::Guide(GuidePill { id, prompt });
     if !set_guide_view(app, view.clone(), place) {
@@ -1004,6 +1007,25 @@ pub fn guide_id(app: &AppHandle) -> Option<u64> {
         View::Guide(g) => Some(g.id),
         _ => None,
     }
+}
+
+/// Replaces the content of the guide pill `id` on screen (a tick in the Guide tab): same
+/// id, so the page keeps its pill and does not measure again; the window is not touched.
+pub fn update_guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
+    let view = {
+        let mut current = lock(&hud.current);
+        match current.as_mut() {
+            Some(View::Guide(g)) if g.id == id => {
+                g.prompt = prompt;
+                View::Guide(g.clone())
+            }
+            _ => return,
+        }
+    };
+    emit(app, &view);
 }
 
 /// Closes the guide pill `id` with its fade (no-op when the HUD shows something else).
@@ -1327,9 +1349,16 @@ pub fn hud_guide_fit(
 /// longer list, and closing shrinks it after the page drew the short one, so nothing is
 /// ever cut or flickers. `false` (the page keeps its state) for another pill, a pill not
 /// fitted yet, or a move the budget refused.
+/// A close the budget refused is tried again every second until the window is back to the
+/// short height (the transparent rest of a tall window would take the game's clicks), unless
+/// the player opened the list again or another pill came.
 #[tauri::command]
 pub fn hud_guide_expand(app: AppHandle, id: u64, expanded: bool) -> bool {
-    let Some(hud) = hud_state(&app) else {
+    expand_guide(&app, id, expanded)
+}
+
+fn expand_guide(app: &AppHandle, id: u64, expanded: bool) -> bool {
+    let Some(hud) = hud_state(app) else {
         return false;
     };
     let place = {
@@ -1337,11 +1366,20 @@ pub fn hud_guide_expand(app: AppHandle, id: u64, expanded: bool) -> bool {
         if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
             return false;
         }
-        match *lock(&hud.guide) {
-            Some(p) if p.id == id && p.fitted => p,
+        let mut guide = lock(&hud.guide);
+        match guide.as_mut() {
+            Some(p) if p.id == id && p.fitted => {
+                // Closing is wanted from now on (a retry checks it); opening only once the
+                // window grew.
+                if !expanded {
+                    p.expanded = false;
+                }
+                *p
+            }
             _ => return false,
         }
     };
+    let app = app.clone();
     let Some((width, short, long)) = place.measured else {
         return false;
     };
@@ -1353,6 +1391,18 @@ pub fn hud_guide_expand(app: AppHandle, id: u64, expanded: bool) -> bool {
         return true;
     }
     if !move_window(&app, &window, pos, size) {
+        if !expanded {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                sleep(Duration::from_secs(1)).await;
+                let still = hud_state(&app).is_some_and(
+                    |h| matches!(*lock(&h.guide), Some(p) if p.id == id && !p.expanded),
+                );
+                if still {
+                    expand_guide(&app, id, false);
+                }
+            });
+        }
         return false;
     }
     let redo = {
@@ -1360,6 +1410,7 @@ pub fn hud_guide_expand(app: AppHandle, id: u64, expanded: bool) -> bool {
         match guide.as_mut() {
             Some(p) if p.id == id => {
                 p.rect = (pos, size);
+                p.expanded = expanded;
                 None
             }
             other => stale_move(other.as_deref(), id),
@@ -1763,6 +1814,7 @@ mod tests {
             shown: false,
             rect: ((780, 216), (660, 60)),
             measured: None,
+            expanded: false,
         };
         // 500 logical + slack at 150%: wider than the first size, centered on the anchor.
         let ((x, y), (w, h)) = place.fit(500.0, 27.0);
@@ -1796,6 +1848,7 @@ mod tests {
             shown: false,
             rect: ((740, 216), (440, 40)),
             measured: None,
+            expanded: false,
         };
         // Pill 1's move landed after pill 2 was placed: pill 2's rect goes back.
         assert_eq!(stale_move(Some(&newer), 1), Some(((740, 216), (440, 40))));

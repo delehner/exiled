@@ -62,7 +62,8 @@
   });
 
   // Opening: the window grows first (Rust, measured height), then the rows show. Closing:
-  // the rows hide first, then the window shrinks on the next frame.
+  // the rows hide first, then the window shrinks on the next frame (a shrink the per-second
+  // budget refused is retried by Rust until the window is short again).
   async function toggle() {
     if (busy) return;
     busy = true;
