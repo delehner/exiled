@@ -161,10 +161,23 @@ async fn selected_league(state: &Arc<State>) -> Result<String, WealthError> {
     Ok(league)
 }
 
+/// A gear price run saved before prices were kept on the captured items: its trusted
+/// prices go onto the items that still have none (only items it priced, by slot and
+/// item). Memory and the saved file only, no request; a no-op once they have prices.
+fn adopt_saved_gear_run(state: &State, league: &str) {
+    let Some(character) = state.gear.active_name() else {
+        return;
+    };
+    if let Some(cost) = state.builds.current_gear_cost(Some(league)) {
+        state.gear.record_run_prices(&character, &cost, true);
+    }
+}
+
 /// What the active character's equipped items are worth in `league` (see
 /// `pricing::Snapshot::gear_value`): each captured item's own price. Read-only: the
 /// poe2scout rates already in memory, never a request (`None` without them).
 fn gear_line(state: &State, league: &str) -> Option<pricing::GearValue> {
+    adopt_saved_gear_run(state, league);
     let snap = state.pricer.cached_rates()?;
     if !same_league(Some(&snap.league), league) {
         return None;
@@ -190,6 +203,7 @@ pub async fn add_wealth_snapshot(
 ) -> Result<WealthView, WealthError> {
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
+    adopt_saved_gear_run(&state, &league);
     let equipped = state.gear.equipped();
     let snapshot = state
         .pricer

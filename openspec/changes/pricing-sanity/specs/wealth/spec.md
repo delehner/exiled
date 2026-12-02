@@ -16,6 +16,16 @@ Código: `crates/pricing/src/wealth.rs` (`gear_value`, `run_prices`), `crates/do
 - **WHEN** o jogador usa "Use as my current item" num anel depois de precificar o equipamento
 - **THEN** só o anel perde o preço da execução (fica com o do F2, se houver) e os outros slots mantêm os seus
 
+#### Scenario: Mesmo item capturado de novo
+
+- **WHEN** o jogador captura de novo o equipamento com os mesmos itens (mesmo nome, raridade e mods)
+- **THEN** cada item mantém o seu preço e o Wealth não volta a "—"
+
+#### Scenario: Preço do equipamento salvo antes desta change
+
+- **WHEN** o último preço do equipamento capturado foi salvo antes de os preços ficarem nos itens
+- **THEN** ao abrir o Wealth, os preços confiáveis dele vão para os itens que ainda não têm preço, sem requisição
+
 ### Requirement: Equipamento desconhecido
 
 Sem nenhum slot equipado com preço, o equipamento SHALL ficar desconhecido: a view SHALL mostrar "—" com uma dica de como obter o preço, e o snapshot SHALL ficar sem valor de equipamento.

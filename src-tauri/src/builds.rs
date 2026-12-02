@@ -794,6 +794,8 @@ async fn run_price(
         return Err("There are no items to price".into());
     }
     let key = builds.key_of(set);
+    // The character whose gear this run prices (the active one may change meanwhile).
+    let character = state.gear.active_name();
     let options = pricing::BuildCostOptions {
         trade_enabled: state.settings().trade_enabled,
     };
@@ -847,8 +849,10 @@ async fn run_price(
         }
         // The captured items' own prices (Wealth's gear value), kept per slot and item:
         // a run of the captured gear, or of the build when the captured gear is the build.
-        if set == PriceSet::Gear || !builds.has_code() {
-            state.gear.record_run_prices(&cost);
+        if (set == PriceSet::Gear || !builds.has_code())
+            && let Some(character) = &character
+        {
+            state.gear.record_run_prices(character, &cost, false);
         }
         if let Some(key) = key {
             let text = {
