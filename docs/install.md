@@ -211,7 +211,7 @@ Global hotkeys work in every app while exiled runs (F2 renames files in Explorer
 
 With **Read game log (Client.txt)** on, the overlay shows a small line under the header with your character's level and class, the current zone and its area level, e.g. "Level 12 Monk · Clearfell (area level 8)".
 
-The log does not say which character you picked on the character select screen, so exiled works it out from the lines it already shows: your own level-ups (a party member's level-up is told apart by the players who joined your area, and asked about once when in doubt), the zone you log back in to (the zone each character was last in; shown with a "?" until your next level-up) and the death line of a character you already have. The character it finds gets a local record (name, class, level, last zone), never sent anywhere; other players' names are never kept. Meanwhile you can pick a known character or type a name, class and level in the status line.
+The log does not say which character you picked on the character select screen, so exiled works it out from the lines it already shows: the level-ups of a character you already have (a new name is asked about once, "Is this you?", and saved only after your yes, so a party member's level-up is never taken for yours), the zone you log back in to (the zone each character was last in; shown with a "?" until your next level-up) and the death line of a character you already have. The character it finds gets a local record (name, class, level, last zone), never sent anywhere; other players' names are never kept. Meanwhile you can pick a known character or type a name, class and level in the status line.
 
 What exiled does with the log:
 

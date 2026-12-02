@@ -1,0 +1,8 @@
+2026/12/01 20:00:00 1200000000 cff94598 [INFO Client 4242] Synthetic Client.txt (a party member already in town at the login, so no join line, levels up before the player). Names are made up; the formats are the ones the game writes.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/01 20:01:05 1200105000 1186a0e0 [DEBUG Client 4242] Generating level 30 area "G2_town" with seed 1
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] [SCENE] Set Source [The Ardura Caravan]
+2026/12/01 20:03:00 1200300000 cff94598 [INFO Client 4242] : Party_Pal (Titan) is now level 29
+2026/12/01 20:06:00 1200600000 cff94598 [INFO Client 4242] : Mine_Known (Deadeye) is now level 32
+2026/12/01 20:08:00 1200800000 cff94598 [INFO Client 4242] : Party_Pal (Titan) is now level 30
+2026/12/01 20:09:00 1200900000 cff94598 [INFO Client 4242] : Mine_Known (Deadeye) is now level 33
