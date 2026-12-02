@@ -4,7 +4,8 @@
   import Chip from "./lib/ui/Chip.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
   import UndoToast from "./lib/ui/UndoToast.svelte";
-  import { undo } from "./lib/undo.svelte";
+  import { undo, cancelPending, flush } from "./lib/undo.svelte";
+  import { statusLine, pickCharacter } from "./lib/logCharacter";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
@@ -57,22 +58,41 @@
   let logEventSeen = false;
 
   let picking = $state(false);
+  let pickName = $state("");
   let pickClass = $state("");
   let pickLevel = $state<number | null>(null);
   let pickError = $state<string | null>(null);
 
   function openPicker(p: { class: string | null; level: number | null }) {
+    pickName = "";
     pickClass = p.class ?? "";
     pickLevel = p.level;
     pickError = null;
     picking = true;
   }
 
-  async function pickKnown(c: { class: string; level: number | null }) {
+  // Saving the character (change character-from-log): a known one or a typed name becomes the
+  // log's character and its record; a pending "forget" of that same character is undone.
+  const pickDeps = {
+    invoke: (cmd: string, args: Record<string, unknown>) => invoke(cmd, args),
+    pendingKey: () => undo.current?.key ?? null,
+    cancelPending,
+    flush,
+  };
+
+  async function pickKnown(c: { name: string }) {
     pickError = null;
     try {
-      await invoke("set_log_character", { class: c.class, level: c.level });
+      await pickCharacter({ name: c.name }, pickDeps);
       picking = false;
+    } catch (e) {
+      pickError = t("app.log.picker.error", { message: String(e) });
+    }
+  }
+
+  async function answer(yes: boolean) {
+    try {
+      await invoke("answer_log_character", { yes });
     } catch (e) {
       pickError = t("app.log.picker.error", { message: String(e) });
     }
@@ -86,6 +106,11 @@
     pickError = null;
     const level = pickLevel === null || `${pickLevel}` === "" ? null : Math.round(Number(pickLevel));
     try {
+      if (!clear && pickName.trim()) {
+        await pickCharacter({ name: pickName, class: pickClass, level }, pickDeps);
+        picking = false;
+        return;
+      }
       await invoke("set_log_character", {
         class: clear ? null : pickClass.trim() || null,
         level: clear ? null : level,
@@ -486,35 +511,41 @@
     {:else if logStatus.status.state === "error"}
       <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
     {:else}
+      {@const line = statusLine(p, gear.info?.characters)}
       <p class="log" title={logStatus.path}>
-        <Chip tone="neutral" compact>{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</Chip>
-        {#if p.class}<span class="fit" title={p.class}><Chip tone="neutral" compact>{p.class}</Chip></span>{/if}
+        <Chip tone="neutral" compact>{line.level ? t("app.log.level", { level: line.level }) : t("app.log.levelUnknown")}</Chip>
+        {#if line.class}<span class="fit" title={line.class}><Chip tone="neutral" compact>{line.class}</Chip></span>{/if}
         <span class="fit zone" title={`${p.area ?? t("app.log.zoneUnknown")}${p.area_level ? ` ${t("app.log.areaLevel", { level: p.area_level })}` : ""}`}
           ><Chip tone="neutral" compact>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip></span
         >
-        {#if p.character === null}
-          {@const unknown = !p.class && !p.level}
+        {#if line.name}
+          <span class="fit" title={line.guess ? t("app.log.character.guess") : line.name} data-testid="log-character"
+            ><Chip tone="neutral" compact>{line.name}{#if line.guess}&nbsp;?{/if}</Chip></span
+          >
+        {:else}
           <button
             class="chipbtn"
-            class:unknown
+            class:unknown={line.unknown}
             onclick={() => openPicker(p)}
             aria-label={p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
             title={p.manual ? t("app.log.character.manual") : t("app.log.character.set")}
           >
-            <Icon name="edit" size={12} />{#if unknown}<span>{t("app.log.characterUnknown")}</span>{/if}
+            <Icon name="edit" size={12} />{#if line.unknown}<span>{t("app.log.characterUnknown")}</span>{/if}
           </button>
-          {#if unknown}<Hint tip={t("app.log.characterUnknown.tip")} />{/if}
+          {#if line.unknown}<Hint tip={t("app.log.characterUnknown.tip")} />{/if}
         {/if}
       </p>
-      {#if p.character === null && gear.info && gear.info.characters.length > 0}
+      {#if line.ask}
+        <div class="known" role="group" aria-label={t("app.log.confirm", { name: line.ask.name, class: line.ask.class, level: line.ask.level })}>
+          <span>{t("app.log.confirm", { name: line.ask.name, class: line.ask.class, level: line.ask.level })}</span>
+          <button type="button" onclick={() => answer(true)}>{t("app.log.confirm.yes")}</button>
+          <button type="button" onclick={() => answer(false)}>{t("app.log.confirm.no")}</button>
+        </div>
+      {/if}
+      {#if line.known.length > 0}
         <div class="known" role="group" aria-label={t("app.log.known")}>
-          {#each gear.info.characters as c (c.name)}
-            <button
-              type="button"
-              aria-pressed={p.manual && p.class === c.class && p.level === c.level}
-              onclick={() => pickKnown(c)}
-              title={c.name}
-            >
+          {#each line.known as c (c.name)}
+            <button type="button" onclick={() => pickKnown(c)} title={c.name}>
               {c.name} · {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
             </button>
           {/each}
@@ -523,6 +554,10 @@
       {/if}
       {#if picking && p.character === null}
         <form class="picker" onsubmit={(e) => { e.preventDefault(); savePicker(false); }}>
+          <label>
+            {t("app.log.picker.name")}
+            <input type="text" bind:value={pickName} maxlength="40" autocomplete="off" />
+          </label>
           <label>
             {t("app.log.picker.class")}
             <input type="text" list="class-suggestions" bind:value={pickClass} maxlength="40" />
@@ -923,10 +958,6 @@
   .picker-acts {
     display: flex;
     gap: 2px;
-  }
-  .known button[aria-pressed="true"] {
-    border-color: var(--primary);
-    color: var(--accent);
   }
   .picker {
     display: flex;

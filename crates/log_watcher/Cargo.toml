@@ -11,3 +11,5 @@ serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 serde_json = "1"
+# The character flow test saves the detected character the way the app does.
+domain = { path = "../domain" }
