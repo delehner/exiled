@@ -18,17 +18,17 @@ Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do hand
 
 - **Personagem detectado pelo log** (`log_watcher::Identity`, novo): nome, classe e nível do personagem do jogador a partir das linhas do login atual. Regras:
   1. Subida de nível de um personagem já conhecido (registro salvo) com a mesma classe base (Monk → Invoker vale) é do jogador.
-  2. Subida de nível de nome desconhecido sem outro jogador visto no login (`<nome> has joined the area.` / `has left the area.`) é do jogador.
-  3. Senão, o overlay pergunta uma vez "X (classe, nível N) é você?"; o "não" vale até o próximo login.
-  4. Depois que uma subida de nível nomeou o personagem, outro nome no mesmo login é membro do grupo (não se troca de personagem sem novo login).
+  2. Subida de nível de nome desconhecido nunca é aceita sem prova (um membro do grupo pode já estar na cidade no login, sem linha de entrada, ou subir de nível em outra área): o overlay pergunta uma vez "X (classe, nível N) é você?". Até a resposta o nome fica só em memória, nada é gravado e as subidas de nível do jogador não viram "de outro". O "não" vale até o próximo login.
+  3. Quem aparece em `<nome> has joined the area.` / `has left the area.` é outro jogador e não é perguntado.
+  4. Depois que o personagem foi provado (conhecido ou confirmado), outro nome no mesmo login é membro do grupo (não se troca de personagem sem novo login).
   5. Logo depois do login, a primeira zona (com sua linha `Generating level`) é comparada com a última zona de cada personagem conhecido: uma só coincidência é um palpite mostrado na hora (marcado com "?"), que a próxima subida de nível confirma ou troca.
   6. Linha de morte (`<nome> has been slain.`) de um personagem conhecido também o nomeia.
-- **Registro criado ou atualizado sozinho**: o personagem detectado ganha registro em `gear.json` (sem gear, se ainda não tem), com classe, nível e última zona, e vira o ativo. Um registro criado assim nunca tira lugar de um com gear capturado.
+- **Registro criado ou atualizado sozinho**: o personagem detectado (conhecido, confirmado ou escolhido; nunca um nome não confirmado) ganha registro em `gear.json` (sem gear, se ainda não tem), com classe, nível e última zona, e vira o ativo. Um registro criado assim nunca tira lugar de um com gear capturado.
 - **Salvar à mão sempre funciona**: o atalho dos conhecidos e o seletor (agora com nome opcional) chamam `pick_log_character`, que cria ou atualiza o registro e o ativa. O seletor só de classe e nível continua como último recurso. Escolher um personagem cujo "esquecer" está pendente desfaz o esquecer.
 - **Subidas de nível de outros jogadores não chegam** à árvore passiva ao vivo, à telemetria nem ao guia ativo.
 - **Privacidade**: só o nome do próprio personagem fica salvo (já era a chave do registro). Nomes de outros jogadores nunca são guardados: as linhas de entrada e saída da área viram uma marca de mão única (`player_tag`) em memória, e o nome da pergunta pendente fica só em memória até a resposta ou o próximo login. Nada disso vai para telemetria nem para o `exiled.log`. O `Client.txt` continua lido de forma incremental, nunca copiado.
 - **Harness** para isso nunca mais quebrar em silêncio:
-  - `crates/log_watcher/tests/identity.rs`: fixtures sintéticas e anonimizadas (`tests/fixtures/identity_*.txt`) de login, subida de nível, membro do grupo, troca de personagem, logout e relogin, pergunta e linhas em outro idioma; cada teste afirma o personagem detectado.
+  - `crates/log_watcher/tests/identity.rs`: fixtures sintéticas e anonimizadas (`tests/fixtures/identity_*.txt`) de login, subida de nível, membro do grupo (inclusive já presente no login, `identity_party_present.txt`), troca de personagem, logout e relogin, pergunta e linhas em outro idioma; cada teste afirma o personagem detectado.
   - `crates/log_watcher/tests/character_flow.rs`: fluxo inteiro, linha no disco → evento → personagem detectado → registro salvo (`domain::capture::GearStore`) → payload da linha de status, comparado com `src/lib/fixtures/log-progress-detected.json`.
   - `src/lib/logCharacter.test.mjs` (`npm test`): renderiza esse mesmo payload (nome e nível, nunca "?") e salva o personagem com um undo pendente.
   - Os dois rodam no CI que já existe (`cargo test --workspace --exclude exiled` em **Rust: Libraries**, `npm test` em **App: Build**); o `rust.yml` também roda quando muda `src/lib/fixtures/`.

@@ -760,6 +760,12 @@ async fn pick_log_character(
         .filter(|c| !c.trim().is_empty())
         .or_else(|| saved.as_ref().map(|(c, _)| c.clone()))
         .ok_or_else(|| "invalid class".to_string())?;
+    // A saved character keeps its base class (an ascendancy of it is fine).
+    if let Some((saved_class, _)) = &saved
+        && !log_watcher::same_base_class(saved_class, class.trim())
+    {
+        return Err("class does not match the saved character".into());
+    }
     let level = level.or_else(|| saved.and_then(|(_, l)| l));
     if level.is_some_and(|l| !(1..=100).contains(&l)) {
         return Err("invalid level".into());
