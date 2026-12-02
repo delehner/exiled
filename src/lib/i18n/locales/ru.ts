@@ -57,6 +57,7 @@ export const ru: Catalog = {
   "hub.instant.tag": "Мгновенный выкуп",
   "hub.instant.tip": "Торговая вкладка продавца: покупка в его убежище без шёпота.",
   "number.clamped": "Изменено с {from} на {to} (допустимый диапазон)",
+  "number.pasted": "«{from}» вставлено как {to}",
   "settings.trade.short": "Отправляет: поиск предмета на торговый сайт · только по вашему клику",
   "settings.log.short": "Читает: Client.txt, только чтение · ничего не уходит с ПК",
   "settings.copyItem.short": "Отправляет: один Ctrl+C в игру · читает буфер один раз · только по вашей клавише",

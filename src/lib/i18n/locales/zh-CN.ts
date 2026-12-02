@@ -57,6 +57,7 @@ export const zhCN: Catalog = {
   "hub.instant.tag": "即时购买",
   "hub.instant.tip": "卖家的商人页：无需私聊，在其藏身处直接购买。",
   "number.clamped": "已从 {from} 调整为 {to}（允许的范围）",
+  "number.pasted": "已将“{from}”粘贴为 {to}",
   "settings.trade.short": "发送：物品搜索到交易网站 · 仅在你点击时",
   "settings.log.short": "读取：Client.txt，只读 · 数据不离开本机",
   "settings.copyItem.short": "发送：一次 Ctrl+C 到游戏 · 读取一次剪贴板 · 仅在你按键时",

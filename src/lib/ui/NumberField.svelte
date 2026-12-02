@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
   import { i18n, t } from "../i18n/index.svelte";
-  import { clamp, commit, decimalSeparator, format, parse, sanitize } from "../numberInput";
+  import { clamp, commit, decimalSeparator, format, parse, pasteInto, sanitize } from "../numberInput";
 
   // Every numeric input of the overlay (change inputs-monkey-hideout): a text field that only
   // ever holds digits, one decimal separator where `decimals` allows it (typed as "." or ",",
@@ -44,6 +44,16 @@
   let replaced: unknown = undefined;
   /** A parent value outside [min, max] that was clamped: shown as a hint until the next edit. */
   let clampedFrom = $state<number | null>(null);
+  /** A paste into a whole-number field whose separator was read (grouping or a cut fraction). */
+  let pastedFrom = $state<string | null>(null);
+  const noteId = $props.id();
+  const notice = $derived(
+    clampedFrom !== null
+      ? t("number.clamped", { from: String(clampedFrom), to: format(value, rules, sep) })
+      : pastedFrom !== null
+        ? t("number.pasted", { from: pastedFrom, to: format(value, rules, sep) })
+        : null,
+  );
 
   // A value set from outside (a reset, a loaded setting) shows in the field; a value that is
   // not a finite number in range is replaced at once, so the parent never keeps NaN.
@@ -66,6 +76,22 @@
     // Typed or pasted text with nothing numeric in it is refused before it lands; IME
     // composition cannot be cancelled here and is cleaned on `input`.
     if (e.isComposing || e.inputType === "insertCompositionText") return;
+    const type = e.inputType;
+    if (type === "insertFromPaste" || type === "insertFromDrop" || type === "insertFromPasteAsQuotation") {
+      // Read the pasted piece on its own (paste rules), then the whole field (typing rules),
+      // so a pasted separator never joins the digits around it into one number.
+      const el = e.currentTarget as HTMLInputElement;
+      const pasted = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
+      e.preventDefault();
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? start;
+      const next = pasteInto(el.value, start, end, pasted, rules, sep);
+      el.value = next.text;
+      el.setSelectionRange(next.caret, next.caret);
+      update(next.text);
+      pastedFrom = next.notice ? pasted.trim().slice(0, 30) : null;
+      return;
+    }
     const data = e.data ?? e.dataTransfer?.getData("text/plain") ?? null;
     if (data !== null && data !== "" && sanitize(data, { ...rules, min: -1 }, sep) === "" && !/^\s+$/.test(data)) e.preventDefault();
   }
@@ -73,17 +99,21 @@
   function oninput(e: Event) {
     const el = e.currentTarget as HTMLInputElement;
     if ((e as InputEvent).isComposing) return;
-    editing = true;
-    dirty = true;
-    clampedFrom = null;
-    const type = (e as InputEvent).inputType ?? "";
-    const pasted = type === "insertFromPaste" || type === "insertFromDrop" || type === "insertFromPasteAsQuotation";
-    const clean = sanitize(el.value, rules, sep, pasted ? "paste" : "type");
+    const clean = sanitize(el.value, rules, sep, "type");
     if (clean !== el.value) {
       const caret = Math.max(0, (el.selectionStart ?? clean.length) - (el.value.length - clean.length));
       el.value = clean;
       el.setSelectionRange(caret, caret);
     }
+    pastedFrom = null;
+    update(clean);
+  }
+
+  /** The field's text changed (typed, pasted or composed) to `clean`. */
+  function update(clean: string) {
+    editing = true;
+    dirty = true;
+    clampedFrom = null;
     text = clean;
     // Live value while typing, only when it is already a number in range (so typing "1" in a
     // field whose minimum is 10 does not jump), never NaN.
@@ -116,8 +146,9 @@
 <input
   {...rest}
   class="num {cls}"
-  class:clamped={clampedFrom !== null}
-  title={clampedFrom !== null ? t("number.clamped", { from: String(clampedFrom), to: format(value, rules, sep) }) : rest.title}
+  class:noted={notice !== null}
+  title={notice ?? rest.title}
+  aria-describedby={notice !== null ? [rest["aria-describedby"], noteId].filter(Boolean).join(" ") : rest["aria-describedby"]}
   data-value={value ?? ""}
   type="text"
   inputmode={decimals > 0 ? "decimal" : "numeric"}
@@ -130,9 +161,19 @@
   onblur={done}
   {onkeydown}
 />
+{#if notice !== null}<span id={noteId} class="sr" role="status">{notice}</span>{/if}
 
 <style>
-  .clamped {
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .noted {
     border-color: var(--caution) !important;
     border-style: dashed !important;
   }
