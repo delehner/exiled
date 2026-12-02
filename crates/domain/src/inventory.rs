@@ -402,7 +402,7 @@ pub const AWAY_FOR: Duration = Duration::from_secs(4);
 
 /// A chat line being typed is believed to end after this long without Enter or Escape
 /// (a chat closed in a way exiled cannot observe, such as a click on the game world).
-pub const CHAT_FOR: Duration = Duration::from_secs(60);
+pub const CHAT_FOR: Duration = Duration::from_secs(20);
 
 /// What the inventory panel is believed to be (change `inventory-icons-follow-panel`).
 ///
@@ -411,7 +411,8 @@ pub const CHAT_FOR: Duration = Duration::from_secs(60);
 ///
 /// - The inventory key, pressed alone with the game in front, opens a closed panel and
 ///   closes an open one, except while a chat line is being typed.
-/// - Enter opens the chat, and Enter or Escape closes it (Escape then closes only the
+/// - Enter opens the chat, and Enter or Escape closes it (Alt+Enter is the game's
+///   fullscreen toggle, not the chat) (Escape then closes only the
 ///   chat); while the chat is open, the inventory key types a letter and changes nothing.
 ///   A chat left open is believed closed after [`CHAT_FOR`].
 /// - Escape, outside the chat, always closes the panel.
@@ -449,8 +450,9 @@ pub enum Signal {
     InventoryKey,
     /// Escape went down with the game in front.
     Escape,
-    /// Enter went down with the game in front (opens or sends the chat line).
-    Enter,
+    /// Enter went down with the game in front (opens or sends the chat line); `alt`: Alt was
+    /// held (Alt+Enter toggles fullscreen and changes nothing).
+    Enter { alt: bool },
     /// The game window became (`true`) or stopped being (`false`) the foreground window; a
     /// minimized game is not.
     Foreground(bool),
@@ -494,7 +496,8 @@ impl Panel {
         self.state = match (self.state, signal) {
             // The chat: Enter opens or sends it, Escape closes it; the keys typed in it
             // are letters, not the inventory key.
-            (state, Signal::Enter) => {
+            (state, Signal::Enter { alt: true }) => state,
+            (state, Signal::Enter { alt: false }) => {
                 self.chat = if chat { None } else { Some(now) };
                 state
             }
@@ -829,18 +832,24 @@ mod tests {
         let t = Instant::now();
         let mut p = Panel::default();
         assert_eq!(p.signal(Signal::InventoryKey, t), Change::Show);
-        assert_eq!(p.signal(Signal::Enter, t + secs(1)), Change::Keep);
+        assert_eq!(
+            p.signal(Signal::Enter { alt: false }, t + secs(1)),
+            Change::Keep
+        );
         assert!(p.in_chat(t + secs(1)));
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Keep);
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Keep);
         assert!(p.shows());
-        assert_eq!(p.signal(Signal::Enter, t + secs(4)), Change::Keep);
+        assert_eq!(
+            p.signal(Signal::Enter { alt: false }, t + secs(4)),
+            Change::Keep
+        );
         assert!(!p.in_chat(t + secs(4)));
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(5)), Change::Hide);
         // Closed: a chat line with b in it does not open it either.
-        p.signal(Signal::Enter, t + secs(6));
+        p.signal(Signal::Enter { alt: false }, t + secs(6));
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(7)), Change::Keep);
-        p.signal(Signal::Enter, t + secs(8));
+        p.signal(Signal::Enter { alt: false }, t + secs(8));
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(9)), Change::Show);
     }
 
@@ -849,7 +858,7 @@ mod tests {
         let t = Instant::now();
         let mut p = Panel::default();
         p.signal(Signal::InventoryKey, t);
-        p.signal(Signal::Enter, t + secs(1));
+        p.signal(Signal::Enter { alt: false }, t + secs(1));
         assert_eq!(p.signal(Signal::Escape, t + secs(2)), Change::Keep);
         assert!(p.shows() && !p.in_chat(t + secs(2)));
         // Out of the chat, the key closes the panel and Escape would too.
@@ -859,16 +868,44 @@ mod tests {
     }
 
     #[test]
+    fn alt_enter_is_fullscreen_not_the_chat() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(
+            p.signal(Signal::Enter { alt: true }, t + secs(1)),
+            Change::Keep
+        );
+        assert!(!p.in_chat(t + secs(1)));
+        // The key still closes the panel.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Hide);
+        // Alt+Enter in a chat line does not send it either.
+        p.signal(Signal::Enter { alt: false }, t + secs(3));
+        p.signal(Signal::Enter { alt: true }, t + secs(4));
+        assert!(p.in_chat(t + secs(4)));
+    }
+
+    #[test]
+    fn a_chat_is_forgotten_after_about_twenty_seconds() {
+        assert_eq!(CHAT_FOR, Duration::from_secs(20));
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::Enter { alt: false }, t);
+        assert!(p.in_chat(t + CHAT_FOR - secs(1)));
+        assert!(!p.in_chat(t + CHAT_FOR));
+    }
+
+    #[test]
     fn a_chat_left_open_ends_by_itself() {
         // The chat closed unseen (a click on the game world): after CHAT_FOR the key counts
         // again.
         let t = Instant::now();
         let mut p = Panel::default();
-        p.signal(Signal::Enter, t);
+        p.signal(Signal::Enter { alt: false }, t);
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(5)), Change::Keep);
         assert_eq!(p.signal(Signal::InventoryKey, t + CHAT_FOR), Change::Show);
         // That stale chat is gone: the next Enter opens a new one.
-        p.signal(Signal::Enter, t + CHAT_FOR + secs(1));
+        p.signal(Signal::Enter { alt: false }, t + CHAT_FOR + secs(1));
         assert!(p.in_chat(t + CHAT_FOR + secs(2)));
     }
 
@@ -982,7 +1019,7 @@ mod tests {
         let t = Instant::now();
         let mut p = Panel::default();
         p.signal(Signal::InventoryKey, t);
-        p.signal(Signal::Enter, t);
+        p.signal(Signal::Enter { alt: false }, t);
         p.reset();
         assert!(!p.is_open() && !p.in_chat(t));
     }
