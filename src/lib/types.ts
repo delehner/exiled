@@ -424,6 +424,10 @@ export interface LogProgress {
   switches: number;
   /** Class and level set by hand in the overlay (the log does not know the character). */
   manual: boolean;
+  /** How the character was found (change character-from-log); null while unknown. */
+  source: "level_up" | "death" | "last_zone" | "picked" | "confirmed" | null;
+  /** A level-up that may be a party member's: the overlay asks "Is X you?" once. */
+  confirm: { name: string; class: string; level: number } | null;
 }
 
 export type WatchStatus =

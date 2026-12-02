@@ -273,35 +273,70 @@ impl Gear {
         }
     }
 
-    /// The game log named a character (`name`, `class`): when it is not the one it named
-    /// at the last report, its saved gear becomes the active one, and when there is none
-    /// the previous character's gear is taken off (it is another character now). Between
-    /// changes nothing happens, so a character picked by hand stays.
-    pub fn follow_log(&self, app: &AppHandle, named: Option<(&str, &str)>) {
+    /// The game log's progress (with the player's own character worked out by
+    /// `log_watcher::Identity`, change `character-from-log`): the named character's record
+    /// is created when missing and kept current (class, level, last zone), and when the
+    /// character is not the one named at the last report, its record becomes the active
+    /// one. Between changes the active character is left alone, so a pick by hand stays.
+    pub fn follow_log(&self, app: &AppHandle, progress: &log_watcher::Progress) {
         let state = self.state(app);
+        let named = match (&progress.character, &progress.class) {
+            (Some(name), Some(class)) if !progress.manual => CharacterId::new(name, class),
+            _ => None,
+        };
         let changed = {
             let mut inner = lock(&self.inner);
-            let now_named = named.map(|(n, c)| (n.to_string(), c.to_string()));
-            if inner.last_log == now_named {
-                return;
+            let mut changed = named.as_ref().is_some_and(|id| {
+                inner.store.remember(
+                    id,
+                    progress.level,
+                    progress.area.as_deref(),
+                    progress.area_level,
+                    now(),
+                )
+            });
+            let now_named = named.map(|id| (id.name, id.class));
+            if inner.last_log != now_named {
+                inner.last_log.clone_from(&now_named);
+                if let Some((name, class)) = now_named {
+                    let found = inner.store.for_log(&name, &class).map(|c| c.name.clone());
+                    if found.as_deref() != inner.store.active.as_deref() {
+                        inner.store.activate(found.as_deref());
+                        changed = true;
+                    }
+                }
             }
-            inner.last_log.clone_from(&now_named);
-            let Some((name, class)) = now_named else {
-                return;
-            };
-            let found = inner.store.for_log(&name, &class).map(|c| c.name.clone());
-            if found.as_deref() == inner.store.active.as_deref() {
-                false
-            } else {
-                inner.store.activate(found.as_deref());
-                true
-            }
+            changed
         };
         if changed {
             self.commit();
             self.push_to_builds(&state);
             let _ = app.emit(GEAR_EVENT, self.info(&state));
         }
+    }
+
+    /// The player's known characters, for the log's character detection.
+    pub fn roster(&self) -> Vec<log_watcher::KnownCharacter> {
+        lock(&self.inner)
+            .store
+            .characters
+            .iter()
+            .map(|c| log_watcher::KnownCharacter {
+                name: c.name.clone(),
+                class: c.class.clone(),
+                level: c.level,
+                last_area: c.last_area.clone(),
+                last_area_level: c.last_area_level,
+            })
+            .collect()
+    }
+
+    /// The saved record of `name`: its class and level.
+    pub fn record(&self, name: &str) -> Option<(String, Option<u32>)> {
+        lock(&self.inner)
+            .store
+            .character(name)
+            .map(|c| (c.class.clone(), c.level))
     }
 
     fn info(&self, state: &State) -> GearInfo {
@@ -764,14 +799,7 @@ pub fn gear_restore(app: AppHandle, state: tauri::State<'_, Arc<State>>, slot: S
 /// Lets the log's progress pick the character (called by the log watcher's reports); it
 /// only acts when the character the log names changes.
 pub fn on_log_progress(app: &AppHandle, progress: &log_watcher::Progress) {
-    if progress.manual {
-        return;
-    }
-    let named = match (&progress.character, &progress.class) {
-        (Some(name), Some(class)) => Some((name.as_str(), class.as_str())),
-        _ => None,
-    };
     if let Some(state) = app.try_state::<Arc<State>>() {
-        state.gear.follow_log(app, named);
+        state.gear.follow_log(app, progress);
     }
 }

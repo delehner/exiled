@@ -13,8 +13,10 @@ use crate::tail::{TailOptions, Tailer};
 /// What the log says about the current character and area. Fields stay `None` until a
 /// matching line was read.
 ///
-/// The log has no character id: a level-up line of another character (a party member)
-/// would show here too. It does not name the character that is picked on the character
+/// The log has no character id: here `character`, `class` and `level` are the last
+/// level-up line's, whoever it was (a party member too). Which one is the player's own is
+/// worked out by [`crate::Identity`], whose [`apply_to`](crate::Identity::apply_to) gives
+/// the progress the app shows. It does not name the character that is picked on the character
 /// select screen either, so a login or a return to that screen (`Event::CharacterSelect`)
 /// forgets the character, level, class and area, and only the next level-up fills them in
 /// again: never the previous character's.
@@ -31,6 +33,11 @@ pub struct Progress {
     /// The character, class and level come from the player's hand, not from the log
     /// (set by the app on top of this, never by [`Progress::apply`]).
     pub manual: bool,
+    /// How the character was found (`identity`); `None` while it is unknown. Set by the
+    /// app through [`crate::Identity::apply_to`], never by [`Progress::apply`].
+    pub source: Option<crate::identity::Source>,
+    /// A level-up that may be the player's or a party member's: the overlay asks once.
+    pub confirm: Option<crate::identity::Candidate>,
 }
 
 impl Progress {
@@ -50,7 +57,8 @@ impl Progress {
             Event::AreaGenerated { area_level, .. } => self.area_level = Some(*area_level),
             Event::PassiveAllocated { .. }
             | Event::PassiveUnallocated { .. }
-            | Event::Death { .. } => {}
+            | Event::Death { .. }
+            | Event::OtherPlayer { .. } => {}
             Event::CharacterSelect => {
                 *self = Progress {
                     switches: self.switches.saturating_add(1),

@@ -467,6 +467,8 @@ pub fn run() {
             resume_hotkeys,
             get_log_status,
             set_log_character,
+            pick_log_character,
+            answer_log_character,
             get_last_check,
             item_slots,
             league::get_leagues,
@@ -739,6 +741,53 @@ async fn set_log_character(
     level: Option<u32>,
 ) -> Result<(), String> {
     state.game_log.set_character(&app, class, level)
+}
+
+/// The player's character, picked from the known ones or typed in the overlay's log line
+/// (change `character-from-log`): `name` with the saved record's class and level, or the
+/// `class` and `level` given. Creates or updates the record and makes it the active one;
+/// the current character until the next login. Changes nothing in the game.
+#[tauri::command]
+async fn pick_log_character(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    name: String,
+    class: Option<String>,
+    level: Option<u32>,
+) -> Result<(), String> {
+    let saved = state.gear.record(name.trim());
+    let class = class
+        .filter(|c| !c.trim().is_empty())
+        .or_else(|| saved.as_ref().map(|(c, _)| c.clone()))
+        .ok_or_else(|| "invalid class".to_string())?;
+    let level = level.or_else(|| saved.and_then(|(_, l)| l));
+    if level.is_some_and(|l| !(1..=100).contains(&l)) {
+        return Err("invalid level".into());
+    }
+    let id = domain::capture::CharacterId::new(&name, &class)
+        .ok_or_else(|| "invalid character".to_string())?;
+    let status = state
+        .game_log
+        .pick_character(&app, &id.name, &id.class, level)?;
+    if let game_log::LogStatus::Watching(s) = &status {
+        gear::on_log_progress(&app, &s.progress);
+    }
+    Ok(())
+}
+
+/// The player's answer to the overlay's "Is X you?" about a level-up that may be a party
+/// member's (change `character-from-log`).
+#[tauri::command]
+async fn answer_log_character(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    yes: bool,
+) -> Result<(), String> {
+    let status = state.game_log.answer(&app, yes);
+    if let game_log::LogStatus::Watching(s) = &status {
+        gear::on_log_progress(&app, &s.progress);
+    }
+    Ok(())
 }
 
 /// The item of the last price check, or `None` (no check yet, or the last one found no

@@ -1,0 +1,15 @@
+2026/12/01 20:00:00 1200000000 cff94598 [INFO Client 4242] Synthetic Client.txt (lines of a client in another language and chat lines: none names a character). Names are made up; the formats are the ones the game writes.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Connected to sao.login.pathofexile2.com in 47ms.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(unknown)]
+2026/12/01 20:01:00 1200100000 1186a0e0 [DEBUG Client 4242] Got Instance Details from login server
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Connecting to instance server at 192.0.2.10:21360 
+2026/12/01 20:01:05 1200105000 1186a0e0 [DEBUG Client 4242] Generating level 15 area "G1_town" with seed 1
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] [SCENE] Set Source [Clearfell Encampment]
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] : You have entered Clearfell Encampment.
+2026/12/01 20:02:00 1200200000 cff94598 [INFO Client 4242] : Nome_Qualquer (Monge) agora está no nível 16
+2026/12/01 20:02:30 1200230000 cff94598 [INFO Client 4242] : Irgendwer (Mönch) ist jetzt Stufe 16
+2026/12/01 20:03:00 1200300000 cff94598 [INFO Client 4242] : Someone_Else (Monk) ha alcanzado el nivel 16
+2026/12/01 20:04:00 1200400000 cff94598 [INFO Client 4242] #Global: Fake_Name (Monk) is now level 99
+2026/12/01 20:04:30 1200430000 cff94598 [INFO Client 4242] @From Fake_Name: Faker (Monk) is now level 98
