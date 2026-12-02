@@ -23,8 +23,8 @@ Código: `src/lib/ui/NumberField.svelte`, `src/lib/numberInput.ts`, comandos em 
 
 #### Scenario: Separador do idioma ao digitar
 
-- **WHEN** o idioma é pt-BR e o jogador digita "1", ",", "5", "0", "0" no orçamento do Craft
-- **THEN** o campo mostra "1,50" e o valor é 1,5: só a vírgula do idioma é decimal, o "." é ignorado e casas além das permitidas são cortadas, nunca viram dígitos inteiros
+- **WHEN** o idioma é pt-BR e o jogador digita "12.5" (ou "12,5") no orçamento do Craft, ou "1.500"
+- **THEN** o valor é 12,5 (ou 1,5) e o campo mostra "12,5": ao digitar, o primeiro "." ou "," é a vírgula decimal em qualquer idioma, os seguintes são ignorados, casas além das permitidas são cortadas e nunca viram dígitos inteiros; num campo de inteiros, "1.500" é 1500
 
 #### Scenario: Colar com separador
 

@@ -17,19 +17,22 @@ test("only digits stay in a whole-number field", () => {
   assert.equal(sanitize("9".repeat(500), whole).length, 16);
 });
 
-test("typing: only the locale's separator is decimal, extra decimals are cut", () => {
-  // en: "." decimal, "," ignored.
+test("typing: the first separator is decimal in any locale, never grouping", () => {
+  assert.equal(sanitize("12.5", money, ","), "12,5"); // pt-BR typed "12.5" → 12.5
+  assert.equal(sanitize("12,5", money, ","), "12,5"); // pt-BR typed "12,5" → 12.5
+  assert.equal(sanitize("12,5", money, "."), "12.5"); // en typed "12,5" → 12.5
+  assert.equal(parse(sanitize("12.5", money, ",")), 12.5);
+  assert.equal(parse(sanitize("12,5", money, ".")), 12.5);
+  assert.equal(sanitize("1.500", money, "."), "1.50"); // "1.500" typed → 1.5
+  assert.equal(sanitize("1.500", money, ","), "1,50");
+  assert.equal(parse(sanitize("1.500", money, ",")), 1.5);
   assert.equal(sanitize("0.125", money, "."), "0.12");
   assert.equal(sanitize("12.345", money, "."), "12.34");
-  assert.equal(sanitize("1,500", money, "."), "1500");
   assert.equal(sanitize("1.2.3", money, "."), "1.23");
-  // pt-BR: "," decimal, "." ignored.
-  assert.equal(sanitize("1,5", money, ","), "1,5");
-  assert.equal(sanitize("1.500", money, ","), "1500");
-  assert.equal(sanitize("0,125", money, ","), "0,12");
-  // A whole-number field never turns decimals into digits.
-  assert.equal(sanitize("1.5", whole, "."), "1");
-  assert.equal(sanitize("0.125", whole, "."), "0");
+  assert.equal(sanitize("1,2.3", money, "."), "1.23");
+  // A whole-number field ignores separators.
+  assert.equal(sanitize("1.500", whole, ","), "1500");
+  assert.equal(sanitize("1,500", whole, "."), "1500");
   assert.equal(sanitize("-3.5", money), "3.5");
   assert.equal(sanitize("-3.5", signed), "-3.5");
   assert.equal(sanitize("3-5", signed), "35");

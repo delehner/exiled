@@ -38,8 +38,9 @@ function asciiDigits(text: string): string {
 /**
  * Which of `chars` is the decimal separator (its index), or -1.
  *
- * Typing: only the locale's separator (`sep`) is decimal; the other one is ignored. Never a
- * guess, so "1" "." "5" "0" "0" is 1.500 cut to the allowed decimals, never 1500.
+ * Typing: the first "." or "," is the decimal point, whatever the locale (the numpad key and
+ * English habits type "." in pt-BR too); later ones are ignored. Never grouping, so "12.5"
+ * is 12.5 in any locale and "1" "." "5" "0" "0" is 1.50, never 1500.
  * Paste: both separators present → the last one is decimal ("1,500.25", "1.500,25"); one kind
  * repeated → grouping ("1.000.000"); one separator after an empty or "0" integer part → decimal
  * ("0.125", ".5"); otherwise ambiguous, so the locale decides (its separator is decimal).
@@ -47,7 +48,9 @@ function asciiDigits(text: string): string {
 function decimalIndex(chars: string[], sep: string, mode: "type" | "paste"): number {
   const at = (c: string) => chars.reduce((last, ch, i) => (ch === c ? i : last), -1);
   if (mode === "type") {
-    return chars.indexOf(sep);
+    const dot = chars.indexOf(".");
+    const comma = chars.indexOf(",");
+    return dot < 0 ? comma : comma < 0 ? dot : Math.min(dot, comma);
   }
   const dots = chars.filter((c) => c === ".").length;
   const commas = chars.filter((c) => c === ",").length;
@@ -66,14 +69,15 @@ function decimalIndex(chars: string[], sep: string, mode: "type" | "paste"): num
  * decimals are allowed, and a leading minus when negatives are allowed. Anything else
  * (letters, emoji, `e`, spaces, grouping separators) is dropped. Decimals past the allowed
  * precision are cut, never turned into more integer digits: "0.125" in a field with two
- * decimals is "0.12", and in a whole-number field "0". `mode` says how the separator is read
+ * decimals is "0.12". `mode` says how the separator is read
  * (see `decimalIndex`): "type" for keys and IME, "paste" for paste and drop.
  */
 export function sanitize(text: string, rules: NumberRules, sep = ".", mode: "type" | "paste" = "type"): string {
   const decimals = rules.decimals ?? 0;
   const negative = (rules.min ?? 0) < 0;
   const chars = [...asciiDigits(text)].filter((ch) => (ch >= "0" && ch <= "9") || ch === "." || ch === "," || ch === "-" || ch === "\u2212");
-  const decimalAt = decimalIndex(chars, sep, mode);
+  // A whole-number field ignores separators while typing ("1.500" is 1500).
+  const decimalAt = mode === "type" && decimals === 0 ? -1 : decimalIndex(chars, sep, mode);
   let out = "";
   let after = 0;
   let inFraction = false;
