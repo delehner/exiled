@@ -14,11 +14,11 @@
     "@tauri-apps/api": "^2"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.1.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tauri-apps/cli": "^2",
-    "svelte": "^5.56.3",
-    "svelte-check": "^4.6.0",
-    "typescript": "~6.0.3",
-    "vite": "^8.0.16"
+    "svelte": "^5.60.1",
+    "svelte-check": "^4.7.9",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.1"
   }
 }
