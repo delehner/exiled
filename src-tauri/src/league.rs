@@ -1,8 +1,9 @@
 //! The league setting: which league prices come from, always the one set. Blank = the
 //! league running now (from the league list below), picked up without a restart when a new
 //! one starts (`pricing` checks the list every few minutes); with two leagues running at
-//! once, the one poe2scout marks current (else the trade site's newest; Standard when none
-//! runs). Any name can be typed, listed or not; trade
+//! once, the trade site's newest (poe2scout's current one when trade did not answer;
+//! Standard when none runs; a hardcore league only when nothing else is listed, and
+//! Settings says so). Any name can be typed, listed or not; trade
 //! searches use it even when poe2scout has no prices for it yet.
 //!
 //! The league list (the Settings picker, and the blank setting): the trade site's own list

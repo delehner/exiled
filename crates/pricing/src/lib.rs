@@ -464,8 +464,8 @@ const SCOUT_RETRY: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LeagueInfo {
     pub name: String,
-    /// The league prices are of while the League setting is blank: true for one league at
-    /// most, none when two leagues run at once.
+    /// The league prices are of while the League setting is blank: true for one league,
+    /// whenever any is listed (see `leagues::default_league`).
     pub current: bool,
 }
 
@@ -2111,12 +2111,26 @@ mod tests {
             .filter(|l| l.current)
             .map(|l| l.name.as_str())
             .collect();
-        assert_eq!(current, ["Runes of Aldur"], "two running: poe2scout's pick");
+        assert_eq!(
+            current,
+            ["Forbidden Rites"],
+            "two running: the trade site's newest"
+        );
         assert_eq!(names(list), every);
         assert_eq!(names(pricer.known_leagues()), every);
         assert_eq!(trade.count(TRADE_PATH), 1);
-        // Two leagues running and a blank setting: poe2scout's current one.
-        assert_eq!(chaos_league(&pricer).await.unwrap(), "Runes of Aldur");
+        // Two leagues running and a blank setting: the trade site's newest, even though
+        // poe2scout marks the other one. poe2scout has no data for it yet: "no prices for
+        // this league yet", never the other league's prices.
+        match chaos_league(&pricer).await {
+            Err(Error::LeagueNotFound(l)) => assert_eq!(l, "Forbidden Rites"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(pricer.current_league().as_deref(), Some("Forbidden Rites"));
+        assert!(
+            pricer.rates_snapshot().await.is_none(),
+            "no other league's rates"
+        );
 
         // Trade off: the trade site is never asked, and its old list goes.
         assert_eq!(

@@ -20,16 +20,27 @@ Código: `crates/pricing/src/lib.rs` (`set_league`, `refresh`, `blank_league`), 
 
 ### Requirement: Liga em branco com duas ligas atuais
 
-Com duas ligas softcore atuais (no 1.0 a do Early Access segue ao lado da nova), a liga em branco SHALL ser a que o poe2scout marca como atual; senão a primeira softcore atual do site de trade (a mais nova); senão a única HC atual; senão Standard; senão a primeira listada. Com alguma liga listada, MUST NOT faltar liga (`no_league`).
+Com duas ligas softcore atuais (no 1.0 a do Early Access segue ao lado da nova), a liga em branco SHALL ser a primeira softcore atual do site de trade (a mais nova); sem o trade, a que o poe2scout marca; senão Standard; senão uma HC, avisada em Settings. Com alguma liga listada, MUST NOT faltar liga; sem dados do poe2scout, SHALL dizer que não há preços ainda, nunca de outra liga.
 
 Código: `crates/pricing/src/leagues.rs` (`default_league`, `merge`)
 
 #### Scenario: Duas ligas atuais no 1.0
 
-- **WHEN** o site de trade lista "Conquerors of Wraeclast" e a liga do Early Access, o poe2scout marca "Conquerors of Wraeclast" como atual e o campo League está em branco
-- **THEN** as checagens usam "Conquerors of Wraeclast"
+- **WHEN** o site de trade lista "Conquerors of Wraeclast" antes da liga do Early Access, o poe2scout ainda marca a do Early Access como atual e o campo League está em branco
+- **THEN** as checagens usam "Conquerors of Wraeclast" e, sem dados do poe2scout para ela, dizem que ainda não há preços para essa liga
 
-#### Scenario: Só Standard e Hardcore no trade
+#### Scenario: Trade desligado
 
-- **WHEN** o site de trade responde só Standard e Hardcore e o campo League está em branco
-- **THEN** as checagens usam Standard, sem erro
+- **WHEN** o trade está desligado, o poe.ninja lista as duas ligas e o poe2scout marca uma como atual
+- **THEN** as checagens usam a que o poe2scout marca
+
+#### Scenario: Standard antes da liga abrir
+
+- **WHEN** a liga do 1.0 ainda não abriu e o site de trade lista só Standard e Hardcore
+- **THEN** as checagens usam Standard, nunca Hardcore, sem erro
+
+#### Scenario: Só ligas hardcore
+
+- **WHEN** a lista tem só ligas hardcore (sem Standard) e o campo League está em branco
+- **THEN** as checagens usam a liga hardcore e Settings avisa que ela é hardcore
+
