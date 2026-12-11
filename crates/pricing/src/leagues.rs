@@ -122,24 +122,27 @@ pub(crate) fn merge(sources: Sources<'_>) -> Vec<Listed> {
 /// The league to use when the player set none, never `None` while the list has a league.
 /// PoE 2 1.0 keeps the Early Access league playable beside the new one, so two softcore
 /// leagues look current, and on launch day poe2scout may still mark the old one current.
-/// So: when the trade site answered, its first running softcore league (it lists the
-/// newest first); else the softcore league poe2scout marks current; else the first running
-/// softcore league of the other sources; else Standard (the trade site lists only Standard
-/// and Hardcore before a league opens); else a hardcore league (the Settings view says so:
-/// [`is_hardcore`]); else the first listed. SSF and private leagues are never listed (see
+/// So: when the trade site answered, only its list counts: its first running softcore
+/// league (it lists the newest first), else Standard (it lists only Standard and Hardcore
+/// before a league opens: a stale poe2scout mark never wins over that). Only when the trade
+/// site did not answer: the softcore league poe2scout marks current, else the first running
+/// softcore league of the other sources, else Standard. Then a hardcore league (the
+/// Settings view says so: [`is_hardcore`]); else the first listed. SSF and private leagues are never listed (see
 /// [`merge`]). A league the player set in Settings always wins over this.
 pub(crate) fn default_league(list: &[Listed]) -> Option<&str> {
-    let softcore = |l: &&Listed| l.current && !is_hardcore(&l.name);
+    // With the trade site's answer, the other sources' "running" marks are ignored.
+    let trade_answered = list.iter().any(|l| l.from_trade);
+    let counts = |l: &&Listed| !trade_answered || l.from_trade;
+    let softcore = |l: &&Listed| l.current && !is_hardcore(&l.name) && counts(l);
     list.iter()
         .filter(softcore)
-        .find(|l| l.from_trade)
-        .or_else(|| list.iter().filter(softcore).find(|l| l.scout_current))
+        .find(|l| trade_answered || l.scout_current)
         .or_else(|| list.iter().find(softcore))
         .or_else(|| {
             list.iter()
                 .find(|l| l.name.eq_ignore_ascii_case("standard"))
         })
-        .or_else(|| list.iter().find(|l| l.current))
+        .or_else(|| list.iter().filter(counts).find(|l| l.current))
         .or_else(|| list.first())
         .map(|l| l.name.as_str())
 }
@@ -365,6 +368,26 @@ mod tests {
             "the Settings view says it is hardcore"
         );
         assert_eq!(default_league(&[]), None, "only with no league at all");
+    }
+
+    #[test]
+    fn before_the_league_opens_a_stale_poe2scout_mark_never_beats_standard() {
+        // Today's trade answer, with poe2scout still marking the Early Access league.
+        let trade = ["Standard", "Hardcore"].map(String::from);
+        let scout = vec![
+            league("Rise of the Abyssal", true),
+            league("HC Rise of the Abyssal", true),
+            league("Standard", false),
+        ];
+        let list = of(Some(&trade), None, Some(&scout));
+        assert_eq!(default_league(&list), Some("Standard"));
+        // poe.ninja listing it too changes nothing while the trade site answered.
+        let ninja = vec!["Rise of the Abyssal".to_string()];
+        let list = of(Some(&trade), Some(&ninja), Some(&scout));
+        assert_eq!(default_league(&list), Some("Standard"));
+        // Trade unreachable: poe2scout's mark is all there is.
+        let list = of(None, None, Some(&scout));
+        assert_eq!(default_league(&list), Some("Rise of the Abyssal"));
     }
 
     #[test]
