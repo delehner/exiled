@@ -20,7 +20,7 @@ Código: `crates/pricing/src/lib.rs` (`set_league`, `refresh`, `blank_league`), 
 
 ### Requirement: Liga em branco com duas ligas atuais
 
-Com duas ligas softcore atuais (no 1.0 a do Early Access segue ao lado da nova), a liga em branco SHALL ser a primeira softcore atual do site de trade (a mais nova); sem o trade, a que o poe2scout marca; senão Standard; senão uma HC, avisada em Settings. Com alguma liga listada, MUST NOT faltar liga; sem dados do poe2scout, SHALL dizer que não há preços ainda, nunca de outra liga.
+Com duas ligas softcore atuais (no 1.0 a do Early Access segue ao lado da nova), a liga em branco SHALL ser a primeira softcore atual do site de trade (a mais nova), senão Standard; só sem o trade, a que o poe2scout marca; senão Standard; senão uma HC, avisada em Settings. Com alguma liga listada, MUST NOT faltar liga; sem dados do poe2scout, SHALL dizer que não há preços ainda, nunca de outra liga.
 
 Código: `crates/pricing/src/leagues.rs` (`default_league`, `merge`)
 
@@ -36,8 +36,8 @@ Código: `crates/pricing/src/leagues.rs` (`default_league`, `merge`)
 
 #### Scenario: Standard antes da liga abrir
 
-- **WHEN** a liga do 1.0 ainda não abriu e o site de trade lista só Standard e Hardcore
-- **THEN** as checagens usam Standard, nunca Hardcore, sem erro
+- **WHEN** a liga do 1.0 ainda não abriu, o site de trade lista só Standard e Hardcore e o poe2scout ainda marca a liga do Early Access como atual
+- **THEN** as checagens usam Standard, nunca Hardcore nem a liga do Early Access, sem erro
 
 #### Scenario: Só ligas hardcore
 
