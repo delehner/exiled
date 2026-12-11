@@ -203,6 +203,9 @@ pub const EQUIPMENT_CLASSES: &[&str] = &[
     "Quivers",
     "Foci",
     "Shields",
+    "Tower Shields",
+    "Crest Shields",
+    "Targes",
     "Gloves",
     "Boots",
     "Body Armours",
@@ -435,7 +438,13 @@ fn hide_block(out: &mut Generated, build: &BuildProfile, classes: &[String], fro
     }
     let hidden: Vec<String> = EQUIPMENT_CLASSES
         .iter()
-        .filter(|c| !worn.iter().any(|k| k.eq_ignore_ascii_case(c)))
+        .filter(|c| {
+            // A shield of any of 1.0's three classes keeps them all (one off-hand slot).
+            let shield = domain::slot::is_shield_class(c);
+            !worn
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(c) || (shield && domain::slot::is_shield_class(k)))
+        })
         .map(|c| (*c).to_string())
         .collect();
     if hidden.is_empty() {
@@ -795,6 +804,9 @@ mod tests {
             assert!(!class_line.contains(worn), "{worn}");
         }
         assert!(class_line.contains("\"Shields\""));
+        for split in ["\"Tower Shields\"", "\"Crest Shields\"", "\"Targes\""] {
+            assert!(class_line.contains(split), "{split}");
+        }
         for never in [
             "Currency",
             "Gems",

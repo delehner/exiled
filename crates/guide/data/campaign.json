@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "about": "The campaign route for the active guide (change active-guide). Written by exiled: zone names are the ones the game log writes (needed to match them); the order, objectives and rewards are our own short summary, checked against the community wiki (poe2wiki.net) and the area list of the RePoE export (waypoints, connections) in 2026-12. No game text or art. Act 6 = the interludes (as in crates/telemetry/src/acts.rs). Acts listed in free_acts can be done in any order. Highlights: every zone lists what is worth knowing there (bosses, quests, permanent rewards, trials, waypoint, exit, side zones, merchants, loot), in our own words; en and pt-BR always, the other languages only for the templated lines (else the overlay falls back to en); verify: true marks a fact to check on launch day. Sources in data/README.md.",
-  "free_acts": [4, 6],
+  "about": "The campaign route for the active guide (change active-guide). Written by exiled: zone names are the ones the game log writes (needed to match them); the order, objectives and rewards are our own short summary, checked against the community wiki (poe2wiki.net) and the area list of the RePoE export (waypoints, connections) in 2026-12. No game text or art. Zones with legacy: true are the Early Access interludes (act 6 in this file), which PoE 2 1.0 (2026-12-11) replaced with Acts 5 and 6: they are never loaded, so a 1.0 character never sees them; Acts 5 and 6 of 1.0 are not in the guide yet (an unknown zone shows nothing). Acts listed in free_acts can be done in any order. Highlights: every zone lists what is worth knowing there (bosses, quests, permanent rewards, trials, waypoint, exit, side zones, merchants, loot), in our own words; en and pt-BR always, the other languages only for the templated lines (else the overlay falls back to en); verify: true marks a fact to check on launch day. Sources in data/README.md.",
+  "free_acts": [4],
   "zones": [
     {"area": "The Riverbank", "act": 1, "tasks": [{"kind": "boss", "name": "The Bloated Miller"}], "next": "Clearfell Encampment", "highlights": [
       {"id": "riverbank:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: The Bloated Miller", "pt-BR": "Chefe: The Bloated Miller", "es": "Jefe: The Bloated Miller", "ru": "Босс: The Bloated Miller", "zh-CN": "首领：The Bloated Miller", "ja": "ボス: The Bloated Miller", "ko": "보스: The Bloated Miller"}},
@@ -298,7 +298,6 @@
       {"id": "black-chambers:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Kingsmarch", "pt-BR": "Próxima: Kingsmarch", "es": "Siguiente: Kingsmarch", "ru": "Далее: Kingsmarch", "zh-CN": "下一区域：Kingsmarch", "ja": "次: Kingsmarch", "ko": "다음: Kingsmarch"}, "to": "Kingsmarch"}
     ]},
     {"area": "Kingsmarch", "act": 4, "town": true, "waypoint": true, "next": "Isle of Kin", "highlights": [
-      {"id": "kingsmarch:reward", "kind": "reward", "priority": 2, "text": {"en": "After the three interludes, the Hooded One: +2 passive points", "pt-BR": "Depois dos três interlúdios, o Hooded One: +2 pontos de passiva"}, "verify": true},
       {"id": "kingsmarch:npc", "kind": "npc", "priority": 3, "text": {"en": "Port town: the ship's map picks the next island", "pt-BR": "Cidade portuária: o mapa do navio escolhe a próxima ilha"}},
       {"id": "kingsmarch:npc-2", "kind": "npc", "priority": 4, "text": {"en": "Merchants restocked: check them for upgrades", "pt-BR": "Mercadores renovados: confira se há melhorias"}, "verify": true},
       {"id": "kingsmarch:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Isle of Kin", "pt-BR": "Próxima: Isle of Kin", "es": "Siguiente: Isle of Kin", "ru": "Далее: Isle of Kin", "zh-CN": "下一区域：Isle of Kin", "ja": "次: Isle of Kin", "ko": "다음: Isle of Kin"}, "to": "Isle of Kin"}
@@ -383,106 +382,106 @@
       {"id": "heart-of-the-tribe:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Tavakai, the Chieftain", "pt-BR": "Chefe: Tavakai, the Chieftain", "es": "Jefe: Tavakai, the Chieftain", "ru": "Босс: Tavakai, the Chieftain", "zh-CN": "首领：Tavakai, the Chieftain", "ja": "ボス: Tavakai, the Chieftain", "ko": "보스: Tavakai, the Chieftain"}},
       {"id": "heart-of-the-tribe:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]},
-    {"area": "The Refuge", "act": 6, "town": true, "waypoint": true, "next": "Scorched Farmlands", "highlights": [
+    {"area": "The Refuge", "act": 6, "legacy": true, "town": true, "waypoint": true, "next": "Scorched Farmlands", "highlights": [
       {"id": "refuge:npc", "kind": "npc", "priority": 4, "text": {"en": "Merchants restocked: check them for upgrades", "pt-BR": "Mercadores renovados: confira se há melhorias"}, "verify": true},
       {"id": "refuge:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Scorched Farmlands", "pt-BR": "Próxima: Scorched Farmlands", "es": "Siguiente: Scorched Farmlands", "ru": "Далее: Scorched Farmlands", "zh-CN": "下一区域：Scorched Farmlands", "ja": "次: Scorched Farmlands", "ko": "다음: Scorched Farmlands"}, "to": "Scorched Farmlands"}
     ]},
-    {"area": "Scorched Farmlands", "act": 6, "waypoint": true, "hub": true, "next": "The Blackwood", "sides": ["Stones of Serle"], "highlights": [
+    {"area": "Scorched Farmlands", "act": 6, "legacy": true, "waypoint": true, "hub": true, "next": "The Blackwood", "sides": ["Stones of Serle"], "highlights": [
       {"id": "scorched-farmlands:waypoint", "kind": "waypoint", "priority": 3, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "scorched-farmlands:side", "kind": "side", "priority": 3, "text": {"en": "Optional zone from here: Stones of Serle", "pt-BR": "Zona opcional a partir daqui: Stones of Serle", "es": "Zona opcional desde aquí: Stones of Serle", "ru": "Необязательная зона отсюда: Stones of Serle", "zh-CN": "可从此处前往的可选区域：Stones of Serle", "ja": "ここから行ける任意ゾーン: Stones of Serle", "ko": "여기서 갈 수 있는 선택 지역: Stones of Serle"}, "to": "Stones of Serle"},
       {"id": "scorched-farmlands:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: The Blackwood", "pt-BR": "Próxima: The Blackwood", "es": "Siguiente: The Blackwood", "ru": "Далее: The Blackwood", "zh-CN": "下一区域：The Blackwood", "ja": "次: The Blackwood", "ko": "다음: The Blackwood"}, "to": "The Blackwood"}
     ]},
-    {"area": "Stones of Serle", "act": 6, "side": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Siora, Blade of the Mists"}], "highlights": [
+    {"area": "Stones of Serle", "act": 6, "legacy": true, "side": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Siora, Blade of the Mists"}], "highlights": [
       {"id": "stones-of-serle:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Siora, Blade of the Mists", "pt-BR": "Chefe: Siora, Blade of the Mists", "es": "Jefe: Siora, Blade of the Mists", "ru": "Босс: Siora, Blade of the Mists", "zh-CN": "首领：Siora, Blade of the Mists", "ja": "ボス: Siora, Blade of the Mists", "ko": "보스: Siora, Blade of the Mists"}},
       {"id": "stones-of-serle:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]},
-    {"area": "The Blackwood", "act": 6, "waypoint": true, "next": "Holten", "highlights": [
+    {"area": "The Blackwood", "act": 6, "legacy": true, "waypoint": true, "next": "Holten", "highlights": [
       {"id": "blackwood:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "blackwood:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Holten", "pt-BR": "Próxima: Holten", "es": "Siguiente: Holten", "ru": "Далее: Holten", "zh-CN": "下一区域：Holten", "ja": "次: Holten", "ko": "다음: Holten"}, "to": "Holten"}
     ]},
-    {"area": "Holten", "act": 6, "waypoint": true, "hub": true, "tasks": [{"kind": "boss", "name": "Sigbert of the Sullied Oath"}], "next": "Holten Estate", "sides": ["Wolvenhold"], "highlights": [
+    {"area": "Holten", "act": 6, "legacy": true, "waypoint": true, "hub": true, "tasks": [{"kind": "boss", "name": "Sigbert of the Sullied Oath"}], "next": "Holten Estate", "sides": ["Wolvenhold"], "highlights": [
       {"id": "holten:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Sigbert of the Sullied Oath", "pt-BR": "Chefe: Sigbert of the Sullied Oath", "es": "Jefe: Sigbert of the Sullied Oath", "ru": "Босс: Sigbert of the Sullied Oath", "zh-CN": "首领：Sigbert of the Sullied Oath", "ja": "ボス: Sigbert of the Sullied Oath", "ko": "보스: Sigbert of the Sullied Oath"}},
       {"id": "holten:npc", "kind": "npc", "priority": 4, "text": {"en": "Soul of the Ferryman: greater runes for gold", "pt-BR": "Soul of the Ferryman: runas maiores por ouro"}, "verify": true},
       {"id": "holten:waypoint", "kind": "waypoint", "priority": 3, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "holten:side", "kind": "side", "priority": 3, "text": {"en": "Optional zone from here: Wolvenhold", "pt-BR": "Zona opcional a partir daqui: Wolvenhold", "es": "Zona opcional desde aquí: Wolvenhold", "ru": "Необязательная зона отсюда: Wolvenhold", "zh-CN": "可从此处前往的可选区域：Wolvenhold", "ja": "ここから行ける任意ゾーン: Wolvenhold", "ko": "여기서 갈 수 있는 선택 지역: Wolvenhold"}, "to": "Wolvenhold"},
       {"id": "holten:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Holten Estate", "pt-BR": "Próxima: Holten Estate", "es": "Siguiente: Holten Estate", "ru": "Далее: Holten Estate", "zh-CN": "下一区域：Holten Estate", "ja": "次: Holten Estate", "ko": "다음: Holten Estate"}, "to": "Holten Estate"}
     ]},
-    {"area": "Wolvenhold", "act": 6, "side": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Oswin, the Dread Warden"}, {"kind": "item", "name": "Warden's Ledger"}], "highlights": [
+    {"area": "Wolvenhold", "act": 6, "legacy": true, "side": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Oswin, the Dread Warden"}, {"kind": "item", "name": "Warden's Ledger"}], "highlights": [
       {"id": "wolvenhold:reward", "kind": "reward", "priority": 1, "text": {"en": "Kill Oswin, the Dread Warden: +2 passive points", "pt-BR": "Mate Oswin, the Dread Warden: +2 pontos de passiva"}},
       {"id": "wolvenhold:item", "kind": "item", "priority": 2, "text": {"en": "Quest item: Warden's Ledger", "pt-BR": "Item de missão: Warden's Ledger", "es": "Objeto de misión: Warden's Ledger", "ru": "Предмет задания: Warden's Ledger", "zh-CN": "任务物品：Warden's Ledger", "ja": "クエストアイテム: Warden's Ledger", "ko": "퀘스트 아이템: Warden's Ledger"}},
       {"id": "wolvenhold:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]},
-    {"area": "Holten Estate", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Thane Wulfric"}], "highlights": [
+    {"area": "Holten Estate", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Thane Wulfric"}], "highlights": [
       {"id": "holten-estate:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Thane Wulfric", "pt-BR": "Chefe: Thane Wulfric", "es": "Jefe: Thane Wulfric", "ru": "Босс: Thane Wulfric", "zh-CN": "首领：Thane Wulfric", "ja": "ボス: Thane Wulfric", "ko": "보스: Thane Wulfric"}},
       {"id": "holten-estate:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]},
-    {"area": "The Khari Bazaar", "act": 6, "town": true, "waypoint": true, "next": "The Khari Crossing", "highlights": [
+    {"area": "The Khari Bazaar", "act": 6, "legacy": true, "town": true, "waypoint": true, "next": "The Khari Crossing", "highlights": [
       {"id": "khari-bazaar:npc", "kind": "npc", "priority": 4, "text": {"en": "Merchants restocked: check them for upgrades", "pt-BR": "Mercadores renovados: confira se há melhorias"}, "verify": true},
       {"id": "khari-bazaar:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: The Khari Crossing", "pt-BR": "Próxima: The Khari Crossing", "es": "Siguiente: The Khari Crossing", "ru": "Далее: The Khari Crossing", "zh-CN": "下一区域：The Khari Crossing", "ja": "次: The Khari Crossing", "ko": "다음: The Khari Crossing"}, "to": "The Khari Crossing"}
     ]},
-    {"area": "The Khari Crossing", "act": 6, "tasks": [{"kind": "boss", "name": "Akthi, the Final Sting"}], "next": "Pools of Khatal", "highlights": [
+    {"area": "The Khari Crossing", "act": 6, "legacy": true, "tasks": [{"kind": "boss", "name": "Akthi, the Final Sting"}], "next": "Pools of Khatal", "highlights": [
       {"id": "khari-crossing:reward", "kind": "reward", "priority": 1, "text": {"en": "Kill Akthi and Anundr, then talk to Risu: +2 passive points", "pt-BR": "Mate Akthi e Anundr e fale com o Risu: +2 pontos de passiva"}, "verify": true},
       {"id": "khari-crossing:reward-2", "kind": "reward", "priority": 2, "text": {"en": "Molten One's Gift at the molten shrine: +5% maximum life", "pt-BR": "Molten One's Gift no santuário de lava: +5% de vida máxima"}, "verify": true},
       {"id": "khari-crossing:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Akthi, the Final Sting", "pt-BR": "Chefe: Akthi, the Final Sting", "es": "Jefe: Akthi, the Final Sting", "ru": "Босс: Akthi, the Final Sting", "zh-CN": "首领：Akthi, the Final Sting", "ja": "ボス: Akthi, the Final Sting", "ko": "보스: Akthi, the Final Sting"}},
       {"id": "khari-crossing:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Pools of Khatal", "pt-BR": "Próxima: Pools of Khatal", "es": "Siguiente: Pools of Khatal", "ru": "Далее: Pools of Khatal", "zh-CN": "下一区域：Pools of Khatal", "ja": "次: Pools of Khatal", "ko": "다음: Pools of Khatal"}, "to": "Pools of Khatal"}
     ]},
-    {"area": "Pools of Khatal", "act": 6, "waypoint": true, "next": "Sel Khari Sanctuary", "highlights": [
+    {"area": "Pools of Khatal", "act": 6, "legacy": true, "waypoint": true, "next": "Sel Khari Sanctuary", "highlights": [
       {"id": "pools-of-khatal:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "pools-of-khatal:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Sel Khari Sanctuary", "pt-BR": "Próxima: Sel Khari Sanctuary", "es": "Siguiente: Sel Khari Sanctuary", "ru": "Далее: Sel Khari Sanctuary", "zh-CN": "下一区域：Sel Khari Sanctuary", "ja": "次: Sel Khari Sanctuary", "ko": "다음: Sel Khari Sanctuary"}, "to": "Sel Khari Sanctuary"}
     ]},
-    {"area": "Sel Khari Sanctuary", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Elzarah, the Cobra Lord"}, {"kind": "item", "name": "Djinn Barya"}], "next": "The Galai Gates", "highlights": [
+    {"area": "Sel Khari Sanctuary", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Elzarah, the Cobra Lord"}, {"kind": "item", "name": "Djinn Barya"}], "next": "The Galai Gates", "highlights": [
       {"id": "sel-khari-sanctuary:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Elzarah, the Cobra Lord", "pt-BR": "Chefe: Elzarah, the Cobra Lord", "es": "Jefe: Elzarah, the Cobra Lord", "ru": "Босс: Elzarah, the Cobra Lord", "zh-CN": "首领：Elzarah, the Cobra Lord", "ja": "ボス: Elzarah, the Cobra Lord", "ko": "보스: Elzarah, the Cobra Lord"}},
       {"id": "sel-khari-sanctuary:item", "kind": "item", "priority": 2, "text": {"en": "Quest item: Djinn Barya", "pt-BR": "Item de missão: Djinn Barya", "es": "Objeto de misión: Djinn Barya", "ru": "Предмет задания: Djinn Barya", "zh-CN": "任务物品：Djinn Barya", "ja": "クエストアイテム: Djinn Barya", "ko": "퀘스트 아이템: Djinn Barya"}},
       {"id": "sel-khari-sanctuary:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "sel-khari-sanctuary:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: The Galai Gates", "pt-BR": "Próxima: The Galai Gates", "es": "Siguiente: The Galai Gates", "ru": "Далее: The Galai Gates", "zh-CN": "下一区域：The Galai Gates", "ja": "次: The Galai Gates", "ko": "다음: The Galai Gates"}, "to": "The Galai Gates"}
     ]},
-    {"area": "The Galai Gates", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Vornas, the Fell Flame"}], "next": "Qimah", "highlights": [
+    {"area": "The Galai Gates", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Vornas, the Fell Flame"}], "next": "Qimah", "highlights": [
       {"id": "galai-gates:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Vornas, the Fell Flame", "pt-BR": "Chefe: Vornas, the Fell Flame", "es": "Jefe: Vornas, the Fell Flame", "ru": "Босс: Vornas, the Fell Flame", "zh-CN": "首领：Vornas, the Fell Flame", "ja": "ボス: Vornas, the Fell Flame", "ko": "보스: Vornas, the Fell Flame"}},
       {"id": "galai-gates:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "galai-gates:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Qimah", "pt-BR": "Próxima: Qimah", "es": "Siguiente: Qimah", "ru": "Далее: Qimah", "zh-CN": "下一区域：Qimah", "ja": "次: Qimah", "ko": "다음: Qimah"}, "to": "Qimah"}
     ]},
-    {"area": "Qimah", "act": 6, "waypoint": true, "next": "Qimah Reservoir", "highlights": [
+    {"area": "Qimah", "act": 6, "legacy": true, "waypoint": true, "next": "Qimah Reservoir", "highlights": [
       {"id": "qimah:reward", "kind": "reward", "priority": 1, "text": {"en": "Seven Pillars: pick a swappable boon (attributes, resistances, speed...)", "pt-BR": "Sete Pilares: escolha uma bênção trocável (atributos, resistências, velocidade...)"}},
       {"id": "qimah:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "qimah:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Qimah Reservoir", "pt-BR": "Próxima: Qimah Reservoir", "es": "Siguiente: Qimah Reservoir", "ru": "Далее: Qimah Reservoir", "zh-CN": "下一区域：Qimah Reservoir", "ja": "次: Qimah Reservoir", "ko": "다음: Qimah Reservoir"}, "to": "Qimah Reservoir"}
     ]},
-    {"area": "Qimah Reservoir", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Azmadi, the Faridun Prince"}], "highlights": [
+    {"area": "Qimah Reservoir", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Azmadi, the Faridun Prince"}], "highlights": [
       {"id": "qimah-reservoir:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Azmadi, the Faridun Prince", "pt-BR": "Chefe: Azmadi, the Faridun Prince", "es": "Jefe: Azmadi, the Faridun Prince", "ru": "Босс: Azmadi, the Faridun Prince", "zh-CN": "首领：Azmadi, the Faridun Prince", "ja": "ボス: Azmadi, the Faridun Prince", "ko": "보스: Azmadi, the Faridun Prince"}},
       {"id": "qimah-reservoir:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]},
-    {"area": "The Glade", "act": 6, "town": true, "waypoint": true, "next": "Ashen Forest", "highlights": [
+    {"area": "The Glade", "act": 6, "legacy": true, "town": true, "waypoint": true, "next": "Ashen Forest", "highlights": [
       {"id": "glade:npc", "kind": "npc", "priority": 4, "text": {"en": "Merchants restocked: check them for upgrades", "pt-BR": "Mercadores renovados: confira se há melhorias"}, "verify": true},
       {"id": "glade:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Ashen Forest", "pt-BR": "Próxima: Ashen Forest", "es": "Siguiente: Ashen Forest", "ru": "Далее: Ashen Forest", "zh-CN": "下一区域：Ashen Forest", "ja": "次: Ashen Forest", "ko": "다음: Ashen Forest"}, "to": "Ashen Forest"}
     ]},
-    {"area": "Ashen Forest", "act": 6, "next": "Kriar Village", "highlights": [
+    {"area": "Ashen Forest", "act": 6, "legacy": true, "next": "Kriar Village", "highlights": [
       {"id": "ashen-forest:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Kriar Village", "pt-BR": "Próxima: Kriar Village", "es": "Siguiente: Kriar Village", "ru": "Далее: Kriar Village", "zh-CN": "下一区域：Kriar Village", "ja": "次: Kriar Village", "ko": "다음: Kriar Village"}, "to": "Kriar Village"}
     ]},
-    {"area": "Kriar Village", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Lythara, the Wayward Spear"}], "next": "Glacial Tarn", "highlights": [
+    {"area": "Kriar Village", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Lythara, the Wayward Spear"}], "next": "Glacial Tarn", "highlights": [
       {"id": "kriar-village:reward", "kind": "reward", "priority": 1, "text": {"en": "Kill Lythara, the Wayward Spear: +40 spirit", "pt-BR": "Mate Lythara, the Wayward Spear: +40 de spirit"}},
       {"id": "kriar-village:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "kriar-village:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Glacial Tarn", "pt-BR": "Próxima: Glacial Tarn", "es": "Siguiente: Glacial Tarn", "ru": "Далее: Glacial Tarn", "zh-CN": "下一区域：Glacial Tarn", "ja": "次: Glacial Tarn", "ko": "다음: Glacial Tarn"}, "to": "Glacial Tarn"}
     ]},
-    {"area": "Glacial Tarn", "act": 6, "waypoint": true, "hub": true, "tasks": [{"kind": "boss", "name": "Rakkar, the Frozen Talon"}], "next": "Kriar Peaks", "sides": ["Howling Caves"], "highlights": [
+    {"area": "Glacial Tarn", "act": 6, "legacy": true, "waypoint": true, "hub": true, "tasks": [{"kind": "boss", "name": "Rakkar, the Frozen Talon"}], "next": "Kriar Peaks", "sides": ["Howling Caves"], "highlights": [
       {"id": "glacial-tarn:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Rakkar, the Frozen Talon", "pt-BR": "Chefe: Rakkar, the Frozen Talon", "es": "Jefe: Rakkar, the Frozen Talon", "ru": "Босс: Rakkar, the Frozen Talon", "zh-CN": "首领：Rakkar, the Frozen Talon", "ja": "ボス: Rakkar, the Frozen Talon", "ko": "보스: Rakkar, the Frozen Talon"}},
       {"id": "glacial-tarn:waypoint", "kind": "waypoint", "priority": 3, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "glacial-tarn:side", "kind": "side", "priority": 3, "text": {"en": "Optional zone from here: Howling Caves", "pt-BR": "Zona opcional a partir daqui: Howling Caves", "es": "Zona opcional desde aquí: Howling Caves", "ru": "Необязательная зона отсюда: Howling Caves", "zh-CN": "可从此处前往的可选区域：Howling Caves", "ja": "ここから行ける任意ゾーン: Howling Caves", "ko": "여기서 갈 수 있는 선택 지역: Howling Caves"}, "to": "Howling Caves"},
       {"id": "glacial-tarn:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Kriar Peaks", "pt-BR": "Próxima: Kriar Peaks", "es": "Siguiente: Kriar Peaks", "ru": "Далее: Kriar Peaks", "zh-CN": "下一区域：Kriar Peaks", "ja": "次: Kriar Peaks", "ko": "다음: Kriar Peaks"}, "to": "Kriar Peaks"}
     ]},
-    {"area": "Howling Caves", "act": 6, "side": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "The Abominable Yeti"}], "highlights": [
+    {"area": "Howling Caves", "act": 6, "legacy": true, "side": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "The Abominable Yeti"}], "highlights": [
       {"id": "howling-caves:reward", "kind": "reward", "priority": 1, "text": {"en": "Kill The Abominable Yeti: +2 passive points", "pt-BR": "Mate The Abominable Yeti: +2 pontos de passiva"}},
       {"id": "howling-caves:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]},
-    {"area": "Kriar Peaks", "act": 6, "waypoint": true, "next": "Etched Ravine", "highlights": [
+    {"area": "Kriar Peaks", "act": 6, "legacy": true, "waypoint": true, "next": "Etched Ravine", "highlights": [
       {"id": "kriar-peaks:npc", "kind": "npc", "priority": 2, "text": {"en": "Elder Madox: pick one free unique item", "pt-BR": "Elder Madox: escolha um item único grátis"}},
       {"id": "kriar-peaks:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "kriar-peaks:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: Etched Ravine", "pt-BR": "Próxima: Etched Ravine", "es": "Siguiente: Etched Ravine", "ru": "Далее: Etched Ravine", "zh-CN": "下一区域：Etched Ravine", "ja": "次: Etched Ravine", "ko": "다음: Etched Ravine"}, "to": "Etched Ravine"}
     ]},
-    {"area": "Etched Ravine", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Stormgore, the Guardian"}], "next": "The Cuachic Vault", "highlights": [
+    {"area": "Etched Ravine", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Stormgore, the Guardian"}], "next": "The Cuachic Vault", "highlights": [
       {"id": "etched-ravine:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Stormgore, the Guardian", "pt-BR": "Chefe: Stormgore, the Guardian", "es": "Jefe: Stormgore, the Guardian", "ru": "Босс: Stormgore, the Guardian", "zh-CN": "首领：Stormgore, the Guardian", "ja": "ボス: Stormgore, the Guardian", "ko": "보스: Stormgore, the Guardian"}},
       {"id": "etched-ravine:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}},
       {"id": "etched-ravine:exit", "kind": "exit", "priority": 3, "text": {"en": "Next: The Cuachic Vault", "pt-BR": "Próxima: The Cuachic Vault", "es": "Siguiente: The Cuachic Vault", "ru": "Далее: The Cuachic Vault", "zh-CN": "下一区域：The Cuachic Vault", "ja": "次: The Cuachic Vault", "ko": "다음: The Cuachic Vault"}, "to": "The Cuachic Vault"}
     ]},
-    {"area": "The Cuachic Vault", "act": 6, "waypoint": true, "tasks": [{"kind": "boss", "name": "Zelina, Blood Priestess"}], "highlights": [
+    {"area": "The Cuachic Vault", "act": 6, "legacy": true, "waypoint": true, "tasks": [{"kind": "boss", "name": "Zelina, Blood Priestess"}], "highlights": [
       {"id": "cuachic-vault:boss", "kind": "boss", "priority": 2, "text": {"en": "Boss: Zelina, Blood Priestess", "pt-BR": "Chefe: Zelina, Blood Priestess", "es": "Jefe: Zelina, Blood Priestess", "ru": "Босс: Zelina, Blood Priestess", "zh-CN": "首领：Zelina, Blood Priestess", "ja": "ボス: Zelina, Blood Priestess", "ko": "보스: Zelina, Blood Priestess"}},
       {"id": "cuachic-vault:waypoint", "kind": "waypoint", "priority": 4, "text": {"en": "Waypoint here: activate it", "pt-BR": "Waypoint aqui: ative-o", "es": "Hay waypoint: actívalo", "ru": "Здесь путевая точка: активируйте её", "zh-CN": "此处有传送点：记得激活", "ja": "ウェイポイントあり: 起動しておく", "ko": "웨이포인트 있음: 활성화하기"}}
     ]}

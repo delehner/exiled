@@ -2,19 +2,19 @@
 
 ### Requirement: Todo preço vem da liga selecionada
 
-Todo preço, busca de trade, cache e download SHALL usar a liga selecionada em Settings, listada ou digitada como está. Em branco, SHALL usar a única liga softcore atual da lista de ligas (Standard e Hardcore nunca); com mais de uma, MUST NOT escolher. Liga sem dados SHALL ser erro, nunca dados de outra liga.
+Todo preço, busca de trade, cache e download SHALL usar a liga selecionada em Settings, listada ou digitada como está. Em branco, SHALL usar a liga atual da lista de ligas (com duas, a que o poe2scout marca; change `poe2-1-0-compat`). Liga sem dados SHALL ser erro, nunca dados de outra liga.
 
 Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/lib.rs` (`blank_league`, `refresh`), `src-tauri/src/league.rs`, `src/App.svelte`
 
 #### Scenario: Duas ligas atuais e campo em branco
 
-- **WHEN** o site de trade ou o poe.ninja lista Forbidden Rites e Runes of Aldur (mesmo que o poe2scout só cite uma) e o campo League está em branco
-- **THEN** o app não precifica e mostra `no_league`
+- **WHEN** o site de trade ou o poe.ninja lista Forbidden Rites e Runes of Aldur, o poe2scout marca só Runes of Aldur como atual e o campo League está em branco
+- **THEN** o app precifica em Runes of Aldur
 
 #### Scenario: Segunda liga começa com o app aberto
 
-- **WHEN** o campo League está em branco, o app precifica a única liga atual e a lista de ligas passa a ter uma segunda
-- **THEN** na próxima checagem da lista o app para de precificar e mostra `no_league`
+- **WHEN** o campo League está em branco, o app precifica a única liga atual e a lista de ligas passa a ter uma segunda que o poe2scout não marca como atual
+- **THEN** o app segue precificando na liga que o poe2scout marca como atual
 
 #### Scenario: Trocar de liga
 

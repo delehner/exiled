@@ -625,8 +625,8 @@ impl Pricer {
     }
 
     /// The league list as last fetched (else as saved), running leagues first; no request.
-    /// `current` marks the league a blank League setting prices in (none when two leagues
-    /// run at once).
+    /// `current` marks the league a blank League setting prices in (see
+    /// [`leagues::default_league`]; one whenever the list has a league).
     pub fn known_leagues(&self) -> Vec<LeagueInfo> {
         let state = lock(&self.leagues);
         if state.merged.is_empty() {
@@ -716,9 +716,10 @@ impl Pricer {
         Ok((merged, scout, live))
     }
 
-    /// With the League setting blank: the only current league of the merged list (see
-    /// [`leagues::default_league`]), remembered as `detected` (cleared when two leagues run
-    /// at once, or none), with poe2scout's entry for the download. When neither source
+    /// With the League setting blank: the default league of the merged list (see
+    /// [`leagues::default_league`]: poe2scout's current one when two run at once, else the
+    /// trade site's newest, else Standard), remembered as `detected` (cleared only when no
+    /// league is listed at all), with poe2scout's entry for the download. When neither source
     /// answered, `detected` is left as it was.
     async fn blank_league(&self) -> Result<scout::League, Error> {
         let (list, scout, _) = self.league_lists().await?;
@@ -1086,7 +1087,7 @@ impl Pricer {
         let mut checked = None;
         if set.is_none() && lock(&self.cache).is_some() && self.league_check_due() {
             match self.blank_league().await {
-                // Two leagues running now (or none): nothing is guessed, the old prices go.
+                // No league listed at all: nothing to price in, the old prices go.
                 Err(Error::NoLeague) => {
                     *lock(&self.cache) = None;
                     checked = Some(Err(Error::NoLeague));
@@ -1910,11 +1911,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_current_leagues_with_none_selected_price_nothing() {
+    async fn two_current_leagues_with_none_selected_price_the_first() {
+        // PoE 2 1.0: the Early Access league stays playable beside the new one. A blank
+        // League setting must still price (never `NoLeague` while a league exists).
         let list = leagues(&[("A", true), ("HC A", true), ("B", true), ("HC B", true)]);
         let server = scout_server(list);
         let pricer = pricer_with(scout_config(&server.url, Duration::ZERO), fake_rare());
-        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "A");
+    }
+
+    #[tokio::test]
+    async fn only_standard_and_hardcore_with_none_selected_price_standard() {
+        let list = leagues(&[("Standard", false), ("Hardcore", false)]);
+        let server = scout_server(list);
+        let pricer = pricer_with(scout_config(&server.url, Duration::ZERO), fake_rare());
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Standard");
     }
 
     #[tokio::test]
@@ -2095,12 +2106,17 @@ mod tests {
             "Hardcore",
         ];
         let list = pricer.refresh_leagues(true).await.unwrap();
-        assert!(list.iter().all(|l| !l.current), "two leagues running");
+        let current: Vec<&str> = list
+            .iter()
+            .filter(|l| l.current)
+            .map(|l| l.name.as_str())
+            .collect();
+        assert_eq!(current, ["Runes of Aldur"], "two running: poe2scout's pick");
         assert_eq!(names(list), every);
         assert_eq!(names(pricer.known_leagues()), every);
         assert_eq!(trade.count(TRADE_PATH), 1);
-        // Two leagues running and a blank setting: nothing is guessed.
-        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
+        // Two leagues running and a blank setting: poe2scout's current one.
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Runes of Aldur");
 
         // Trade off: the trade site is never asked, and its old list goes.
         assert_eq!(
@@ -2196,9 +2212,15 @@ mod tests {
                 "Hardcore",
             ]
         );
-        assert!(
-            list.iter().all(|l| !l.current),
-            "two leagues running: none is the blank league"
+        let current: Vec<&str> = list
+            .iter()
+            .filter(|l| l.current)
+            .map(|l| l.name.as_str())
+            .collect();
+        assert_eq!(
+            current,
+            ["Runes of Aldur"],
+            "two leagues running: poe2scout's current one is the blank league"
         );
         pricer.refresh_leagues(false).await.unwrap();
         assert_eq!(ninja.count(INDEX), 1, "cached for ninja_refresh");
@@ -2245,15 +2267,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_leagues_on_poe_ninja_with_none_selected_price_nothing() {
+    async fn two_leagues_on_poe_ninja_with_none_selected_price_poe2scouts() {
         let list = leagues(&[("Runes of Aldur", true), ("HC Runes of Aldur", true)]);
         let scout = scout_server(list);
         let ninja = ninja_index(ok());
         let mut config = scout_config(&scout.url, Duration::ZERO);
         config.ninja_url = ninja.url.clone();
         let pricer = pricer_with(config, fake_rare());
-        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
-        assert_eq!(pricer.current_league(), None);
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Runes of Aldur");
+        assert_eq!(pricer.current_league().as_deref(), Some("Runes of Aldur"));
 
         // The selected league is always the one used, listed or typed freely; poe2scout
         // lacking it is an error, never another league's prices.
@@ -2282,7 +2304,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_second_league_starting_stops_the_blank_league() {
+    async fn a_second_league_starting_keeps_poe2scouts_league() {
         let list = leagues(&[("Runes of Aldur", true)]);
         let scout = scout_server(list);
         let status = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(503));
@@ -2292,14 +2314,14 @@ mod tests {
         let pricer = pricer_with(config, fake_rare());
         assert_eq!(chaos_league(&pricer).await.unwrap(), "Runes of Aldur");
 
-        // poe.ninja now lists Forbidden Rites too: the next league check stops guessing.
+        // poe.ninja now lists Forbidden Rites too: poe2scout's current league stays.
         status.store(200, std::sync::atomic::Ordering::SeqCst);
-        assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
-        assert_eq!(pricer.current_league(), None);
+        assert_eq!(chaos_league(&pricer).await.unwrap(), "Runes of Aldur");
+        assert_eq!(pricer.current_league().as_deref(), Some("Runes of Aldur"));
     }
 
     #[tokio::test]
-    async fn a_stale_blank_league_with_two_leagues_now_keeps_no_prices() {
+    async fn a_stale_blank_league_with_no_league_now_keeps_no_prices() {
         let list = leagues(&[("A", true)]);
         let server = scout_server(list.clone());
         let config = Config {
@@ -2311,9 +2333,10 @@ mod tests {
         assert_eq!(chaos_league(&pricer).await.unwrap(), "A");
         assert_eq!(pricer.current_league().as_deref(), Some("A"));
 
-        // B starts too: with a blank setting no league is decidable, so A's prices go
-        // and nothing (rates, the trade league, the current league) falls back to them.
-        *list.lock().unwrap() = vec![("A", true), ("B", true)];
+        // A ends and nothing runs: with a blank setting no league is decidable, so A's
+        // prices go and nothing (rates, the trade league, the current league) falls back
+        // to them.
+        *list.lock().unwrap() = vec![("A", false)];
         assert!(matches!(chaos_league(&pricer).await, Err(Error::NoLeague)));
         assert!(lock(&pricer.cache).is_none(), "A's snapshot dropped");
         assert!(pricer.rates_snapshot().await.is_none());

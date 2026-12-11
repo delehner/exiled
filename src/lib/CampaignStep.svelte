@@ -115,7 +115,9 @@
       {/each}
     </ol>
     {#if current === null && campaign.area && !place}
-      <p class="muted small">{campaign.area}</p>
+      <!-- An area the guide has no data for (PoE 2 1.0's Acts 5 and 6, a hideout): a
+           neutral line, never the step of the zone left behind. -->
+      <p class="muted small">{t("guide.campaign.notInGuide", { area: campaign.area })}</p>
     {/if}
   {/if}
   {/if}

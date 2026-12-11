@@ -127,7 +127,7 @@ impl ItemCategory {
         ]) {
             Self::Weapon
         } else if has(&[
-            "armour", "helmet", "glove", "boot", "shield", "buckler", "focus", "quiver",
+            "armour", "helmet", "glove", "boot", "shield", "targe", "buckler", "focus", "quiver",
         ]) {
             Self::Armour
         } else {
@@ -304,12 +304,14 @@ pub enum CharacterClass {
     Monk,
     Invoker,
     AcolyteOfChayula,
+    MartialArtist,
     Ranger,
     Deadeye,
     Pathfinder,
     Huntress,
     Amazon,
     Ritualist,
+    SpiritWalker,
     Sorceress,
     Stormweaver,
     Chronomancer,
@@ -321,6 +323,13 @@ pub enum CharacterClass {
     Druid,
     Oracle,
     Shaman,
+    Duelist,
+    Knight,
+    MasterAtArms,
+    Shadow,
+    Assassin,
+    Infiltrator,
+    /// A class this build does not know yet (a new class or ascendancy): never an error.
     Other,
 }
 
@@ -362,6 +371,14 @@ impl CharacterClass {
             "druid" => Self::Druid,
             "oracle" => Self::Oracle,
             "shaman" => Self::Shaman,
+            "spiritwalker" => Self::SpiritWalker,
+            "martialartist" => Self::MartialArtist,
+            "duelist" => Self::Duelist,
+            "knight" => Self::Knight,
+            "masteratarms" => Self::MasterAtArms,
+            "shadow" => Self::Shadow,
+            "assassin" => Self::Assassin,
+            "infiltrator" => Self::Infiltrator,
             _ => Self::Other,
         }
     }
@@ -655,6 +672,33 @@ mod tests {
             CharacterClass::from_log("Denilson_The_Great"),
             CharacterClass::Other
         );
+        // PoE 2 1.0 classes, with either spelling of Master at Arms.
+        for (text, class) in [
+            ("Duelist", CharacterClass::Duelist),
+            ("Master-at-Arms", CharacterClass::MasterAtArms),
+            ("Master at Arms", CharacterClass::MasterAtArms),
+            ("Knight", CharacterClass::Knight),
+            ("Shadow", CharacterClass::Shadow),
+            ("Assassin", CharacterClass::Assassin),
+            ("Infiltrator", CharacterClass::Infiltrator),
+            ("Spirit Walker", CharacterClass::SpiritWalker),
+            ("Martial Artist", CharacterClass::MartialArtist),
+        ] {
+            assert_eq!(CharacterClass::from_log(text), class, "{text}");
+        }
+        // A class newer than this build still serializes (as `other`).
+        let event = TelemetryEvent::LevelUp {
+            level: 3,
+            class: CharacterClass::from_log("Some Future Class"),
+        };
+        assert!(serde_json::to_string(&event).unwrap().contains("\"other\""));
+        for text in ["Tower Shields", "Crest Shields", "Targes"] {
+            assert_eq!(
+                ItemCategory::from_item_class(text),
+                ItemCategory::Armour,
+                "{text}"
+            );
+        }
         assert_eq!(
             ItemCategory::from_item_class("Body Armours"),
             ItemCategory::Armour

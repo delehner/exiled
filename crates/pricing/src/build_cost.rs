@@ -1155,6 +1155,8 @@ pub(crate) fn item_class(slot: &str, base_type: &str) -> Option<&'static str> {
         ("quiver", "Quivers"),
         ("focus", "Foci"),
         ("buckler", "Bucklers"),
+        // "Shields" searches `armour.shield`, the one category of 1.0's Tower Shields,
+        // Crest Shields and Targes too.
         ("shield", "Shields"),
         ("targe", "Shields"),
     ];

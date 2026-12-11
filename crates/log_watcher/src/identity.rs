@@ -307,8 +307,10 @@ impl Identity {
         if self.rejected.contains(&tag) || self.others.contains(&tag) {
             return Verdict::Other;
         }
+        // A known name of a known base class only: an unknown class (a class newer than
+        // this build) proves nothing, so it is asked like an unknown name.
         if let Some(known) = roster.iter().find(|k| k.name == name)
-            && same_base_class(&known.class, class)
+            && surely_same_base_class(&known.class, class)
         {
             return set_own(self, Source::LevelUp);
         }
@@ -355,11 +357,12 @@ impl Identity {
 }
 
 /// The base class of a class or ascendancy as the log writes it; `None` when unknown.
+/// Case, hyphens and repeated spaces are ignored ("Master-at-Arms" is "Master at Arms").
 pub fn base_class(class: &str) -> Option<&'static str> {
     const TABLE: &[(&str, &[&str])] = &[
         ("Warrior", &["Titan", "Warbringer", "Smith of Kitava"]),
         ("Ranger", &["Deadeye", "Pathfinder"]),
-        ("Huntress", &["Amazon", "Ritualist"]),
+        ("Huntress", &["Amazon", "Ritualist", "Spirit Walker"]),
         (
             "Witch",
             &["Infernalist", "Blood Mage", "Lich", "Abyssal Lich"],
@@ -377,14 +380,27 @@ pub fn base_class(class: &str) -> Option<&'static str> {
                 "Gemling Legionnaire",
             ],
         ),
-        ("Monk", &["Invoker", "Acolyte of Chayula"]),
+        ("Monk", &["Invoker", "Acolyte of Chayula", "Martial Artist"]),
         ("Druid", &["Oracle", "Shaman"]),
+        // PoE 2 1.0 (2026-12-11).
+        ("Duelist", &["Knight", "Master at Arms"]),
+        ("Shadow", &["Assassin", "Infiltrator"]),
     ];
+    let key = class_key(class);
     TABLE.iter().find_map(|(base, ascendancies)| {
-        (class.eq_ignore_ascii_case(base)
-            || ascendancies.iter().any(|a| a.eq_ignore_ascii_case(class)))
-        .then_some(*base)
+        (class_key(base) == key || ascendancies.iter().any(|a| class_key(a) == key))
+            .then_some(*base)
     })
+}
+
+/// A class name as compared: lowercase, hyphens as spaces, single spaces.
+fn class_key(class: &str) -> String {
+    class
+        .replace('-', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// The class a pick saves (`pick_log_character`): the one given, else the saved record's;
@@ -398,6 +414,11 @@ pub fn pick_class(saved: Option<&str>, given: Option<&str>) -> Result<String, &'
         return Err("class does not match the saved character");
     }
     Ok(class.to_owned())
+}
+
+/// Both classes are known and share their base class (the identity check's proof).
+pub fn surely_same_base_class(a: &str, b: &str) -> bool {
+    matches!((base_class(a), base_class(b)), (Some(x), Some(y)) if x == y)
 }
 
 /// Two classes can be the same character: same base class, or one of them unknown.

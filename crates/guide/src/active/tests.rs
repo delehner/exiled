@@ -132,6 +132,38 @@ fn unknown_areas_and_hideouts_show_nothing() {
     assert!(r.live(&["[SCENE] Set Source [(null)]"]).is_empty());
 }
 
+/// PoE 2 1.0 (change `poe2-1-0-compat`): Acts 5 and 6 replace the interludes. A zone the
+/// data does not have yet, and a zone of the old interludes, show nothing: no prompt, no
+/// place card, and the step of the zone left behind is no longer relevant (no stale pill).
+#[test]
+fn an_act_5_or_6_zone_not_in_the_data_shows_nothing_and_ends_the_last_step() {
+    let mut r = Run::new();
+    let p = r.live(&[
+        ": Test_Char (Duelist) is now level 50",
+        ": You have entered Isle of Kin.",
+    ]);
+    let zone = p
+        .iter()
+        .find(|x| kinds(std::slice::from_ref(x)) == ["zone"])
+        .cloned();
+    let zone = zone.expect("act 4 zone step");
+    assert!(r.guide.relevant(&zone));
+    for area in [
+        "Some Act Five Zone",
+        "The Khari Bazaar",
+        "Scorched Farmlands",
+    ] {
+        let p = r.live(&[&format!(": You have entered {area}.")]);
+        assert!(p.is_empty(), "{area}: {:?}", kinds(&p));
+        assert!(!r.guide.relevant(&zone), "{area}: stale step");
+        let v = r.guide.view();
+        assert_eq!(v.area.as_deref(), Some(area));
+        assert!(v.place.is_none(), "{area}");
+        assert!(v.zones.iter().all(|z| !z.current), "{area}");
+        assert!(v.act.is_none_or(|a| a <= 4), "{area}");
+    }
+}
+
 #[test]
 fn the_backfill_updates_the_state_but_never_prompts() {
     let mut r = Run::new();

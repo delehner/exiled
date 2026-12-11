@@ -322,8 +322,8 @@ export type AssistantProvider = "anthropic";
  * and poe2scout's running ones; Standard and Hardcore last. Any other name can be typed. */
 export interface LeagueInfo {
   name: string;
-  /** The league prices are of while the setting is blank: one at most, none when two
-   * leagues run at once. */
+  /** The league prices are of while the setting is blank: one whenever a league is listed
+   * (poe2scout's current one when two run at once). */
   current: boolean;
 }
 
