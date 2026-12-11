@@ -708,9 +708,9 @@ pub async fn get_build_cost(
     })
 }
 
-/// The league prices are for: the one set, else the single current league (asking for it
-/// when not known yet). `None` when no league is set and none is decidable (two leagues
-/// running, or the league lists unavailable): never a cached snapshot's league.
+/// The league prices are for: the one set, else the blank setting's league (asking for it
+/// when not known yet). `None` when no league is set and none is decidable (the league
+/// lists unavailable or empty): never a cached snapshot's league.
 pub(crate) async fn current_league(state: &State) -> Option<String> {
     if let Some(league) = state.pricer.current_league() {
         return Some(league);

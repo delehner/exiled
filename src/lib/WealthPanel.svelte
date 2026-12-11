@@ -39,7 +39,7 @@
   let counts = $state<Record<string, number | null>>({});
   let busy = $state(false);
   let error = $state<string | null>(null);
-  /** No league decidable (blank setting, two leagues running): Wealth shows nothing else. */
+  /** No league decidable (blank setting, no league listed): Wealth shows nothing else. */
   let noLeague = $state(false);
 
   /** Shows a command error; `no_league` turns the view into the "choose the league" line. */

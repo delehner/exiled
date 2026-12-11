@@ -390,3 +390,63 @@ fn a_pick_keeps_the_saved_base_class() {
     assert!(pick_class(None, None).is_err());
     assert!(pick_class(None, Some("  ")).is_err());
 }
+
+// PoE 2 1.0 (change `poe2-1-0-compat`): the new classes are known, and a class this build
+// does not know never proves a saved name is the player's.
+
+#[test]
+fn a_duelist_level_up_of_a_saved_character_is_the_player() {
+    let roster = [known("Blade_Duel", "Duelist", 15, "Elsewhere", 1)];
+    let (id, _) = run(include_str!("fixtures/identity_duelist.txt"), &roster);
+    assert_eq!(
+        who(&id),
+        Some(("Blade_Duel", "Duelist", Some(16), Source::LevelUp))
+    );
+    assert!(id.pending().is_none());
+}
+
+#[test]
+fn an_unknown_class_is_asked_never_taken() {
+    let roster = [known("Old_Monk", "Monk", 19, "Elsewhere", 1)];
+    let (id, verdicts) = run(include_str!("fixtures/identity_unknown_class.txt"), &roster);
+    assert_eq!(who(&id), None, "an unknown class proves nothing");
+    assert_eq!(verdicts.last(), Some(&Verdict::Unsure));
+    let ask = id.pending().expect("asks");
+    assert_eq!(
+        (ask.name.as_str(), ask.class.as_str(), ask.level),
+        ("Old_Monk", "Brand New Class", 20)
+    );
+}
+
+#[test]
+fn the_hyphenated_master_at_arms_is_a_duelist() {
+    let roster = [known("Hyph_Duel", "Duelist", 39, "Elsewhere", 1)];
+    let (id, _) = run(
+        include_str!("fixtures/identity_master_at_arms.txt"),
+        &roster,
+    );
+    assert_eq!(
+        who(&id),
+        Some(("Hyph_Duel", "Master-at-Arms", Some(40), Source::LevelUp))
+    );
+    for (class, base) in [
+        ("Master at Arms", "Duelist"),
+        ("master-AT-arms", "Duelist"),
+        ("Knight", "Duelist"),
+        ("Assassin", "Shadow"),
+        ("Infiltrator", "Shadow"),
+        ("Shadow", "Shadow"),
+        ("Spirit Walker", "Huntress"),
+        ("Martial Artist", "Monk"),
+    ] {
+        assert_eq!(log_watcher::base_class(class), Some(base), "{class}");
+    }
+    assert!(!log_watcher::surely_same_base_class(
+        "Monk",
+        "Brand New Class"
+    ));
+    assert!(log_watcher::surely_same_base_class(
+        "Duelist",
+        "Master-at-Arms"
+    ));
+}

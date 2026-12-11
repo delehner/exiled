@@ -1152,3 +1152,29 @@ fn simple_magic_base_is_the_longest_known_base_in_the_line() {
     let mut normal = parse(&fixture("normal_gloves")).unwrap();
     assert!(!item_parser::resolve_magic_base(&mut normal, is_base));
 }
+
+/// PoE 2 1.0 split shields into three item classes (patch notes: "Tower Shields, Crest
+/// Shields, and Targes"). Synthetic captures: to confirm against real item text on launch
+/// day (`docs/launch-day.md`).
+#[test]
+fn the_three_shield_classes_of_1_0() {
+    for (file, class, base) in [
+        (
+            "rare_tower_shield_1_0",
+            "Tower Shields",
+            "Tawhoan Tower Shield",
+        ),
+        (
+            "rare_crest_shield_1_0",
+            "Crest Shields",
+            "Sigil Crest Shield",
+        ),
+        ("rare_targe_1_0", "Targes", "Painted Targe"),
+    ] {
+        let item = parse(&fixture(file)).unwrap();
+        assert_eq!(item.item_class.as_deref(), Some(class), "{file}");
+        assert_eq!(item.rarity, Rarity::Rare, "{file}");
+        assert_eq!(item.base_type, base, "{file}");
+        assert!(!item.modifiers.is_empty(), "{file}");
+    }
+}

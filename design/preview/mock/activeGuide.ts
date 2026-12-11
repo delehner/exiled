@@ -9,7 +9,9 @@ import campaignData from "../../../crates/guide/data/campaign.json";
 import mapsData from "../../../crates/guide/data/maps.json";
 
 type Raw = { id: string; kind: HighlightView["kind"]; priority: number; text: Record<string, string> };
-const places: { area: string; highlights: Raw[] }[] = [...campaignData.zones, ...mapsData.maps, ...mapsData.content] as never;
+// The Early Access interludes (`legacy: true`) are never loaded, as in the app.
+const zones = campaignData.zones.filter((z) => !(z as { legacy?: boolean }).legacy);
+const places: { area: string; highlights: Raw[] }[] = [...zones, ...mapsData.maps, ...mapsData.content] as never;
 
 /** The highlights of `area`, with `done` the ids already done. */
 export function highlightsOf(area: string, done: string[] = []): HighlightView[] {

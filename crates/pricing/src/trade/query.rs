@@ -832,6 +832,10 @@ pub(crate) const CATEGORIES: &[(&str, &str)] = &[
     ("Boots", "armour.boots"),
     ("Quivers", "armour.quiver"),
     ("Shields", "armour.shield"),
+    // PoE 2 1.0 split shields into three classes; the trade category stays one.
+    ("Tower Shields", "armour.shield"),
+    ("Crest Shields", "armour.shield"),
+    ("Targes", "armour.shield"),
     ("Foci", "armour.focus"),
     ("Bucklers", "armour.buckler"),
     ("Amulets", "accessory.amulet"),
@@ -1820,6 +1824,27 @@ mod tests {
         assert_eq!(category(Some("Precursor Tablets")), Some("map.tablet"));
         assert_eq!(category(Some("Made Up")), None);
         assert_eq!(category(None), None);
+    }
+
+    /// PoE 2 1.0's three shield classes (synthetic captures, to confirm on launch day)
+    /// parse and search the shield category, like plain "Shields".
+    #[test]
+    fn the_three_shield_classes_of_1_0_search_shields() {
+        let fixtures = [
+            include_str!("../../../item_parser/tests/fixtures/rare_tower_shield_1_0.txt"),
+            include_str!("../../../item_parser/tests/fixtures/rare_crest_shield_1_0.txt"),
+            include_str!("../../../item_parser/tests/fixtures/rare_targe_1_0.txt"),
+        ];
+        for text in fixtures {
+            let parsed = item(text);
+            assert_eq!(
+                category(parsed.item_class.as_deref()),
+                Some("armour.shield"),
+                "{:?}",
+                parsed.item_class
+            );
+        }
+        assert_eq!(category(Some("Shields")), Some("armour.shield"));
     }
 
     // ---- broadened craft targets: the trade API's `count` group ----

@@ -132,6 +132,10 @@ pub struct Zone {
     /// Everything worth knowing here, for the pill and the Guide tab.
     #[serde(default)]
     pub highlights: Vec<Highlight>,
+    /// A zone of the Early Access interludes, which PoE 2 1.0 replaced with Acts 5 and 6:
+    /// kept in the file, never loaded (see [`Campaign::parse`]).
+    #[serde(default)]
+    pub legacy: bool,
 }
 
 /// An ascendancy trial and the zone after which it can be done.
@@ -238,6 +242,11 @@ pub fn normalize(area: &str) -> String {
 impl Campaign {
     fn parse(text: &str) -> Result<Self, serde_json::Error> {
         let mut c: Campaign = serde_json::from_str(text)?;
+        // The interludes are gone in 1.0: a 1.0 character never sees them, and an Act 5/6
+        // zone the data does not have yet shows nothing (an unknown area).
+        c.zones.retain(|z| !z.legacy);
+        c.free_acts
+            .retain(|act| c.zones.iter().any(|z| z.act == *act));
         for (i, z) in c.zones.iter().enumerate() {
             // The first zone of a name wins (a few names repeat with other layouts).
             c.index.entry(normalize(&z.area)).or_insert(i);
@@ -397,7 +406,7 @@ mod tests {
         for x in &m.content {
             check(&x.area, &x.highlights);
         }
-        assert!(c.zones.len() >= 85 && m.maps.len() >= 71 && m.content.len() >= 43);
+        assert!(c.zones.len() >= 63 && m.maps.len() >= 71 && m.content.len() >= 43);
     }
 
     /// The pill draws each highlight on one line, at most 90ch wide (`GuidePill.svelte`):
@@ -429,6 +438,67 @@ mod tests {
             })
             .collect();
         assert!(cut.is_empty(), "cut in the pill:\n{}", cut.join("\n"));
+    }
+
+    /// PoE 2 1.0 (change `poe2-1-0-compat`): the interludes are gone (Acts 5 and 6 replace
+    /// them), so their zones are never loaded, act 4 is the only free act, and nothing
+    /// mentions the interludes.
+    #[test]
+    fn the_interludes_of_early_access_are_never_loaded() {
+        let raw: serde_json::Value = serde_json::from_str(CAMPAIGN).unwrap();
+        let legacy: Vec<&str> = raw["zones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|z| z["legacy"] == true)
+            .map(|z| z["area"].as_str().unwrap())
+            .collect();
+        assert_eq!(legacy.len(), 22);
+        let c = campaign();
+        for area in &legacy {
+            assert!(c.find(area).is_none(), "{area} is loaded");
+        }
+        assert!(c.zones.iter().all(|z| !z.legacy && z.act <= 4));
+        assert_eq!(c.free_acts, [4]);
+        assert!(!CAMPAIGN.contains("kingsmarch:reward"));
+        for z in &c.zones {
+            for h in &z.highlights {
+                for text in h.text.values() {
+                    assert!(!text.to_lowercase().contains("interlud"), "{}", h.id);
+                }
+            }
+        }
+    }
+
+    /// PoE 2 1.0: these maps can now fail (dying ends them); each says so first.
+    #[test]
+    fn maps_that_can_fail_say_one_attempt_only() {
+        let m = maps();
+        for area in [
+            "Derelict Mansion",
+            "The Patriarch Halls",
+            "The Matriarch Halls",
+            "Sacred Reservoir",
+            "Sealed Vault",
+        ] {
+            let note = m.map(area).unwrap_or_else(|| panic!("{area}"));
+            let h = note
+                .highlights
+                .iter()
+                .find(|h| h.id.ends_with(":one-attempt"))
+                .unwrap_or_else(|| panic!("{area}: no one-attempt highlight"));
+            assert_eq!(
+                (h.kind, h.priority, h.verify),
+                (HighlightKind::Danger, 1, true)
+            );
+            assert_eq!(h.text["pt-BR"], "Uma tentativa só: morrer encerra o mapa");
+        }
+        let jade = m.content("The Jade Isles").expect("Jade Isles");
+        assert!(
+            jade.highlights
+                .iter()
+                .any(|h| h.id == "content-jade-isles:one-attempt")
+        );
     }
 
     #[test]

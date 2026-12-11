@@ -80,7 +80,15 @@ const TWO_HANDED: &[&str] = &[
 ];
 
 /// Classes that only fit the off-hand slot.
-const OFFHAND_ONLY: &[&str] = &["Shields", "Bucklers", "Foci", "Quivers"];
+const OFFHAND_ONLY: &[&str] = &[
+    "Shields",
+    "Tower Shields",
+    "Crest Shields",
+    "Targes",
+    "Bucklers",
+    "Foci",
+    "Quivers",
+];
 
 /// Whether an item of `item_class` can go in `slot` (the check the flow runs on every
 /// press). The main hand refuses off-hand-only classes; the off-hand takes a weapon too
@@ -913,6 +921,10 @@ mod tests {
         assert!(slot_fits("Ring 2", Some("Rings")));
         assert!(slot_fits("Weapon 1", Some("Crossbows")));
         assert!(slot_fits("Weapon 2", Some("Shields")));
+        for split in ["Tower Shields", "Crest Shields", "Targes"] {
+            assert!(slot_fits("Weapon 2", Some(split)), "{split}");
+            assert!(!slot_fits("Weapon 1", Some(split)), "{split}");
+        }
         assert!(slot_fits("Weapon 2", Some("Daggers")));
         assert!(!slot_fits("Weapon 2", Some("Crossbows")));
         assert!(!slot_fits("Weapon 2 Swap", Some("Two Hand Maces")));

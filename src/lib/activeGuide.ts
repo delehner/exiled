@@ -241,9 +241,9 @@ export function taskText(task: GuideTask): string {
   }
 }
 
-/** "Act 2", or "Interlude" for the interludes (act 6 in the data). */
+/** "Act 2". PoE 2 1.0 replaced the interludes with Acts 5 and 6: every act is a real act. */
 export function actName(act: number): string {
-  return act >= 6 ? t("activeGuide.interlude") : t("activeGuide.act", { act });
+  return t("activeGuide.act", { act });
 }
 
 /** The map tip in the overlay's language, else English. */

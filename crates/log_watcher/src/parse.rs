@@ -179,11 +179,14 @@ fn level_up(text: &str) -> Option<Event> {
         && character
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-    // Classes and ascendancies: "Monk", "Blood Mage", "Acolyte of Chayula". Words of
-    // letters joined by single spaces.
-    let valid_class = class
-        .split(' ')
-        .all(|word| !word.is_empty() && word.chars().all(char::is_alphabetic));
+    // Classes and ascendancies: "Monk", "Blood Mage", "Acolyte of Chayula",
+    // "Master-at-Arms". Words of letters (hyphens inside a word) joined by single spaces.
+    let valid_class = class.split(' ').all(|word| {
+        !word.is_empty()
+            && !word.starts_with('-')
+            && !word.ends_with('-')
+            && word.chars().all(|c| c.is_alphabetic() || c == '-')
+    });
     if !valid_name || !valid_class || !(1..=100).contains(&level) {
         return None;
     }
@@ -301,6 +304,8 @@ mod tests {
             "Blood Mage",
             "Smith of Kitava",
             "Gemling Legionnaire",
+            "Master at Arms",
+            "Master-at-Arms",
         ] {
             assert_eq!(
                 parse_line(&format!("{H} : Test_Char ({class}) is now level 40")),
@@ -312,7 +317,15 @@ mod tests {
                 "{class}"
             );
         }
-        for class in [" Blood Mage", "Blood Mage ", "Blood  Mage", "", "Mage2"] {
+        for class in [
+            " Blood Mage",
+            "Blood Mage ",
+            "Blood  Mage",
+            "",
+            "Mage2",
+            "-Mage",
+            "Mage-",
+        ] {
             assert_eq!(
                 parse_line(&format!("{H} : Test_Char ({class}) is now level 40")),
                 None,

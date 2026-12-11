@@ -46,6 +46,14 @@ for (const [code, catalog] of Object.entries(LOCALES)) {
   });
 }
 
+test("no Interlude label: PoE 2 1.0 replaced the interludes with Acts 5 and 6", () => {
+  for (const catalog of [english, ...Object.values(LOCALES)]) {
+    assert.ok(!("activeGuide.interlude" in catalog));
+  }
+  assert.ok(english["activeGuide.act"].includes("{act}"));
+  assert.ok(english["guide.campaign.notInGuide"].includes("{area}"));
+});
+
 test("English plurals have one and other", () => {
   for (const [key, message] of Object.entries(english)) {
     if (typeof message !== "string") assert.ok(message.one && message.other, key);
