@@ -180,6 +180,39 @@ impl Generated {
     }
 }
 
+/// PoE 2 1.0 split shields into Tower Shields, Crest Shields and Targes (patch notes; not
+/// yet seen in a real `Item Class:` line). The game may refuse a whole filter over a class
+/// name it does not know, so none of them is written until confirmed in game
+/// (`docs/launch-day.md`). "Shields" stays.
+pub const UNCONFIRMED_CLASSES: &[&str] = &["Tower Shields", "Crest Shields", "Targes"];
+
+/// Flip to `true` once `Item Class: Targes` is confirmed in the live game: then "hide
+/// useless" may name "Targes" too (`Class "Shields"` without `==` would already match the
+/// other two, but the generated blocks use `==`).
+pub const TARGES_CONFIRMED: bool = false;
+
+/// Whether a class name may be written to a filter: never one of
+/// [`UNCONFIRMED_CLASSES`], except "Targes" once [`TARGES_CONFIRMED`].
+fn writable_class(class: &str) -> bool {
+    match UNCONFIRMED_CLASSES
+        .iter()
+        .find(|c| c.eq_ignore_ascii_case(class.trim()))
+    {
+        Some(c) => *c == "Targes" && TARGES_CONFIRMED,
+        None => true,
+    }
+}
+
+/// The classes "hide useless" may hide: [`EQUIPMENT_CLASSES`], plus "Targes" once
+/// [`TARGES_CONFIRMED`].
+pub fn hideable_classes() -> Vec<&'static str> {
+    let mut classes = EQUIPMENT_CLASSES.to_vec();
+    if TARGES_CONFIRMED {
+        classes.push("Targes");
+    }
+    classes
+}
+
 /// Weapon and armour classes of the PoE 2 client: the only classes "hide useless" may
 /// hide (never jewellery, flasks, charms, jewels, gems, currency or maps).
 pub const EQUIPMENT_CLASSES: &[&str] = &[
@@ -203,9 +236,6 @@ pub const EQUIPMENT_CLASSES: &[&str] = &[
     "Quivers",
     "Foci",
     "Shields",
-    "Tower Shields",
-    "Crest Shields",
-    "Targes",
     "Gloves",
     "Boots",
     "Body Armours",
@@ -231,9 +261,11 @@ pub fn generate(
     let bases = build
         .map(|b| bases_of(b, known, &mut dropped))
         .unwrap_or_default();
-    let classes = build
+    let mut classes = build
         .map(|b| classes_of(b, known, &mut dropped))
         .unwrap_or_default();
+    // PoE 2 1.0's shield classes are not written until confirmed in game.
+    classes.retain(|c| writable_class(c));
     out.build_bases = bases.clone();
     out.build_classes = classes.clone();
 
@@ -436,8 +468,9 @@ fn hide_block(out: &mut Generated, build: &BuildProfile, classes: &[String], fro
         }
         worn.extend(guessed.iter().map(|c| (*c).to_string()));
     }
-    let hidden: Vec<String> = EQUIPMENT_CLASSES
-        .iter()
+    let hidden: Vec<String> = hideable_classes()
+        .into_iter()
+        .filter(|c| writable_class(c))
         .filter(|c| {
             // A shield of any of 1.0's three classes keeps them all (one off-hand slot).
             let shield = domain::slot::is_shield_class(c);
@@ -445,7 +478,7 @@ fn hide_block(out: &mut Generated, build: &BuildProfile, classes: &[String], fro
                 .iter()
                 .any(|k| k.eq_ignore_ascii_case(c) || (shield && domain::slot::is_shield_class(k)))
         })
-        .map(|c| (*c).to_string())
+        .map(str::to_string)
         .collect();
     if hidden.is_empty() {
         out.warn(WarningCode::NothingToHide, None);
@@ -804,8 +837,9 @@ mod tests {
             assert!(!class_line.contains(worn), "{worn}");
         }
         assert!(class_line.contains("\"Shields\""));
-        for split in ["\"Tower Shields\"", "\"Crest Shields\"", "\"Targes\""] {
-            assert!(class_line.contains(split), "{split}");
+        // Unconfirmed 1.0 class names are never written (the game may refuse the file).
+        for name in UNCONFIRMED_CLASSES {
+            assert!(!hide.text.contains(&format!("\"{name}\"")), "{name}");
         }
         for never in [
             "Currency",
@@ -896,6 +930,48 @@ mod tests {
         );
         let text = g.text();
         assert!(!text.contains("One Hand Maces") && !text.contains("Two Hand Maces"));
+    }
+
+    /// PoE 2 1.0's shield classes are unconfirmed: whatever the build wears (a captured
+    /// "Targes" or "Tower Shields" item, a PoB "Painted Targe"), no block names them.
+    #[test]
+    fn the_generated_filter_names_no_unconfirmed_class() {
+        // Flip `TARGES_CONFIRMED` only after the in-game check.
+        assert!(!writable_class("Targes") && !writable_class("tower shields"));
+        assert!(writable_class("Shields"));
+        let mut b = build();
+        b.slots = vec![
+            slot("Weapon 2", "Targes", "Painted Targe", "Rare", None),
+            slot(
+                "Weapon 2 Swap",
+                "Tower Shields",
+                "Tawhoan Tower Shield",
+                "Rare",
+                None,
+            ),
+            slot("Weapon 1", "Bows", "Dualstring Bow", "Rare", None),
+        ];
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                hide_useless: true,
+                highlight_classes: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+            &known(),
+        );
+        let text = g.text();
+        assert!(text.contains("Class =="), "{text}");
+        for name in UNCONFIRMED_CLASSES {
+            assert!(!text.contains(&format!("\"{name}\"")), "{name} in:\n{text}");
+        }
+        assert!(
+            !hideable_classes()
+                .iter()
+                .any(|c| UNCONFIRMED_CLASSES.contains(c))
+        );
     }
 
     #[test]

@@ -14,12 +14,14 @@ pub(crate) struct Listed {
     /// Running now and not permanent: listed by the trade site or poe.ninja's economy, or
     /// marked current by poe2scout. Standard and Hardcore never are.
     pub current: bool,
-    /// poe2scout itself marks it current (its pick wins when two leagues run at once).
+    /// poe2scout itself marks it current (used when the trade site did not answer).
     pub scout_current: bool,
+    /// Listed by the trade site's own league list (its order: the newest first).
+    pub from_trade: bool,
 }
 
 /// Whether `name` is a hardcore variant of a league (prefixed "HC ", or Hardcore itself).
-fn is_hardcore(name: &str) -> bool {
+pub(crate) fn is_hardcore(name: &str) -> bool {
     name.eq_ignore_ascii_case("hardcore") || name.to_ascii_lowercase().starts_with("hc ")
 }
 
@@ -67,23 +69,26 @@ pub(crate) fn merge(sources: Sources<'_>) -> Vec<Listed> {
         names
             .unwrap_or_default()
             .iter()
-            .map(|name| (name.clone(), true, false))
+            .map(|name| (name.clone(), true, false, false))
             .collect::<Vec<_>>()
     };
-    let mut named = running(sources.trade);
+    let mut named: Vec<_> = running(sources.trade)
+        .into_iter()
+        .map(|(name, current, scout, _)| (name, current, scout, true))
+        .collect();
     named.extend(running(sources.ninja));
     named.extend(
         sources
             .scout
             .unwrap_or_default()
             .iter()
-            .map(|l| (l.value.clone(), l.is_current, l.is_current)),
+            .map(|l| (l.value.clone(), l.is_current, l.is_current, false)),
     );
     if named.is_empty() {
         named = running(sources.saved);
     }
     let mut list: Vec<Listed> = Vec::new();
-    for (name, current, by_scout) in named {
+    for (name, current, by_scout, by_trade) in named {
         let name = name.trim();
         if name.is_empty() || is_excluded(name) {
             continue;
@@ -94,11 +99,13 @@ pub(crate) fn merge(sources: Sources<'_>) -> Vec<Listed> {
             Some(listed) => {
                 listed.current |= current;
                 listed.scout_current |= by_scout;
+                listed.from_trade |= by_trade;
             }
             None => list.push(Listed {
                 name: name.to_owned(),
                 current,
                 scout_current: by_scout,
+                from_trade: by_trade,
             }),
         }
     }
@@ -113,23 +120,26 @@ pub(crate) fn merge(sources: Sources<'_>) -> Vec<Listed> {
 }
 
 /// The league to use when the player set none, never `None` while the list has a league.
-/// When two softcore leagues run at once (PoE 2 1.0 keeps the Early Access league playable
-/// beside the new one), the one poe2scout marks current wins; else the first running
-/// softcore league in source order (the trade site lists the newest first); else the only
-/// running hardcore one; else Standard (the trade site lists only Standard and Hardcore
-/// before a league starts); else the first listed. SSF and private leagues are never
-/// listed (see [`merge`]). A league the player typed in Settings always wins over this.
+/// PoE 2 1.0 keeps the Early Access league playable beside the new one, so two softcore
+/// leagues look current, and on launch day poe2scout may still mark the old one current.
+/// So: when the trade site answered, its first running softcore league (it lists the
+/// newest first); else the softcore league poe2scout marks current; else the first running
+/// softcore league of the other sources; else Standard (the trade site lists only Standard
+/// and Hardcore before a league opens); else a hardcore league (the Settings view says so:
+/// [`is_hardcore`]); else the first listed. SSF and private leagues are never listed (see
+/// [`merge`]). A league the player set in Settings always wins over this.
 pub(crate) fn default_league(list: &[Listed]) -> Option<&str> {
     let softcore = |l: &&Listed| l.current && !is_hardcore(&l.name);
     list.iter()
         .filter(softcore)
-        .find(|l| l.scout_current)
+        .find(|l| l.from_trade)
+        .or_else(|| list.iter().filter(softcore).find(|l| l.scout_current))
         .or_else(|| list.iter().find(softcore))
-        .or_else(|| list.iter().find(|l| l.current))
         .or_else(|| {
             list.iter()
                 .find(|l| l.name.eq_ignore_ascii_case("standard"))
         })
+        .or_else(|| list.iter().find(|l| l.current))
         .or_else(|| list.first())
         .map(|l| l.name.as_str())
 }
@@ -296,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn two_leagues_running_prefer_poe2scouts_current_one() {
+    fn two_leagues_running_prefer_the_trade_sites_newest() {
         // The Early Access league stays playable beside the new one: both look current.
         let trade = [
             "Conquerors of Wraeclast",
@@ -315,9 +325,14 @@ mod tests {
         ];
         let list = of(Some(&trade), None, Some(&scout));
         assert_eq!(default_league(&list), Some("Conquerors of Wraeclast"));
-        // poe2scout marks the other one: its mark wins over the trade order.
+        // Launch day: poe2scout still marks the Early Access league, the trade site lists
+        // 1.0's first. The trade site wins; never the old league's prices.
         let scout = vec![league("Rise of the Abyssal", true)];
         let list = of(Some(&trade), None, Some(&scout));
+        assert_eq!(default_league(&list), Some("Conquerors of Wraeclast"));
+        // Trade unreachable: poe2scout's mark breaks the tie over poe.ninja's order.
+        let ninja = trade.to_vec();
+        let list = of(None, Some(&ninja), Some(&scout));
         assert_eq!(default_league(&list), Some("Rise of the Abyssal"));
         // poe2scout down: the trade site's first running softcore league (the newest).
         let list = of(Some(&trade), None, None);
@@ -345,6 +360,10 @@ mod tests {
         assert_eq!(default_league(&list), Some("Standard"));
         let list = of(Some(&["Hardcore".to_string()]), None, None);
         assert_eq!(default_league(&list), Some("Hardcore"), "never None");
+        assert!(
+            is_hardcore("Hardcore"),
+            "the Settings view says it is hardcore"
+        );
         assert_eq!(default_league(&[]), None, "only with no league at all");
     }
 
@@ -368,7 +387,14 @@ mod tests {
             default_league(&of(None, None, Some(&old_and_standard))),
             Some("Standard")
         );
+        // Never a hardcore league while Standard is there.
         let only_hc = vec![league("HC New", true), league("Standard", false)];
+        assert_eq!(
+            default_league(&of(None, None, Some(&only_hc))),
+            Some("Standard")
+        );
+        // Standard missing: the hardcore league, flagged in Settings (`is_hardcore`).
+        let only_hc = vec![league("HC New", true)];
         assert_eq!(
             default_league(&of(None, None, Some(&only_hc))),
             Some("HC New")

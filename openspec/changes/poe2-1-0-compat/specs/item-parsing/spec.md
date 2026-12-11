@@ -2,7 +2,7 @@
 
 ### Requirement: Classes de escudo do 1.0
 
-`Tower Shields`, `Crest Shields` e `Targes` (o 1.0 dividiu "Shields" em três) SHALL ser escudos em todo lugar: trade em `armour.shield`, só no off-hand, slots da build e filtro de loot. `Shields` SHALL continuar valendo.
+`Tower Shields`, `Crest Shields` e `Targes` (o 1.0 dividiu "Shields" em três) SHALL ser escudos no app: trade em `armour.shield`, só no off-hand e slots da build. O filtro de loot MUST NOT escrever essas três até a confirmação no jogo. `Shields` SHALL continuar valendo.
 
 Código: `crates/pricing/src/trade/query.rs`, `crates/domain/src/slot.rs` (`SHIELD_CLASSES`), `crates/domain/src/capture.rs`, `crates/filter/src/generate.rs`
 

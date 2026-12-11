@@ -34,6 +34,7 @@
   import { loadMoney, short, unitNames } from "./moneyStore.svelte";
   import NumberField from "./ui/NumberField.svelte";
   import ConfirmAction from "./ui/ConfirmAction.svelte";
+  import { isHardcoreLeague } from "./leagues";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -360,6 +361,10 @@
         />
       {/if}
     </label>
+    {#if !settings.league && currentLeague && isHardcoreLeague(currentLeague)}
+      <!-- Never a silent hardcore fallback: only hardcore leagues are listed (no Standard). -->
+      <p class="league-hc" role="status">{t("settings.league.hardcore", { league: currentLeague })}</p>
+    {/if}
     {#snippet note()}{t("settings.league.note")}{/snippet}
   </Setting>
 
@@ -699,5 +704,10 @@
     align-items: center;
     gap: var(--space-2);
     margin: 0 0 var(--space-2);
+  }
+  .league-hc {
+    margin: var(--space-1) 0 0;
+    color: var(--warning, var(--text-muted));
+    font-size: var(--fs-sm);
   }
 </style>

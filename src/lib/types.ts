@@ -323,7 +323,7 @@ export type AssistantProvider = "anthropic";
 export interface LeagueInfo {
   name: string;
   /** The league prices are of while the setting is blank: one whenever a league is listed
-   * (poe2scout's current one when two run at once). */
+   * (the trade site's newest when two run at once). */
   current: boolean;
 }
 
