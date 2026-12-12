@@ -1832,3 +1832,46 @@ fn a_live_zone_or_login_ends_the_wait_for_the_window() {
     r.live(&ACT_1_SESSION);
     assert!(r.guide.resume(&r.cfg).is_none());
 }
+
+// ── Marks made under a zone re-confirmation follow the right character
+//    (change `auto-reconfirm-character`) ──
+
+#[test]
+fn marks_made_since_a_baseline_move_to_another_character() {
+    let marks = |ticked: &[(&str, bool)], logged: &[&str], zones: &[&str]| HighlightMarks {
+        ticked: ticked.iter().map(|(i, d)| ((*i).to_string(), *d)).collect(),
+        logged: logged.iter().map(|s| (*s).to_string()).collect(),
+        zones: zones.iter().map(|s| (*s).to_string()).collect(),
+    };
+    // Fenrir's marks when the zone recognized him, then what the player did meanwhile.
+    let baseline = marks(&[("a", true), ("b", true)], &["boss"], &["Clearfell"]);
+    let now = marks(
+        &[("a", true), ("b", false), ("c", true)],
+        &["boss", "reward"],
+        &["Clearfell", "The Grelwood"],
+    );
+    let delta = now.since(&baseline);
+    assert!(!delta.is_empty());
+    assert!(baseline.since(&baseline).is_empty());
+    // Lyra (the right character) gets exactly those changes, on top of her own marks.
+    let mut lyra = marks(&[("z", true)], &[], &["The Riverbank"]);
+    delta.apply(&mut lyra);
+    assert_eq!(
+        lyra,
+        marks(
+            &[("b", false), ("c", true), ("z", true)],
+            &["reward"],
+            &["The Grelwood", "The Riverbank"],
+        )
+    );
+    // Applied to the baseline, it gives the marks back: nothing lost on the way.
+    let mut again = baseline.clone();
+    delta.apply(&mut again);
+    assert_eq!(again, now);
+    // A removal moves too.
+    let undone = marks(&[("a", true)], &[], &[]);
+    let delta = undone.since(&baseline);
+    let mut other = marks(&[("b", true)], &["boss"], &["Clearfell"]);
+    delta.apply(&mut other);
+    assert_eq!(other, marks(&[], &[], &[]));
+}

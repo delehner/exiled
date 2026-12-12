@@ -149,6 +149,7 @@ impl GameLog {
         inner.manual = None;
         let status = merged(&inner);
         let _ = app.emit(EVENT, &status);
+        crate::character_prompt::refresh(app);
         Ok(status)
     }
 
@@ -169,6 +170,7 @@ impl GameLog {
         inner.identity.clear();
         inner.manual = None;
         let _ = app.emit(EVENT, merged(&inner));
+        crate::character_prompt::refresh(app);
     }
 
     /// The player's answer to "Is X you?" (`answer_log_character`).
@@ -178,6 +180,7 @@ impl GameLog {
         let replay = inner.identity.answer(yes);
         let status = merged(&inner);
         let _ = app.emit(EVENT, &status);
+        crate::character_prompt::refresh(app);
         (status, replay)
     }
 
@@ -218,6 +221,12 @@ impl GameLog {
             None
         };
 
+        // The active profile is the character played before the first login the new watcher
+        // reads (zone re-confirmation, change `auto-reconfirm-character`). Read before the
+        // log's lock (lock order gear → log).
+        let previous = app
+            .try_state::<Arc<crate::State>>()
+            .and_then(|s| s.gear.active_name());
         let mut inner = self.lock();
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         // Dropping the handle stops the old thread. Nobody is known in the new session: the
@@ -226,7 +235,7 @@ impl GameLog {
         crate::passives::on_log_restart(app);
         crate::active_guide::on_log_restart(app);
         inner.manual = None;
-        inner.identity = log_watcher::Identity::default();
+        inner.identity = log_watcher::Identity::with_previous(previous);
         inner.status = match (settings.log_enabled, path) {
             (false, _) => LogStatus::Off,
             (true, None) => LogStatus::NotFound,
@@ -291,11 +300,13 @@ fn report_events(
         let before = (
             inner.identity.current().cloned(),
             inner.identity.pending().cloned(),
+            inner.identity.asking(),
         );
         let kept = own_events(&mut inner.identity, events, &roster);
         let after = (
             inner.identity.current().cloned(),
             inner.identity.pending().cloned(),
+            inner.identity.asking(),
         );
         let changed = (before != after).then(|| merged(&inner));
         if let Some(status) = &changed {
@@ -309,6 +320,10 @@ fn report_events(
         crate::gear::on_log_progress(app, progress);
     }
     pass_on(app, &kept, backfill);
+    if changed.is_some() {
+        // The in-game "which character?" question opens or closes with the detection.
+        crate::character_prompt::refresh(app);
+    }
 }
 
 /// Hands the player's events to the live passive tree, telemetry, the active guide and the

@@ -107,6 +107,9 @@ test("the Character tab says whether the log proved the active character or the 
   assert.equal(activeSource(p({ source: "death" }), info), "log");
   assert.equal(activeSource(p({ source: "confirmed" }), info), "log");
   assert.equal(activeSource(p({ source: "picked" }), info), "hand");
+  // Re-confirmed by the login's first zone (change auto-reconfirm-character): provisional.
+  assert.equal(activeSource(p({ source: "zone" }), info), "zone");
+  assert.equal(activeSource(p({ source: "zone", unsure: true }), info), "hand");
   // The log names someone else, or proved nobody since a login: the pick is the player's.
   assert.equal(activeSource(p({ character: "Lyra" }), info), "hand");
   assert.equal(activeSource(p({ unsure: true }), info), "hand");

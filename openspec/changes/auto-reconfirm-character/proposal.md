@@ -29,6 +29,6 @@ Risco aceito por ele: dois personagens na mesma cidade. Para não chutar, quando
 - `crates/log_watcher/src/identity.rs` (`Identity`, `Source::Zone`, `asking`), `crates/log_watcher/src/watch.rs` (`Progress::ask`); testes em `identity.rs` e `crates/log_watcher/tests/identity.rs`.
 - `crates/guide/src/active/mod.rs` (`HighlightMarks::since`, `MarksDelta`), `src-tauri/src/active_guide.rs` (`sync_character`, marcas provisórias).
 - `src-tauri/src/character_prompt.rs` (novo: quando mostrar), `src-tauri/src/hud.rs` (`View::Pick`, `hud_pick_fit`), `src-tauri/src/lib.rs` (`hud_pick_character`, `hud_pick_dismiss`), `src-tauri/src/game_log.rs`, permissões e `capabilities/hud.json`.
-- `src/lib/hud/PickPrompt.svelte` (novo), `src/Hud.svelte`, `src/lib/shell/CharacterStrip.svelte`, `src/lib/logCharacter.ts` (`activeSource`), i18n, preview (`?view=hud&hud=pick`) e monkey.
+- `src/lib/PickPrompt.svelte` (novo), `src/Hud.svelte`, `src/lib/shell/CharacterStrip.svelte`, `src/lib/logCharacter.ts` (`activeSource`), i18n, preview (`?view=hud&hud=pick`) e monkey.
 - Privacidade: a janela lista só personagens do próprio jogador (perfis salvos); nenhum nome de outro jogador nem chat é guardado ou registrado no log do app.
 - Fica como está (risco aceito, documentado): enquanto o personagem errado está reconhecido pela zona, um F2 num slot equipado salva o item nele e a última zona dele é atualizada; isso não volta atrás na correção. Depois de reiniciar o app no meio de uma reconfirmação, a anotação das marcas recomeça.

@@ -184,6 +184,20 @@ pub fn character_id(app: &AppHandle) -> Option<String> {
     app.try_state::<Arc<State>>()?.gear.active_name()
 }
 
+/// The active character is only recognized by the login's first zone (change
+/// `auto-reconfirm-character`): a later level-up or death may show it was someone else.
+fn recognized_by_zone(app: &AppHandle) -> bool {
+    let Some(state) = app.try_state::<Arc<State>>() else {
+        return false;
+    };
+    match state.game_log.status() {
+        crate::game_log::LogStatus::Watching(s) => {
+            s.progress.source == Some(log_watcher::Source::Zone) && !s.progress.unsure
+        }
+        _ => false,
+    }
+}
+
 struct Inner {
     guide: ActiveGuide,
     /// The waiting prompts and the one on screen (or covered for a moment by the badge, a
@@ -193,6 +207,10 @@ struct Inner {
     retrying: bool,
     /// The character whose marks the guide holds (`None`: none known yet).
     character: Option<String>,
+    /// `character` is only recognized by its zone after a login (change
+    /// `auto-reconfirm-character`): its marks when it was, so what is marked meanwhile can
+    /// move to the right character if the log shows another one in the same login.
+    provisional: Option<HighlightMarks>,
 }
 
 impl Default for ActiveGuideState {
@@ -208,6 +226,7 @@ impl Default for ActiveGuideState {
                 pump: Pump::default(),
                 retrying: false,
                 character: None,
+                provisional: None,
             }),
             in_game: Mutex::new(false),
             wake: Condvar::new(),
@@ -313,7 +332,13 @@ pub fn set_in_game(app: &AppHandle, playing: bool) {
 /// one, may show. Run off the caller's stack (the HUD may hold its locks).
 pub fn hud_free(app: &AppHandle) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { pump(&app) });
+    tauri::async_runtime::spawn(async move {
+        // The "which character?" question goes first: the marks wait for the answer
+        // (change `auto-reconfirm-character`).
+        if !crate::character_prompt::pump(&app) {
+            pump(&app);
+        }
+    });
 }
 
 fn guide_state(app: &AppHandle) -> Option<tauri::State<'_, ActiveGuideState>> {
@@ -368,6 +393,7 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
     let steps = build.as_deref().unwrap_or(&empty);
     let live = !backfill && settings.is_some() && crate::lifecycle::in_game(app);
     let character = character_id(app);
+    let zone = recognized_by_zone(app);
     // The active character is already the one at the end of this batch (`game_log.rs`):
     // the lines before a login belong to whoever played before, so the switch waits for
     // the login line; without one, the batch is the active character's.
@@ -379,7 +405,7 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
         let now = g.now();
         let mut inner = g.lock();
         if login_at.is_none() {
-            sync_character(&g, &mut inner, character.clone());
+            sync_character(&g, &mut inner, character.clone(), zone, false);
         }
         let mut before = inner.guide.marks();
         for (i, event) in events.iter().enumerate() {
@@ -393,7 +419,7 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
             }
             if Some(i) == login_at {
                 // Saves the previous character's marks, loads the new one's.
-                sync_character(&g, &mut inner, character.clone());
+                sync_character(&g, &mut inner, character.clone(), zone, true);
                 before = inner.guide.marks();
             }
             changed |= matches!(
@@ -431,21 +457,59 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
 
 /// The guide holds the marks of `character`: when another character plays, the previous
 /// one's marks are saved and the new one's loaded (under the guide's lock).
-fn sync_character(g: &ActiveGuideState, inner: &mut Inner, character: Option<String>) {
+///
+/// `zone`: `character` is only recognized by the login's first zone (change
+/// `auto-reconfirm-character`); its marks then are kept as a baseline. When another
+/// character takes over in the same login (a level-up, a death, a "yes" or a pick; not a
+/// `login` line), what was marked since the baseline was really the new character's: the
+/// old one gets its baseline back and the new one gets those changes. A proof of the same
+/// character (no longer `zone`) keeps them where they are.
+fn sync_character(
+    g: &ActiveGuideState,
+    inner: &mut Inner,
+    character: Option<String>,
+    zone: bool,
+    login: bool,
+) {
     // No confirmed character (the neutral state): nothing is ticked, completed or saved.
     inner.guide.set_owner_known(character.is_some());
     if inner.character == character {
+        if !zone {
+            inner.provisional = None;
+        } else if inner.provisional.is_none() && character.is_some() {
+            inner.provisional = Some(inner.guide.marks());
+        }
         return;
     }
     let mut store = g.marks.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(old) = inner.character.as_deref() {
-        store.save(old, &inner.guide.marks());
-    }
-    let marks = character
+    let baseline = inner.provisional.take();
+    let moved = match (baseline, inner.character.as_deref(), character.as_deref()) {
+        (Some(baseline), Some(old), Some(_)) if !login => {
+            let delta = inner.guide.marks().since(&baseline);
+            store.save(old, &baseline);
+            Some(delta).filter(|d| !d.is_empty())
+        }
+        (_, old, _) => {
+            if let Some(old) = old {
+                store.save(old, &inner.guide.marks());
+            }
+            None
+        }
+    };
+    let mut marks = character
         .as_deref()
         .map(|c| store.load(c))
         .unwrap_or_default();
+    if let (Some(delta), Some(new)) = (moved, character.as_deref()) {
+        // Counts only: never an id, an area or a name in the log.
+        log::info!("active guide: marks made under a zone guess moved to the proven character");
+        delta.apply(&mut marks);
+        store.save(new, &marks);
+    }
     inner.guide.set_marks(&marks);
+    if zone && character.is_some() {
+        inner.provisional = Some(marks);
+    }
     inner.character = character;
 }
 
@@ -599,9 +663,10 @@ fn close(app: &AppHandle, key: &str, done: bool) {
         return;
     };
     let character = character_id(app);
+    let zone = recognized_by_zone(app);
     let (closed, marks) = {
         let mut inner = g.lock();
-        sync_character(&g, &mut inner, character.clone());
+        sync_character(&g, &mut inner, character.clone(), zone, false);
         let before = inner.guide.marks();
         if done {
             inner.guide.mark_done(key);
@@ -645,9 +710,10 @@ fn apply_click(app: &AppHandle, click: &Click) {
         return;
     };
     let character = character_id(app);
+    let zone = recognized_by_zone(app);
     let (update, marks) = {
         let mut inner = g.lock();
-        sync_character(&g, &mut inner, character.clone());
+        sync_character(&g, &mut inner, character.clone(), zone, false);
         let before = inner.guide.marks();
         let Inner { guide, pump, .. } = &mut *inner;
         let update = guide::active::click(guide, pump, click);
@@ -679,9 +745,10 @@ pub fn on_character_picked(app: &AppHandle) {
         return;
     };
     let character = character_id(app);
+    let zone = recognized_by_zone(app);
     let update = {
         let mut inner = g.lock();
-        sync_character(&g, &mut inner, character);
+        sync_character(&g, &mut inner, character, zone, false);
         let Inner { guide, pump, .. } = &mut *inner;
         pump.refresh_current(guide)
     };
@@ -924,5 +991,79 @@ mod tests {
         assert!(marks.logged.is_empty());
         assert_eq!(marks.ticked, vec![("clearfell:reward".to_string(), true)]);
         assert_eq!(all.version, MARKS_VERSION);
+    }
+
+    /// Change `auto-reconfirm-character`: what is marked while the character is only
+    /// recognized by its zone goes to the character the log proves next in the same login.
+    #[test]
+    fn marks_under_a_wrong_zone_guess_move_to_the_proven_character() {
+        let g = ActiveGuideState::default();
+        let mut inner = g.lock();
+        let a = Some("A_Char".to_string());
+        let b = Some("B_Char".to_string());
+        // A, proven earlier, has one tick; B has one of its own.
+        g.marks.lock().unwrap().save(
+            "A_Char",
+            &HighlightMarks {
+                ticked: vec![("old:a".into(), true)],
+                ..HighlightMarks::default()
+            },
+        );
+        g.marks.lock().unwrap().save(
+            "B_Char",
+            &HighlightMarks {
+                ticked: vec![("old:b".into(), true)],
+                ..HighlightMarks::default()
+            },
+        );
+        // After the login, A is recognized by the zone; the player ticks two to-dos.
+        sync_character(&g, &mut inner, a.clone(), true, true);
+        inner.guide.tick_highlight("grelwood:one", true);
+        inner.guide.tick_highlight("grelwood:two", true);
+        // B levels up in the same login: B was playing.
+        sync_character(&g, &mut inner, b.clone(), false, false);
+        let store = g.marks.lock().unwrap();
+        assert_eq!(
+            store.load("A_Char").ticked,
+            vec![("old:a".to_string(), true)]
+        );
+        assert_eq!(
+            store.load("B_Char").ticked,
+            vec![
+                ("grelwood:one".to_string(), true),
+                ("grelwood:two".to_string(), true),
+                ("old:b".to_string(), true),
+            ]
+        );
+        drop(store);
+        assert_eq!(inner.guide.marks().ticked.len(), 3);
+        assert!(inner.provisional.is_none());
+    }
+
+    #[test]
+    fn marks_under_a_right_zone_guess_stay_and_a_login_keeps_them() {
+        let g = ActiveGuideState::default();
+        let mut inner = g.lock();
+        let a = Some("A_Char".to_string());
+        sync_character(&g, &mut inner, a.clone(), true, true);
+        inner.guide.tick_highlight("grelwood:one", true);
+        // A's own level-up: the same character, now proven.
+        sync_character(&g, &mut inner, a.clone(), false, false);
+        assert!(inner.provisional.is_none());
+        sync_character(&g, &mut inner, Some("B_Char".into()), false, false);
+        assert_eq!(
+            g.marks.lock().unwrap().load("A_Char").ticked,
+            vec![("grelwood:one".to_string(), true)]
+        );
+        // A zone guess ended by a login line: the marks stay with whoever was active.
+        let g = ActiveGuideState::default();
+        let mut inner = g.lock();
+        sync_character(&g, &mut inner, a, true, true);
+        inner.guide.tick_highlight("grelwood:one", true);
+        sync_character(&g, &mut inner, None, false, true);
+        assert_eq!(
+            g.marks.lock().unwrap().load("A_Char").ticked,
+            vec![("grelwood:one".to_string(), true)]
+        );
     }
 }

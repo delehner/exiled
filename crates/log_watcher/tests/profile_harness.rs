@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use domain::build_link::BuildLibrary;
 use domain::capture::{CharacterId, LogSeen, ProfileBuild, ProfileStore};
-use log_watcher::{Hint, Identity, KnownCharacter, LogWatcher, Progress, TailOptions};
+use log_watcher::{Hint, Identity, KnownCharacter, LogWatcher, Progress, Source, TailOptions};
 
 const H: &str = "2026/12/12 20:00:00 1300000000 cff94598 [INFO Client 4242]";
 const D: &str = "2026/12/12 20:00:00 1300000000 1186a0e0 [DEBUG Client 4242]";
@@ -268,20 +268,40 @@ fn switch_without_a_level_up_shows_nobody() {
 }
 
 #[test]
-fn relog_of_the_same_character_is_suggested_then_confirmed() {
+fn relog_of_the_same_character_is_reconfirmed_by_its_zone() {
     let mut app = App::new("relog", two_known("Dawn"));
     app.play(&enter(68, "MapAlpha", "Alpha Map"));
     app.play(&level_up("Alpha_Witch", "Witch", 81));
     app.play(&enter(68, "Alpha_Hideout", "Alpha Hideout"));
     app.play(&login());
     app.play(&enter(68, "Alpha_Hideout", "Alpha Hideout"));
-    // Only a suggestion: nothing is shown as certain.
+    // Its last zone and no one else's (change `auto-reconfirm-character`): active again with
+    // its own build, provisionally.
+    assert_eq!(app.active(), Some("Alpha_Witch"));
+    assert_eq!(app.build(), Some("CODE_ALPHA"));
+    assert_eq!(app.shown().source, Some(Source::Zone));
+    assert!(!app.shown().ask);
+    app.play(&level_up("Alpha_Witch", "Witch", 82));
+    assert_eq!(app.active(), Some("Alpha_Witch"));
+    assert_eq!(app.shown().source, Some(Source::LevelUp));
+    assert_eq!(app.shown().suggestion, None);
+}
+
+#[test]
+fn relog_into_another_zone_is_only_a_suggestion_and_asks() {
+    let mut app = App::new("relog-elsewhere", two_known("Dawn"));
+    app.play(&enter(68, "MapAlpha", "Alpha Map"));
+    app.play(&level_up("Alpha_Witch", "Witch", 81));
+    app.play(&enter(68, "Alpha_Hideout", "Alpha Hideout"));
+    app.play(&login());
+    app.play(&enter(68, "MapAlpha", "Alpha Map"));
+    // Nothing is shown as certain; the app asks in game.
     assert_eq!(app.active(), None);
-    assert_eq!(app.shown().suggestion.as_deref(), Some("Alpha_Witch"));
+    assert!(app.shown().ask);
     app.play(&level_up("Alpha_Witch", "Witch", 82));
     assert_eq!(app.active(), Some("Alpha_Witch"));
     assert_eq!(app.build(), Some("CODE_ALPHA"));
-    assert_eq!(app.shown().suggestion, None);
+    assert!(!app.shown().ask);
 }
 
 #[test]

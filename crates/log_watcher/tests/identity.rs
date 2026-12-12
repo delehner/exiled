@@ -452,3 +452,186 @@ fn the_hyphenated_master_at_arms_is_a_duelist() {
         "Master-at-Arms"
     ));
 }
+
+// ── Zone re-confirmation after a login (change `auto-reconfirm-character`) ──
+
+/// The relog fixture from its last login on (the part after the player logged back in).
+fn last_login(fixture: &str) -> &str {
+    let login = fixture.rfind("Async connecting").unwrap();
+    &fixture[fixture[..login].rfind('\n').unwrap() + 1..]
+}
+
+#[test]
+fn relog_with_the_previous_character_in_its_last_zone_reconfirms_it() {
+    let roster = [
+        known("Relog_Lich", "Lich", 88, "Test Hideout", 65),
+        known("Other_Alt", "Monk", 20, "Clearfell Encampment", 15),
+    ];
+    let (id, _) = run(include_str!("fixtures/identity_relog.txt"), &roster);
+    // Proven by the level-up before the logout, back on the login's first zone.
+    assert_eq!(
+        who(&id),
+        Some(("Relog_Lich", "Lich", Some(88), Source::Zone))
+    );
+    assert!(!id.unsure());
+    assert!(!id.asking());
+    assert_eq!(id.suggestion(), None);
+}
+
+#[test]
+fn relog_into_another_zone_asks() {
+    // The previous character was last seen in a map, not in the hideout the login opens.
+    let roster = [known("Relog_Lich", "Lich", 88, "Alpha Map", 68)];
+    let (id, _) = run(include_str!("fixtures/identity_relog.txt"), &roster);
+    assert_eq!(who(&id), None);
+    assert!(id.unsure());
+    assert!(id.asking());
+    assert_eq!(id.suggestion(), None);
+}
+
+#[test]
+fn relog_with_two_characters_last_seen_in_the_same_zone_asks() {
+    let roster = [
+        known("Relog_Lich", "Lich", 88, "Test Hideout", 65),
+        known("Hideout_Alt", "Monk", 70, "Test Hideout", 65),
+    ];
+    let (id, _) = run(include_str!("fixtures/identity_relog.txt"), &roster);
+    // The risk Denilson accepted is avoided: never a guess between two.
+    assert_eq!(who(&id), None);
+    assert!(id.asking());
+    // The picker still puts the one played before first.
+    assert_eq!(id.suggestion(), Some("Relog_Lich"));
+}
+
+#[test]
+fn a_login_with_no_previous_character_asks() {
+    let roster = [known("Relog_Lich", "Lich", 88, "Test Hideout", 65)];
+    let (id, _) = run(
+        last_login(include_str!("fixtures/identity_relog.txt")),
+        &roster,
+    );
+    assert_eq!(who(&id), None);
+    assert!(id.asking());
+    assert_eq!(id.suggestion(), Some("Relog_Lich"));
+}
+
+#[test]
+fn the_active_profile_at_start_counts_as_the_previous_character() {
+    let roster = [known("Relog_Lich", "Lich", 88, "Test Hideout", 65)];
+    let (id, _) = run_on(
+        Identity::with_previous(Some("Relog_Lich".into())),
+        last_login(include_str!("fixtures/identity_relog.txt")),
+        &roster,
+    );
+    assert_eq!(
+        who(&id),
+        Some(("Relog_Lich", "Lich", Some(88), Source::Zone))
+    );
+    // Another area level in the same zone is another instance: not recognized.
+    let roster = [known("Relog_Lich", "Lich", 88, "Test Hideout", 70)];
+    let (id, _) = run_on(
+        Identity::with_previous(Some("Relog_Lich".into())),
+        last_login(include_str!("fixtures/identity_relog.txt")),
+        &roster,
+    );
+    assert_eq!(who(&id), None);
+    assert!(id.asking());
+}
+
+#[test]
+fn a_fresh_start_is_never_reconfirmed() {
+    let lines = "\
+2026/12/01 20:00:00 1 cff94598 [INFO Client 1] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/01 20:00:05 2 1186a0e0 [DEBUG Client 1] Generating level 1 area \"G1_1\" with seed 1
+2026/12/01 20:00:05 2 cff94598 [INFO Client 1] : You have entered The Riverbank.
+";
+    let roster = [known("Old_Start", "Monk", 1, "The Riverbank", 1)];
+    let (id, _) = run_on(
+        Identity::with_previous(Some("Old_Start".into())),
+        lines,
+        &roster,
+    );
+    assert_eq!(who(&id), None);
+    assert!(id.asking());
+}
+
+#[test]
+fn a_level_up_after_a_zone_reconfirmation_corrects_or_proves_it() {
+    let roster = [
+        known("Relog_Lich", "Lich", 88, "Test Hideout", 65),
+        known("Other_Alt", "Monk", 20, "Clearfell Encampment", 15),
+    ];
+    let fixture = include_str!("fixtures/identity_relog.txt");
+
+    // Wrong guess: another known character levels up and wins at once.
+    let (mut id, _) = run(fixture, &roster);
+    let v = id.observe(
+        &parse_line(": Other_Alt (Invoker) is now level 21").unwrap(),
+        &roster,
+    );
+    assert_eq!(v, Verdict::Own);
+    assert_eq!(
+        who(&id),
+        Some(("Other_Alt", "Invoker", Some(21), Source::LevelUp))
+    );
+
+    // An unknown name is asked about (maybe a new character), not taken for a party member.
+    let (mut id, _) = run(fixture, &roster);
+    let v = id.observe(
+        &parse_line(": Brand_New (Huntress) is now level 2").unwrap(),
+        &roster,
+    );
+    assert_eq!(v, Verdict::Unsure);
+    assert_eq!(id.pending().map(|c| c.name.as_str()), Some("Brand_New"));
+    assert_eq!(who(&id).map(|w| w.3), Some(Source::Zone));
+    id.answer(true);
+    assert_eq!(
+        who(&id),
+        Some(("Brand_New", "Huntress", Some(2), Source::Confirmed))
+    );
+
+    // A known character's death names it too.
+    let (mut id, _) = run(fixture, &roster);
+    id.observe(&parse_line(": Other_Alt has been slain.").unwrap(), &roster);
+    assert_eq!(
+        who(&id).map(|w| (w.0, w.3)),
+        Some(("Other_Alt", Source::Death))
+    );
+
+    // Right guess: its own level-up turns the zone match into a proof.
+    let (mut id, _) = run(fixture, &roster);
+    id.observe(
+        &parse_line(": Relog_Lich (Lich) is now level 89").unwrap(),
+        &roster,
+    );
+    assert_eq!(
+        who(&id),
+        Some(("Relog_Lich", "Lich", Some(89), Source::LevelUp))
+    );
+}
+
+#[test]
+fn asking_ends_with_a_pick_a_proof_or_a_login() {
+    let roster = [known("Relog_Lich", "Lich", 88, "Alpha Map", 68)];
+    let fixture = include_str!("fixtures/identity_relog.txt");
+    let (mut id, _) = run(fixture, &roster);
+    assert!(id.asking());
+    id.pick("Relog_Lich", "Lich", Some(88));
+    assert!(!id.asking());
+    // "Nobody" by hand: the question does not come back for this login.
+    id.clear();
+    assert!(!id.asking());
+
+    let (mut id, _) = run(fixture, &roster);
+    id.observe(
+        &parse_line(": Relog_Lich (Lich) is now level 89").unwrap(),
+        &roster,
+    );
+    assert!(!id.asking());
+
+    let (mut id, _) = run(fixture, &roster);
+    id.observe(&log_watcher::Event::CharacterSelect, &roster);
+    // A new login: nothing asked before its first zone.
+    assert!(!id.asking());
+    assert!(id.unsure());
+}

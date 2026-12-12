@@ -4,7 +4,7 @@
 
 A pergunta "Qual personagem?" SHALL ser uma janela compacta do mini HUD (13–14 px) no alto do jogo: personagens da liga (emblema, nome, classe, nível; mais recente primeiro, até 6), "Outro / novo personagem" e ✕. MUST NOT ser focável; só com o jogo rodando e o overlay fechado; MUST NOT tomar o lugar do selo do F2, dos ícones ou da calibração; o aviso do guia espera. MUST listar só perfis do jogador.
 
-Código: `src-tauri/src/hud.rs` (`pick`), `src/lib/hud/PickPrompt.svelte`
+Código: `src-tauri/src/hud.rs` (`pick`), `src/lib/PickPrompt.svelte`
 
 #### Scenario: Pergunta sem roubar o foco
 

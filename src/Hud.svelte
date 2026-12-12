@@ -10,6 +10,7 @@
   import LucideIcon from "./lib/ui/LucideIcon.svelte";
   import type { HudIcon, HudShown } from "./lib/types";
   import GuidePill from "./lib/GuidePill.svelte";
+  import PickPrompt from "./lib/PickPrompt.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
 
   // The mini HUD (src-tauri/src/hud.rs): the pill of an F2 press near the cursor (exiled's
@@ -181,6 +182,8 @@
   </div>
 {:else if view?.kind === "guide"}
   {#key view.id}<GuidePill id={view.id} prompt={view.prompt} {fading} layout={view.layout ?? "horizontal"} unlocked={view.unlocked ?? false} />{/key}
+{:else if view?.kind === "pick"}
+  {#key view.id}<PickPrompt id={view.id} choices={view.choices} {fading} />{/key}
 {:else if view?.kind === "calibrate"}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="calibrate" onclick={calibrateClick}>
