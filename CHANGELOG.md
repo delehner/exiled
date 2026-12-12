@@ -4,6 +4,26 @@ All notable changes to exiled are documented here. The format is based on [Keep 
 
 The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` heading) is the fallback for the update notes shown in the app when the release tag has no message ([`docs/release.md`](docs/release.md)). Keep it player-facing, and keep link reference definitions out of this file: they would end up in the notes of the last section.
 
+## [1.0.1] - 2026-12-12
+
+Fixes and polish for the Path of Exile 2 1.0 league.
+
+### Added
+
+- **The character comes back on its own after a login:** when the first zone of a login is the last zone of the character you played before, exiled picks that character again. Otherwise the mini HUD asks "Which character?" ("Qual personagem?" in Portuguese) with the league's saved characters, a new character and a dismiss. It never takes the game's focus, and the guide waits for your answer.
+- The design rules for every screen (`DESIGN.md`), checked automatically on each change.
+
+### Changed
+
+- **F2 always opens the item view:** the "Open the craft guide" option of the hotkey is gone; Craft is one click away from the item view. Older settings load as before.
+- **Every screen follows the v2 design** (Character, Price, Craft, Guide, Wealth, Settings, the assistant, the loot filter and the in-game windows): one text scale, the same buttons, chips and icons everywhere, and a more compact mini HUD over the game.
+
+### Fixed
+
+- **F10 with the inventory open** draws the equipped values again right away, with "Values: on/off" over them, instead of leaving the panel empty for a few seconds or until it was reopened.
+- **The active guide survives a restart, an update and a reinstall:** the in-game guide window comes back for the zone you are in, with your marks, without waiting for a new zone or F7.
+- **Craft has real data for Conquerors of Wraeclast** (game patch 1.0.0.2.4); the 1.0.0 release could not publish its crafting data.
+
 ## [1.0.0] - 2026-12-12
 
 exiled 1.0, for the Path of Exile 2 1.0 launch.
