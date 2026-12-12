@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::document::Document;
-use crate::generate::EQUIPMENT_CLASSES;
+use crate::generate::{EQUIPMENT_CLASSES, TARGES_CONFIRMED};
 
 /// Item classes of the PoE 2 client that the build blocks may name besides
 /// [`EQUIPMENT_CLASSES`] (jewellery, flasks, charms and jewels).
@@ -46,6 +46,10 @@ impl Known {
         let mut known = Known::default();
         for c in EQUIPMENT_CLASSES.iter().chain(BUILTIN_CLASSES) {
             known.add_class((*c).to_string());
+        }
+        // 1.0's targe class, once confirmed (`TARGES_CONFIRMED`): "hide useless" names it.
+        if TARGES_CONFIRMED {
+            known.add_class("Targes".to_string());
         }
         for c in classes {
             known.add_class(c);

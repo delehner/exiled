@@ -14,6 +14,7 @@
 
 - [x] 3.1 Tower Shields, Crest Shields e Targes em trade, captura, slots, filtro e build cost
 - [x] 3.2 Fixtures sintéticas de item e testes (parse e categoria)
+- [x] 3.3 `TARGES_CONFIRMED` ligado: `ItemClasses` do cliente 1.0.0.2.3 (`Targe` → "Targes"); `Targes` entra nas classes conhecidas do filtro
 
 ## 4. Guia
 
