@@ -15,6 +15,7 @@
 //!
 //! The original filter is never modified: the result is a new text.
 
+mod classes;
 mod compose;
 mod document;
 mod generate;
@@ -24,6 +25,7 @@ pub mod neversink;
 pub mod store;
 mod syntax;
 
+pub use classes::{POE2_ITEM_CLASSES, poe2_class};
 pub use compose::{
     ComposeError, Issue, Meta, Mode, OUTPUT_PREFIX, compose, output_file_name, utc_date, validate,
 };
