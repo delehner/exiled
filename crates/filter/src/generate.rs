@@ -186,10 +186,13 @@ impl Generated {
 /// (`docs/launch-day.md`). "Shields" stays.
 pub const UNCONFIRMED_CLASSES: &[&str] = &["Tower Shields", "Crest Shields", "Targes"];
 
-/// Flip to `true` once `Item Class: Targes` is confirmed in the live game: then "hide
-/// useless" may name "Targes" too (`Class "Shields"` without `==` would already match the
-/// other two, but the generated blocks use `==`).
-pub const TARGES_CONFIRMED: bool = false;
+/// `Item Class: Targes` is confirmed: the 1.0 client's own `ItemClasses` table (patch
+/// 1.0.0.2.3 from GGG's patch CDN, exported 2026-12-11 with the pinned `pathofexile-dat`)
+/// has `Id: Targe` with `Name: "Targes"`, the text the `Item Class:` line shows (also
+/// `TowerShield` → "Tower Shields", `CrestShield` → "Crest Shields"). So "hide useless" may
+/// name "Targes" too (`Class "Shields"` without `==` would already match the other two, but
+/// the generated blocks use `==`).
+pub const TARGES_CONFIRMED: bool = true;
 
 /// Whether a class name may be written to a filter: never one of
 /// [`UNCONFIRMED_CLASSES`], except "Targes" once [`TARGES_CONFIRMED`].
@@ -838,7 +841,7 @@ mod tests {
         }
         assert!(class_line.contains("\"Shields\""));
         // Unconfirmed 1.0 class names are never written (the game may refuse the file).
-        for name in UNCONFIRMED_CLASSES {
+        for name in UNCONFIRMED_CLASSES.iter().filter(|c| !writable_class(c)) {
             assert!(!hide.text.contains(&format!("\"{name}\"")), "{name}");
         }
         for never in [
@@ -932,12 +935,12 @@ mod tests {
         assert!(!text.contains("One Hand Maces") && !text.contains("Two Hand Maces"));
     }
 
-    /// PoE 2 1.0's shield classes are unconfirmed: whatever the build wears (a captured
-    /// "Targes" or "Tower Shields" item, a PoB "Painted Targe"), no block names them.
+    /// PoE 2 1.0's unconfirmed shield classes: whatever the build wears (a captured
+    /// "Tower Shields" item), no block names them; "Targes" only once confirmed.
     #[test]
     fn the_generated_filter_names_no_unconfirmed_class() {
-        // Flip `TARGES_CONFIRMED` only after the in-game check.
-        assert!(!writable_class("Targes") && !writable_class("tower shields"));
+        assert_eq!(writable_class("Targes"), TARGES_CONFIRMED);
+        assert!(!writable_class("tower shields") && !writable_class("Crest Shields"));
         assert!(writable_class("Shields"));
         let mut b = build();
         b.slots = vec![
@@ -964,14 +967,15 @@ mod tests {
         );
         let text = g.text();
         assert!(text.contains("Class =="), "{text}");
-        for name in UNCONFIRMED_CLASSES {
+        for name in UNCONFIRMED_CLASSES.iter().filter(|c| !writable_class(c)) {
             assert!(!text.contains(&format!("\"{name}\"")), "{name} in:\n{text}");
         }
         assert!(
             !hideable_classes()
                 .iter()
-                .any(|c| UNCONFIRMED_CLASSES.contains(c))
+                .any(|c| UNCONFIRMED_CLASSES.contains(c) && !writable_class(c))
         );
+        assert_eq!(hideable_classes().contains(&"Targes"), TARGES_CONFIRMED);
     }
 
     #[test]
@@ -999,7 +1003,7 @@ mod tests {
                     .find(|l| l.trim_start().starts_with("Class"))
                     .unwrap();
                 for name in line.split('"').skip(1).step_by(2) {
-                    assert!(EQUIPMENT_CLASSES.contains(&name), "{name}");
+                    assert!(hideable_classes().contains(&name), "{name}");
                 }
             }
         }
