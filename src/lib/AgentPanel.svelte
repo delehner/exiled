@@ -17,8 +17,6 @@
   interface Props {
     /** Pre-fills the message box (never sent without a click). */
     prompt?: string;
-    /** Kept for App's call; the empty state opens Ajustes › IA itself (navigate). */
-    onopensettings: () => void;
   }
 
   let { prompt = "" }: Props = $props();

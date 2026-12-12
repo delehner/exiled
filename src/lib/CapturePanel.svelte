@@ -16,7 +16,6 @@
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
   import Hint from "./Hint.svelte";
   import LucideIcon from "./ui/LucideIcon.svelte";
-  import type { StepState } from "./types";
 
   // `primary`: the first capture is this screen's primary button (Equip. with no build); with a
   // build, the price is, and capture stays a chip (one primary per screen).
@@ -43,14 +42,6 @@
     invoke("capture_heartbeat").catch(() => {});
     return () => clearInterval(beat);
   });
-
-  const STATE_KEY: Record<StepState, "gear.state.pending" | "gear.state.current" | "gear.state.captured" | "gear.state.skipped" | "gear.state.empty"> = {
-    empty: "gear.state.empty",
-    pending: "gear.state.pending",
-    current: "gear.state.current",
-    captured: "gear.state.captured",
-    skipped: "gear.state.skipped",
-  };
 
   // Capture steps for usage telemetry (the step only, never the slot or the item).
   const STEPS: Record<string, Extract<UsageEvent, { type: "capture_step" }>["step"]> = {
@@ -119,7 +110,7 @@
       rarity: s.rarity,
       need: "unknown" as const,
       capture: s.state,
-      note: s.state === "captured" && s.item ? `✓ ${s.item}` : t(STATE_KEY[s.state]),
+      note: s.state === "captured" && s.item ? s.item : undefined,
     })),
   );
   const done = $derived(session ? session.steps.filter((s) => s.state === "captured" || s.state === "skipped").length : 0);

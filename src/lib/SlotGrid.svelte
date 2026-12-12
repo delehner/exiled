@@ -5,6 +5,7 @@
   import { slotIcon } from "./character/slots";
   import { slotName } from "./i18n/names";
   import { t } from "./i18n/index.svelte";
+  import type { LucideName } from "./ui/lucide";
 
   export type Need = "high" | "mid" | "ok" | "unknown";
   export interface SlotCell {
@@ -16,7 +17,7 @@
     need: Need;
     /** Progress of a guided gear capture: the slot waited for, taken or skipped. */
     capture?: "pending" | "current" | "captured" | "skipped" | "empty";
-    /** A short line under the slot name (capture state, "captured 3 days ago"); text, never colour alone. */
+    /** A short line under the slot name (the captured item, "captured 3 days ago"); text, never colour alone. */
     note?: string;
   }
 
@@ -60,6 +61,16 @@
     ...cells.filter((c) => !(c.slot in CORE)),
   ]);
   const needText = (n: Need) => t(`slotGrid.need.${n}`);
+
+  type Capture = NonNullable<SlotCell["capture"]>;
+  // The capture state as a badge: a Lucide icon plus the word, so it never rests on colour alone.
+  const CAPTURE: Record<Capture, { icon: LucideName; tone: string; key: "gear.state.pending" | "gear.state.current" | "gear.state.captured" | "gear.state.skipped" | "gear.state.empty" }> = {
+    pending: { icon: "circle-dashed", tone: "", key: "gear.state.pending" },
+    current: { icon: "circle-dot", tone: "gold", key: "gear.state.current" },
+    captured: { icon: "check", tone: "good", key: "gear.state.captured" },
+    skipped: { icon: "skip-forward", tone: "", key: "gear.state.skipped" },
+    empty: { icon: "circle", tone: "", key: "gear.state.empty" },
+  };
 </script>
 
 <div class="doll" role="group" aria-label={t("slotGrid.label")}>
@@ -67,11 +78,11 @@
     {@const empty = c.item === null}
     <button
       type="button"
-      class={["slot", empty && "empty", !empty && c.need, c.capture === "current" && "cur", (c.capture === "skipped" || c.capture === "empty") && "skip", !(c.slot in CORE) && "extra"].filter(Boolean).join(" ")}
+      class={["slot", empty && "empty", !empty && c.need, c.capture === "current" && "cur", (c.capture === "skipped" || c.capture === "empty") && "skip", !(c.slot in CORE) && "extra", c.capture && "cap"].filter(Boolean).join(" ")}
       class:selected={selected === c.slot}
       style:grid-area={CORE[c.slot] ?? "auto"}
       aria-pressed={selected === c.slot}
-      aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? null : needText(c.need), c.note, priceText?.(c)].filter(Boolean).join(", ")}
+      aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.capture && t(CAPTURE[c.capture].key), c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? t(CAPTURE[c.capture].key) : needText(c.need), c.note, priceText?.(c)].filter(Boolean).join(", ")}
       title={empty ? slotName(c.slot) : `${slotName(c.slot)}: ${c.item}`}
       onclick={() => onselect(c.slot)}
     >
@@ -79,6 +90,7 @@
         {#if c.icon}<GameIcon url={c.icon} alt="" size="100%">{#snippet fallback()}<LucideIcon name={slotIcon(c.slot)} size={30} stroke={1.6} />{/snippet}</GameIcon>{:else}<LucideIcon name={slotIcon(c.slot)} size={30} stroke={1.6} />{/if}
       </span>
       {#if c.capture || !(c.slot in CORE)}<span class="sn">{slotName(c.slot)}</span>{/if}
+      {#if c.capture}{@const st = CAPTURE[c.capture]}<span class="x-badge st {st.tone}" aria-hidden="true"><LucideIcon name={st.icon} size={14} stroke={2.4} />{t(st.key)}</span>{/if}
       {#if c.note && c.capture}<span class="nt">{c.note}</span>{/if}
       {#if empty}
         {#if !c.capture}<span class="plus" aria-hidden="true"><LucideIcon name="plus" size={20} /></span>{/if}
@@ -139,6 +151,10 @@
     border-style: dashed;
     flex-direction: row;
   }
+  /* During a capture an empty cell stacks name and badge like the others. */
+  .slot.empty.cap {
+    flex-direction: column;
+  }
   .slot.high {
     --c: var(--red);
   }
@@ -195,6 +211,12 @@
     line-height: 1.2;
     text-align: center;
     overflow-wrap: anywhere;
+  }
+  .st {
+    max-width: 100%;
+    padding: 0 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nt {
     max-width: 100%;
