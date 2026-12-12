@@ -338,7 +338,12 @@ pub fn run() {
                         return;
                     }
                     let action = registry.action(shortcut);
+                    if action.is_none() {
+                        log::debug!("hotkey {shortcut}: no longer bound");
+                    }
                     if let Some(action) = action {
+                        // One line per press: the log shows which hotkeys reach exiled.
+                        log::info!("hotkey {shortcut}: {}", action.label());
                         telemetry::on_hotkey(app, action);
                     }
                     match action {

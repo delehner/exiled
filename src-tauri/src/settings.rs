@@ -370,6 +370,15 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The equipped values hotkey's change (change `gear-equipped-only`): the values flip,
+    /// shown <-> hidden, and nothing else changes.
+    pub fn with_gear_values_toggled(self) -> Self {
+        Self {
+            show_gear_values: !self.show_gear_values,
+            ..self
+        }
+    }
+
     /// The hotkeys to register: the vendor search only while its setting is on.
     pub fn registered_hotkeys(&self) -> hotkey::Hotkeys {
         self.hotkeys.registered(self.vendor_hotkey)
@@ -876,6 +885,36 @@ mod tests {
         };
         save(&file, &off).unwrap();
         assert!(!load(&file).show_gear_values);
+    }
+
+    #[test]
+    fn the_equipped_values_hotkey_flips_both_ways_and_off_survives_a_restart() {
+        let dir = temp_dir("gear-values-toggle");
+        let file = path(&dir);
+        // Each press reads what is saved, flips it and saves it (as the hotkey does).
+        let press = || {
+            let next = load(&file).with_gear_values_toggled();
+            save(&file, &next).unwrap();
+            next.show_gear_values
+        };
+        assert!(load(&file).show_gear_values);
+        assert!(!press(), "the first press hides");
+        // Off stays off across a restart (read again from the file).
+        assert!(!load(&file).show_gear_values);
+        assert!(press(), "the second press shows again");
+        assert!(load(&file).show_gear_values);
+        assert!(!press());
+        // Only the values change.
+        let before = Settings {
+            show_gear_values: false,
+            ..load(&file)
+        };
+        assert_eq!(
+            load(&file)
+                .with_gear_values_toggled()
+                .with_gear_values_toggled(),
+            before
+        );
     }
 
     #[test]

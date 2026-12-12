@@ -1461,6 +1461,37 @@ mod tests {
         assert!(!icon_shows(slot, false));
     }
 
+    #[test]
+    fn equipped_values_off_stays_off_on_every_refresh_and_two_toggles_restore_them() {
+        let places = [
+            Place::Cell(Cell { column: 3, row: 1 }),
+            Place::Slot {
+                slot: EquipSlot::Helmet,
+            },
+            Place::Slot {
+                slot: EquipSlot::Weapon1,
+            },
+        ];
+        let drawn = |values: bool| -> Vec<Place> {
+            places
+                .iter()
+                .copied()
+                .filter(|p| icon_shows(*p, values))
+                .collect()
+        };
+        let on = drawn(true);
+        assert_eq!(on.len(), 3);
+        let mut values = true;
+        values = !values;
+        // Off: every redraw (the inventory closed and opened again, a new press) draws the
+        // bag only.
+        for _ in 0..3 {
+            assert_eq!(drawn(values), vec![places[0]]);
+        }
+        values = !values;
+        assert_eq!(drawn(values), on);
+    }
+
     fn entry(place: Place, identity: u64) -> Remembered<u64> {
         Remembered {
             place,
