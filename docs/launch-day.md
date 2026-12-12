@@ -88,75 +88,75 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 
 ## Active guide: to-do lines to verify (change `guide-window`)
 
-The zone guide checks a to-do off by itself when the game log shows it done inside the zone (`done_when` in `crates/guide/data/campaign.json`). Every pattern below is `verify: true`: the 1.0 log's exact wording is not confirmed. In the game with **Read game log** on, for each boss: confirm `Client.txt` writes the boss's lines as `<Boss name>: <text>` (no channel prefix) with exactly that name; note the line it says when it dies and put it in `says` (so its intro line no longer checks it off); then drop `verify`. Also capture any `: <text>` system line written when a quest reward or item is received, and add it as a `system` pattern on the matching `reward` or `quest` highlight. A click on a to-do (pill, panel or Guide tab) always works meanwhile.
+The zone guide checks a to-do off by itself only when the game log shows it really done inside the zone (`done_when` in `crates/guide/data/campaign.json`): a boss's defeat or death line (`npc` + `says`), a quest-reward or item-received system line (`system`), or a level. A boss's opening line never counts, and a pattern for a boss needs `says`. No boss pattern ships yet: the 1.0 death lines are not confirmed. In the game with **Read game log** on, for each boss below: confirm `Client.txt` writes its lines as `<Boss name>: <text>` (no channel prefix) with exactly that name, note the line it says when it dies, and add `"done_when": [{"npc": "<Boss name>", "says": "<part of the death line>"}]` to the highlight. Bosses with a one-word name can't be matched (the log reader takes speakers with a space or comma only). Also capture any `: <text>` system line written when a quest reward or item is received, and add it as a `system` pattern on the matching `reward` or `quest` highlight. A click on a to-do (pill, panel or Guide tab) always works meanwhile.
 
-| Highlight | Zone | Pattern |
+| Highlight | Zone | Boss (capture its death line) |
 | --- | --- | --- |
-| `riverbank:boss` | The Riverbank | `The Bloated Miller` speaks |
-| `mud-burrow:boss` | Mud Burrow | `The Devourer` speaks |
-| `grelwood:boss` | The Grelwood | `The Brambleghast` speaks |
-| `red-vale:boss` | The Red Vale | `The Rust King` speaks |
-| `grim-tangle:boss` | The Grim Tangle | `The Rotten Druid` speaks |
-| `cemetery-of-the-eternals:boss` | Cemetery of the Eternals | `Lachlann of Endless Lament` speaks |
-| `tomb-of-the-consort:boss` | Tomb of the Consort | `Asinia, the Praetor's Consort` speaks |
-| `mausoleum-of-the-praetor:boss` | Mausoleum of the Praetor | `Draven, the Eternal Praetor` speaks |
-| `ogham-village:boss` | Ogham Village | `The Executioner` speaks |
-| `ogham-manor:boss` | Ogham Manor | `Count Geonor` speaks |
-| `mawdun-mine:boss` | Mawdun Mine | `Rudja, the Dread Engineer` speaks |
-| `traitor-s-passage:boss` | Traitor's Passage | `Balbala, the Traitor` speaks |
-| `halani-gates:boss` | The Halani Gates | `Jamanra, the Risen King` speaks |
-| `buried-shrines:boss` | Buried Shrines | `Azarian, the Forsaken Son` speaks |
-| `bone-pits:boss` | The Bone Pits | `Iktab, the Deathlord` speaks |
-| `titan-grotto:boss` | The Titan Grotto | `Zalmarath, the Colossus` speaks |
-| `spires-of-deshar:boss` | The Spires of Deshar | `Tor Gul, the Defiler` speaks |
-| `chimeral-wetlands:boss` | Chimeral Wetlands | `Xyclucian, the Chimera` speaks |
-| `jiquani-s-machinarium:boss` | Jiquani's Machinarium | `Blackjaw, the Remnant` speaks |
-| `jiquani-s-sanctum:boss` | Jiquani's Sanctum | `Zicoatl, Warden of the Core` speaks |
-| `molten-vault:boss` | The Molten Vault | `Mektul, the Forgemaster` speaks |
-| `apex-of-filth:boss` | Apex of Filth | `The Queen of Filth` speaks |
-| `temple-of-kopec:boss` | Temple of Kopec | `Ketzuli, High Priest of the Sun` speaks |
-| `utzaal:boss` | Utzaal | `Viper Napuatzi` speaks |
-| `black-chambers:boss` | The Black Chambers | `Doryani, Royal Thaumaturge` speaks |
-| `isle-of-kin:boss` | Isle of Kin | `The Blind Beast` speaks |
-| `volcanic-warrens:boss` | Volcanic Warrens | `Krutog, Lord of Kin` speaks |
-| `journey-s-end:boss` | Journey's End | `Captain Hartlin` speaks |
-| `whakapanu-island:boss` | Whakapanu Island | `Great White One` speaks |
-| `singing-caverns:boss` | Singing Caverns | `Diamora, Song of Death` speaks |
-| `halls-of-the-dead:boss` | Halls of the Dead | `Yama The White` speaks |
-| `solitary-confinement:boss` | Solitary Confinement | `The Prisoner` speaks |
-| `shrike-island:boss` | Shrike Island | `Scourge of the Skies` speaks |
-| `arastas:boss` | Arastas | `Torvian, Hand of the Saviour` speaks |
-| `excavation:boss` | The Excavation | `Benedictus, First Herald of Utopia` speaks |
-| `heart-of-the-tribe:boss` | Heart of the Tribe | `Tavakai, the Chieftain` speaks |
-| `oriath-harbour:boss` | Oriath Harbour | `Odyg, the Watch Sergeant` speaks |
-| `slums-of-theopolis:boss` | Slums of Theopolis | `Ursea, Matron of the Slumborn` speaks |
-| `cisterns:boss` | The Cisterns | `The Vermin Lord` speaks |
-| `plaza-of-patrons:boss` | Plaza of Patrons | `The Profane Colossus` speaks |
-| `grand-arena:boss` | The Grand Arena | `Thrax, Cyclops of Trarthus` speaks |
-| `eternal-pantheon:boss` | Eternal Pantheon | `Phanos, Last Disciple of Auria` speaks |
-| `hallowed-tombs:boss` | The Hallowed Tombs | `Caelus, Blighted Knight` speaks |
-| `blighted-crypt:boss` | Blighted Crypt | `Heart of the Blight` speaks |
-| `den-of-pleasure:boss` | Den of Pleasure | `Armando, the Showman` speaks |
-| `estate-of-the-high-templar:boss` | Estate of the High Templar | `Siro, the Tortured Beast` speaks |
-| `cradle-of-the-nine:boss` | Cradle of the Nine | `Paulius, Protector of the Nine` speaks |
-| `procession-hall:boss` | The Procession Hall | `Nero, Pontifex of Utopia` speaks |
-| `noble-terraces:boss` | Noble Terraces | `Magnus, Gavel of the Saviour` speaks |
-| `square-of-the-saviour:boss` | Square of the Saviour | `Lumerius, the Saviour` speaks |
-| `asala-s-dream:boss` | Asala's Dream | `Asala, the Divine Sekhema` speaks |
-| `doryani-s-dream:boss` | Doryani's Dream | `Doryani, the Prodigium` speaks |
-| `tavakai-s-dream:boss` | Tavakai's Dream | `Tavakai, the Ngakuramakoi` speaks |
-| `oriana-s-dream:boss` | Oriana's Dream | `Oriana, the Fractured` speaks |
-| `nexus-of-nightmare:boss` | Nexus of Nightmare | `The Beast` speaks |
-| `stones-of-serle:boss` | Stones of Serle | `Siora, Blade of the Mists` speaks |
-| `holten:boss` | Holten | `Sigbert of the Sullied Oath` speaks |
-| `holten-estate:boss` | Holten Estate | `Thane Wulfric` speaks |
-| `khari-crossing:boss` | The Khari Crossing | `Akthi, the Final Sting` speaks |
-| `sel-khari-sanctuary:boss` | Sel Khari Sanctuary | `Elzarah, the Cobra Lord` speaks |
-| `galai-gates:boss` | The Galai Gates | `Vornas, the Fell Flame` speaks |
-| `qimah-reservoir:boss` | Qimah Reservoir | `Azmadi, the Faridun Prince` speaks |
-| `glacial-tarn:boss` | Glacial Tarn | `Rakkar, the Frozen Talon` speaks |
-| `etched-ravine:boss` | Etched Ravine | `Stormgore, the Guardian` speaks |
-| `cuachic-vault:boss` | The Cuachic Vault | `Zelina, Blood Priestess` speaks |
+| `riverbank:boss` | The Riverbank | `The Bloated Miller` |
+| `mud-burrow:boss` | Mud Burrow | `The Devourer` |
+| `grelwood:boss` | The Grelwood | `The Brambleghast` |
+| `red-vale:boss` | The Red Vale | `The Rust King` |
+| `grim-tangle:boss` | The Grim Tangle | `The Rotten Druid` |
+| `cemetery-of-the-eternals:boss` | Cemetery of the Eternals | `Lachlann of Endless Lament` |
+| `tomb-of-the-consort:boss` | Tomb of the Consort | `Asinia, the Praetor's Consort` |
+| `mausoleum-of-the-praetor:boss` | Mausoleum of the Praetor | `Draven, the Eternal Praetor` |
+| `ogham-village:boss` | Ogham Village | `The Executioner` |
+| `ogham-manor:boss` | Ogham Manor | `Count Geonor` |
+| `mawdun-mine:boss` | Mawdun Mine | `Rudja, the Dread Engineer` |
+| `traitor-s-passage:boss` | Traitor's Passage | `Balbala, the Traitor` |
+| `halani-gates:boss` | The Halani Gates | `Jamanra, the Risen King` |
+| `buried-shrines:boss` | Buried Shrines | `Azarian, the Forsaken Son` |
+| `bone-pits:boss` | The Bone Pits | `Iktab, the Deathlord` |
+| `titan-grotto:boss` | The Titan Grotto | `Zalmarath, the Colossus` |
+| `spires-of-deshar:boss` | The Spires of Deshar | `Tor Gul, the Defiler` |
+| `chimeral-wetlands:boss` | Chimeral Wetlands | `Xyclucian, the Chimera` |
+| `jiquani-s-machinarium:boss` | Jiquani's Machinarium | `Blackjaw, the Remnant` |
+| `jiquani-s-sanctum:boss` | Jiquani's Sanctum | `Zicoatl, Warden of the Core` |
+| `molten-vault:boss` | The Molten Vault | `Mektul, the Forgemaster` |
+| `apex-of-filth:boss` | Apex of Filth | `The Queen of Filth` |
+| `temple-of-kopec:boss` | Temple of Kopec | `Ketzuli, High Priest of the Sun` |
+| `utzaal:boss` | Utzaal | `Viper Napuatzi` |
+| `black-chambers:boss` | The Black Chambers | `Doryani, Royal Thaumaturge` |
+| `isle-of-kin:boss` | Isle of Kin | `The Blind Beast` |
+| `volcanic-warrens:boss` | Volcanic Warrens | `Krutog, Lord of Kin` |
+| `journey-s-end:boss` | Journey's End | `Captain Hartlin` |
+| `whakapanu-island:boss` | Whakapanu Island | `Great White One` |
+| `singing-caverns:boss` | Singing Caverns | `Diamora, Song of Death` |
+| `halls-of-the-dead:boss` | Halls of the Dead | `Yama The White` |
+| `solitary-confinement:boss` | Solitary Confinement | `The Prisoner` |
+| `shrike-island:boss` | Shrike Island | `Scourge of the Skies` |
+| `arastas:boss` | Arastas | `Torvian, Hand of the Saviour` |
+| `excavation:boss` | The Excavation | `Benedictus, First Herald of Utopia` |
+| `heart-of-the-tribe:boss` | Heart of the Tribe | `Tavakai, the Chieftain` |
+| `oriath-harbour:boss` | Oriath Harbour | `Odyg, the Watch Sergeant` |
+| `slums-of-theopolis:boss` | Slums of Theopolis | `Ursea, Matron of the Slumborn` |
+| `cisterns:boss` | The Cisterns | `The Vermin Lord` |
+| `plaza-of-patrons:boss` | Plaza of Patrons | `The Profane Colossus` |
+| `grand-arena:boss` | The Grand Arena | `Thrax, Cyclops of Trarthus` |
+| `eternal-pantheon:boss` | Eternal Pantheon | `Phanos, Last Disciple of Auria` |
+| `hallowed-tombs:boss` | The Hallowed Tombs | `Caelus, Blighted Knight` |
+| `blighted-crypt:boss` | Blighted Crypt | `Heart of the Blight` |
+| `den-of-pleasure:boss` | Den of Pleasure | `Armando, the Showman` |
+| `estate-of-the-high-templar:boss` | Estate of the High Templar | `Siro, the Tortured Beast` |
+| `cradle-of-the-nine:boss` | Cradle of the Nine | `Paulius, Protector of the Nine` |
+| `procession-hall:boss` | The Procession Hall | `Nero, Pontifex of Utopia` |
+| `noble-terraces:boss` | Noble Terraces | `Magnus, Gavel of the Saviour` |
+| `square-of-the-saviour:boss` | Square of the Saviour | `Lumerius, the Saviour` |
+| `asala-s-dream:boss` | Asala's Dream | `Asala, the Divine Sekhema` |
+| `doryani-s-dream:boss` | Doryani's Dream | `Doryani, the Prodigium` |
+| `tavakai-s-dream:boss` | Tavakai's Dream | `Tavakai, the Ngakuramakoi` |
+| `oriana-s-dream:boss` | Oriana's Dream | `Oriana, the Fractured` |
+| `nexus-of-nightmare:boss` | Nexus of Nightmare | `The Beast` |
+| `stones-of-serle:boss` | Stones of Serle | `Siora, Blade of the Mists` |
+| `holten:boss` | Holten | `Sigbert of the Sullied Oath` |
+| `holten-estate:boss` | Holten Estate | `Thane Wulfric` |
+| `khari-crossing:boss` | The Khari Crossing | `Akthi, the Final Sting` |
+| `sel-khari-sanctuary:boss` | Sel Khari Sanctuary | `Elzarah, the Cobra Lord` |
+| `galai-gates:boss` | The Galai Gates | `Vornas, the Fell Flame` |
+| `qimah-reservoir:boss` | Qimah Reservoir | `Azmadi, the Faridun Prince` |
+| `glacial-tarn:boss` | Glacial Tarn | `Rakkar, the Frozen Talon` |
+| `etched-ravine:boss` | Etched Ravine | `Stormgore, the Guardian` |
+| `cuachic-vault:boss` | The Cuachic Vault | `Zelina, Blood Priestess` |
 
 ## Loot filter: in-game checks (Denilson)
 

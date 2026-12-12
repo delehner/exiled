@@ -92,9 +92,10 @@ pub struct Highlight {
 }
 
 /// One game log line that completes a highlight (change `guide-window`): exactly one of
-/// `npc` (an NPC or boss line, its speaker exactly; with `says`, the line must contain that
-/// text, case ignored), `system` (a system message containing that text, case ignored) or
-/// `level` (the character reached that level). Only NPC, boss and system lines, never chat
+/// `npc` + `says` (an NPC or boss line, its speaker exactly, containing `says`, case
+/// ignored: the boss's defeat or death line, never any line of it, so an opening line
+/// never ticks the boss before the fight), `system` (a system message containing that text,
+/// case ignored, such as a quest reward) or `level` (the character reached that level). Only NPC, boss and system lines, never chat
 /// (`log_watcher::Event::NpcLine`, `SystemLine`). `verify`: the exact 1.0 wording is not
 /// confirmed yet (listed in `docs/launch-day.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -130,7 +131,8 @@ impl DoneWhen {
         kinds == 1
             && (self.npc.is_none() || filled(&self.npc))
             && (self.system.is_none() || filled(&self.system))
-            && (self.says.is_none() || (self.npc.is_some() && filled(&self.says)))
+            && (self.says.is_none() || self.npc.is_some())
+            && (self.npc.is_none() || filled(&self.says))
             && self.level.is_none_or(|l| (1..=100).contains(&l))
     }
 
@@ -140,7 +142,10 @@ impl DoneWhen {
         match line {
             LogLine::Npc { speaker, text } => self.npc.as_deref().is_some_and(|npc| {
                 normalize(npc) == normalize(speaker)
-                    && self.says.as_deref().is_none_or(|s| has(text, s))
+                    && self
+                        .says
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty() && has(text, s))
             }),
             LogLine::System(text) => self.system.as_deref().is_some_and(|s| has(text, s)),
             LogLine::Level(level) => self.level.is_some_and(|l| level >= l),
@@ -613,29 +618,30 @@ mod tests {
                 }
             }
         }
-        assert!(verify + confirmed > 0);
         println!("done_when: {confirmed} confirmed, {verify} to verify");
     }
 
     #[test]
     fn done_when_matches_only_its_own_kind_of_line() {
-        let boss = DoneWhen {
+        // Any line of the boss (its opening line too): not a pattern, and matches nothing.
+        let speaks = DoneWhen {
             npc: Some("The Bloated Miller".into()),
-            verify: true,
             ..DoneWhen::default()
         };
-        assert!(boss.is_valid());
+        assert!(!speaks.is_valid());
         let says = |speaker, text| LogLine::Npc { speaker, text };
-        assert!(boss.matches(says("The Bloated Miller", "Grind!")));
-        assert!(boss.matches(says("the bloated  miller", "Grind!")));
-        assert!(!boss.matches(says("Count Geonor", "Grind!")));
-        assert!(!boss.matches(LogLine::System("The Bloated Miller")));
-        let line = DoneWhen {
+        assert!(!speaks.matches(says("The Bloated Miller", "More meat for the grinder!")));
+        // Its death line only.
+        let boss = DoneWhen {
             says: Some("at last".into()),
-            ..boss.clone()
+            ..speaks.clone()
         };
-        assert!(line.matches(says("The Bloated Miller", "Rest... At last.")));
-        assert!(!line.matches(says("The Bloated Miller", "More meat!")));
+        assert!(boss.is_valid());
+        assert!(boss.matches(says("The Bloated Miller", "Rest... At last.")));
+        assert!(boss.matches(says("the bloated  miller", "AT LAST")));
+        assert!(!boss.matches(says("The Bloated Miller", "More meat!")));
+        assert!(!boss.matches(says("Count Geonor", "At last.")));
+        assert!(!boss.matches(LogLine::System("The Bloated Miller: at last")));
         let system = DoneWhen {
             system: Some("you have received".into()),
             ..DoneWhen::default()

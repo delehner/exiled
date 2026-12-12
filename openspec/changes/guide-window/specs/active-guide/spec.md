@@ -66,14 +66,19 @@ Código: `src-tauri/src/active_guide.rs` (`on_events`, `Pump::refresh_current`, 
 
 #### Scenario: Chefe na mesma zona
 
-- **WHEN** o guia de The Riverbank está na tela e o log escreve uma fala de The Bloated Miller
+- **WHEN** o guia de The Riverbank está na tela e o log escreve a fala de morte de The Bloated Miller que os dados listam
 - **THEN** o highlight do chefe aparece marcado na pílula sem o jogador sair da zona
 
 ### Requirement: To-dos concluídos pelo log
 
-Os dados SHALL dizer, por highlight, que linhas do log o concluem (`done_when`: fala de NPC ou chefe pelo nome exato, mensagem de sistema, nível). Chat de jogador MUST NOT contar; só o lugar atual conta; a linha MUST NOT ser guardada, registrada ou enviada. Padrão não conferido no 1.0 MUST ter `verify: true` e constar em `docs/launch-day.md`.
+Um to-do SHALL ser concluído pelo log só quando feito de verdade (`done_when`): fala de morte do chefe, mensagem de recompensa ou nível. Fala de abertura e chat MUST NOT contar; só o lugar atual conta; a linha MUST NOT ser guardada nem enviada. Padrão não conferido MUST ter `verify: true` e constar em `docs/launch-day.md`.
 
 Código: `crates/guide/src/active/data.rs` (`DoneWhen`), `crates/guide/src/active/mod.rs` (`ActiveGuide::complete`), `crates/guide/data/campaign.json`
+
+#### Scenario: Fala de abertura do chefe
+
+- **WHEN** o jogador entra na arena e The Bloated Miller diz a fala de abertura
+- **THEN** o highlight do chefe continua desmarcado até a fala de morte
 
 #### Scenario: Chat com o nome do chefe
 
