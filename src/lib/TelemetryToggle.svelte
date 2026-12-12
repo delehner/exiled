@@ -5,6 +5,7 @@
   // settings, the status and the deletion request. Off by default. Turning it on always
   // goes through the terms screen; turning it off is immediate.
   import { invoke } from "@tauri-apps/api/core";
+  import { tick } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import type { TelemetryAuditView, TelemetryStatus } from "./types";
   import type { TelemetryDataType } from "./domain";
@@ -93,6 +94,8 @@
       // Never on from the switch itself: only after the terms are accepted.
       flip++;
       termsOpen = true;
+      // The switch was redrawn (its focus is gone): the terms dialog takes it.
+      void tick().then(() => document.getElementById("telemetry-terms-title")?.focus());
     }
   }
 

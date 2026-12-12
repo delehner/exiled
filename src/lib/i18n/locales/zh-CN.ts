@@ -1672,11 +1672,7 @@ export const zhCN: Catalog = {
   "telemetry.deleted.short": "已请求删除",
   "telemetry.prices": "价格来源",
   "telemetry.termsChanged.short": "新条款",
-  "terms.craft.short": "你查询物品的词缀，不含数值",
-  "terms.gameplay.short": "游戏日志中的等级、章节和死亡",
   "terms.read": "阅读条款",
-  "terms.usage.short": "你使用的界面、快捷键和操作",
-  "update.install.short": "安装",
   "upgrades.how.craft": "在制作中规划",
   // ── end sweep 3 ──
 };

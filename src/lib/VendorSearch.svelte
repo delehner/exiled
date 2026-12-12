@@ -107,9 +107,9 @@
     {#if search.terms.length}
       <!-- Each term a row like Ajustes (label, where it applies, the switch on the right). -->
       <ul class="terms" aria-label={t("vendor.terms")}>
-        {#each search.terms as term (term.id)}
+        {#each search.terms as term, i (term.id)}
           <li class:dim={term.status !== "included"} title={term.pattern}>
-            <label class="lbl" for="vt-{term.id}">
+            <label class="lbl" for="vt-{i}">
               <span class="name">{term.label}</span>
               {#if (term.slots.length && term.role === "any") || term.role === "all" || STATUS[term.status]}
                 <span class="meta">
@@ -119,7 +119,7 @@
                 </span>
               {/if}
             </label>
-            <Toggle id="vt-{term.id}" checked={term.status !== "off"} onchange={() => toggle(term.id)} />
+            <Toggle id="vt-{i}" checked={term.status !== "off"} onchange={() => toggle(term.id)} />
           </li>
         {/each}
       </ul>

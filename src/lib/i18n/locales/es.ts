@@ -1672,11 +1672,7 @@ export const es: Catalog = {
   "telemetry.deleted.short": "Borrado solicitado",
   "telemetry.prices": "De dónde vienen los precios",
   "telemetry.termsChanged.short": "Términos nuevos",
-  "terms.craft.short": "Mods de los objetos que consultas, sin números",
-  "terms.gameplay.short": "Niveles, actos y muertes del registro del juego",
   "terms.read": "Leer los términos",
-  "terms.usage.short": "Pantallas, atajos y acciones que usas",
-  "update.install.short": "Instalar",
   "upgrades.how.craft": "Planear en Craft",
   // ── end sweep 3 ──
 };

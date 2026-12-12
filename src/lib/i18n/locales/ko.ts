@@ -1672,11 +1672,7 @@ export const ko: Catalog = {
   "telemetry.deleted.short": "삭제 요청됨",
   "telemetry.prices": "가격 출처",
   "telemetry.termsChanged.short": "새 약관",
-  "terms.craft.short": "확인한 아이템의 모드(숫자 제외)",
-  "terms.gameplay.short": "게임 로그의 레벨, 막, 사망",
   "terms.read": "약관 읽기",
-  "terms.usage.short": "사용하는 화면, 단축키, 동작",
-  "update.install.short": "설치",
   "upgrades.how.craft": "제작에서 계획",
   // ── end sweep 3 ──
 };

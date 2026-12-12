@@ -1672,11 +1672,7 @@ export const ja: Catalog = {
   "telemetry.deleted.short": "削除を依頼済み",
   "telemetry.prices": "価格の出どころ",
   "telemetry.termsChanged.short": "新しい規約",
-  "terms.craft.short": "チェックしたアイテムのMod（数値なし）",
-  "terms.gameplay.short": "ゲームログのレベル・章・死亡",
   "terms.read": "規約を読む",
-  "terms.usage.short": "使う画面・ホットキー・操作",
-  "update.install.short": "インストール",
   "upgrades.how.craft": "クラフトで計画",
   // ── end sweep 3 ──
 };

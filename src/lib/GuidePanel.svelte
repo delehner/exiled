@@ -479,7 +479,7 @@
             {/if}
             <span class="gacts">
               <button type="button" class="x-chip" disabled={price?.state === "busy"} title={price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")} onclick={() => priceGear(slot)}
-                ><LucideIcon name={price ? "refresh-cw" : "coins"} size={18} />{price?.state === "busy" ? t("trade.searching") : t("guide.gear.price")}</button
+                ><LucideIcon name={price ? "refresh-cw" : "coins"} size={18} />{price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}</button
               >
               <button type="button" class="x-chip" title={t("guide.findUpgrade")} onclick={() => navigate({ view: "upgrades", slot })}><LucideIcon name="trending-up" size={18} />{t("guide.findUpgrade.short")}</button>
               {#if !g.goal.unique_name}

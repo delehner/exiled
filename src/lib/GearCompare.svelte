@@ -58,7 +58,7 @@
                 <span class="x-badge good"><LucideIcon name="check" size={16} />{t("cmp.meets")}</span>
               {:else}
                 {#each short(r) as d}
-                  <span class="x-badge amber"><LucideIcon name="trending-down" size={16} /><span class="ell">{d.template}</span>{fmt(d.candidate)}/{fmt(d.target)}</span>
+                  <span class="x-badge amber" title={d.template}><LucideIcon name="trending-down" size={16} /><span class="ell">{d.template}</span>{": "}{fmt(d.candidate)}/{fmt(d.target)}</span>
                 {/each}
               {/if}
             </p>

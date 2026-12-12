@@ -1672,11 +1672,7 @@ export const en = {
   "telemetry.deleted.short": "Deletion requested",
   "telemetry.prices": "Where prices come from",
   "telemetry.termsChanged.short": "New terms",
-  "terms.craft.short": "Mods of the items you check, no numbers",
-  "terms.gameplay.short": "Levels, acts and deaths from the game log",
   "terms.read": "Read the terms",
-  "terms.usage.short": "Screens, hotkeys and actions you use",
-  "update.install.short": "Install",
   "upgrades.how.craft": "Plan in Craft",
   // ── end sweep 3 ──
 } satisfies Record<string, Message>;

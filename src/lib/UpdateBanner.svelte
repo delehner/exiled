@@ -68,7 +68,7 @@
     </span>
     {#if version}
       <button type="button" class="x-chip go" onclick={install} disabled={installing} title={t("update.install")}>
-        <LucideIcon name="arrow-down-to-line" size={18} />{installing ? t("update.installing") : t("update.install.short")}
+        <LucideIcon name="arrow-down-to-line" size={18} />{installing ? t("update.installing") : t("update.install")}
       </button>
     {/if}
     <button type="button" class="close" onclick={() => (dismissed = true)} aria-label={t("common.dismiss")} title={t("common.dismiss")} disabled={installing}>

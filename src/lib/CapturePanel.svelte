@@ -224,7 +224,7 @@
         <input id="gear-class" type="text" list="gear-classes" bind:value={newClass} maxlength="40" autocomplete="off" />
         <datalist id="gear-classes">{#each CLASS_SUGGESTIONS as c}<option value={c}></option>{/each}</datalist>
       {/if}
-      <button class="x-btn" type="submit" disabled={!canStart || clickThrough}><LucideIcon name="play" size={20} />{t("gear.who.start")}</button>
+      <button class={primary ? "x-btn" : "x-chip tap"} type="submit" disabled={!canStart || clickThrough}><LucideIcon name="play" size={primary ? 20 : 18} />{t("gear.who.start")}</button>
       <button type="button" class="x-chip tap" onclick={() => (asking = false)}><LucideIcon name="x" size={18} />{t("common.cancel")}</button>
     </form>
   {:else}

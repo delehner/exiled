@@ -1672,11 +1672,7 @@ export const ru: Catalog = {
   "telemetry.deleted.short": "Удаление запрошено",
   "telemetry.prices": "Откуда берутся цены",
   "telemetry.termsChanged.short": "Новые условия",
-  "terms.craft.short": "Моды проверенных предметов, без чисел",
-  "terms.gameplay.short": "Уровни, акты и смерти из лога игры",
   "terms.read": "Прочитать условия",
-  "terms.usage.short": "Экраны, клавиши и действия, которые вы используете",
-  "update.install.short": "Установить",
   "upgrades.how.craft": "План в Craft",
   // ── end sweep 3 ──
 };

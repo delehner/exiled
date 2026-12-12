@@ -29,10 +29,10 @@
 
   let { version, offered, granted = [], installId, canDelete = false, busy = false, onaccept, ondecline, ondelete }: Props = $props();
 
-  const KINDS: Record<TelemetryDataType, { title: MessageKey; short: MessageKey; text: MessageKey; icon: LucideName }> = {
-    crafting_outcomes: { title: "terms.craft.title", short: "terms.craft.short", text: "terms.craft.text", icon: "hammer" },
-    app_usage: { title: "terms.usage.title", short: "terms.usage.short", text: "terms.usage.text", icon: "mouse-pointer-2" },
-    gameplay: { title: "terms.gameplay.title", short: "terms.gameplay.short", text: "terms.gameplay.text", icon: "gamepad-2" },
+  const KINDS: Record<TelemetryDataType, { title: MessageKey; text: MessageKey; icon: LucideName }> = {
+    crafting_outcomes: { title: "terms.craft.title", text: "terms.craft.text", icon: "hammer" },
+    app_usage: { title: "terms.usage.title", text: "terms.usage.text", icon: "mouse-pointer-2" },
+    gameplay: { title: "terms.gameplay.title", text: "terms.gameplay.text", icon: "gamepad-2" },
   };
 
   // Everything off unless the player already accepted these terms and is changing the choice.
@@ -59,18 +59,20 @@
 </script>
 
 <div class="terms" role="dialog" aria-modal="false" aria-labelledby="telemetry-terms-title">
-  <h3 id="telemetry-terms-title" class="x-cap">{t("terms.title", { version })}</h3>
-  <p class="intro">{t("telemetry.disclosure.short")}</p>
+  <h3 id="telemetry-terms-title" class="x-cap" tabindex="-1">{t("terms.title", { version })}</h3>
+  <p class="disclosure">{t("telemetry.disclosure")}</p>
 
-  <!-- One row per kind of data, off by default (spec usage-telemetry): icon, name, one line,
-       the switch. The full terms are one click away, below. -->
+  <!-- One row per kind of data, off by default (spec usage-telemetry): icon, name, the switch, and
+       what that kind collects in full under it; the privacy notice stays visible above. The
+       rest of the terms (why, where, how to turn off) is one click away, below. One primary:
+       the terms are a dialog over the screen, its "Aceito" is the step's only action. -->
   <ul class="kinds" aria-label={t("terms.collected")}>
     {#each offered as kind (kind)}
       <li>
         <span class="ico"><LucideIcon name={KINDS[kind].icon} size={22} /></span>
         <label class="lbl" for="tt-{kind}">
           <span class="kt">{t(KINDS[kind].title)}</span>
-          <span class="ks">{t(KINDS[kind].short)}</span>
+          <span class="ks">{t(KINDS[kind].text)}</span>
         </label>
         <Toggle id="tt-{kind}" checked={chosen.includes(kind)} disabled={busy} onchange={(on) => toggle(kind, on)} />
       </li>
@@ -81,11 +83,6 @@
     <summary class="x-chip"><LucideIcon name="file-text" size={18} />{t("terms.read")}<LucideIcon name="chevron-down" size={16} /></summary>
     <div class="body">
       <p>{t("terms.intro")}</p>
-      <p class="disclosure">{t("telemetry.disclosure")}</p>
-      <h4>{t("terms.collected")}</h4>
-      {#each offered as kind (kind)}
-        <p><b>{t(KINDS[kind].title)}</b>: {t(KINDS[kind].text)}</p>
-      {/each}
       <p>{t("terms.collected.install")}</p>
       <h4>{t("terms.never")}</h4>
       <p>{t("terms.never.text")}</p>
@@ -147,7 +144,6 @@
   ul {
     margin: 0;
   }
-  .intro,
   .note {
     font-size: var(--fs-secondary);
     color: var(--text-muted);
@@ -159,7 +155,7 @@
   .kinds li,
   .id-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--gap-3);
     min-height: 52px;
     padding: var(--gap-1) 0;
@@ -217,6 +213,7 @@
     color: var(--primary-strong);
   }
   .disclosure {
+    font-size: var(--fs-secondary);
     padding-left: var(--gap-2);
     border-left: 2px solid var(--primary);
     color: var(--text);

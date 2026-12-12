@@ -1672,11 +1672,7 @@ export const ptBR: Catalog = {
   "telemetry.deleted.short": "Exclusão pedida",
   "telemetry.prices": "De onde vêm os preços",
   "telemetry.termsChanged.short": "Termos novos",
-  "terms.craft.short": "Mods dos itens que você checa, sem números",
-  "terms.gameplay.short": "Níveis, atos e mortes do log do jogo",
   "terms.read": "Ler os termos",
-  "terms.usage.short": "Telas, atalhos e ações que você usa",
-  "update.install.short": "Instalar",
   "upgrades.how.craft": "Planejar no Craft",
   // ── end sweep 3 ──
 };

@@ -131,19 +131,19 @@
   </datalist>
 
   <Row icon="search" label={t("assistant.trade.label")} labelFor="ai-trade" note={t("assistant.trade.short")} noteId="assistant-trade-note">
-    {#snippet more()}{t("assistant.trade")}. {t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+    {#snippet more()}{t("assistant.trade")}{" "}{t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
     {@render sends()}
     <Toggle id="ai-trade" checked={settings.assistant_trade} disabled={!loaded} describedby="assistant-trade-note" onchange={(on) => save({ ...settings, assistant_trade: on })} />
   </Row>
 
   <Row icon="map" label={t("assistant.progress.label")} labelFor="ai-progress" note={t("assistant.progress.short")} noteId="assistant-progress-note">
-    {#snippet more()}{t("assistant.progress")}. {t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+    {#snippet more()}{t("assistant.progress")}{" "}{t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
     {@render sends()}
     <Toggle id="ai-progress" checked={settings.assistant_share_progress} disabled={!loaded} describedby="assistant-progress-note" onchange={(on) => save({ ...settings, assistant_share_progress: on })} />
   </Row>
 
   <Row icon="network" label={t("assistant.passives.label")} labelFor="ai-passives" note={t("assistant.passives.short")} noteId="assistant-passives-note">
-    {#snippet more()}{t("assistant.passives")}. {t("assistant.passives.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+    {#snippet more()}{t("assistant.passives")}{" "}{t("assistant.passives.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
     {@render sends()}
     <Toggle id="ai-passives" checked={settings.assistant_share_passives} disabled={!loaded} describedby="assistant-passives-note" onchange={(on) => save({ ...settings, assistant_share_passives: on })} />
   </Row>
