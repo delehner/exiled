@@ -1595,5 +1595,6 @@ export const ja: Catalog = {
   "settings.savesNow": "すべてすぐに保存されます",
   "settings.inventoryCleared": "インベントリのアイコンを消去",
   "settings.hotkeyActions.sends": "送信：押すたびにトレード検索を1回",
+  "guide.gear.noPrice": "価格なし",
   // ── end chunk C ──
 };

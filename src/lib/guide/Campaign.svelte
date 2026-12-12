@@ -12,6 +12,8 @@
   import { offerUndo } from "../undo.svelte";
   import { openPicker } from "../pickerState.svelte";
   import { navigate } from "../nav.svelte";
+  import { gear } from "../gear.svelte";
+  import { bindToCharacter, characterKey } from "./undoBinding";
   import { actRings, currentIndex, doneCount, doneZones, HIGHLIGHT_ICON, laterZones, nextZones } from "./campaign";
 
   let { guide }: { guide: GuideState | null } = $props();
@@ -47,13 +49,20 @@
     return wanted;
   }
 
-  /** "Zona concluída": ticks the zone the player is in, with "Desfazer". */
+  /** "Zona concluída": ticks the zone the player is in, with "Desfazer" bound to this
+   * character (after a switch it does nothing: Rust's commands act on the active one). */
   function finishZone(zone: ZoneView) {
     markZone(zone.area, true);
+    const owner = characterKey(gear.info);
+    // No known profile yet (first get_gear pending): no "Desfazer" that could do nothing.
+    if (owner === null) return;
+    const undo = bindToCharacter(owner, () => gear.info, async () => {
+      await markZone(zone.area, false);
+    });
     offerUndo(
       t("guide.zoneDone"),
       async () => {
-        await markZone(zone.area, false);
+        await undo();
       },
       { icon: "circle-check" },
     );

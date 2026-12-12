@@ -1595,5 +1595,6 @@ export const ko: Catalog = {
   "settings.savesNow": "모두 바로 저장됩니다",
   "settings.inventoryCleared": "인벤토리 아이콘 지움",
   "settings.hotkeyActions.sends": "전송: 누를 때마다 거래 검색 1회",
+  "guide.gear.noPrice": "가격 없음",
   // ── end chunk C ──
 };

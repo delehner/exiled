@@ -1595,5 +1595,6 @@ export const ru: Catalog = {
   "settings.savesNow": "Всё сохраняется сразу",
   "settings.inventoryCleared": "Значки инвентаря очищены",
   "settings.hotkeyActions.sends": "Отправляет: один поиск на трейде за нажатие",
+  "guide.gear.noPrice": "нет цены",
   // ── end chunk C ──
 };

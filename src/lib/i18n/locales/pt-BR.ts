@@ -1595,5 +1595,6 @@ export const ptBR: Catalog = {
   "settings.savesNow": "Tudo salva na hora",
   "settings.inventoryCleared": "Ícones do inventário limpos",
   "settings.hotkeyActions.sends": "Envia: uma busca de trade a cada aperto",
+  "guide.gear.noPrice": "sem preço",
   // ── end chunk C ──
 };

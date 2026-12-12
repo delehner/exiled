@@ -1595,5 +1595,6 @@ export const zhCN: Catalog = {
   "settings.savesNow": "所有更改立即保存",
   "settings.inventoryCleared": "已清除背包图标",
   "settings.hotkeyActions.sends": "发送：每次按键一次交易搜索",
+  "guide.gear.noPrice": "无价格",
   // ── end chunk C ──
 };

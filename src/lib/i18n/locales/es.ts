@@ -1595,5 +1595,6 @@ export const es: Catalog = {
   "settings.savesNow": "Todo se guarda al instante",
   "settings.inventoryCleared": "Iconos del inventario borrados",
   "settings.hotkeyActions.sends": "Envía: una búsqueda de trade por pulsación",
+  "guide.gear.noPrice": "sin precio",
   // ── end chunk C ──
 };
