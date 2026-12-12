@@ -114,3 +114,15 @@ export async function pickCharacter(
     level: who.level ?? null,
   });
 }
+
+/**
+ * How the active profile was chosen, for the Character tab's card: "log" when the game log
+ * proved it now (a level-up, a death, the player's "yes"), else "hand" (picked in the picker,
+ * restored after a restart, or the log is off). Null in the neutral state.
+ */
+export function activeSource(p: LogProgress | null | undefined, info: GearInfo | null | undefined): "log" | "hand" | null {
+  const active = info?.active;
+  if (!active) return null;
+  const proven = p?.source === "level_up" || p?.source === "death" || p?.source === "confirmed";
+  return proven && p?.character === active && !p?.unsure ? "log" : "hand";
+}

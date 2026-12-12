@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { statusLine, pickCharacter, pickerOptions, activeProfile } from "./logCharacter.ts";
+import { statusLine, pickCharacter, pickerOptions, activeProfile, activeSource } from "./logCharacter.ts";
 
 const detected = JSON.parse(readFileSync(new URL("./fixtures/log-progress-detected.json", import.meta.url), "utf8"));
 
@@ -98,4 +98,19 @@ test("a typed character is saved with its class and level", async () => {
   await pickCharacter({ name: " Typed_Name ", class: " Witch ", level: 12 }, deps);
   assert.deepEqual(calls, [["pick_log_character", { name: "Typed_Name", class: "Witch", level: 12 }]]);
   await assert.rejects(pickCharacter({ name: "  " }, deps));
+});
+
+test("the Character tab says whether the log proved the active character or the player picked it", () => {
+  const info = { active: "Fenrir", characters: [] };
+  const p = (over) => ({ character: "Fenrir", class: "Deadeye", level: 90, area: null, area_level: null, switches: 1, manual: false, source: "level_up", confirm: null, ...over });
+  assert.equal(activeSource(p({}), info), "log");
+  assert.equal(activeSource(p({ source: "death" }), info), "log");
+  assert.equal(activeSource(p({ source: "confirmed" }), info), "log");
+  assert.equal(activeSource(p({ source: "picked" }), info), "hand");
+  // The log names someone else, or proved nobody since a login: the pick is the player's.
+  assert.equal(activeSource(p({ character: "Lyra" }), info), "hand");
+  assert.equal(activeSource(p({ unsure: true }), info), "hand");
+  assert.equal(activeSource(null, info), "hand");
+  // Neutral state: no card at all.
+  assert.equal(activeSource(p({}), { active: null, characters: [] }), null);
 });

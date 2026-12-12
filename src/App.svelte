@@ -164,7 +164,10 @@
       // A click on an equipped slot's icon priced from the captured gear.
       listen("open-build", () => navigate({ view: "build" })),
       // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
-      listen("open-character-picker", () => (picker.open = true)),
+      // On the Character tab with no character, its "which character?" block already asks.
+      listen("open-character-picker", () => {
+        if (nav.route.view !== "build" || gear.info?.active) picker.open = true;
+      }),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;
@@ -424,6 +427,15 @@
     </div>
   {/if}
 
+  {#snippet needCharacter()}
+    <!-- Views that need a character point to the Character tab while none is confirmed. -->
+    {#if gear.info && !gear.info.active}
+      <p class="need-char" role="status" data-testid="need-character">
+        <button class="link" onclick={() => navigate({ view: "build" })}>{t("app.char.pointer")}</button>
+      </p>
+    {/if}
+  {/snippet}
+
   <CharacterPicker progress={logStatus.kind === "watching" ? logStatus.progress : null} />
 
   {#if logStatus.kind === "not_found"}
@@ -459,10 +471,16 @@
       }}
     />
   {:else if nav.route.view === "build"}
-    <BuildPanel {clickThrough} onopensettings={() => navigate({ view: "settings" })} />
+    <BuildPanel
+      {clickThrough}
+      onopensettings={() => navigate({ view: "settings" })}
+      progress={logStatus.kind === "watching" ? logStatus.progress : null}
+    />
   {:else if nav.route.view === "guide"}
+    {@render needCharacter()}
     <GuidePanel />
   {:else if nav.route.view === "upgrades"}
+    {@render needCharacter()}
     {#key nav.route}
       <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />
     {/key}
@@ -782,5 +800,13 @@
     height: 14px;
     cursor: se-resize;
     background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 70%, var(--line-strong) 70%, var(--line-strong) 80%, transparent 80%);
+  }
+  .need-char {
+    margin: 0 0 var(--space-2);
+    font-size: var(--fs-xs);
+    color: var(--caution);
+  }
+  .need-char .link {
+    color: inherit;
   }
 </style>

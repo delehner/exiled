@@ -635,6 +635,10 @@ export const COMMANDS: Record<string, unknown> = {
     progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79, switches: 1, manual: false, source: null, confirm: null, unsure: false, suggestion: null, hint: null },
   },
   get_build: BUILD,
+  // The picker's saves (change character-profiles): accepted, nothing else changes here.
+  pick_log_character: null,
+  answer_log_character: null,
+  set_active_character: null,
   // Builds per profile (change character-profiles): "copy a build from another character", on click only.
   list_builds: [
     { id: "p::Old_Mercenary", owner: "Old_Mercenary", league: null, label: "Witch Hunter · 96 · Explosive Grenade", saved_at: 1_789_000_000, archived: false },
@@ -691,6 +695,12 @@ export const COMMANDS: Record<string, unknown> = {
     if (GEAR_STATE === "walk") return savedGear(session(false));
     if (GEAR_STATE === "mismatch") return savedGear(session(true));
     if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye", unsure: true };
+    // ?gear=neutral: a login the log could not tie to anyone; the league has two profiles.
+    if (GEAR_STATE === "neutral") {
+      const base = savedGear(null);
+      const lyra = { name: "Lyra", class: "Invoker", level: 64, league: "Dawn of the Hunt", has_build: true, updated_at: NOW_S - 9 * DAY, slots: [], empty: [] };
+      return { ...base, active: null, unsure: true, characters: [...base.characters, lyra] };
+    }
     if (GEAR_STATE === "saved") return savedGear(null);
     if (GEAR_STATE === "both") return { ...savedGear(null), has_code: true };
     // Default: the active profile with its imported build and no captured gear.

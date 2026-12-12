@@ -36,6 +36,9 @@ const VIEWS = [
   ["listings", "view=price&panel=listings&locale=pt-BR"],
   ["buy", "view=price&panel=buy&locale=ru"],
   ["build", "view=build&gear=saved&locale=pt-BR"],
+  // The Character tab with no character confirmed (change character-profiles): only the
+  // "which character?" block, the picker's choices and the "new character" form.
+  ["character-neutral", "view=build&gear=neutral&locale=pt-BR"],
   ["craft", "view=craft&locale=en"],
   ["craft-start", "view=craft-start&locale=pt-BR"],
   ["guide", "view=guide&locale=pt-BR"],

@@ -20,13 +20,18 @@
   import type { EquippedItem } from "./types";
   import { gear, refreshGear } from "./gear.svelte";
   import { buildForActive, sortSources, type BuildSource } from "./buildLink";
-  import { activeProfile } from "./logCharacter";
-  import { openPicker } from "./pickerState.svelte";
+  import { activeProfile, activeSource } from "./logCharacter";
+  import CharacterChoices from "./CharacterChoices.svelte";
+  import type { LogProgress } from "./types";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import ConfirmAction from "./ui/ConfirmAction.svelte";
 
-  let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
+  let {
+    clickThrough,
+    onopensettings,
+    progress = null,
+  }: { clickThrough: boolean; onopensettings: () => void; progress?: LogProgress | null } = $props();
 
   // What get_build returned; rendered only through `build` (its owner must be the active profile).
   let received = $state<BuildSummary | null>(null);
@@ -144,19 +149,52 @@
     }
   }
   const profile = $derived(activeProfile(gear.info));
+  const source = $derived(activeSource(progress, gear.info));
+
+  // The Character tab is the character hub (change character-profiles). With no character
+  // confirmed, its first and only content is the "which character?" block, focused when the
+  // tab opens in that state or the overlay falls into it while the tab is open.
+  let whichBlock = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (loaded && !active && whichBlock) whichBlock.focus();
+  });
 </script>
 
 <section class="build" aria-labelledby="build-title">
-  <h2 id="build-title">{t("build.title")}</h2>
+  <h2 id="build-title">{t("app.tab.build")}</h2>
 
   {#if !loaded}
     <p class="muted">{t("common.loading")}</p>
   {:else if !active}
-    <!-- Neutral state (change character-profiles): no character, nobody's build or gear. -->
-    <p class="muted" role="status">{t("build.which")}</p>
-    <button class="primary" onclick={openPicker}>{t("app.char.which")}</button>
-  {:else if !changing}
-    <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
+    <!-- Neutral state (change character-profiles): the one thing on the tab is the question;
+         nothing from any profile renders until a pick or the log confirms one. -->
+    <section class="which" aria-labelledby="which-title" tabindex="-1" bind:this={whichBlock} data-testid="character-which">
+      <h3 id="which-title">{t("character.which.title")}</h3>
+      <p>{t("character.which.body")}</p>
+      <CharacterChoices {progress} detailed />
+      {#if currentHotkeys.pick_character}
+        <p class="muted"><Rich text={t("character.which.key")}>{#snippet key()}<kbd>{currentHotkeys.pick_character}</kbd>{/snippet}</Rich></p>
+      {/if}
+    </section>
+  {:else}
+    <header class="card" data-testid="character-card">
+      <span class="emblem" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" focusable="false"
+          ><path d="M12 3a4 4 0 100 8 4 4 0 000-8z M4 21c0-5 3-8 8-8s8 3 8 8z" /></svg
+        >
+      </span>
+      <div class="id">
+        <p class="head" title={active}>{active}</p>
+        <p class="pills">
+          {#if profile?.class}<Chip>{profile.class}</Chip>{/if}
+          {#if profile?.level}<Chip>{t("build.level", { level: profile.level })}</Chip>{/if}
+          <Chip>{profile?.league ?? t("character.noLeague")}</Chip>
+          {#if source === "log"}<Chip tone="ok" glyph="✓">{t("character.source.log")}</Chip>{:else}<Chip tone="info" glyph="•">{t("character.source.hand")}</Chip>{/if}
+        </p>
+      </div>
+    </header>
+    {#if capturing && !changing}<CapturePanel {clickThrough} onimporttree={() => (changing = true)} />{/if}
+    {#if !capturing || !build || changing}<h3 class="part">{t("build.title")}</h3>{/if}
   {/if}
   {#if loaded && active && !capturing && !hasCode}
     <p class="muted" role="status">{t("build.empty", { name: active })}</p>
@@ -207,11 +245,6 @@
 
   {#if build && active && !changing && !capturing}
     <header class="who">
-      <span class="emblem" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" focusable="false"
-          ><path d="M12 3a4 4 0 100 8 4 4 0 000-8z M4 21c0-5 3-8 8-8s8 3 8 8z" /></svg
-        >
-      </span>
       <div class="id">
         <p class="head">{[build.class_name, build.ascendancy].filter(Boolean).join(" · ") || t("build.unknownClass")}</p>
         <p class="pills">
@@ -268,6 +301,12 @@
       {/key}
     {/if}
   {/if}
+
+  <!-- The character's equipped gear, after its whole build section (a running capture is
+       shown right under the card instead). -->
+  {#if loaded && active && !capturing && !changing}
+    <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
+  {/if}
 </section>
 
 <style>
@@ -276,6 +315,38 @@
   }
   .build {
     margin-bottom: 8px;
+  }
+  .which {
+    margin: var(--space-2) 0 var(--space-3);
+    padding: var(--space-3);
+    border: 2px solid var(--caution);
+    border-radius: var(--radius);
+    background: var(--surface-sunken);
+  }
+  .which:focus-visible,
+  .which:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .which h3 {
+    margin: 0 0 var(--space-1);
+  }
+  .which p {
+    margin: 0 0 var(--space-2);
+  }
+  .card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: var(--space-2) 0;
+  }
+  .card .head {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .part {
+    margin: var(--space-3) 0 var(--space-1);
   }
   .who {
     display: flex;
