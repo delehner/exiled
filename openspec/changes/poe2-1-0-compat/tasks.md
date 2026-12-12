@@ -14,7 +14,7 @@
 
 - [x] 3.1 Tower Shields, Crest Shields e Targes em trade, captura, slots, filtro e build cost
 - [x] 3.2 Fixtures sintéticas de item e testes (parse e categoria)
-- [x] 3.3 `TARGES_CONFIRMED` ligado: `ItemClasses` do cliente 1.0.0.2.3 (`Targe` → "Targes"); `Targes` entra nas classes conhecidas do filtro
+- [x] 3.3 Filtro só com classes do `ItemClasses` do cliente 1.0.0.2.3 (`POE2_ITEM_CLASSES`): sem `Shields`; `Tower Shields`, `Crest Shields` e `Targes` no lugar; `Shields` de captura antiga vira as três; testes
 
 ## 4. Guia
 
