@@ -59,8 +59,16 @@ const VIEWS = [
   ["guide", "view=guide&locale=pt-BR"],
   // The Guide tab with no confirmed character: the state, the picker, nothing checkable.
   ["guide-neutral", "view=guide&who=none&gear=neutral&locale=ja"],
+  ["guide-off", "view=guide&guide=off&locale=en"],
+  // In a map: the campaign is behind, the tab opens on Níveis da build.
+  ["guide-map", "view=guide&guide=map&locale=ru"],
   ["settings", "view=settings&locale=pt-BR"],
   ["settings-pseudo", "view=settings&locale=pseudo"],
+  ["settings-hotkeys", "view=settings&section=hotkeys&locale=pt-BR"],
+  ["settings-ingame", "view=settings&section=ingame&locale=es"],
+  ["settings-privacy", "view=settings&section=privacy&locale=ja"],
+  ["settings-assistant", "view=settings&section=assistant&locale=ko"],
+  ["settings-about", "view=settings&section=about&locale=zh-CN"],
   // ── outside the overlay window (unchanged by the redesign) ──
   ["launcher", "view=launcher&locale=pt-BR"],
   // The zone guide window (change guide-window): the pill and the vertical panel, locked and

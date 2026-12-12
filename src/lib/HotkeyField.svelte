@@ -1,5 +1,9 @@
 <script lang="ts">
-  import IconAction from "./ui/IconAction.svelte";
+  // One hotkey row of Ajustes › Atalhos (change overlay-ia-personagem-hub, chunk C): icon, what
+  // it does, and the key as a button: click it and press the new keys to rebind (Esc cancels);
+  // the × turns the hotkey off.
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import type { LucideName } from "./ui/lucide";
   import { t } from "./i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import type { HotkeyAction, HotkeyCheck, HotkeyProblem, Hotkeys } from "./types";
@@ -7,13 +11,14 @@
   interface Props {
     action: HotkeyAction;
     label: string;
+    icon?: LucideName;
     hotkeys: Hotkeys;
     disabled: boolean;
     /** Saves the hotkeys; resolves to false when the save failed (the panel shows why). */
     onsave: (hotkeys: Hotkeys) => Promise<boolean>;
   }
 
-  let { action, label, hotkeys, disabled, onsave }: Props = $props();
+  let { action, label, icon, hotkeys, disabled, onsave }: Props = $props();
 
   let recording = $state(false);
   /** `pause_hotkeys` is in flight; a blur meanwhile cancels the recording before it starts. */
@@ -160,11 +165,23 @@
 </script>
 
 <div class="field">
+  {#if icon}<span class="ico"><LucideIcon name={icon} size={22} /></span>{/if}
   <span class="label" id="hotkey-{action}-label">{label}</span>
+  {#if current && !recording}
+    <button
+      type="button"
+      class="off"
+      disabled={disabled || busy}
+      onclick={() => finish(null)}
+      aria-label={t("hotkey.turnOff", { label })}
+      title={t("hotkey.turnOff", { label })}><LucideIcon name="x" size={18} /></button
+    >
+  {/if}
   <button
     bind:this={button}
     class="keys"
     class:recording
+    class:none={!current && !recording}
     disabled={disabled || busy}
     onclick={() => (recording ? stop() : start())}
     onkeydown={onKeydown}
@@ -173,6 +190,8 @@
     aria-labelledby="hotkey-{action}-label"
     aria-describedby={describedBy}
     aria-pressed={recording}
+    title={t("settings.hotkeys.howTo")}
+    data-testid="hotkey-{action}"
   >
     {#if recording}
       {partial ? `${partial}+…` : t("hotkey.pressKeys")}
@@ -182,9 +201,6 @@
       {t("hotkey.off")}
     {/if}
   </button>
-  {#if current && !recording}
-    <IconAction icon="close" tone="danger" size={14} disabled={disabled || busy} onclick={() => finish(null)} label={t("hotkey.turnOff", { label })} />
-  {/if}
 </div>
 {#if problem}
   <p id="hotkey-{action}-problem" class="problem {problem.level}" role={problem.level === "error" ? "alert" : undefined}>
@@ -196,36 +212,75 @@
   .field {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 4px 0;
+    gap: var(--gap-3);
+    min-height: 54px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .ico {
+    flex: none;
+    display: inline-grid;
+    color: var(--primary-strong);
   }
   .label {
     flex: 1;
+    min-width: 0;
+    font-size: var(--fs-label);
+    overflow-wrap: anywhere;
   }
   .keys {
-    min-width: 9em;
-    padding: 1px 6px;
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: inherit;
-    text-align: center;
-    background: var(--surface-sunken);
+    flex: none;
+    min-width: 64px;
+    min-height: var(--tap);
+    padding: 0 var(--gap-3);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--fs-body);
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--text);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface-sunken));
     border: 1px solid var(--line-strong);
+    border-bottom-width: 3px;
     border-radius: var(--radius-sm);
     cursor: pointer;
   }
+  .keys kbd {
+    font: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+  .keys.none {
+    font-family: var(--font-ui);
+    font-weight: 400;
+    color: var(--text-muted);
+    border-style: dashed;
+    border-bottom-width: 1px;
+  }
   .keys.recording {
-    border-color: var(--accent);
-    color: var(--accent);
+    font-family: var(--font-ui);
+    font-weight: 400;
+    border-color: var(--primary-strong);
+    color: var(--primary-strong);
+    box-shadow: 0 0 0 2px var(--gold-glow);
+  }
+  .off {
+    flex: none;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    padding: 0;
+    color: var(--text-muted);
+    background: none;
+    border: 0;
+    box-shadow: none;
   }
   .problem {
-    margin: 0 0 6px;
-    font-size: var(--fs-xs);
+    margin: var(--gap-1) 0 var(--gap-2);
+    font-size: var(--fs-body);
   }
   .problem.error {
-    color: var(--danger);
+    color: var(--red);
   }
   .problem.warning {
-    color: var(--accent);
+    color: var(--amber);
   }
 </style>

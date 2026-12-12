@@ -1,7 +1,7 @@
 /**
  * The active guide (change `active-guide`): the prompts `guide::active` makes from the game
  * log, worded in the overlay's language for the mini HUD's pill (`GuidePill.svelte`), and
- * the campaign step the Guide tab shows (`CampaignStep.svelte`).
+ * the campaign view the Guide tab shows (`guide/Campaign.svelte`).
  */
 import { i18n, t, type MessageKey } from "./i18n/index.svelte";
 
