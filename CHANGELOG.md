@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to exiled are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
+All notable changes to exiled are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/) numbers with its own bump policy: MAJOR = a big overlay change, MINOR = a new league, PATCH = changes within a league ([docs/release.md](docs/release.md#versioning)).
 
 The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` heading) is the fallback for the update notes shown in the app when the release tag has no message ([`docs/release.md`](docs/release.md)). Keep it player-facing, and keep link reference definitions out of this file: they would end up in the notes of the last section.
 
