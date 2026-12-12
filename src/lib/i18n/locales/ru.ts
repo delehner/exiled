@@ -1598,6 +1598,32 @@ export const ru: Catalog = {
   "undo.dismiss": "Закрыть",
   // ── end shell ──
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  "char.who": "Кто вы?",
+  "char.inGame": "сейчас в игре",
+  "char.playAs": "Играть за {name}",
+  "char.notMe": "Это не я",
+  "char.profiles": "Ваши персонажи",
+  "char.new": "Новый",
+  "char.switchTitle": "Сменить персонажа",
+  "char.active": "Активен",
+  "char.archive": "Архивировать {name}",
+  "char.archived": "В архиве",
+  "char.switchTo": "Сменить на {name}",
+  "char.nextUpgrade": "Следующее улучшение",
+  "char.kind.buy": "купить",
+  "char.kind.craft": "скрафтить",
+  "char.gain": "Прирост для билда",
+  "char.seeListings": "Объявления",
+  "char.gear": "Снаряжение",
+  "char.filled": "Предметов в слотах: {count} из 10",
+  "char.itemRemoved": "{name}: удалено",
+  "char.targetRestored": "{slot}: снова как в билде",
+  "char.edits": "Ваши изменения билда",
+  "char.fits": "укладывается на {percent}%",
+  "char.spentOf": "{spent} из {budget}",
+  "char.craftSlot": "Скрафтить: {slot}",
+  "char.telemetry.ask": "Помочь улучшить шансы крафта анонимными данными?",
+  "char.telemetry.notNow": "Не сейчас",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

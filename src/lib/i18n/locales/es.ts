@@ -1598,6 +1598,32 @@ export const es: Catalog = {
   "undo.dismiss": "Cerrar aviso",
   // ── end shell ──
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  "char.who": "¿Quién eres?",
+  "char.inGame": "en el juego ahora",
+  "char.playAs": "Jugar con {name}",
+  "char.notMe": "No soy yo",
+  "char.profiles": "Tus personajes",
+  "char.new": "Nuevo",
+  "char.switchTitle": "Cambiar personaje",
+  "char.active": "Activo",
+  "char.archive": "Archivar {name}",
+  "char.archived": "Archivado",
+  "char.switchTo": "Cambiar a {name}",
+  "char.nextUpgrade": "Próxima mejora",
+  "char.kind.buy": "comprar",
+  "char.kind.craft": "craftear",
+  "char.gain": "Ganancia para la build",
+  "char.seeListings": "Ver anuncios",
+  "char.gear": "Equipo",
+  "char.filled": "{count} de 10 ranuras con objeto",
+  "char.itemRemoved": "{name} quitado",
+  "char.targetRestored": "{slot} vuelve a la build",
+  "char.edits": "Tus cambios en la build",
+  "char.fits": "cabe {percent}%",
+  "char.spentOf": "{spent} de {budget}",
+  "char.craftSlot": "Craftear: {slot}",
+  "char.telemetry.ask": "¿Ayudar a mejorar las probabilidades de crafteo con datos anónimos?",
+  "char.telemetry.notNow": "Ahora no",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

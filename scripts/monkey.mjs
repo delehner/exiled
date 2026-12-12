@@ -41,6 +41,16 @@ const VIEWS = [
   // Personagem with no character confirmed (change character-profiles): only the
   // "which character?" block, the picker's choices and the "new character" form.
   ["character-neutral", "view=character&gear=neutral&locale=pt-BR"],
+  // "Quem é você?" with the character the log sees first (a profile, or one with no profile yet).
+  ["character-seen", "view=character&gear=neutral&seen=1&locale=ru"],
+  ["character-seen-new", "view=character&gear=neutral&seen=new&locale=pseudo"],
+  // "Trocar personagem": select, archive (with "Desfazer"), switch.
+  ["character-switch", "view=character&gear=saved&picker=1&locale=pt-BR"],
+  // A running gear capture shows in Equip.
+  ["character-capture", "view=character&sub=gear&gear=walk&locale=pt-BR"],
+  ["character-both", "view=character&sub=gear&gear=both&locale=zh-CN"],
+  // The first-run telemetry question (no longer in every footer).
+  ["telemetry-ask", "view=character&gear=saved&telemetry=ask&locale=pt-BR"],
   // The old routes still open their place in Personagem.
   ["legacy-build", "view=build&gear=saved&locale=ko"],
   // Sub-screens: craft (from Equip. or Preço), the assistant (header "IA"), the loot filter.
@@ -284,6 +294,10 @@ async function confirmFlow(page, name) {
   const asks = page.locator("[data-testid$=-ask]:visible:not([disabled])");
   if ((await asks.count()) === 0) return [];
   const failures = [];
+  // An open tooltip or the undo toast (change overlay-ia-personagem-hub) may float over the confirm:
+  // close them first, so they cannot take its clicks.
+  await page.mouse.click(2, 2);
+  await page.locator("[data-testid=undo-toast] button.close").click({ timeout: 1000 }).catch(() => {});
   const ask = asks.first();
   const testid = (await ask.getAttribute("data-testid")).replace(/-ask$/, "");
   const row = page.getByTestId(`${testid}-row`);

@@ -1598,6 +1598,32 @@ export const ja: Catalog = {
   "undo.dismiss": "閉じる",
   // ── end shell ──
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  "char.who": "あなたは誰？",
+  "char.inGame": "プレイ中",
+  "char.playAs": "{name} でプレイ",
+  "char.notMe": "自分ではない",
+  "char.profiles": "あなたのキャラクター",
+  "char.new": "新規",
+  "char.switchTitle": "キャラクターを切り替え",
+  "char.active": "使用中",
+  "char.archive": "{name} をアーカイブ",
+  "char.archived": "アーカイブしました",
+  "char.switchTo": "{name} に切り替え",
+  "char.nextUpgrade": "次のアップグレード",
+  "char.kind.buy": "購入",
+  "char.kind.craft": "クラフト",
+  "char.gain": "ビルドへの効果",
+  "char.seeListings": "出品を見る",
+  "char.gear": "装備",
+  "char.filled": "10 スロット中 {count} 装備済み",
+  "char.itemRemoved": "{name} を削除しました",
+  "char.targetRestored": "{slot} をビルドに戻しました",
+  "char.edits": "ビルドの変更",
+  "char.fits": "予算内 {percent}%",
+  "char.spentOf": "{spent} / {budget}",
+  "char.craftSlot": "{slot} をクラフト",
+  "char.telemetry.ask": "匿名データでクラフト確率の改善に協力しますか？",
+  "char.telemetry.notNow": "今はしない",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

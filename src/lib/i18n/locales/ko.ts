@@ -1598,6 +1598,32 @@ export const ko: Catalog = {
   "undo.dismiss": "닫기",
   // ── end shell ──
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  "char.who": "누구로 플레이하나요?",
+  "char.inGame": "지금 게임 중",
+  "char.playAs": "{name}(으)로 플레이",
+  "char.notMe": "제가 아니에요",
+  "char.profiles": "내 캐릭터",
+  "char.new": "새로 만들기",
+  "char.switchTitle": "캐릭터 전환",
+  "char.active": "사용 중",
+  "char.archive": "{name} 보관",
+  "char.archived": "보관됨",
+  "char.switchTo": "{name}(으)로 전환",
+  "char.nextUpgrade": "다음 업그레이드",
+  "char.kind.buy": "구매",
+  "char.kind.craft": "제작",
+  "char.gain": "빌드에 대한 이득",
+  "char.seeListings": "판매 목록 보기",
+  "char.gear": "장비",
+  "char.filled": "10칸 중 {count}칸 장착",
+  "char.itemRemoved": "{name} 제거됨",
+  "char.targetRestored": "{slot}을(를) 빌드대로 되돌림",
+  "char.edits": "빌드 변경 사항",
+  "char.fits": "예산 내 {percent}%",
+  "char.spentOf": "{spent} / {budget}",
+  "char.craftSlot": "{slot} 제작",
+  "char.telemetry.ask": "익명 데이터로 제작 확률 개선을 도울까요?",
+  "char.telemetry.notNow": "나중에",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

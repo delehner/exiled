@@ -13,14 +13,14 @@
 
 Arquivos do bloco A (só ele edita): `src/App.svelte`, `src/lib/shell/**`, `src/lib/tabs/CharacterTab.svelte`, `src/lib/BuildPanel.svelte`, `BuildChip.svelte`, `BuildCostPanel.svelte`, `BuildEditsList.svelte`, `BuildExportActions.svelte`, `CapturePanel.svelte`, `CharacterChoices.svelte`, `GearCompare.svelte`, `SlotGrid.svelte`, `SlotCompare.svelte`, `StatBullet.svelte`, `StackedBar.svelte`, `stackedBar.ts`, `TreeLive.svelte`, `UpgradesPanel.svelte`, `VendorSearch.svelte`, `FilterPanel.svelte`, `filter.ts`, `TelemetryToggle.svelte`, `UpdateBanner.svelte`, `gear.svelte.ts`, `logCharacter.ts`, `buildLink.ts`, `pickerState.svelte.ts`, `classes.ts`, `sentence.ts` (e os `*.test.mjs` deles), arquivos novos em `src/lib/character/`, `design/preview/main.ts`, `design/preview/mock/fixtures.ts`, `design/preview/mock/chunk-character.ts`, o grupo A do `scripts/monkey.mjs`; nos catálogos, o bloco `char.*` e as chaves existentes `app.*`, `character.*`, `build.*`, `cost.*`, `gear.*`, `edits.*`, `upgrades.*`, `filter.*`, `slotGrid.*`, `compare.*`, `cmp.*`, `vendor.*`, `telemetry.*`, `shell.*`, `strip.*` (exceto as `app.*` do Preço, que são do bloco B).
 
-- [ ] A.1 Personagem sem personagem: "Quem é você?" com o personagem do log em destaque ("Jogar com <nome>", emblema 104 px, "no jogo agora"), os perfis em blocos e "Novo"; nada de build de outro personagem
-- [ ] A.2 "Trocar": ativo marcado "Ativo", escolhido destacado, arquivar com `offerUndo(…, { commit: forget })` (adiado: `forget_character` não tem volta), botão principal "Trocar para <nome>"
-- [ ] A.3 Resumo: cartão "Próxima melhoria" com "Ver anúncios"; "Equipamento" x/10 com total; grade dos 10 slots no formato do inventário com preço e barra de estado
-- [ ] A.4 Build e Equip. separados (`open-build` já abre Equip.) (cada pedaço do `BuildPanel` na sua sub-aba); "Craftar" de um slot abre o craft com o alvo do slot
-- [ ] A.5 Melhorias: lista numerada por ganho por div no orçamento, total, "Craftar o <slot>", busca do vendedor com "Copiar"; filtro de loot como sub-tela
-- [ ] A.6 "Suas mudanças na build" com desfazer por linha e `offerUndo` em toda remoção ou edição da build e do equipamento
-- [ ] A.7 Telemetria fora do rodapé: pergunta só na primeira execução (`TelemetryToggle.svelte` é do A; o C só o monta em Ajustes › Privacidade)
-- [ ] A.8 Preview e monkey das telas novas; textos nos 7 catálogos
+- [x] A.1 Personagem sem personagem: "Quem é você?" com o personagem do log em destaque ("Jogar com <nome>", emblema 104 px, "no jogo agora"), os perfis em blocos e "Novo"; nada de build de outro personagem
+- [x] A.2 "Trocar": ativo marcado "Ativo", escolhido destacado, arquivar com `offerUndo(…, { commit: forget })` (adiado: `forget_character` não tem volta), botão principal "Trocar para <nome>"
+- [x] A.3 Resumo: cartão "Próxima melhoria" com "Ver anúncios"; "Equipamento" x/10 com total; grade dos 10 slots no formato do inventário com preço e barra de estado
+- [x] A.4 Build e Equip. separados (`open-build` já abre Equip.) (cada pedaço do `BuildPanel` na sua sub-aba); "Craftar" de um slot abre o craft com o alvo do slot
+- [x] A.5 Melhorias: lista numerada por ganho por div no orçamento, total, "Craftar o <slot>", busca do vendedor com "Copiar"; filtro de loot como sub-tela
+- [x] A.6 "Suas mudanças na build" com desfazer por linha e `offerUndo` em toda remoção ou edição da build e do equipamento
+- [x] A.7 Telemetria fora do rodapé: pergunta só na primeira execução (`TelemetryToggle.svelte` é do A; o C só o monta em Ajustes › Privacidade)
+- [x] A.8 Preview e monkey das telas novas; textos nos 7 catálogos
 
 ## B. Preço + Riqueza
 

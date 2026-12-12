@@ -1598,6 +1598,32 @@ export const ptBR: Catalog = {
   "undo.dismiss": "Fechar aviso",
   // ── end shell ──
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  "char.who": "Quem é você?",
+  "char.inGame": "no jogo agora",
+  "char.playAs": "Jogar com {name}",
+  "char.notMe": "Não sou eu",
+  "char.profiles": "Seus personagens",
+  "char.new": "Novo",
+  "char.switchTitle": "Trocar personagem",
+  "char.active": "Ativo",
+  "char.archive": "Arquivar {name}",
+  "char.archived": "Arquivado",
+  "char.switchTo": "Trocar para {name}",
+  "char.nextUpgrade": "Próxima melhoria",
+  "char.kind.buy": "comprar",
+  "char.kind.craft": "craftar",
+  "char.gain": "Ganho para a build",
+  "char.seeListings": "Ver anúncios",
+  "char.gear": "Equipamento",
+  "char.filled": "{count} de 10 slots com item",
+  "char.itemRemoved": "{name} removido",
+  "char.targetRestored": "{slot} de volta à build",
+  "char.edits": "Suas mudanças na build",
+  "char.fits": "cabe {percent}%",
+  "char.spentOf": "{spent} de {budget}",
+  "char.craftSlot": "Craftar: {slot}",
+  "char.telemetry.ask": "Ajudar a melhorar as chances de craft com dados anônimos?",
+  "char.telemetry.notNow": "Agora não",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

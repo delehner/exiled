@@ -3,17 +3,17 @@
   // is being played (emblem with the level ring, name, ascendancy, league) and "Trocar". With no
   // active character it turns ember and says so; "Escolher" opens the picker (on the Personagem
   // tab the chooser is already the screen). Replaces the old pill and the log status line.
-  // Data: the profile store (`gear.info`, change character-profiles); the picker is the same
-  // `CharacterChoices` the old pill opened.
+  // Data: the profile store (`gear.info`, change character-profiles). "Trocar" opens the switcher
+  // as the Personagem screen ("Trocar personagem", src/lib/character/Switcher.svelte); with no
+  // character "Escolher" opens Personagem, where the chooser is the screen.
   import { t } from "../i18n/index.svelte";
   import Hint from "../Hint.svelte";
-  import CharacterChoices from "../CharacterChoices.svelte";
   import LucideIcon from "../ui/LucideIcon.svelte";
   import Emblem, { monogram } from "./Emblem.svelte";
   import { gear } from "../gear.svelte";
   import { picker } from "../pickerState.svelte";
   import { activeProfile } from "../logCharacter";
-  import { nav } from "../nav.svelte";
+  import { nav, navigate } from "../nav.svelte";
   import type { LogProgress, LogStatus } from "../types";
 
   let { logStatus }: { logStatus: LogStatus } = $props();
@@ -41,17 +41,15 @@
     const lvl = progress.area_level ? ` ${t("app.log.areaLevel", { level: progress.area_level })}` : "";
     return { name: progress.area, title: `${progress.area}${lvl}` };
   });
-  // The picker under the strip closes when the chooser takes over the screen (and stays closed
-  // when it gives it back).
+  // The switcher is a Personagem screen: leaving the tab (or the chooser taking over) closes it.
   $effect(() => {
-    if (chooserShown) picker.open = false;
+    if (chooserShown || nav.route.view !== "character") picker.open = false;
   });
 
   function toggle() {
-    picker.open = !picker.open;
-  }
-  function close() {
-    picker.open = false;
+    const open = !(picker.open && nav.route.view === "character");
+    if (nav.route.view !== "character") navigate({ view: "character" });
+    picker.open = open && !!active;
   }
 </script>
 
@@ -86,7 +84,6 @@
       <button
         type="button"
         class="x-chip act"
-        aria-expanded={picker.open}
         title={t("app.char.which")}
         data-testid="character-pill"
         onclick={toggle}><LucideIcon name="user-round" size={18} />{t("strip.choose")}</button
@@ -101,14 +98,7 @@
   </p>
 {/if}
 
-{#if picker.open && !chooserShown}
-  <div class="picker" role="group" aria-label={t("app.char.picker")}>
-    <div class="choices"><CharacterChoices {progress} ondone={close} /></div>
-    <button type="button" class="close" aria-label={t("app.log.picker.cancel")} title={t("app.log.picker.cancel")} onclick={close}>
-      <LucideIcon name="x" size={20} />
-    </button>
-  </div>
-{/if}
+
 
 <style>
   .strip {
@@ -192,25 +182,5 @@
     color: var(--amber);
     background: var(--warn-bg);
     border-bottom: 1px solid var(--line);
-  }
-  .picker {
-    flex: none;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--gap-2);
-    max-height: 50vh;
-    overflow-y: auto;
-    padding: var(--gap-3) var(--screen-pad);
-    background: var(--surface);
-    border-bottom: 1px solid var(--line-strong);
-  }
-  .close {
-    width: var(--tap);
-    height: var(--tap);
-    padding: 0;
-    color: var(--text-2);
-    background: none;
-    border-color: transparent;
   }
 </style>
