@@ -748,12 +748,12 @@ mod tests {
     #[test]
     fn league_from_the_ui_is_trimmed() {
         let s = Settings {
-            league: Some("  Dawn of the Hunt ".into()),
+            league: Some("  Conquerors of Wraeclast ".into()),
             ..Settings::default()
         }
         .validated_from_ui()
         .unwrap();
-        assert_eq!(s.league.as_deref(), Some("Dawn of the Hunt"));
+        assert_eq!(s.league.as_deref(), Some("Conquerors of Wraeclast"));
     }
 
     #[test]
@@ -789,8 +789,8 @@ mod tests {
         };
         assert_eq!(with(" \t "), None);
         assert_eq!(
-            with("  Dawn of the Hunt ").as_deref(),
-            Some("Dawn of the Hunt")
+            with("  Conquerors of Wraeclast ").as_deref(),
+            Some("Conquerors of Wraeclast")
         );
     }
 
@@ -864,7 +864,7 @@ mod tests {
             trade_range_pct: 15,
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
-            league: Some("Dawn of the Hunt".into()),
+            league: Some("Conquerors of Wraeclast".into()),
             copy_item: false,
             copy_item_notice_seen: true,
             hotkey_check_price: true,

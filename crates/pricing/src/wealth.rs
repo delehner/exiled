@@ -931,16 +931,16 @@ mod tests {
     #[test]
     fn leagues_never_mix() {
         let mut log = WealthLog::default();
-        log.league_mut("Runes of Aldur")
-            .push(in_league("Runes of Aldur", 10, 1));
-        log.league_mut("Forbidden Rites")
-            .push(in_league("Forbidden Rites", 10, 2));
-        log.league_mut("Forbidden Rites")
+        log.league_mut("Old League")
+            .push(in_league("Old League", 10, 1));
+        log.league_mut("Conquerors of Wraeclast")
+            .push(in_league("Conquerors of Wraeclast", 10, 2));
+        log.league_mut("Conquerors of Wraeclast")
             .set_held("Chaos Orb", 50, 11);
-        log.league_mut("runes of aldur")
-            .push(in_league("Runes of Aldur", 20, 3));
+        log.league_mut("old league")
+            .push(in_league("Old League", 20, 3));
 
-        let runes = log.view_of("RUNES OF ALDUR");
+        let runes = log.view_of("OLD LEAGUE");
         assert_eq!(
             runes.snapshots.iter().map(|s| s.at).collect::<Vec<_>>(),
             [10, 20]
@@ -950,7 +950,7 @@ mod tests {
             "another league's held count never shows"
         );
         assert_eq!(runes.last_counts(), counts(&[("Divine Orb", 3)]));
-        let rites = log.view_of("Forbidden Rites");
+        let rites = log.view_of("Conquerors of Wraeclast");
         assert_eq!(
             rites.snapshots.len(),
             1,
@@ -963,18 +963,18 @@ mod tests {
         assert!(log.view_of("Standard").is_empty());
         assert_eq!(log.leagues.len(), 2, "letter case does not split a league");
 
-        assert!(log.league_mut("Forbidden Rites").remove(10));
-        assert_eq!(log.view_of("Runes of Aldur").snapshots.len(), 2);
+        assert!(log.league_mut("Conquerors of Wraeclast").remove(10));
+        assert_eq!(log.view_of("Old League").snapshots.len(), 2);
 
         for t in 100..(100 + WEALTH_CAP as u64 + 5) {
-            log.league_mut("Runes of Aldur")
-                .push(in_league("Runes of Aldur", t, 1));
+            log.league_mut("Old League")
+                .push(in_league("Old League", t, 1));
         }
-        log.league_mut("Forbidden Rites")
-            .push(in_league("Forbidden Rites", 1, 1));
-        assert_eq!(log.view_of("Runes of Aldur").snapshots.len(), WEALTH_CAP);
+        log.league_mut("Conquerors of Wraeclast")
+            .push(in_league("Conquerors of Wraeclast", 1, 1));
+        assert_eq!(log.view_of("Old League").snapshots.len(), WEALTH_CAP);
         assert_eq!(
-            log.view_of("Forbidden Rites").snapshots.len(),
+            log.view_of("Conquerors of Wraeclast").snapshots.len(),
             1,
             "cap per league"
         );
@@ -1005,21 +1005,27 @@ mod tests {
     #[test]
     fn version_1_file_is_migrated_without_losing_anything() {
         let v1 = r#"{"version":1,"snapshots":[
-            {"at":5,"league":"Runes of Aldur","unit":"Exalted Orb","divine_price":null,"counts":{"Divine Orb":1},"currency":1.0,"gear":null},
-            {"at":6,"league":"Forbidden Rites","unit":"Exalted Orb","divine_price":null,"counts":{"Divine Orb":2},"currency":2.0,"gear":null},
-            {"at":7,"league":"forbidden rites","unit":"Exalted Orb","divine_price":null,"counts":{},"currency":3.0,"gear":null},
+            {"at":5,"league":"Old League","unit":"Exalted Orb","divine_price":null,"counts":{"Divine Orb":1},"currency":1.0,"gear":null},
+            {"at":6,"league":"Conquerors of Wraeclast","unit":"Exalted Orb","divine_price":null,"counts":{"Divine Orb":2},"currency":2.0,"gear":null},
+            {"at":7,"league":"conquerors of wraeclast","unit":"Exalted Orb","divine_price":null,"counts":{},"currency":3.0,"gear":null},
             {"at":8,"league":null,"unit":"Exalted Orb","divine_price":null,"counts":{"Chaos Orb":4},"currency":4.0,"gear":null},
             {"at":9,"league":"  ","unit":"Exalted Orb","divine_price":null,"counts":{},"currency":5.0,"gear":null}
         ],"held":{"Exalted Orb":{"count":30,"at":9}}}"#;
         let (mut log, ok) = WealthLog::from_json(v1);
         assert!(ok);
         assert_eq!(log.leagues.len(), 2);
-        assert_eq!(log.league("Runes of Aldur").unwrap().snapshots.len(), 1);
-        assert_eq!(log.league("Forbidden Rites").unwrap().snapshots.len(), 2);
+        assert_eq!(log.league("Old League").unwrap().snapshots.len(), 1);
+        assert_eq!(
+            log.league("Conquerors of Wraeclast")
+                .unwrap()
+                .snapshots
+                .len(),
+            2
+        );
         // No league recorded: waits for the selected league, shown as its own meanwhile.
         assert_eq!(log.unassigned.snapshots.len(), 2);
         assert_eq!(log.unassigned.held["Exalted Orb"].count, 30);
-        let view = log.view_of("Forbidden Rites");
+        let view = log.view_of("Conquerors of Wraeclast");
         assert_eq!(
             view.snapshots.iter().map(|s| s.at).collect::<Vec<_>>(),
             [6, 7, 8, 9]
@@ -1032,18 +1038,18 @@ mod tests {
         assert!(ok);
         assert_eq!(again, log);
 
-        assert!(log.adopt_unassigned("forbidden rites"));
-        assert!(!log.adopt_unassigned("Runes of Aldur"), "only once");
+        assert!(log.adopt_unassigned("conquerors of wraeclast"));
+        assert!(!log.adopt_unassigned("Old League"), "only once");
         assert!(log.unassigned.is_empty());
-        let rites = log.league("Forbidden Rites").unwrap();
+        let rites = log.league("Conquerors of Wraeclast").unwrap();
         assert_eq!(
             rites.snapshots.iter().map(|s| s.at).collect::<Vec<_>>(),
             [6, 7, 8, 9]
         );
         assert!(rites.snapshots.iter().all(|s| s.league.is_some()));
         assert_eq!(rites.held["Exalted Orb"].count, 30);
-        assert_eq!(log.league("Runes of Aldur").unwrap().snapshots.len(), 1);
-        assert!(log.league("Runes of Aldur").unwrap().held.is_empty());
+        assert_eq!(log.league("Old League").unwrap().snapshots.len(), 1);
+        assert!(log.league("Old League").unwrap().held.is_empty());
 
         let (back, ok) = WealthLog::from_json(&log.to_json());
         assert!(ok);

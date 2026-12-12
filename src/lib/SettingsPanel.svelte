@@ -15,6 +15,7 @@
     UI_SCALES,
     type Hotkeys,
     type LeagueInfo,
+    type LeagueList,
     type Settings,
     GAME_LANGUAGES,
     type ClientLanguage,
@@ -48,6 +49,8 @@
   let logPathInput = $state("");
   let leagueInput = $state("");
   let leagues = $state<LeagueInfo[]>([]);
+  /** The league set here until the trade site stopped listing it (it ended). */
+  let endedLeague = $state<string | null>(null);
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let toggle = $state<HTMLInputElement | null>(null);
@@ -69,8 +72,13 @@
 
   // Suggestions only: without them (poe2scout down) the field still takes any name.
   $effect(() => {
-    invoke<LeagueInfo[]>("get_leagues")
-      .then((l) => (leagues = l))
+    invoke<LeagueList>("get_leagues")
+      .then((l) => {
+        leagues = l.leagues;
+        endedLeague = l.ended;
+        // The backend moved an ended league back to automatic.
+        if (l.ended && settings.league?.toLowerCase() === l.ended.toLowerCase()) settings = { ...settings, league: null };
+      })
       .catch(() => (leagues = []));
   });
 
@@ -361,6 +369,9 @@
         />
       {/if}
     </label>
+    {#if !settings.league && endedLeague && currentLeague}
+      <p class="league-hc" role="status">{t("settings.league.ended", { ended: endedLeague, league: currentLeague })}</p>
+    {/if}
     {#if !settings.league && currentLeague && isHardcoreLeague(currentLeague)}
       <!-- Never a silent hardcore fallback: only hardcore leagues are listed (no Standard). -->
       <p class="league-hc" role="status">{t("settings.league.hardcore", { league: currentLeague })}</p>

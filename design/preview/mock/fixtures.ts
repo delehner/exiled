@@ -848,10 +848,13 @@ export const COMMANDS: Record<string, unknown> = {
     { slot: "Helmet", score: 0.6 },
   ],
   vendor_search: VENDOR,
-  get_leagues: [
-    { name: LEAGUE, current: true },
-    { name: "Hardcore", current: false },
-  ],
+  get_leagues: {
+    leagues: [
+      { name: LEAGUE, current: true },
+      { name: "Hardcore", current: false },
+    ],
+    ended: null,
+  },
   has_api_key: false,
   get_agent_history: [],
   // ?telemetry=on shows the state after accepting the terms with Craft and App usage on.

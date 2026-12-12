@@ -303,7 +303,13 @@ mod tests {
 
     #[test]
     fn encodes_league_names() {
-        assert_eq!(encode("Forbidden Rites"), "Forbidden%20Rites");
-        assert_eq!(encode("HC Forbidden Rites"), "HC%20Forbidden%20Rites");
+        assert_eq!(
+            encode("Conquerors of Wraeclast"),
+            "Conquerors%20of%20Wraeclast"
+        );
+        assert_eq!(
+            encode("HC Conquerors of Wraeclast"),
+            "HC%20Conquerors%20of%20Wraeclast"
+        );
     }
 }

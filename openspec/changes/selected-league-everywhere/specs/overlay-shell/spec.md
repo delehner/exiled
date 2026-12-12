@@ -2,14 +2,14 @@
 
 ### Requirement: Todo preço vem da liga selecionada
 
-Todo preço, busca de trade, cache e download SHALL usar a liga selecionada em Settings, listada ou digitada como está. Em branco, SHALL usar a liga atual da lista de ligas (com duas, a mais nova do site de trade; change `poe2-1-0-compat`). Liga sem dados SHALL ser erro, nunca dados de outra liga.
+Todo preço, busca, cache e download SHALL usar a liga selecionada em Settings enquanto o site de trade a listar. O padrão SHALL ser "Liga atual (automática)", sem nome salvo: a primeira liga de desafio softcore no ar do site de trade, seguindo sozinho a próxima temporada. Liga sem dados SHALL ser erro, nunca dados de outra liga.
 
 Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/lib.rs` (`blank_league`, `refresh`), `src-tauri/src/league.rs`, `src/App.svelte`
 
 #### Scenario: Duas ligas atuais e campo em branco
 
-- **WHEN** o site de trade lista Forbidden Rites antes de Runes of Aldur, o poe2scout marca só Runes of Aldur como atual e o campo League está em branco
-- **THEN** o app usa Forbidden Rites e, sem dados do poe2scout para ela, diz que ainda não há preços para essa liga
+- **WHEN** o site de trade lista Conquerors of Wraeclast antes de outra liga de desafio, o poe2scout marca só a outra como atual e o campo League está em branco
+- **THEN** o app usa Conquerors of Wraeclast e, sem dados do poe2scout para ela, diz que ainda não há preços para essa liga
 
 #### Scenario: Segunda liga começa com o app aberto
 
@@ -29,8 +29,8 @@ Código: `crates/pricing/src/leagues.rs`, `crates/pricing/src/trade/mod.rs` (`do
 
 #### Scenario: Duas ligas no ar
 
-- **WHEN** o site de trade lista Forbidden Rites, Runes of Aldur, as HC delas, Standard e Hardcore, e o poe2scout só cita Runes of Aldur
-- **THEN** o seletor mostra as seis, nesta ordem: Forbidden Rites, Runes of Aldur, HC Forbidden Rites, HC Runes of Aldur, Standard, Hardcore
+- **WHEN** o site de trade lista Conquerors of Wraeclast, HC Conquerors of Wraeclast, Standard e Hardcore, e o poe2scout marca também outra liga de desafio e a HC dela como atuais
+- **THEN** o seletor mostra as seis, nesta ordem: Conquerors of Wraeclast, a outra, HC Conquerors of Wraeclast, a HC da outra, Standard, Hardcore
 
 #### Scenario: Trade desligado
 
@@ -77,13 +77,39 @@ Código: `src/lib/SettingsPanel.svelte`
 
 #### Scenario: Seletor com todas as ligas
 
-- **WHEN** a liga Runes of Aldur está selecionada e o jogador abre o seletor
-- **THEN** o seletor mostra todas as ligas da lista, não só as que contêm "Runes of Aldur"
+- **WHEN** a liga HC Conquerors of Wraeclast está selecionada e o jogador abre o seletor
+- **THEN** o seletor mostra todas as ligas da lista, não só as que contêm "HC Conquerors of Wraeclast"
 
 #### Scenario: Liga digitada
 
-- **WHEN** o jogador escolhe "Outra…" e digita um nome que nenhuma fonte lista
+- **WHEN** o jogador escolhe "Outra…" e digita um nome que o poe.ninja e o poe2scout não listam (com o trade ligado, um nome que o site de trade lista)
 - **THEN** a liga digitada é salva e usada como foi digitada
+
+#### Scenario: Liga atual por padrão
+
+- **WHEN** o jogador nunca escolheu uma liga
+- **THEN** o seletor mostra "Liga atual (automática)" com o nome da liga em uso, e o `settings.json` não guarda nome de liga
+
+### Requirement: Liga encerrada volta para a liga atual
+
+Uma liga de Settings que o site de trade não lista mais SHALL voltar para "Liga atual (automática)", salva assim, com aviso em Settings; o app MUST NOT buscar nela. Uma liga no ar escolhida à mão SHALL valer. "Invalid query" para liga fora da lista SHALL ser dito como liga desconhecida.
+
+Código: `crates/pricing/src/lib.rs` (`retire_ended_league`), `src-tauri/src/league.rs` (`save_ended`), `src/lib/SettingsPanel.svelte`
+
+#### Scenario: Liga salva que terminou
+
+- **WHEN** o `settings.json` tem a liga Forbidden Rites e o site de trade lista só Conquerors of Wraeclast, HC Conquerors of Wraeclast, Standard e Hardcore
+- **THEN** a configuração volta para automática e é salva assim, os preços vêm de Conquerors of Wraeclast, nenhuma busca vai para Forbidden Rites e Settings mostra "A liga Forbidden Rites terminou; usando Conquerors of Wraeclast"
+
+#### Scenario: Liga no ar escolhida à mão
+
+- **WHEN** o jogador escolhe HC Conquerors of Wraeclast ou Standard
+- **THEN** essa liga continua sendo usada
+
+#### Scenario: Liga termina com o app aberto
+
+- **WHEN** a liga escolhida sai da lista do site de trade e uma busca volta 400 "Invalid query"
+- **THEN** o erro diz que o site de trade não conhece a liga, e a configuração volta para automática
 
 ## MODIFIED Requirements
 

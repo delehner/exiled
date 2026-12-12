@@ -392,7 +392,7 @@ async fn prices_the_real_build_in_three_tiers() {
         .await;
 
     assert_eq!(cost.stopped, None);
-    assert_eq!(cost.league.as_deref(), Some("Forbidden Rites"));
+    assert_eq!(cost.league.as_deref(), Some("Conquerors of Wraeclast"));
     assert_eq!(cost.unit.as_deref(), Some("Exalted Orb"));
     assert_eq!(cost.slots.len(), 14);
     assert_eq!(cost.searches, fake.calls());

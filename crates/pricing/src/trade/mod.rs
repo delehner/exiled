@@ -916,7 +916,10 @@ mod tests {
             &config.user_agent,
             config.trade_cache_ttl,
         );
-        Pricer::with_rare_source(config, Box::new(rare))
+        let pricer = Pricer::with_rare_source(config, Box::new(rare));
+        // The league list is known: no request for it before the canned answers.
+        pricer.seed_trade_leagues(&["Standard", "Hardcore"]);
+        pricer
     }
 
     #[tokio::test]
@@ -1226,14 +1229,14 @@ mod tests {
     }
 
     /// The bug report's item, magic Gauze Wraps with added physical damage and attack
-    /// speed, against the real trade API in Forbidden Rites: one stats GET, one search, one
+    /// speed, against the real trade API in Conquerors of Wraeclast: one stats GET, one search, one
     /// fetch. A simple item like this one must find listings. Rate-limited and needs the
     /// trade site: `cargo test -p pricing live_magic_gloves -- --ignored`.
     #[tokio::test]
     #[ignore]
     async fn live_magic_gloves() {
         let pricer = Pricer::new(Config {
-            league: Some("Forbidden Rites".into()),
+            league: Some("Conquerors of Wraeclast".into()),
             ..Config::default()
         });
         let text = std::fs::read_to_string(format!(
@@ -1431,10 +1434,8 @@ mod league_tests {
         assert_eq!(
             parse(LEAGUES),
             vec![
-                "Forbidden Rites",
-                "HC Forbidden Rites",
-                "Runes of Aldur",
-                "HC Runes of Aldur",
+                "Conquerors of Wraeclast",
+                "HC Conquerors of Wraeclast",
                 "Standard",
                 "Hardcore",
             ]
@@ -1444,16 +1445,16 @@ mod league_tests {
     #[test]
     fn other_realms_ssf_private_and_repeats_are_left_out() {
         let body = r#"{"result":[
-            {"id":"Forbidden Rites","realm":"poe2","text":"Forbidden Rites"},
+            {"id":"Conquerors of Wraeclast","realm":"poe2","text":"Conquerors of Wraeclast"},
             {"id":"Mercenaries","realm":"pc","text":"Mercenaries"},
-            {"id":"SSF Forbidden Rites","realm":"poe2","text":"SSF Forbidden Rites"},
-            {"id":"HC SSF Forbidden Rites","realm":"poe2","text":"HC SSF Forbidden Rites"},
+            {"id":"SSF Conquerors of Wraeclast","realm":"poe2","text":"SSF Conquerors of Wraeclast"},
+            {"id":"HC SSF Conquerors of Wraeclast","realm":"poe2","text":"HC SSF Conquerors of Wraeclast"},
             {"id":"My Race (PL12345)","realm":"poe2","text":"My Race (PL12345)"},
-            {"id":"forbidden rites","realm":"poe2","text":"forbidden rites"},
+            {"id":"conquerors of wraeclast","realm":"poe2","text":"conquerors of wraeclast"},
             {"id":"  ","realm":"poe2","text":""},
             {"id":"Standard","text":"Standard"}
         ]}"#;
-        assert_eq!(parse(body), vec!["Forbidden Rites", "Standard"]);
+        assert_eq!(parse(body), vec!["Conquerors of Wraeclast", "Standard"]);
     }
 
     #[tokio::test]
@@ -1463,7 +1464,7 @@ mod league_tests {
             _ => (404, "{}".into()),
         });
         let source = TradeSource::new(&server.url, "exiled-test", Duration::from_secs(60));
-        assert_eq!(source.leagues().await.unwrap().len(), 6);
+        assert_eq!(source.leagues().await.unwrap().len(), 4);
         assert_eq!(server.count("/api/trade2/data/leagues"), 1);
 
         let down = crate::test_server::TestServer::start(|_, _| (503, "{}".into()));

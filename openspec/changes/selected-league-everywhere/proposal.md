@@ -10,3 +10,7 @@ Duas ligas rodam ao mesmo tempo e o Denilson joga nas duas. O poe2scout marca v�
 - Trocar a liga em Settings descarta o preço do último item checado (usado pelo agente, upgrades e craft) e o resultado mostrado na aba Price.
 - O Craft nunca carrega dados de outra liga quando a liga selecionada não está no índice publicado.
 - O pricer só entrega um snapshot da liga selecionada, mesmo que um download iniciado antes da troca termine depois.
+
+## Liga encerrada (2026-12-11, pedido do Denilson)
+
+No dia do 1.0 o Settings do Denilson ainda tinha uma liga do Early Access salva; o site de trade responde 400 "Invalid query" a uma busca numa liga que não roda, e o app mostrava só isso. Decisão dele (conta como aprovada, ADR 0008): "por padrão, sempre selecionar a liga atual". O campo fica em "Liga atual (automática)" sem nome salvo; uma liga salva que o site de trade não lista mais volta para automática (salva assim), com aviso em Settings, e nunca recebe busca; uma liga no ar escolhida à mão (HC, Standard) continua valendo; "Invalid query" para uma liga fora da lista vira "o site de trade não conhece a liga".
