@@ -900,7 +900,9 @@ pub fn on_gear_values_hotkey(app: &AppHandle) {
             next.show_gear_values = !next.show_gear_values;
             let shown = next.show_gear_values;
             if let Err(e) = write(&state, next).await {
+                // Not saved, so not changed: say nothing that is not true.
                 log::warn!("equipped values: {e}");
+                return;
             }
             shown
         };
@@ -965,6 +967,8 @@ pub fn inventory_open(
             if let Some(e) = entries.values_mut().flatten().find(|e| e.data.id == id) {
                 e.data.id = check_id;
             }
+            // The item that press saved as gear follows the new id for its price.
+            state.gear.repoint_pressed(id, check_id);
         }
         inv.entries_gen.fetch_add(1, Ordering::SeqCst);
         log::info!(

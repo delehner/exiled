@@ -70,10 +70,13 @@ struct Inner {
     /// The character the game log named at the last report; the saved gear follows the log
     /// only when this changes, so a pick by hand survives the reports in between.
     last_log: Option<(String, String)>,
-    /// The last press saved from an equipment slot (check id, character, slot), for its
-    /// price when it arrives.
-    pressed: Option<(u64, String, String)>,
+    /// The recent presses saved from an equipment slot (check id, character, slot), for
+    /// their prices when they arrive; the newest last, at most [`PRESSED_KEPT`].
+    pressed: Vec<(u64, String, String)>,
 }
+
+/// How many saved presses wait for their price (a walk over the whole equipment).
+const PRESSED_KEPT: usize = 32;
 
 /// What the item view says about a press on an equipment slot (change
 /// `gear-equipped-only`): saved in `slot`, or not saved because no character is active.
@@ -279,7 +282,13 @@ impl Gear {
             let mut inner = lock(&self.inner);
             let saved = inner.store.save_pressed(at, item, now());
             if let Ok((name, slot)) = &saved {
-                inner.pressed = Some((check_id, name.clone(), (*slot).to_owned()));
+                // A newer press on the same slot takes its place.
+                inner.pressed.retain(|(_, n, s)| !(n == name && s == slot));
+                inner
+                    .pressed
+                    .push((check_id, name.clone(), (*slot).to_owned()));
+                let extra = inner.pressed.len().saturating_sub(PRESSED_KEPT);
+                inner.pressed.drain(..extra);
             }
             saved
         };
@@ -310,15 +319,27 @@ impl Gear {
     pub fn price_pressed(&self, check_id: u64, item: &item_parser::Item, price: domain::Price) {
         let changed = {
             let mut inner = lock(&self.inner);
-            match inner.pressed.clone() {
-                Some((id, name, slot)) if id == check_id => {
-                    inner.store.set_price_of(&name, &slot, item, price)
-                }
-                _ => false,
+            match inner
+                .pressed
+                .iter()
+                .find(|(id, ..)| *id == check_id)
+                .cloned()
+            {
+                Some((_, name, slot)) => inner.store.set_price_of(&name, &slot, item, price),
+                None => false,
             }
         };
         if changed {
             self.commit();
+        }
+    }
+
+    /// A stored press shown again under a new check id (`inventory::inventory_open`): a
+    /// "Check price" there still prices the item that press saved.
+    pub fn repoint_pressed(&self, old: u64, new: u64) {
+        let mut inner = lock(&self.inner);
+        if let Some(p) = inner.pressed.iter_mut().find(|(id, ..)| *id == old) {
+            p.0 = new;
         }
     }
 

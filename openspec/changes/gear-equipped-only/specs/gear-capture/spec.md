@@ -13,8 +13,13 @@ Código: `crates/domain/src/inventory.rs` (`press_place`), `crates/domain/src/ca
 
 #### Scenario: Célula da bolsa não é salva, mas é precificada
 
-- **WHEN** o jogador aperta F2 sobre um item numa célula da bolsa
-- **THEN** a view do item mostra e precifica o item, e o equipamento capturado não muda; durante uma captura guiada o slot esperado continua esperando e o painel diz para apertar sobre o slot do equipamento
+- **WHEN** sem captura guiada, o jogador aperta F2 sobre um item numa célula da bolsa
+- **THEN** a view do item mostra e precifica o item, e o equipamento capturado não muda
+
+#### Scenario: Bolsa durante a captura guiada
+
+- **WHEN** a captura guiada espera um slot e o jogador aperta F2 sobre a bolsa
+- **THEN** nada é guardado (um aperto de captura nunca precifica), o slot continua esperando e o painel diz para apertar sobre o slot do equipamento
 
 #### Scenario: Geometria desconhecida não salva
 

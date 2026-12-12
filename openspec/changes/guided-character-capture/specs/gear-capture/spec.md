@@ -2,7 +2,7 @@
 
 ### Requirement: Captura guiada com a hotkey de price check
 
-O modo "Capturar equipamento" SHALL percorrer os slots do equipamento, pedindo para abrir o painel do personagem (C), passar o mouse sobre o slot e apertar a hotkey de price check. Enquanto a captura está ativa, o item lido SHALL ir ao slot esperado em vez de abrir a view do item.
+O modo "Capturar equipamento" SHALL percorrer os slots do equipamento, pedindo para abrir o inventário (I), passar o mouse sobre o slot do equipamento e apertar a hotkey de price check. Enquanto a captura está ativa, o item lido SHALL ir ao slot esperado em vez de abrir a view do item.
 
 Código: `crates/domain/src/capture.rs` (`CaptureSession`, `route_press`), `src-tauri/src/gear.rs` (`Gear::route`), `src-tauri/src/lib.rs` (`price_check`)
 
@@ -19,7 +19,7 @@ Código: `crates/domain/src/capture.rs` (`CaptureSession`, `route_press`), `src-
 #### Scenario: Aperto sem captura
 
 - **WHEN** nenhuma captura está ativa e o jogador aperta a hotkey
-- **THEN** o item vai para a view do item como antes
+- **THEN** o item vai para a view do item como antes (e, sobre um slot do equipamento, também é salvo no personagem ativo: change `gear-equipped-only`)
 
 #### Scenario: Aperto sem item
 
@@ -88,7 +88,7 @@ Código: `crates/build/src/overlay.rs` (`Build::from_character`, `Build::with_eq
 
 ### Requirement: Idade dos slots e aviso de que não há atualização automática
 
-A view Build SHALL mostrar a idade de cada slot capturado ("há 3 dias") e MUST dizer que o app não vê quando o painel do personagem é aberto ou mudado, então o equipamento só muda com uma nova captura.
+A view Build SHALL mostrar a idade de cada slot capturado ("há 3 dias") e MUST dizer que o app não vê quando o equipamento muda: ele só se atualiza com uma captura ou com um aperto do F2 sobre o slot do equipamento (change `gear-equipped-only`).
 
 Código: `src/lib/CapturePanel.svelte`, `src/lib/BuildCostPanel.svelte`
 
