@@ -82,7 +82,7 @@
       class:selected={selected === c.slot}
       style:grid-area={CORE[c.slot] ?? "auto"}
       aria-pressed={selected === c.slot}
-      aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.capture && t(CAPTURE[c.capture].key), c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? t(CAPTURE[c.capture].key) : needText(c.need), c.note, priceText?.(c)].filter(Boolean).join(", ")}
+      aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.capture && t(CAPTURE[c.capture].key), c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? t(CAPTURE[c.capture].key) : needText(c.need), c.note !== c.item ? c.note : null, priceText?.(c)].filter(Boolean).join(", ")}
       title={empty ? slotName(c.slot) : `${slotName(c.slot)}: ${c.item}`}
       onclick={() => onselect(c.slot)}
     >
@@ -90,7 +90,7 @@
         {#if c.icon}<GameIcon url={c.icon} alt="" size="100%">{#snippet fallback()}<LucideIcon name={slotIcon(c.slot)} size={30} stroke={1.6} />{/snippet}</GameIcon>{:else}<LucideIcon name={slotIcon(c.slot)} size={30} stroke={1.6} />{/if}
       </span>
       {#if c.capture || !(c.slot in CORE)}<span class="sn">{slotName(c.slot)}</span>{/if}
-      {#if c.capture}{@const st = CAPTURE[c.capture]}<span class="x-badge st {st.tone}" aria-hidden="true"><LucideIcon name={st.icon} size={14} stroke={2.4} />{t(st.key)}</span>{/if}
+      {#if c.capture}{@const st = CAPTURE[c.capture]}<span class="x-badge st {st.tone}" aria-hidden="true"><LucideIcon name={st.icon} size={14} stroke={2.4} /><span class="stt">{t(st.key)}</span></span>{/if}
       {#if c.note && c.capture}<span class="nt">{c.note}</span>{/if}
       {#if empty}
         {#if !c.capture}<span class="plus" aria-hidden="true"><LucideIcon name="plus" size={20} /></span>{/if}
@@ -215,6 +215,9 @@
   .st {
     max-width: 100%;
     padding: 0 8px;
+  }
+  .stt {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
