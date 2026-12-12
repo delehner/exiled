@@ -389,18 +389,32 @@
     gap: var(--gap-2);
     margin: 0 0 var(--gap-3);
   }
+  /* v2 budget row: body text and full tap targets (overlay-shell, Escala tipográfica e controles). */
   .budget {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--gap-2);
     color: var(--primary-strong);
   }
-  .controls select {
-    min-height: 40px;
+  .controls select,
+  .controls :global(input),
+  .controls :global(select) {
+    min-height: var(--tap);
+    padding: 0 var(--gap-3);
     font-size: var(--fs-body);
+    border-radius: var(--card-radius);
+  }
+  .budget :global(input) {
+    width: 7.5em;
+  }
+  .budget :global(input::placeholder) {
+    color: var(--text-muted);
   }
   .controls .x-chip {
-    min-height: 40px;
+    justify-content: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    font-size: var(--fs-body);
   }
   .fit {
     margin-left: auto;
