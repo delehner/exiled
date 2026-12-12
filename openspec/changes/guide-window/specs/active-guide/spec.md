@@ -137,3 +137,8 @@ Código: `crates/guide/src/active/mod.rs` (`highlight_done`, `complete`, `set_ow
 
 - **WHEN** nenhum personagem está ativo (estado neutro) e a fala de morte chega ou o jogador clica numa linha
 - **THEN** nada é marcado nem salvo
+
+#### Scenario: ✓ da zona de outro personagem
+
+- **WHEN** o personagem A marcou Clearfell com ✓ e o personagem B entra em Clearfell
+- **THEN** B vê o guia de Clearfell com tudo sem marca, e o ✓ de A volta quando A joga

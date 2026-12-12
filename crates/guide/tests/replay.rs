@@ -92,6 +92,7 @@ fn an_old_log_full_of_boss_deaths_marks_nothing_and_a_new_zone_shows_unmarked() 
         },
     );
     let mut guide = ActiveGuide::with_campaign(campaign);
+    guide.set_owner_known(true);
     let mut now = 1_000;
     let history = watcher.poll().unwrap().expect("the history");
     assert!(history.len() > bosses.len());

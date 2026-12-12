@@ -89,6 +89,21 @@ struct MarksOnDisk {
     recent: Vec<String>,
 }
 
+/// `guide-marks.json` format: 2 since only live log lines complete a to-do (version 1
+/// could hold completions made by the history read at start).
+const MARKS_VERSION: u32 = 2;
+
+/// A file of an older version: its log completions are dropped (the player's ticks stay).
+fn upgraded(mut all: MarksOnDisk) -> MarksOnDisk {
+    if all.version < MARKS_VERSION {
+        for marks in all.characters.values_mut() {
+            marks.logged.clear();
+        }
+        all.version = MARKS_VERSION;
+    }
+    all
+}
+
 /// Most characters kept (the oldest beyond go).
 const MAX_CHARACTERS: usize = 64;
 
@@ -98,6 +113,7 @@ impl MarksFile {
             .as_ref()
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|t| serde_json::from_str::<MarksOnDisk>(&t).ok())
+            .map(upgraded)
             .unwrap_or_default();
         Self {
             file,
@@ -118,7 +134,7 @@ impl MarkStore for MarksFile {
 
     fn save(&mut self, character: &str, marks: &HighlightMarks) {
         self.memory.save(character, marks);
-        self.all.version = 1;
+        self.all.version = MARKS_VERSION;
         self.all
             .characters
             .insert(character.to_string(), marks.clone());
@@ -798,5 +814,18 @@ mod tests {
         assert!(all.characters.contains_key("Aaron"));
         assert!(!all.characters.contains_key("Char_00"));
         assert_eq!(all.recent.last().map(String::as_str), Some("Aaron"));
+    }
+
+    #[test]
+    fn a_version_1_file_loses_its_log_completions_but_keeps_the_ticks() {
+        let old: MarksOnDisk = serde_json::from_str(
+            r#"{"version":1,"characters":{"A_Char":{"ticked":[["clearfell:reward",true]],"logged":["riverbank:boss"]}}}"#,
+        )
+        .unwrap();
+        let all = upgraded(old);
+        let marks = &all.characters["A_Char"];
+        assert!(marks.logged.is_empty());
+        assert_eq!(marks.ticked, vec![("clearfell:reward".to_string(), true)]);
+        assert_eq!(all.version, MARKS_VERSION);
     }
 }

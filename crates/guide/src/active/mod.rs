@@ -14,8 +14,9 @@
 //!   areas (Breach, Delirium, Expedition, Ritual, Abyss, trials, citadels, pinnacles).
 //!
 //! What the log cannot say is never claimed: the log has no waypoint or quest lines, so
-//! objectives are checked off by the route (a zone is done once the player went past it),
-//! and the waypoint reminder is a question. An unknown area shows nothing. Lines of the
+//! the route only tracks progress (a zone is behind once the player went past it), a to-do
+//! is checked off only by the player or a live log line (change `guide-window`), and the
+//! waypoint reminder is a question. An unknown area shows nothing. Lines of the
 //! backfill (history read when the watcher starts) update the state but never prompt. A
 //! cooldown, started when the HUD shows a prompt ([`ActiveGuide::shown`]), keeps the same
 //! prompt from coming back, and reminders share one cooldown.
@@ -65,6 +66,8 @@ pub struct HighlightMarks {
     pub ticked: Vec<(String, bool)>,
     /// Completed by a log line (`done_when`).
     pub logged: Vec<String>,
+    /// Zones the player marked done with ✓, by area (this character's only).
+    pub zones: Vec<String>,
 }
 
 /// Where the highlight marks of each character are kept (the shell's file now; the
@@ -220,8 +223,8 @@ pub struct HighlightView {
     pub priority: u8,
     /// Per overlay language (`en` always).
     pub text: BTreeMap<String, String>,
-    /// Done from the log (zone gone past, exit or side zone entered, ascended) or ticked by
-    /// the player in the Guide tab.
+    /// Ticked by the player, or completed by a live log line (`done_when`); never
+    /// inferred from the route (change `guide-window`).
     pub done: bool,
 }
 
@@ -354,7 +357,7 @@ pub struct ActiveGuide {
     /// history read at start): only then can a log line complete its to-dos.
     entered_live: bool,
     /// The shell knows whose marks these are (a confirmed active character): without one,
-    /// nothing is ticked or completed. `true` for the pure guide; the shell sets it.
+    /// nothing is ticked, completed or marked ✓. Off until the shell (or a test) says.
     owner_known: bool,
 }
 
@@ -406,7 +409,7 @@ impl ActiveGuide {
             ticked: HashMap::new(),
             logged: HashSet::new(),
             entered_live: false,
-            owner_known: true,
+            owner_known: false,
         }
     }
 
@@ -568,7 +571,8 @@ impl ActiveGuide {
         let prompt = self.open.remove(i);
         match &prompt.body {
             Body::Zone { area, .. } => {
-                if let Some(z) = self.campaign.find(area) {
+                // Kept for the confirmed character only (none: the prompt just closes).
+                if let Some(z) = self.campaign.find(area).filter(|_| self.owner_known) {
                     self.marked.insert(z);
                 }
             }
@@ -674,9 +678,11 @@ impl ActiveGuide {
                         tasks: z
                             .tasks
                             .iter()
+                            // A task is checked by the player's ✓ only, never inferred
+                            // from the route (change `guide-window`).
                             .map(|t| TaskView {
                                 task: t.clone(),
-                                done,
+                                done: self.marked.contains(&i),
                             })
                             .collect(),
                     }
@@ -720,12 +726,12 @@ impl ActiveGuide {
     /// The highlights of `area` (a campaign zone, a map or a content area): not done
     /// first, then by priority, then in data order.
     pub fn highlights_of(&self, area: &str) -> Vec<HighlightView> {
-        let (list, zone) = if let Some(z) = self.campaign.find(area) {
-            (&self.campaign.zone(z).highlights, Some(z))
+        let list = if let Some(z) = self.campaign.find(area) {
+            &self.campaign.zone(z).highlights
         } else if let Some(m) = self.maps.map(area) {
-            (&m.highlights, None)
+            &m.highlights
         } else if let Some(c) = self.maps.content(area) {
-            (&c.highlights, None)
+            &c.highlights
         } else {
             return Vec::new();
         };
@@ -736,7 +742,7 @@ impl ActiveGuide {
                 kind: h.kind,
                 priority: h.priority,
                 text: h.text.clone(),
-                done: self.highlight_done(h, zone),
+                done: self.highlight_done(h),
             })
             .collect();
         out.sort_by_key(|h| (h.done, h.priority));
@@ -747,7 +753,7 @@ impl ActiveGuide {
     /// (`done_when`). Nothing is inferred from the zones behind the player, the zones
     /// visited or the class: the history read at start (another run, another character, a
     /// zone order that differs from the data) must never strike this run's to-dos.
-    fn highlight_done(&self, h: &Highlight, _zone: Option<usize>) -> bool {
+    fn highlight_done(&self, h: &Highlight) -> bool {
         if let Some(&done) = self.ticked.get(&h.id) {
             return done;
         }
@@ -820,6 +826,7 @@ impl ActiveGuide {
         HighlightMarks {
             ticked: self.ticked(),
             logged,
+            zones: self.marked(),
         }
     }
 
@@ -827,6 +834,7 @@ impl ActiveGuide {
     pub fn set_marks(&mut self, marks: &HighlightMarks) {
         self.set_ticked(&marks.ticked);
         self.logged = marks.logged.iter().cloned().collect();
+        self.set_marked(&marks.zones);
     }
 
     /// The player ticked (or unticked) highlight `id` in the Guide tab.

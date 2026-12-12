@@ -36,8 +36,11 @@ struct Run {
 
 impl Run {
     fn new() -> Self {
+        // A confirmed character (the shell's job; `without_a_known_character_…` tests none).
+        let mut guide = ActiveGuide::new();
+        guide.set_owner_known(true);
         Self {
-            guide: ActiveGuide::new(),
+            guide,
             cfg: Config::default(),
             now: 1_000,
             build: Vec::new(),
@@ -180,7 +183,8 @@ fn the_backfill_updates_the_state_but_never_prompts() {
     assert_eq!(v.act, Some(1));
     assert_eq!(v.level, Some(4));
     let clearfell = v.zones.iter().find(|z| z.area == "Clearfell").unwrap();
-    assert!(clearfell.done && clearfell.tasks.iter().all(|t| t.done));
+    // The route is behind Clearfell; its tasks are checked by the player only.
+    assert!(clearfell.done && clearfell.tasks.iter().all(|t| !t.done));
     assert!(
         v.zones
             .iter()
@@ -1425,4 +1429,37 @@ fn a_zone_never_completed_shows_every_to_do_unmarked() {
             "{zone}"
         );
     }
+}
+
+#[test]
+fn a_zone_marked_by_one_character_is_not_marked_for_another() {
+    let mut store = MemoryMarks::default();
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert_eq!(r.guide.marks().zones, vec!["Clearfell".to_string()]);
+    store.save("char-a", &r.guide.marks());
+    // Character B logs in (the shell loads B's marks) and enters Clearfell: a pill, and
+    // nothing checked in the zone list or the highlights.
+    r.live(&["Async connecting to sjc01.login.pathofexile2.com:20481"]);
+    r.guide.set_marks(&store.load("char-b"));
+    r.now += 3_600;
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(kinds(&p).contains(&"zone"), "{p:?}");
+    let view = r.guide.view();
+    let clearfell = view.zones.iter().find(|z| z.area == "Clearfell").unwrap();
+    assert!(clearfell.tasks.iter().all(|t| !t.done));
+    assert!(r.guide.highlights_of("Clearfell").iter().all(|h| !h.done));
+    // Character A again: the ✓ comes back.
+    r.guide.set_marks(&store.load("char-a"));
+    assert_eq!(r.guide.marks().zones, vec!["Clearfell".to_string()]);
+}
+
+#[test]
+fn the_zone_check_without_a_known_character_marks_nothing() {
+    let mut r = Run::new();
+    r.guide.set_owner_known(false);
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert_eq!(r.guide.marks(), HighlightMarks::default());
 }
