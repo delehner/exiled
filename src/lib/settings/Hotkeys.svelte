@@ -17,12 +17,11 @@
 
   const saveHotkeys = (hotkeys: Hotkeys) => save({ ...settings, hotkeys });
 
-  type Flag = "hotkey_check_price" | "hotkey_show_listings" | "hotkey_open_craft" | "hotkey_update_wealth";
+  type Flag = "hotkey_check_price" | "hotkey_show_listings" | "hotkey_update_wealth";
   /** `sends`: a press runs one trade search (Privacidade's trade setting must be on). */
   const WITH_F2: { key: Flag; icon: LucideName; label: MessageKey; sends?: boolean }[] = [
     { key: "hotkey_check_price", icon: "coins", label: "settings.hotkeyActions.price", sends: true },
     { key: "hotkey_show_listings", icon: "list", label: "settings.hotkeyActions.listings", sends: true },
-    { key: "hotkey_open_craft", icon: "hammer", label: "settings.hotkeyActions.craft" },
     { key: "hotkey_update_wealth", icon: "chart-pie", label: "settings.hotkeyActions.wealth" },
   ];
   const setFlag = (key: Flag, on: boolean) => save({ ...settings, [key]: on } as Settings);

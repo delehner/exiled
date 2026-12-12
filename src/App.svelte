@@ -125,7 +125,8 @@
    * A press (its first event) shows the item view, whatever view was open, and starts only
    * the actions the player turned on in the settings: by default the press just selects
    * the item. The price and the wealth count are run by the backend on the press; the
-   * listings and the craft view are opened here, once, when the press arrives.
+   * listings are opened here, once, when the press arrives. A press never opens another
+   * view: craft is the item view's "Craftar" button (change f2-item-overview).
    */
   function onCheck(event: CheckEvent) {
     check = event;
@@ -147,9 +148,6 @@
         "item" in event && settings.hotkey_show_listings && CRAFTABLE.includes(event.item.rarity);
       resetHub(pricing, wantsListings && pricing);
       if (wantsListings && !pricing) loadListings("listings");
-      if ("item" in event && settings.hotkey_open_craft && CRAFTABLE.includes(event.item.rarity)) {
-        navigate({ view: "craft", target: { kind: "last_checked" } });
-      }
       return;
     }
     if (event.status === "priced" || event.status === "no_price") {
