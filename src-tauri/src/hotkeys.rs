@@ -239,6 +239,13 @@ impl Registry {
                 }
             }
         }
+        if !bound.is_empty() {
+            let keys: Vec<String> = bound
+                .iter()
+                .map(|(shortcut, action)| format!("{shortcut} {}", action.label()))
+                .collect();
+            log::info!("hotkeys registered: {}", keys.join(", "));
+        }
         *self.bound.write().unwrap_or_else(PoisonError::into_inner) = bound;
         *self.issues.write().unwrap_or_else(PoisonError::into_inner) = issues.clone();
         issues

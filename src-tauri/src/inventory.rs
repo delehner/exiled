@@ -943,8 +943,7 @@ pub fn on_gear_values_hotkey(app: &AppHandle) {
         };
         let shown = {
             let _guard = state.save_lock.lock().await;
-            let mut next = state.settings();
-            next.show_gear_values = !next.show_gear_values;
+            let next = state.settings().with_gear_values_toggled();
             let shown = next.show_gear_values;
             if let Err(e) = write(&state, next).await {
                 // Not saved, so not changed: say nothing that is not true.
