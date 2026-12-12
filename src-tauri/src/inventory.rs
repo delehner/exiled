@@ -165,23 +165,30 @@ pub struct PressSpot {
     cursor: (f64, f64),
 }
 
-/// The press's [`PressSpot`], when the icons are on and the game is in front.
-pub fn press_spot(app: &AppHandle, state: &State) -> Option<PressSpot> {
-    if !state.settings().inventory_icons {
-        return None;
-    }
+/// The press's [`PressSpot`], when the game is in front: the cursor (`GetCursorPos`, read
+/// only) and the game's client area. Taken whether or not the icons are on: it also tells
+/// whether the item is equipped (change `gear-equipped-only`).
+pub fn press_spot(app: &AppHandle) -> Option<PressSpot> {
     let Some(client) = game::client_rect() else {
-        log::info!("inventory: press not remembered: the game is not in front");
+        log::info!("inventory: press place unknown: the game is not in front");
         return None;
     };
     let Ok(cursor) = app.cursor_position() else {
-        log::info!("inventory: press not remembered: no cursor position");
+        log::info!("inventory: press place unknown: no cursor position");
         return None;
     };
     Some(PressSpot {
         client,
         cursor: (cursor.x, cursor.y),
     })
+}
+
+/// Where the press was for saving gear (`domain::inventory::press_place`): an equipment slot
+/// only with a calibration of this client size; unknown without the game in front.
+pub fn press_place(spot: Option<PressSpot>, calibrations: &[Calibration]) -> geo::PressPlace {
+    let place = geo::press_place(spot.map(|s| s.client), spot.map(|s| s.cursor), calibrations);
+    log::debug!("inventory: press place {place:?}");
+    place
 }
 
 /// The F2 press `id` read `item`: remembers it at the inventory cell or equipment slot under
@@ -567,11 +574,15 @@ fn show(app: &AppHandle) -> bool {
     let settings = state.settings();
     let grid = geo::grid(client, &settings.inventory_calibration);
     let area = grid.icons_area().rect();
+    // The equipped values hotkey hides the equipment slots' icons (change
+    // `gear-equipped-only`).
+    let values = settings.show_gear_values;
     let mut icons: Vec<hud::Icon> = lock(&inv.entries)
         .get(&key(&state))
         .map(|entries| {
             entries
                 .iter()
+                .filter(|e| geo::icon_shows(e.place, values))
                 .map(|e| hud::Icon {
                     id: Some(e.data.id),
                     slot: None,
@@ -595,7 +606,9 @@ fn show(app: &AppHandle) -> bool {
                 .collect()
         })
         .unwrap_or_default();
-    icons.extend(gear_icons(&state, &grid, area, &pressed));
+    if values {
+        icons.extend(gear_icons(&state, &grid, area, &pressed));
+    }
     if icons.is_empty() {
         log::debug!("inventory: nothing remembered, no icon to show");
         return false;
@@ -872,6 +885,43 @@ pub async fn inventory_calibration_reset(
     write(&state, next).await
 }
 
+/// The equipped values hotkey (`hotkey::Action::GearValues`, change `gear-equipped-only`):
+/// flips whether the equipment slots' values show, saves it in `settings.json`, and says
+/// "Values: on/off" in a toast. Sends nothing to the game and reads nothing.
+pub fn on_gear_values_hotkey(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(state) = app.try_state::<Arc<State>>().map(|s| s.inner().clone()) else {
+            return;
+        };
+        let shown = {
+            let _guard = state.save_lock.lock().await;
+            let mut next = state.settings();
+            next.show_gear_values = !next.show_gear_values;
+            let shown = next.show_gear_values;
+            if let Err(e) = write(&state, next).await {
+                // Not saved, so not changed: say nothing that is not true.
+                log::warn!("equipped values: {e}");
+                return;
+            }
+            shown
+        };
+        log::info!("equipped values {}", if shown { "shown" } else { "hidden" });
+        hud::toast(
+            &app,
+            if shown {
+                hud::Toast::ValuesOn
+            } else {
+                hud::Toast::ValuesOff
+            },
+        );
+        // The icons come back with the new choice once the toast fades.
+        if let Some(inv) = inventory(&app) {
+            inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+}
+
 /// **Clear**: forgets the remembered items.
 #[tauri::command]
 pub fn inventory_clear(app: AppHandle) {
@@ -917,6 +967,8 @@ pub fn inventory_open(
             if let Some(e) = entries.values_mut().flatten().find(|e| e.data.id == id) {
                 e.data.id = check_id;
             }
+            // The item that press saved as gear follows the new id for its price.
+            state.gear.repoint_pressed(id, check_id);
         }
         inv.entries_gen.fetch_add(1, Ordering::SeqCst);
         log::info!(
@@ -934,6 +986,7 @@ pub fn inventory_open(
                 item,
                 pricing: result.is_some(),
                 stored: true,
+                gear: None,
             },
         );
         if let Some(result) = result {

@@ -168,7 +168,7 @@
         </div>
       {:else if gear.notice}
         <p class="row" role="status">
-          <Chip tone="warn" glyph="!" caps={false}>{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : t("gear.finishedHint")}</Chip>
+          <Chip tone="warn" glyph="!" caps={false}>{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : gear.notice === "not_equipped" ? t("gear.notEquipped") : gear.notice === "uncalibrated" ? t("gear.uncalibrated") : t("gear.finishedHint")}</Chip>
         </p>
       {/if}
 

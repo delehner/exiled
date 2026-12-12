@@ -61,10 +61,12 @@
     loadGem();
   });
 
-  const ERRORS: Record<string, "kind.err.noCharacter" | "kind.err.misfit" | "kind.err.noItem"> = {
+  const ERRORS: Record<string, "kind.err.noCharacter" | "kind.err.misfit" | "kind.err.noItem" | "gear.notEquipped" | "gear.uncalibrated"> = {
     no_character: "kind.err.noCharacter",
     misfit: "kind.err.misfit",
     no_item: "kind.err.noItem",
+    not_equipped: "gear.notEquipped",
+    uncalibrated: "gear.uncalibrated",
   };
 
   async function run(cmd: string, args: Record<string, unknown>, done: string) {

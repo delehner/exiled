@@ -57,6 +57,11 @@ pub struct Settings {
     /// taken or sent: `inventory.rs`) shows the mini HUD's arrow and price on the inventory
     /// cells of the items pressed with F2 this session. On by default.
     pub inventory_icons: bool,
+    /// The values of the equipped items (the icons over the inventory's equipment slots)
+    /// are shown; the equipped values hotkey (`hotkeys.gear_values`, default F10) flips it
+    /// (change `gear-equipped-only`). Only that hotkey changes it, never a settings save.
+    /// On by default.
+    pub show_gear_values: bool,
     /// "Active guide" (change `active-guide`): short prompts in the mini HUD from what the
     /// game log shows (zone, level, reminders, maps). Needs **Read game log** on. On by
     /// default, each category too.
@@ -333,6 +338,7 @@ impl Default for Settings {
             vendor_hotkey: false,
             f2_opens: F2Opens::Mini,
             inventory_icons: true,
+            show_gear_values: true,
             active_guide: ActiveGuideSettings::default(),
             inventory_key: hotkey::watch::DEFAULT_INVENTORY_KEY.into(),
             inventory_calibration: Vec::new(),
@@ -513,13 +519,15 @@ mod tests {
                 "vendor_hotkey": false,
                 "f2_opens": "mini",
                 "inventory_icons": true,
+                "show_gear_values": true,
                 "inventory_key": "I",
                 "inventory_calibration": [],
                 "hotkeys": {
                     "price_check": "F2",
                     "toggle_overlay": "F3",
                     "click_through": "F4",
-                    "vendor_search": "F6"
+                    "vendor_search": "F6",
+                    "gear_values": "F10"
                 },
                 "hotkey_defaults_version": 2,
                 "assistant_provider": "anthropic",
@@ -847,6 +855,23 @@ mod tests {
     }
 
     #[test]
+    fn equipped_values_are_shown_by_default_and_the_toggle_is_kept() {
+        assert!(Settings::default().show_gear_values);
+        // A file from before the toggle shows them.
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(s.show_gear_values);
+        // Turned off, saved and read back.
+        let dir = temp_dir("gear-values");
+        let file = path(&dir);
+        let off = Settings {
+            show_gear_values: false,
+            ..Settings::default()
+        };
+        save(&file, &off).unwrap();
+        assert!(!load(&file).show_gear_values);
+    }
+
+    #[test]
     fn f2_opens_reads_unknown_values_as_the_mini_hud() {
         let s: Settings = serde_json::from_str(r#"{"f2_opens":"overlay"}"#).unwrap();
         assert_eq!(s.f2_opens, F2Opens::Overlay);
@@ -875,6 +900,7 @@ mod tests {
             vendor_hotkey: true,
             f2_opens: F2Opens::Overlay,
             inventory_icons: false,
+            show_gear_values: false,
             active_guide: ActiveGuideSettings {
                 enabled: false,
                 zone: true,
@@ -895,6 +921,7 @@ mod tests {
                 toggle_overlay: None,
                 click_through: Some("F7".into()),
                 vendor_search: Some("Alt+V".into()),
+                gear_values: Some("F11".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,

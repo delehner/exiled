@@ -104,6 +104,10 @@ enum CheckEvent {
         /// Craft), so nothing is searched again. Left out when `false`.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         stored: bool,
+        /// A press on an equipment slot: saved in the active character's gear, or not
+        /// because none is active (change `gear-equipped-only`). Left out otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gear: Option<gear::GearNote>,
     },
     Priced {
         item: item_parser::Item,
@@ -207,6 +211,16 @@ impl State {
     /// [`State::set_last_quote`]. `None` (no item found) clears it. Either way the Craft
     /// view's searches for the old item no longer apply.
     fn set_last_check(&self, item: Option<item_parser::Item>) -> u64 {
+        self.set_last_check_at(item, domain::inventory::PressPlace::Unknown)
+    }
+
+    /// [`State::set_last_check`] with where the press was (`place`): "Use as my current
+    /// item" takes only an item pressed on its equipment slot (change `gear-equipped-only`).
+    fn set_last_check_at(
+        &self,
+        item: Option<item_parser::Item>,
+        place: domain::inventory::PressPlace,
+    ) -> u64 {
         let id = self.check_seq.fetch_add(1, Ordering::SeqCst) + 1;
         *self
             .last_check
@@ -215,6 +229,7 @@ impl State {
             id,
             item,
             quote: None,
+            place,
         });
         self.crafting.on_check();
         id
@@ -280,6 +295,8 @@ struct LastCheck {
     id: u64,
     item: item_parser::Item,
     quote: Option<pricing::Quote>,
+    /// Where the press was: an equipment slot, the bag, elsewhere or unknown.
+    place: domain::inventory::PressPlace,
 }
 
 impl LastCheck {
@@ -324,6 +341,7 @@ pub fn run() {
                         Some(hotkey::Action::ToggleOverlay) => on_toggle_overlay(app),
                         Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
                         Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
+                        Some(hotkey::Action::GearValues) => inventory::on_gear_values_hotkey(app),
                         None => {}
                     }
                     // Minimized while the action ran: what it showed hides too.
@@ -702,6 +720,7 @@ fn saved_hotkeys(app: &AppHandle) -> hotkey::Hotkeys {
             toggle_overlay: None,
             click_through: None,
             vendor_search: None,
+            gear_values: None,
         },
         |state| state.settings().registered_hotkeys(),
     )
@@ -845,6 +864,8 @@ async fn set_settings(
     settings.loot_filter = state.settings().loot_filter;
     // The inventory calibration only changes through its own commands (`inventory.rs`).
     settings.inventory_calibration = state.settings().inventory_calibration;
+    // The equipped values only change with their hotkey (`inventory.rs`).
+    settings.show_gear_values = state.settings().show_gear_values;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -1317,12 +1338,15 @@ fn price_check(app: &AppHandle) {
     let state = app.state::<Arc<State>>().inner().clone();
     // The inventory cell's inputs, now: once the overlay or the badge shows, the game may
     // no longer be in front.
-    let spot = inventory::press_spot(app, &state);
+    let spot = inventory::press_spot(app);
+    // Whether the item is equipped, from the same cursor read (change `gear-equipped-only`):
+    // only a press on an equipment slot of a calibrated panel saves gear.
+    let place = inventory::press_place(spot, &state.settings().inventory_calibration);
 
     // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
     // view, or the slot a guided gear capture is waiting for (`gear.rs`).
     let effect = std::cell::RefCell::new(Vec::new());
-    let routed = state.gear.route(app, || {
+    let routed = state.gear.route(app, place, || {
         let text =
             capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
         let preferred = state.settings().game_language;
@@ -1405,8 +1429,10 @@ fn price_check(app: &AppHandle) {
     };
 
     // Before the `check` event, so a view opened from it already reads this item.
-    let check_id = state.set_last_check(Some(item.clone()));
+    let check_id = state.set_last_check_at(Some(item.clone()), place);
     let settings = state.settings();
+    // An item pressed on an equipment slot goes into the active character's gear, no click.
+    let gear = state.gear.save_pressed(app, &state, place, &item, check_id);
     // The badge shows a price: in mini mode the press also looks up the poe2scout and
     // poe.ninja prices; a trade search still needs "Check the price" on.
     let pricing = settings.hotkey_check_price || (mini && hud::prices_without_trade(&item));
@@ -1421,6 +1447,7 @@ fn price_check(app: &AppHandle) {
             item: item.clone(),
             pricing,
             stored: false,
+            gear,
         },
     );
 
@@ -1461,6 +1488,7 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
         let stack = item.stack_size.as_ref().map(|s| s.current);
+        let priced = item.clone();
         let event = price_event(&state, item).await;
         let quote = match &event {
             CheckEvent::Priced { quote, .. } => Some((**quote).clone()),
@@ -1468,6 +1496,10 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
         };
         if let Some(quote) = &quote {
             state.set_last_quote(check_id, quote.clone());
+            // The item this press saved as gear takes its price.
+            state
+                .gear
+                .price_pressed(check_id, &priced, quote.to_price(None));
         }
         // The mini HUD's badge of this press, if it shows one.
         hud::price(window.app_handle(), &state, check_id, quote, stack);
