@@ -1199,9 +1199,28 @@ fn done(p: &Prompt, id: &str) -> bool {
     p.highlights.iter().any(|h| h.id == id && h.done)
 }
 
+/// The data with a death line for The Bloated Miller (`riverbank:boss`), as launch day
+/// adds them: the shipped data has no boss pattern until the death lines are confirmed.
+fn with_death_line(r: &mut Run) {
+    let mut campaign = r.guide.campaign.clone();
+    let z = campaign.find("The Riverbank").expect("The Riverbank");
+    let boss = campaign.zones[z]
+        .highlights
+        .iter_mut()
+        .find(|h| h.id == "riverbank:boss")
+        .expect("riverbank:boss");
+    boss.done_when = vec![super::data::DoneWhen {
+        npc: Some("The Bloated Miller".into()),
+        says: Some("at last".into()),
+        ..Default::default()
+    }];
+    r.guide.campaign = Box::leak(Box::new(campaign));
+}
+
 #[test]
-fn a_boss_line_checks_the_to_do_off_while_the_zone_stays_the_same() {
+fn a_boss_death_line_checks_the_to_do_off_while_the_zone_stays_the_same() {
     let mut r = Run::new();
+    with_death_line(&mut r);
     let p = r.live(&[": You have entered The Riverbank."]);
     let mut pump = Pump::default();
     pump.queue.push(r.now, p[0].clone());
@@ -1216,11 +1235,12 @@ fn a_boss_line_checks_the_to_do_off_while_the_zone_stays_the_same() {
         "Count Geonor: Not here.",
     ]);
     assert_eq!(pump.refresh_current(&r.guide), None);
-    // The boss speaks: done, and the pill on screen gets the new state (same pill id).
-    assert!(
-        r.live(&["The Bloated Miller: More meat for the grinder!"])
-            .is_empty()
-    );
+    // The boss's opening line: not done yet (the fight has not even started).
+    r.live(&["The Bloated Miller: More meat for the grinder!"]);
+    assert_eq!(pump.refresh_current(&r.guide), None);
+    assert!(r.guide.marks().logged.is_empty());
+    // Its death line: done, and the pill on screen gets the new state (same pill id).
+    assert!(r.live(&["The Bloated Miller: Rest... at last."]).is_empty());
     let (id, now) = pump.refresh_current(&r.guide).expect("updated in place");
     assert_eq!(id, 1);
     assert!(done(&now, "riverbank:boss"));
@@ -1232,24 +1252,26 @@ fn a_boss_line_checks_the_to_do_off_while_the_zone_stays_the_same() {
 #[test]
 fn a_line_in_another_zone_completes_nothing_there() {
     let mut r = Run::new();
+    with_death_line(&mut r);
     r.live(&[
         ": You have entered Clearfell.",
-        "The Bloated Miller: Grind!",
+        "The Bloated Miller: At last.",
     ]);
     assert!(r.guide.marks().logged.is_empty());
     r.live(&[": You have entered The Riverbank."]);
     let marks = r.guide.marks();
     assert!(marks.logged.is_empty());
-    r.live(&["The Bloated Miller: Grind!"]);
+    r.live(&["The Bloated Miller: At last."]);
     assert_eq!(r.guide.marks().logged, vec!["riverbank:boss".to_string()]);
 }
 
 #[test]
 fn a_click_ticks_or_unticks_any_to_do_and_wins_over_the_log() {
     let mut r = Run::new();
+    with_death_line(&mut r);
     r.live(&[
         ": You have entered The Riverbank.",
-        "The Bloated Miller: Grind!",
+        "The Bloated Miller: At last.",
     ]);
     let boss = |g: &ActiveGuide| {
         g.highlights_of("The Riverbank")
@@ -1274,9 +1296,10 @@ fn a_click_ticks_or_unticks_any_to_do_and_wins_over_the_log() {
 fn marks_persist_per_character_through_the_store() {
     let mut store = MemoryMarks::default();
     let mut r = Run::new();
+    with_death_line(&mut r);
     r.live(&[
         ": You have entered The Riverbank.",
-        "The Bloated Miller: Grind!",
+        "The Bloated Miller: At last.",
     ]);
     r.guide.tick_highlight("riverbank:mechanic", true);
     store.save("char-a", &r.guide.marks());

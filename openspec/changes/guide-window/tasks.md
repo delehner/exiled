@@ -15,5 +15,5 @@
 
 ## 3. Fechamento
 
-- [ ] 3.1 No lançamento: conferir as falas dos chefes (`docs/launch-day.md`) e tirar `verify`
+- [ ] 3.1 No lançamento: capturar a fala de morte de cada chefe (`docs/launch-day.md`) e acrescentar o `done_when` com `says`
 - [ ] 3.2 No jogo: F7, mover, painel vertical e marcação ao vivo (checklist em `docs/launch-day.md`)
