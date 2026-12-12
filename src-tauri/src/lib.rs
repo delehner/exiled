@@ -31,6 +31,7 @@
 
 mod active_guide;
 mod agent;
+mod build_export;
 mod builds;
 mod capture;
 mod crafting;
@@ -199,6 +200,8 @@ struct State {
     launcher_place: overlay::PendingPlace,
     /// Dictionaries for item text from other client languages (`item_text.rs`).
     item_text: item_text::ItemText,
+    /// The Build view's "Export .build": the game ids and the last folder (`build_export.rs`).
+    build_export: build_export::BuildExport,
 }
 
 impl State {
@@ -391,6 +394,7 @@ pub fn run() {
                 overlay_place: overlay::PendingPlace::default(),
                 launcher_place: overlay::PendingPlace::default(),
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
+                build_export: build_export::BuildExport::new(&app.path().app_cache_dir()?),
             });
             state.pricer.load_pins(pins::load(&config_dir));
             state.pricer.seed_leagues(league::load_saved(&config_dir));
@@ -421,6 +425,7 @@ pub fn run() {
                 log_state.game_log.apply(&log_app, &log_state.settings());
             });
             league::start(app.handle().clone(), state.clone());
+            build_export::start(state.clone());
             let warm = state.clone();
             tauri::async_runtime::spawn(async move {
                 let state = warm;
@@ -573,6 +578,9 @@ pub fn run() {
             guide::get_guide,
             guide::set_guide_level,
             guide::save_build_file,
+            build_export::copy_build_code,
+            build_export::export_build_file,
+            build_export::open_build_export_folder,
             filter::filter_folder_status,
             filter::filter_set_folder,
             filter::filter_list,

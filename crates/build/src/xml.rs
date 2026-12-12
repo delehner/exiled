@@ -165,6 +165,7 @@ fn parse_group(group: Node) -> Result<SkillGroup, DecodeError> {
     Ok(SkillGroup {
         label: str_attr(group, "label"),
         slot: str_attr(group, "slot"),
+        source: str_attr(group, "source"),
         // PoB: older files used `active` instead of `enabled`.
         enabled: attr(group, "enabled") == Some("true") || attr(group, "active") == Some("true"),
         main_active_skill: lenient_num_attr(group, "mainActiveSkill"),

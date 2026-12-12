@@ -107,6 +107,9 @@ pub struct SkillGroup {
     pub label: Option<String>,
     /// Item slot that grants the group, when it comes from an item.
     pub slot: Option<String>,
+    /// What grants the group when it is not socketed gems (`source`), e.g.
+    /// "Tree:38601", "Item:20:Agony Idol, Absent Amulet" or "Explode".
+    pub source: Option<String>,
     pub enabled: bool,
     /// 1-based index of the main active skill within the group.
     pub main_active_skill: Option<u32>,

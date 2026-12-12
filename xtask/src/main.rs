@@ -13,10 +13,13 @@
 //!
 //! - `cargo xtask item-text --out <dir>` builds the dictionaries for item text copied from
 //!   a game client in another language, from the official trade sites (`item_text.rs`).
+//! - `cargo xtask build-export-data --out <dir>` exports the game ids the Build Planner
+//!   export checks against (`build_export_data.rs`, manifest in `data/build-export/`).
 //!
 //! Only the fields the engine needs are kept (ids, levels, groups, tags, stat ranges, mod
 //! text).
 
+mod build_export_data;
 mod essences;
 mod item_text;
 
@@ -48,6 +51,7 @@ fn main() -> ExitCode {
         Some("crafting-data") => parse(&args[1..]).and_then(|o| generate(&o)),
         Some("crafting-publish") => publish(&args[1..]),
         Some("item-text") => item_text::run(&args[1..]),
+        Some("build-export-data") => build_export_data::run(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -63,6 +67,7 @@ const USAGE: &str = "usage:
   cargo xtask crafting-data --id <league> [--out data/<league>] [--repoe-dir <dir>] [--cache <dir>] [--date YYYY-MM-DD] [--essences fetch|<tables dir>]
   cargo xtask crafting-publish --out <dir> [--cache <dir>] [--date YYYY-MM-DD] [--essences fetch|<tables dir>]
   cargo xtask item-text --out <dir> [--from <dir>] [--date YYYY-MM-DD] [--dat fetch|<tables dir>]
+  cargo xtask build-export-data --out <dir> [--patch <x.y.z.w>] [--dat fetch|<tables dir>] [--check]
 
 --essences fetch exports the essence tables of the league's dat_patch from GGG's patch CDN
 with npx pathofexile-dat (Node needed) into the cache; <tables dir> reads an existing export.

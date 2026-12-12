@@ -83,7 +83,7 @@ Player sends a message → shell creates `TurnBudget::for_user_message(TurnLimit
 
 ### 3.5 Loot filter
 
-`crates/filter` (pure) + `src-tauri/src/filter.rs`. The shell reads the player's filter (only from the folder confirmed in `settings.loot_filter`, through `filter::store`) or NeverSink's cached file (pinned commit and SHA-256, `filter::neversink`), asks `Pricer::price_lists` for poe2scout prices and the active build for its `BuildProfile`, and calls `filter::generate` (blocks) and `filter::compose` (header + blocks + a copy of the original, read back before it is offered). `filter_save` hands the text to the shared guarded writer `fs_save.rs` (native Save dialog, new file only; the same writer as the guide's `.build`). The feature never sends input to the game and never selects or reloads a filter; the agent has no filter tool (`ToolName` has none). Not in 1.0: GGG's Item Filters API (OAuth, `account:item_filter`), planned for 1.1.
+`crates/filter` (pure) + `src-tauri/src/filter.rs`. The shell reads the player's filter (only from the folder confirmed in `settings.loot_filter`, through `filter::store`) or NeverSink's cached file (pinned commit and SHA-256, `filter::neversink`), asks `Pricer::price_lists` for poe2scout prices and the active build for its `BuildProfile`, and calls `filter::generate` (blocks) and `filter::compose` (header + blocks + a copy of the original, read back before it is offered). `filter_save` hands the text to the shared guarded writer `fs_save.rs` (native Save dialog, new file only; the same writer as the guide's **Save .build** and the Build view's **Export .build**). The feature never sends input to the game and never selects or reloads a filter; the agent has no filter tool (`ToolName` has none). Not in 1.0: GGG's Item Filters API (OAuth, `account:item_filter`), planned for 1.1.
 
 ## 4. Agent tools
 
@@ -183,6 +183,8 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 | Loot filter: list/read folder (after the player confirmed it) | — | — | — | — | nothing (read-only, bounded) |
 | Loot filter: download NeverSink's (click) | — | — | — | — | one HTTPS GET to `raw.githubusercontent.com` (pinned commit and SHA-256), nothing about the player |
 | Loot filter: Save filter (click, Save dialog) | — | — | — | snapshot | nothing; one new `.filter` file where the player confirms; the game is never told (the player selects and reloads it) |
+| Copy PoB code (Build view, click) | — | our text written (the imported build's code), never during a hotkey press | — | — | nothing |
+| Export .build (Build view, click, Save dialog) | — | — | — | — | nothing; one `.build` file where the player confirms (the game's Build Planner folder by default). At startup, one HTTPS GET of the pinned export ids from our site (`updates/data/build-export/`, SHA-256 checked), nothing about the player |
 | Open FilterBlade (click) | — | — | — | — | the browser opens a fixed URL; exiled sends nothing |
 | Log watcher (setting on) | — | — | — | — | nothing |
 | Agent message | — | — | ≤ 1 + 1 with permit | snapshot | the message, tool outputs (build, items, prices) to the player's LLM provider; level, class/ascendancy and zone only with the log sharing opt-in |
