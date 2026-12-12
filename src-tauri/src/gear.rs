@@ -667,6 +667,16 @@ impl Gear {
             .collect()
     }
 
+    /// The league's characters (name, class, level, last played) for the in-game "which
+    /// character?" question (change `auto-reconfirm-character`): the player's own only.
+    pub fn recent_roster(&self) -> Vec<(String, String, Option<u32>, u64)> {
+        lock(&self.inner)
+            .store
+            .roster()
+            .map(|c| (c.name.clone(), c.class.clone(), c.level, c.updated_at))
+            .collect()
+    }
+
     /// The saved record of `name`: its class and level.
     pub fn record(&self, name: &str) -> Option<(String, Option<u32>)> {
         lock(&self.inner)

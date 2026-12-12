@@ -18,7 +18,7 @@
     border-radius: var(--radius);
     background: var(--surface-sunken);
     font-family: var(--font-ui);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-body);
     font-weight: 400;
     letter-spacing: 0;
     line-height: var(--line-height);

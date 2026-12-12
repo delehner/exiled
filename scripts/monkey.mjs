@@ -85,6 +85,44 @@ const VIEWS = [
   ["settings-privacy", "view=settings&section=privacy&locale=ja"],
   ["settings-assistant", "view=settings&section=assistant&locale=ko"],
   ["settings-about", "view=settings&section=about&locale=zh-CN"],
+  // ── sweep 1: Craft (chunk 1 of the v2 sweep adds its views here) ──
+  // Craft in the v2 standard: the target as toggle rows, "Ajustes do plano" folded, the plans
+  // as cards with the steps folded; the start tiles (last checked, build slot, custom).
+  ["craft-v2", "view=craft&locale=pt-BR"],
+  ["craft-v2-pseudo", "view=craft&locale=pseudo"],
+  ["craft-start-v2", "view=craft-start&locale=ko"],
+  // ── sweep 2: Preço internals, loot filter, in-game windows (chunk 2) ──
+  // The search filters at 520 px (no sideways scroll), listings in another locale, kind actions,
+  // the stack pin and the loot filter in long-text locales; the mini HUD's pill, toast and icons.
+  ["price-filters-pseudo", "view=price&panel=filters&locale=pseudo"],
+  ["listings-es", "view=price&panel=listings&locale=es"],
+  ["price-gem", "view=price&item=gem&locale=ru"],
+  ["price-omen", "view=price&item=omen&locale=pt-BR"],
+  ["filter-pseudo", "view=filter&locale=pseudo"],
+  ["hud-pill", "view=hud&hud=upgrade&locale=pt-BR"],
+  ["hud-toast", "view=hud&hud=toast-fail&locale=ja"],
+  ["hud-inventory", "view=hud&hud=inventory&locale=pt-BR"],
+  ["hud-calibrate", "view=hud&hud=calibrate&locale=ko"],
+  // "Which character?" in game after a login (change auto-reconfirm-character), and the strip
+  // saying the question is open.
+  ["hud-pick", "view=hud&hud=pick&locale=pt-BR"],
+  ["hud-pick-pseudo", "view=hud&hud=pick&locale=pseudo"],
+  ["character-ask", "view=character&gear=neutral&ask=1&locale=pt-BR"],
+  // ── sweep 3: Personagem, Guia, Ajustes leftovers, IA (chunk 3) ──
+  // Equip. with the build and the current gear (cost total, tiers, compare), the capture walk in
+  // another language, the upgrades with Como/Vendedor, the terms rows, the IA screens, Guia levels.
+  ["sweep3-equip-both", "view=character&sub=gear&gear=both&locale=pt-BR"],
+  ["sweep3-capture", "view=character&sub=gear&gear=walk&locale=ru"],
+  ["sweep3-capture-mismatch", "view=character&sub=gear&gear=mismatch&locale=en"],
+  ["sweep3-upgrades", "view=character&sub=upgrades&gear=saved&locale=pt-BR"],
+  ["sweep3-build", "view=character&sub=build&gear=saved&locale=zh-CN"],
+  ["sweep3-terms", "view=character&gear=saved&telemetry=ask&locale=es"],
+  ["sweep3-agent", "view=agent&locale=pt-BR"],
+  ["sweep3-privacy", "view=settings&section=privacy&locale=pseudo"],
+  ["sweep3-assistant", "view=settings&section=assistant&locale=pt-BR"],
+  ["sweep3-guide-levels", "view=guide&guide=map&locale=pt-BR"],
+  ["sweep3-guide-neutral", "view=guide&who=none&gear=neutral&locale=pt-BR"],
+  ["sweep3-update", "view=character&gear=saved&update=available&locale=ja"],
   // ── outside the overlay window (unchanged by the redesign) ──
   ["launcher", "view=launcher&locale=pt-BR"],
   // The zone guide window (change guide-window): the pill and the vertical panel, locked and

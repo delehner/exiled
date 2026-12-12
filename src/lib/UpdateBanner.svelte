@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "./i18n/index.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   // Update banner (ADR 0003): shown when a check finds a newer version. Nothing is
   // downloaded until the player clicks "Install and restart".
   import { listen } from "@tauri-apps/api/event";
@@ -58,39 +59,61 @@
 </script>
 
 {#if !dismissed && (version || note)}
-  <aside class="update" role="status">
+  <!-- A card row like the undo toast: icon, what, one chip, close. -->
+  <aside class="x-card update" role="status">
+    <LucideIcon name={version ? "download" : "info"} size={22} />
+    <span class="text">
+      {#if version}<span>{t("update.available", { version })}</span>{/if}
+      {#if note}<span class="note">{note}</span>{/if}
+    </span>
     {#if version}
-      <span class="text">{t("update.available", { version })}</span>
-      <button class="link" onclick={install} disabled={installing}>
-        {installing ? t("update.installing") : t("update.install")}
+      <button type="button" class="x-chip go" onclick={install} disabled={installing} title={t("update.install")}>
+        <LucideIcon name="arrow-down-to-line" size={18} />{installing ? t("update.installing") : t("update.install")}
       </button>
     {/if}
-    {#if note}<span class="note">{note}</span>{/if}
-    <button class="close" onclick={() => (dismissed = true)} aria-label={t("common.dismiss")} disabled={installing}>×</button>
+    <button type="button" class="close" onclick={() => (dismissed = true)} aria-label={t("common.dismiss")} title={t("common.dismiss")} disabled={installing}>
+      <LucideIcon name="x" size={18} />
+    </button>
   </aside>
 {/if}
 
 <style>
   .update {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 8px;
-    padding: 4px 8px;
-    font-size: var(--fs-sm);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-lg);
-    background: var(--chip-bg);
+    gap: var(--gap-3);
+    margin-bottom: var(--gap-3);
+    padding: 6px 6px 6px var(--gap-3);
+    border-color: var(--primary);
+  }
+  .update > :global(svg) {
+    flex: none;
+    color: var(--primary-strong);
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    font-size: var(--fs-body);
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .note {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .go {
+    flex: none;
+    min-height: var(--tap);
   }
   .close {
-    margin-left: auto;
+    flex: none;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    color: var(--text-2);
     background: none;
-    border: none;
-    color: inherit;
-    font-size: var(--fs-lg);
-    line-height: 1;
-    padding: 0 2px;
-    cursor: pointer;
+    border-color: transparent;
   }
 </style>

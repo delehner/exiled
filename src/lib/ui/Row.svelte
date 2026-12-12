@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import Icon, { type IconName } from "../Icon.svelte";
+  import LucideIcon from "./LucideIcon.svelte";
+  import { lucideOf, type AnyIcon } from "./lucide";
 
   // The overlay's list row, with the anatomy of the guide's map pill: a leading icon, a bright
   // title ("Subject · key facts") over a muted detail line, and icon-only actions on the right.
@@ -22,7 +23,7 @@
     class: cls = "",
     ...rest
   }: {
-    icon?: IconName;
+    icon?: AnyIcon;
     lead?: Snippet;
     title?: string | Snippet;
     detail?: string | Snippet;
@@ -49,7 +50,7 @@
 </svelte:element>
 
 {#snippet body()}
-  {#if lead}<span class="lead">{@render lead()}</span>{:else if icon}<span class="lead"><Icon name={icon} size={18} /></span>{/if}
+  {#if lead}<span class="lead">{@render lead()}</span>{:else if icon}<span class="lead"><LucideIcon name={lucideOf(icon)} size={20} /></span>{/if}
   <span class="text">
     {#if title}<span class="title">{#if typeof title === "string"}{title}{:else}{@render title()}{/if}</span>{/if}
     {#if detail}<span class="detail">{#if typeof detail === "string"}{detail}{:else}{@render detail()}{/if}</span>{/if}
@@ -129,8 +130,8 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: var(--ui-icon);
-    min-height: var(--ui-icon);
+    width: 24px;
+    min-height: 24px;
     color: var(--primary);
   }
   .text {
@@ -141,13 +142,13 @@
     min-width: 0;
   }
   .title {
-    font-size: var(--ui-title-fs);
+    font-size: var(--fs-body);
     line-height: 1.3;
     color: var(--ui-title);
     overflow-wrap: anywhere;
   }
   .detail {
-    font-size: var(--ui-detail-fs);
+    font-size: var(--fs-secondary);
     line-height: 1.3;
     color: var(--ui-detail);
     overflow-wrap: anywhere;

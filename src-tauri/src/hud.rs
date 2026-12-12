@@ -64,6 +64,13 @@ const PANEL_SIZE: (f64, f64) = (300.0, 240.0);
 /// The largest guide pill the page may report (logical pixels): a long line, and the
 /// title with every highlight of a busy zone (the vertical panel lists them all).
 const GUIDE_MAX: (f64, f64) = (1200.0, gw::MAX_VERTICAL_HEIGHT);
+/// The "which character?" question's size until the page reports its drawn one
+/// (`hud_pick_fit`), and the largest it may report (change `auto-reconfirm-character`).
+const PICK_SIZE: (f64, f64) = (280.0, 220.0);
+const PICK_MAX: (f64, f64) = (420.0, 480.0);
+/// Where the question's top edge goes, as a share of the game's height (below the zone
+/// name banner, like the guide pill).
+const PICK_TOP: f64 = 0.2;
 /// A pill whose size never arrives is shown at its first size after this long.
 const GUIDE_SHOW_ANYWAY: Duration = Duration::from_millis(500);
 /// Room added to the measured width, so a subpixel difference never cuts the last letter.
@@ -204,6 +211,28 @@ pub enum View {
     },
     /// A prompt of the active guide (`active_guide.rs`).
     Guide(GuidePill),
+    /// "Which character?" after a login the first zone did not recognize
+    /// (`character_prompt.rs`, change `auto-reconfirm-character`).
+    Pick(PickPrompt),
+}
+
+/// The in-game "which character?" question: the player's own characters only (saved
+/// profiles of the league), never another player's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PickPrompt {
+    /// The login it asks about (`Progress::switches`): a newer login is a new question.
+    pub id: u64,
+    /// Most recently played first.
+    pub choices: Vec<PickChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PickChoice {
+    pub name: String,
+    pub class: String,
+    pub level: Option<u32>,
+    /// The login's first zone is this character's last one (the picker's suggestion).
+    pub here: bool,
 }
 
 /// One prompt of the active guide in the HUD.
@@ -226,6 +255,7 @@ pub enum Showing {
     Inventory,
     Calibrate,
     Guide,
+    Pick,
 }
 
 /// The event's payload: the view and the overlay's language (the HUD has no settings of
@@ -397,6 +427,44 @@ impl GuidePlace {
     }
 }
 
+/// Where the "which character?" question goes: centered in the game's client area, its top
+/// at [`PICK_TOP`] of the height. Fitted once to the drawn size, shown once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PickPlace {
+    id: u64,
+    /// Physical pixels.
+    area: ScreenRect,
+    scale: f64,
+    fitted: bool,
+    shown: bool,
+}
+
+impl PickPlace {
+    /// The window for a question drawn `width` × `height` logical pixels (bounded).
+    fn fit(&self, width: f64, height: f64) -> ((i32, i32), (u32, u32)) {
+        let bound = |v: f64, max: f64| {
+            if v.is_finite() {
+                v.ceil().clamp(1.0, max)
+            } else {
+                max
+            }
+        };
+        let (w, h) = physical(
+            (bound(width, PICK_MAX.0), bound(height, PICK_MAX.1)),
+            self.scale,
+        );
+        let (w, h) = (
+            w.min(self.area.width.max(1)),
+            h.min(self.area.height.max(1)),
+        );
+        let x = self.area.x + ((i64::from(self.area.width) - i64::from(w)) / 2) as i32;
+        let below = (f64::from(self.area.height) * PICK_TOP).round() as i32;
+        let room = self.area.height.saturating_sub(h) as i32;
+        let y = self.area.y + below.min(room).max(0);
+        ((x, y), (w, h))
+    }
+}
+
 /// A drag of the guide window that is under way (change `guide-window`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Drag {
@@ -420,6 +488,8 @@ pub struct Hud {
     held: AtomicBool,
     /// The guide pill's place (reset by any other view).
     guide: Mutex<Option<GuidePlace>>,
+    /// The "which character?" question's place (reset by any other view).
+    pick: Mutex<Option<PickPlace>>,
     /// Window moves and resizes this second.
     ops: Mutex<OpBudget>,
     /// The same for the player's drag of the guide window.
@@ -680,6 +750,7 @@ fn set_view(app: &AppHandle, view: View) -> bool {
     }
     *lock(&hud.pill) = PillFit::default();
     *lock(&hud.guide) = None;
+    *lock(&hud.pick) = None;
     *lock(&hud.icons) = IconHits::default();
     hud.held.store(false, Ordering::SeqCst);
     emit(app, &view);
@@ -696,6 +767,7 @@ pub fn showing(app: &AppHandle) -> Option<Showing> {
         View::Inventory { .. } => Showing::Inventory,
         View::Calibrate { .. } => Showing::Calibrate,
         View::Guide(_) => Showing::Guide,
+        View::Pick(_) => Showing::Pick,
     })
 }
 
@@ -775,6 +847,7 @@ pub fn hide(app: &AppHandle) {
         *lock(&hud.current) = None;
         *lock(&hud.pill) = PillFit::default();
         *lock(&hud.guide) = None;
+        *lock(&hud.pick) = None;
         *lock(&hud.icons) = IconHits::default();
         hud.clickable.store(false, Ordering::SeqCst);
         // The guide window locks again: it never stays movable once gone.
@@ -816,6 +889,7 @@ pub fn resumable(app: &AppHandle) -> bool {
     match current.as_ref() {
         None => false,
         Some(View::Guide(_)) => lock(&hud.guide).is_some_and(|p| p.shown),
+        Some(View::Pick(_)) => lock(&hud.pick).is_some_and(|p| p.shown),
         // A toast is placed at the cursor of its press: stale after a minimize.
         Some(View::Toast { .. }) => false,
         Some(_) => true,
@@ -907,9 +981,10 @@ fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
     };
     {
         let mut current = lock(&hud.current);
+        // The "which character?" question too: the guide's marks wait for the answer.
         if matches!(
             current.as_ref(),
-            Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. })
+            Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. } | View::Pick(_))
         ) {
             return false;
         }
@@ -1055,6 +1130,127 @@ fn show_guide_window(app: &AppHandle, id: u64) {
         let _ = window.set_ignore_cursor_events(!clickable);
         let _ = window.show();
     }
+}
+
+/// Shows the "which character?" question (change `auto-reconfirm-character`) until the
+/// player answers or dismisses it, or the log proves a character ([`hide_pick`]): no timer.
+/// Like the guide pill, it is placed at its first size while hidden and shown once the page
+/// reports its drawn size (`hud_pick_fit`) or after [`GUIDE_SHOW_ANYWAY`]; the window is
+/// exactly the question and takes its clicks, never the focus (the HUD is not focusable).
+/// `false` when the game is not on screen or the HUD shows the F2 badge, the inventory icons
+/// or the calibration (they go first; the question comes back when they leave). A guide pill
+/// gives way to it.
+pub fn pick(app: &AppHandle, prompt: PickPrompt) -> bool {
+    if !crate::lifecycle::shown(app) {
+        return false;
+    }
+    let (Some(hud), Some(window)) = (hud_state(app), app.get_webview_window(HUD)) else {
+        return false;
+    };
+    let Some((x, y, width, height, scale)) = guide_area(app) else {
+        return false;
+    };
+    let id = prompt.id;
+    let place = PickPlace {
+        id,
+        area: ScreenRect {
+            x,
+            y,
+            width,
+            height,
+        },
+        scale,
+        fitted: false,
+        shown: false,
+    };
+    let view = View::Pick(prompt);
+    {
+        let mut current = lock(&hud.current);
+        // Already asking about this login (two pumps at once): keep it as it is placed.
+        if matches!(current.as_ref(), Some(View::Pick(p)) if p.id == id) {
+            return true;
+        }
+        if matches!(
+            current.as_ref(),
+            Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. })
+        ) {
+            return false;
+        }
+        *current = Some(view.clone());
+        *lock(&hud.pill) = PillFit::default();
+        *lock(&hud.guide) = None;
+        *lock(&hud.pick) = Some(place);
+        hud.held.store(false, Ordering::SeqCst);
+        // An older view's hide timer must not hide the question.
+        hud.timer.fetch_add(1, Ordering::SeqCst);
+        *lock(&hud.drag) = None;
+    }
+    let (pos, size) = place.fit(PICK_SIZE.0, PICK_SIZE.1);
+    let _ = window.hide();
+    let _ = window.set_ignore_cursor_events(true);
+    move_window(app, &window, pos, size);
+    emit(app, &view);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        sleep(GUIDE_SHOW_ANYWAY).await;
+        show_pick_window(&app, id);
+    });
+    true
+}
+
+/// Closes the "which character?" question at once (no-op when the HUD shows something
+/// else).
+pub fn hide_pick(app: &AppHandle) {
+    if showing(app) == Some(Showing::Pick) {
+        hide(app);
+    }
+}
+
+/// Shows the question `id`'s window, once, taking clicks.
+fn show_pick_window(app: &AppHandle, id: u64) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
+    {
+        let mut place = lock(&hud.pick);
+        match place.as_mut() {
+            Some(p) if p.id == id && !p.shown => p.shown = true,
+            _ => return,
+        }
+    }
+    if crate::lifecycle::shown(app)
+        && let Some(window) = app.get_webview_window(HUD)
+    {
+        let _ = window.set_ignore_cursor_events(false);
+        let _ = window.show();
+    }
+}
+
+/// The question's drawn size (logical pixels): the window takes it once and shows.
+/// Ignored for another question, one already fitted, or a size that is not usable, so a
+/// re-render never starts a resize loop.
+#[tauri::command]
+pub fn hud_pick_fit(app: AppHandle, id: u64, width: f64, height: f64) {
+    let Some(hud) = hud_state(&app) else {
+        return;
+    };
+    if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
+        return;
+    }
+    let rect = {
+        let mut place = lock(&hud.pick);
+        match place.as_mut() {
+            Some(p) if p.id == id && !p.fitted => {
+                p.fitted = true;
+                p.fit(width, height)
+            }
+            _ => return,
+        }
+    };
+    if let Some(window) = app.get_webview_window(HUD) {
+        move_window(&app, &window, rect.0, rect.1);
+    }
+    show_pick_window(&app, id);
 }
 
 /// Shows a toast for a couple of seconds; clicks go through it.
@@ -1708,8 +1904,11 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
     if lock(&hud.current).is_none() {
         return;
     }
-    // The guide's prompt stays until ✓ or ✕: leaving it starts no timer.
-    if matches!(lock(&hud.current).as_ref(), Some(View::Guide(_))) {
+    // The guide's prompt and the question stay until the player acts: no timer.
+    if matches!(
+        lock(&hud.current).as_ref(),
+        Some(View::Guide(_) | View::Pick(_))
+    ) {
         return;
     }
     hud.held.store(hold, Ordering::SeqCst);
@@ -1724,6 +1923,42 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
 mod tests {
     use super::*;
     use domain::guide_window::GuideAnchor;
+
+    #[test]
+    fn the_character_question_is_centered_below_the_zone_name_and_bounded() {
+        let place = PickPlace {
+            id: 1,
+            area: ScreenRect {
+                x: 100,
+                y: 50,
+                width: 1920,
+                height: 1080,
+            },
+            scale: 1.5,
+            fitted: false,
+            shown: false,
+        };
+        let ((x, y), (w, h)) = place.fit(260.0, 200.0);
+        assert_eq!((w, h), (390, 300));
+        assert_eq!(x, 100 + (1920 - 390) / 2);
+        assert_eq!(y, 50 + 216);
+        // A size the page can't have stays within the largest question and the game.
+        let (_, (w, h)) = place.fit(f64::NAN, 1e9);
+        assert_eq!((w, h), physical(PICK_MAX, 1.5));
+        let tiny = PickPlace {
+            area: ScreenRect {
+                x: 0,
+                y: 0,
+                width: 300,
+                height: 200,
+            },
+            scale: 1.0,
+            ..place
+        };
+        let ((_, y), (_, h)) = tiny.fit(260.0, 400.0);
+        assert_eq!(h, 200);
+        assert_eq!(y, 0);
+    }
 
     const FHD: Rect = Rect {
         x: 0,

@@ -28,6 +28,8 @@
   import { navigate } from "./nav.svelte";
   import type { Quote, SearchError } from "./types";
   import IconAction from "./ui/IconAction.svelte";
+  import { slotIcon } from "./character/slots";
+  import Hint from "./Hint.svelte";
   import LucideIcon from "./ui/LucideIcon.svelte";
   import type { LucideName } from "./ui/lucide";
   import NumberField from "./ui/NumberField.svelte";
@@ -438,37 +440,35 @@
     {#if saveNote}<p class="note" class:error={saveError} role="status">{saveNote}</p>{/if}
 
     {#if guide.gear.length > 0}
-      <h3 class="gear-title">{t("guide.gear.title", { level: gearLevel ?? "?" })}</h3>
+      <h3 class="x-cap gear-title">{t("guide.gear.title", { level: gearLevel ?? "?" })}</h3>
+      <!-- One card per slot (C-guia-niveis): slot icon, the goal at 16 px, the progress bar, and
+           the actions as labelled chips. -->
       <ul class="gear">
         {#each guide.gear as g (g.slots[0])}
           {@const slot = g.slots[0]}
           {@const price = prices[slot]}
           <li class="x-card">
-            <div class="x-between">
-              <span class="slot">{g.slots.map(slotName).join(" / ")}</span>
-              <span class="gacts">
-                <IconAction
-                  icon="price"
-                  disabled={price?.state === "busy"}
-                  label={price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}
-                  onclick={() => priceGear(slot)}
-                />
-                <IconAction icon="upgrades" label={t("guide.findUpgrade")} onclick={() => navigate({ view: "upgrades", slot })} />
-                {#if !g.goal.unique_name}
-                  <IconAction icon="craft" label={t("guide.craftIt")} onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })} />
-                {/if}
-              </span>
+            <div class="x-row">
+              <span class="gbox" aria-hidden="true"><LucideIcon name={slotIcon(slot)} size={26} stroke={1.6} /></span>
+              <div class="gwhat">
+                <span class="slot">{g.slots.map(slotName).join(" / ")}</span>
+                <span class="goal"
+                  >{t("guide.gear.goal", { name: g.goal.unique_name ? t("guide.gear.unique", { name: g.goal.unique_name }) : g.goal.name })}{g.goal_level
+                    ? `, ${t("build.level", { level: g.goal_level })}`
+                    : ""}{g.goal_budget !== null ? ` · ${t("guide.gear.budget", { price: money(g.goal_budget, g.goal_unit) })}` : ""}</span
+                >
+              </div>
             </div>
             {#if g.goal_wearable}
-              <span class="x-good">{t("guide.gear.wearable", { level: g.goal_level ?? "?" })}</span>
+              <span class="x-badge good wear"><LucideIcon name="check" size={16} />{t("guide.gear.wearable", { level: g.goal_level ?? "?" })}</span>
             {/if}
-            <span class="now">{t("guide.gear.now", { text: textOf(g.now_message, g.now_text) })}</span>
             <span class="frac"
-              ><progress max="100" value={Math.round(g.fraction * 100)} aria-hidden="true"></progress>{t("guide.gear.fraction", { percent: Math.round(g.fraction * 100) })}</span
+              ><progress max="100" value={Math.round(g.fraction * 100)} aria-hidden="true"></progress><b>{Math.round(g.fraction * 100)}%</b></span
             >
+            <span class="now">{t("guide.gear.now", { text: textOf(g.now_message, g.now_text) })} <Hint tip={t("guide.gear.fraction", { percent: Math.round(g.fraction * 100) })} /></span>
             {#if price?.state === "priced"}
-              <span class="price"
-                >{t("guide.gear.about", { price: money(price.quote.value, price.quote.unit) })}{price.quote.volume
+              <span class="x-badge gold price"
+                ><LucideIcon name="coins" size={16} />{t("guide.gear.about", { price: money(price.quote.value, price.quote.unit) })}{price.quote.volume
                   ? ` (${t("cost.listings", { count: price.quote.volume })})`
                   : ""}</span
               >
@@ -477,11 +477,15 @@
             {:else if price?.state === "error"}
               <span class="error">{price.message}</span>
             {/if}
-            <span class="goal"
-              >{t("guide.gear.goal", { name: g.goal.unique_name ? t("guide.gear.unique", { name: g.goal.unique_name }) : g.goal.name })}{g.goal_level
-                ? `, ${t("build.level", { level: g.goal_level })}`
-                : ""}{g.goal_budget !== null ? ` · ${t("guide.gear.budget", { price: money(g.goal_budget, g.goal_unit) })}` : ""}</span
-            >
+            <span class="gacts">
+              <button type="button" class="x-chip" disabled={price?.state === "busy"} title={price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")} onclick={() => priceGear(slot)}
+                ><LucideIcon name={price ? "refresh-cw" : "coins"} size={18} />{price?.state === "busy" ? t("trade.searching") : price ? t("guide.gear.priceAgain") : t("guide.gear.price")}</button
+              >
+              <button type="button" class="x-chip" title={t("guide.findUpgrade")} onclick={() => navigate({ view: "upgrades", slot })}><LucideIcon name="trending-up" size={18} />{t("guide.findUpgrade.short")}</button>
+              {#if !g.goal.unique_name}
+                <button type="button" class="x-chip" title={t("guide.craftIt")} onclick={() => navigate({ view: "craft", target: { kind: "slot", slot } })}><LucideIcon name="hammer" size={18} />{t("guide.craftIt")}</button>
+              {/if}
+            </span>
           </li>
         {/each}
       </ul>
@@ -681,10 +685,13 @@
     justify-content: flex-start;
   }
   .gear-title {
-    margin-top: var(--gap-4);
-    font-size: var(--fs-heading);
+    margin: var(--gap-4) 0 var(--gap-2);
+    padding: 0;
+    background: none;
   }
   .gear {
+    display: grid;
+    gap: var(--gap-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -692,7 +699,41 @@
   .gear li {
     display: flex;
     flex-direction: column;
+    gap: var(--gap-2);
+  }
+  .gbox {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--primary-strong);
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+  }
+  .gwhat {
+    flex: 1;
+    min-width: 0;
+    display: grid;
     gap: 2px;
+  }
+  .wear,
+  .price {
+    align-self: flex-start;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .frac b {
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-strong);
+  }
+  .gear .gacts {
+    flex-wrap: wrap;
+    gap: var(--gap-2);
+  }
+  .gear .gacts .x-chip {
+    min-height: var(--tap);
   }
   .gacts,
   .links {
@@ -704,8 +745,13 @@
     font-size: var(--fs-label);
     color: var(--primary-strong);
   }
-  .gear .goal,
-  .gear .now,
+  .gear .goal {
+    color: var(--text-2);
+  }
+  .gear .now {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
   .frac {
     color: var(--text-2);
   }

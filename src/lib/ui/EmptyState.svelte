@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import Icon, { type IconName } from "../Icon.svelte";
+  import LucideIcon from "./LucideIcon.svelte";
+  import { lucideOf, type AnyIcon } from "./lucide";
 
   // Nothing to show yet, or it failed: an icon, one short line and, when there is one, the action
   // that fixes it (`children`: usually one primary button). `tone="error"` is announced (role=alert).
@@ -10,11 +11,11 @@
     detail,
     tone = "empty",
     children,
-  }: { icon?: IconName; text: string; detail?: string; tone?: "empty" | "error"; children?: Snippet } = $props();
+  }: { icon?: AnyIcon; text: string; detail?: string; tone?: "empty" | "error"; children?: Snippet } = $props();
 </script>
 
 <div class="empty {tone}" role={tone === "error" ? "alert" : undefined}>
-  <span class="ic"><Icon name={icon} size={22} /></span>
+  <span class="ic"><LucideIcon name={lucideOf(icon)} size={28} /></span>
   <p class="t">{text}</p>
   {#if detail}<p class="d">{detail}</p>{/if}
   {#if children}<div class="a">{@render children()}</div>{/if}
@@ -44,7 +45,7 @@
   }
   .t {
     margin: 0;
-    font-size: var(--ui-title-fs);
+    font-size: var(--fs-body);
     color: var(--ui-title);
   }
   .error .t {
@@ -52,7 +53,7 @@
   }
   .d {
     margin: 0;
-    font-size: var(--ui-detail-fs);
+    font-size: var(--fs-secondary);
     color: var(--ui-detail);
   }
   .a {

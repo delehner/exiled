@@ -34,6 +34,7 @@ mod agent;
 mod build_export;
 mod builds;
 mod capture;
+mod character_prompt;
 mod crafting;
 mod filter;
 mod fs_save;
@@ -418,6 +419,7 @@ pub fn run() {
             hud::init(app.handle());
             inventory::init(app.handle());
             active_guide::init(app.handle());
+            character_prompt::init(app.handle());
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
@@ -484,6 +486,10 @@ pub fn run() {
             hud::hud_fit,
             hud::hud_open_guide,
             hud::hud_guide_fit,
+            hud::hud_pick_fit,
+            hud_pick_character,
+            character_prompt::hud_pick_other,
+            character_prompt::hud_pick_dismiss,
             hud::hud_guide_expand,
             hud::hud_guide_unlock,
             hud::hud_guide_drag,
@@ -816,11 +822,44 @@ async fn pick_log_character(
     if level.is_some_and(|l| !(1..=100).contains(&l)) {
         return Err("invalid level".into());
     }
-    let id = state.gear.resolve(&app, &name, class.as_deref())?;
+    pick_character(&app, &state, &name, class.as_deref(), level)
+}
+
+/// A pick by name (the overlay's picker, the in-game question): the active profile and the
+/// log's detection until the next login, and the guide's marks follow at once (its window
+/// comes back after a restart, change `guide-survives-restart`).
+fn pick_character(
+    app: &tauri::AppHandle,
+    state: &Arc<State>,
+    name: &str,
+    class: Option<&str>,
+    level: Option<u32>,
+) -> Result<(), String> {
+    let id = state.gear.resolve(app, name, class)?;
     let level = level.or_else(|| state.gear.record(&id.name).and_then(|(_, l)| l));
     // The detection first, so a log report in between never undoes the pick.
-    state.game_log.picked(&app, &id.name, &id.class, level);
-    state.gear.pick(&app, &id, level)
+    state.game_log.picked(app, &id.name, &id.class, level);
+    let picked = state.gear.pick(app, &id, level);
+    active_guide::on_character_picked(app);
+    picked
+}
+
+/// The player picked one of their saved characters on the in-game "which character?"
+/// question (change `auto-reconfirm-character`): the same pick as the overlay's picker. Only
+/// a character that already has a profile (the question lists only those).
+#[tauri::command]
+async fn hud_pick_character(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    name: String,
+) -> Result<(), String> {
+    if state.gear.record(name.trim()).is_none() {
+        return Err("that character has no profile".into());
+    }
+    let picked = pick_character(&app, &state, &name, None, None);
+    // After the pick, so the question cannot come back in between.
+    hud::hide_pick(&app);
+    picked
 }
 
 /// The player's answer to the overlay's "Is X you?" about a level-up that may be a party
@@ -1579,6 +1618,11 @@ fn on_toggle_overlay(app: &AppHandle) {
 /// The character picker hotkey (change `character-profiles`): shows the overlay with the
 /// picker open. Nothing is sent to the game.
 fn on_pick_character(app: &AppHandle) {
+    open_character_picker(app);
+}
+
+/// Shows the overlay (without taking the focus from the game) with the character picker open.
+pub(crate) fn open_character_picker(app: &AppHandle) {
     let Some(window) = app.get_webview_window(OVERLAY) else {
         return;
     };

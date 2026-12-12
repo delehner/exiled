@@ -1,6 +1,9 @@
 <script lang="ts">
   import NumberField from "./ui/NumberField.svelte";
   import IconAction from "./ui/IconAction.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import Row from "./settings/Row.svelte";
+  import Toggle from "./settings/Toggle.svelte";
   import Hint from "./Hint.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -81,6 +84,16 @@
         ? Math.min(100, Math.max(1, Math.round(options.hide_from_area_level)))
         : DEFAULT_FILTER_OPTIONS.hide_from_area_level,
   });
+
+  /** The on/off choices of "what exiled adds", in their order on screen. */
+  const OPTIONS = [
+    { key: "highlight_bases", label: "filter.option.bases" },
+    { key: "highlight_classes", label: "filter.option.classes" },
+    { key: "price_tiers", label: "filter.option.prices" },
+    { key: "min_item_level", label: "filter.option.itemLevel" },
+    { key: "color_blind", label: "filter.option.colorBlind" },
+    { key: "hide_useless", label: "filter.option.hide" },
+  ] as const satisfies readonly { key: keyof FilterOptions; label: MessageKey }[];
 
   const SOURCE_KINDS = ["own", "neversink"] as const;
   /** Arrow keys move and select inside the radio group (roving tabindex). */
@@ -218,84 +231,89 @@
     });
 </script>
 
+{#snippet hideNote()}{t("filter.option.hideNote")}{/snippet}
+
 <section class="filter" aria-labelledby="filter-title">
   <div class="head">
     <IconAction icon="back" label={t("filter.back")} onclick={back} />
-    <h2 id="filter-title">{t("filter.title")} <Hint tip={t("filter.intro")} /></h2>
+    <h2 id="filter-title" class="x-title">{t("filter.title")}</h2>
+    <Hint tip={t("filter.intro")} />
   </div>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<p class="msg error" role="alert"><LucideIcon name="triangle-alert" size={18} />{error}</p>{/if}
 
   {#if !folder}
     <p class="muted">{t("common.loading")}</p>
   {:else}
-    <h3>{t("filter.folder.title")}</h3>
+    <h3 class="x-cap">{t("filter.folder.title")}</h3>
     {#if !folder.confirmed}
       <p class="muted">{t("filter.folder.prompt")}</p>
-      {#if folder.proposed}<code class="path">{folder.proposed}</code>{/if}
-      {#if !folder.proposed_exists}<p class="muted">{t("filter.folder.notFound")}</p>{/if}
-      <div class="row">
-        <button class="primary" onclick={() => chooseFolder("proposed")} disabled={!folder.proposed_exists}
-          >{t("filter.folder.use")}</button
+      {#if folder.proposed}<div class="frow"><LucideIcon name="folder" size={22} /><code class="path">{folder.proposed}</code></div>{/if}
+      {#if !folder.proposed_exists}<p class="msg warn"><LucideIcon name="triangle-alert" size={18} />{t("filter.folder.notFound")}</p>{/if}
+      <div class="acts">
+        <button type="button" class="x-chip tap" onclick={() => chooseFolder("proposed")} disabled={!folder.proposed_exists}
+          ><LucideIcon name="check" size={18} />{t("filter.folder.use")}</button
         >
-        <button onclick={() => chooseFolder("pick")} disabled={!folder.can_save}>{t("filter.folder.pick")}</button>
+        <button type="button" class="x-chip tap" onclick={() => chooseFolder("pick")} disabled={!folder.can_save}
+          ><LucideIcon name="folder" size={18} />{t("filter.folder.pick")}</button
+        >
       </div>
     {:else}
-      <div class="row">
-        <code class="path inline" title={t("filter.folder.reading", { folder: folder.confirmed })}>{folder.confirmed}</code>
+      <div class="frow">
+        <LucideIcon name="folder" size={22} />
+        <code class="path" title={t("filter.folder.reading", { folder: folder.confirmed })}>{folder.confirmed}</code>
         <IconAction icon="folder" label={t("filter.folder.change")} onclick={() => chooseFolder("pick")} disabled={!folder.can_save} />
       </div>
-      {#if !folder.confirmed_exists}<p class="error" role="alert">{t("filter.folder.missing")}</p>{/if}
+      {#if !folder.confirmed_exists}<p class="msg error" role="alert"><LucideIcon name="triangle-alert" size={18} />{t("filter.folder.missing")}</p>{/if}
     {/if}
 
-    <h3>{t("filter.source.title")}</h3>
+    <h3 class="x-cap">{t("filter.source.title")}</h3>
     <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div class="choices" role="radiogroup" aria-label={t("filter.source.title")} onkeydown={onRadioKey}>
-      <button role="radio" data-kind="own" tabindex={sourceKind === "own" ? 0 : -1} aria-checked={sourceKind === "own"} class:active={sourceKind === "own"} onclick={() => (sourceKind = "own")}
-        >{t("filter.source.own")}</button
+    <div class="x-seg choices" role="radiogroup" aria-label={t("filter.source.title")} onkeydown={onRadioKey}>
+      <button type="button" role="radio" data-kind="own" tabindex={sourceKind === "own" ? 0 : -1} aria-checked={sourceKind === "own"} class:active={sourceKind === "own"} onclick={() => (sourceKind = "own")}
+        ><LucideIcon name="file-text" size={18} />{t("filter.source.own")}</button
       >
       <button
+        type="button"
         role="radio"
         data-kind="neversink"
         tabindex={sourceKind === "neversink" ? 0 : -1}
         aria-checked={sourceKind === "neversink"}
         class:active={sourceKind === "neversink"}
-        onclick={() => (sourceKind = "neversink")}>{t("filter.source.neversink")}</button
+        onclick={() => (sourceKind = "neversink")}><LucideIcon name="download" size={18} />{t("filter.source.neversink")}</button
       >
     </div>
 
     {#if sourceKind === "own"}
       {#if files.length}
-        <label class="field">
-          {t("filter.own.pick")}
-          <select bind:value={ownName}>
+        <Row label={t("filter.own.pick")} labelFor="filter-own">
+          <select id="filter-own" bind:value={ownName}>
             {#each files as f (f.name)}
               <option value={f.name} disabled={f.too_large}>{f.name}{f.too_large ? ` (${t("filter.own.tooLarge")})` : ""}</option>
             {/each}
           </select>
-        </label>
+        </Row>
       {:else if folder.confirmed}
         <p class="muted">{t("filter.own.none")}</p>
       {/if}
     {:else if neversink}
-      <Hint tip={t("filter.neversink.note", { version: neversink.version, license: neversink.license })} />
-      <div class="row">
-        <label class="field">
-          {t("filter.neversink.strictness")}
-          <select bind:value={strictness}>
-            {#each STRICTNESS as key, i (i)}<option value={i}>{t(key)}</option>{/each}
-          </select>
-        </label>
+      <Row label={t("filter.neversink.strictness")} labelFor="filter-strictness">
+        {#snippet more()}{t("filter.neversink.note", { version: neversink?.version ?? "", license: neversink?.license ?? "" })}{/snippet}
+        <select id="filter-strictness" bind:value={strictness}>
+          {#each STRICTNESS as key, i (i)}<option value={i}>{t(key)}</option>{/each}
+        </select>
+      </Row>
+      <div class="acts">
         {#if ready}
-          <span class="ok">✓ {t("filter.neversink.ready")}</span>
+          <span class="x-badge good"><LucideIcon name="circle-check" size={16} />{t("filter.neversink.ready")}</span>
         {:else}
-          <button onclick={download} disabled={downloading}
-            >{downloading ? t("filter.neversink.downloading") : t("filter.neversink.download")}</button
+          <button type="button" class="x-chip tap" onclick={download} disabled={downloading}
+            ><LucideIcon name="download" size={18} />{downloading ? t("filter.neversink.downloading") : t("filter.neversink.download")}</button
           >
         {/if}
       </div>
     {/if}
 
-    <h3>{t("filter.options.title")}</h3>
+    <h3 class="x-cap">{t("filter.options.title")}</h3>
     {#if preview}
       <p class="muted">
         {#if preview.generated.build_classes.length}
@@ -305,45 +323,38 @@
         {/if}
       </p>
     {/if}
-    <ul class="options">
-      <li><label><input type="checkbox" bind:checked={options.highlight_bases} /> {t("filter.option.bases")}</label></li>
-      <li><label><input type="checkbox" bind:checked={options.highlight_classes} /> {t("filter.option.classes")}</label></li>
-      <li><label><input type="checkbox" bind:checked={options.price_tiers} /> {t("filter.option.prices")}</label></li>
-      <li><label><input type="checkbox" bind:checked={options.min_item_level} /> {t("filter.option.itemLevel")}</label></li>
-      <li><label><input type="checkbox" bind:checked={options.color_blind} /> {t("filter.option.colorBlind")}</label></li>
-      <li>
-        <label><input type="checkbox" bind:checked={options.hide_useless} /> {t("filter.option.hide")}</label>
-        {#if options.hide_useless}
-          <Hint tip={t("filter.option.hideNote")} />
-          <label class="field">
-            {t("filter.option.hideLevel")}
-            <NumberField min={1} max={100} empty="previous" size={3} bind:value={() => options.hide_from_area_level, (v) => (options.hide_from_area_level = v ?? options.hide_from_area_level)} />
-          </label>
-        {/if}
-      </li>
-    </ul>
+    {#each OPTIONS as o (o.key)}
+      <Row label={t(o.label)} labelFor="filter-opt-{o.key}" more={o.key === "hide_useless" ? hideNote : undefined}>
+        <Toggle id="filter-opt-{o.key}" checked={options[o.key]} onchange={(on) => (options[o.key] = on)} />
+      </Row>
+    {/each}
+    {#if options.hide_useless}
+      <Row label={t("filter.option.hideLevel")} labelFor="filter-hide-level" sub>
+        <NumberField id="filter-hide-level" min={1} max={100} empty="previous" size={3} bind:value={() => options.hide_from_area_level, (v) => (options.hide_from_area_level = v ?? options.hide_from_area_level)} />
+      </Row>
+    {/if}
 
-    <h3>
-      {t("filter.preview.title")}
+    <div class="h3row">
+      <h3 class="x-cap">{t("filter.preview.title")}</h3>
       {#if preview?.base || (preview?.price_league && preview.generated.thresholds)}
         <Hint name={t("filter.preview.title")}>
           {#if preview.base}<p>{t("filter.preview.baseNote")}</p>{/if}
           {#if preview.price_league && preview.generated.thresholds}<p>{t("filter.prices.note", { league: preview.price_league })}</p>{/if}
         </Hint>
       {/if}
-    </h3>
-    {#if previewError}<p class="error" role="alert">{previewError}</p>{/if}
+    </div>
+    {#if previewError}<p class="msg error" role="alert"><LucideIcon name="triangle-alert" size={18} />{previewError}</p>{/if}
     {#if preview}
       {#if preview.needs_download}
-        <p class="muted">{t("filter.preview.needsDownload")}</p>
+        <p class="msg warn"><LucideIcon name="download" size={18} />{t("filter.preview.needsDownload")}</p>
       {/if}
       {#if preview.base}
         <p class="muted">
           {t("filter.preview.base", { name: preview.base.name, shows: preview.base.info.shows, hides: preview.base.info.hides })}
         </p>
       {/if}
-      {#if preview.output_name}<p class="muted">{t("filter.preview.file", { file: preview.output_name })}</p>{/if}
-      {#each preview.generated.warnings as w}<p class="warn" role="alert">{warningText(w)}</p>{/each}
+      {#if preview.output_name}<p class="muted file"><LucideIcon name="file-text" size={16} />{t("filter.preview.file", { file: preview.output_name })}</p>{/if}
+      {#each preview.generated.warnings as w}<p class="msg warn" role="alert"><LucideIcon name="triangle-alert" size={18} />{warningText(w)}</p>{/each}
       {#if !preview.generated.blocks.length}
         <p class="muted">{t("filter.preview.empty")}</p>
       {:else}
@@ -351,7 +362,10 @@
           {#each preview.generated.blocks as b, i (i)}
             <li>
               <details>
-                <summary>{t(REASONS[b.reason])} <span class="count">{t("filter.preview.entries", { count: b.entries })}</span></summary>
+                <summary
+                  ><LucideIcon name="chevron-right" size={18} /><span class="reason">{t(REASONS[b.reason])}</span>
+                  <span class="x-badge count">{t("filter.preview.entries", { count: b.entries })}</span></summary
+                >
                 <pre>{b.text}</pre>
               </details>
             </li>
@@ -360,125 +374,180 @@
       {/if}
     {/if}
 
-    <div class="row save-row">
-      <button class="primary" onclick={save} disabled={!canSave}>{saving ? t("filter.saving") : t("filter.save")}</button>
+    {#if saveNote}<p class="msg" class:error={saveError} class:good={!saveError} role={saveError ? "alert" : "status"}
+        ><LucideIcon name={saveError ? "triangle-alert" : "circle-check"} size={18} />{saveNote}</p
+      >{/if}
+    <div class="save-row">
+      <button type="button" class="x-btn" onclick={save} disabled={!canSave}><LucideIcon name="save" size={22} />{saving ? t("filter.saving") : t("filter.save")}</button>
       <Hint name={t("filter.next.title")}><p><strong>{t("filter.next.title")}</strong></p><p>{t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? t("filter.next.fileFallback") })}</p></Hint>
-      {#if !folder.can_save}<span class="muted">{t("filter.save.windows")}</span>{/if}
     </div>
-    {#if saveNote}<p class:error={saveError} class="note" role={saveError ? "alert" : "status"}>{saveNote}</p>{/if}
+    {#if !folder.can_save}<p class="muted">{t("filter.save.windows")}</p>{/if}
 
-    <div class="row"><button onclick={openBlade}>{t("filter.blade.open")}</button> <Hint tip={t("filter.blade.note")} /></div>
+    <div class="acts">
+      <button type="button" class="x-chip tap" onclick={openBlade}><LucideIcon name="external-link" size={18} />{t("filter.blade.open")}</button>
+      <Hint tip={t("filter.blade.note")} />
+    </div>
   {/if}
 </section>
 
 <style>
   .filter {
-    margin-bottom: 8px;
-  }
-  h3 {
-    margin: var(--space-3) 0 var(--space-1);
+    margin-bottom: var(--gap-2);
+    font-size: var(--fs-body);
   }
   .head {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
+    margin-bottom: var(--gap-2);
   }
   .head h2 {
     margin: 0;
   }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin: 6px 0;
-    font-size: var(--fs-sm);
-  }
-  .choices {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 6px 0;
-  }
-  .choices button {
-    color: var(--text-muted);
+  h3 {
+    margin: var(--gap-4) 0 var(--gap-2);
+    padding: 0;
+    font-weight: 400;
     background: none;
-    border-color: var(--line);
   }
-  .choices button.active {
-    color: var(--accent);
-    border-color: var(--line-strong);
-    background: var(--surface-active);
-  }
-  .field {
-    display: inline-flex;
-    flex-wrap: wrap;
+  .h3row {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    font-size: var(--fs-sm);
+    gap: var(--gap-2);
+    margin: var(--gap-4) 0 var(--gap-2);
   }
-  .field select {
-    max-width: 100%;
-  }
-  .path {
-    display: block;
-    padding: 4px 6px;
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    word-break: break-all;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    user-select: text;
-  }
-  .path.inline {
-    display: inline-block;
-    flex: 1;
-    min-width: 0;
+  .h3row h3 {
     margin: 0;
   }
-  .ok {
-    font-size: var(--fs-sm);
-    color: var(--accent);
+  p {
+    margin: var(--gap-1) 0;
   }
-  .warn {
-    margin: 4px 0;
-    font-size: var(--fs-sm);
-    color: var(--accent-2);
-  }
-  .options,
-  .blocks {
-    list-style: none;
-    margin: 4px 0;
-    padding: 0;
-    font-size: var(--fs-sm);
-  }
-  .options li,
-  .blocks li {
-    margin: 4px 0;
-  }
-  .count {
-    margin-left: 4px;
-    font-size: var(--fs-2xs);
+  .muted {
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
+    overflow-wrap: anywhere;
   }
-  summary {
+  .file {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-1);
+  }
+  .msg {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-2);
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .msg :global(.lucide) {
+    margin-top: 3px;
+  }
+  .msg.warn {
+    color: var(--amber);
+  }
+  .msg.error {
+    color: var(--red);
+  }
+  .msg.good {
+    color: var(--good);
+  }
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: var(--gap-2) 0;
+  }
+  .tap {
+    min-height: var(--tap);
+  }
+  .frow {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    min-height: 52px;
+    color: var(--primary-strong);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .path {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-secondary);
+    color: var(--text-2);
+    word-break: break-all;
+    background: none;
+    user-select: text;
+  }
+  /* The source: a segmented control with radio semantics. */
+  .choices {
+    margin: 0 0 var(--gap-2);
+  }
+  .choices > button {
+    font-family: var(--font-ui);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .choices > button.active {
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+  }
+  .blocks {
+    display: grid;
+    gap: var(--gap-2);
+    list-style: none;
+    margin: var(--gap-2) 0;
+    padding: 0;
+  }
+  .blocks details {
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+  }
+  .blocks summary {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    min-height: var(--tap);
+    padding: 0 var(--gap-3);
+    font-size: var(--fs-body);
+    list-style: none;
     cursor: pointer;
   }
+  .blocks summary::-webkit-details-marker {
+    display: none;
+  }
+  .blocks summary :global(.lucide) {
+    flex: none;
+    color: var(--primary);
+    transition: transform var(--dur) ease;
+  }
+  .blocks details[open] summary :global(.lucide) {
+    transform: rotate(90deg);
+  }
+  .reason {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .count {
+    flex: none;
+  }
   pre {
-    margin: 4px 0;
-    padding: 4px 6px;
+    margin: 0 var(--gap-3) var(--gap-3);
+    padding: var(--gap-2);
     font-family: var(--font-mono);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     white-space: pre-wrap;
     word-break: break-all;
-    background: var(--surface);
+    background: var(--surface-sunken);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     user-select: text;
   }
   .save-row {
-    margin-top: var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin-top: var(--gap-4);
   }
 </style>

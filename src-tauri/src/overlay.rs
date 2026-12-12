@@ -259,11 +259,13 @@ pub fn show(window: &WebviewWindow, state: &State) {
             place(window, rect);
         }
     }
-    // The overlay shows the item itself: the mini HUD's badge is not needed.
-    crate::hud::hide(window.app_handle());
     if let Err(e) = show_without_focus(window) {
         log::warn!("could not show the overlay: {e}");
     }
+    // The overlay shows the item itself: the mini HUD's badge is not needed. After the show,
+    // so what the HUD's hide lets run (the guide, the "which character?" question) already
+    // sees the overlay open.
+    crate::hud::hide(window.app_handle());
     let _ = window.emit_to(LAUNCHER, "overlay-visible", true);
 }
 

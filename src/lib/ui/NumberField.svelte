@@ -164,6 +164,11 @@
 {#if notice !== null}<span id={noteId} class="sr" role="status">{notice}</span>{/if}
 
 <style>
+  /* v2 field: body text, a full tap target (change overlay-ia-personagem-hub). */
+  .num {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
   .sr {
     position: absolute;
     width: 1px;

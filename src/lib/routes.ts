@@ -64,6 +64,16 @@ export function normalize(route: Route | LegacyRoute): Route {
   return route;
 }
 
+/**
+ * Where an F2 press that read an item lands (change f2-item-overview): always the item view in
+ * the Preço tab (the item, its price and its actions), whatever the item, the view open before
+ * or the "Com F2" settings. Craft is one of the item view's actions ("Craftar"), never where a
+ * press lands.
+ */
+export function routeForCheck(): Route {
+  return { view: "price" };
+}
+
 /** Whether a view is a sub-screen (craft, assistant, loot filter): no tab of its own, "Voltar". */
 export function isSubScreen(view: View): view is SubScreen {
   return view === "craft" || view === "agent" || view === "filter";

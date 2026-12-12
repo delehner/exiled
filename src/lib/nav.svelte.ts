@@ -16,7 +16,7 @@
  * and waits for the player's click before any trade search (ADR 0002, 0005, 0006).
  */
 
-import { normalize, type LegacyRoute, type Route, type Tab } from "./routes";
+import { normalize, routeForCheck, type LegacyRoute, type Route, type Tab } from "./routes";
 
 export * from "./routes";
 
@@ -57,10 +57,9 @@ export function back() {
 }
 
 /**
- * A new price check always shows the price view and clears the back stack, as the
- * overlay does today when the hotkey is pressed.
+ * A new price check always shows the item view (`routeForCheck`) and clears the back stack.
  */
 export function showPriceCheck() {
   nav.history = [];
-  nav.route = { view: "price" };
+  nav.route = routeForCheck();
 }

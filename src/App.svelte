@@ -43,7 +43,6 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
   import { summary as hudLine } from "./lib/hud";
-  import Icon from "./lib/Icon.svelte";
   import LucideIcon from "./lib/ui/LucideIcon.svelte";
   import type { LucideName } from "./lib/ui/lucide";
   import UndoToast from "./lib/ui/UndoToast.svelte";
@@ -125,7 +124,8 @@
    * A press (its first event) shows the item view, whatever view was open, and starts only
    * the actions the player turned on in the settings: by default the press just selects
    * the item. The price and the wealth count are run by the backend on the press; the
-   * listings and the craft view are opened here, once, when the press arrives.
+   * listings are opened here, once, when the press arrives. A press never opens another
+   * view: craft is the item view's "Craftar" button (change f2-item-overview).
    */
   function onCheck(event: CheckEvent) {
     check = event;
@@ -147,9 +147,6 @@
         "item" in event && settings.hotkey_show_listings && CRAFTABLE.includes(event.item.rarity);
       resetHub(pricing, wantsListings && pricing);
       if (wantsListings && !pricing) loadListings("listings");
-      if ("item" in event && settings.hotkey_open_craft && CRAFTABLE.includes(event.item.rarity)) {
-        navigate({ view: "craft", target: { kind: "last_checked" } });
-      }
       return;
     }
     if (event.status === "priced" || event.status === "no_price") {
@@ -316,7 +313,7 @@
     {/if}
     <h1 class="brand" data-tauri-drag-region>exiled</h1>
     {#if toggleKey}<span class="hint" data-tauri-drag-region><Rich text={t("app.toggleHint")}>{#snippet key()}<kbd>{toggleKey}</kbd>{/snippet}</Rich></span>{/if}
-    {#if clickThrough}<span class="badge"><Icon name="pointer" size={14} />{t("app.clickThrough")}</span>{/if}
+    {#if clickThrough}<span class="badge"><LucideIcon name="mouse-pointer-2" size={14} />{t("app.clickThrough")}</span>{/if}
     <button
       type="button"
       class="x-chip ai"
@@ -426,7 +423,7 @@
       {/key}
     {:else if nav.route.view === "agent"}
       {#key nav.route}
-        <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
+        <AgentPanel prompt={nav.route.prompt} />
       {/key}
     {:else}
       <PriceTab
@@ -621,7 +618,7 @@
     margin: 0 0 var(--space-2);
     align-items: center;
     padding: var(--ui-pad-y) var(--ui-pad-x);
-    font-size: var(--ui-title-fs);
+    font-size: var(--fs-body);
     border-radius: var(--ui-radius);
   }
   .notice {
@@ -632,7 +629,7 @@
   .toast {
     margin: 0 0 var(--space-2);
     padding: var(--ui-pad-y) var(--ui-pad-x);
-    font-size: var(--ui-title-fs);
+    font-size: var(--fs-body);
     color: var(--text);
     background: var(--ui-surface);
     border: 1px solid var(--ui-border);

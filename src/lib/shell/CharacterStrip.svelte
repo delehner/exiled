@@ -23,6 +23,8 @@
   const league = $derived(active ? (active.league ?? gear.info?.league ?? null) : null);
   const unsure = $derived(!active && (gear.info?.unsure || progress?.unsure === true));
   const freshStart = $derived(!active && progress?.hint === "fresh_start");
+  /** The game shows "Which character?" (change auto-reconfirm-character). */
+  const askInGame = $derived(!active && progress?.ask === true && progress?.unsure === true);
   /** On the Personagem tab with no character, the chooser is the screen itself. */
   const chooserShown = $derived(!!gear.info && !active && nav.route.view === "character");
   /** The game log cannot be read: said here, on every tab, with its reason in the tooltip. */
@@ -78,6 +80,7 @@
     <div class="who">
       <div class="name">{t("strip.none")}</div>
       {#if freshStart}<div class="x-sec fresh">{t("app.char.freshStart")}</div>{/if}
+      {#if askInGame}<div class="x-sec ask" data-testid="strip-asking">{t("strip.askInGame")}</div>{/if}
     </div>
     {#if unsure}<Hint tip={t("app.char.unsure.tip")} />{/if}
     {#if !chooserShown}

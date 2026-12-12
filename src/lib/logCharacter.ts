@@ -120,9 +120,11 @@ export async function pickCharacter(
  * proved it now (a level-up, a death, the player's "yes"), else "hand" (picked in the picker,
  * restored after a restart, or the log is off). Null in the neutral state.
  */
-export function activeSource(p: LogProgress | null | undefined, info: GearInfo | null | undefined): "log" | "hand" | null {
+export function activeSource(p: LogProgress | null | undefined, info: GearInfo | null | undefined): "log" | "zone" | "hand" | null {
   const active = info?.active;
   if (!active) return null;
+  // The login's first zone re-confirmed it (change auto-reconfirm-character): provisional.
+  if (p?.source === "zone" && p?.character === active && !p?.unsure) return "zone";
   const proven = p?.source === "level_up" || p?.source === "death" || p?.source === "confirmed";
   return proven && p?.character === active && !p?.unsure ? "log" : "hand";
 }

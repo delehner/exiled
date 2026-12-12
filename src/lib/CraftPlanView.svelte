@@ -34,9 +34,10 @@
     await tick();
     document.getElementById(`flow-detail-${id}`)?.scrollIntoView({ block: "nearest" });
   }
+  // v2 (G.1): every step starts folded; a click opens its detail.
   $effect(() => {
-    const first = flow.find((s) => s.method)?.id ?? null;
-    selected = first;
+    void flow;
+    selected = null;
   });
 </script>
 
@@ -59,9 +60,13 @@
 </div>
 
 <style>
+  .view {
+    display: grid;
+    gap: var(--gap-3);
+  }
   .note {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
+    margin: 0;
+    font-size: var(--fs-body);
     color: var(--text-muted);
   }
 </style>

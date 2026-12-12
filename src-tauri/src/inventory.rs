@@ -860,15 +860,18 @@ fn watch_panel(app: &AppHandle) {
 }
 
 /// Puts the screen in step with the panel: the icons show while the panel shows them and
-/// the HUD is free (a badge or a toast keeps its place until it fades; a guide prompt waits
-/// behind the icons), hide when it does not, and take clicks only under the cursor. A show
-/// is tried only when `may_show`; `false` when one was tried and showed nothing.
+/// the HUD is free (a badge or a toast keeps its place until it fades; a guide prompt or the
+/// "which character?" question waits behind the icons), hide when it does not, and take
+/// clicks only under the cursor. A show is tried only when `may_show`; `false` when one was
+/// tried and showed nothing.
 fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_show: bool) -> bool {
     let shows = lock(&inv.panel).shows();
     let mut shown = true;
     match (shows, hud::showing(app)) {
         // Nothing to show leaves the HUD free (the panel stays open).
-        (true, None | Some(hud::Showing::Guide)) if may_show && crate::lifecycle::shown(app) => {
+        (true, None | Some(hud::Showing::Guide | hud::Showing::Pick))
+            if may_show && crate::lifecycle::shown(app) =>
+        {
             // Only "nothing to draw" waits for a change; a try the game's focus or
             // window blocked is tried again on the next tick.
             shown = !draw(app).waits_for_change();

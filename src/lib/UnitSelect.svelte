@@ -32,9 +32,13 @@
 <style>
   .unit {
     display: inline-flex;
-    gap: 4px;
+    gap: 6px;
     align-items: center;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-body);
     color: var(--text-muted);
+  }
+  .unit select {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
   }
 </style>

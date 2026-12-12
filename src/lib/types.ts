@@ -272,7 +272,6 @@ export interface Settings {
   /** "When I press the price-check hotkey": by default the key only selects the item; each of these adds one action. All off by default. */
   hotkey_check_price: boolean;
   hotkey_show_listings: boolean;
-  hotkey_open_craft: boolean;
   hotkey_update_wealth: boolean;
   /** A copied stack is added to the Wealth count instead of replacing it. */
   wealth_add_stacks: boolean;
@@ -360,7 +359,6 @@ export const DEFAULT_SETTINGS: Settings = {
   copy_item_notice_seen: false,
   hotkey_check_price: false,
   hotkey_show_listings: false,
-  hotkey_open_craft: false,
   hotkey_update_wealth: false,
   wealth_add_stacks: false,
   vendor_hotkey: false,
@@ -452,7 +450,7 @@ export interface LogProgress {
   /** Class and level set by hand in the overlay (the log does not know the character). */
   manual: boolean;
   /** How the character was found (change character-from-log); null while unknown. */
-  source: "level_up" | "death" | "picked" | "confirmed" | null;
+  source: "level_up" | "death" | "picked" | "confirmed" | "zone" | null;
   /** A level-up that may be a party member's: the overlay asks "Is X you?" once. */
   confirm: { name: string; class: string; level: number } | null;
   /** A login was seen and nobody confirmed or picked since: the neutral "which character?" state. */
@@ -461,6 +459,8 @@ export interface LogProgress {
   suggestion?: string | null;
   /** The login's first area is at area level 1: probably a new character. */
   hint?: "fresh_start" | null;
+  /** The login's first zone recognized nobody: the game shows "Which character?" (change auto-reconfirm-character). */
+  ask?: boolean;
 }
 
 export type WatchStatus =
@@ -890,7 +890,17 @@ export type HudView =
   | { kind: "toast"; toast: HudToast }
   | { kind: "inventory"; icons: HudIcon[]; /** A hotkey's word over the icons for a moment (F10's "Values: on/off"). */ notice?: HudToast | null }
   | { kind: "calibrate"; step: 0 | 1 }
-  | { kind: "guide"; id: number; prompt: GuidePrompt; layout?: GuideLayout; unlocked?: boolean };
+  | { kind: "guide"; id: number; prompt: GuidePrompt; layout?: GuideLayout; unlocked?: boolean }
+  | { kind: "pick"; id: number; choices: HudPickChoice[] };
+
+/** `hud::PickChoice`: one of the player's own saved characters on the in-game question. */
+export interface HudPickChoice {
+  name: string;
+  class: string;
+  level: number | null;
+  /** The login's first zone is this character's last one. */
+  here: boolean;
+}
 
 /** `hud::Shown`: the `hud` event and `get_hud`. */
 export interface HudShown {

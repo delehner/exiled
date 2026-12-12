@@ -186,23 +186,6 @@ export const MECHANIC_KEYS: Record<Mechanic, MessageKey> = {
 /** Highlights the pill shows before its "+N". */
 export const PILL_ROWS = 3;
 
-/** The small glyph the pill and the Guide tab draw before a highlight, per kind. */
-export const HIGHLIGHT_GLYPH: Record<HighlightKind, string> = {
-  boss: "☠",
-  quest: "!",
-  item: "◆",
-  reward: "★",
-  trial: "⚑",
-  waypoint: "◈",
-  exit: "→",
-  side: "↳",
-  npc: "☺",
-  loot: "¤",
-  mechanic: "⚙",
-  danger: "⚠",
-  layout: "▦",
-  content: "✦",
-};
 
 export const HIGHLIGHT_KEYS: Record<HighlightKind, MessageKey> = {
   boss: "activeGuide.kind.boss",

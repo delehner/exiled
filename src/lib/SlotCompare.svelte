@@ -8,6 +8,8 @@
   // no clipboard read.
   import { invoke } from "@tauri-apps/api/core";
   import type { SlotComparison } from "./domain";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import { slotIcon } from "./character/slots";
 
   interface CompareResult {
     target_name: string;
@@ -49,11 +51,14 @@
 </script>
 
 <section class="compare" aria-labelledby="compare-title">
-  <h3 id="compare-title">{t("compare.title")}</h3>
+  <div class="head">
+    <h3 id="compare-title" class="x-cap">{t("compare.title")}</h3>
+    <Hint tip={t("compare.note")} />
+  </div>
   {#if slots.length > 1}
-    <div class="slots" role="radiogroup" aria-label={t("cost.slot")}>
+    <div class="x-seg slots" role="group" aria-label={t("cost.slot")}>
       {#each slots as s}
-        <button role="radio" aria-checked={slot === s} class:active={slot === s} onclick={() => (slot = s)}>{slotName(s)}</button>
+        <button type="button" aria-pressed={slot === s} onclick={() => (slot = s)}><LucideIcon name={slotIcon(s)} size={18} />{slotName(s)}</button>
       {/each}
     </div>
   {/if}
@@ -61,14 +66,18 @@
     <p class="error" role="alert">{error}</p>
   {:else if result}
     {@const c = result.comparison}
-    <p class="verdict" class:better={c.score > 0.0001} class:worse={c.score < -0.0001}>
-      {t(c.score > 0.0001 ? "compare.better" : c.score < -0.0001 ? "compare.worse" : "compare.same", {
-        slot: slotName(c.slot),
-        item: result.target_name,
-        score: (c.score >= 0 ? "+" : "") + formatNumber(c.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      })}
-      {#if c.meets_target}· {t("compare.meets")}{:else}· {t("compare.misses")}{/if}
-    </p>
+    {@const tone = c.score > 0.0001 ? "good" : c.score < -0.0001 ? "red" : ""}
+    <div class="x-card verdict {tone}">
+      <p class="vl">
+        <LucideIcon name={c.score > 0.0001 ? "trending-up" : c.score < -0.0001 ? "trending-down" : "equal"} size={22} />
+        <span>{t(c.score > 0.0001 ? "compare.better" : c.score < -0.0001 ? "compare.worse" : "compare.same", {
+          slot: slotName(c.slot),
+          item: result.target_name,
+          score: (c.score >= 0 ? "+" : "") + formatNumber(c.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        })}</span>
+      </p>
+      {#if c.meets_target}<span class="x-badge good"><LucideIcon name="check" size={16} />{t("compare.meets")}</span>{:else}<span class="x-badge amber"><LucideIcon name="triangle-alert" size={16} />{t("compare.misses")}</span>{/if}
+    </div>
     <table>
       <thead>
         <tr><th scope="col">{t("compare.stat")}</th><th scope="col">{t("compare.now")}</th><th scope="col">{result.candidate_name}</th><th scope="col">{t("compare.wants")}</th></tr>
@@ -87,35 +96,66 @@
         {/each}
       </tbody>
     </table>
-    <Hint tip={t("compare.note")} />
   {:else}
-    <p class="muted">{t("compare.comparing")}</p>
+    <p class="x-sec">{t("compare.comparing")}</p>
   {/if}
 </section>
 
 <style>
   .compare {
-    margin: 6px 0 10px;
+    display: grid;
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-3);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  h3.x-cap {
+    margin: 0;
+    padding: 0;
+    background: none;
   }
   .slots {
-    display: flex;
-    gap: 4px;
-    margin-bottom: 4px;
+    margin: 0;
+  }
+  p {
+    margin: 0;
   }
   .verdict {
-    margin: 4px 0;
-    font-size: var(--fs-sm);
+    display: grid;
+    justify-items: start;
+    gap: var(--gap-2);
   }
-  .better {
-    color: var(--success);
+  .verdict.good {
+    border-color: var(--good);
   }
-  .worse {
-    color: var(--danger);
+  .verdict.red {
+    border-color: var(--red);
+  }
+  .vl {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-2);
+    font-size: var(--fs-body);
+    color: var(--text);
+  }
+  .vl :global(svg) {
+    flex: none;
+    color: var(--primary-strong);
+  }
+  .good .vl :global(svg) {
+    color: var(--good);
+  }
+  .red .vl :global(svg) {
+    color: var(--red);
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
+    font-variant-numeric: tabular-nums;
   }
   th {
     text-align: left;
@@ -124,15 +164,19 @@
   }
   td,
   th {
-    padding: 1px 3px;
+    padding: 4px;
+    border-bottom: 1px solid var(--line-soft);
   }
   td.stat {
-    color: var(--text-2);
+    color: var(--text);
   }
   td.up {
-    color: var(--success);
+    color: var(--good);
   }
   td.down {
-    color: var(--danger);
+    color: var(--red);
+  }
+  .error {
+    color: var(--red);
   }
 </style>

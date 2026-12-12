@@ -124,9 +124,9 @@ fn log_line_to_saved_record_to_status_line() {
         serde_json::to_string_pretty(&payload).unwrap()
     );
 
-    // 2. Back to the character select and in again: no level-up yet. The zone the character
-    // was last in is only a suggestion: nobody is shown as playing (change
-    // `character-profiles`), never the previous character's data as if certain.
+    // 2. Back to the character select and in again: no level-up yet. The login's first zone
+    // is the last zone of the character played before, and of no other: it is re-confirmed
+    // (change `auto-reconfirm-character`), provisionally.
     let mut f = OpenOptions::new().append(true).open(&path).unwrap();
     let h = "2026/12/01 21:00:00 130000000 cff94598 [INFO Client 4242]";
     let d = "2026/12/01 21:00:05 130000500 1186a0e0 [DEBUG Client 4242]";
@@ -143,11 +143,33 @@ fn log_line_to_saved_record_to_status_line() {
     assert!(events.contains(&Event::CharacterSelect));
     app.take(&events);
     let shown = app.shown();
-    assert_eq!(shown.character, None);
-    assert!(shown.unsure);
-    assert_eq!(shown.suggestion.as_deref(), Some("Solo_Monk"));
+    assert_eq!(shown.character.as_deref(), Some("Solo_Monk"));
+    assert_eq!(shown.source, Some(Source::Zone));
+    assert!(!shown.unsure);
+    assert!(!shown.ask);
     assert_eq!(shown.switches, 2);
     assert_eq!(app.store.characters.len(), 1);
+
+    // 3. In again, into a zone it was not last seen in: nobody is shown as playing (never the
+    // previous character's data on a guess), and the app asks in game.
+    let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+    let h = "2026/12/01 21:10:00 131000000 cff94598 [INFO Client 4242]";
+    let d = "2026/12/01 21:10:05 131000500 1186a0e0 [DEBUG Client 4242]";
+    write!(
+        f,
+        "{h} Async connecting to sao.login.pathofexile2.com:21271\r\n\
+         {h} [SCENE] Set Source [(null)]\r\n\
+         {d} Generating level 15 area \"G1_town\" with seed 1\r\n\
+         {h} [SCENE] Set Source [Clearfell Encampment]\r\n"
+    )
+    .unwrap();
+    drop(f);
+    app.take(&watcher.poll().unwrap().unwrap());
+    let shown = app.shown();
+    assert_eq!(shown.character, None);
+    assert!(shown.unsure);
+    assert!(shown.ask);
+    assert_eq!(shown.switches, 3);
     let _ = fs::remove_file(&path);
 }
 

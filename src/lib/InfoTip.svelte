@@ -45,7 +45,7 @@
     padding: 0;
     border-radius: 50%;
     font-family: var(--font-display);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     font-weight: 700;
     line-height: 1;
     vertical-align: middle;

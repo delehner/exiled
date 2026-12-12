@@ -169,7 +169,7 @@ The loot filter writes a new `.filter` that the player selects in the game; GGG 
 - [ ] **OneDrive:** with Documents redirected, the proposed folder is the one the game uses.
 - [ ] **FilterBlade:** upload the saved `.filter` there once (its "local filter" import) and note whether it accepts it.
 - [ ] **New patch:** regenerate and re-check after each patch (new item classes or conditions can make a filter line invalid; the generated blocks use only the allow-list in `crates/filter/src/syntax.rs`); when NeverSink releases a new version, update `crates/filter/src/neversink.rs` (tag, commit, sizes, SHA-256 of the seven files: download each from the commit, never trust a hash from elsewhere).
-- [ ] **Ask first (optional):** NeverSink (courtesy: the download feature and the FilterBlade link, and whether he has a preset link) and GGG (a tool that writes `.filter` files; the Item Filters API for 1.1).
+- [ ] **Ask first (optional):** NeverSink (courtesy: the download feature and the FilterBlade link, and whether he has a preset link) and GGG (a tool that writes `.filter` files; the Item Filters API for a later release).
 
 ## Cutting a patch (v0.3.x) in a few hours
 

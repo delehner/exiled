@@ -11,6 +11,18 @@ The old host `exiled.denilsonlehner.com` serves the same bucket from its own dis
 3. **Signing secrets in the environment:** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be secrets of the `release` environment, not of the repository. `.scripts/exiled/updater-key.sh --reenviar-secrets` sets them there (asks for the password, never prints it) and deletes the repository-level copies.
 4. **Infrastructure:** the site lives in the private `delehner/exiled-site` repository. Its release role (writes under `updates/` in the site bucket and invalidates the distribution; also needs `s3:ListBucket` on `updates/` and `cloudfront:ListDistributions`) trusts the OIDC subject `repo:delehner@39555258/exiled@1478021704:environment:release`. This repository uses immutable OIDC subjects (owner and repository IDs), and jobs with an environment get `environment:<name>` instead of the ref. Its ARN is the secret `AWS_RELEASE_ROLE_ARN` of the `release` environment, set by the exiled-site post-merge steps. It is a secret, not a variable, because Actions masks secrets in logs and the ARN carries the AWS account ID.
 
+## Versioning
+
+Versions are `MAJOR.MINOR.PATCH`, but the bump follows Denilson's policy, not the commit types (a `feat:` does not by itself mean MINOR):
+
+| Bump | When | Example |
+|---|---|---|
+| **MAJOR** | A big change to the overlay | a redesign, a new assistant (AI) |
+| **MINOR** | A new Path of Exile 2 league | support and data for the new league |
+| **PATCH** | Adjustments and fixes within a league | bug fixes, new small features, visual tweaks such as the v2 sweep |
+
+A branch name is never the version. The `release-manager` picks the version from this table and writes it in the release PR.
+
 ## Cutting a release
 
 Releases are cut by the `release-manager` agent (delehner-core plugin), authorized by Denilson on 2026-11-30. Denilson's only step is merging the release PR.

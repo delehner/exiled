@@ -10,5 +10,6 @@
   "confirm": null,
   "unsure": false,
   "suggestion": null,
-  "hint": null
+  "hint": null,
+  "ask": false
 }

@@ -1,21 +1,22 @@
 <script lang="ts">
   import type { HTMLButtonAttributes } from "svelte/elements";
-  import Icon, { type IconName } from "../Icon.svelte";
+  import LucideIcon from "./LucideIcon.svelte";
+  import { lucideOf, type AnyIcon } from "./lucide";
 
-  // An icon-only action, like the ✓ and ✕ of the guide's pill: the word lives in the tooltip
+  // An icon-only action (a Lucide icon; old Icon.svelte names still work), like the ✓ and ✕ of the guide's pill: the word lives in the tooltip
   // and in the accessible name (`label`), never on screen; `tip` is a longer tooltip if needed. `tone` colours the hover (ok: a
-  // confirm, danger: a removal). Any other attribute (aria-*, data-testid, disabled) passes through.
+  // confirm, danger: a removal). The hit area is a v2 chip square (--chip-h). Any other attribute (aria-*, data-testid, disabled) passes through.
   let {
     icon,
     label,
     tip,
     tone = "neutral",
-    size = 16,
+    size = 18,
     pressed,
     class: cls = "",
     ...rest
   }: {
-    icon: IconName;
+    icon: AnyIcon;
     label: string;
     tip?: string;
     tone?: "neutral" | "ok" | "danger" | "accent";
@@ -26,7 +27,7 @@
 </script>
 
 <button type="button" class="act {tone} {cls}" aria-label={label} title={tip ?? label} aria-pressed={pressed} {...rest}>
-  <Icon name={icon} {size} />
+  <LucideIcon name={lucideOf(icon)} {size} />
 </button>
 
 <style>
@@ -34,15 +35,15 @@
     flex: none;
     display: inline-grid;
     place-items: center;
-    width: var(--ui-action);
-    height: var(--ui-action);
+    width: var(--chip-h);
+    height: var(--chip-h);
     min-width: 0;
     margin: 0;
     padding: 0;
     color: var(--ui-detail);
     background: transparent;
     border: 1px solid transparent;
-    border-radius: var(--ui-radius-pill);
+    border-radius: calc(var(--chip-h) / 2);
     box-shadow: none;
   }
   .act:hover:not(:disabled) {

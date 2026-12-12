@@ -28,7 +28,7 @@ export function sectionOf(section: SettingsSection | undefined | null): Settings
  */
 export const RESET_KEYS: Partial<Record<SettingsSection, (keyof Settings)[]>> = {
   general: ["league", "ui_language", "game_language", "text_size_pct", "ui_scale_pct", "start_with_windows"],
-  hotkeys: ["hotkeys", "hotkey_check_price", "hotkey_show_listings", "hotkey_open_craft", "hotkey_update_wealth", "f2_opens"],
+  hotkeys: ["hotkeys", "hotkey_check_price", "hotkey_show_listings", "hotkey_update_wealth", "f2_opens"],
   ingame: ["inventory_icons", "inventory_key", "active_guide", "launcher_enabled"],
 };
 

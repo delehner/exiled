@@ -40,7 +40,7 @@
   }
   .k {
     font-family: var(--font-display);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-secondary);
     letter-spacing: 0.08em;
     text-transform: uppercase;
     text-align: center;
@@ -58,27 +58,27 @@
     color: var(--text);
   }
   .lg .num {
-    font-size: var(--fs-2xl);
+    font-size: var(--fs-num);
   }
   .md .num {
-    font-size: var(--fs-xl);
+    font-size: var(--fs-num-sm);
   }
   .win .num {
     color: var(--success);
   }
   .n {
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     text-align: center;
     color: var(--text-muted);
   }
   .ribbon {
     position: absolute;
     top: -10px;
-    padding: 1px 10px;
-    border-radius: var(--ui-radius-tag);
+    padding: 2px 10px;
+    border-radius: calc(var(--badge-h) / 2);
     background: var(--success);
     color: var(--btn-ink);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     font-weight: 700;
     white-space: nowrap;
   }

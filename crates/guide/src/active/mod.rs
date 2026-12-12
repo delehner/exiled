@@ -70,6 +70,90 @@ pub struct HighlightMarks {
     pub zones: Vec<String>,
 }
 
+/// What changed in a character's marks since a baseline ([`HighlightMarks::since`]): the
+/// marks made while the character was only recognized by its zone (change
+/// `auto-reconfirm-character`), moved to the right character when the log shows another one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarksDelta {
+    /// Highlight id → its tick now (`None`: the tick was removed).
+    ticked: Vec<(String, Option<bool>)>,
+    /// Highlight id → completed by the log now (`false`: no longer).
+    logged: Vec<(String, bool)>,
+    /// Area → marked done now (`false`: unmarked).
+    zones: Vec<(String, bool)>,
+}
+
+impl MarksDelta {
+    pub fn is_empty(&self) -> bool {
+        self.ticked.is_empty() && self.logged.is_empty() && self.zones.is_empty()
+    }
+
+    /// Makes the same changes in `marks` (another character's).
+    pub fn apply(&self, marks: &mut HighlightMarks) {
+        for (id, now) in &self.ticked {
+            marks.ticked.retain(|(i, _)| i != id);
+            if let Some(done) = now {
+                marks.ticked.push((id.clone(), *done));
+            }
+        }
+        marks.ticked.sort();
+        apply_set(&mut marks.logged, &self.logged);
+        apply_set(&mut marks.zones, &self.zones);
+    }
+}
+
+fn apply_set(set: &mut Vec<String>, changes: &[(String, bool)]) {
+    for (item, present) in changes {
+        set.retain(|i| i != item);
+        if *present {
+            set.push(item.clone());
+        }
+    }
+    set.sort();
+}
+
+/// The items added (`true`) and removed (`false`) from `before` to `after`.
+fn set_changes(before: &[String], after: &[String]) -> Vec<(String, bool)> {
+    let added = after
+        .iter()
+        .filter(|i| !before.contains(i))
+        .map(|i| (i.clone(), true));
+    let removed = before
+        .iter()
+        .filter(|i| !after.contains(i))
+        .map(|i| (i.clone(), false));
+    added.chain(removed).collect()
+}
+
+impl HighlightMarks {
+    /// What changed from `baseline` to these marks.
+    pub fn since(&self, baseline: &HighlightMarks) -> MarksDelta {
+        let tick = |marks: &HighlightMarks, id: &str| {
+            marks.ticked.iter().find(|(i, _)| i == id).map(|(_, d)| *d)
+        };
+        let mut ids: Vec<&String> = self
+            .ticked
+            .iter()
+            .chain(&baseline.ticked)
+            .map(|(i, _)| i)
+            .collect();
+        ids.sort();
+        ids.dedup();
+        let ticked = ids
+            .into_iter()
+            .filter_map(|id| {
+                let now = tick(self, id);
+                (now != tick(baseline, id)).then(|| (id.clone(), now))
+            })
+            .collect();
+        MarksDelta {
+            ticked,
+            logged: set_changes(&baseline.logged, &self.logged),
+            zones: set_changes(&baseline.zones, &self.zones),
+        }
+    }
+}
+
 /// Where the highlight marks of each character are kept (the shell's file now; the
 /// character profiles can plug in their own). `character`: a stable id of the character
 /// playing (never sent anywhere).
@@ -363,6 +447,10 @@ pub struct ActiveGuide {
     /// The player entered the current place with a live line (this session, not the
     /// history read at start): only then can a log line complete its to-dos.
     entered_live: bool,
+    /// The current place came from the history read at start (an app restart while the
+    /// player stays in it): its guide window comes back once ([`ActiveGuide::resume`]),
+    /// as it was before the restart. A live entry into another place or a login ends it.
+    resume: bool,
     /// The shell knows whose marks these are (a confirmed active character): without one,
     /// nothing is ticked, completed or marked ✓. Off until the shell (or a test) says.
     owner_known: bool,
@@ -437,6 +525,7 @@ impl ActiveGuide {
             ticked: HashMap::new(),
             logged: HashSet::new(),
             entered_live: false,
+            resume: false,
             owner_known: false,
         }
     }
@@ -978,6 +1067,7 @@ impl ActiveGuide {
             self.complete_by_entry(area);
         }
         self.entered_live = live;
+        self.resume = !live;
         self.new_epoch();
         let previous = self.zone;
         let entering = self.campaign.find(area);
@@ -1147,6 +1237,37 @@ impl ActiveGuide {
         self.born.insert(prompt.key.clone(), self.epoch);
         self.refresh(&mut prompt);
         Some(prompt)
+    }
+
+    /// After an app restart (an update, a reinstall) the player is still in the place the
+    /// history read at start put them in: that place's prompt, once, so the guide window
+    /// comes back where it was without a zone change or the hotkey (change
+    /// `guide-survives-restart`). Only for a confirmed character (else it waits for one:
+    /// the window would show nobody's marks) and only a prompt the place shows on entry
+    /// (its category on, a zone not marked done ✓). `None` otherwise; a live entry into
+    /// another place or a login ends the wait.
+    pub fn resume(&mut self, cfg: &Config) -> Option<Prompt> {
+        if !self.resume || !self.owner_known {
+            return None;
+        }
+        self.resume = false;
+        let area = self.area.as_deref()?;
+        let shows = match self.campaign.find(area) {
+            Some(z) => cfg.zone && (self.campaign.zone(z).town || !self.marked.contains(&z)),
+            // A hideout: nothing on entry, nothing now.
+            None if is_town(self.campaign, area) => false,
+            None => cfg.maps,
+        };
+        if !shows {
+            return None;
+        }
+        self.reopen()
+    }
+
+    /// The place of the history is not where the player is now (the game was closed when
+    /// it was read, or it closed): its window does not come back.
+    pub fn cancel_resume(&mut self) {
+        self.resume = false;
     }
 
     /// The first zone of the town's act the player has not gone past.

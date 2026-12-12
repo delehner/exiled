@@ -11,7 +11,7 @@ export type SettingKey =
   | "copy_item"
   | "hotkey_check_price"
   | "hotkey_show_listings"
-  | "hotkey_open_craft"
+  | "hotkey_open_craft" // no longer a setting (change f2-item-overview); kept: it mirrors the Rust enum
   | "hotkey_update_wealth"
   | "wealth_add_stacks"
   | "vendor_hotkey"
@@ -85,7 +85,6 @@ const BOOL_KEYS: SettingKey[] = [
   "copy_item",
   "hotkey_check_price",
   "hotkey_show_listings",
-  "hotkey_open_craft",
   "hotkey_update_wealth",
   "wealth_add_stacks",
   "vendor_hotkey",
