@@ -10,7 +10,7 @@
   // The one chip style: the v2 badge (`.x-badge` in theme.css, change overlay-ia-personagem-hub):
   // rounded, sentence case, a state or a tag. Colour is always paired with an icon or the text
   // itself (put the meaning in the text or in `label`). Tones: good (ok), amber (warn), red
-  // (error), gold (info, magic); neutral is the plain badge. `icon` is a Lucide icon; the old
+  // (error), gold (info), magic (the rarity colour); neutral is the plain badge. `icon` is a Lucide icon; the old
   // text `glyph`s are drawn as their Lucide equivalent. `dashed` marks "not yet". `compact`
   // (dense rows): one line, the text ends in an ellipsis when the row runs out of room. `caps`
   // is kept for old callers and ignored: badges are always sentence case.
@@ -43,7 +43,7 @@
     error: "red",
     red: "red",
     info: "gold",
-    magic: "gold",
+    magic: "magic",
     gold: "gold",
   };
   const GLYPH: Record<string, LucideName> = {
@@ -51,6 +51,7 @@
     "▲": "triangle-alert",
     "✓": "check",
     "+": "plus",
+    "−": "minus",
     "=": "equal",
     "×": "x",
     "◈": "diamond",
@@ -78,6 +79,11 @@
     line-height: 1.25;
     white-space: normal;
     vertical-align: middle;
+  }
+  .chip.magic {
+    color: var(--r-magic);
+    border-color: color-mix(in srgb, var(--r-magic) 60%, transparent);
+    background: color-mix(in srgb, var(--r-magic) 12%, transparent);
   }
   .chip.dashed {
     border-style: dashed;

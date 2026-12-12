@@ -160,5 +160,6 @@ export const FROM_LEGACY = {
 export type AnyIcon = LucideName | keyof typeof FROM_LEGACY;
 
 export function lucideOf(name: AnyIcon): LucideName {
-  return name in LUCIDE ? (name as LucideName) : FROM_LEGACY[name as keyof typeof FROM_LEGACY];
+  // Old names first, so a Lucide icon added later under an old name never changes an old caller.
+  return Object.hasOwn(FROM_LEGACY, name) ? FROM_LEGACY[name as keyof typeof FROM_LEGACY] : (name as LucideName);
 }
