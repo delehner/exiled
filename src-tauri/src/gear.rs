@@ -430,10 +430,25 @@ impl Gear {
         }
     }
 
-    /// The store follows the app's league (`Pricer::current_league`): `true` when anything
-    /// changed (the caller saves). A league without the active profile leaves none active.
+    /// The app's league may have changed (Settings, the detected league): the store follows
+    /// it, and with a league that lacks the active profile, nobody's build or gear stays.
+    pub(crate) fn resync(&self, state: &State) {
+        if self.sync_league(state) {
+            self.commit();
+            self.push_to_builds(state);
+        }
+    }
+
+    /// The store follows the app's league (`Pricer::current_league`, when decidable): `true`
+    /// when anything changed (the caller saves). A league without the active profile leaves
+    /// none active.
     fn sync_league(&self, state: &State) -> bool {
-        let league = state.pricer.current_league();
+        // Not decidable yet (offline start, no league list): the scope stays as saved, so
+        // the player's pick survives until the league is known again.
+        let Some(league) = state.pricer.current_league() else {
+            return false;
+        };
+        let league = Some(league);
         let mut inner = lock(&self.inner);
         if inner.store.league == league {
             return false;
@@ -449,24 +464,37 @@ impl Gear {
     /// start not followed by a proof leaves NO profile active (the neutral state), so the
     /// previous character's data is never shown as the current one. With neither (no login
     /// in what was read), the player's own pick stays.
-    pub fn follow_log(&self, app: &AppHandle, progress: &log_watcher::Progress) {
+    pub fn follow_log(&self, app: &AppHandle, _reported: &log_watcher::Progress) {
         let state = self.state(app);
         let mut changed = self.sync_league(&state);
-        let proven = match (&progress.character, &progress.class, progress.source) {
-            (Some(name), Some(class), Some(_)) if !progress.manual => CharacterId::new(name, class),
-            _ => None,
-        };
-        let seen = match &proven {
-            Some(id) => LogSeen::Proven {
-                id,
-                level: progress.level,
-                area: progress.area.as_deref(),
-                area_level: progress.area_level,
-            },
-            None if progress.unsure => LogSeen::Unsure,
-            None => LogSeen::Nothing,
-        };
-        changed |= lock(&self.inner).store.follow_log(seen, now());
+        {
+            // The log's status read again under the gear lock (order gear → log): a report
+            // built before a pick never undoes it.
+            let mut inner = lock(&self.inner);
+            let crate::game_log::LogStatus::Watching(snapshot) = state.game_log.status() else {
+                return;
+            };
+            let progress = snapshot.progress;
+            let proven = match (&progress.character, &progress.class, progress.source) {
+                (Some(name), Some(class), Some(_)) if !progress.manual => {
+                    CharacterId::new(name, class)
+                }
+                _ => None,
+            };
+            let login_at = progress.login_at.as_deref();
+            let seen = match &proven {
+                Some(id) => LogSeen::Proven {
+                    id,
+                    level: progress.level,
+                    area: progress.area.as_deref(),
+                    area_level: progress.area_level,
+                    login_at,
+                },
+                None if progress.unsure => LogSeen::Unsure { login_at },
+                None => LogSeen::Nothing,
+            };
+            changed |= inner.store.follow_log(seen, now());
+        }
         if changed {
             self.commit();
             self.push_to_builds(&state);
@@ -509,12 +537,18 @@ impl Gear {
         level: Option<u32>,
     ) -> Result<(), String> {
         let state = self.state(app);
+        let login_at = match state.game_log.status() {
+            crate::game_log::LogStatus::Watching(s) => s.progress.login_at,
+            _ => None,
+        };
         {
             let mut inner = lock(&self.inner);
             inner.store.remember(id, level, None, None, now());
             if !inner.store.activate(Some(&id.name)) {
                 return Err("too many characters saved: forget one first".into());
             }
+            // Chosen after this login: reading the same login again (a restart) keeps it.
+            inner.store.active_login = login_at;
         }
         self.commit();
         self.push_to_builds(&state);
@@ -527,9 +561,10 @@ impl Gear {
     pub(crate) fn set_build(
         &self,
         state: &State,
+        name: &str,
         build: Option<domain::capture::ProfileBuild>,
     ) -> bool {
-        if !lock(&self.inner).store.set_active_build(build) {
+        if !lock(&self.inner).store.set_build_of(name, build) {
             return false;
         }
         self.commit();
@@ -539,8 +574,8 @@ impl Gear {
 
     /// "Copy a build from another character": the source's build becomes the active
     /// profile's own copy. `false` without an active profile or that source.
-    pub(crate) fn copy_build(&self, state: &State, id: &str) -> bool {
-        if !lock(&self.inner).store.copy_build(id, now()) {
+    pub(crate) fn copy_build(&self, state: &State, name: &str, id: &str) -> bool {
+        if !lock(&self.inner).store.copy_build_to(name, id, now()) {
             return false;
         }
         self.commit();
@@ -851,7 +886,16 @@ fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
         let level = log_character(state)
             .filter(|(id, _)| *id == result.character)
             .and_then(|(_, level)| level);
+        // The capture's character is the player's choice: the detection takes it too (order
+        // gear → log), so the next log report does not undo it.
+        let c = &result.character;
+        state.game_log.picked(app, &c.name, &c.class, level);
+        let login_at = match state.game_log.status() {
+            crate::game_log::LogStatus::Watching(s) => s.progress.login_at,
+            _ => None,
+        };
         inner.store.apply(&result, level, now());
+        inner.store.active_login = login_at;
     }
     gear.commit();
     gear.push_to_builds(state);
@@ -1158,7 +1202,16 @@ pub fn set_active_character(
 /// Deletes a character's captured gear.
 #[tauri::command]
 pub fn forget_character(app: AppHandle, state: tauri::State<'_, Arc<State>>, name: String) {
-    lock(&state.gear.inner).store.forget(&name);
+    let was_active = {
+        let mut inner = lock(&state.gear.inner);
+        let was = inner.store.active.as_deref() == Some(name.as_str());
+        inner.store.forget(&name);
+        was
+    };
+    if was_active {
+        // The detection forgets it too, so the next report does not bring it back empty.
+        state.game_log.clear_character(&app);
+    }
     state.gear.commit();
     state.gear.push_to_builds(&state);
     let _ = app.emit(GEAR_EVENT, state.gear.info(&state));

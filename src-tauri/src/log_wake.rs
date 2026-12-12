@@ -27,15 +27,18 @@ mod windows {
     use std::path::Path;
     use std::time::Duration;
 
-    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+    use windows_sys::Win32::Foundation::{
+        HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FindCloseChangeNotification,
         FindFirstChangeNotificationW, FindNextChangeNotification,
     };
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
-    /// A change notification handle on the log's folder (not its subfolders).
-    pub struct FolderChange(HANDLE);
+    /// A change notification handle on the log's folder (not its subfolders); `None` once
+    /// it failed, then the watcher just polls.
+    pub struct FolderChange(Option<HANDLE>);
 
     // The handle is only used by the watcher thread that owns it.
     unsafe impl Send for FolderChange {}
@@ -56,26 +59,42 @@ mod windows {
                 log::info!("game log: no folder change notice, polling");
                 return None;
             }
-            Some(Self(handle))
+            Some(Self(Some(handle)))
         }
     }
 
     impl log_watcher::Waiter for FolderChange {
         fn wait(&mut self, max: Duration) {
+            let Some(handle) = self.0 else {
+                std::thread::sleep(max);
+                return;
+            };
             let ms = u32::try_from(max.as_millis()).unwrap_or(u32::MAX);
             // SAFETY: the handle is valid until `drop`.
-            let signalled = unsafe { WaitForSingleObject(self.0, ms) } == WAIT_OBJECT_0;
-            if signalled {
+            let result = unsafe { WaitForSingleObject(handle, ms) };
+            let failed = if result == WAIT_OBJECT_0 {
                 // Re-arm for the next change. SAFETY: as above.
-                unsafe { FindNextChangeNotification(self.0) };
+                (unsafe { FindNextChangeNotification(handle) }) == 0
+            } else {
+                result != WAIT_TIMEOUT
+            };
+            if failed {
+                // A broken notice would wake at once forever: close it and poll instead.
+                log::info!("game log: folder change notice failed, polling");
+                // SAFETY: closed once; the field is cleared so `drop` does not close it again.
+                unsafe { FindCloseChangeNotification(handle) };
+                self.0 = None;
+                std::thread::sleep(max);
             }
         }
     }
 
     impl Drop for FolderChange {
         fn drop(&mut self) {
-            // SAFETY: the handle came from FindFirstChangeNotificationW and is closed once.
-            unsafe { FindCloseChangeNotification(self.0) };
+            if let Some(handle) = self.0 {
+                // SAFETY: the handle came from FindFirstChangeNotificationW and is closed once.
+                unsafe { FindCloseChangeNotification(handle) };
+            }
         }
     }
 }

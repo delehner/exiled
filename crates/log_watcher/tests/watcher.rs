@@ -224,6 +224,7 @@ fn backfill_after_a_character_switch_does_not_keep_the_old_character() {
             area: Some("Test Hideout".into()),
             area_level: Some(65),
             switches: 1,
+            login_at: Some("2026/11/30 21:19:07".into()),
             ..Progress::default()
         }
     );
@@ -255,6 +256,7 @@ fn live_switch_forgets_the_old_character_until_the_next_level_up() {
         w.progress(),
         &Progress {
             switches: 1,
+            login_at: Some("2026/11/29 18:30:00".into()),
             ..Progress::default()
         }
     );

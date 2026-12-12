@@ -45,6 +45,11 @@ pub struct Progress {
     /// A known character the login's first zone points at: the picker's first option only.
     pub suggestion: Option<String>,
     pub hint: Option<crate::identity::Hint>,
+    /// The time stamp (`YYYY/MM/DD HH:MM:SS`, the log's local time) of the last login or
+    /// client start read, so the app can tell a login that came after the player's pick
+    /// from one replayed by the backfill. Set by [`LogWatcher::poll`]; not sent to the UI.
+    #[serde(skip)]
+    pub login_at: Option<String>,
 }
 
 impl Progress {
@@ -98,9 +103,17 @@ impl LogWatcher {
         let Some(lines) = self.tailer.poll()? else {
             return Ok(None);
         };
-        let events: Vec<Event> = lines.iter().filter_map(|l| parse_line(l)).collect();
-        for event in &events {
-            self.progress.apply(event);
+        let mut events = Vec::new();
+        for line in &lines {
+            let Some(event) = parse_line(line) else {
+                continue;
+            };
+            self.progress.apply(&event);
+            if matches!(event, Event::CharacterSelect | Event::ClientOpened) {
+                let at = crate::parse::time_stamp(line);
+                self.progress.login_at = (!at.is_empty()).then_some(at);
+            }
+            events.push(event);
         }
         Ok(Some(events))
     }

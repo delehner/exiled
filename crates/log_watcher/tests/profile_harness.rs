@@ -18,7 +18,14 @@ const H: &str = "2026/12/12 20:00:00 1300000000 cff94598 [INFO Client 4242]";
 const D: &str = "2026/12/12 20:00:00 1300000000 1186a0e0 [DEBUG Client 4242]";
 const NOW: u64 = 1_765_000_000;
 
+/// A login, each one a minute after the previous one (the log's time stamps grow).
 fn login() -> String {
+    static MINUTE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let m = MINUTE.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 60;
+    login_raw().replace("2026/12/12 20:00:00", &format!("2026/12/12 20:{m:02}:00"))
+}
+
+fn login_raw() -> String {
     format!(
         "{H} Async connecting to sao.login.pathofexile2.com:21271\r\n\
          {H} Connected to sao.login.pathofexile2.com in 47ms.\r\n\
@@ -26,6 +33,11 @@ fn login() -> String {
          {D} Got Instance Details from login server\r\n\
          {H} Connecting to instance server at 192.0.2.10:21360 \r\n"
     )
+}
+
+/// A login at another time stamp (a later session).
+fn login_at(stamp: &str) -> String {
+    login_raw().replace("2026/12/12 20:00:00", stamp)
 }
 
 fn enter(area_level: u32, id: &str, name: &str) -> String {
@@ -111,14 +123,18 @@ impl App {
             (Some(n), Some(c), Some(_)) => CharacterId::new(n, c),
             _ => None,
         };
+        let login_at = self.watcher.progress().login_at.clone();
         let seen = match &id {
             Some(id) => LogSeen::Proven {
                 id,
                 level: p.level,
                 area: p.area.as_deref(),
                 area_level: p.area_level,
+                login_at: login_at.as_deref(),
             },
-            None if p.unsure => LogSeen::Unsure,
+            None if p.unsure => LogSeen::Unsure {
+                login_at: login_at.as_deref(),
+            },
             None => LogSeen::Nothing,
         };
         self.store.follow_log(seen, NOW);
@@ -142,7 +158,18 @@ impl App {
         let id = CharacterId::new(name, class).unwrap();
         self.store.remember(&id, None, None, None, NOW);
         assert!(self.store.activate(Some(name)));
+        self.store.active_login = self.watcher.progress().login_at.clone();
         self.sync();
+    }
+
+    /// exiled restarts (or the log setting is turned on again): a new watcher reads the
+    /// backfill of the same file and the detection starts over; the store is the one saved.
+    fn restart(&mut self) {
+        self.watcher = LogWatcher::new(&self.path, TailOptions::default());
+        self.identity = Identity::default();
+        self.raw = Progress::default();
+        let events = self.watcher.poll().unwrap().unwrap();
+        self.feed(&events);
     }
 
     fn active(&self) -> Option<&str> {
@@ -476,4 +503,20 @@ fn a_character_source_updates_profiles_without_touching_builds() {
     let new = store.character("Api_New").unwrap();
     assert!(new.build.is_none() && new.slots.is_empty());
     assert_eq!(store.active, None);
+}
+
+#[test]
+fn a_restart_keeps_the_pick_until_a_newer_login() {
+    let mut app = App::new("restart", two_known("Dawn"));
+    app.play(&login());
+    app.play(&enter(40, "G3_town", "Ziggurat Encampment"));
+    app.pick("Beta_Monk", "Monk");
+    // exiled restarts: the backfill shows the same login again; the pick stays.
+    app.restart();
+    assert_eq!(app.active(), Some("Beta_Monk"));
+    assert_eq!(app.build(), Some("CODE_BETA"));
+    // A newer login (the player went back to the character select): neutral again.
+    app.play(&login_at("2026/12/12 21:30:00"));
+    assert_eq!(app.active(), None);
+    assert_eq!(app.build(), None);
 }

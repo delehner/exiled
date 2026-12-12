@@ -111,7 +111,7 @@ fn passive(message: &str, line: &str) -> Option<Event> {
 }
 
 /// The `YYYY/MM/DD HH:MM:SS` the line starts with; empty when it has none.
-fn time_stamp(line: &str) -> String {
+pub(crate) fn time_stamp(line: &str) -> String {
     let Some(head) = line.get(..19) else {
         return String::new();
     };

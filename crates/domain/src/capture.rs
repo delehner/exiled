@@ -298,6 +298,11 @@ pub struct ProfileStore {
     pub characters: Vec<Profile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archive: Vec<ArchivedBuild>,
+    /// The time stamp of the log's last login when `active` was chosen or proven (`None`:
+    /// unknown, e.g. picked with the log off). A login read again later (the backfill after
+    /// a restart) that is not newer does not undo the choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_login: Option<String>,
 }
 
 /// The format of `profiles.json` written by this version.
@@ -449,6 +454,7 @@ impl ProfileStore {
         match name {
             None => {
                 self.active = None;
+                self.active_login = None;
                 true
             }
             Some(n) if self.pos(n).is_some() => {
@@ -511,7 +517,8 @@ impl ProfileStore {
     ///   level-up or death, the player's "yes" or pick): its profile is remembered (EMPTY
     ///   when new) and made active; with no room for it, none is active.
     /// - [`LogSeen::Unsure`]: a login (or client start) with no proof since: none is active,
-    ///   never the previous character.
+    ///   never the previous character, unless the login is not newer than the one the active
+    ///   profile was chosen after (the same login read again after a restart).
     /// - [`LogSeen::Nothing`]: the player's own pick stays.
     pub fn follow_log(&mut self, seen: LogSeen<'_>, now: u64) -> bool {
         match seen {
@@ -520,8 +527,13 @@ impl ProfileStore {
                 level,
                 area,
                 area_level,
+                login_at,
             } => {
                 let mut changed = self.remember(id, level, area, area_level, now);
+                if self.active_login.as_deref() != login_at {
+                    self.active_login = login_at.map(str::to_owned);
+                    changed = true;
+                }
                 if self.active.as_deref() != Some(id.name.as_str()) {
                     if !self.activate(Some(&id.name)) {
                         self.active = None;
@@ -530,7 +542,17 @@ impl ProfileStore {
                 }
                 changed
             }
-            LogSeen::Unsure => self.active.take().is_some(),
+            LogSeen::Unsure { login_at } => {
+                let older = matches!(
+                    (login_at, self.active_login.as_deref()),
+                    (Some(login), Some(chosen)) if login <= chosen
+                );
+                if older {
+                    return false;
+                }
+                self.active_login = None;
+                self.active.take().is_some()
+            }
             LogSeen::Nothing => false,
         }
     }
@@ -588,6 +610,12 @@ impl ProfileStore {
             }
             None => false,
         }
+    }
+
+    /// [`set_active_build`](Self::set_active_build) only while `name` is still the active
+    /// profile (the one the player acted on): `false` when another one became active.
+    pub fn set_build_of(&mut self, name: &str, build: Option<ProfileBuild>) -> bool {
+        self.active.as_deref() == Some(name) && self.set_active_build(build)
     }
 
     /// Sets the label of `key`'s build (decoded later than it was saved).
@@ -679,11 +707,19 @@ impl ProfileStore {
     /// The player's explicit "copy this build to my character": the source's build becomes
     /// a copy on the ACTIVE profile (dated now). `false` without an active profile or source.
     pub fn copy_build(&mut self, id: &str, now: u64) -> bool {
+        let Some(name) = self.active.clone() else {
+            return false;
+        };
+        self.copy_build_to(&name, id, now)
+    }
+
+    /// [`copy_build`](Self::copy_build) only while `name` is still the active profile.
+    pub fn copy_build_to(&mut self, name: &str, id: &str, now: u64) -> bool {
         let Some(mut build) = self.source_build(id) else {
             return false;
         };
         build.saved_at = now;
-        self.set_active_build(Some(build))
+        self.set_build_of(name, Some(build))
     }
 
     /// Applies a finished session: the captured slots replace the character's, the ones
@@ -732,18 +768,18 @@ impl ProfileStore {
         self.active = Some(gear.name.clone());
         self.characters.push(gear);
         while self.characters.len() > MAX_CHARACTERS {
-            // The least recently updated bare one that is not the active character, else
-            // the least recently updated one that is not active.
+            // The least recently updated bare one that is not the active character, else the
+            // oldest without a build; one with a build is never dropped (the store may then
+            // hold more).
             let active = self.active_key();
-            let pick = |bare_only: bool| {
-                self.characters
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, c)| Some(c.key()) != active && (!bare_only || c.is_bare()))
-                    .min_by_key(|(_, c)| c.updated_at)
-                    .map(|(i, _)| i)
-            };
-            match pick(true).or_else(|| pick(false)) {
+            let bare = self
+                .characters
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| Some(c.key()) != active && c.build.is_none())
+                .min_by_key(|(_, c)| (!c.is_bare(), c.updated_at))
+                .map(|(i, _)| i);
+            match bare {
                 Some(i) => {
                     self.characters.remove(i);
                 }
@@ -866,8 +902,13 @@ pub enum LogSeen<'a> {
         level: Option<u32>,
         area: Option<&'a str>,
         area_level: Option<u32>,
+        /// The log's last login time stamp (`Progress::login_at`).
+        login_at: Option<&'a str>,
     },
-    Unsure,
+    /// A login with no proof since, at `login_at` (the log's time stamp).
+    Unsure {
+        login_at: Option<&'a str>,
+    },
     Nothing,
 }
 

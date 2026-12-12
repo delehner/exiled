@@ -592,6 +592,7 @@ pub async fn get_build(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Option<OwnedSummary>, String> {
     let state = state.inner().clone();
+    state.gear.resync(&state);
     let owner = state.builds.character();
     let Some(b) = state.builds.active().await? else {
         return Ok(None);
@@ -648,6 +649,9 @@ pub async fn import_build(
         return Err(busy_error(builds));
     }
     let _busy = BusyGuard(&builds.busy);
+    // The profile the player imports for, read before the decode: a switch meanwhile never
+    // puts this code on another character.
+    let character = builds.character();
     let code = code.trim().to_string();
     let to_decode = code.clone();
     let decoded = tauri::async_runtime::spawn_blocking(move || build::decode(&to_decode))
@@ -659,13 +663,13 @@ pub async fn import_build(
             text: Some(e.text()),
         })?;
     let summary = decoded.summary();
-    // Saved on the ACTIVE profile only: with none, nothing is saved for nobody.
-    let character = builds.character();
-    if character.is_none() {
+    // Saved on that profile only, while it is still the active one.
+    let Some(name) = character.clone() else {
         return Err("pick your character first".to_string().into());
-    }
+    };
     let saved = state.gear.set_build(
         &state,
+        &name,
         Some(domain::capture::ProfileBuild {
             code: code.clone(),
             label: Some(summary.label()),
@@ -673,9 +677,11 @@ pub async fn import_build(
         }),
     );
     if !saved {
-        return Err("could not save the build: the code is too big"
-            .to_string()
-            .into());
+        return Err(
+            "could not save the build: the character changed or the code is too big"
+                .to_string()
+                .into(),
+        );
     }
     {
         let stored = lock(&builds.stored_code);
@@ -733,13 +739,14 @@ pub async fn choose_build(
         return Err(busy_message(builds));
     }
     let _busy = BusyGuard(&builds.busy);
-    if builds.character().is_none() {
+    let Some(name) = builds.character() else {
         return Err("pick your character first".into());
-    }
-    if !state.gear.copy_build(&state, &id) {
+    };
+    if !state.gear.copy_build(&state, &name, &id) {
         return Err("that build is no longer saved".into());
     }
-    after_switch(&state, None);
+    // A new build for this character: its live tree starts over, as on an import.
+    after_switch(&state, Some(Some(name.as_str())));
     let owner = builds.character();
     Ok(builds.active().await?.map(|b| OwnedSummary {
         owner,
@@ -757,8 +764,8 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
     }
     let _busy = BusyGuard(&builds.busy);
     let character = builds.character();
-    if character.is_some() {
-        state.gear.set_build(&state, None);
+    if let Some(name) = &character {
+        state.gear.set_build(&state, name, None);
     }
     after_switch(&state, Some(character.as_deref()));
     Ok(())
