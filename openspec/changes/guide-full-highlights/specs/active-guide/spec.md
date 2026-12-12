@@ -51,14 +51,14 @@ Código: `src/lib/GuidePill.svelte` (`toggle`), `src-tauri/src/hud.rs` (`hud_gui
 
 ### Requirement: Highlights feitos pelo log
 
-Um highlight SHALL contar como feito quando o log mostra: entrada na zona de uma saída ou zona opcional; a classe virou ascendência (prova); a rota já passou da zona; ou o jogador marcou a zona com ✓.
+Um highlight SHALL contar como feito só quando o jogador o marca ou quando uma linha do log ao vivo o conclui (change `guide-window`, requisito "Só clique ou linha ao vivo marcam"). Nada é deduzido da rota, das zonas visitadas, da classe nem do ✓ da zona.
 
 Código: `crates/guide/src/active/mod.rs` (`highlights_of`, `tick_highlight`), `src-tauri/src/active_guide.rs` (`active_guide_tick`)
 
 #### Scenario: Zona opcional visitada
 
 - **WHEN** o jogador entra em Mud Burrow e volta a Clearfell
-- **THEN** o highlight "Zona opcional a partir daqui: Mud Burrow" aparece riscado com ✓ e vai para o fim da lista
+- **THEN** o highlight "Zona opcional a partir daqui: Mud Burrow" continua sem marca até o jogador marcá-lo
 
 ### Requirement: Marcas do jogador
 
@@ -68,7 +68,7 @@ Código: `crates/guide/src/active/mod.rs` (`tick_highlight`), `crates/guide/src/
 
 #### Scenario: Desmarcar numa zona passada
 
-- **WHEN** a rota já passou de Clearfell e o jogador desmarca "Mate Beira of the Rotten Pack" na aba Guia
+- **WHEN** o jogador marcou "Mate Beira of the Rotten Pack" na aba Guia e depois o desmarca
 - **THEN** o highlight volta a aparecer como não feito
 
 ### Requirement: Cartão do lugar na aba Guia

@@ -180,7 +180,12 @@ impl Default for ActiveGuideState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Inner {
-                guide: ActiveGuide::new(),
+                guide: {
+                    // Nobody confirmed yet: nothing marked until a character is.
+                    let mut guide = ActiveGuide::new();
+                    guide.set_owner_known(false);
+                    guide
+                },
                 pump: Pump::default(),
                 retrying: false,
                 character: None,
@@ -315,6 +320,8 @@ pub fn on_log_restart(app: &AppHandle) {
         inner.guide = ActiveGuide::new();
         inner.guide.set_marked(&marked);
         inner.guide.set_marks(&marks);
+        let known = inner.character.is_some();
+        inner.guide.set_owner_known(known);
         inner.pump.queue.clear();
         inner.pump.take_current()
     };
@@ -401,6 +408,8 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
 /// The guide holds the marks of `character`: when another character plays, the previous
 /// one's marks are saved and the new one's loaded (under the guide's lock).
 fn sync_character(g: &ActiveGuideState, inner: &mut Inner, character: Option<String>) {
+    // No confirmed character (the neutral state): nothing is ticked, completed or saved.
+    inner.guide.set_owner_known(character.is_some());
     if inner.character == character {
         return;
     }
