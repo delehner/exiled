@@ -62,6 +62,9 @@ pub const VK_ESCAPE: u16 = 0x1B;
 /// Enter, which opens and sends the game's chat: while a chat line is typed, the inventory
 /// key is a letter (change `inventory-icons-follow-panel`, ADR 0014). Never named in the log.
 pub const VK_RETURN: u16 = 0x0D;
+/// Space, the game's "close all panels" (change `inventory-close-x`, ADR 0015): forwarded by
+/// the hook only while the inventory panel is believed open. Never named in the log.
+pub const VK_SPACE: u16 = 0x20;
 
 #[cfg(test)]
 mod tests {

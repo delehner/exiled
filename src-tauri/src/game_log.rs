@@ -291,7 +291,8 @@ fn report_events(
     pass_on(app, &kept, backfill);
 }
 
-/// Hands the player's events to the live passive tree, telemetry and the active guide.
+/// Hands the player's events to the live passive tree, telemetry, the active guide and the
+/// inventory icons (a zone change closes the panel).
 pub fn pass_on(app: &AppHandle, events: &[log_watcher::Event], backfill: bool) {
     if events.is_empty() {
         return;
@@ -299,6 +300,7 @@ pub fn pass_on(app: &AppHandle, events: &[log_watcher::Event], backfill: bool) {
     crate::passives::on_events(app, events, backfill);
     crate::telemetry::on_log_events(app, events, backfill);
     crate::active_guide::on_events(app, events, backfill);
+    crate::inventory::on_log_events(app, events, backfill);
 }
 
 /// The events of one poll after the detection saw them: level-ups that are not the player's

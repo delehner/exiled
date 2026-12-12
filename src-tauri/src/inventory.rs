@@ -11,10 +11,12 @@
 //!
 //! Whether the panel is open is `domain::inventory::Panel`: the inventory key pressed alone
 //! opens or closes it (not while a chat line is typed: Enter opens and sends the chat,
-//! Escape closes it), Escape closes it, the game leaving the foreground hides the
-//! icons (back on return), and the cursor away from the panel for a few seconds hides them
-//! until it comes back. A poll ([`watch_panel`], only while the hook runs and the panel is
-//! believed open) reads the cursor and the foreground window for those rules, and lets only
+//! Escape closes it), Escape and Space close it, a left click on its close button (X) or
+//! off the panel closes it (change `inventory-close-x`), a zone change in the game log
+//! closes it, the game leaving the foreground hides the icons (back on return), and the
+//! cursor away from the panel for a few seconds hides them until it comes back. A poll
+//! ([`watch_panel`], only while the hook runs and the panel is believed open) reads the
+//! cursor and the foreground window for those rules, and lets only
 //! the icons take clicks: a click opens that press's stored result in the overlay
 //! ([`inventory_open`]), never a new search, without taking the focus from the game.
 //!
@@ -28,14 +30,20 @@
 //!   the inventory layout (`domain::inventory`); the item is the one that press already
 //!   copied (its one Ctrl+C). No hover, no scan, no other clipboard read. The poll reads
 //!   only the cursor position and which window is in front.
-//! - The inventory key (default `I`), Escape and Enter are only observed, with a passive
-//!   low-level keyboard hook that always passes every key on (`CallNextHookEx`, never a
-//!   non-zero return): the game gets them untouched. None is a registered hotkey (that
-//!   would take the key from the game). The hook forwards only those keys, only their first
-//!   key-down (not the auto-repeat) and never injected keys, with whether a modifier was
-//!   held; no other key leaves the hook procedure and none is logged or stored. It runs
-//!   only while Path of Exile 2 runs and the **Inventory icons** setting is on, and a
-//!   forwarded key does something only with the game in front.
+//! - The inventory key (default `I`), Escape and Enter, and Space while the panel is
+//!   believed open, are only observed, with a passive low-level keyboard hook that always
+//!   passes every key on (`CallNextHookEx`, never a non-zero return): the game gets them
+//!   untouched. None is a registered hotkey (that would take the key from the game). The
+//!   hook forwards only those keys, only their first key-down (not the auto-repeat) and
+//!   never injected keys, with whether a modifier was held; no other key leaves the hook
+//!   procedure and none is logged or stored. It runs only while Path of Exile 2 runs and the
+//!   **Inventory icons** setting is on, and a forwarded key does something only with the
+//!   game in front.
+//! - Left clicks are only observed too, with a passive low-level mouse hook installed only
+//!   while the panel is believed open with the game in front (and removed as soon as it is
+//!   not): it always passes every event on, forwards only the position of a real (not
+//!   injected) left button press, and nothing else (no movement, no other button, nothing
+//!   logged but the decision). A click on one of exiled's own windows is not the game's.
 //! - Nothing is ever sent to the game.
 //!
 //! Remembered items live in memory, per league and character (the game log's, when the
@@ -49,7 +57,8 @@ use std::time::{Duration, Instant};
 
 use domain::GearTrend;
 use domain::inventory::{
-    self as geo, Calibration, Change, EquipSlot, Grid, Panel, Place, Remembered, ScreenRect, Signal,
+    self as geo, Calibration, Change, ClickSpot, EquipSlot, Grid, Panel, Place, Remembered,
+    ScreenRect, Signal,
 };
 use item_parser::Item;
 use tauri::{AppHandle, Emitter, Manager};
@@ -386,6 +395,12 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         log::debug!("inventory key event: chat signal");
         return;
     }
+    if key.vk == hotkey::watch::VK_SPACE {
+        // The game's "close all panels" (a letter in a chat line), whatever modifier.
+        let change = lock(&inv.panel).signal(Signal::Space, now);
+        after_signal(app, &inv, change, "close-all signal");
+        return;
+    }
     if key.vk == hotkey::watch::VK_ESCAPE {
         // Escape closes the chat when one is typed, else the game's panels.
         let change = lock(&inv.panel).signal(Signal::Escape, now);
@@ -442,6 +457,100 @@ fn on_key(app: &AppHandle, key: KeyDown) {
             watch_panel(app);
         }
     }
+}
+
+/// After a signal that may close the panel: hides the icons when the panel no longer shows
+/// them, and keeps the mouse hook in step (on only while the panel is open).
+fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
+    log::debug!("inventory: {what}, icons {change:?}");
+    let (shows, clicks) = {
+        let panel = lock(&inv.panel);
+        (panel.shows(), panel.watches_clicks())
+    };
+    if !shows && hud::showing(app) == Some(hud::Showing::Inventory) {
+        hud::hide(app);
+    }
+    game::watch_clicks(clicks);
+}
+
+/// A real left button press at the screen point (`x`, `y`) while the mouse hook runs (from
+/// the hook's thread, never the hook procedure itself): on the panel's close button or off
+/// the panel, the panel closes; elsewhere on it, it stays (change `inventory-close-x`).
+fn on_click(app: &AppHandle, x: f64, y: f64) {
+    let (Some(inv), Some(state)) = (inventory(app), app.try_state::<Arc<State>>()) else {
+        return;
+    };
+    if !inv.watching.load(Ordering::SeqCst)
+        || !crate::lifecycle::in_game(app)
+        || !lock(&inv.panel).watches_clicks()
+    {
+        return;
+    }
+    // The calibration view takes its own clicks.
+    if lock(&inv.calibrating).is_some() || hud::showing(app) == Some(hud::Showing::Calibrate) {
+        return;
+    }
+    if !crate::capture::game_is_foreground() {
+        return;
+    }
+    let Some(client) = game::foreground_client_rect() else {
+        return;
+    };
+    if on_own_window(app, x, y) {
+        log::debug!("inventory: click on an exiled window, not the game's");
+        return;
+    }
+    let grid = geo::grid(client, &state.settings().inventory_calibration);
+    let Some(spot) = grid.click_at(client, x, y) else {
+        return;
+    };
+    let change = lock(&inv.panel).signal(Signal::Click(spot), Instant::now());
+    let what = match spot {
+        ClickSpot::CloseButton => "click on the close button",
+        ClickSpot::Panel => "click on the panel",
+        ClickSpot::Outside => "click off the panel",
+    };
+    after_signal(app, &inv, change, what);
+}
+
+/// Whether the screen point is on one of exiled's visible windows (the overlay, the
+/// launcher, the HUD): such a click is the player's in exiled, not in the game.
+fn on_own_window(app: &AppHandle, x: f64, y: f64) -> bool {
+    app.webview_windows().values().any(|w| {
+        if !w.is_visible().unwrap_or(false) {
+            return false;
+        }
+        let (Ok(p), Ok(size)) = (w.outer_position(), w.outer_size()) else {
+            return false;
+        };
+        geo::Area {
+            left: f64::from(p.x),
+            top: f64::from(p.y),
+            width: f64::from(size.width),
+            height: f64::from(size.height),
+        }
+        .contains(x, y)
+    })
+}
+
+/// The game log's new events: entering a zone (or going back to the character selection)
+/// closes the game's panels (change `inventory-close-x`). Old lines read at the start
+/// (`backfill`) change nothing.
+pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool) {
+    let zone = events.iter().any(|e| {
+        matches!(
+            e,
+            log_watcher::Event::ZoneEntered { .. } | log_watcher::Event::CharacterSelect
+        )
+    });
+    if backfill || !zone {
+        return;
+    }
+    let Some(inv) = inventory(app) else {
+        return;
+    };
+    let change = lock(&inv.panel).signal(Signal::ZoneChange, Instant::now());
+    after_signal(app, &inv, change, "zone change");
 }
 
 /// The icons of the current league and character over the panel of the game in front:
@@ -592,6 +701,9 @@ fn watch_panel(app: &AppHandle) {
                     || !lock(&inv.panel).is_open()
                 {
                     hud::set_icons_clickable(&app, false);
+                    if inv.poll.load(Ordering::SeqCst) == id {
+                        game::watch_clicks(false);
+                    }
                     return;
                 }
                 let now = Instant::now();
@@ -621,6 +733,8 @@ fn watch_panel(app: &AppHandle) {
                     }
                 }
                 tick = tick.wrapping_add(1);
+                // The mouse hook only while the panel is open with the game in front.
+                game::watch_clicks(lock(&inv.panel).watches_clicks());
                 let cursor = game::cursor();
                 if in_front && let (Some(c), Some(g)) = (cursor, grid) {
                     let on_panel = g.panel_area().contains(c.0, c.1);
@@ -1013,6 +1127,16 @@ pub(crate) mod game {
         win::unwatch();
     }
 
+    /// Installs (`true`) or removes the passive mouse hook, and lets Space out of the key
+    /// hook or not: on only while the panel is believed open with the game in front. Cheap
+    /// when nothing changes (called on every poll tick).
+    pub fn watch_clicks(on: bool) {
+        #[cfg(windows)]
+        win::watch_clicks(on);
+        #[cfg(not(windows))]
+        let _ = on;
+    }
+
     #[cfg(windows)]
     mod win {
         use std::sync::OnceLock;
@@ -1028,13 +1152,24 @@ pub(crate) mod game {
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CallNextHookEx, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
-            HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, MSG, PostThreadMessageW,
-            SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT,
+            HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
+            MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
+            WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_QUIT,
             WM_SYSKEYDOWN,
         };
 
-        use super::super::{AppHandle, KeyDown, ScreenRect, on_key};
-        use hotkey::watch::{VK_ESCAPE, VK_RETURN};
+        use super::super::{AppHandle, KeyDown, ScreenRect, on_click, on_key};
+        use hotkey::watch::{VK_ESCAPE, VK_RETURN, VK_SPACE};
+
+        /// What leaves the hook procedures, for the thread that acts on it.
+        enum Input {
+            Key(KeyDown),
+            /// A left button press, in physical screen pixels.
+            Click(i32, i32),
+        }
+
+        /// Asks the hook thread to install or remove the mouse hook (after [`CLICKS`]).
+        const WM_SYNC_CLICKS: u32 = WM_APP + 1;
 
         pub fn cursor() -> Option<(f64, f64)> {
             let mut p = POINT { x: 0, y: 0 };
@@ -1074,11 +1209,15 @@ pub(crate) mod game {
         static KEY_DOWN: AtomicBool = AtomicBool::new(false);
         static ESC_DOWN: AtomicBool = AtomicBool::new(false);
         static ENTER_DOWN: AtomicBool = AtomicBool::new(false);
+        static SPACE_DOWN: AtomicBool = AtomicBool::new(false);
+        /// The panel is believed open: the mouse hook should run and Space leaves the key
+        /// hook.
+        static CLICKS: AtomicBool = AtomicBool::new(false);
         /// The hook thread's id while it runs ([`STARTING`] while it starts, 0 = none).
         static THREAD: AtomicU32 = AtomicU32::new(0);
         const STARTING: u32 = u32::MAX;
-        /// Keys from the hook to the thread that acts on them.
-        static TX: OnceLock<SyncSender<KeyDown>> = OnceLock::new();
+        /// Keys and clicks from the hooks to the thread that acts on them.
+        static TX: OnceLock<SyncSender<Input>> = OnceLock::new();
 
         /// Whether Ctrl, Alt, Shift or a Windows key is held now.
         fn modifier_held() -> bool {
@@ -1089,8 +1228,9 @@ pub(crate) mod game {
         }
 
         /// The hook procedure: looks at the key and always passes it on. Only the inventory
-        /// key, Escape and Enter, only their first key-down, never injected keys, leave it
-        /// (with whether a modifier was held), through a non-blocking send.
+        /// key, Escape and Enter (and Space while the panel is believed open), only their
+        /// first key-down, never injected keys, leave it (with whether a modifier was
+        /// held), through a non-blocking send.
         unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             if code == HC_ACTION as i32 && lparam != 0 {
                 // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, `lparam` points to a
@@ -1103,6 +1243,8 @@ pub(crate) mod game {
                     Some(&ESC_DOWN)
                 } else if vk == VK_RETURN {
                     Some(&ENTER_DOWN)
+                } else if vk == VK_SPACE && CLICKS.load(Ordering::Relaxed) {
+                    Some(&SPACE_DOWN)
                 } else {
                     None
                 };
@@ -1115,17 +1257,75 @@ pub(crate) mod game {
                     } else if !held.swap(true, Ordering::Relaxed)
                         && let Some(tx) = TX.get()
                     {
-                        let _ = tx.try_send(KeyDown {
+                        let _ = tx.try_send(Input::Key(KeyDown {
                             vk,
                             modified: modifier_held(),
                             alt: kb.flags & LLKHF_ALTDOWN != 0,
-                        });
+                        }));
                     }
                 }
             }
             // SAFETY: passes the event on unchanged, as every hook must; the key is never
             // swallowed.
             unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+        }
+
+        /// The mouse hook procedure: looks at the event and always passes it on. Only a real
+        /// (not injected) left button press leaves it, as its position, through a
+        /// non-blocking send; movement, other buttons and the wheel never do.
+        unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            if code == HC_ACTION as i32 && wparam as u32 == WM_LBUTTONDOWN && lparam != 0 {
+                // SAFETY: for WH_MOUSE_LL with HC_ACTION, `lparam` points to an
+                // MSLLHOOKSTRUCT valid for the duration of the call.
+                let ms = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+                if ms.flags & LLMHF_INJECTED == 0
+                    && let Some(tx) = TX.get()
+                {
+                    let _ = tx.try_send(Input::Click(ms.pt.x, ms.pt.y));
+                }
+            }
+            // SAFETY: passes the event on unchanged, as every hook must; the click is never
+            // swallowed.
+            unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+        }
+
+        pub fn watch_clicks(on: bool) {
+            if CLICKS.swap(on, Ordering::SeqCst) == on {
+                return;
+            }
+            SPACE_DOWN.store(false, Ordering::SeqCst);
+            let thread = THREAD.load(Ordering::SeqCst);
+            if thread != 0 && thread != STARTING {
+                // SAFETY: posts a message to the hook thread's queue; a gone thread fails.
+                unsafe { PostThreadMessageW(thread, WM_SYNC_CLICKS, 0, 0) };
+            }
+        }
+
+        /// On the hook thread: installs or removes the mouse hook after [`CLICKS`].
+        fn sync_clicks(handle: &mut HHOOK) {
+            let want = CLICKS.load(Ordering::SeqCst);
+            if want && handle.is_null() {
+                // SAFETY: a low-level mouse hook for every thread of the desktop, on this
+                // thread's message loop; `mouse_hook` lives for the whole program.
+                *handle = unsafe {
+                    SetWindowsHookExW(
+                        WH_MOUSE_LL,
+                        Some(mouse_hook),
+                        GetModuleHandleW(std::ptr::null()),
+                        0,
+                    )
+                };
+                if handle.is_null() {
+                    log::warn!("could not observe the clicks on the inventory");
+                } else {
+                    log::debug!("observing left clicks while the inventory is open (passive)");
+                }
+            } else if !want && !handle.is_null() {
+                // SAFETY: the handle this thread installed.
+                unsafe { UnhookWindowsHookEx(*handle) };
+                *handle = std::ptr::null_mut();
+                log::debug!("stopped observing left clicks");
+            }
         }
 
         pub fn watch(app: &AppHandle, vk: u16) {
@@ -1135,14 +1335,18 @@ pub(crate) mod game {
             KEY_DOWN.store(false, Ordering::SeqCst);
             ESC_DOWN.store(false, Ordering::SeqCst);
             ENTER_DOWN.store(false, Ordering::SeqCst);
+            SPACE_DOWN.store(false, Ordering::SeqCst);
             TX.get_or_init(|| {
-                let (tx, rx) = sync_channel::<KeyDown>(8);
+                let (tx, rx) = sync_channel::<Input>(8);
                 let app = app.clone();
                 std::thread::Builder::new()
                     .name("inventory-key".into())
                     .spawn(move || {
-                        while let Ok(key) = rx.recv() {
-                            on_key(&app, key);
+                        while let Ok(input) = rx.recv() {
+                            match input {
+                                Input::Key(key) => on_key(&app, key),
+                                Input::Click(x, y) => on_click(&app, f64::from(x), f64::from(y)),
+                            }
                         }
                     })
                     .ok();
@@ -1189,11 +1393,22 @@ pub(crate) mod game {
                         return;
                     }
                     log::info!("observing the inventory key (passive)");
+                    let mut mouse: HHOOK = std::ptr::null_mut();
+                    // A request made while the thread started.
+                    sync_clicks(&mut mouse);
                     // SAFETY: `MSG` is plain data; zeroed is a valid value.
                     let mut msg: MSG = unsafe { std::mem::zeroed() };
                     // SAFETY: `msg` is a valid out pointer; the loop ends on WM_QUIT (0) or
                     // an error (-1).
-                    while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {}
+                    while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
+                        if msg.message == WM_SYNC_CLICKS {
+                            sync_clicks(&mut mouse);
+                        }
+                    }
+                    if !mouse.is_null() {
+                        // SAFETY: the handle this thread installed.
+                        unsafe { UnhookWindowsHookEx(mouse) };
+                    }
                     // SAFETY: the handle this thread installed.
                     unsafe { UnhookWindowsHookEx(handle) };
                     log::info!("stopped observing the inventory key");
@@ -1206,6 +1421,7 @@ pub(crate) mod game {
 
         pub fn unwatch() {
             KEY.store(0, Ordering::SeqCst);
+            CLICKS.store(false, Ordering::SeqCst);
             let thread = THREAD.swap(0, Ordering::SeqCst);
             if thread != 0 && thread != STARTING {
                 // SAFETY: posts WM_QUIT to the hook thread's queue; a gone thread fails.
