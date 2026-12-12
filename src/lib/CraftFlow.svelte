@@ -414,6 +414,9 @@
     display: inline-grid;
     color: var(--text-muted);
   }
+  .chips .x-badge {
+    white-space: normal;
+  }
   .chips {
     display: flex;
     flex-wrap: wrap;

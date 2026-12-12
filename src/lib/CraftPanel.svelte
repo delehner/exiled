@@ -495,7 +495,7 @@
   // The unit picker now sits in the folded "Ajustes do plano": read the rates here, so amounts
   // show in the view's unit with their icon from the start (as before the fold).
   $effect(() => {
-    loadMoney();
+    if (start?.target) loadMoney();
   });
 
   /** "See listings" on the Buy side: the trade search for the target item, ten at a time. */
@@ -780,19 +780,18 @@
         {@const name = groupName(g.group)}
         {@const bad = g.on && badGroups.has(g.id)}
         <li class="mod group" class:off={!g.on} class:bad title={bad ? t("craft.issue.row") : undefined}>
-          <span class="lines">
+          <button type="button" class="lines open" aria-expanded={editing === g.id} onclick={() => (editing = editing === g.id ? null : g.id)}>
             <LucideIcon name={bad ? "triangle-alert" : "layers"} size={18} />
             <span class="tx">{t("craft.group.chip", { count: g.group.count, name })}</span>
-          </span>
+          </button>
           <span class="ctl">
             <IconAction
               icon={editing === g.id ? "chevron-down" : "pencil"}
-              pressed={editing === g.id}
               aria-expanded={editing === g.id}
               label={t("craft.group.edit", { name })}
               onclick={() => (editing = editing === g.id ? null : g.id)}
             />
-            <Toggle checked={g.on} disabled={clickThrough} label={name} onchange={(on) => (g.on = on)} />
+            <Toggle checked={g.on} disabled={clickThrough} label={t("craft.group.chip", { count: g.group.count, name })} onchange={(on) => (g.on = on)} />
           </span>
         </li>
         {#if editing === g.id}
@@ -869,8 +868,8 @@
         </div>
         {#if ownedOpen}
           <ul class="owned">
-            {#each currencies as c (c.name)}
-              {@const id = `craft-cur-${currencies.indexOf(c)}`}
+            {#each currencies as c, ci (c.name)}
+              {@const id = `craft-cur-${ci}`}
               <li>
                 <GameIcon url={iconOf(c.name)} alt="" size="28px" />
                 <label class="cur" for={id}>
@@ -1146,7 +1145,7 @@
     width: 64px;
     text-align: center;
   }
-  .x-cap {
+  h3.x-cap {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1192,6 +1191,19 @@
   }
   .group .lines {
     color: var(--primary-strong);
+  }
+  button.lines {
+    justify-content: flex-start;
+    padding: 0;
+    font: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  button.lines:hover:not(:disabled) {
+    color: var(--primary-strong);
+    box-shadow: none;
   }
   .mod.off .lines {
     color: var(--text-muted);
@@ -1391,6 +1403,9 @@
   .big {
     max-width: 100%;
     overflow-wrap: anywhere;
+  }
+  .save .x-badge {
+    white-space: normal;
   }
   .save {
     display: flex;

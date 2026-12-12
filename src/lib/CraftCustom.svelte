@@ -239,6 +239,7 @@
     {:else}
       <p class="x-sec">{t("craft.custom.baseNone")}</p>
     {/if}
+    {#if custom.base}<p class="chosen"><LucideIcon name="check" size={18} />{t("craft.custom.chosen", { base: custom.base, level })}</p>{/if}
 
     <h3 class="x-cap">{t("craft.custom.runes")} <Hint tip={t("craft.custom.runes.note")} /></h3>
     <div class="chips">
@@ -483,6 +484,13 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .chosen {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: 0;
+    color: var(--r-rare);
   }
   .issues {
     padding: var(--gap-2) var(--gap-3);
