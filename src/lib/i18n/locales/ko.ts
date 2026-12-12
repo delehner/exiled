@@ -1342,7 +1342,6 @@ export const ko: Catalog = {
   "settings.hotkeyActions": "아이템 선택 단축키를 누르면",
   "settings.hotkeyActions.price": "가격 자동 확인",
   "settings.hotkeyActions.listings": "거래 매물 표시",
-  "settings.hotkeyActions.craft": "제작 가이드 열기",
   "settings.hotkeyActions.wealth": "화폐를 선택할 때 재산 업데이트",
   "wealth.updated": "업데이트 {age}",
   "wealth.auto": "자동",

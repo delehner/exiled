@@ -1342,7 +1342,6 @@ export const ja: Catalog = {
   "settings.hotkeyActions": "「アイテムを選択」のホットキーを押したとき",
   "settings.hotkeyActions.price": "価格を自動で確認",
   "settings.hotkeyActions.listings": "トレードの出品一覧を表示",
-  "settings.hotkeyActions.craft": "クラフトガイドを開く",
   "settings.hotkeyActions.wealth": "通貨を選択したとき資産を更新",
   "wealth.updated": "更新 {age}",
   "wealth.auto": "自動",

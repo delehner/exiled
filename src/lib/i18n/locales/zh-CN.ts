@@ -1342,7 +1342,6 @@ export const zhCN: Catalog = {
   "settings.hotkeyActions": "按下选择物品快捷键时",
   "settings.hotkeyActions.price": "自动查价",
   "settings.hotkeyActions.listings": "显示交易挂单",
-  "settings.hotkeyActions.craft": "打开制作指南",
   "settings.hotkeyActions.wealth": "选择通货时更新财富",
   "wealth.updated": "更新于 {age}",
   "wealth.auto": "自动",

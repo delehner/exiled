@@ -1342,7 +1342,6 @@ export const ptBR: Catalog = {
   "settings.hotkeyActions": "Quando eu aperto o atalho Selecionar item",
   "settings.hotkeyActions.price": "Ver o preço automaticamente",
   "settings.hotkeyActions.listings": "Mostrar os anúncios do trade",
-  "settings.hotkeyActions.craft": "Abrir o guia de craft",
   "settings.hotkeyActions.wealth": "Atualizar Riqueza ao selecionar currency",
   "wealth.updated": "atualizado {age}",
   "wealth.auto": "Automático",

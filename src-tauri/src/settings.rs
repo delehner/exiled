@@ -32,14 +32,15 @@ pub struct Settings {
     pub copy_item_notice_seen: bool,
     /// "When I press the price-check hotkey": by default the key only copies and selects
     /// the item; each of these runs one more action on the press. All off by default,
-    /// also for installs from before them (the file has no such fields).
+    /// also for installs from before them (the file has no such fields). None of them
+    /// takes the press away from the item view: the 1.0 `hotkey_open_craft` (open the
+    /// craft screen on the press) is gone, and a file that still has it loads with the
+    /// field ignored (change f2-item-overview).
     ///
     /// Check the price (one trade search and fetch, or the poe2scout lookup).
     pub hotkey_check_price: bool,
     /// Show the trade listings (the same search as the price).
     pub hotkey_show_listings: bool,
-    /// Open the Craft tab with the item as the source.
-    pub hotkey_open_craft: bool,
     /// Set the copied currency stack's count in Wealth.
     pub hotkey_update_wealth: bool,
     /// A copied stack is added to the Wealth count instead of replacing it (the stack in
@@ -336,7 +337,6 @@ impl Default for Settings {
             copy_item_notice_seen: false,
             hotkey_check_price: false,
             hotkey_show_listings: false,
-            hotkey_open_craft: false,
             hotkey_update_wealth: false,
             wealth_add_stacks: false,
             vendor_hotkey: false,
@@ -528,7 +528,6 @@ mod tests {
                 "copy_item_notice_seen": false,
                 "hotkey_check_price": false,
                 "hotkey_show_listings": false,
-                "hotkey_open_craft": false,
                 "hotkey_update_wealth": false,
                 "wealth_add_stacks": false,
                 "vendor_hotkey": false,
@@ -593,10 +592,7 @@ mod tests {
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
         assert!(
-            !s.hotkey_check_price
-                && !s.hotkey_show_listings
-                && !s.hotkey_open_craft
-                && !s.hotkey_update_wealth,
+            !s.hotkey_check_price && !s.hotkey_show_listings && !s.hotkey_update_wealth,
             "an old file gets the hotkey that only selects the item"
         );
         assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
@@ -611,6 +607,31 @@ mod tests {
             domain::TelemetryState::Off,
             "no telemetry field = off"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_with_the_old_craft_on_press_loads_and_drops_it() {
+        // 1.0 had "open the craft screen on the press": a file with it on still loads, the
+        // press keeps landing on the item view, and the next save no longer writes it
+        // (change f2-item-overview).
+        let dir = temp_dir("open-craft");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"trade_enabled":true,"hotkey_check_price":true,"hotkey_open_craft":true,"f2_opens":"overlay"}"#,
+        )
+        .unwrap();
+        let s = load(&file);
+        assert!(
+            s.trade_enabled && s.hotkey_check_price,
+            "the other fields are kept"
+        );
+        assert_eq!(s.f2_opens, F2Opens::Overlay);
+        save(&file, &s).unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(!saved.contains("hotkey_open_craft"), "{saved}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -940,7 +961,6 @@ mod tests {
             copy_item_notice_seen: true,
             hotkey_check_price: true,
             hotkey_show_listings: true,
-            hotkey_open_craft: true,
             hotkey_update_wealth: true,
             wealth_add_stacks: true,
             vendor_hotkey: true,

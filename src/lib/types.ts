@@ -272,7 +272,6 @@ export interface Settings {
   /** "When I press the price-check hotkey": by default the key only selects the item; each of these adds one action. All off by default. */
   hotkey_check_price: boolean;
   hotkey_show_listings: boolean;
-  hotkey_open_craft: boolean;
   hotkey_update_wealth: boolean;
   /** A copied stack is added to the Wealth count instead of replacing it. */
   wealth_add_stacks: boolean;
@@ -360,7 +359,6 @@ export const DEFAULT_SETTINGS: Settings = {
   copy_item_notice_seen: false,
   hotkey_check_price: false,
   hotkey_show_listings: false,
-  hotkey_open_craft: false,
   hotkey_update_wealth: false,
   wealth_add_stacks: false,
   vendor_hotkey: false,
@@ -888,7 +886,7 @@ export type HudView =
       loading: boolean;
     }
   | { kind: "toast"; toast: HudToast }
-  | { kind: "inventory"; icons: HudIcon[] }
+  | { kind: "inventory"; icons: HudIcon[]; /** A hotkey's word over the icons for a moment (F10's "Values: on/off"). */ notice?: HudToast | null }
   | { kind: "calibrate"; step: 0 | 1 }
   | { kind: "guide"; id: number; prompt: GuidePrompt; layout?: GuideLayout; unlocked?: boolean };
 

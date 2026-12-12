@@ -1342,7 +1342,6 @@ export const ru: Catalog = {
   "settings.hotkeyActions": "При нажатии горячей клавиши «Выбрать предмет»",
   "settings.hotkeyActions.price": "Автоматически узнавать цену",
   "settings.hotkeyActions.listings": "Показывать лоты с сайта обмена",
-  "settings.hotkeyActions.craft": "Открывать гайд по крафту",
   "settings.hotkeyActions.wealth": "Обновлять «Богатство» при выборе валюты",
   "wealth.updated": "обновлено {age}",
   "wealth.auto": "Автоматически",
