@@ -5,7 +5,7 @@
 //!   settings UI typed, with [`Shortcut::rejection`] (unusable: fires while typing, or a
 //!   Windows, clipboard or game-critical key) and [`Shortcut::warning`] (clashes with a Path
 //!   of Exile 2 default binding or AltGr, but allowed).
-//! - [`Hotkeys`]: the four configurable hotkeys, with [`Hotkeys::check`] for the settings UI
+//! - [`Hotkeys`]: the configurable hotkeys, with [`Hotkeys::check`] for the settings UI
 //!   and [`Hotkeys::sanitized`] for files written by older versions or by hand.
 //!
 //! - [`press`]: what one press of the vendor search hotkey does (the key sequence, the gating
@@ -36,16 +36,20 @@ pub enum Action {
     /// Show or hide the values of the equipped items (the icons over the inventory's
     /// equipment slots; change `gear-equipped-only`). Nothing is sent to the game.
     GearValues,
+    /// Show the active guide's window for the zone the player is in, or hide it when shown
+    /// (change `guide-window`). Nothing is sent to the game.
+    ZoneGuide,
 }
 
 impl Action {
     /// In the order the settings show them; earlier ones win a duplicate.
-    pub const ALL: [Action; 5] = [
+    pub const ALL: [Action; 6] = [
         Action::PriceCheck,
         Action::ToggleOverlay,
         Action::ClickThrough,
         Action::VendorSearch,
         Action::GearValues,
+        Action::ZoneGuide,
     ];
 
     /// Shown to the player (tray, overlay warning, settings).
@@ -56,6 +60,7 @@ impl Action {
             Action::ClickThrough => "click-through",
             Action::VendorSearch => "vendor search",
             Action::GearValues => "show/hide equipped values",
+            Action::ZoneGuide => "show/hide zone guide",
         }
     }
 
@@ -65,7 +70,9 @@ impl Action {
     /// and Exiled Exchange 2 use them for chat commands. The vendor search takes F6 (free in
     /// both, and next to F2-F4); it only registers while its own setting is on. The equipped
     /// values toggle takes F10 (no game binding, not used by those tools, and outside the
-    /// vendor search's first fallback F7).
+    /// vendor search's first fallback F7). The zone guide takes F7 (no game binding, not
+    /// used by those tools; a file whose vendor search fell back to F7 keeps it, and the
+    /// zone guide then takes F11).
     pub fn default_keys(self) -> &'static str {
         match self {
             Action::PriceCheck => "F2",
@@ -73,6 +80,7 @@ impl Action {
             Action::ClickThrough => "F4",
             Action::VendorSearch => "F6",
             Action::GearValues => "F10",
+            Action::ZoneGuide => "F7",
         }
     }
 
@@ -82,6 +90,7 @@ impl Action {
         match self {
             Action::VendorSearch => &["F7", "F10", "F11"],
             Action::GearValues => &["F11", "F7"],
+            Action::ZoneGuide => &["F11"],
             _ => &[],
         }
     }
@@ -93,7 +102,7 @@ impl Action {
             Action::PriceCheck => Some("Ctrl+D"),
             Action::ToggleOverlay => Some("Ctrl+Shift+D"),
             Action::ClickThrough => Some("Ctrl+Shift+Y"),
-            Action::VendorSearch | Action::GearValues => None,
+            Action::VendorSearch | Action::GearValues | Action::ZoneGuide => None,
         }
     }
 }
@@ -116,6 +125,9 @@ pub struct Hotkeys {
     /// Shows or hides the equipped items' values (change `gear-equipped-only`). A file from
     /// before it has no field: the default.
     pub gear_values: Option<String>,
+    /// Shows or hides the active guide's window for the current zone (change
+    /// `guide-window`). A file from before it has no field: the default.
+    pub zone_guide: Option<String>,
 }
 
 impl Default for Hotkeys {
@@ -126,6 +138,7 @@ impl Default for Hotkeys {
             click_through: Some(Action::ClickThrough.default_keys().into()),
             vendor_search: Some(Action::VendorSearch.default_keys().into()),
             gear_values: Some(Action::GearValues.default_keys().into()),
+            zone_guide: Some(Action::ZoneGuide.default_keys().into()),
         }
     }
 }
@@ -171,6 +184,7 @@ impl Hotkeys {
             Action::ClickThrough => self.click_through.as_deref(),
             Action::VendorSearch => self.vendor_search.as_deref(),
             Action::GearValues => self.gear_values.as_deref(),
+            Action::ZoneGuide => self.zone_guide.as_deref(),
         }
     }
 
@@ -181,6 +195,7 @@ impl Hotkeys {
             Action::ClickThrough => &mut self.click_through,
             Action::VendorSearch => &mut self.vendor_search,
             Action::GearValues => &mut self.gear_values,
+            Action::ZoneGuide => &mut self.zone_guide,
         };
         *slot = keys;
     }
@@ -368,6 +383,8 @@ mod tests {
             click_through: opt(c),
             vendor_search: Some("F6".into()),
             gear_values: Some("F10".into()),
+            // Off: these tests are about the other hotkeys (its own tests are below).
+            zone_guide: None,
         }
     }
 
@@ -384,6 +401,7 @@ mod tests {
                 (Action::ClickThrough, "F4".parse().unwrap()),
                 (Action::VendorSearch, "F6".parse().unwrap()),
                 (Action::GearValues, "F10".parse().unwrap()),
+                (Action::ZoneGuide, "F7".parse().unwrap()),
             ]
         );
     }
@@ -394,7 +412,7 @@ mod tests {
         assert_eq!(hotkeys.registered(true), hotkeys);
         let off = hotkeys.registered(false);
         assert_eq!(off.vendor_search, None);
-        assert_eq!(off.bindings().len(), 4);
+        assert_eq!(off.bindings().len(), 5);
         assert!(
             off.bindings()
                 .iter()
@@ -437,13 +455,20 @@ mod tests {
                 "toggle_overlay": "F3",
                 "click_through": "F4",
                 "vendor_search": "F6",
-                "gear_values": "F10"
+                "gear_values": "F10",
+                "zone_guide": "F7"
             })
         );
         // Missing = default; null = off.
         let partial: Hotkeys =
             serde_json::from_str(r#"{"price_check":"Alt+S","click_through":null}"#).unwrap();
-        assert_eq!(partial, keys("Alt+S", "F3", "-"));
+        assert_eq!(
+            partial,
+            Hotkeys {
+                zone_guide: Some("F7".into()),
+                ..keys("Alt+S", "F3", "-")
+            }
+        );
         // A file from before the vendor search has no field for it: the default.
         assert_eq!(partial.vendor_search.as_deref(), Some("F6"));
         assert_eq!(
@@ -566,7 +591,13 @@ mod tests {
     #[test]
     fn sanitized_replaces_unusable_hotkeys_with_defaults() {
         let (fixed, notes) = keys("Win+D", "Alt+F4", "f4").sanitized();
-        assert_eq!(fixed, Hotkeys::default());
+        assert_eq!(
+            fixed,
+            Hotkeys {
+                zone_guide: None,
+                ..Hotkeys::default()
+            }
+        );
         assert_eq!(notes.len(), 2);
         assert!(notes[0].starts_with("price check hotkey \"Win+D\" not usable"));
         assert!(notes[0].ends_with("using F2"));
@@ -668,8 +699,12 @@ mod tests {
     #[test]
     fn old_defaults_move_to_the_new_ones() {
         let old = keys("Ctrl+D", "Ctrl+Shift+D", "ctrl+shift+keyy");
-        assert_eq!(old.migrate_defaults(1), Hotkeys::default());
-        assert_eq!(old.migrate_defaults(0), Hotkeys::default());
+        let new = Hotkeys {
+            zone_guide: None,
+            ..Hotkeys::default()
+        };
+        assert_eq!(old.migrate_defaults(1), new);
+        assert_eq!(old.migrate_defaults(0), new);
         // Already on the current defaults version: the player chose these keys.
         assert_eq!(old.migrate_defaults(DEFAULTS_VERSION), old);
     }
@@ -681,5 +716,53 @@ mod tests {
         // A new default the player already uses elsewhere is not taken.
         let mine = keys("Ctrl+D", "F2", "Ctrl+Shift+Y");
         assert_eq!(mine.migrate_defaults(1), keys("Ctrl+D", "F2", "F4"));
+    }
+
+    #[test]
+    fn the_zone_guide_has_a_free_default_and_moves_when_taken() {
+        let shortcut: Shortcut = Action::ZoneGuide.default_keys().parse().unwrap();
+        assert_eq!((shortcut.rejection(), shortcut.warning()), (None, None));
+        for text in Action::ZoneGuide.fallback_keys() {
+            let s: Shortcut = text.parse().unwrap();
+            assert_eq!((s.rejection(), s.warning()), (None, None), "{text}");
+        }
+        // Not one of exiled's other defaults.
+        for action in Action::ALL {
+            if action != Action::ZoneGuide {
+                assert_ne!(action.default_keys(), Action::ZoneGuide.default_keys());
+            }
+        }
+        // A file from before it: the default, F7.
+        let old: Hotkeys =
+            serde_json::from_str(r#"{"price_check":"F2","gear_values":"F10"}"#).unwrap();
+        assert_eq!(old.zone_guide.as_deref(), Some("F7"));
+        // An older file whose vendor search fell back to F7: the vendor search keeps it,
+        // the zone guide takes F11.
+        let (fixed, notes) = Hotkeys {
+            vendor_search: Some("F7".into()),
+            ..Hotkeys::default()
+        }
+        .sanitized();
+        assert_eq!(fixed.vendor_search.as_deref(), Some("F7"));
+        assert_eq!(fixed.zone_guide.as_deref(), Some("F11"));
+        assert!(
+            notes[0].starts_with("show/hide zone guide hotkey"),
+            "{notes:?}"
+        );
+        assert_eq!(fixed.check().problems, vec![]);
+        // Rebindable, and off with null.
+        let mut mine = Hotkeys::default();
+        mine.set(Action::ZoneGuide, Some("Alt+F7".into()));
+        assert_eq!(mine.check().problems, vec![]);
+        assert!(
+            mine.bindings()
+                .contains(&(Action::ZoneGuide, "Alt+F7".parse().unwrap()))
+        );
+        mine.set(Action::ZoneGuide, None);
+        assert!(mine.bindings().iter().all(|(a, _)| *a != Action::ZoneGuide));
+        assert_eq!(
+            serde_json::to_value(Action::ZoneGuide).unwrap(),
+            "zone_guide"
+        );
     }
 }

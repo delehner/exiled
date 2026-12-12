@@ -207,6 +207,8 @@ export interface Hotkeys {
   vendor_search: string | null;
   /** Shows or hides the equipped items' values (change gear-equipped-only). */
   gear_values: string | null;
+  /** Shows the zone guide for the place the player is in, or hides it (change guide-window). */
+  zone_guide: string | null;
 }
 
 export type HotkeyAction = keyof Hotkeys;
@@ -216,6 +218,7 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: MessageKey }[] = [
   { action: "toggle_overlay", label: "hotkey.label.toggleOverlay" },
   { action: "click_through", label: "hotkey.label.clickThrough" },
   { action: "gear_values", label: "hotkey.label.gearValues" },
+  { action: "zone_guide", label: "hotkey.label.zoneGuide" },
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
@@ -224,6 +227,7 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   click_through: "F4",
   vendor_search: "F6",
   gear_values: "F10",
+  zone_guide: "F7",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -278,6 +282,8 @@ export interface Settings {
   show_gear_values: boolean;
   /** "Active guide": short prompts in the mini HUD from the game log (on by default, each category too). */
   active_guide: ActiveGuideSettings;
+  /** The zone guide window (change guide-window); only its own controls change it. */
+  guide_window: GuideWindowSettings;
   /** The game's inventory key, observed only (default `I`). */
   inventory_key: string;
   /** Calibrations per game client size; only the calibration commands change them. */
@@ -358,6 +364,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inventory_icons: true,
   show_gear_values: true,
   active_guide: { enabled: true, zone: true, level: true, reminders: true, maps: true, cooldown_secs: 90 },
+  guide_window: { layout: "horizontal", horizontal: null, vertical: null, vertical_height: null },
   inventory_key: "I",
   inventory_calibration: [],
   hotkeys: { ...DEFAULT_HOTKEYS },
@@ -800,7 +807,18 @@ export interface HudPrice {
 }
 
 /** `hud::Toast`. */
-export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory" | "values_on" | "values_off";
+export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory" | "values_on" | "values_off" | "guide_off" | "guide_nothing";
+
+/** `domain::guide_window::GuideLayout`. */
+export type GuideLayout = "horizontal" | "vertical";
+
+/** `domain::guide_window::GuideWindow`: places are shares of the game window (0..1). */
+export interface GuideWindowSettings {
+  layout: GuideLayout;
+  horizontal: { x: number; y: number } | null;
+  vertical: { x: number; y: number } | null;
+  vertical_height: number | null;
+}
 
 /** `gear::GearNote`: an F2 press on an equipment slot saved in the active character's gear, or not (no character). */
 export type GearNote = { status: "saved"; slot: string } | { status: "no_character" };
@@ -833,7 +851,7 @@ export type HudView =
   | { kind: "toast"; toast: HudToast }
   | { kind: "inventory"; icons: HudIcon[] }
   | { kind: "calibrate"; step: 0 | 1 }
-  | { kind: "guide"; id: number; prompt: GuidePrompt };
+  | { kind: "guide"; id: number; prompt: GuidePrompt; layout?: GuideLayout; unlocked?: boolean };
 
 /** `hud::Shown`: the `hud` event and `get_hud`. */
 export interface HudShown {

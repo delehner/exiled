@@ -54,7 +54,23 @@ pub enum Event {
     /// (or was) in the area, so the session is not solo. Only a one-way tag of the name is
     /// kept ([`crate::player_tag`]): other players' names are never stored.
     OtherPlayer { tag: u64 },
+    /// `<Speaker>: <text>` where the speaker's name has a space or a comma (`Count
+    /// Geonor`, `Draven, the Eternal Praetor`): a line an NPC or a boss says (change
+    /// `guide-window`). Player names have neither, and chat carries a channel prefix, so a
+    /// player cannot produce it; single-word NPC names (`Renly`) are left out for that
+    /// reason. Transient: the reader compares it with its own data and drops it; never
+    /// stored, logged or sent.
+    NpcLine { speaker: String, text: String },
+    /// `: <text>`: any other system message of the game (a reward received, a quest
+    /// update; change `guide-window`). Chat cannot produce it (chat lines never start with
+    /// `": "`). It may name another player, so it is transient like [`Event::NpcLine`]:
+    /// compared and dropped, never stored, logged or sent.
+    SystemLine { text: String },
 }
+
+/// The longest NPC name and line text taken (longer lines are not dialogue we use).
+const MAX_SPEAKER: usize = 60;
+const MAX_TEXT: usize = 400;
 
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
 /// event.
@@ -64,12 +80,63 @@ pub fn parse_line(line: &str) -> Option<Event> {
         return level_up(system)
             .or_else(|| entered(system))
             .or_else(|| slain(system))
-            .or_else(|| other_player(system));
+            .or_else(|| other_player(system))
+            .or_else(|| system_line(system));
     }
     scene(message)
         .or_else(|| generating(message))
         .or_else(|| login_server(message))
         .or_else(|| passive(message, line))
+        .or_else(|| npc_line(message))
+}
+
+/// Any other `: <text>` system line. A malformed copy of a known message (a level up, a
+/// death, a player joining or leaving, a zone) is nothing, never a system line.
+fn system_line(text: &str) -> Option<Event> {
+    let text = text.trim();
+    let known_shape = text.contains(" is now level ")
+        || text.starts_with("You have entered")
+        || text.starts_with("Successfully allocated")
+        || text.starts_with("Successfully unallocated")
+        || ["has been slain", "has joined the area", "has left the area"]
+            .iter()
+            .any(|end| text.trim_end_matches('.').ends_with(end));
+    (!known_shape
+        && !text.is_empty()
+        && text.chars().count() <= MAX_TEXT
+        && !text.chars().any(char::is_control))
+    .then(|| Event::SystemLine {
+        text: text.to_owned(),
+    })
+}
+
+/// `<Speaker>: <text>` said by an NPC: a speaker of words of letters (apostrophes and
+/// hyphens inside), with a space or a comma, starting with a capital letter.
+fn npc_line(message: &str) -> Option<Event> {
+    // Other lines of the client's own (a malformed passive line, say) are not dialogue.
+    if message.starts_with("Successfully ") {
+        return None;
+    }
+    let (speaker, text) = message.split_once(": ")?;
+    let words_ok = speaker
+        .split([' ', ','])
+        .filter(|w| !w.is_empty())
+        .all(|w| {
+            w.chars()
+                .all(|c| c.is_alphabetic() || c == '\'' || c == '-')
+        });
+    let valid_speaker = speaker.chars().next().is_some_and(char::is_uppercase)
+        && speaker.chars().count() <= MAX_SPEAKER
+        && (speaker.contains(' ') || speaker.contains(','))
+        && !speaker.contains("  ")
+        && words_ok;
+    let text = text.trim();
+    let valid_text =
+        !text.is_empty() && text.chars().count() <= MAX_TEXT && !text.chars().any(char::is_control);
+    (valid_speaker && valid_text).then(|| Event::NpcLine {
+        speaker: speaker.to_owned(),
+        text: text.to_owned(),
+    })
 }
 
 /// `Successfully (un)allocated passive skill id: <id>, name: <name>`. Chat lines carry
@@ -458,5 +525,84 @@ mod tests {
         ] {
             assert_eq!(parse_line(&format!("{H} {tail}")), None, "{tail}");
         }
+    }
+
+    #[test]
+    fn npc_lines_only_from_names_a_player_cannot_have() {
+        assert_eq!(
+            parse_line(&format!(
+                "{H} The Bloated Miller: More meat for the grinder!\r\n"
+            )),
+            Some(Event::NpcLine {
+                speaker: "The Bloated Miller".into(),
+                text: "More meat for the grinder!".into()
+            })
+        );
+        assert_eq!(
+            parse_line(&format!("{H} Draven, the Eternal Praetor: Kneel.")),
+            Some(Event::NpcLine {
+                speaker: "Draven, the Eternal Praetor".into(),
+                text: "Kneel.".into()
+            })
+        );
+        // Local chat (a player's one-word name), channels, whispers, and lines that are
+        // not dialogue: never an NPC line.
+        for line in [
+            "Party_Pal: The Bloated Miller: hi",
+            "Renly: Welcome.",
+            "#Global Chatter: hi",
+            "#Party_Pal: hi",
+            "@From Party_Pal: hi",
+            "%Party_Pal: hi",
+            "&Party_Pal: hi",
+            "$Party_Pal: wtb",
+            "<GUILD> Party_Pal: hi",
+            "the bloated miller: lower case",
+            "The Bloated Miller:",
+            "Connecting to instance server at 127.0.0.1:6112",
+        ] {
+            assert!(
+                !matches!(
+                    parse_line(&format!("{H} {line}")),
+                    Some(Event::NpcLine { .. })
+                ),
+                "{line}"
+            );
+        }
+        // The passive line has its own event, not an NPC line.
+        assert!(matches!(
+            parse_line(&format!(
+                "{H} Successfully allocated passive skill id: a1, name: Thing"
+            )),
+            Some(Event::PassiveAllocated { .. })
+        ));
+    }
+
+    #[test]
+    fn other_system_lines_are_passed_on_and_chat_never_is() {
+        assert_eq!(
+            parse_line(&format!("{H} : You have received a Flask.")),
+            Some(Event::SystemLine {
+                text: "You have received a Flask.".into()
+            })
+        );
+        // The known ones keep their own events.
+        assert!(matches!(
+            parse_line(&format!("{H} : You have entered Clearfell.")),
+            Some(Event::ZoneEntered { .. })
+        ));
+        for line in [
+            "#Global: : You have received a Flask.",
+            "Someone: You have received x",
+        ] {
+            assert!(
+                !matches!(
+                    parse_line(&format!("{H} {line}")),
+                    Some(Event::SystemLine { .. })
+                ),
+                "{line}"
+            );
+        }
+        assert_eq!(parse_line(&format!("{H} : ")), None);
     }
 }

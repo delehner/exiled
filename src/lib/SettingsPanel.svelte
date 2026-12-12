@@ -20,6 +20,7 @@
     GAME_LANGUAGES,
     type ClientLanguage,
     type F2Opens,
+    type GuideLayout,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
   import InventoryKeyField from "./InventoryKeyField.svelte";
@@ -496,6 +497,36 @@
       </select>
     </label>
   </div>
+  <!-- The zone guide window (change `guide-window`): its own commands save it, never `save`. -->
+  <Setting>
+    <div class="row guide-window" role="group" aria-label={t("settings.guideWindow")}>
+      <span>{t("settings.guideWindow")}</span>
+      <select
+        value={settings.guide_window?.layout ?? "horizontal"}
+        disabled={!loaded || !settings.active_guide.enabled}
+        aria-label={t("settings.guideWindow")}
+        onchange={(e) => {
+          const layout = e.currentTarget.value as GuideLayout;
+          invoke<boolean>("hud_guide_layout", { layout })
+            .then((ok) => {
+              if (ok) settings = { ...settings, guide_window: { ...settings.guide_window, layout } };
+            })
+            .catch((err) => console.warn("could not change the guide layout", err));
+        }}
+      >
+        <option value="horizontal">{t("settings.guideWindow.horizontal")}</option>
+        <option value="vertical">{t("settings.guideWindow.vertical")}</option>
+      </select>
+      <button
+        type="button"
+        disabled={!loaded}
+        onclick={() => invoke("guide_window_reset").catch((err) => console.warn("could not reset the guide window", err))}
+      >
+        {t("settings.guideWindow.reset")}
+      </button>
+    </div>
+    {#snippet note()}{t("settings.guideWindow.note")}{/snippet}
+  </Setting>
   {#if settings.active_guide.enabled && !settings.log_enabled}
     <p class="note flush">{t("settings.activeGuide.needsLog")}</p>
   {/if}

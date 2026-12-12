@@ -85,6 +85,67 @@ pub struct Highlight {
     /// Not checked against a second source yet: to verify on launch day.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub verify: bool,
+    /// Game log lines that show it done while the player is in the place (change
+    /// `guide-window`): any one of them is enough.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub done_when: Vec<DoneWhen>,
+}
+
+/// One game log line that completes a highlight (change `guide-window`): exactly one of
+/// `npc` (an NPC or boss line, its speaker exactly; with `says`, the line must contain that
+/// text, case ignored), `system` (a system message containing that text, case ignored) or
+/// `level` (the character reached that level). Only NPC, boss and system lines, never chat
+/// (`log_watcher::Event::NpcLine`, `SystemLine`). `verify`: the exact 1.0 wording is not
+/// confirmed yet (listed in `docs/launch-day.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DoneWhen {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub npc: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub says: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub verify: bool,
+}
+
+/// A log line [`DoneWhen`] is checked against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogLine<'a> {
+    Npc { speaker: &'a str, text: &'a str },
+    System(&'a str),
+    Level(u32),
+}
+
+impl DoneWhen {
+    /// Exactly one kind of line, with usable text.
+    pub fn is_valid(&self) -> bool {
+        let filled = |o: &Option<String>| o.as_deref().is_some_and(|t| !t.trim().is_empty());
+        let kinds = usize::from(self.npc.is_some())
+            + usize::from(self.system.is_some())
+            + usize::from(self.level.is_some());
+        kinds == 1
+            && (self.npc.is_none() || filled(&self.npc))
+            && (self.system.is_none() || filled(&self.system))
+            && (self.says.is_none() || (self.npc.is_some() && filled(&self.says)))
+            && self.level.is_none_or(|l| (1..=100).contains(&l))
+    }
+
+    /// Whether `line` completes it.
+    pub fn matches(&self, line: LogLine<'_>) -> bool {
+        let has = |text: &str, part: &str| text.to_lowercase().contains(&part.to_lowercase());
+        match line {
+            LogLine::Npc { speaker, text } => self.npc.as_deref().is_some_and(|npc| {
+                normalize(npc) == normalize(speaker)
+                    && self.says.as_deref().is_none_or(|s| has(text, s))
+            }),
+            LogLine::System(text) => self.system.as_deref().is_some_and(|s| has(text, s)),
+            LogLine::Level(level) => self.level.is_some_and(|l| level >= l),
+        }
+    }
 }
 
 /// One objective in a zone.
@@ -378,6 +439,9 @@ mod tests {
                 if let Some(to) = &h.to {
                     assert!(c.find(to).is_some(), "{}: {to} is not a zone", h.id);
                 }
+                for d in &h.done_when {
+                    assert!(d.is_valid(), "{}: done_when {d:?}", h.id);
+                }
             }
         };
         for z in &c.zones {
@@ -523,5 +587,83 @@ mod tests {
         assert!(c.find("Nowhere Special").is_none());
         assert!(maps().map("  rustbowl ").is_some());
         assert!(maps().map("Hideout").is_none());
+    }
+
+    /// The `done_when` patterns (change `guide-window`): how many are confirmed and how many
+    /// wait for launch day; every one still to verify is listed in `docs/launch-day.md`.
+    #[test]
+    fn done_when_patterns_are_counted_and_listed_for_launch_day() {
+        let c = Campaign::parse(CAMPAIGN).expect("campaign.json");
+        let doc = include_str!("../../../../docs/launch-day.md");
+        let (mut confirmed, mut verify) = (0, 0);
+        for z in &c.zones {
+            for h in &z.highlights {
+                for d in &h.done_when {
+                    if d.verify {
+                        verify += 1;
+                        assert!(doc.contains(&h.id), "{} missing from launch-day.md", h.id);
+                    } else {
+                        confirmed += 1;
+                    }
+                }
+            }
+        }
+        assert!(verify + confirmed > 0);
+        println!("done_when: {confirmed} confirmed, {verify} to verify");
+    }
+
+    #[test]
+    fn done_when_matches_only_its_own_kind_of_line() {
+        let boss = DoneWhen {
+            npc: Some("The Bloated Miller".into()),
+            verify: true,
+            ..DoneWhen::default()
+        };
+        assert!(boss.is_valid());
+        let says = |speaker, text| LogLine::Npc { speaker, text };
+        assert!(boss.matches(says("The Bloated Miller", "Grind!")));
+        assert!(boss.matches(says("the bloated  miller", "Grind!")));
+        assert!(!boss.matches(says("Count Geonor", "Grind!")));
+        assert!(!boss.matches(LogLine::System("The Bloated Miller")));
+        let line = DoneWhen {
+            says: Some("at last".into()),
+            ..boss.clone()
+        };
+        assert!(line.matches(says("The Bloated Miller", "Rest... At last.")));
+        assert!(!line.matches(says("The Bloated Miller", "More meat!")));
+        let system = DoneWhen {
+            system: Some("you have received".into()),
+            ..DoneWhen::default()
+        };
+        assert!(system.matches(LogLine::System("You have received a Flask.")));
+        assert!(!system.matches(says("Some One", "you have received")));
+        let level = DoneWhen {
+            level: Some(12),
+            ..DoneWhen::default()
+        };
+        assert!(level.matches(LogLine::Level(13)) && !level.matches(LogLine::Level(11)));
+        // Two kinds, none, says without an NPC, blank text: refused by the data test.
+        assert!(!DoneWhen::default().is_valid());
+        assert!(
+            !DoneWhen {
+                level: Some(3),
+                ..boss.clone()
+            }
+            .is_valid()
+        );
+        assert!(
+            !DoneWhen {
+                says: Some("x".into()),
+                ..system.clone()
+            }
+            .is_valid()
+        );
+        assert!(
+            !DoneWhen {
+                npc: Some("  ".into()),
+                ..DoneWhen::default()
+            }
+            .is_valid()
+        );
     }
 }

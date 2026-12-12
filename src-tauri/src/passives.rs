@@ -155,7 +155,9 @@ fn signal(event: &log_watcher::Event) -> Option<Signal> {
         Event::ZoneEntered { .. }
         | Event::AreaGenerated { .. }
         | Event::Death { .. }
-        | Event::OtherPlayer { .. } => {
+        | Event::OtherPlayer { .. }
+        | Event::NpcLine { .. }
+        | Event::SystemLine { .. } => {
             return None;
         }
     })

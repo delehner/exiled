@@ -785,6 +785,11 @@ export const COMMANDS: Record<string, unknown> = {
   },
   get_active_guide: ACTIVE_GUIDE,
   hud_guide_expand: true,
+  hud_guide_unlock: true,
+  hud_guide_drag: true,
+  hud_guide_layout: true,
+  guide_window_reset: true,
+  active_guide_show: null,
   active_guide_tick: null,
   get_guide: {
     steps: GUIDE_STEPS,

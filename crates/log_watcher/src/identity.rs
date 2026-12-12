@@ -189,7 +189,10 @@ impl Identity {
                 level,
             } => self.level_up(character, class, *level, roster),
             Event::Death { character } => self.death(character, roster),
-            Event::PassiveAllocated { .. } | Event::PassiveUnallocated { .. } => Verdict::Neutral,
+            Event::PassiveAllocated { .. }
+            | Event::PassiveUnallocated { .. }
+            | Event::NpcLine { .. }
+            | Event::SystemLine { .. } => Verdict::Neutral,
         }
     }
 

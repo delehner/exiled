@@ -141,7 +141,8 @@ fn large_growth_is_capped() {
         },
     );
     w.poll().unwrap();
-    let filler = format!("{H} : filler line that carries no event\r\n").repeat(50);
+    // Not a system line (no ": "): carries no event.
+    let filler = format!("{H} filler line that carries no event\r\n").repeat(50);
     append(&path, &filler);
     append(&path, &format!("{H} : Test_Char (Monk) is now level 7\r\n"));
     assert_eq!(w.poll().unwrap().unwrap().len(), 1);
@@ -283,8 +284,15 @@ fn passive_lines_are_events_and_chat_cannot_fake_them() {
     let mut w = LogWatcher::new(&path, TailOptions::default());
     let events = w.poll().unwrap().unwrap();
     let at = |s: &str| format!("2026/11/29 18:30:{s}");
+    // The points line is passed on as a system line (change `guide-window`).
     assert_eq!(
-        events[1..],
+        events[1],
+        Event::SystemLine {
+            text: "You have received 2 Passive Skill Points.".into()
+        }
+    );
+    assert_eq!(
+        events[2..],
         [
             Event::PassiveAllocated {
                 id: "ranged31".into(),
@@ -303,7 +311,7 @@ fn passive_lines_are_events_and_chat_cannot_fake_them() {
             },
         ]
     );
-    assert_eq!(events.len(), 4, "{events:?}");
+    assert_eq!(events.len(), 5, "{events:?}");
 }
 
 #[test]
@@ -319,7 +327,7 @@ fn spawned_watcher_hands_over_events_with_the_backfill_flag() {
         move |events, backfill| tx.send((events.len(), backfill)).unwrap(),
     )
     .unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (4, true));
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (5, true));
     append(
         &path,
         &format!("{H} Successfully allocated passive skill id: ranged3, name: Stun Buildup\n"),

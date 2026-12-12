@@ -43,6 +43,9 @@ impl HotkeyIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TrayLabels {
     pub show: String,
+    /// The zone guide of the place the player is in (change `guide-window`).
+    #[serde(default)]
+    pub guide: String,
     pub settings: String,
     pub check_updates: String,
     pub log_folder: String,
@@ -58,6 +61,7 @@ impl Default for TrayLabels {
     fn default() -> Self {
         Self {
             show: "Show overlay".into(),
+            guide: "Zone guide".into(),
             settings: "Settings".into(),
             check_updates: "Check for updates".into(),
             log_folder: "Open log folder".into(),
@@ -90,6 +94,7 @@ impl TrayLabels {
         };
         Self {
             show: pick(self.show, english.show, false),
+            guide: pick(self.guide, english.guide, false),
             settings: pick(self.settings, english.settings, false),
             check_updates: pick(self.check_updates, english.check_updates, false),
             log_folder: pick(self.log_folder, english.log_folder, false),

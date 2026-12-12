@@ -53,6 +53,8 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   "vendor search": "hotkey.action.vendorSearch",
   gear_values: "hotkey.action.gearValues",
   "show/hide equipped values": "hotkey.action.gearValues",
+  zone_guide: "hotkey.action.zoneGuide",
+  "show/hide zone guide": "hotkey.action.zoneGuide",
 };
 
 /** A hotkey action, by id (`price_check`) or by the label Rust sends (`"price check"`). */

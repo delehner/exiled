@@ -19,6 +19,8 @@ fn signal(event: log_watcher::Event) -> Option<Signal> {
         E::PassiveAllocated { .. } => Some(Signal::Allocated),
         E::PassiveUnallocated { .. } => Some(Signal::Unallocated),
         E::CharacterSelect => Some(Signal::Login),
+        E::NpcLine { speaker, text } => Some(Signal::Npc { speaker, text }),
+        E::SystemLine { text } => Some(Signal::System(text)),
         E::AreaGenerated { .. } | E::Death { .. } | E::OtherPlayer { .. } => None,
     }
 }
@@ -1090,4 +1092,216 @@ fn an_act_5_or_6_zone_shows_its_step() {
         assert_eq!(v.act, Some(act), "{area}");
         assert!(v.place.is_some(), "{area}");
     }
+}
+
+// Change `guide-window`: the player brings back the guide of the place they are in.
+
+#[test]
+fn a_closed_zone_guide_comes_back_for_the_zone_the_player_is_in() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let key = p[0].key.clone();
+    // ✕: closed, and nothing brings it back while the player stays.
+    r.guide.dismiss(&key);
+    assert!(!r.guide.relevant(&p[0]));
+    // The zone guide hotkey: the same prompt, relevant again, with its highlights.
+    let again = r.guide.reopen().expect("the zone's guide");
+    assert_eq!(again.key, key);
+    assert_eq!(again.place(), Some("Clearfell"));
+    assert!(!again.highlights.is_empty());
+    assert!(r.guide.relevant(&again));
+    // Closed again and brought back again: the state was only hidden.
+    r.guide.dismiss(&key);
+    assert!(!r.guide.relevant(&again));
+    assert_eq!(r.guide.reopen().map(|p| p.key), Some(key.clone()));
+    // A new zone still shows its own prompt on its own, and the old one is gone.
+    let next = r.live(&[": You have entered Mud Burrow."]);
+    assert!(kinds(&next).contains(&"zone"), "{next:?}");
+    assert!(!r.guide.relevant(&again));
+}
+
+#[test]
+fn a_zone_marked_done_can_still_be_brought_back_while_there() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    r.guide.shown(&p[0], r.now);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert!(!r.guide.relevant(&p[0]));
+    let again = r.guide.reopen().unwrap();
+    assert!(r.guide.relevant(&again));
+    // Its highlights read as done (the zone was marked).
+    assert!(again.highlights.iter().all(|h| h.done));
+    // Coming back later to the zone marked done prompts nothing on its own, as before.
+    r.live(&[": You have entered Clearfell Encampment."]);
+    assert!(r.live(&[": You have entered Clearfell."]).is_empty());
+}
+
+#[test]
+fn reopening_ignores_the_cooldown_and_the_category_switches() {
+    let mut r = Run::new();
+    r.cfg.zone = false;
+    r.cfg.maps = false;
+    assert!(r.live(&[": You have entered Clearfell."]).is_empty());
+    // The player asked: shown anyway.
+    assert_eq!(r.guide.reopen().map(|p| p.category), Some(Category::Zone));
+    // A town: the town's prompt with its next zone.
+    r.live(&[": You have entered Clearfell Encampment."]);
+    let town = r.guide.reopen().unwrap();
+    assert!(matches!(town.body, Body::Town { .. }), "{town:?}");
+    // A map.
+    r.live(&[": You have entered Arid Plains."]);
+    assert!(matches!(
+        r.guide.reopen().map(|p| p.body),
+        Some(Body::Map { .. })
+    ));
+}
+
+#[test]
+fn nothing_to_reopen_without_a_known_place() {
+    let mut r = Run::new();
+    assert_eq!(r.guide.reopen(), None, "no zone yet");
+    r.live(&[": You have entered Felled Hideout."]);
+    assert_eq!(r.guide.reopen(), None);
+    r.live(&[": You have entered Some Made Up Place."]);
+    assert_eq!(r.guide.reopen(), None);
+}
+
+#[test]
+fn the_pump_shows_a_reopened_prompt_once_the_hud_is_free() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    pump.queue.push(r.now, p[0].clone());
+    let Step::Show(first) = pump.next(&r.guide, None, true, r.now) else {
+        panic!("shown")
+    };
+    assert!(pump.shown(&mut r.guide, 1, first.clone(), r.now));
+    // ✕ closes it: the pill hides, nothing waits.
+    r.guide.dismiss(&first.key);
+    assert_eq!(pump.close(&first.key), Some(1));
+    assert_eq!(pump.next(&r.guide, None, true, r.now), Step::Idle);
+    // The hotkey: back, as soon as the HUD is free (it waits behind an F2 badge).
+    let again = r.guide.reopen().unwrap();
+    pump.reopen(r.now, again.clone());
+    assert_eq!(pump.next(&r.guide, None, false, r.now), Step::Wait);
+    assert_eq!(
+        pump.next(&r.guide, None, true, r.now),
+        Step::Show(again.clone())
+    );
+    assert!(pump.shown(&mut r.guide, 2, again, r.now));
+    assert_eq!(pump.current().map(|(id, _)| *id), Some(2));
+    assert_eq!(pump.next(&r.guide, Some(2), true, r.now), Step::Idle);
+}
+
+// Change `guide-window`: the to-dos follow the log while the player stays in the zone.
+
+fn done(p: &Prompt, id: &str) -> bool {
+    p.highlights.iter().any(|h| h.id == id && h.done)
+}
+
+#[test]
+fn a_boss_line_checks_the_to_do_off_while_the_zone_stays_the_same() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered The Riverbank."]);
+    let mut pump = Pump::default();
+    pump.queue.push(r.now, p[0].clone());
+    let Step::Show(first) = pump.next(&r.guide, None, true, r.now) else {
+        panic!("shown")
+    };
+    assert!(!done(&first, "riverbank:boss"));
+    assert!(pump.shown(&mut r.guide, 1, first, r.now));
+    // Local chat of a player (one-word name) and another NPC: nothing.
+    r.live(&[
+        "Party_Pal: The Bloated Miller is easy",
+        "Count Geonor: Not here.",
+    ]);
+    assert_eq!(pump.refresh_current(&r.guide), None);
+    // The boss speaks: done, and the pill on screen gets the new state (same pill id).
+    assert!(
+        r.live(&["The Bloated Miller: More meat for the grinder!"])
+            .is_empty()
+    );
+    let (id, now) = pump.refresh_current(&r.guide).expect("updated in place");
+    assert_eq!(id, 1);
+    assert!(done(&now, "riverbank:boss"));
+    assert_eq!(r.guide.area(), Some("The Riverbank"));
+    // Nothing more to update afterwards.
+    assert_eq!(pump.refresh_current(&r.guide), None);
+}
+
+#[test]
+fn a_line_in_another_zone_completes_nothing_there() {
+    let mut r = Run::new();
+    r.live(&[
+        ": You have entered Clearfell.",
+        "The Bloated Miller: Grind!",
+    ]);
+    assert!(r.guide.marks().logged.is_empty());
+    r.live(&[": You have entered The Riverbank."]);
+    let marks = r.guide.marks();
+    assert!(marks.logged.is_empty());
+    r.live(&["The Bloated Miller: Grind!"]);
+    assert_eq!(r.guide.marks().logged, vec!["riverbank:boss".to_string()]);
+}
+
+#[test]
+fn a_click_ticks_or_unticks_any_to_do_and_wins_over_the_log() {
+    let mut r = Run::new();
+    r.live(&[
+        ": You have entered The Riverbank.",
+        "The Bloated Miller: Grind!",
+    ]);
+    let boss = |g: &ActiveGuide| {
+        g.highlights_of("The Riverbank")
+            .into_iter()
+            .find(|h| h.id == "riverbank:boss")
+            .unwrap()
+            .done
+    };
+    assert!(boss(&r.guide));
+    r.guide.tick_highlight("riverbank:boss", false);
+    assert!(!boss(&r.guide));
+    r.guide.tick_highlight("riverbank:mechanic", true);
+    assert!(
+        r.guide
+            .highlights_of("The Riverbank")
+            .iter()
+            .any(|h| h.id == "riverbank:mechanic" && h.done)
+    );
+}
+
+#[test]
+fn marks_persist_per_character_through_the_store() {
+    let mut store = MemoryMarks::default();
+    let mut r = Run::new();
+    r.live(&[
+        ": You have entered The Riverbank.",
+        "The Bloated Miller: Grind!",
+    ]);
+    r.guide.tick_highlight("riverbank:mechanic", true);
+    store.save("char-a", &r.guide.marks());
+    // Another character starts from their own (empty) marks.
+    let mut b = Run::new();
+    b.guide.set_marks(&store.load("char-b"));
+    b.live(&[": You have entered The Riverbank."]);
+    assert!(
+        b.guide
+            .highlights_of("The Riverbank")
+            .iter()
+            .all(|h| !h.done)
+    );
+    // The app starts again: character A's marks come back.
+    let mut again = Run::new();
+    again.guide.set_marks(&store.load("char-a"));
+    again.live(&[": You have entered The Riverbank."]);
+    let h = again.guide.highlights_of("The Riverbank");
+    assert!(h.iter().any(|h| h.id == "riverbank:boss" && h.done));
+    assert!(h.iter().any(|h| h.id == "riverbank:mechanic" && h.done));
+    // The marks survive a login (the shell swaps them when the character changes).
+    again.live(&["Async connecting to sjc01.login.pathofexile2.com:20481"]);
+    assert_eq!(again.guide.marks(), store.load("char-a"));
+    // The JSON kept on disk.
+    let json = serde_json::to_value(store.load("char-a")).unwrap();
+    assert_eq!(json["logged"][0], "riverbank:boss");
+    assert_eq!(json["ticked"][0][0], "riverbank:mechanic");
 }
