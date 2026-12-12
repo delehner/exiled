@@ -1342,7 +1342,6 @@ export const en = {
   "settings.hotkeyActions": "When I press the Select item hotkey",
   "settings.hotkeyActions.price": "Check the price automatically",
   "settings.hotkeyActions.listings": "Show the trade listings",
-  "settings.hotkeyActions.craft": "Open the craft guide",
   "settings.hotkeyActions.wealth": "Update Wealth when I select a currency",
   "wealth.updated": "updated {age}",
   "wealth.auto": "Automatic",

@@ -1342,7 +1342,6 @@ export const es: Catalog = {
   "settings.hotkeyActions": "Cuando pulso el atajo Seleccionar objeto",
   "settings.hotkeyActions.price": "Ver el precio automáticamente",
   "settings.hotkeyActions.listings": "Mostrar los anuncios del trade",
-  "settings.hotkeyActions.craft": "Abrir la guía de crafteo",
   "settings.hotkeyActions.wealth": "Actualizar Riqueza al seleccionar una moneda",
   "wealth.updated": "actualizado {age}",
   "wealth.auto": "Automático",

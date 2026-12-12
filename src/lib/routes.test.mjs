@@ -2,7 +2,8 @@
 // keep the tab they came from, telemetry keeps its view names.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeTab, characterTab, isSubScreen, normalize, telemetryView } from "./routes.ts";
+import { readFileSync } from "node:fs";
+import { activeTab, characterTab, isSubScreen, normalize, routeForCheck, telemetryView } from "./routes.ts";
 
 test("old tab-bar routes land in Personagem", () => {
   assert.deepEqual(normalize({ view: "build" }), { view: "character", tab: "build" });
@@ -41,4 +42,28 @@ test("telemetry keeps the view names it knows", () => {
   assert.equal(telemetryView({ view: "character", tab: "gear" }), "build");
   assert.equal(telemetryView({ view: "character", tab: "upgrades" }), "upgrades");
   assert.equal(telemetryView({ view: "settings", section: "hotkeys" }), "settings");
+});
+
+// Change f2-item-overview: F2 always lands on the item view (Preço); craft is its "Craftar" action.
+test("an F2 press lands on the item view in Preço, never on craft", () => {
+  const route = routeForCheck();
+  assert.deepEqual(route, { view: "price" });
+  assert.equal(isSubScreen(route.view), false);
+  assert.equal(activeTab({ route, history: [] }), "price");
+});
+
+test("craft opened from the item view keeps Preço lit", () => {
+  const item = routeForCheck();
+  const craft = { view: "craft", target: { kind: "last_checked" } };
+  assert.equal(activeTab({ route: craft, history: [item] }), "price");
+});
+
+test("the press handler opens no other view and no setting opens craft on the press", () => {
+  const app = readFileSync(new URL("../App.svelte", import.meta.url), "utf8");
+  const start = app.indexOf("function onCheck(");
+  const body = app.slice(start, app.indexOf("\n  }\n", start));
+  assert.ok(start > 0 && body.includes("showPriceCheck()"), "onCheck shows the item view");
+  assert.doesNotMatch(body, /navigate\(/, "onCheck must not navigate anywhere else");
+  const hotkeys = readFileSync(new URL("./settings/Hotkeys.svelte", import.meta.url), "utf8");
+  assert.doesNotMatch(hotkeys, /open_craft|hotkeyActions\.craft/);
 });
