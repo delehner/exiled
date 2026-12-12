@@ -363,6 +363,10 @@ pub struct ActiveGuide {
     /// The player entered the current place with a live line (this session, not the
     /// history read at start): only then can a log line complete its to-dos.
     entered_live: bool,
+    /// The current place came from the history read at start (an app restart while the
+    /// player stays in it): its guide window comes back once ([`ActiveGuide::resume`]),
+    /// as it was before the restart. A live entry into another place or a login ends it.
+    resume: bool,
     /// The shell knows whose marks these are (a confirmed active character): without one,
     /// nothing is ticked, completed or marked ✓. Off until the shell (or a test) says.
     owner_known: bool,
@@ -437,6 +441,7 @@ impl ActiveGuide {
             ticked: HashMap::new(),
             logged: HashSet::new(),
             entered_live: false,
+            resume: false,
             owner_known: false,
         }
     }
@@ -978,6 +983,7 @@ impl ActiveGuide {
             self.complete_by_entry(area);
         }
         self.entered_live = live;
+        self.resume = !live;
         self.new_epoch();
         let previous = self.zone;
         let entering = self.campaign.find(area);
@@ -1147,6 +1153,37 @@ impl ActiveGuide {
         self.born.insert(prompt.key.clone(), self.epoch);
         self.refresh(&mut prompt);
         Some(prompt)
+    }
+
+    /// After an app restart (an update, a reinstall) the player is still in the place the
+    /// history read at start put them in: that place's prompt, once, so the guide window
+    /// comes back where it was without a zone change or the hotkey (change
+    /// `guide-survives-restart`). Only for a confirmed character (else it waits for one:
+    /// the window would show nobody's marks) and only a prompt the place shows on entry
+    /// (its category on, a zone not marked done ✓). `None` otherwise; a live entry into
+    /// another place or a login ends the wait.
+    pub fn resume(&mut self, cfg: &Config) -> Option<Prompt> {
+        if !self.resume || !self.owner_known {
+            return None;
+        }
+        self.resume = false;
+        let area = self.area.as_deref()?;
+        let shows = match self.campaign.find(area) {
+            Some(z) => cfg.zone && (self.campaign.zone(z).town || !self.marked.contains(&z)),
+            // A hideout: nothing on entry, nothing now.
+            None if is_town(self.campaign, area) => false,
+            None => cfg.maps,
+        };
+        if !shows {
+            return None;
+        }
+        self.reopen()
+    }
+
+    /// The place of the history is not where the player is now (the game was closed when
+    /// it was read, or it closed): its window does not come back.
+    pub fn cancel_resume(&mut self) {
+        self.resume = false;
     }
 
     /// The first zone of the town's act the player has not gone past.
