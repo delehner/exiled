@@ -591,7 +591,9 @@ pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: b
     let zone = events.iter().any(|e| {
         matches!(
             e,
-            log_watcher::Event::ZoneEntered { .. } | log_watcher::Event::CharacterSelect
+            log_watcher::Event::ZoneEntered { .. }
+                | log_watcher::Event::CharacterSelect
+                | log_watcher::Event::ClientOpened
         )
     });
     if backfill || !zone {

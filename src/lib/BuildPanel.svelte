@@ -1,7 +1,7 @@
 <script lang="ts">
   import Hint from "./Hint.svelte";
   import { textOf, type RustText } from "./i18n/text";
-  import { t } from "./i18n/index.svelte";
+  import { formatDate, t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
   import { currentHotkeys } from "./hotkeys.svelte";
@@ -18,27 +18,33 @@
   import BuildEditsList from "./BuildEditsList.svelte";
   import type { EquippedItem } from "./types";
   import { gear, refreshGear } from "./gear.svelte";
-  import { sortOffers, type BuildChoices } from "./buildLink";
+  import { buildForActive, sortSources, type BuildSource } from "./buildLink";
+  import { activeProfile } from "./logCharacter";
+  import { openPicker } from "./pickerState.svelte";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import ConfirmAction from "./ui/ConfirmAction.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
 
-  let build = $state<BuildSummary | null>(null);
+  // What get_build returned; rendered only through `build` (its owner must be the active profile).
+  let received = $state<BuildSummary | null>(null);
+  // Never another character's build (change character-profiles): the payload's owner is checked.
+  const active = $derived(gear.info?.active ?? null);
+  const build = $derived(buildForActive(received, active));
   let loaded = $state(false);
   let importing = $state(false);
   let changing = $state(false);
   let code = $state("");
   let error = $state<string | null>(null);
   let tradeEnabled = $state(false);
-  // Each character has its own build (change build-per-character): the saved builds the active
-  // character can pick, and its name (the player's own, local only).
-  let choices = $state<BuildChoices | null>(null);
-  function loadChoices() {
-    invoke<BuildChoices>("list_builds")
-      .then((c) => (choices = c))
-      .catch((e) => console.warn("could not read the saved builds", e));
+  // Each profile has its own build (change character-profiles). Another character's build is only
+  // reachable through the explicit "copy a build from another character" click, never offered.
+  let sources = $state<BuildSource[] | null>(null);
+  function loadSources() {
+    invoke<BuildSource[]>("list_builds")
+      .then((c) => (sources = sortSources(c)))
+      .catch((e: unknown) => (error = String(e)));
   }
   // A guided gear capture is running: the capture panel has the slot grid then.
   const capturing = $derived(gear.info?.session != null);
@@ -52,10 +58,10 @@
   $effect(() => {
     const key = gearKey;
     if (gearSeen !== null && gearSeen !== key) {
+      sources = null;
       invoke<BuildSummary | null>("get_build")
-        .then((b) => (build = b))
+        .then((b) => (received = b))
         .catch((e: unknown) => (error = String(e)));
-      loadChoices();
     }
     gearSeen = key;
   });
@@ -78,10 +84,9 @@
 
   $effect(() => {
     invoke<BuildSummary | null>("get_build")
-      .then((b) => (build = b))
+      .then((b) => (received = b))
       .catch((e: unknown) => (error = String(e)))
       .finally(() => (loaded = true));
-    loadChoices();
     invoke<Settings>("get_settings")
       .then((s) => (tradeEnabled = s.trade_enabled))
       .catch((e) => console.warn("could not read settings", e));
@@ -97,11 +102,11 @@
     error = null;
     try {
       const kind = /^https?:\/\//i.test(code.trim()) ? "link" : "pob_code";
-      build = await invoke<BuildSummary>("import_build", { code });
+      received = await invoke<BuildSummary>("import_build", { code });
       track({ type: "build_imported", source: kind });
       code = "";
       changing = false;
-      loadChoices();
+      sources = null;
       void refreshGear();
     } catch (e: unknown) {
       track({ type: "error_shown", code: "build_import" });
@@ -116,29 +121,28 @@
     error = null;
     try {
       await invoke("clear_build");
-      build = null;
+      received = null;
       changing = false;
-      loadChoices();
+      sources = null;
       void refreshGear();
     } catch (e: unknown) {
       error = String(e);
     }
   }
 
-  // The player picks a saved build for the active character.
-  async function choose(id: number) {
+  // The player copies another character's build onto the active profile (explicit click only).
+  async function copyFrom(id: string) {
     error = null;
     try {
-      build = await invoke<BuildSummary | null>("choose_build", { id });
+      received = await invoke<BuildSummary | null>("choose_build", { id });
       changing = false;
-      loadChoices();
+      sources = null;
       void refreshGear();
     } catch (e: unknown) {
       error = String(e);
     }
   }
-  const offers = $derived(sortOffers(choices?.offers ?? []));
-  const showOffers = $derived(loaded && !capturing && offers.length > 0 && (!build || changing || !hasCode));
+  const profile = $derived(activeProfile(gear.info));
 </script>
 
 <section class="build" aria-labelledby="build-title">
@@ -146,27 +150,17 @@
 
   {#if !loaded}
     <p class="muted">{t("common.loading")}</p>
+  {:else if !active}
+    <!-- Neutral state (change character-profiles): no character, nobody's build or gear. -->
+    <p class="muted" role="status">{t("build.which")}</p>
+    <button class="primary" onclick={openPicker}>{t("app.char.which")}</button>
   {:else if !changing}
     <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
   {/if}
-  {#if loaded && !capturing && choices?.character && !hasCode}
-    <p class="muted" role="status">{t("build.none", { name: choices.character })}</p>
+  {#if loaded && active && !capturing && !hasCode}
+    <p class="muted" role="status">{t("build.empty", { name: active })}</p>
   {/if}
-  {#if showOffers}
-    <section class="saved" aria-labelledby="saved-title">
-      <p id="saved-title" class="muted">{t("build.saved.title")}</p>
-      <ul>
-        {#each offers as o (o.id)}
-          <li>
-            <span class="lbl">{o.label ?? "?"}</span>
-            {#if o.unlinked}<Chip tone="info">{t("build.saved.unlinked")}</Chip>{:else if o.characters.length}<span class="tag">{t("build.saved.usedBy", { names: o.characters.join(", ") })}</span>{/if}
-            <button onclick={() => choose(o.id)} disabled={clickThrough}>{t("build.saved.use")}</button>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-  {#if loaded && (!build || changing)}
+  {#if loaded && active && (!build || changing)}
     <label for="pob-code" class="muted">
       {t("build.paste.short")} <Hint tip={t("build.paste")} />
     </label>
@@ -185,13 +179,32 @@
       </button>
       {#if build}<IconAction icon="back" label={t("app.back")} onclick={() => (changing = false)} />{/if}
     </div>
+    {#if !profile?.has_build}
+      {#if sources === null}
+        <button class="copy" onclick={loadSources} disabled={clickThrough}>{t("build.copy")}</button>
+      {:else}
+        <section class="saved" aria-label={t("build.copy")}>
+          <p class="muted">{t("build.copy")}</p>
+          {#if sources.length === 0}<p class="muted">{t("build.copy.empty")}</p>{/if}
+          <ul>
+            {#each sources as o (o.id)}
+              <li>
+                <span class="lbl">{o.label ?? "?"}</span>
+                <span class="tag">{o.archived && !o.owner ? t("build.copy.archived") : o.owner}{o.archived && o.owner ? ` · ${t("build.copy.archived")}` : ""} · {o.league ?? t("build.copy.noLeague")} · {formatDate(o.saved_at * 1000)}</span>
+                <button onclick={() => copyFrom(o.id)} disabled={clickThrough}>{t("build.copy.use")}</button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
     {#if clickThrough}
       <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
     {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  {#if build && !changing && !capturing}
+  {#if build && active && !changing && !capturing}
     <header class="who">
       <span class="emblem" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" focusable="false"
@@ -201,7 +214,7 @@
       <div class="id">
         <p class="head">{[build.class_name, build.ascendancy].filter(Boolean).join(" · ") || t("build.unknownClass")}</p>
         <p class="pills">
-          {#if choices?.character && hasCode}<Chip>{t("build.for", { name: choices.character })}</Chip>{/if}
+          {#if hasCode}<Chip>{t("build.for", { name: active ?? "" })}</Chip>{/if}
           {#if build.level}<Chip>{t("build.level", { level: build.level })}</Chip>{/if}
           {#if build.main_skill}<Chip tone="info" glyph="★" label={t("build.main")}>{build.main_skill}</Chip>{/if}
         </p>
@@ -339,6 +352,9 @@
   }
   .groups li.off {
     opacity: 0.5;
+  }
+  .copy {
+    margin: 4px 0;
   }
   .saved li {
     display: flex;

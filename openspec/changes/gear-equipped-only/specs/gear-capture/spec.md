@@ -40,7 +40,7 @@ Código: `crates/domain/src/capture.rs` (`GearStore::save_pressed`), `src-tauri/
 #### Scenario: Anel equipado salvo com o preço
 
 - **WHEN** há um personagem ativo e o jogador aperta F2 sobre o Anel 2 no inventário aberto e calibrado
-- **THEN** o anel substitui o Anel 2 desse personagem em `gear.json`, a view mostra "Salvo em Anel 2" e, quando o preço chega, ele fica no anel (valor do equipamento no Wealth)
+- **THEN** o anel substitui o Anel 2 desse personagem em `profiles.json`, a view mostra "Salvo em Anel 2" e, quando o preço chega, ele fica no anel (valor do equipamento no Wealth)
 
 #### Scenario: Sem personagem ativo
 
@@ -54,7 +54,7 @@ Código: `crates/domain/src/capture.rs` (`GearStore::save_pressed`), `src-tauri/
 
 ### Requirement: Entradas salvas da bolsa antes da correção
 
-O `gear.json` não guarda onde um item estava, então itens da bolsa salvos antes desta change MUST NOT ser apagados por suposição. Cada slot capturado SHALL ter um controle para removê-lo: "Restaurar do PoB" com build importada, e "Remover?" ✓ ✕ sem build.
+O `profiles.json` não guarda onde um item estava, então itens da bolsa salvos antes desta change MUST NOT ser apagados por suposição. Cada slot capturado SHALL ter um controle para removê-lo: "Restaurar do PoB" com build importada, e "Remover?" ✓ ✕ sem build.
 
 Código: `src/lib/BuildCostPanel.svelte`, `src-tauri/src/gear.rs` (`gear_restore`)
 

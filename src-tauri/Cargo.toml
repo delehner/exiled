@@ -43,11 +43,13 @@ log = "0.4"
 
 # One Ctrl+C to the game for the one-key price check (ADR 0007): SendInput, the foreground
 # window's title, class and executable name, and the clipboard sequence number. Already in the tree through Tauri (tao,
-# muda, tray-icon, arboard) with these features on, so it adds no crate and no feature.
+# muda, tray-icon, arboard) with these features on, so it adds no crate. `Win32_Storage_FileSystem`
+# (the game log folder's change notice, `log_wake.rs`) is one more feature of the same crate.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",

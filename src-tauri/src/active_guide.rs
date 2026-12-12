@@ -199,7 +199,7 @@ pub fn signal(event: &log_watcher::Event) -> Option<Signal> {
         }),
         E::PassiveAllocated { .. } => Some(Signal::Allocated),
         E::PassiveUnallocated { .. } => Some(Signal::Unallocated),
-        E::CharacterSelect => Some(Signal::Login),
+        E::CharacterSelect | E::ClientOpened => Some(Signal::Login),
         // Compared with the place's to-dos and dropped (never kept or logged).
         E::NpcLine { speaker, text } => Some(Signal::Npc {
             speaker: speaker.clone(),

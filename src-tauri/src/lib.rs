@@ -46,6 +46,7 @@ mod inventory;
 mod item_text;
 mod league;
 mod lifecycle;
+mod log_wake;
 mod logging;
 mod money;
 mod overlay;
@@ -344,6 +345,7 @@ pub fn run() {
                         Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
                         Some(hotkey::Action::GearValues) => inventory::on_gear_values_hotkey(app),
                         Some(hotkey::Action::ZoneGuide) => active_guide::on_hotkey(app),
+                        Some(hotkey::Action::PickCharacter) => on_pick_character(app),
                         None => {}
                     }
                     // Minimized while the action ran: what it showed hides too.
@@ -359,7 +361,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
-            let builds = builds::Builds::load(&config_dir, loaded.league.as_deref());
+            let builds = builds::Builds::load(&config_dir);
             let state = Arc::new(State {
                 pricer: pricing::Pricer::new(pricing::Config {
                     league: loaded.league.clone(),
@@ -732,6 +734,7 @@ fn saved_hotkeys(app: &AppHandle) -> hotkey::Hotkeys {
             vendor_search: None,
             gear_values: None,
             zone_guide: None,
+            pick_character: None,
         },
         |state| state.settings().registered_hotkeys(),
     )
@@ -782,10 +785,11 @@ async fn set_log_character(
     state.game_log.set_character(&app, class, level)
 }
 
-/// The player's character, picked from the known ones or typed in the overlay's log line
-/// (change `character-from-log`): `name` with the saved record's class and level, or the
-/// `class` and `level` given. Creates or updates the record and makes it the active one;
-/// the current character until the next login. Changes nothing in the game.
+/// The player's character, picked from the profiles or typed as a new one in the overlay's
+/// picker (changes `character-from-log` and `character-profiles`): a profile of the league
+/// (or a league-less one, adopted), else a new EMPTY profile with `class`. It becomes the
+/// active profile, with or without the game log; with the log on, the detection takes it
+/// as the current character until the next login. Changes nothing in the game.
 #[tauri::command]
 async fn pick_log_character(
     app: tauri::AppHandle,
@@ -794,21 +798,14 @@ async fn pick_log_character(
     class: Option<String>,
     level: Option<u32>,
 ) -> Result<(), String> {
-    let saved = state.gear.record(name.trim());
-    let class = log_watcher::pick_class(saved.as_ref().map(|(c, _)| c.as_str()), class.as_deref())?;
-    let level = level.or_else(|| saved.and_then(|(_, l)| l));
     if level.is_some_and(|l| !(1..=100).contains(&l)) {
         return Err("invalid level".into());
     }
-    let id = domain::capture::CharacterId::new(&name, &class)
-        .ok_or_else(|| "invalid character".to_string())?;
-    let status = state
-        .game_log
-        .pick_character(&app, &id.name, &id.class, level)?;
-    if let game_log::LogStatus::Watching(s) = &status {
-        gear::on_log_progress(&app, &s.progress);
-    }
-    Ok(())
+    let id = state.gear.resolve(&app, &name, class.as_deref())?;
+    let level = level.or_else(|| state.gear.record(&id.name).and_then(|(_, l)| l));
+    // The detection first, so a log report in between never undoes the pick.
+    state.game_log.picked(&app, &id.name, &id.class, level);
+    state.gear.pick(&app, &id, level)
 }
 
 /// The player's answer to the overlay's "Is X you?" about a level-up that may be a party
@@ -1562,6 +1559,18 @@ fn on_toggle_overlay(app: &AppHandle) {
     } else {
         overlay::show(&window, &app.state::<Arc<State>>());
     }
+}
+
+/// The character picker hotkey (change `character-profiles`): shows the overlay with the
+/// picker open. Nothing is sent to the game.
+fn on_pick_character(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(OVERLAY) else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
+        overlay::show(&window, &app.state::<Arc<State>>());
+    }
+    let _ = window.emit("open-character-picker", ());
 }
 
 fn on_toggle_click_through(app: &AppHandle) {

@@ -50,7 +50,7 @@ Código: `crates/domain/src/capture.rs` (`slot_fits`, `CaptureSession::offer`, `
 
 ### Requirement: Equipamento por personagem
 
-O equipamento capturado SHALL ser salvo em `gear.json`, por personagem (nome e classe do log; sem nome no log, o jogador escolhe um salvo ou digita), com a data de cada slot, e ficar só na máquina: nunca enviado ao provedor de IA nem à telemetria. Um arquivo ausente ou inválido MUST valer como vazio.
+O equipamento capturado SHALL ser salvo em `profiles.json`, por personagem (nome e classe do log; sem nome no log, o jogador escolhe um salvo ou digita), com a data de cada slot, e ficar só na máquina: nunca enviado ao provedor de IA nem à telemetria. Um arquivo ausente ou inválido MUST valer como vazio.
 
 Código: `crates/domain/src/capture.rs` (`GearStore`), `src-tauri/src/gear.rs` (`Gear::load`, `follow_log`)
 
@@ -173,7 +173,7 @@ Código: `crates/domain/src/build.rs` (`BuildProfile::for_provider`), `src-tauri
 - **WHEN** a build é só equipamento capturado e o assistente pede o resumo da build sem permissão de progresso
 - **THEN** o perfil não traz classe, ascendência nem nível
 
-### Requirement: Salvamento robusto de `gear.json`
+### Requirement: Salvamento robusto de `profiles.json`
 
 Os salvamentos SHALL ser serializados, com um snapshot mais antigo nunca sobrescrevendo um mais novo e com nome de arquivo temporário próprio a cada escrita. Ao carregar, um arquivo acima de 4 MiB MUST ser ignorado, nomes de personagem e slots inválidos descartados e, havendo mais de 24 registros, os menos recentes saem primeiro.
 
@@ -181,7 +181,7 @@ Código: `src-tauri/src/gear.rs` (`Gear::save`, `Gear::load`), `src-tauri/src/bu
 
 #### Scenario: Arquivo corrompido
 
-- **WHEN** `gear.json` tem um personagem com nome inválido e um slot que não existe
+- **WHEN** `profiles.json` tem um personagem com nome inválido e um slot que não existe
 - **THEN** o registro inválido e o slot são descartados e o resto é carregado
 
 #### Scenario: Registros demais

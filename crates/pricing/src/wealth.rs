@@ -77,7 +77,7 @@ pub struct EquippedSlot {
 }
 
 /// The trusted recommended price of each slot of a price run of the captured gear, as
-/// `(slot, item name, rarity, price)` for `domain::capture::GearStore::set_run_prices`:
+/// `(slot, item name, rarity, price)` for `domain::capture::ProfileStore::set_run_prices`:
 /// kept per slot and item, so changing one item never drops the other slots' prices.
 pub fn run_prices(cost: &BuildCost) -> Vec<(String, String, item_parser::Rarity, domain::Price)> {
     let Some(unit) = cost.unit.clone() else {

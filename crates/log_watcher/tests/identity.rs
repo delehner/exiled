@@ -198,7 +198,7 @@ fn character_swap_forgets_the_old_one() {
 }
 
 #[test]
-fn relog_is_recognised_by_the_zone_the_character_was_last_in() {
+fn relog_zone_is_only_a_suggestion_until_a_level_up() {
     let fixture = include_str!("fixtures/identity_relog.txt");
     let login = fixture.rfind("Async connecting").unwrap();
     let login = fixture[..login].rfind('\n').unwrap() + 1;
@@ -207,11 +207,11 @@ fn relog_is_recognised_by_the_zone_the_character_was_last_in() {
         known("Other_Alt", "Monk", 20, "Clearfell Encampment", 15),
     ];
     let (id, _) = run(&fixture[login..], &roster);
-    assert_eq!(
-        who(&id),
-        Some(("Relog_Lich", "Lich", Some(88), Source::LastZone))
-    );
-    // The next level-up of the same character confirms the guess.
+    // Never active on a guess (change `character-profiles`): unsure, with a suggestion.
+    assert_eq!(who(&id), None);
+    assert!(id.unsure());
+    assert_eq!(id.suggestion(), Some("Relog_Lich"));
+    // The next level-up of the same character confirms it.
     let mut id = id;
     let v = id.observe(
         &parse_line(": Relog_Lich (Lich) is now level 89").unwrap(),
@@ -236,7 +236,8 @@ fn a_zone_guess_and_an_unknown_level_up_ask_before_changing() {
         &roster,
     );
     assert_eq!(v, Verdict::Unsure);
-    assert_eq!(who(&id).map(|w| w.0), Some("Relog_Lich"));
+    assert_eq!(who(&id), None);
+    assert_eq!(id.suggestion(), Some("Relog_Lich"));
     id.answer(true);
     assert_eq!(
         who(&id),
@@ -255,6 +256,7 @@ fn two_characters_last_seen_in_the_same_zone_are_not_guessed() {
     ];
     let (id, _) = run(&fixture[login..], &roster);
     assert_eq!(who(&id), None);
+    assert_eq!(id.suggestion(), None);
 }
 
 #[test]

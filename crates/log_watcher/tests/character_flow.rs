@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 
-use domain::capture::{CharacterId, GearStore};
+use domain::capture::{CharacterId, ProfileStore};
 use log_watcher::{Event, Identity, KnownCharacter, LogWatcher, Progress, Source, TailOptions};
 
 const STATUS_FIXTURE: &str = include_str!(concat!(
@@ -30,7 +30,7 @@ fn temp_file(name: &str) -> PathBuf {
 struct App {
     identity: Identity,
     raw: Progress,
-    store: GearStore,
+    store: ProfileStore,
 }
 
 impl App {
@@ -124,8 +124,9 @@ fn log_line_to_saved_record_to_status_line() {
         serde_json::to_string_pretty(&payload).unwrap()
     );
 
-    // 2. Back to the character select and in again: no level-up yet, but the zone the
-    // character was last in names it, so the line never falls back to "?".
+    // 2. Back to the character select and in again: no level-up yet. The zone the character
+    // was last in is only a suggestion: nobody is shown as playing (change
+    // `character-profiles`), never the previous character's data as if certain.
     let mut f = OpenOptions::new().append(true).open(&path).unwrap();
     let h = "2026/12/01 21:00:00 130000000 cff94598 [INFO Client 4242]";
     let d = "2026/12/01 21:00:05 130000500 1186a0e0 [DEBUG Client 4242]";
@@ -142,9 +143,9 @@ fn log_line_to_saved_record_to_status_line() {
     assert!(events.contains(&Event::CharacterSelect));
     app.take(&events);
     let shown = app.shown();
-    assert_eq!(shown.character.as_deref(), Some("Solo_Monk"));
-    assert_eq!(shown.level, Some(16));
-    assert_eq!(shown.source, Some(Source::LastZone));
+    assert_eq!(shown.character, None);
+    assert!(shown.unsure);
+    assert_eq!(shown.suggestion.as_deref(), Some("Solo_Monk"));
     assert_eq!(shown.switches, 2);
     assert_eq!(app.store.characters.len(), 1);
     let _ = fs::remove_file(&path);
@@ -157,7 +158,7 @@ fn events(fixture: &str) -> Vec<Event> {
         .collect()
 }
 
-fn names(store: &GearStore) -> Vec<&str> {
+fn names(store: &ProfileStore) -> Vec<&str> {
     store.characters.iter().map(|c| c.name.as_str()).collect()
 }
 
@@ -212,7 +213,7 @@ fn party_member_present_at_login_is_never_written() {
 
 #[test]
 fn records_with_gear_are_never_pushed_out() {
-    let mut store = GearStore::default();
+    let mut store = ProfileStore::default();
     for i in 0..domain::capture::MAX_CHARACTERS {
         let id = CharacterId::new(&format!("Char_{i}"), "Monk").unwrap();
         assert!(store.remember(&id, Some(1), None, None, i as u64));

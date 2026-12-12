@@ -225,6 +225,7 @@ fn backfill_after_a_character_switch_does_not_keep_the_old_character() {
             area: Some("Test Hideout".into()),
             area_level: Some(65),
             switches: 1,
+            login_at: Some("2026/11/30 21:19:07".into()),
             ..Progress::default()
         }
     );
@@ -256,6 +257,7 @@ fn live_switch_forgets_the_old_character_until_the_next_level_up() {
         w.progress(),
         &Progress {
             switches: 1,
+            login_at: Some("2026/11/29 18:30:00".into()),
             ..Progress::default()
         }
     );
@@ -334,4 +336,87 @@ fn spawned_watcher_hands_over_events_with_the_backfill_flag() {
     );
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (1, false));
     drop(handle);
+}
+
+/// Speed (change `character-profiles`): with plain polling at `FALLBACK_POLL`, a line
+/// appended to the log reaches the caller in well under a second.
+#[test]
+fn a_new_line_arrives_in_under_a_second_by_polling() {
+    let path = temp_file("speed-poll");
+    append(&path, &format!("{H} : You have entered Clearfell.\r\n"));
+    let (tx, rx) = mpsc::channel::<std::time::Instant>();
+    let _handle = log_watcher::spawn_with_events(
+        path.clone(),
+        no_backfill(),
+        log_watcher::FALLBACK_POLL,
+        |_| {},
+        move |events, _| {
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::LevelUp { level: 7, .. }))
+            {
+                let _ = tx.send(std::time::Instant::now());
+            }
+        },
+    )
+    .unwrap();
+    // Let the first poll take the file's end.
+    std::thread::sleep(Duration::from_millis(400));
+    let written = std::time::Instant::now();
+    append(&path, &format!("{H} : Speedy (Monk) is now level 7\r\n"));
+    let seen = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the line arrives");
+    let took = seen.duration_since(written);
+    assert!(took < Duration::from_millis(900), "took {took:?}");
+    let _ = fs::remove_file(&path);
+}
+
+/// With a change notice (the app's folder notification on Windows), the watcher reads at
+/// once instead of waiting for the poll: here the fallback is 10 s and the line still
+/// arrives within a fraction of a second.
+#[test]
+fn a_change_notice_wakes_the_watcher_at_once() {
+    struct Notice(mpsc::Receiver<()>);
+    impl log_watcher::Waiter for Notice {
+        fn wait(&mut self, max: Duration) {
+            let _ = self.0.recv_timeout(max);
+        }
+    }
+    let path = temp_file("speed-notice");
+    append(&path, &format!("{H} : You have entered Clearfell.\r\n"));
+    let (notify, notices) = mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel::<std::time::Instant>();
+    let (ready_tx, ready) = mpsc::channel::<()>();
+    let _handle = log_watcher::spawn_with_waiter(
+        path.clone(),
+        no_backfill(),
+        Duration::from_secs(10),
+        Box::new(Notice(notices)),
+        move |_| {
+            let _ = ready_tx.send(());
+        },
+        move |events, _| {
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::LevelUp { level: 8, .. }))
+            {
+                let _ = tx.send(std::time::Instant::now());
+            }
+        },
+    )
+    .unwrap();
+    ready
+        .recv_timeout(Duration::from_secs(5))
+        .expect("first poll");
+    let written = std::time::Instant::now();
+    append(&path, &format!("{H} : Speedy (Monk) is now level 8\r\n"));
+    notify.send(()).unwrap();
+    let seen = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the line arrives");
+    let took = seen.duration_since(written);
+    assert!(took < Duration::from_millis(500), "took {took:?}");
+    drop(notify);
+    let _ = fs::remove_file(&path);
 }

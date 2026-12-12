@@ -139,7 +139,7 @@ fn signal(event: &log_watcher::Event) -> Option<Signal> {
     use log_watcher::Event;
     Some(match event {
         Event::LevelUp { character, .. } => Signal::Character(character.clone()),
-        Event::CharacterSelect => Signal::CharacterSelect,
+        Event::CharacterSelect | Event::ClientOpened => Signal::CharacterSelect,
         Event::PassiveAllocated { id, name, at } => Signal::Passive(build::Change {
             allocate: true,
             id: id.clone(),
@@ -224,10 +224,9 @@ async fn refresh(state: &Arc<State>) -> LiveTreeInfo {
     let nodes = base.as_ref().map(|b| b.tree_nodes()).unwrap_or_default();
     let view = {
         let trees = state.passives.store.lock();
-        let character = trees
-            .current()
-            .map(str::to_owned)
-            .or_else(|| state.gear.active_name());
+        // The active profile's tree only (change `character-profiles`): never the last name
+        // the log saw when the player picked someone else, and nobody's in the neutral state.
+        let character = state.gear.active_name();
         trees.view(character.as_deref(), nodes, &|c| classifier.kind(c))
     };
     let live = (has_tree && view.changes > 0).then(|| view.nodes.clone());

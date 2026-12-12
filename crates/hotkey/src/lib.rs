@@ -39,17 +39,21 @@ pub enum Action {
     /// Show the active guide's window for the zone the player is in, or hide it when shown
     /// (change `guide-window`). Nothing is sent to the game.
     ZoneGuide,
+    /// Show the overlay with the character picker open (change `character-profiles`).
+    /// Nothing is sent to the game.
+    PickCharacter,
 }
 
 impl Action {
     /// In the order the settings show them; earlier ones win a duplicate.
-    pub const ALL: [Action; 6] = [
+    pub const ALL: [Action; 7] = [
         Action::PriceCheck,
         Action::ToggleOverlay,
         Action::ClickThrough,
         Action::VendorSearch,
         Action::GearValues,
         Action::ZoneGuide,
+        Action::PickCharacter,
     ];
 
     /// Shown to the player (tray, overlay warning, settings).
@@ -61,6 +65,7 @@ impl Action {
             Action::VendorSearch => "vendor search",
             Action::GearValues => "show/hide equipped values",
             Action::ZoneGuide => "show/hide zone guide",
+            Action::PickCharacter => "pick character",
         }
     }
 
@@ -72,7 +77,9 @@ impl Action {
     /// values toggle takes F10 (no game binding, not used by those tools, and outside the
     /// vendor search's first fallback F7). The zone guide takes F7 (no game binding, not
     /// used by those tools; a file whose vendor search fell back to F7 keeps it, and the
-    /// zone guide then takes F11).
+    /// zone guide then takes F11). The character picker (change
+    /// `character-profiles`) takes Shift+F3, next to show/hide overlay: every free single
+    /// F-row key is already a default or a fallback.
     pub fn default_keys(self) -> &'static str {
         match self {
             Action::PriceCheck => "F2",
@@ -81,6 +88,7 @@ impl Action {
             Action::VendorSearch => "F6",
             Action::GearValues => "F10",
             Action::ZoneGuide => "F7",
+            Action::PickCharacter => "Shift+F3",
         }
     }
 
@@ -91,6 +99,7 @@ impl Action {
             Action::VendorSearch => &["F7", "F10", "F11"],
             Action::GearValues => &["F11", "F7"],
             Action::ZoneGuide => &["F11"],
+            Action::PickCharacter => &["Shift+F4"],
             _ => &[],
         }
     }
@@ -102,7 +111,10 @@ impl Action {
             Action::PriceCheck => Some("Ctrl+D"),
             Action::ToggleOverlay => Some("Ctrl+Shift+D"),
             Action::ClickThrough => Some("Ctrl+Shift+Y"),
-            Action::VendorSearch | Action::GearValues | Action::ZoneGuide => None,
+            Action::VendorSearch
+            | Action::GearValues
+            | Action::ZoneGuide
+            | Action::PickCharacter => None,
         }
     }
 }
@@ -128,6 +140,9 @@ pub struct Hotkeys {
     /// Shows or hides the active guide's window for the current zone (change
     /// `guide-window`). A file from before it has no field: the default.
     pub zone_guide: Option<String>,
+    /// Opens the character picker (change `character-profiles`). A file from before it has
+    /// no field: the default.
+    pub pick_character: Option<String>,
 }
 
 impl Default for Hotkeys {
@@ -139,6 +154,7 @@ impl Default for Hotkeys {
             vendor_search: Some(Action::VendorSearch.default_keys().into()),
             gear_values: Some(Action::GearValues.default_keys().into()),
             zone_guide: Some(Action::ZoneGuide.default_keys().into()),
+            pick_character: Some(Action::PickCharacter.default_keys().into()),
         }
     }
 }
@@ -185,6 +201,7 @@ impl Hotkeys {
             Action::VendorSearch => self.vendor_search.as_deref(),
             Action::GearValues => self.gear_values.as_deref(),
             Action::ZoneGuide => self.zone_guide.as_deref(),
+            Action::PickCharacter => self.pick_character.as_deref(),
         }
     }
 
@@ -196,6 +213,7 @@ impl Hotkeys {
             Action::VendorSearch => &mut self.vendor_search,
             Action::GearValues => &mut self.gear_values,
             Action::ZoneGuide => &mut self.zone_guide,
+            Action::PickCharacter => &mut self.pick_character,
         };
         *slot = keys;
     }
@@ -385,6 +403,7 @@ mod tests {
             gear_values: Some("F10".into()),
             // Off: these tests are about the other hotkeys (its own tests are below).
             zone_guide: None,
+            pick_character: Some("Shift+F3".into()),
         }
     }
 
@@ -402,8 +421,20 @@ mod tests {
                 (Action::VendorSearch, "F6".parse().unwrap()),
                 (Action::GearValues, "F10".parse().unwrap()),
                 (Action::ZoneGuide, "F7".parse().unwrap()),
+                (Action::PickCharacter, "Shift+F3".parse().unwrap()),
             ]
         );
+    }
+
+    #[test]
+    fn the_pick_character_default_is_free_of_warnings() {
+        for text in std::iter::once(Action::PickCharacter.default_keys())
+            .chain(Action::PickCharacter.fallback_keys().iter().copied())
+        {
+            let shortcut: Shortcut = text.parse().unwrap();
+            assert_eq!(shortcut.rejection(), None, "{text}");
+            assert_eq!(shortcut.warning(), None, "{text}");
+        }
     }
 
     #[test]
@@ -412,7 +443,7 @@ mod tests {
         assert_eq!(hotkeys.registered(true), hotkeys);
         let off = hotkeys.registered(false);
         assert_eq!(off.vendor_search, None);
-        assert_eq!(off.bindings().len(), 5);
+        assert_eq!(off.bindings().len(), 6);
         assert!(
             off.bindings()
                 .iter()
@@ -456,7 +487,8 @@ mod tests {
                 "click_through": "F4",
                 "vendor_search": "F6",
                 "gear_values": "F10",
-                "zone_guide": "F7"
+                "zone_guide": "F7",
+                "pick_character": "Shift+F3"
             })
         );
         // Missing = default; null = off.
@@ -584,6 +616,7 @@ mod tests {
                 (Action::ClickThrough, "F7".parse().unwrap()),
                 (Action::VendorSearch, "F6".parse().unwrap()),
                 (Action::GearValues, "F10".parse().unwrap()),
+                (Action::PickCharacter, "Shift+F3".parse().unwrap()),
             ]
         );
     }
