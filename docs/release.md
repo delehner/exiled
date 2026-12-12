@@ -17,11 +17,11 @@ Versions are `MAJOR.MINOR.PATCH`, but the bump follows Denilson's policy, not th
 
 | Bump | When | Example |
 |---|---|---|
-| **MAJOR** | A big change to the overlay | a redesign, a new assistant (IA) |
+| **MAJOR** | A big change to the overlay | a redesign, a new assistant (AI) |
 | **MINOR** | A new Path of Exile 2 league | support and data for the new league |
 | **PATCH** | Adjustments and fixes within a league | bug fixes, new small features, visual tweaks such as the v2 sweep |
 
-A branch name is never the version: the version comes from this table. The `release-manager` picks the version from this table and writes it in the release PR.
+A branch name is never the version. The `release-manager` picks the version from this table and writes it in the release PR.
 
 ## Cutting a release
 

@@ -115,7 +115,7 @@ Gain is a stat score against what the build wants, not simulated damage: each st
 4. **Save filter** opens a Save dialog in your filter folder with `exiled - <original name>.filter`; nothing is written unless you confirm, Windows asks before replacing a file, and exiled creates no folder. The original file is never modified. Generate again to refresh prices or after a new build.
 5. **In the game** (exiled does not do this for you and sends nothing to the game): **Options → Game → Item Filter**, choose the new filter and reload it. To go back, choose your original again. The game's own item filter rules apply: if something looks wrong, select the original.
 
-**Open FilterBlade** opens [FilterBlade](https://www.FilterBlade.xyz?game=Poe2), NeverSink's filter editor (a separate site, not ours): exiled sends it nothing; you can upload the saved `.filter` there to customize it. GGG's Item Filters API (an account-synced filter over OAuth) is planned for 1.1.
+**Open FilterBlade** opens [FilterBlade](https://www.FilterBlade.xyz?game=Poe2), NeverSink's filter editor (a separate site, not ours): exiled sends it nothing; you can upload the saved `.filter` there to customize it. GGG's Item Filters API (an account-synced filter over OAuth) is planned for a later release.
 
 ### Vendor search and "For your build"
 
