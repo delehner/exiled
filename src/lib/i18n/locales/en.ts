@@ -1576,6 +1576,33 @@ export const en = {
   "f2.notGame": "The game is not in focus: click it and press F2.",
   "quote.uniqueBaseTip": "poe2scout's price for this unique by name, whatever its rolls: a floor. The price of this copy comes from the trade search by its rolls.",
   "quote.uniqueBase": "Unique base price",
+  // ── shell.*, strip.*, undo.*: the 5-tab shell (change overlay-ia-personagem-hub, step 0) ──
+  "shell.tab.character": "Character",
+  "shell.tab.price": "Price",
+  "shell.tab.guide": "Guide",
+  "shell.tab.wealth": "Wealth",
+  "shell.tab.settings": "Settings",
+  "shell.sub.label": "Character sections",
+  "shell.sub.summary": "Summary",
+  "shell.sub.build": "Build",
+  "shell.sub.gear": "Gear",
+  "shell.sub.upgrades": "Upgrades",
+  "shell.ai": "AI",
+  "shell.ai.label": "Ask the AI",
+  "shell.craft": "Craft",
+  "strip.label": "Current character",
+  "strip.switch": "Switch",
+  "strip.choose": "Choose",
+  "strip.none": "No character",
+  "undo.action": "Undo",
+  "undo.dismiss": "Dismiss",
+  // ── end shell ──
+  // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  // ── end chunk A ──
+  // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  // ── end chunk B ──
+  // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
+  // ── end chunk C ──
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

@@ -57,9 +57,10 @@
   --surface-active: #2b2219;
   --line: #3a3026;
   --line-strong: #5c4a34;
-  --text: #ece2cf;
-  --text-2: #d3c7b1;
-  --text-muted: #bfb197;
+  /* Brighter secondary text (change overlay-ia-personagem-hub, mockups v2): same hues, more contrast. */
+  --text: #f3ead8;
+  --text-2: #e2d6bf;
+  --text-muted: #cfc2a8;
   --text-faint: #b6a78d;
   --primary: #c9a25a;
   --primary-strong: #e6c886;
@@ -153,6 +154,47 @@
   --ui-tag-tracking: 0.08em;
   --ui-tag-case: uppercase;
   --ui-tag-weight: 700;
+
+  /* ── Redesign tokens (change overlay-ia-personagem-hub, design.md) ──────────────────────────
+     Shared contract of the 5-tab shell; the screens read only these (and the primitives `.x-*`
+     below). In rem, so the "Text size" setting scales them. Body ≥ 16 px, secondary ≥ 14 px
+     (rare), key numbers 28–56 px. */
+  --fs-body: 1rem; /* 16 px: every running text, labels, inputs */
+  --fs-secondary: 0.875rem; /* 14 px: the rare secondary line, tab labels, badges' small print */
+  --fs-label: 1.0625rem; /* 17 px: row labels, toast text */
+  --fs-heading: 1.25rem; /* 20 px: card titles, the character's name */
+  --fs-title: 1.375rem; /* 22 px: a screen's one title */
+  --fs-num-sm: 1.75rem; /* 28 px: a secondary key number */
+  --fs-num: 2.125rem; /* 34 px: the key number of a card */
+  --fs-num-lg: 2.5rem; /* 40 px: the screen's hero number */
+  --fs-num-xl: 3.5rem; /* 56 px: the one huge number (price result, wealth total) */
+
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --screen-pad: 14px; /* content padding of every tab */
+  --tap: 44px; /* minimum height of anything clickable that matters */
+  --btn-primary-h: 52px; /* the one primary button of a screen */
+  --chip-h: 36px;
+  --badge-h: 28px;
+  --header-h: 50px;
+  --tabbar-h: 62px;
+  --card-radius: 6px;
+
+  /* Status colours (icon, badge, bar); text on them stays --text. */
+  --good: #9fd0a6;
+  --amber: #f0c070;
+  --red: #ef8a7a;
+  --good-bg: rgb(159 208 166 / 0.12);
+  --amber-bg: rgb(240 192 112 / 0.12);
+  --red-bg: rgb(239 138 122 / 0.12);
+  --gold-bg: rgb(201 162 90 / 0.15);
+  --toast-bg: #2a2119;
+  --gold-glow: rgb(201 162 90 / 0.22); /* active tab, hot backgrounds */
+  --gold-wash: rgb(201 162 90 / 0.16); /* the character strip */
+  --ember-wash: rgb(224 122 90 / 0.22); /* the strip with no character */
 }
 
 /*
@@ -436,4 +478,191 @@ code {
     scroll-behavior: auto !important;
   }
 }
+}
+
+/*
+ * Redesign primitives (change overlay-ia-personagem-hub): the building blocks of the v2 screens,
+ * in a layer so a component's own rule always wins. Prefixed `x-` to stay clear of the older
+ * component classes. Shared contract: chunks use them, they do not edit them (see design.md).
+ */
+@layer base {
+  .x-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap-2);
+    width: 100%;
+    min-height: var(--btn-primary-h);
+    padding: 0 var(--gap-4);
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
+    border-radius: var(--radius);
+    box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 18px -4px var(--glow);
+  }
+  .x-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--chip-h);
+    padding: 0 12px;
+    font-family: var(--font-ui);
+    font-size: 0.9375rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: calc(var(--chip-h) / 2);
+  }
+  .x-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: var(--badge-h);
+    padding: 0 10px;
+    font-size: 0.9375rem;
+    white-space: nowrap;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: calc(var(--badge-h) / 2);
+  }
+  .x-badge.good {
+    color: var(--good);
+    border-color: rgb(159 208 166 / 0.6);
+    background: var(--good-bg);
+  }
+  .x-badge.amber {
+    color: var(--amber);
+    border-color: rgb(240 192 112 / 0.6);
+    background: var(--amber-bg);
+  }
+  .x-badge.red {
+    color: var(--red);
+    border-color: rgb(239 138 122 / 0.6);
+    background: var(--red-bg);
+  }
+  .x-badge.gold {
+    color: var(--primary-strong);
+    border-color: var(--primary);
+    background: var(--gold-bg);
+  }
+  .x-card {
+    margin: 0 0 var(--gap-3);
+    padding: var(--screen-pad);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    box-shadow: var(--frame-sm);
+  }
+  .x-card.hot {
+    border-color: var(--primary);
+    box-shadow: var(--frame-sm), 0 0 28px -10px var(--glow);
+  }
+  .x-cap {
+    font-family: var(--font-display);
+    font-size: var(--fs-secondary);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary);
+  }
+  .x-title {
+    margin: 0 0 var(--gap-3);
+    font-family: var(--font-display);
+    font-size: var(--fs-title);
+    color: var(--primary-strong);
+  }
+  .x-num {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: var(--fs-num);
+    line-height: 1;
+    color: var(--primary-strong);
+  }
+  .x-hero {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: var(--fs-num-lg);
+    line-height: 1;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .x-sec {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .x-good {
+    color: var(--good);
+  }
+  .x-amber {
+    color: var(--amber);
+  }
+  .x-red {
+    color: var(--red);
+  }
+  /* Segmented control (sub-tabs, units, scopes): `aria-pressed`/`aria-current` marks the one on. */
+  .x-seg {
+    display: flex;
+    margin: 0 0 var(--gap-4);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    overflow: hidden;
+  }
+  .x-seg > button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--tap);
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 0.9375rem;
+    color: var(--text-muted);
+    background: none;
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .x-seg > button:last-child {
+    border-right: 0;
+  }
+  .x-seg > button[aria-current="page"],
+  .x-seg > button[aria-pressed="true"] {
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+  }
+  .x-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: var(--text-2);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+  }
+  .x-tile.empty {
+    color: var(--text-faint);
+    background: transparent;
+    border-style: dashed;
+  }
+  .x-row {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+  }
+  .x-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3);
+  }
 }

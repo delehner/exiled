@@ -60,6 +60,8 @@ Tree size: 49 packages installed (dev included); 1 in production (`@tauri-apps/a
 
 Not a package: the Cinzel heading font (SIL OFL 1.1, the site's Basic Latin subset, weights 600–700, ~15 kB) is a file of the app, `public/fonts/cinzel-latin.woff2`, with its licence in `public/fonts/Cinzel-OFL.txt`; Vite bundles it, nothing is fetched at run time. Body text uses the system's serif fonts.
 
+Not a package: the interface icons are about 60 [Lucide](https://lucide.dev) icons (ISC, a few derived from Feather, MIT; lucide-static 1.90.0) copied as SVG markup into `src/lib/ui/lucide.ts` and drawn by `src/lib/ui/LucideIcon.svelte` (change `overlay-ia-personagem-hub`); licences in `NOTICE`. No npm package: a new icon is copied by hand from the same version.
+
 ## External services
 
 | Service | Used for | Verdict |

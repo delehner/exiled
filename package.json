@@ -10,7 +10,7 @@
     "check": "node scripts/check-case-collisions.mjs && svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
     "monkey": "node scripts/monkey.mjs",
-    "test": "node --test scripts/check-case-collisions.test.mjs src/lib/i18n/i18n.test.mjs src/lib/craftFlow.test.mjs src/lib/craftGroups.test.mjs src/lib/craftIssues.test.mjs src/lib/craftEffects.test.mjs src/lib/listingText.test.mjs src/lib/stackedBar.test.mjs src/lib/sentence.test.mjs src/lib/inventoryKey.test.mjs src/lib/searchResult.test.mjs src/lib/logCharacter.test.mjs src/lib/numberInput.test.mjs src/lib/leagues.test.mjs src/lib/buildLink.test.mjs src/lib/wealthScope.test.mjs"
+    "test": "node --test \"scripts/*.test.mjs\" \"src/**/*.test.mjs\""
   },
   "dependencies": {
     "@tauri-apps/api": "^2"

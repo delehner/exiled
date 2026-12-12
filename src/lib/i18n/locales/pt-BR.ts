@@ -1576,4 +1576,31 @@ export const ptBR: Catalog = {
   "f2.notGame": "O jogo não está em foco: clique nele e aperte F2.",
   "quote.uniqueBaseTip": "Preço do poe2scout para este único pelo nome, sejam quais forem os rolls: um piso. O preço desta cópia vem da busca no trade pelos rolls.",
   "quote.uniqueBase": "Preço base do único",
+  // ── shell.*, strip.*, undo.*: the 5-tab shell (change overlay-ia-personagem-hub, step 0) ──
+  "shell.tab.character": "Personagem",
+  "shell.tab.price": "Preço",
+  "shell.tab.guide": "Guia",
+  "shell.tab.wealth": "Riqueza",
+  "shell.tab.settings": "Ajustes",
+  "shell.sub.label": "Seções do personagem",
+  "shell.sub.summary": "Resumo",
+  "shell.sub.build": "Build",
+  "shell.sub.gear": "Equip.",
+  "shell.sub.upgrades": "Melhorias",
+  "shell.ai": "IA",
+  "shell.ai.label": "Perguntar à IA",
+  "shell.craft": "Craftar",
+  "strip.label": "Personagem atual",
+  "strip.switch": "Trocar",
+  "strip.choose": "Escolher",
+  "strip.none": "Sem personagem",
+  "undo.action": "Desfazer",
+  "undo.dismiss": "Fechar aviso",
+  // ── end shell ──
+  // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  // ── end chunk A ──
+  // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  // ── end chunk B ──
+  // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
+  // ── end chunk C ──
 };

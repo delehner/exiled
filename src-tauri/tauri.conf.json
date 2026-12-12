@@ -72,7 +72,8 @@
     "createUpdaterArtifacts": true,
     "licenseFile": "../LICENSE",
     "resources": {
-      "../data/synthetic/": "data/synthetic/"
+      "../data/synthetic/": "data/synthetic/",
+      "../NOTICE": "NOTICE"
     },
     "icon": [
       "icons/32x32.png",

@@ -1,5 +1,8 @@
 // Design preview: the overlay in a browser with the Tauri API mocked.
-// ?view=price|build|craft|craft-start|guide|upgrades|filter|wealth|settings|agent|launcher|hud
+// ?view=character|price|guide|wealth|settings (the 5 tabs, change overlay-ia-personagem-hub)
+//   |craft|craft-start|agent|filter (sub-screens) |launcher|hud; the old build|upgrades still work
+// &sub=summary|build|gear|upgrades (view=character) &section=general|hotkeys|… (view=settings)
+// &step=<id> (view=guide) &undo=1 (shows the "Desfazer" toast)
 // &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate (view=hud: the mini
 //   HUD at its real size; the pill is drawn in the top-left corner at its own size, as in the app)
 // &layout=vertical &unlocked=1 (a guide pill: the vertical panel, unlocked to move)
@@ -11,9 +14,13 @@ import App from "../../src/App.svelte";
 import Launcher from "../../src/Launcher.svelte";
 import Hud from "../../src/Hud.svelte";
 import { COMMANDS } from "./mock/fixtures";
+import { extend as extendCharacter } from "./mock/chunk-character";
+import { extend as extendPriceWealth } from "./mock/chunk-priceWealth";
+import { extend as extendGuideSettings } from "./mock/chunk-guideSettings";
 import { hudFixture } from "./mock/hud";
 import { mockEmit } from "./mock/event";
-import { navigate } from "../../src/lib/nav.svelte";
+import { navigate, CHARACTER_TABS, type CharacterTab, type SettingsSection } from "../../src/lib/nav.svelte";
+import { offerUndo } from "../../src/lib/undo.svelte";
 import { hub, loadListings } from "../../src/lib/itemHubStore.svelte";
 import { setLocale } from "../../src/lib/i18n/index.svelte";
 
@@ -21,6 +28,10 @@ const q = new URLSearchParams(location.search);
 localStorage.setItem("exiled.preview", "1");
 
 const view = q.get("view") ?? "price";
+// Each redesign chunk's own mocks (change overlay-ia-personagem-hub): mock/chunk-*.ts.
+extendCharacter(COMMANDS, q);
+extendPriceWealth(COMMANDS, q);
+extendGuideSettings(COMMANDS, q);
 const locale = q.get("locale");
 if (locale) setLocale(locale === "pseudo" ? "en" : locale, { pseudo: locale === "pseudo" });
 if (view === "hud") COMMANDS.get_hud = hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
@@ -61,7 +72,18 @@ if (view === "craft-start") navigate({ view: "craft" });
 else if (view === "craft") navigate({ view: "craft", target: { kind: "slot", slot: "Weapon 1" } });
 else if (view === "upgrades") navigate({ view: "upgrades" });
 else if (view === "filter") navigate({ view: "filter" });
-else if (view !== "price" && view !== "launcher" && view !== "hud") navigate({ view: view as "build" | "guide" | "wealth" | "settings" | "agent" });
+else if (view === "character") {
+  const sub = q.get("sub") as CharacterTab | null;
+  navigate({ view: "character", ...(sub && CHARACTER_TABS.includes(sub) ? { tab: sub } : {}) });
+} else if (view === "settings") {
+  const section = q.get("section") as SettingsSection | null;
+  navigate({ view: "settings", ...(section ? { section } : {}) });
+} else if (view === "guide") {
+  const step = q.get("step");
+  navigate({ view: "guide", ...(step ? { stepId: step } : {}) });
+} else if (view !== "price" && view !== "launcher" && view !== "hud") navigate({ view: view as "build" | "guide" | "wealth" | "settings" | "agent" });
+// The undo toast (preview only): an offer whose undo does nothing but close it.
+if (q.get("undo") === "1" && view !== "launcher" && view !== "hud") offerUndo("Pierce", () => {}, { icon: "trash-2", ms: 600_000 });
 
 const panel = q.get("panel");
 if (view === "price" && panel === "filters") hub.panel = "filters";

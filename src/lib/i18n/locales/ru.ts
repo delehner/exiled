@@ -1576,4 +1576,31 @@ export const ru: Catalog = {
   "f2.notGame": "Игра не в фокусе: щёлкните по ней и нажмите F2.",
   "quote.uniqueBaseTip": "Цена poe2scout для этого уникального по названию, независимо от роллов: нижняя граница. Цена этой копии определяется поиском на торговой площадке по роллам.",
   "quote.uniqueBase": "Базовая цена уникального",
+  // ── shell.*, strip.*, undo.*: the 5-tab shell (change overlay-ia-personagem-hub, step 0) ──
+  "shell.tab.character": "Персонаж",
+  "shell.tab.price": "Цена",
+  "shell.tab.guide": "Гайд",
+  "shell.tab.wealth": "Богатство",
+  "shell.tab.settings": "Настройки",
+  "shell.sub.label": "Разделы персонажа",
+  "shell.sub.summary": "Сводка",
+  "shell.sub.build": "Билд",
+  "shell.sub.gear": "Снаряж.",
+  "shell.sub.upgrades": "Улучшения",
+  "shell.ai": "ИИ",
+  "shell.ai.label": "Спросить ИИ",
+  "shell.craft": "Крафт",
+  "strip.label": "Текущий персонаж",
+  "strip.switch": "Сменить",
+  "strip.choose": "Выбрать",
+  "strip.none": "Нет персонажа",
+  "undo.action": "Отменить",
+  "undo.dismiss": "Закрыть",
+  // ── end shell ──
+  // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  // ── end chunk A ──
+  // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  // ── end chunk B ──
+  // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
+  // ── end chunk C ──
 };

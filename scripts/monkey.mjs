@@ -31,26 +31,37 @@ const ONLY = (process.env.MONKEY_VIEWS ?? "").split(",").filter(Boolean);
 
 /** Every screen of the preview (design/preview/main.ts), each in a locale. */
 const VIEWS = [
+  // The 5-tab shell (change overlay-ia-personagem-hub). One group per redesign chunk: each chunk
+  // adds its views only inside its own group.
+  // ── chunk A: shell, character strip, Personagem (and the sub-screens) ──
+  ["character", "view=character&gear=saved&locale=pt-BR"],
+  ["character-build", "view=character&sub=build&gear=saved&locale=en"],
+  ["character-gear", "view=character&sub=gear&gear=saved&undo=1&locale=pt-BR"],
+  ["character-upgrades", "view=character&sub=upgrades&locale=es"],
+  // Personagem with no character confirmed (change character-profiles): only the
+  // "which character?" block, the picker's choices and the "new character" form.
+  ["character-neutral", "view=character&gear=neutral&locale=pt-BR"],
+  // The old routes still open their place in Personagem.
+  ["legacy-build", "view=build&gear=saved&locale=ko"],
+  // Sub-screens: craft (from Equip. or Preço), the assistant (header "IA"), the loot filter.
+  ["craft", "view=craft&locale=en"],
+  ["craft-start", "view=craft-start&locale=pt-BR"],
+  ["filter", "view=filter&locale=pt-BR"],
+  ["agent", "view=agent&locale=ja"],
+  // ── chunk B: Preço, Riqueza ──
   ["price", "view=price&locale=pt-BR"],
   ["price-filters", "view=price&panel=filters&locale=en"],
   ["listings", "view=price&panel=listings&locale=pt-BR"],
   ["buy", "view=price&panel=buy&locale=ru"],
-  ["build", "view=build&gear=saved&locale=pt-BR"],
-  // The Character tab with no character confirmed (change character-profiles): only the
-  // "which character?" block, the picker's choices and the "new character" form.
-  ["character-neutral", "view=build&gear=neutral&locale=pt-BR"],
-  ["craft", "view=craft&locale=en"],
-  ["craft-start", "view=craft-start&locale=pt-BR"],
-  ["guide", "view=guide&locale=pt-BR"],
-  // The Guide tab with no confirmed character: the state, the picker, nothing checkable.
-  ["guide-neutral", "view=guide&who=none&locale=ja"],
-  ["upgrades", "view=upgrades&locale=es"],
-  ["filter", "view=filter&locale=pt-BR"],
   ["wealth", "view=wealth&gear=saved&locale=pt-BR"],
   ["wealth-en", "view=wealth&locale=en"],
+  // ── chunk C: Guia, Ajustes ──
+  ["guide", "view=guide&locale=pt-BR"],
+  // The Guide tab with no confirmed character: the state, the picker, nothing checkable.
+  ["guide-neutral", "view=guide&who=none&gear=neutral&locale=ja"],
   ["settings", "view=settings&locale=pt-BR"],
   ["settings-pseudo", "view=settings&locale=pseudo"],
-  ["agent", "view=agent&locale=ja"],
+  // ── outside the overlay window (unchanged by the redesign) ──
   ["launcher", "view=launcher&locale=pt-BR"],
   // The zone guide window (change guide-window): the pill and the vertical panel, locked and
   // unlocked; the monkey clicks its rows, Move and layout buttons.

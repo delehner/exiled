@@ -1576,4 +1576,31 @@ export const ja: Catalog = {
   "f2.notGame": "ゲームにフォーカスがありません。ゲームをクリックして F2 を押してください。",
   "quote.uniqueBaseTip": "poe2scout の名前だけによるこのユニークの価格で、ロールは考慮されません（下限）。この個体の価格はロールによるトレード検索から得られます。",
   "quote.uniqueBase": "ユニークの基準価格",
+  // ── shell.*, strip.*, undo.*: the 5-tab shell (change overlay-ia-personagem-hub, step 0) ──
+  "shell.tab.character": "キャラクター",
+  "shell.tab.price": "価格",
+  "shell.tab.guide": "ガイド",
+  "shell.tab.wealth": "資産",
+  "shell.tab.settings": "設定",
+  "shell.sub.label": "キャラクターの項目",
+  "shell.sub.summary": "概要",
+  "shell.sub.build": "ビルド",
+  "shell.sub.gear": "装備",
+  "shell.sub.upgrades": "強化",
+  "shell.ai": "AI",
+  "shell.ai.label": "AI に質問",
+  "shell.craft": "クラフト",
+  "strip.label": "現在のキャラクター",
+  "strip.switch": "切替",
+  "strip.choose": "選択",
+  "strip.none": "キャラクターなし",
+  "undo.action": "元に戻す",
+  "undo.dismiss": "閉じる",
+  // ── end shell ──
+  // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  // ── end chunk A ──
+  // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  // ── end chunk B ──
+  // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
+  // ── end chunk C ──
 };
