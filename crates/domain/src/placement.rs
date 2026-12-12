@@ -272,4 +272,23 @@ mod tests {
             assert!(y >= client.y && y + 24 <= client.y + client.height as i32);
         }
     }
+
+    #[test]
+    fn a_game_across_two_monitors_keeps_the_part_on_the_cursor_monitor() {
+        let game = ScreenRect {
+            x: 1600,
+            y: 100,
+            width: 1280,
+            height: 720,
+        };
+        assert_eq!(
+            bounds(FHD, Some(game)),
+            ScreenRect {
+                x: 1600,
+                y: 100,
+                width: 320,
+                height: 720,
+            }
+        );
+    }
 }

@@ -1448,7 +1448,7 @@ fn price_check(app: &AppHandle) {
             &item,
             check_id,
             pricing,
-            spot.map(|s| s.cursor()),
+            spot.map(|s| (s.cursor(), s.client())),
         );
     }
     // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).

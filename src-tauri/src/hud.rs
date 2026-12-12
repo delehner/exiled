@@ -563,12 +563,13 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
 /// pixels; read now when the press had none), inside the game window on its monitor. The
 /// cursor is not read again after the copy: the player may have moved it during the wait.
 /// `None` when the cursor or its monitor cannot be read.
-fn pill_anchor(app: &AppHandle, cursor: Option<(f64, f64)>) -> Option<Anchor> {
-    let (x, y) = match cursor {
-        Some(c) => c,
+fn pill_anchor(app: &AppHandle, press: Option<((f64, f64), ScreenRect)>) -> Option<Anchor> {
+    let ((x, y), client) = match press {
+        Some((c, client)) => (c, Some(client)),
+        // The game was not in front at the press (no read then): the cursor now.
         None => {
             let c = app.cursor_position().ok()?;
-            (c.x, c.y)
+            ((c.x, c.y), None)
         }
     };
     let monitor = app.monitor_from_point(x, y).ok().flatten()?;
@@ -578,7 +579,6 @@ fn pill_anchor(app: &AppHandle, cursor: Option<(f64, f64)>) -> Option<Anchor> {
         width: monitor.size().width,
         height: monitor.size().height,
     };
-    let client = crate::inventory::game::client_rect();
     Some(Anchor {
         bounds: domain::placement::bounds(monitor_rect, client),
         scale: monitor.scale_factor(),
@@ -632,7 +632,14 @@ fn set_view(app: &AppHandle, view: View) -> bool {
     let Some(hud) = hud_state(app) else {
         return false;
     };
-    *lock(&hud.current) = Some(view.clone());
+    let was_badge = matches!(
+        lock(&hud.current).replace(view.clone()),
+        Some(View::Item(_))
+    );
+    // Another view replaces an F2 badge: its result ends, and a bag icon with it.
+    if was_badge && !matches!(view, View::Item(_)) {
+        crate::inventory::forget_bag(app);
+    }
     *lock(&hud.pill) = PillFit::default();
     *lock(&hud.guide) = None;
     *lock(&hud.icons) = IconHits::default();
@@ -724,9 +731,6 @@ pub fn calibration_client(app: &AppHandle) -> Option<ScreenRect> {
 
 /// Hides the HUD (a timer ran out, the overlay opened).
 pub fn hide(app: &AppHandle) {
-    // The badge of an F2 press going away ends its result: a bag icon goes with it (change
-    // `gear-equipped-only`).
-    let badge = hud_state(app).is_some_and(|h| matches!(*lock(&h.current), Some(View::Item(_))));
     if let Some(hud) = hud_state(app) {
         hud.timer.fetch_add(1, Ordering::SeqCst);
         hud.held.store(false, Ordering::SeqCst);
@@ -739,9 +743,6 @@ pub fn hide(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(HUD) {
         let _ = w.set_ignore_cursor_events(true);
         let _ = w.hide();
-    }
-    if badge {
-        crate::inventory::forget_bag(app);
     }
     // A persistent guide prompt the badge or a toast covered comes back.
     crate::active_guide::hud_free(app);
@@ -811,6 +812,12 @@ fn hide_after(app: &AppHandle, after: Duration) {
         let _ = app.emit_to(HUD, FADE_EVENT, ());
         sleep(FADE).await;
         if still(&app) {
+            // The badge fading ends its F2 result: a bag icon goes with it (change
+            // `gear-equipped-only`). Before the view is cleared, so the panel poll never
+            // draws the old bag icon in between.
+            if showing(&app) == Some(Showing::Item) {
+                crate::inventory::forget_bag(&app);
+            }
             hide(&app);
         }
     });
@@ -999,14 +1006,15 @@ pub fn toast(app: &AppHandle, toast: Toast) {
 
 /// The badge of press `id` for `item`. `pricing`: the press looks up the price, which
 /// arrives later ([`price`]). The arrow is computed from memory right after.
-/// `cursor`: where the cursor was at the press (physical pixels), for the pill's place.
+/// `press`: the cursor and the game's client area read at the press (physical pixels), for
+/// the pill's place.
 pub fn item(
     app: &AppHandle,
     state: &Arc<State>,
     item: &Item,
     id: u64,
     pricing: bool,
-    cursor: Option<(f64, f64)>,
+    press: Option<((f64, f64), ScreenRect)>,
 ) {
     let Some(hud) = hud_state(app) else {
         return;
@@ -1024,7 +1032,7 @@ pub fn item(
     // it; a size that still comes first is kept by `PillFit`.
     let in_game = crate::lifecycle::shown(app);
     let anchor = if in_game {
-        pill_anchor(app, cursor)
+        pill_anchor(app, press)
     } else {
         None
     };

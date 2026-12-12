@@ -18,7 +18,7 @@ Código: `crates/domain/src/inventory.rs` (`forget_bag`, `remember_press`), `src
 
 ### Requirement: Selo do F2 no cursor
 
-O selo do F2 SHALL ficar no cursor lido no aperto (o mesmo `GetCursorPos`, sem nova leitura depois da cópia), um pouco abaixo e à direita para não cobrir a ponta, invertido perto das bordas e sempre dentro da janela do jogo no monitor do cursor. Posições SHALL ser em pixels físicos; só a folga e o tamanho escalam com o DPI do monitor.
+O selo do F2 SHALL ficar no cursor lido no aperto (a mesma leitura do aperto; sem o jogo em frente, lido ao mostrar), um pouco abaixo e à direita para não cobrir a ponta, invertido perto das bordas e sempre dentro da janela do jogo no monitor do cursor. Posições SHALL ser em pixels físicos; só a folga e o tamanho escalam com o DPI do monitor.
 
 Código: `crates/domain/src/placement.rs`, `src-tauri/src/hud.rs` (`pill_anchor`)
 
