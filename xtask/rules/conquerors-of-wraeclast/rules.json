@@ -107,7 +107,7 @@
       "effects": [{ "op": "remove_random" }, { "op": "add_guaranteed", "mods": [] }]
     },
     "fracture": {
-      "source": "Fracturing Orb: \"Fracture a random modifier on a rare item with at least 4 modifiers, locking it in place.\" (gated behind Atlas passives since 0.5.0; docs/research/crafting-data.md 2.4)",
+      "source": "Fracturing Orb (1.0.0.2.4): \"Fracture a random modifier on a rare item with at least 4 Fracturable modifiers, locking it in place.\" (modelled as at least 4 modifiers; gated behind Atlas passives since 0.5.0; docs/research/crafting-data.md 2.4)",
       "requires": { "rarity": ["rare"], "min_total_mods": 4, "max_fractured": 0 },
       "effects": [{ "op": "fracture" }]
     },
