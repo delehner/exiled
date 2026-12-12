@@ -4,7 +4,7 @@
 //! left out, and a cost that stays sane.
 //!
 //! The synthetic test always runs (made-up data in `fixtures/synthetic_ops.json`). The real
-//! one needs the league data, which is never committed: `data/forbidden-rites/` (from `cargo
+//! one needs the league data, which is never committed: `data/conquerors-of-wraeclast/` (from `cargo
 //! xtask crafting-data`) or a published data folder in `EXILED_CRAFTING_DATA` (the
 //! `index.json` layout of `updates/crafting-data/`); without either it says it was skipped.
 
@@ -268,9 +268,9 @@ fn synthetic_ring_from_an_item_plans_tiers_fractured_base_and_desecration() {
     assert_eq!(life.max_tier, Some(2));
 }
 
-/// The real league: `data/forbidden-rites/` or a published folder in `EXILED_CRAFTING_DATA`.
+/// The real league: `data/conquerors-of-wraeclast/` or a published folder in `EXILED_CRAFTING_DATA`.
 fn real_league() -> Option<League> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/forbidden-rites");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/conquerors-of-wraeclast");
     if folder.join("mods.json").is_file() {
         return Some(League::load(&folder).unwrap());
     }
@@ -279,7 +279,7 @@ fn real_league() -> Option<League> {
     let entry = index["leagues"]
         .as_array()?
         .iter()
-        .find(|l| l["id"] == "forbidden-rites")?;
+        .find(|l| l["id"] == "conquerors-of-wraeclast")?;
     let bytes = std::fs::read(dir.join(entry["path"].as_str()?)).ok()?;
     Some(Bundle::parse(&bytes).unwrap().league().unwrap())
 }
@@ -287,7 +287,9 @@ fn real_league() -> Option<League> {
 #[test]
 fn real_crossbow_from_the_item_is_planned_realistically() {
     let Some(league) = real_league() else {
-        eprintln!("skipped: no real league data (data/forbidden-rites/ or EXILED_CRAFTING_DATA)");
+        eprintln!(
+            "skipped: no real league data (data/conquerors-of-wraeclast/ or EXILED_CRAFTING_DATA)"
+        );
         return;
     };
     let has_essences = league
@@ -426,7 +428,9 @@ fn omens_file_loads_and_rejects_unknown_currencies() {
 #[test]
 fn real_crossbow_policy_has_a_flow_and_a_spread_within_the_budget() {
     let Some(league) = real_league() else {
-        eprintln!("skipped: no real league data (data/forbidden-rites/ or EXILED_CRAFTING_DATA)");
+        eprintln!(
+            "skipped: no real league data (data/conquerors-of-wraeclast/ or EXILED_CRAFTING_DATA)"
+        );
         return;
     };
     let planner = EnginePlanner::from_league(&league).unwrap();
@@ -485,7 +489,9 @@ fn real_crossbow_policy_has_a_flow_and_a_spread_within_the_budget() {
 #[test]
 fn real_crossbow_broadened_target_is_never_more_expensive() {
     let Some(league) = real_league() else {
-        eprintln!("skipped: no real league data (data/forbidden-rites/ or EXILED_CRAFTING_DATA)");
+        eprintln!(
+            "skipped: no real league data (data/conquerors-of-wraeclast/ or EXILED_CRAFTING_DATA)"
+        );
         return;
     };
     let planner = EnginePlanner::from_league(&league).unwrap();

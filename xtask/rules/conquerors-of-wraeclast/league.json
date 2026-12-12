@@ -1,0 +1,11 @@
+{
+  "league": "Conquerors of Wraeclast",
+  "repoe_pin": "9f756c1867074254dee86eeb2b1c000653d588ba",
+  "extracted": "2026-12-12",
+  "dat_patch": "1.0.0.2.4",
+  "dat_tables": {
+    "Essences": "9aeaf4ed9ba78b07bd6497e65b1a560526a6f7700d41905f3866a815b68a517d",
+    "EssenceMods": "fb94ec84fb727c5f53bb730665097fb94bd2b44091dc2b6141e65f9e4338286c",
+    "EssenceTargetItemCategories": "f0387bf787beca8503b8b02bc0ad58bb05f445dc68e38381e8d5e0834f96fc78"
+  }
+}
