@@ -781,9 +781,10 @@ impl ActiveGuide {
     }
 
     /// A to-do is done only when the player ticked it or a live log line completed it
-    /// (`done_when`). Nothing is inferred from the zones behind the player, the zones
-    /// visited or the class: the history read at start (another run, another character, a
-    /// zone order that differs from the data) must never strike this run's to-dos.
+    /// (`done_when`, including a live entry into the next act for an act's last boss).
+    /// Nothing else is inferred from the zones behind the player, the zones visited or the
+    /// class: the history read at start (another run, another character, a zone order that
+    /// differs from the data) must never strike this run's to-dos.
     fn highlight_done(&self, h: &Highlight) -> bool {
         if let Some(&done) = self.ticked.get(&h.id) {
             return done;
@@ -845,6 +846,20 @@ impl ActiveGuide {
         for h in list {
             if h.done_when.iter().any(|d| d.matches(line)) {
                 changed |= self.logged.insert(h.id.clone());
+            }
+        }
+        changed
+    }
+
+    /// The campaign to-dos a live entry into `area` completes (`done_when` `entered`).
+    fn complete_by_entry(&mut self, area: &str) -> bool {
+        let line = data::LogLine::Entered(area);
+        let mut changed = false;
+        for z in &self.campaign.zones {
+            for h in &z.highlights {
+                if h.done_when.iter().any(|d| d.matches(line)) {
+                    changed |= self.logged.insert(h.id.clone());
+                }
             }
         }
         changed
@@ -956,6 +971,11 @@ impl ActiveGuide {
         if same {
             self.entered_live |= live;
             return;
+        }
+        // Entering a zone live may prove a silent boss killed (`done_when` `entered`: an
+        // act's last boss, as the next act opens only after it), whatever the way there.
+        if live && self.owner_known {
+            self.complete_by_entry(area);
         }
         self.entered_live = live;
         self.new_epoch();

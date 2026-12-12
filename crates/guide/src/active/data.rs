@@ -95,7 +95,8 @@ pub struct Highlight {
 /// `npc` + `says` (an NPC or boss line, its speaker exactly, containing `says`, case
 /// ignored: the boss's defeat or death line, never any line of it, so an opening line
 /// never ticks the boss before the fight), `system` (a system message containing that text,
-/// case ignored, such as a quest reward) or `level` (the character reached that level). Only NPC, boss and system lines, never chat
+/// case ignored, such as a quest reward), `level` (the character reached that level) or
+/// `entered` (a live entry into that area, see the field). Only NPC, boss and system lines, never chat
 /// (`log_watcher::Event::NpcLine`, `SystemLine`). `verify`: the exact 1.0 wording is not
 /// confirmed yet (listed in `docs/launch-day.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -109,6 +110,11 @@ pub struct DoneWhen {
     pub system: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<u32>,
+    /// The player entered `entered` live, by whatever way: for an act's last boss, whose
+    /// kill alone opens the next act (`entered` is that act's first zone, checked by the
+    /// data test), when the boss writes nothing to the log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entered: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub verify: bool,
 }
@@ -116,9 +122,14 @@ pub struct DoneWhen {
 /// A log line [`DoneWhen`] is checked against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogLine<'a> {
-    Npc { speaker: &'a str, text: &'a str },
+    Npc {
+        speaker: &'a str,
+        text: &'a str,
+    },
     System(&'a str),
     Level(u32),
+    /// The player entered this area live (wherever from).
+    Entered(&'a str),
 }
 
 impl DoneWhen {
@@ -127,13 +138,15 @@ impl DoneWhen {
         let filled = |o: &Option<String>| o.as_deref().is_some_and(|t| !t.trim().is_empty());
         let kinds = usize::from(self.npc.is_some())
             + usize::from(self.system.is_some())
-            + usize::from(self.level.is_some());
+            + usize::from(self.level.is_some())
+            + usize::from(self.entered.is_some());
         kinds == 1
             && (self.npc.is_none() || filled(&self.npc))
             && (self.system.is_none() || filled(&self.system))
             && (self.says.is_none() || self.npc.is_some())
             && (self.npc.is_none() || filled(&self.says))
             && self.level.is_none_or(|l| (1..=100).contains(&l))
+            && (self.entered.is_none() || filled(&self.entered))
     }
 
     /// Whether `line` completes it.
@@ -149,6 +162,10 @@ impl DoneWhen {
             }),
             LogLine::System(text) => self.system.as_deref().is_some_and(|s| has(text, s)),
             LogLine::Level(level) => self.level.is_some_and(|l| level >= l),
+            LogLine::Entered(area) => self
+                .entered
+                .as_deref()
+                .is_some_and(|e| normalize(e) == normalize(area)),
         }
     }
 }
@@ -451,6 +468,28 @@ mod tests {
         };
         for z in &c.zones {
             check(&z.area, &z.highlights);
+            // `entered` (change `guide-window`): only an act's last boss, and the area is the
+            // next act's first zone, the zone's `next`.
+            for h in &z.highlights {
+                for e in h.done_when.iter().filter_map(|d| d.entered.as_deref()) {
+                    let to = c
+                        .find(e)
+                        .unwrap_or_else(|| panic!("{}: {e} is not a zone", h.id));
+                    assert_eq!(h.kind, HighlightKind::Boss, "{}: `entered` on a boss", h.id);
+                    assert_eq!(
+                        z.next.as_deref().and_then(|n| c.find(n)),
+                        Some(to),
+                        "{}: {e} is not the zone's next",
+                        h.id
+                    );
+                    assert_eq!(
+                        c.zone(to).act,
+                        z.act + 1,
+                        "{}: {e} is not the next act",
+                        h.id
+                    );
+                }
+            }
             // The route's facts are in the highlights too.
             let has = |k: HighlightKind| z.highlights.iter().any(|h| h.kind == k);
             if z.next.is_some() {
@@ -471,9 +510,19 @@ mod tests {
         }
         for n in &m.maps {
             check(&n.area, &n.highlights);
+            assert!(
+                n.highlights
+                    .iter()
+                    .all(|h| h.done_when.iter().all(|d| d.entered.is_none()))
+            );
         }
         for x in &m.content {
             check(&x.area, &x.highlights);
+            assert!(
+                x.highlights
+                    .iter()
+                    .all(|h| h.done_when.iter().all(|d| d.entered.is_none()))
+            );
         }
         assert!(c.zones.len() >= 63 && m.maps.len() >= 71 && m.content.len() >= 43);
     }
