@@ -617,7 +617,10 @@ pub fn run() {
 
 #[tauri::command]
 fn hide_overlay(window: WebviewWindow) -> Result<(), String> {
-    overlay::hide(&window).map_err(|e| e.to_string())
+    overlay::hide(&window).map_err(|e| e.to_string())?;
+    // The item view's result goes away: a bag icon with it (change `gear-equipped-only`).
+    inventory::forget_bag(window.app_handle());
+    Ok(())
 }
 
 /// The launcher button: shows or hides the overlay like the show/hide hotkey (no focus
@@ -1339,6 +1342,8 @@ fn price_check(app: &AppHandle) {
     // The inventory cell's inputs, now: once the overlay or the badge shows, the game may
     // no longer be in front.
     let spot = inventory::press_spot(app);
+    // A new press: the bag's earlier icons go (change `gear-equipped-only`).
+    inventory::forget_bag(app);
     // Whether the item is equipped, from the same cursor read (change `gear-equipped-only`):
     // only a press on an equipment slot of a calibrated panel saves gear.
     let place = inventory::press_place(spot, &state.settings().inventory_calibration);
@@ -1437,7 +1442,14 @@ fn price_check(app: &AppHandle) {
     // poe.ninja prices; a trade search still needs "Check the price" on.
     let pricing = settings.hotkey_check_price || (mini && hud::prices_without_trade(&item));
     if mini {
-        hud::item(app, &state, &item, check_id, pricing);
+        hud::item(
+            app,
+            &state,
+            &item,
+            check_id,
+            pricing,
+            spot.map(|s| s.cursor()),
+        );
     }
     // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
     inventory::remember(app, &state, spot, &item, check_id);
@@ -1535,6 +1547,8 @@ fn on_toggle_overlay(app: &AppHandle) {
     };
     if window.is_visible().unwrap_or(false) {
         let _ = overlay::hide(&window);
+        // The item view's result goes away: a bag icon with it (change `gear-equipped-only`).
+        inventory::forget_bag(app);
     } else {
         overlay::show(&window, &app.state::<Arc<State>>());
     }

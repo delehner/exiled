@@ -13,6 +13,8 @@ Ele pediu ainda, explicitamente: (1) que o F2 sobre um item equipado (inventári
 - **Entradas antigas:** o `gear.json` não guarda onde o item estava, então itens da bolsa salvos antes não se distinguem dos equipados e ficam. Cada slot capturado tem um controle para removê-lo ("Remover?" ✓ ✕) quando não há build importada; com build, "Restaurar do PoB" faz o mesmo.
 - **Tecla de valores do equipamento** (nova ação `gear_values`, padrão **F10**, configurável em Configurações como os outros atalhos; `null` desliga): alterna os ícones de valor sobre os slots do equipamento no inventário (os da bolsa continuam), guarda o estado em `settings.json` (`show_gear_values`, ligado por padrão, só a tecla o muda) e mostra um aviso curto no mini HUD ("Valores: on/off"). Registrada pelo mesmo mecanismo dos outros atalhos globais; nada é enviado ao jogo. Se outro atalho já usa F10, ela vai para F11 ou F7.
 
+- **Teste 26, ícones e selo** (pedidos dele, aprovados): o ícone de um item da bolsa dura só o resultado do próprio F2 (some no próximo F2, quando o selo apaga ou a overlay é escondida, ou quando o inventário fecha); os dos slots equipados ficam. O selo do F2 fica no cursor lido no aperto, logo abaixo e à direita, dentro da janela do jogo. Causa do selo longe: na grade da bolsa ele era posto de propósito fora da grade (`outside_grid`, abaixo ou acima dela, centrado na coluna), e a posição do cursor era lida de novo depois da espera do clipboard; DPI não era o problema (cursor, monitor e janela já em pixels físicos).
+
 ## Capabilities
 
 ### New Capabilities
@@ -23,6 +25,7 @@ Ele pediu ainda, explicitamente: (1) que o F2 sobre um item equipado (inventári
 
 - `gear-capture` (da change `guided-character-capture`, ainda aberta): só item apertado sobre o slot do equipamento é guardado; F2 sobre um slot equipado salva sozinho no personagem ativo.
 - `hotkeys`: novo atalho de valores do equipamento.
+- `mini-hud`: ícone da bolsa só pelo resultado do F2; selo do F2 no cursor.
 
 ## Impact
 

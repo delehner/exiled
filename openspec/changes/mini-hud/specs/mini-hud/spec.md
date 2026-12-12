@@ -27,16 +27,16 @@ Código: `src-tauri/src/hud.rs` (`near_cursor`, `show_at_cursor`, `pill_anchor`,
 - **WHEN** o cursor está no canto inferior direito de um monitor 1920×1080
 - **THEN** o HUD aparece acima e à esquerda do cursor, inteiro dentro do monitor
 
-### Requirement: Selo fora da grade do inventário
+### Requirement: Selo no cursor também na grade do inventário
 
-Com "Ícones no inventário" ligado e o cursor sobre a grade do inventário (`domain::inventory`), o selo SHALL ficar logo fora da grade, abaixo dela e centrado sob a coluna da célula apertada, ou acima da grade quando não cabe embaixo (sem espaço nos dois, ao lado do cursor). Ele MUST NOT cobrir o item apertado nem as células vizinhas.
+Também sobre a grade do inventário o selo SHALL ficar junto ao cursor lido no aperto, como em qualquer outro lugar (change `gear-equipped-only`; antes ia para fora da grade, longe do cursor).
 
-Código: `src-tauri/src/hud.rs` (`outside_grid`, `grid_spot`, testes)
+Código: `src-tauri/src/hud.rs` (`pill_anchor`), `crates/domain/src/placement.rs`
 
 #### Scenario: Aperto sobre a grade do inventário
 
-- **WHEN** o jogador aperta F2 sobre uma armadura de 2×3 células na grade do inventário em 1920×1080
-- **THEN** o selo aparece logo abaixo da grade, sob a coluna da célula apertada, sem cobrir nenhuma célula
+- **WHEN** o jogador aperta F2 sobre uma armadura na grade do inventário
+- **THEN** o selo aparece logo abaixo e à direita do cursor, sem cobrir a ponta dele
 
 ### Requirement: Janela do tamanho do selo
 
