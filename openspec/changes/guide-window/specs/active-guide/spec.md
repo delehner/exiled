@@ -142,3 +142,29 @@ Código: `crates/guide/src/active/mod.rs` (`highlight_done`, `complete`, `set_ow
 
 - **WHEN** o personagem A marcou Clearfell com ✓ e o personagem B entra em Clearfell
 - **THEN** B vê o guia de Clearfell com tudo sem marca, e o ✓ de A volta quando A joga
+
+### Requirement: Aba Guia e janela do jogo com as mesmas marcas
+
+Na aba Guia o jogador SHALL marcar e desmarcar qualquer to-do e o ✓ de qualquer zona do ato. A aba e a janela do jogo MUST usar as mesmas marcas do personagem confirmado, cada mudança vista na outra na hora. Sem personagem, a aba mostra o seletor e não grava.
+
+Código: `click`, `apply_click`, `src/lib/CampaignStep.svelte`
+
+#### Scenario: Marcar na aba, ver no jogo
+
+- **WHEN** o guia de Clearfell está na tela do jogo e o jogador marca um to-do de Clearfell na aba Guia
+- **THEN** a pílula no jogo mostra o to-do marcado na hora, e ele continua marcado ao reabrir o exiled
+
+#### Scenario: Marcar no jogo, ver na aba
+
+- **WHEN** o jogador marca uma linha da pílula no jogo
+- **THEN** a aba Guia mostra o mesmo to-do marcado
+
+#### Scenario: Outra zona
+
+- **WHEN** o jogador está em Clearfell e marca o ✓ de The Grelwood e um to-do de The Riverbank na aba
+- **THEN** os dois ficam marcados para o personagem
+
+#### Scenario: Sem personagem na aba
+
+- **WHEN** nenhum personagem está confirmado e o jogador abre a aba Guia
+- **THEN** a aba mostra o estado, o botão do seletor de personagem e as caixas desabilitadas

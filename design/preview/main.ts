@@ -27,6 +27,12 @@ if (view === "hud") COMMANDS.get_hud = hudFixture(q.get("hud"), locale === "pseu
 if (view === "hud") COMMANDS.hud_fit = null;
 // The guide window (change `guide-window`): `&layout=vertical` and `&unlocked=1`; its Move
 // and layout buttons answer as Rust does (the same pill redrawn, or a new pill).
+// The Guide tab with no confirmed character (change `guide-window`): `&who=none`.
+if (q.get("who") === "none" && COMMANDS.get_active_guide) {
+  const g = structuredClone(COMMANDS.get_active_guide) as { campaign: { character_known: boolean } };
+  g.campaign.character_known = false;
+  COMMANDS.get_active_guide = g;
+}
 if (view === "hud" && COMMANDS.get_hud && (COMMANDS.get_hud as { view: { kind: string } }).view.kind === "guide") {
   const shown = COMMANDS.get_hud as { view: Record<string, unknown>; locale: string | null };
   shown.view = { ...shown.view, layout: q.get("layout") === "vertical" ? "vertical" : "horizontal", unlocked: q.get("unlocked") === "1" };

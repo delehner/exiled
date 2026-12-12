@@ -24,6 +24,7 @@ permissions = [
   "allow-active-guide-done",
   "allow-active-guide-dismiss",
   "allow-active-guide-tick",
+  "allow-active-guide-mark-zone",
   "allow-inventory-calibrate-start",
   "allow-inventory-calibrate-click",
   "allow-inventory-calibrate-cancel",

@@ -34,7 +34,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use guide::active::{
-    ActiveGuide, Body, CampaignView, HighlightMarks, MarkStore, MemoryMarks, Pump, Signal, Step,
+    ActiveGuide, Body, CampaignView, Click, HighlightMarks, MarkStore, MemoryMarks, Pump, Signal,
+    Step,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -580,15 +581,23 @@ fn close(app: &AppHandle, key: &str, done: bool) {
     let Some(g) = guide_state(app) else {
         return;
     };
-    let closed = {
+    let character = character_id(app);
+    let (closed, marks) = {
         let mut inner = g.lock();
+        sync_character(&g, &mut inner, character.clone());
+        let before = inner.guide.marks();
         if done {
             inner.guide.mark_done(key);
         } else {
             inner.guide.dismiss(key);
         }
-        inner.pump.close(key)
+        let after = inner.guide.marks();
+        (inner.pump.close(key), (after != before).then_some(after))
     };
+    // ✓ on a zone is kept for the character (change `guide-window`).
+    if let (Some(marks), Some(character)) = (marks, character) {
+        save_marks(&g, &character, &marks);
+    }
     emit_state(app);
     match closed {
         Some(id) => hud::hide_guide(app, id),
@@ -596,25 +605,41 @@ fn close(app: &AppHandle, key: &str, done: bool) {
     }
 }
 
-/// A tick on a highlight (the Guide tab's card, the pill's or the panel's row; `id` from
-/// the data): done or not, whatever the log says. Kept for the active character
-/// (`guide-marks.json`, change `guide-window`).
+/// A tick on a highlight (the Guide tab's card or zone list, the pill's or the panel's
+/// row; `id` from the data, any zone): done or not, whatever the log says. Kept for the
+/// active character (`guide-marks.json`, change `guide-window`).
 #[tauri::command]
 pub fn active_guide_tick(app: AppHandle, id: String, done: bool) {
-    let Some(g) = guide_state(&app) else {
+    apply_click(&app, &Click::Highlight { id, done });
+}
+
+/// The player's ✓ on a zone of the Guide tab's list (any zone), set or cleared. Kept for
+/// the active character like the ticks.
+#[tauri::command]
+pub fn active_guide_mark_zone(app: AppHandle, area: String, done: bool) {
+    apply_click(&app, &Click::Zone { area, done });
+}
+
+/// A click from either view (change `guide-window`): the same marks for the confirmed
+/// character, saved, and shown at once in the Guide tab and in the in-game window. With
+/// no confirmed character nothing changes or is written.
+fn apply_click(app: &AppHandle, click: &Click) {
+    let Some(g) = guide_state(app) else {
         return;
     };
-    let character = character_id(&app);
-    let update = {
+    let character = character_id(app);
+    let (update, marks) = {
         let mut inner = g.lock();
         sync_character(&g, &mut inner, character.clone());
+        let before = inner.guide.marks();
         let Inner { guide, pump, .. } = &mut *inner;
-        guide.tick_highlight(&id, done);
-        pump.refresh_current(guide)
+        let update = guide::active::click(guide, pump, click);
+        let after = guide.marks();
+        (update, (after != before).then_some(after))
     };
-    // Kept for the character (change `guide-window`), off the main thread; the marks are
-    // read there, so a later save never writes older marks over newer ones.
-    if character.is_some() {
+    // Kept for the character, off the main thread; the marks are read there, so a later
+    // save never writes older marks over newer ones.
+    if character.is_some() && marks.is_some() {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Some(g) = guide_state(&app) {
@@ -625,11 +650,14 @@ pub fn active_guide_tick(app: AppHandle, id: String, done: bool) {
             }
         });
     }
-    emit_state(&app);
+    emit_state(app);
     // The pill on screen shows the tick too: its content is replaced in place (same id, so
-    // no new measure; the rows only reorder, the height stays).
+    // no new measure; the rows only reorder, the height stays). A zone ✓ may close it.
     if let Some((pill, prompt)) = update {
-        hud::update_guide(&app, pill, prompt);
+        hud::update_guide(app, pill, prompt);
+    }
+    if matches!(click, Click::Zone { .. }) {
+        pump(app);
     }
 }
 
@@ -747,8 +775,15 @@ pub fn exited(app: &AppHandle) {
 }
 
 fn current(app: &AppHandle) -> GuideState {
+    // The active character may have changed since the last log line (the picker): the
+    // Guide tab shows that character's marks, as the in-game window will.
+    let character = character_id(app);
     let campaign = guide_state(app)
-        .map(|g| g.lock().guide.view())
+        .map(|g| {
+            let mut inner = g.lock();
+            sync_character(&g, &mut inner, character);
+            inner.guide.view()
+        })
         .unwrap_or_default();
     GuideState {
         active: settings(app).is_some(),

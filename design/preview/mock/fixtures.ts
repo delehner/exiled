@@ -812,6 +812,7 @@ export const COMMANDS: Record<string, unknown> = {
   guide_window_reset: true,
   active_guide_show: null,
   active_guide_tick: null,
+  active_guide_mark_zone: null,
   get_guide: {
     steps: GUIDE_STEPS,
     position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },

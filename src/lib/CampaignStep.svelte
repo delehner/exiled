@@ -5,6 +5,7 @@
   import Hint from "./Hint.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import Row from "./ui/Row.svelte";
+  import { openPicker } from "./pickerState.svelte";
   import { actName, HIGHLIGHT_GLYPH, HIGHLIGHT_KEYS, highlightText, promptLines, taskText, type GuideState } from "./activeGuide";
 
   // The campaign step of the active guide (change `active-guide`) on the Guide tab: the act
@@ -13,19 +14,27 @@
   // is inferred from the route). Read from get_active_guide and the `active-guide` event; the
   // open prompts (shown and still pending, also the ones a newer zone replaced on screen)
   // have the pill's ✓ and ✕.
-  let state = $state<GuideState | null>(null);
+  let guideState = $state<GuideState | null>(null);
 
   $effect(() => {
     invoke<GuideState>("get_active_guide")
-      .then((s) => (state = s))
+      .then((s) => (guideState = s))
       .catch((e) => console.warn("could not read the active guide", e));
-    const unlisten = listen<GuideState>("active-guide", (e) => (state = e.payload));
+    const unlisten = [
+      listen<GuideState>("active-guide", (e) => (guideState = e.payload)),
+      // Another character picked: its marks (the in-game window shows the same).
+      listen("gear-changed", () => {
+        invoke<GuideState>("get_active_guide")
+          .then((s) => (guideState = s))
+          .catch((e) => console.warn("could not read the active guide", e));
+      }),
+    ];
     return () => {
-      unlisten.then((f) => f());
+      unlisten.forEach((p) => p.then((f) => f()));
     };
   });
 
-  const campaign = $derived(state?.campaign ?? null);
+  const campaign = $derived(guideState?.campaign ?? null);
   const current = $derived(campaign?.zones.find((z) => z.current) ?? null);
   const open = $derived(campaign?.open ?? []);
   const done = (key: string) => invoke("active_guide_done", { key }).catch((e) => console.warn("could not mark it done", e));
@@ -34,6 +43,12 @@
   const place = $derived(campaign?.place ?? null);
   const tick = (id: string, done: boolean) =>
     invoke("active_guide_tick", { id, done }).catch((e) => console.warn("could not tick it", e));
+  // The player's ✓ on any zone of the list, and its to-dos (change `guide-window`): the
+  // same marks as the in-game window, for the confirmed character only.
+  const markZone = (area: string, done: boolean) =>
+    invoke("active_guide_mark_zone", { area, done }).catch((e) => console.warn("could not mark the zone", e));
+  const canMark = $derived(campaign?.character_known ?? false);
+  let openZone = $state<string | null>(null);
   const showInGame = () => invoke("active_guide_show").catch((e) => console.warn("could not show the zone guide", e));
   const dismiss = (key: string) => invoke("active_guide_dismiss", { key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
@@ -45,9 +60,16 @@
     </h3>
     <Hint tip={t("guide.campaign.auto")} name={t("common.moreInfo")} />
   </div>
-  {#if !state?.active}
+  {#if !guideState?.active}
     <p class="muted">{t("guide.campaign.off")}</p>
   {:else}
+    {#if !canMark}
+      <!-- No confirmed character: the state shows, nothing can be checked (change `guide-window`). -->
+      <p class="who">
+        <span>{t("guide.campaign.whoChecks")}</span>
+        <button type="button" class="primary" onclick={openPicker}>{t("app.char.which")}</button>
+      </p>
+    {/if}
     {#if place}
       <div class="place" role="group" aria-labelledby="place-title">
         <div class="place-head">
@@ -59,7 +81,7 @@
           {#each place.highlights as h (h.id)}
             <li class:done={h.done}>
               <label>
-                <input type="checkbox" checked={h.done} onchange={(e) => tick(h.id, (e.currentTarget as HTMLInputElement).checked)} />
+                <input type="checkbox" checked={h.done} disabled={!canMark} onchange={(e) => tick(h.id, (e.currentTarget as HTMLInputElement).checked)} />
                 <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-hidden="true">{HIGHLIGHT_GLYPH[h.kind]}</span>
                 <span class="sr">{t(HIGHLIGHT_KEYS[h.kind])}:</span>
                 <span class="text">{highlightText(h)}</span>
@@ -97,7 +119,19 @@
     <ol class="zones">
       {#each campaign.zones as zone (zone.area)}
         <li class:current={zone.current} class:done={zone.done} class:side={zone.side} class:town={zone.town} aria-current={zone.current ? "step" : undefined}>
-          <span class="mark" aria-hidden="true">{zone.done ? "✓" : zone.current ? "▸" : "·"}</span>
+          {#if zone.town}
+            <span class="mark" aria-hidden="true">{zone.done ? "✓" : zone.current ? "▸" : "·"}</span>
+          {:else}
+            <input
+              class="zone-check"
+              type="checkbox"
+              checked={zone.checked}
+              disabled={!canMark}
+              aria-label={t("guide.campaign.markZone", { area: zone.area })}
+              title={t("guide.campaign.markZone", { area: zone.area })}
+              onchange={(e) => markZone(zone.area, (e.currentTarget as HTMLInputElement).checked)}
+            />
+          {/if}
           <span class="zone">
             <span class="name">
               {zone.area}
@@ -105,6 +139,31 @@
               {#if zone.side}<span class="tag">{t("guide.campaign.side")}</span>{/if}
               {#if zone.waypoint && !zone.town}<span class="tag wp" title={t("guide.campaign.waypoint")}>WP</span>{/if}
             </span>
+            {#if zone.highlights.length > 0 && !zone.current}
+              {@const left = zone.highlights.filter((h) => !h.done).length}
+              <button
+                type="button"
+                class="todos-toggle"
+                aria-expanded={openZone === zone.area}
+                onclick={() => (openZone = openZone === zone.area ? null : zone.area)}
+              >
+                {t("guide.campaign.todos", { left, count: zone.highlights.length })}
+              </button>
+              {#if openZone === zone.area}
+                <ul class="highlights zone-todos">
+                  {#each zone.highlights as h (h.id)}
+                    <li class:done={h.done}>
+                      <label>
+                        <input type="checkbox" checked={h.done} disabled={!canMark} onchange={(e) => tick(h.id, (e.currentTarget as HTMLInputElement).checked)} />
+                        <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-hidden="true">{HIGHLIGHT_GLYPH[h.kind]}</span>
+                        <span class="sr">{t(HIGHLIGHT_KEYS[h.kind])}:</span>
+                        <span class="text">{highlightText(h)}</span>
+                      </label>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
             {#if zone.tasks.length > 0}
               <ul class="tasks">
                 {#each zone.tasks as item, i (i)}
@@ -129,6 +188,41 @@
 </section>
 
 <style>
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-1) 0;
+    font-size: var(--fs-sm);
+    color: var(--text-muted);
+  }
+  .zone-check {
+    margin: 0;
+    flex: none;
+    transform: translateY(2px);
+    cursor: pointer;
+  }
+  .zone-check:disabled {
+    cursor: default;
+  }
+  .todos-toggle {
+    display: block;
+    min-height: 0;
+    margin: 2px 0 0;
+    padding: 0;
+    font-size: var(--fs-sm);
+    color: var(--primary-strong);
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .todos-toggle:hover {
+    text-decoration: underline;
+  }
+  .zone-todos {
+    margin: 2px 0 var(--space-1);
+  }
   .place-head {
     display: flex;
     align-items: baseline;
