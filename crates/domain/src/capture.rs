@@ -334,8 +334,9 @@ impl ProfileStore {
             }
             seen.insert((c.name.clone(), c.league.clone()))
         });
+        // Past the cap, profiles with a build go last, then those with gear (newest first).
         self.characters
-            .sort_by_key(|c| std::cmp::Reverse(c.updated_at));
+            .sort_by_key(|c| std::cmp::Reverse((c.build.is_some(), !c.is_bare(), c.updated_at)));
         self.characters.truncate(MAX_CHARACTERS);
         self.league = self.league.take().filter(|l| valid_league(l));
         if self.active.as_ref().is_some_and(|a| self.pos(a).is_none()) {
