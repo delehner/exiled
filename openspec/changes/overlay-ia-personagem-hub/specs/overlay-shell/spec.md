@@ -148,6 +148,27 @@ Código: `src/lib/tabs/GuideTab.svelte` e os painéis do bloco C
 - **WHEN** o jogador clica na linha "Waypoint" do cartão "Você está aqui"
 - **THEN** o passo fica marcado; um novo clique desmarca
 
+### Requirement: Guia por personagem
+
+O desfazer de uma ação do guia SHALL valer só para o personagem da ação: com outro personagem ativo, "Desfazer" MUST NOT mexer nas marcas dele. Se o perfil da ação não existe mais, "Desfazer" não faz nada. Sem personagem ativo, Níveis da build SHALL mostrar só o botão de escolher o personagem.
+
+Código: `src/lib/guide/undoBinding.ts`, `src/lib/guide/Campaign.svelte`, `src/lib/GuidePanel.svelte`, `src/lib/tabs/GuideTab.svelte`
+
+#### Scenario: Desfazer depois de trocar de personagem
+
+- **WHEN** o jogador clica em "Zona concluída" com Lyra, troca para Fenrir e clica em "Desfazer"
+- **THEN** nenhuma marca de Fenrir muda e a zona de Lyra continua concluída
+
+#### Scenario: Níveis da build sem personagem
+
+- **WHEN** não há personagem ativo e o jogador abre Níveis da build
+- **THEN** só aparece a escolha do personagem, sem passos de outra build
+
+#### Scenario: Desfazer o recomeço de um perfil arquivado
+
+- **WHEN** o jogador recomeça o guia de Lyra, arquiva Lyra e clica em "Desfazer"
+- **THEN** nada volta: o recomeço vale e nenhuma marca de outro personagem muda
+
 ### Requirement: Tela Riqueza
 
 A aba Riqueza SHALL mostrar o escopo rotulado ("Liga" ou "<personagem>"), o total em destaque com a variação de 7 dias, o gráfico, só as moedas que o jogador tem e o equipamento na mesma unidade, com o botão principal "Contar moedas"; sem personagem ativo, o escopo por personagem MUST NOT aparecer.
@@ -161,7 +182,7 @@ Código: `src/lib/tabs/WealthTab.svelte` e os painéis do bloco B
 
 ### Requirement: Tela Ajustes
 
-A aba Ajustes SHALL ter navegação lateral rotulada (Geral, Atalhos, No jogo, Privacidade, IA, Sobre). Geral SHALL começar pela Liga. Atalhos SHALL listar cada atalho com o que ele faz e a tecla, e agrupar o que acontece "Com F2". Privacidade SHALL juntar a telemetria e os avisos de "envia dados". Tudo SHALL salvar na hora.
+A aba Ajustes SHALL ter, no topo, uma grade 3×2 de seções, cada uma com ícone e rótulo (Geral, Atalhos, No jogo, Privacidade, IA, Sobre), a seção aberta destacada e ligada à rota (`section`). Geral SHALL começar pela Liga. Atalhos SHALL listar cada atalho com o que ele faz e a tecla, e agrupar o que acontece "Com F2". Privacidade SHALL juntar a telemetria e os avisos de "envia dados". Tudo SHALL salvar na hora.
 
 Código: `src/lib/tabs/SettingsTab.svelte` e os painéis do bloco C
 
@@ -169,3 +190,8 @@ Código: `src/lib/tabs/SettingsTab.svelte` e os painéis do bloco C
 
 - **WHEN** o jogador abre Ajustes
 - **THEN** a seção Geral abre e o primeiro campo é a Liga
+
+#### Scenario: Grade de seções
+
+- **WHEN** o jogador toca em "Atalhos" na grade de seções
+- **THEN** a grade marca Atalhos e a tela lista cada atalho com a sua tecla, sem sair da aba
