@@ -56,7 +56,7 @@ pub struct Index {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexEntry {
-    /// Folder name (`forbidden-rites`): lowercase letters, digits and `-`.
+    /// Folder name (`conquerors-of-wraeclast`): lowercase letters, digits and `-`.
     pub id: String,
     /// League name as the game and poe2scout show it.
     pub league: String,

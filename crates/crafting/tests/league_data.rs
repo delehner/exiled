@@ -1,8 +1,8 @@
 //! Every league folder of `data/` loads, holds together and maps real item texts; plus
 //! timings on the real pool.
 //!
-//! Only `data/synthetic/` is committed. The real league (`data/forbidden-rites/`, from
-//! `cargo xtask crafting-data --id forbidden-rites`) is game-derived and never in git: the
+//! Only `data/synthetic/` is committed. The real league (`data/conquerors-of-wraeclast/`, from
+//! `cargo xtask crafting-data --id conquerors-of-wraeclast`) is game-derived and never in git: the
 //! tests that need it say so and pass without it; with it, every folder is checked.
 
 use std::collections::{BTreeSet, HashMap};
@@ -14,7 +14,7 @@ use crafting::{
     Affix, Engine, Item, League, OptimizeRequest, Requirement, SimOptions, Strategy, Target,
 };
 
-const REAL: &str = "forbidden-rites";
+const REAL: &str = "conquerors-of-wraeclast";
 
 fn data_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
