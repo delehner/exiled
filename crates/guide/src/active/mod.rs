@@ -14,8 +14,9 @@
 //!   areas (Breach, Delirium, Expedition, Ritual, Abyss, trials, citadels, pinnacles).
 //!
 //! What the log cannot say is never claimed: the log has no waypoint or quest lines, so
-//! objectives are checked off by the route (a zone is done once the player went past it),
-//! and the waypoint reminder is a question. An unknown area shows nothing. Lines of the
+//! the route only tracks progress (a zone is behind once the player went past it), a to-do
+//! is checked off only by the player or a live log line (change `guide-window`), and the
+//! waypoint reminder is a question. An unknown area shows nothing. Lines of the
 //! backfill (history read when the watcher starts) update the state but never prompt. A
 //! cooldown, started when the HUD shows a prompt ([`ActiveGuide::shown`]), keeps the same
 //! prompt from coming back, and reminders share one cooldown.
@@ -65,6 +66,8 @@ pub struct HighlightMarks {
     pub ticked: Vec<(String, bool)>,
     /// Completed by a log line (`done_when`).
     pub logged: Vec<String>,
+    /// Zones the player marked done with ✓, by area (this character's only).
+    pub zones: Vec<String>,
 }
 
 /// Where the highlight marks of each character are kept (the shell's file now; the
@@ -220,8 +223,8 @@ pub struct HighlightView {
     pub priority: u8,
     /// Per overlay language (`en` always).
     pub text: BTreeMap<String, String>,
-    /// Done from the log (zone gone past, exit or side zone entered, ascended) or ticked by
-    /// the player in the Guide tab.
+    /// Ticked by the player, or completed by a live log line (`done_when`); never
+    /// inferred from the route (change `guide-window`).
     pub done: bool,
 }
 
@@ -350,6 +353,12 @@ pub struct ActiveGuide {
     /// Highlights a log line completed (`done_when`, change `guide-window`). Kept like
     /// `ticked`.
     logged: HashSet<String>,
+    /// The player entered the current place with a live line (this session, not the
+    /// history read at start): only then can a log line complete its to-dos.
+    entered_live: bool,
+    /// The shell knows whose marks these are (a confirmed active character): without one,
+    /// nothing is ticked, completed or marked ✓. Off until the shell (or a test) says.
+    owner_known: bool,
 }
 
 /// Most prompts kept open for the Guide tab.
@@ -364,6 +373,12 @@ impl Default for ActiveGuide {
 impl ActiveGuide {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A guide over other campaign data (the shipped maps): for tests and tools that add
+    /// `done_when` patterns of their own.
+    pub fn with_campaign(campaign: &'static Campaign) -> Self {
+        Self::with_data(campaign, data::maps())
     }
 
     fn with_data(campaign: &'static Campaign, maps: &'static Maps) -> Self {
@@ -393,6 +408,8 @@ impl ActiveGuide {
             open: Vec::new(),
             ticked: HashMap::new(),
             logged: HashSet::new(),
+            entered_live: false,
+            owner_known: false,
         }
     }
 
@@ -416,6 +433,7 @@ impl ActiveGuide {
                 let marked = std::mem::take(&mut self.marked);
                 let ticked = std::mem::take(&mut self.ticked);
                 let logged = std::mem::take(&mut self.logged);
+                let owner_known = self.owner_known;
                 let epoch = self.epoch + 1;
                 *self = Self::with_data(self.campaign, self.maps);
                 self.shown = shown;
@@ -423,6 +441,7 @@ impl ActiveGuide {
                 self.marked = marked;
                 self.ticked = ticked;
                 self.logged = logged;
+                self.owner_known = owner_known;
                 self.epoch = epoch;
             }
             Signal::Allocated => self.spent = self.spent.saturating_add(1),
@@ -435,7 +454,9 @@ impl ActiveGuide {
                 let gained = self.level.map_or(0, |l| level.saturating_sub(l));
                 self.level = Some(*level);
                 self.class = Some(class.clone());
-                self.complete(data::LogLine::Level(*level));
+                if live {
+                    self.complete(data::LogLine::Level(*level));
+                }
                 if up && live {
                     self.earned = self.earned.saturating_add(gained);
                     if cfg.level {
@@ -454,12 +475,14 @@ impl ActiveGuide {
                 }
             }
             Signal::Zone(area) => self.enter(area, now, live, cfg, &mut out),
-            Signal::Npc { speaker, text } => {
+            Signal::Npc { speaker, text } if live => {
                 self.complete(data::LogLine::Npc { speaker, text });
             }
-            Signal::System(text) => {
+            Signal::System(text) if live => {
                 self.complete(data::LogLine::System(text));
             }
+            // The history read at start: it never completes a to-do.
+            Signal::Npc { .. } | Signal::System(_) => {}
         }
         for p in &mut out {
             self.born.insert(p.key.clone(), self.epoch);
@@ -548,7 +571,8 @@ impl ActiveGuide {
         let prompt = self.open.remove(i);
         match &prompt.body {
             Body::Zone { area, .. } => {
-                if let Some(z) = self.campaign.find(area) {
+                // Kept for the confirmed character only (none: the prompt just closes).
+                if let Some(z) = self.campaign.find(area).filter(|_| self.owner_known) {
                     self.marked.insert(z);
                 }
             }
@@ -654,9 +678,11 @@ impl ActiveGuide {
                         tasks: z
                             .tasks
                             .iter()
+                            // A task is checked by the player's ✓ only, never inferred
+                            // from the route (change `guide-window`).
                             .map(|t| TaskView {
                                 task: t.clone(),
-                                done,
+                                done: self.marked.contains(&i),
                             })
                             .collect(),
                     }
@@ -700,12 +726,12 @@ impl ActiveGuide {
     /// The highlights of `area` (a campaign zone, a map or a content area): not done
     /// first, then by priority, then in data order.
     pub fn highlights_of(&self, area: &str) -> Vec<HighlightView> {
-        let (list, zone) = if let Some(z) = self.campaign.find(area) {
-            (&self.campaign.zone(z).highlights, Some(z))
+        let list = if let Some(z) = self.campaign.find(area) {
+            &self.campaign.zone(z).highlights
         } else if let Some(m) = self.maps.map(area) {
-            (&m.highlights, None)
+            &m.highlights
         } else if let Some(c) = self.maps.content(area) {
-            (&c.highlights, None)
+            &c.highlights
         } else {
             return Vec::new();
         };
@@ -716,34 +742,22 @@ impl ActiveGuide {
                 kind: h.kind,
                 priority: h.priority,
                 text: h.text.clone(),
-                done: self.highlight_done(h, zone),
+                done: self.highlight_done(h),
             })
             .collect();
         out.sort_by_key(|h| (h.done, h.priority));
         out
     }
 
-    fn highlight_done(&self, h: &Highlight, zone: Option<usize>) -> bool {
+    /// A to-do is done only when the player ticked it or a live log line completed it
+    /// (`done_when`). Nothing is inferred from the zones behind the player, the zones
+    /// visited or the class: the history read at start (another run, another character, a
+    /// zone order that differs from the data) must never strike this run's to-dos.
+    fn highlight_done(&self, h: &Highlight) -> bool {
         if let Some(&done) = self.ticked.get(&h.id) {
             return done;
         }
-        if self.logged.contains(&h.id) {
-            return true;
-        }
-        if zone.is_some_and(|z| self.is_done(z)) {
-            return true;
-        }
-        match h.kind {
-            HighlightKind::Exit | HighlightKind::Side => {
-                h.to.as_deref()
-                    .and_then(|to| self.campaign.find(to))
-                    .is_some_and(|to| self.visited.contains(&to))
-            }
-            HighlightKind::Trial if zone.is_some() => {
-                self.class.as_deref().is_some_and(|c| !is_base_class(c))
-            }
-            _ => false,
-        }
+        self.logged.contains(&h.id)
     }
 
     /// The place the player is in, for the Guide tab's card.
@@ -780,6 +794,10 @@ impl ActiveGuide {
     /// done (change `guide-window`); `true` when one was not done before. Only the current
     /// place: a line elsewhere completes nothing. The line itself is not kept.
     pub fn complete(&mut self, line: data::LogLine<'_>) -> bool {
+        // Only a live line, in a place entered live, for a known character.
+        if !self.entered_live || !self.owner_known {
+            return false;
+        }
         let Some(area) = self.area.as_deref() else {
             return false;
         };
@@ -808,6 +826,7 @@ impl ActiveGuide {
         HighlightMarks {
             ticked: self.ticked(),
             logged,
+            zones: self.marked(),
         }
     }
 
@@ -815,11 +834,20 @@ impl ActiveGuide {
     pub fn set_marks(&mut self, marks: &HighlightMarks) {
         self.set_ticked(&marks.ticked);
         self.logged = marks.logged.iter().cloned().collect();
+        self.set_marked(&marks.zones);
     }
 
     /// The player ticked (or unticked) highlight `id` in the Guide tab.
     pub fn tick_highlight(&mut self, id: &str, done: bool) {
-        self.ticked.insert(id.to_string(), done);
+        if self.owner_known {
+            self.ticked.insert(id.to_string(), done);
+        }
+    }
+
+    /// Whether the shell knows whose marks these are (a confirmed active character).
+    /// Without one, clicks and log lines mark nothing.
+    pub fn set_owner_known(&mut self, known: bool) {
+        self.owner_known = known;
     }
 
     /// The player's ticks and unticks, by id (for the shell to keep across restarts).
@@ -866,8 +894,10 @@ impl ActiveGuide {
     fn enter(&mut self, area: &str, now: u64, live: bool, cfg: &Config, out: &mut Vec<Prompt>) {
         let same = self.area.as_deref().map(normalize) == Some(normalize(area));
         if same {
+            self.entered_live |= live;
             return;
         }
+        self.entered_live = live;
         self.new_epoch();
         let previous = self.zone;
         let entering = self.campaign.find(area);

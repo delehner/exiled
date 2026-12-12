@@ -8,9 +8,9 @@
   import { actName, HIGHLIGHT_GLYPH, HIGHLIGHT_KEYS, highlightText, promptLines, taskText, type GuideState } from "./activeGuide";
 
   // The campaign step of the active guide (change `active-guide`) on the Guide tab: the act
-  // the player is in, the zone they are in highlighted, and each zone's objectives checked
-  // off from the game log (a zone counts as done once they went past it; the log has no
-  // waypoint or quest lines). Read from get_active_guide and the `active-guide` event; the
+  // the player is in, the zone they are in highlighted, the zones the route is past, and
+  // each zone's objectives checked only by the player's ✓ (change `guide-window`: nothing
+  // is inferred from the route). Read from get_active_guide and the `active-guide` event; the
   // open prompts (shown and still pending, also the ones a newer zone replaced on screen)
   // have the pill's ✓ and ✕.
   let state = $state<GuideState | null>(null);
@@ -30,7 +30,7 @@
   const open = $derived(campaign?.open ?? []);
   const done = (key: string) => invoke("active_guide_done", { key }).catch((e) => console.warn("could not mark it done", e));
   // The card of the place the player is in (change `guide-full-highlights`): every
-  // highlight with a checkbox; a tick is kept for the app's run (`active_guide_tick`).
+  // highlight with a checkbox; a tick is kept for the active character (`active_guide_tick`).
   const place = $derived(campaign?.place ?? null);
   const tick = (id: string, done: boolean) =>
     invoke("active_guide_tick", { id, done }).catch((e) => console.warn("could not tick it", e));

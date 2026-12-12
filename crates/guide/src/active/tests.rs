@@ -36,8 +36,11 @@ struct Run {
 
 impl Run {
     fn new() -> Self {
+        // A confirmed character (the shell's job; `without_a_known_character_…` tests none).
+        let mut guide = ActiveGuide::new();
+        guide.set_owner_known(true);
         Self {
-            guide: ActiveGuide::new(),
+            guide,
             cfg: Config::default(),
             now: 1_000,
             build: Vec::new(),
@@ -180,7 +183,8 @@ fn the_backfill_updates_the_state_but_never_prompts() {
     assert_eq!(v.act, Some(1));
     assert_eq!(v.level, Some(4));
     let clearfell = v.zones.iter().find(|z| z.area == "Clearfell").unwrap();
-    assert!(clearfell.done && clearfell.tasks.iter().all(|t| t.done));
+    // The route is behind Clearfell; its tasks are checked by the player only.
+    assert!(clearfell.done && clearfell.tasks.iter().all(|t| !t.done));
     assert!(
         v.zones
             .iter()
@@ -870,9 +874,10 @@ fn the_pill_follows_the_zone_back_to_a_hub() {
         sh.on_screen_place().as_deref(),
         Some("Cemetery of the Eternals")
     );
-    // Gone past by the route: its highlights show ticked, not hidden.
+    // Gone past by the route: its highlights still show, and none is struck for it (only
+    // a click or a live log line marks a to-do; change `guide-window`).
     let (_, p) = sh.hud.on_screen.as_ref().unwrap();
-    assert!(p.highlights.iter().all(|h| h.done));
+    assert!(!p.highlights.is_empty() && p.highlights.iter().all(|h| !h.done));
 }
 
 /// The race behind the stale pill: the pump picked a zone's prompt, the log moved to
@@ -976,10 +981,9 @@ fn highlights_done_from_the_log_and_ticks() {
         .into_iter()
         .find(|h| h.kind == HighlightKind::Side)
         .unwrap();
-    assert!(side.done, "the side zone was entered");
-    // Not done comes first, done last.
-    let hl = run.guide.highlights_of("Clearfell");
-    assert!(hl.last().unwrap().done);
+    // Entering the side zone strikes nothing (change `guide-window`): only a click or a
+    // live log line does.
+    assert!(!side.done, "nothing is inferred from the zones visited");
     // A tick from the Guide tab, and its undo.
     run.guide.tick_highlight("clearfell:reward", true);
     assert!(
@@ -1047,8 +1051,8 @@ fn an_outdated_draw_never_drops_a_newer_prompt() {
     assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
 }
 
-/// An explicit untick in the Guide tab wins over "the route passed this zone", and a tick
-/// refreshes the pill on screen in place.
+/// The route passing a zone strikes none of its to-dos (change `guide-window`); a tick and
+/// an untick are the player's, and a tick refreshes the pill on screen in place.
 #[test]
 fn unticks_override_the_log_and_ticks_refresh_the_pill() {
     let mut sh = Shell::new();
@@ -1059,7 +1063,15 @@ fn unticks_override_the_log_and_ticks_refresh_the_pill() {
             .guide
             .highlights_of("Clearfell")
             .iter()
-            .all(|h| h.done)
+            .all(|h| !h.done)
+    );
+    sh.run.guide.tick_highlight("clearfell:reward", true);
+    assert!(
+        sh.run
+            .guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && h.done)
     );
     sh.run.guide.tick_highlight("clearfell:reward", false);
     assert!(
@@ -1129,8 +1141,9 @@ fn a_zone_marked_done_can_still_be_brought_back_while_there() {
     assert!(!r.guide.relevant(&p[0]));
     let again = r.guide.reopen().unwrap();
     assert!(r.guide.relevant(&again));
-    // Its highlights read as done (the zone was marked).
-    assert!(again.highlights.iter().all(|h| h.done));
+    // ✓ on the zone closes it; its to-dos stay as they were (only a click on a row or a
+    // live log line marks one).
+    assert!(again.highlights.iter().all(|h| !h.done));
     // Coming back later to the zone marked done prompts nothing on its own, as before.
     r.live(&[": You have entered Clearfell Encampment."]);
     assert!(r.live(&[": You have entered Clearfell."]).is_empty());
@@ -1327,4 +1340,126 @@ fn marks_persist_per_character_through_the_store() {
     let json = serde_json::to_value(store.load("char-a")).unwrap();
     assert_eq!(json["logged"][0], "riverbank:boss");
     assert_eq!(json["ticked"][0][0], "riverbank:mechanic");
+}
+
+// The test27 bug (change `guide-window`): entering a zone, even a new one, showed every
+// to-do struck. Only a click or a live log line, after the zone was entered live, for a
+// known character, marks a to-do.
+
+#[test]
+fn the_history_read_at_start_never_marks_a_to_do() {
+    let mut r = Run::new();
+    with_death_line(&mut r);
+    // An old run in the history: the boss died, the route went far past The Riverbank.
+    r.backfill(&[
+        ": You have entered Clearfell.",
+        ": You have entered The Riverbank.",
+        "The Bloated Miller: Rest... at last.",
+        ": You have entered Clearfell Encampment.",
+        ": You have entered The Grelwood.",
+        ": You have entered The Red Vale.",
+    ]);
+    assert!(r.guide.marks().logged.is_empty());
+    // Entering a zone now (one the old run passed, and a new one): nothing struck.
+    for zone in ["The Riverbank", "The Grim Tangle"] {
+        r.live(&[&format!(": You have entered {zone}.")]);
+        assert!(
+            r.guide.highlights_of(zone).iter().all(|h| !h.done),
+            "{zone}"
+        );
+    }
+    assert_eq!(r.guide.marks(), HighlightMarks::default());
+}
+
+#[test]
+fn a_live_line_counts_only_in_a_zone_entered_live() {
+    let mut r = Run::new();
+    with_death_line(&mut r);
+    // The place comes from the history; the death line is live but the zone was not
+    // entered this session: nothing.
+    r.backfill(&[": You have entered The Riverbank."]);
+    r.live(&["The Bloated Miller: At last."]);
+    assert!(r.guide.marks().logged.is_empty());
+    // Entered live (again, the same zone): now it counts.
+    r.live(&[
+        ": You have entered The Riverbank.",
+        "The Bloated Miller: At last.",
+    ]);
+    assert_eq!(r.guide.marks().logged, vec!["riverbank:boss".to_string()]);
+}
+
+#[test]
+fn without_a_known_character_nothing_is_marked() {
+    let mut r = Run::new();
+    with_death_line(&mut r);
+    r.guide.set_owner_known(false);
+    r.live(&[
+        ": You have entered The Riverbank.",
+        "The Bloated Miller: At last.",
+    ]);
+    r.guide.tick_highlight("riverbank:mechanic", true);
+    assert_eq!(r.guide.marks(), HighlightMarks::default());
+    assert!(
+        r.guide
+            .highlights_of("The Riverbank")
+            .iter()
+            .all(|h| !h.done)
+    );
+    // The character is confirmed: the next live line counts.
+    r.guide.set_owner_known(true);
+    r.live(&["The Bloated Miller: At last."]);
+    assert_eq!(r.guide.marks().logged, vec!["riverbank:boss".to_string()]);
+}
+
+#[test]
+fn a_zone_never_completed_shows_every_to_do_unmarked() {
+    let mut r = Run::new();
+    // The route goes past zones the player never cleared (or the data's order differs
+    // from the game's); a zone marked ✓ by the player too.
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    r.live(&[
+        ": You have entered The Grelwood.",
+        ": You have entered The Red Vale.",
+        ": You have entered Mud Burrow.",
+    ]);
+    for zone in ["Clearfell", "The Grelwood", "The Riverbank", "Mud Burrow"] {
+        assert!(
+            r.guide.highlights_of(zone).iter().all(|h| !h.done),
+            "{zone}"
+        );
+    }
+}
+
+#[test]
+fn a_zone_marked_by_one_character_is_not_marked_for_another() {
+    let mut store = MemoryMarks::default();
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert_eq!(r.guide.marks().zones, vec!["Clearfell".to_string()]);
+    store.save("char-a", &r.guide.marks());
+    // Character B logs in (the shell loads B's marks) and enters Clearfell: a pill, and
+    // nothing checked in the zone list or the highlights.
+    r.live(&["Async connecting to sjc01.login.pathofexile2.com:20481"]);
+    r.guide.set_marks(&store.load("char-b"));
+    r.now += 3_600;
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(kinds(&p).contains(&"zone"), "{p:?}");
+    let view = r.guide.view();
+    let clearfell = view.zones.iter().find(|z| z.area == "Clearfell").unwrap();
+    assert!(clearfell.tasks.iter().all(|t| !t.done));
+    assert!(r.guide.highlights_of("Clearfell").iter().all(|h| !h.done));
+    // Character A again: the ✓ comes back.
+    r.guide.set_marks(&store.load("char-a"));
+    assert_eq!(r.guide.marks().zones, vec!["Clearfell".to_string()]);
+}
+
+#[test]
+fn the_zone_check_without_a_known_character_marks_nothing() {
+    let mut r = Run::new();
+    r.guide.set_owner_known(false);
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert_eq!(r.guide.marks(), HighlightMarks::default());
 }

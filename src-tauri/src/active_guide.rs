@@ -89,6 +89,21 @@ struct MarksOnDisk {
     recent: Vec<String>,
 }
 
+/// `guide-marks.json` format: 2 since only live log lines complete a to-do (version 1
+/// could hold completions made by the history read at start).
+const MARKS_VERSION: u32 = 2;
+
+/// A file of an older version: its log completions are dropped (the player's ticks stay).
+fn upgraded(mut all: MarksOnDisk) -> MarksOnDisk {
+    if all.version < MARKS_VERSION {
+        for marks in all.characters.values_mut() {
+            marks.logged.clear();
+        }
+        all.version = MARKS_VERSION;
+    }
+    all
+}
+
 /// Most characters kept (the oldest beyond go).
 const MAX_CHARACTERS: usize = 64;
 
@@ -98,6 +113,7 @@ impl MarksFile {
             .as_ref()
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|t| serde_json::from_str::<MarksOnDisk>(&t).ok())
+            .map(upgraded)
             .unwrap_or_default();
         Self {
             file,
@@ -118,7 +134,7 @@ impl MarkStore for MarksFile {
 
     fn save(&mut self, character: &str, marks: &HighlightMarks) {
         self.memory.save(character, marks);
-        self.all.version = 1;
+        self.all.version = MARKS_VERSION;
         self.all
             .characters
             .insert(character.to_string(), marks.clone());
@@ -180,7 +196,12 @@ impl Default for ActiveGuideState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Inner {
-                guide: ActiveGuide::new(),
+                guide: {
+                    // Nobody confirmed yet: nothing marked until a character is.
+                    let mut guide = ActiveGuide::new();
+                    guide.set_owner_known(false);
+                    guide
+                },
                 pump: Pump::default(),
                 retrying: false,
                 character: None,
@@ -315,6 +336,8 @@ pub fn on_log_restart(app: &AppHandle) {
         inner.guide = ActiveGuide::new();
         inner.guide.set_marked(&marked);
         inner.guide.set_marks(&marks);
+        let known = inner.character.is_some();
+        inner.guide.set_owner_known(known);
         inner.pump.queue.clear();
         inner.pump.take_current()
     };
@@ -401,6 +424,8 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
 /// The guide holds the marks of `character`: when another character plays, the previous
 /// one's marks are saved and the new one's loaded (under the guide's lock).
 fn sync_character(g: &ActiveGuideState, inner: &mut Inner, character: Option<String>) {
+    // No confirmed character (the neutral state): nothing is ticked, completed or saved.
+    inner.guide.set_owner_known(character.is_some());
     if inner.character == character {
         return;
     }
@@ -789,5 +814,18 @@ mod tests {
         assert!(all.characters.contains_key("Aaron"));
         assert!(!all.characters.contains_key("Char_00"));
         assert_eq!(all.recent.last().map(String::as_str), Some("Aaron"));
+    }
+
+    #[test]
+    fn a_version_1_file_loses_its_log_completions_but_keeps_the_ticks() {
+        let old: MarksOnDisk = serde_json::from_str(
+            r#"{"version":1,"characters":{"A_Char":{"ticked":[["clearfell:reward",true]],"logged":["riverbank:boss"]}}}"#,
+        )
+        .unwrap();
+        let all = upgraded(old);
+        let marks = &all.characters["A_Char"];
+        assert!(marks.logged.is_empty());
+        assert_eq!(marks.ticked, vec![("clearfell:reward".to_string(), true)]);
+        assert_eq!(all.version, MARKS_VERSION);
     }
 }

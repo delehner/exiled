@@ -111,3 +111,34 @@ Código: `crates/guide/src/active/mod.rs` (`HighlightMarks`, `MarkStore`), `src-
 
 - **WHEN** o jogador marcou highlights de The Riverbank, fecha e abre o exiled e volta a The Riverbank com o mesmo personagem
 - **THEN** os mesmos highlights aparecem marcados
+
+### Requirement: Só clique ou linha ao vivo marcam
+
+Um to-do MUST ser marcado só por um clique ou por uma linha do log que chega ao vivo, depois de o jogador entrar no lugar nesta sessão, com um personagem ativo confirmado. O histórico lido no início MUST NOT marcar nada; sem personagem confirmado nada é marcado nem salvo; nada é deduzido da rota, das zonas visitadas nem do ✓ da zona.
+
+Código: `crates/guide/src/active/mod.rs` (`highlight_done`, `complete`, `set_owner_known`), `src-tauri/src/active_guide.rs` (`sync_character`)
+
+#### Scenario: Histórico cheio de chefes mortos
+
+- **WHEN** o exiled abre com um `Client.txt` de runs antigas cheio de falas de morte de chefes e o jogador entra numa zona
+- **THEN** nenhum to-do da zona aparece marcado
+
+#### Scenario: Zona que a rota já passou
+
+- **WHEN** a rota passou de The Riverbank sem o jogador marcar nada e ele volta lá
+- **THEN** todos os to-dos de The Riverbank aparecem sem marca
+
+#### Scenario: Linha antes de entrar ao vivo
+
+- **WHEN** o lugar atual veio do histórico e a fala de morte chega antes de o jogador entrar de novo na zona
+- **THEN** nada é marcado
+
+#### Scenario: Sem personagem confirmado
+
+- **WHEN** nenhum personagem está ativo (estado neutro) e a fala de morte chega ou o jogador clica numa linha
+- **THEN** nada é marcado nem salvo
+
+#### Scenario: ✓ da zona de outro personagem
+
+- **WHEN** o personagem A marcou Clearfell com ✓ e o personagem B entra em Clearfell
+- **THEN** B vê o guia de Clearfell com tudo sem marca, e o ✓ de A volta quando A joga
