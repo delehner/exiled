@@ -1,6 +1,6 @@
 //! Magic-only classes (flasks, charms): the exact flask of the bug report plans, caps hold,
 //! and no method the class can't use is ever proposed. Synthetic fixture shaped like the real
-//! data; the real-data tests skip themselves when `data/forbidden-rites/` is missing (CI has
+//! data; the real-data tests skip themselves when `data/conquerors-of-wraeclast/` is missing (CI has
 //! no data).
 
 use std::collections::BTreeMap;
@@ -233,17 +233,17 @@ fn a_flask_target_over_the_caps_is_refused() {
 }
 
 fn real_planner() -> Option<EnginePlanner> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/forbidden-rites");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/conquerors-of-wraeclast");
     if !dir.join("mods.json").is_file() {
         eprintln!(
-            "skipped: no data/forbidden-rites/ (cargo xtask crafting-data --id forbidden-rites)"
+            "skipped: no data/conquerors-of-wraeclast/ (cargo xtask crafting-data --id conquerors-of-wraeclast)"
         );
         return None;
     }
     let league = League::load(&dir).expect("league loads");
     Some(EnginePlanner::new(
         Engine::new(league.dataset).expect("valid dataset"),
-        "forbidden-rites",
+        "conquerors-of-wraeclast",
     ))
 }
 

@@ -448,7 +448,7 @@ fn custom_validation_checks_groups() {
     );
 }
 
-// ---- real data (ignored; needs `cargo xtask crafting-data --id forbidden-rites`) ----
+// ---- real data (ignored; needs `cargo xtask crafting-data --id conquerors-of-wraeclast`) ----
 
 mod real {
     use std::path::Path;
@@ -497,7 +497,8 @@ mod real {
     }
 
     fn planner() -> Option<EnginePlanner> {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/forbidden-rites");
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/conquerors-of-wraeclast");
         folder
             .join("mods.json")
             .is_file()
@@ -562,7 +563,7 @@ mod real {
     #[ignore = "needs the real league data; prints the cost before and after broadening"]
     fn ring_before_and_after_broadening() {
         let Some(p) = planner() else {
-            eprintln!("skipped: no data/forbidden-rites/");
+            eprintln!("skipped: no data/conquerors-of-wraeclast/");
             return;
         };
         // The player's example: 2 of any elemental resistance instead of fire + cold.

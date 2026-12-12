@@ -85,7 +85,7 @@ struct LeagueConfig {
     /// Date the pin was taken (`YYYY-MM-DD`), written as `manifest.extracted` unless
     /// `--date` says otherwise: the same inputs always give the same bundle hash.
     extracted: String,
-    /// Game version whose tables give the essences (`--essences fetch`), e.g. "0.5.5.10".
+    /// Game version whose tables give the essences (`--essences fetch`), e.g. "1.0.0.2.4".
     #[serde(default)]
     dat_patch: Option<String>,
     /// SHA-256 of the exported essence tables of `dat_patch` (`essences::PINNED_TABLES`):

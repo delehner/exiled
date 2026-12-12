@@ -113,11 +113,11 @@ Código: `SolveOptions::cancel`, `Engine::optimize`, `craft_plan_for_agent`
 
 Os dados da liga SHALL trazer os omens de crafting (`omens.json`, opcional no loader e no bundle), os ossos, a Fracturing Orb e o Hinekora's Lock, cada entrada citando o texto do jogo.
 
-Código: `crates/crafting/src/loader.rs`, `crates/crafting/src/remote.rs`, `xtask/rules/forbidden-rites/`
+Código: `crates/crafting/src/loader.rs`, `crates/crafting/src/remote.rs`, `xtask/rules/conquerors-of-wraeclast/`
 
 #### Scenario: Omen de lado
 
-- **WHEN** a liga Forbidden Rites é carregada
+- **WHEN** a liga Conquerors of Wraeclast é carregada
 - **THEN** o Exalted Orb tem as variantes com Omen of Sinistral e Dextral Exaltation
 
 ### Requirement: Comparação com a compra
@@ -172,8 +172,8 @@ Código: `xtask/src/essences.rs`, `xtask/src/main.rs`, `xtask/dat/`
 
 #### Scenario: Exportação das essências
 
-- **WHEN** o desenvolvedor roda `cargo xtask crafting-data --id forbidden-rites --essences fetch`
-- **THEN** `data/forbidden-rites/essences.json` traz as essências da 0.5.5.10 e as estratégias de essência entram no ranking
+- **WHEN** o desenvolvedor roda `cargo xtask crafting-data --id conquerors-of-wraeclast --essences fetch`
+- **THEN** `data/conquerors-of-wraeclast/essences.json` traz as essências da 1.0.0.2.4 e as estratégias de essência entram no ranking
 
 ### Requirement: Ferramenta de exportação fixada
 
@@ -334,7 +334,7 @@ Código: `src/lib/CraftCustom.svelte`, `src/lib/CraftEffects.svelte`, `crates/cr
 
 Os dados SHALL ter frascos de vida, de mana e charms (do jogo), só mágicos (1 prefixo e 1 sufixo). O planner SHALL planejá-los. A base de um item mágico SHALL ser achada pelo nome dentro da linha de nome do item.
 
-Código: `xtask/src/main.rs`, `xtask/rules/forbidden-rites/rules.json`, `from_parsed.rs` (`base_named`)
+Código: `xtask/src/main.rs`, `xtask/rules/conquerors-of-wraeclast/rules.json`, `from_parsed.rs` (`base_named`)
 
 #### Scenario: Frasco mágico de vida
 
@@ -367,7 +367,7 @@ Código: `crates/domain/src/craft.rs` (`uncraftable_class`, `CraftError::NotCraf
 
 Os dados SHALL ter as waystones (3+3 afixos como rara) e os tablets (2+2 como raro), mágicos com 1+1, com bases, mods, tiers e pesos do jogo. Os mods de uma classe MUST NOT rolar em outra.
 
-Código: `xtask/src/main.rs`, `xtask/rules/forbidden-rites/rules.json`
+Código: `xtask/src/main.rs`, `xtask/rules/conquerors-of-wraeclast/rules.json`
 
 #### Scenario: Waystone rara
 
