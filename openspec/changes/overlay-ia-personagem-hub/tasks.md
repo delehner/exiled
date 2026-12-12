@@ -41,10 +41,11 @@ Arquivos do bloco C (só ele edita): `src/lib/tabs/GuideTab.svelte`, `src/lib/ta
 - [x] C.1 Guia: Campanha / Níveis da build (abre em Níveis quando a campanha acabou); atos com anel de progresso e "N feitas"
 - [x] C.2 Cartão "Você está aqui" com linhas inteiras clicáveis (marcar e desmarcar), botão principal "Zona concluída", as 3 próximas zonas, concluídas recolhidas
 - [x] C.3 "Recomeçar o guia" com `offerUndo(…, { commit })` (adiado); os (i) trocados por texto curto
-- [x] C.4 Ajustes: navegação lateral rotulada (Geral, Atalhos, No jogo, Privacidade, IA, Sobre) ligada a `route.section`
+- [x] C.4 Ajustes: grade 3×2 de seções com ícone e rótulo (Geral, Atalhos, No jogo, Privacidade, IA, Sobre) ligada a `route.section`
 - [x] C.5 Geral com Liga primeiro; Atalhos com o que cada um faz e a tecla, grupo "Com F2"; "Restaurar padrões" por seção
 - [x] C.6 Privacidade junta a telemetria e os "envia dados"; "Tudo salva na hora"
 - [x] C.7 Preview e monkey das telas novas; textos nos 7 catálogos
+- [x] C.8 Desfazer do guia preso ao personagem da ação (`src/lib/guide/undoBinding.ts`); Níveis da build sem personagem mostra só a escolha
 
 ## Fecho (depois de A, B e C)
 

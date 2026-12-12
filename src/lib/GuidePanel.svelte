@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  /** A "Recomeçar o guia" still in its "Desfazer" window: the build's storage key and the
+   * marks it cleared (not ticked again since). They stay in storage until `commit`, hidden.
+   * Module-level, so a remount (Campanha/Níveis, a character switch and back) keeps them hidden. */
+  let pendingReset: { key: string; cleared: Set<string> } | null = null;
+</script>
+
 <script lang="ts">
   import { textOf } from "./i18n/text";
   import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
@@ -25,6 +32,9 @@
   import type { LucideName } from "./ui/lucide";
   import NumberField from "./ui/NumberField.svelte";
   import { offerUndo } from "./undo.svelte";
+  import { gearPriceOf, type PricedOrNone } from "./guide/gearPrice";
+  import { gear } from "./gear.svelte";
+  import { characterKey, stillThere } from "./guide/undoBinding";
 
   /** A step to show (route `{ view: "guide", stepId }`): scrolled into view once loaded. */
   let { stepId }: { stepId?: string } = $props();
@@ -40,7 +50,7 @@
   }
 
   /** A "Price it" result per slot. */
-  type GearPrice = { state: "busy" } | { state: "priced"; quote: Quote } | { state: "error"; message: string };
+  type GearPrice = { state: "busy" } | PricedOrNone | { state: "error"; message: string };
 
   const SHOWN = 5;
 
@@ -121,9 +131,6 @@
     }
   }
 
-  /** A "Recomeçar o guia" still in its "Desfazer" window: the build's storage key and the
-   * marks it cleared (not ticked again since). They stay in storage until `commit`, hidden. */
-  let pendingReset: { key: string; cleared: Set<string> } | null = null;
 
   function loadDone(steps: GuideStep[]) {
     const key = buildKey(steps);
@@ -155,12 +162,16 @@
   /**
    * "Recomeçar o guia": the marks leave the screen at once and this machine when the "Desfazer"
    * toast closes (`commit`); until then they stay stored, hidden (`pendingReset`), so a reload
-   * (level change, remount) keeps them hidden and "Desfazer" brings them all back, saved.
+   * (level change, remount) keeps them hidden and "Desfazer" brings them all back, saved, for
+   * the build they belong to whoever is active; if that profile is gone, "Desfazer" does nothing.
    */
   function resetProgress() {
     if (!guide) return;
     const key = buildKey(guide.steps);
     const reset = { key, cleared: new Set(done) };
+    // The marks are this character's build's (the key); "Desfazer" restores them for that
+    // character even after a switch, and does nothing once the profile is gone.
+    const owner = characterKey(gear.info);
     pendingReset = reset;
     showDone = false;
     done = new Set();
@@ -171,16 +182,20 @@
       writeMarks(key, marks);
       if (guide && buildKey(guide.steps) === key) done = marks;
     };
+    const clear = (stored: Set<string>) => {
+      for (const id of reset.cleared) stored.delete(id);
+      return stored;
+    };
     offerUndo(
       t("guide.restarted"),
-      () => finish((stored) => new Set([...stored, ...reset.cleared])),
+      () => {
+        // The profile is gone: "Desfazer" does nothing and the reset stands (as if it closed).
+        if (owner !== null && !stillThere(owner, gear.info)) finish(clear);
+        else finish((stored) => new Set([...stored, ...reset.cleared]));
+      },
       {
         icon: "undo-2",
-        commit: () =>
-          finish((stored) => {
-            for (const id of reset.cleared) stored.delete(id);
-            return stored;
-          }),
+        commit: () => finish(clear),
       },
     );
   }
@@ -200,9 +215,9 @@
     const generation = priceGeneration;
     prices = { ...prices, [slot]: { state: "busy" } };
     try {
-      const quote = await invoke<Quote>("price_guide_gear", { slot, level });
+      const answer = await invoke<Quote | null>("price_guide_gear", { slot, level });
       if (generation !== priceGeneration) return;
-      prices = { ...prices, [slot]: { state: "priced", quote } };
+      prices = { ...prices, [slot]: gearPriceOf(answer) };
     } catch (e: unknown) {
       if (generation !== priceGeneration) return;
       const err = e as Partial<SearchError>;
@@ -457,6 +472,8 @@
                   ? ` (${t("cost.listings", { count: price.quote.volume })})`
                   : ""}</span
               >
+            {:else if price?.state === "none"}
+              <span class="x-sec">{t("guide.gear.noPrice")}</span>
             {:else if price?.state === "error"}
               <span class="error">{price.message}</span>
             {/if}

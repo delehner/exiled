@@ -84,7 +84,7 @@ Primitivas (`@layer base`, prefixo `x-`, nunca colidem com as classes antigas): 
 - **Preço › vazio**: "Mouse no item + F2" com o desenho da tecla; "Recentes" (nome, preço), um clique reabre.
 - **Guia**: atos com anel de progresso, "N feitas"; cartão "Você está aqui" com linhas clicáveis (chefe, waypoint, passiva); as próximas 3 zonas (WP, opcional); botão principal "Zona concluída".
 - **Riqueza**: escopo "Liga / <personagem>"; total 40 px com variação de 7 dias; gráfico; só as moedas que ele tem e o equipamento, na mesma unidade; botão principal "Contar moedas".
-- **Ajustes**: navegação lateral rotulada (Geral, Atalhos, No jogo, Privacidade, IA, Sobre); Geral com Liga primeiro, Idioma, Moeda, Texto, Abrir com o Windows, Log do jogo; Atalhos com cada atalho e a tecla, e o grupo "Com F2" (Abrir anúncios, Somar na Riqueza).
+- **Ajustes**: grade 3×2 de seções no topo, com ícone e rótulo (Geral, Atalhos, No jogo, Privacidade, IA, Sobre), como no mockup; Geral com Liga primeiro, Idioma, Moeda, Texto, Abrir com o Windows, Log do jogo; Atalhos com cada atalho e a tecla, e o grupo "Com F2" (Abrir anúncios, Somar na Riqueza).
 
 ### Divisão em blocos
 

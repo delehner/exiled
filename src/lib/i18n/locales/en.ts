@@ -1623,6 +1623,7 @@ export const en = {
   "settings.savesNow": "Everything saves right away",
   "settings.inventoryCleared": "Inventory icons cleared",
   "settings.hotkeyActions.sends": "Sends: one trade search per press",
+  "guide.gear.noPrice": "no price",
   // ── end chunk C ──
 } satisfies Record<string, Message>;
 

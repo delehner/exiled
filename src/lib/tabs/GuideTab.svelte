@@ -13,6 +13,7 @@
   import LucideIcon from "../ui/LucideIcon.svelte";
   import { gear } from "../gear.svelte";
   import { nav, navigate } from "../nav.svelte";
+  import { openPicker } from "../pickerState.svelte";
 
   let guideState = $state<GuideState | null>(null);
   /** The player's pick; null until they choose (then the default below applies). */
@@ -30,6 +31,10 @@
     };
   });
 
+  /** No confirmed character (the neutral profile state): the build guide belongs to the active
+   * profile, so Níveis da build shows only the way to choose one. The log's own confirmation
+   * (`character_known`) gates only the campaign marks: the levels work without the log. */
+  const noCharacter = $derived(gear.info !== null && !gear.info.active);
   const stepId = $derived(nav.route.view === "guide" ? nav.route.stepId : undefined);
   const view = $derived(picked ?? (stepId || campaignOver(guideState?.campaign) ? "levels" : "campaign"));
 </script>
@@ -51,6 +56,11 @@
 
 {#if view === "campaign"}
   <Campaign guide={guideState} />
+{:else if noCharacter}
+  <!-- The build guide is per character: none without one, only the way to choose it. -->
+  <p class="who" role="status" data-testid="levels-need-character">
+    <button type="button" class="x-chip tap" onclick={openPicker}><LucideIcon name="user-round" size={18} />{t("app.char.which")}</button>
+  </p>
 {:else}
   <GuidePanel {stepId} />
 {/if}
@@ -60,6 +70,18 @@
     margin: 0 0 var(--gap-3);
     font-size: var(--fs-body);
     color: var(--caution);
+  }
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2) var(--gap-3);
+    margin: 0;
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .tap {
+    min-height: var(--tap);
   }
   .need-char .link {
     color: inherit;
