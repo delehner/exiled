@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import { textOf } from "./i18n/text";
-  import Icon from "./Icon.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import type { BuildVerdict } from "./domain";
 
   // "For your build" as a colored chip with the reason behind a click: green for an upgrade
@@ -38,7 +38,7 @@
 {#if verdict}
   <details class="chip {TONE[verdict.kind]}">
     <summary>
-      <span class="arrow" aria-hidden="true"><Icon name="upgrades" size={16} /></span>
+      <span class="arrow" aria-hidden="true"><LucideIcon name="trending-up" size={16} /></span>
       <span class="k">{t("hub.build")}</span>
       <strong>{t(LABEL[verdict.kind])}</strong>
     </summary>
@@ -52,7 +52,7 @@
     border: 1px solid var(--c);
     border-radius: var(--radius);
     background: color-mix(in srgb, var(--c) 12%, var(--surface-sunken));
-    font-size: var(--fs-sm);
+    font-size: var(--fs-secondary);
   }
   .chip.mid {
     --c: var(--caution);

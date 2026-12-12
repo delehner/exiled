@@ -26,7 +26,7 @@ Código: `crates/guide/data/README.md`, `src/lib/activeGuide.ts` (`highlightText
 
 O aviso de um lugar (zona, cidade, mapa, área de conteúdo) SHALL mostrar o título e os 3 primeiros highlights (não feitos primeiro, depois por prioridade), um por linha (sempre uma linha só, o texto inteiro na dica) com um glifo do tipo, os feitos riscados com ✓, e "+N" para abrir os demais.
 
-Código: `src/lib/GuidePill.svelte`, `src/lib/activeGuide.ts` (`pillRows`, `HIGHLIGHT_GLYPH`)
+Código: `src/lib/GuidePill.svelte`, `src/lib/activeGuide.ts` (`pillRows`), `src/lib/hud.ts` (`HIGHLIGHT_ICON`)
 
 #### Scenario: Clearfell
 

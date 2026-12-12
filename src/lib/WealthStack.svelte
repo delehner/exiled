@@ -150,7 +150,7 @@
   .error {
     margin: 0;
     color: var(--danger);
-    font-size: var(--ui-detail-fs);
+    font-size: var(--fs-secondary);
   }
   .toast {
     position: sticky;

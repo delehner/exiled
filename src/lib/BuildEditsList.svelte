@@ -67,9 +67,12 @@
   .edits {
     margin: var(--gap-3) 0;
   }
-  h3 {
+  /* The v2 caption: no gold rule under it (the global h3 draws one). */
+  h3.x-cap {
     margin: 0 0 var(--gap-2);
+    padding: 0;
     font-weight: 400;
+    background: none;
   }
   ul {
     margin: 0;

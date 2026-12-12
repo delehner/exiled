@@ -243,8 +243,8 @@
 
     <h3 class="x-cap">{t("craft.custom.runes")} <Hint tip={t("craft.custom.runes.note")} /></h3>
     <div class="chips">
-      <button class="x-chip" onclick={() => addRune({ kind: "affix_allowed", side: "prefix", delta: 1 })} disabled={clickThrough}><LucideIcon name="plus" size={16} />{t("craft.custom.runes.prefix").replace(/^\+\s*/, "")}</button>
-      <button class="x-chip" onclick={() => addRune({ kind: "affix_allowed", side: "suffix", delta: 1 })} disabled={clickThrough}><LucideIcon name="plus" size={16} />{t("craft.custom.runes.suffix").replace(/^\+\s*/, "")}</button>
+      <button class="x-chip" onclick={() => addRune({ kind: "affix_allowed", side: "prefix", delta: 1 })} disabled={clickThrough}><LucideIcon name="plus" size={16} />{t("craft.custom.runes.addPrefix")}</button>
+      <button class="x-chip" onclick={() => addRune({ kind: "affix_allowed", side: "suffix", delta: 1 })} disabled={clickThrough}><LucideIcon name="plus" size={16} />{t("craft.custom.runes.addSuffix")}</button>
       {#if catalog.families.length}
         <label class="fam">
           <span class="sr">{t("craft.custom.runes.family")}</span>
