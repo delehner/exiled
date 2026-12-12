@@ -21,3 +21,9 @@
 
 - [x] 4.1 Sequências de `Client.txt` + asserções do perfil (troca entre conhecidos, novo, relog, troca sem subir de nível, migração com build sem dono, EA vs 1.0)
 - [x] 4.2 Teste de front-end: nunca mostra a build de outro perfil
+
+## 5. Riqueza
+
+- [x] 5.1 Valor do equipamento por personagem em cada registro e soma da liga (`league_gear`)
+- [x] 5.2 Troca "Liga" / "Personagem" lembrada; estado neutro sem dados de outro perfil
+- [x] 5.3 Testes: soma e valores por personagem (Rust), visão Personagem nunca mostra outro perfil (front-end)

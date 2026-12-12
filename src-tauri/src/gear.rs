@@ -329,22 +329,28 @@ impl Gear {
         }
     }
 
-    /// The active character's equipped slots, each with the F2 price the item put in it
-    /// had (Wealth's gear value); empty without captured gear.
-    pub(crate) fn equipped(&self) -> Vec<pricing::EquippedSlot> {
-        lock(&self.inner)
-            .store
-            .active_gear()
-            .map(|g| {
-                g.slots
+    /// Every profile of the current league with its equipped slots (Wealth's "Liga" view
+    /// sums them), and the active profile's name (`None` in the neutral state: the
+    /// "Personagem" view then shows nothing). One lock, so both agree.
+    pub(crate) fn league_equipped(&self) -> (Vec<pricing::CharacterSlots>, Option<String>) {
+        let inner = lock(&self.inner);
+        let store = &inner.store;
+        let characters = store
+            .roster()
+            .map(|p| pricing::CharacterSlots {
+                name: p.name.clone(),
+                slots: p
+                    .slots
                     .iter()
                     .map(|(slot, c)| pricing::EquippedSlot {
                         slot: slot.clone(),
                         price: c.price.clone(),
                     })
-                    .collect()
+                    .collect(),
             })
-            .unwrap_or_default()
+            .collect();
+        let active = store.active_gear().map(|p| p.name.clone());
+        (characters, active)
     }
 
     /// Puts the trusted prices of a price run of `character`'s captured gear on the items

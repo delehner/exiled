@@ -1,3 +1,5 @@
+> **Substituída em parte pela change `character-profiles`**: o equipamento do Wealth passa a ser o de todos os personagens da liga na visão "Liga" e o do perfil ativo na visão "Personagem". Onde esta change contradiz aquela, vale aquela.
+
 ## Why
 
 No teste da build test20 (2026-12-01), o Denilson viu de novo os três tiers iguais: "CONTINUA IDÊNTICO BUDGET, RECOMMENDED E IDEAL". Budget, Recommended e Ideal mostravam "≥ 32.3 div", com "This tier alone: 1182 div · 3 without a price", "+7 slots without a price", "Mixed runs", "Stale" e "7 tiers kept from the last run", e preços absurdos para um personagem de nível 15: Amulet 249 div, Boots 900 div (Helmet 0,01, Body 0,04). Na aba Wealth, o equipamento aparecia como 1.181,75 div ("Gear 492346 ex, from the last build price"): "tô tentando entender de onde ele tirou esse número ABSURDO". Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do handbook).
