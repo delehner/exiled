@@ -21,7 +21,7 @@
   import { fmtIn, money as units, moneyIn, short as shortUnit, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
-  import Chip from "./ui/Chip.svelte";
+  import type { LucideName } from "./ui/lucide";
   import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
@@ -147,7 +147,7 @@
   const maxGain = $derived(Math.max(0.0001, ...(report?.suggestions ?? []).map((x) => Math.abs(x.comparison.score))));
   const maxEff = $derived(Math.max(0.0001, ...(report?.suggestions ?? []).map((x) => x.gain_per_divine ?? 0)));
   const shortSource = (s: UpgradeSuggestion) => (s.source.kind === "craft" ? t("craft.vs.craft") : sourceLabel(s));
-  const sourceGlyph = (s: UpgradeSuggestion) => (s.source.kind === "craft" ? "⚒" : s.source.kind === "buy" ? "$" : "✓");
+  const sourceIcon = (s: UpgradeSuggestion): LucideName => (s.source.kind === "craft" ? "hammer" : s.source.kind === "buy" ? "shopping-cart" : "check");
 
   /** The stats a suggestion moves most, for the bullet bars. */
   function moved(s: UpgradeSuggestion) {
@@ -276,14 +276,19 @@
                     <p class="cost" title={origin(s)}>{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), plan.base_unit)} />{:else}{money(s.cost, plan.divine_price, plan.base_unit)}{/if}</p>
                   </div>
                 </div>
-                <details>
-                  <summary>{t("upgrades.how")}</summary>
+                <!-- "Como": a chip that opens the steps, and the step's action as a chip (no text link). -->
+                <details class="how">
+                  <summary class="x-chip"><LucideIcon name="list-checks" size={18} />{t("upgrades.how")}<LucideIcon name="chevron-down" size={16} /></summary>
                   <ul class="guide">
                     {#each textsOf(step.guide_texts, step.guide) as line}<li>{line}</li>{/each}
                   </ul>
-                  {#if s.source.kind !== "craft"}
+                  {#if s.source.kind === "craft"}
                     <button type="button" class="x-chip" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: s.comparison.slot } })}
-                      ><LucideIcon name="list" size={18} />{t("char.seeListings")}</button
+                      ><LucideIcon name="hammer" size={18} />{t("upgrades.how.craft")}</button
+                    >
+                  {:else}
+                    <button type="button" class="x-chip" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: s.comparison.slot } })}
+                      ><LucideIcon name="shopping-cart" size={18} />{t("char.seeListings")}</button
                     >
                   {/if}
                 </details>
@@ -326,11 +331,11 @@
               <li class:negative={s.comparison.score <= 0}>
                 <div class="row">
                   <span class="slot">{slotName(s.comparison.slot)}</span>
-                  <span class="what"><Chip tone={s.source.kind === "craft" ? "info" : "ok"} glyph={sourceGlyph(s)}>{shortSource(s)}</Chip></span>
+                  <span class="what"><span class="x-badge"><LucideIcon name={sourceIcon(s)} size={16} />{shortSource(s)}</span></span>
                   <span class="cost2">{#if units.rates && s.cost != null}<Money {...moneyIn(s.cost, unitOf("upgrades"), unit())} />{:else}{money(s.cost, divinePrice(), unit())}{/if} <span class="origin">{origin(s)}</span></span>
                 </div>
                 <div class="row sub">
-                  <span class="gain2" class:down={s.comparison.score <= 0}><span aria-hidden="true">{s.comparison.score > 0 ? "▲" : "▼"}</span> {s.comparison.score >= 0 ? "+" : ""}{formatNumber(s.comparison.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span class="gain2" class:down={s.comparison.score <= 0}><LucideIcon name={s.comparison.score > 0 ? "trending-up" : "trending-down"} size={16} />{s.comparison.score >= 0 ? "+" : ""}{formatNumber(s.comparison.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   {#if s.gain_per_divine !== null}
                     <span class="eff" title={t("upgrades.perDivine")}
                       ><span class="meter small" aria-hidden="true"><span style:width="{Math.min(100, Math.max(6, (s.gain_per_divine / maxEff) * 100))}%"></span></span>{formatNumber(s.gain_per_divine, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/div</span
@@ -476,9 +481,30 @@
     gap: 6px;
     cursor: pointer;
   }
+  .how summary {
+    display: inline-flex;
+    list-style: none;
+  }
+  .how summary::-webkit-details-marker {
+    display: none;
+  }
+  .how summary > :global(svg:last-child) {
+    color: var(--text-muted);
+    transition: transform var(--dur) ease;
+  }
+  .how[open] summary > :global(svg:last-child) {
+    transform: rotate(180deg);
+  }
   .guide {
-    margin: 0 0 var(--gap-2);
+    margin: var(--gap-2) 0;
     padding-left: 18px;
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .gain2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .totals {
     margin: var(--gap-2) 0 var(--gap-3);

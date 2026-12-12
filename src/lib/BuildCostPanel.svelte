@@ -26,17 +26,15 @@
   import { fmtIn, fmtNum, money, moneyIn, short, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
-  import BigNumber from "./BigNumber.svelte";
-  import Chip from "./ui/Chip.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import { isPending, removeLater } from "./character/pending.svelte";
   import Section from "./ui/Section.svelte";
-  import Tile from "./ui/Tile.svelte";
   import InfoTip from "./InfoTip.svelte";
   import SlotGrid, { type Need, type SlotCell } from "./SlotGrid.svelte";
   import { gear, activeCharacter, ageDays } from "./gear.svelte";
   import StackedBar, { type BarPart } from "./StackedBar.svelte";
-    import {
+  import {
     TIERS,
     type BuildCost,
     type BuildPriceState,
@@ -373,20 +371,26 @@
     {/snippet}
   </Section>
   {#if !tradeEnabled}
-    <p class="note">
-      {t("cost.tradeOff")}
-      <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
-    </p>
+    <div class="x-card off">
+      <p class="note"><LucideIcon name="globe" size={20} /><span>{t("cost.tradeOff")}</span></p>
+      <button type="button" class="x-chip tap" onclick={onopensettings}><LucideIcon name="settings" size={18} />{t("app.openSettings")}</button>
+    </div>
   {/if}
 
   {#if cost}
+    <!-- The total like Riqueza's (B-riqueza): caption, the figure at --fs-num-xl, the facts as badges. -->
     <div class="total">
-      <BigNumber label={t("cost.total")} win note={oldest !== null ? t("cost.priced", { age: age(now - oldest) }) : ""}>
+      <p class="x-cap cap">{t("cost.total")} · {t(TIER_LABEL[tier])}</p>
+      <p class="hero" data-testid="cost-total">
         {#if total && cost.unit}
-          {#if total.missing > 0}≥ {/if}{#if money.rates}<Money {...moneyIn(total.value, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.value, cost)}{/if}
+          {#if total.missing > 0}<span class="ge">≥</span>{/if}{#if money.rates}<Money {...moneyIn(total.value, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.value, cost)}{/if}
         {:else}—{/if}
-      </BigNumber>
-      {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.value, cost)}</p>{/if}
+      </p>
+      <div class="under">
+        {#if oldest !== null}<span class="x-badge" class:amber={stale}><LucideIcon name="clock" size={16} />{t("cost.priced", { age: age(now - oldest) })}</span>{/if}
+        {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<span class="x-sec">≈ {toDivine(total.value, cost)}</span>{/if}
+        <UnitSelect view="build_cost" />
+      </div>
       {#if set === "gear" && total && buildCost && buildCost.unit === cost.unit}
         <!-- Only the slots that were captured: a slot with no capture is not "missing" gear. -->
         {@const have = new Set(cost.slots.flatMap((s) => s.slots))}
@@ -394,25 +398,27 @@
         {@const gap = wanted.reduce((n, s) => n + (s.price[tier] ?? 0), 0) - cost.slots.reduce((n, s) => n + (s.price[tier] ?? 0), 0)}
         {@const uncaptured = buildCost.slots.length - wanted.length}
         <p class="gap" role="status" title={uncaptured > 0 ? t("cmp.gapPartial", { count: uncaptured }) : undefined}>
-          {gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}{#if uncaptured > 0}<span class="muted"> (+{uncaptured})</span>{/if}
+          <span class="x-badge {gap > 0 ? 'amber' : 'good'}"><LucideIcon name={gap > 0 ? "trending-down" : "circle-check"} size={16} />{gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}{#if uncaptured > 0}{" "}(+{uncaptured}){/if}</span>
         </p>
       {/if}
-      <div class="chips">
-        {#if total && total.missing > 0}<Chip tone="warn" glyph="!">{t("cost.tierMissing", { count: total.missing })}</Chip> <Hint tip={t("cost.tierMissingTip", { count: total.missing, doubtful: total.doubtful ?? 0 })} />{/if}
-        {#if cost.mixed_runs && oldest !== null && cost.newest_price_at !== null}<Chip tone="warn" glyph="!">{t("cost.mixed.short")}</Chip> <Hint tip={t("cost.mixed", { from: age(now - oldest), to: age(now - cost.newest_price_at) })} />{/if}
-        {#if stale}<Chip tone="warn" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
-        {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
-        {#if sameTiers}<Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} />{/if}
-      </div>
-      <div class="seg" role="group" aria-label={t("cost.tierLabel")}>
-        {#each TIERS as tr}
-          <Tile aria-pressed={tier === tr} selected={tier === tr} onclick={() => (tier = tr)}>
-            <span>{t(TIER_LABEL[tr])}</span>
-            <b>{cost.unit ? atLeast(tr, fmtBase(cost.totals[tr].value, cost)) : "—"}</b>
-            {#if cost.unit && cost.totals[tr].missing > 0}<small class="miss">{t("cost.tierMissing", { count: cost.totals[tr].missing })}</small>{/if}
-          </Tile>
-        {/each}
-      </div>
+      {#if (total && total.missing > 0) || (cost.mixed_runs && oldest !== null && cost.newest_price_at !== null) || stale || cost.reused || sameTiers}
+        <div class="chips">
+          {#if total && total.missing > 0}<span class="x-badge amber"><LucideIcon name="triangle-alert" size={16} />{t("cost.tierMissing", { count: total.missing })}</span><Hint tip={t("cost.tierMissingTip", { count: total.missing, doubtful: total.doubtful ?? 0 })} />{/if}
+          {#if cost.mixed_runs && oldest !== null && cost.newest_price_at !== null}<span class="x-badge amber"><LucideIcon name="triangle-alert" size={16} />{t("cost.mixed.short")}</span><Hint tip={t("cost.mixed", { from: age(now - oldest), to: age(now - cost.newest_price_at) })} />{/if}
+          {#if stale}<span class="x-badge amber"><LucideIcon name="clock" size={16} />{t("cost.stale.short")}</span><Hint tip={t("cost.stale")} />{/if}
+          {#if cost.reused}<span class="x-badge"><LucideIcon name="history" size={16} />{t("cost.reused", { count: cost.reused })}</span>{/if}
+          {#if sameTiers}<span class="x-badge"><LucideIcon name="equal" size={16} />{t("cost.sameTiers.short")}</span><Hint tip={t("cost.sameTiers")} />{/if}
+        </div>
+      {/if}
+    </div>
+    <div class="x-seg tiers-seg" role="group" aria-label={t("cost.tierLabel")}>
+      {#each TIERS as tr}
+        <button type="button" aria-pressed={tier === tr} onclick={() => (tier = tr)}>
+          <span class="tn">{t(TIER_LABEL[tr])}</span>
+          <span class="tv">{cost.unit ? atLeast(tr, fmtBase(cost.totals[tr].value, cost)) : "—"}</span>
+          {#if cost.unit && cost.totals[tr].missing > 0}<span class="miss">{t("cost.tierMissing", { count: cost.totals[tr].missing })}</span>{/if}
+        </button>
+      {/each}
     </div>
     {#if parts.length}
       <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? atLeast(tier, fmtBase(total.value, cost)) : ""} />
@@ -429,18 +435,18 @@
     {/snippet}
   </SlotGrid>
   <ul class="legend" aria-label={t("cost.needLegend")}>
-    <li class="high"><i aria-hidden="true"></i>{t("slotGrid.need.high")}</li>
-    <li class="mid"><i aria-hidden="true"></i>{t("slotGrid.need.mid")}</li>
-    <li class="ok"><i aria-hidden="true"></i>{t("slotGrid.need.ok")}</li>
+    <li class="x-badge red"><i aria-hidden="true"></i>{t("slotGrid.need.high")}</li>
+    <li class="x-badge amber"><i aria-hidden="true"></i>{t("slotGrid.need.mid")}</li>
+    <li class="x-badge good"><i aria-hidden="true"></i>{t("slotGrid.need.ok")}</li>
   </ul>
 
   {#if chosen && chosenCell}
     {@const sc = costOf(chosen.slots[0])}
-    <div class="detail {chosenCell.need}" role="region" tabindex="-1" bind:this={detail} aria-label={chosen.slots.map(slotName).join(" / ")}>
+    <div class="x-card detail {chosenCell.need}" role="region" tabindex="-1" bind:this={detail} aria-label={chosen.slots.map(slotName).join(" / ")}>
       <div class="dn">
         <strong class={chosen.item?.rarity ?? ""}>{chosen.name}</strong>
         <span>{chosen.slots.map(slotName).join(" / ")}{#if chosen.item?.name && chosen.item.base_type}{" "}· {chosen.item.base_type}{/if}</span>
-        <span>{t(`slotGrid.need.${chosenCell.need}`)}</span>
+        <span class="need"><span class="x-badge {chosenCell.need === 'high' ? 'red' : chosenCell.need === 'mid' ? 'amber' : chosenCell.need === 'ok' ? 'good' : ''}">{t(`slotGrid.need.${chosenCell.need}`)}</span></span>
       </div>
       {#if sc && cost}
         <ul class="tiers">
@@ -456,7 +462,7 @@
         </ul>
         {#if sc.skipped_mods.length}<p class="note">{t("quote.notSearched", { mods: sc.skipped_mods.join("; ") })}</p>{/if}
       {/if}
-      {#if ago(chosen.slots[0])}<p class="note">{t("gear.captured", { when: ago(chosen.slots[0]) ?? "" })}</p>{/if}
+      {#if ago(chosen.slots[0])}<p class="note"><LucideIcon name="camera" size={18} /><span>{t("gear.captured", { when: ago(chosen.slots[0]) ?? "" })}</span></p>{/if}
       <div class="btns">
         {#if capturedAt.has(chosen.slots[0])}
           <IconAction icon="refresh" label={t("gear.recapture")} onclick={() => recapture(chosen.slots[0])} disabled={clickThrough} />
@@ -479,24 +485,34 @@
     </div>
   {/if}
 
+  <!-- One primary per screen: pricing is the primary only before the first price; after it,
+       "Precificar de novo" is a chip (the Equip. screen's main action is looking at the doll). -->
   <div class="actions">
-    {#if cost && missing > 0}
-      <button class="primary" onclick={() => price("missing")} disabled={busy || clickThrough} title={t("cost.missingTitle", { count: missing })}>
-        {t("cost.priceMissing", { count: missing })}
+    {#if !cost}
+      <button class="x-btn" onclick={() => price("all")} disabled={busy || clickThrough}>
+        <LucideIcon name="coins" size={20} />{set === "gear" ? t("cmp.priceCurrent") : t("cost.priceBuild")}
       </button>
-      <IconAction icon="refresh" label={t("cost.repriceAll")} onclick={() => price("all")} disabled={busy || clickThrough} />
+    {:else if missing > 0}
+      <button type="button" class="x-chip tap" onclick={() => price("missing")} disabled={busy || clickThrough} title={t("cost.missingTitle", { count: missing })}>
+        <LucideIcon name="coins" size={18} />{t("cost.priceMissing", { count: missing })}
+      </button>
+      <button type="button" class="x-chip tap" onclick={() => price("all")} disabled={busy || clickThrough} title={t("cost.repriceAll")}>
+        <LucideIcon name="refresh-cw" size={18} />{t("cost.repriceAll.short")}
+      </button>
     {:else}
-      <button class="primary" onclick={() => price("all")} disabled={busy || clickThrough}>
-        {cost ? t("cost.repriceAll") : set === "gear" ? t("cmp.priceCurrent") : t("cost.priceBuild")}
+      <button type="button" class="x-chip tap" onclick={() => price("all")} disabled={busy || clickThrough} title={t("cost.repriceAll")}>
+        <LucideIcon name="refresh-cw" size={18} />{t("cost.repriceAll.short")}
       </button>
     {/if}
-    <UnitSelect view="build_cost" />
+    {#if !cost}<UnitSelect view="build_cost" />{/if}
     {#if busy}
-      <IconAction icon="stop" tone="danger" label={cancelling ? t("common.cancelling") : t("common.cancel")} onclick={cancel} disabled={cancelling} />
+      <button type="button" class="x-chip tap stop" onclick={cancel} disabled={cancelling}>
+        <LucideIcon name="square" size={18} />{cancelling ? t("common.cancelling") : t("common.cancel")}
+      </button>
     {/if}
   </div>
   {#if clickThrough}
-    <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("common.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("common.clickThroughTray")}{/if}</Hint></p>
+    <p class="note"><span class="x-badge"><LucideIcon name="mouse-pointer-2" size={16} />{t("common.clickThrough.short")}</span> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("common.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("common.clickThroughTray")}{/if}</Hint></p>
   {/if}
 
   {#if busy}
@@ -527,121 +543,152 @@
 <style>
   .cost {
     display: grid;
-    gap: var(--space-3);
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
+    gap: var(--gap-3);
+    margin-top: var(--gap-2);
+  }
+  .cost :global(.section-head) {
+    margin: var(--gap-2) 0 0;
   }
   .note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-2);
     margin: 0;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
+  }
+  .note :global(svg) {
+    flex: none;
+    margin-top: 1px;
+  }
+  .off {
+    display: grid;
+    gap: var(--gap-2);
+    justify-items: start;
+  }
+  .off .note {
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .tap {
+    min-height: var(--tap);
   }
   .actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--gap-2);
+  }
+  .actions .x-btn {
+    flex: 1 1 auto;
+  }
+  .stop {
+    color: var(--red);
   }
   .total {
     display: grid;
-    gap: var(--space-2);
     justify-items: center;
+    gap: var(--gap-2);
+    text-align: center;
   }
-  .total > :global(.big) {
-    width: 100%;
-  }
+  .cap,
+  .hero,
   .gap {
-    margin: 2px 0 0;
-    font-size: var(--fs-sm);
-    font-weight: 700;
-    color: var(--warn);
-  }
-  .alt {
     margin: 0;
-    font-size: var(--fs-sm);
-    color: var(--text-muted);
   }
+  .hero {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-family: var(--font-display);
+    font-size: var(--fs-num-xl);
+    font-weight: 700;
+    line-height: 1.05;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--primary-strong);
+    filter: var(--text-shadow-deep);
+  }
+  .hero .ge {
+    font-size: var(--fs-num);
+  }
+  .under,
   .chips {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: var(--gap-2);
   }
-  .seg {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
-    gap: 4px;
+  .under :global(select) {
+    min-height: var(--badge-h);
   }
-  .seg :global(.tile) {
-    min-height: 48px;
+  .tiers-seg {
+    margin: 0;
   }
-  .seg b {
-    font-size: var(--ui-title-fs);
+  .tiers-seg > button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 64px;
+    padding: var(--gap-1) 4px;
+  }
+  .tiers-seg .tn {
+    font-size: var(--fs-secondary);
+  }
+  .tiers-seg .tv {
+    font-size: var(--fs-body);
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .seg .miss {
-    font-size: var(--fs-xs);
-    color: var(--warn);
+  .tiers-seg .miss {
+    font-size: var(--fs-secondary);
+    font-weight: 400;
+    color: var(--amber);
+  }
+  .tiers-seg > button[aria-pressed="true"] .miss {
+    color: inherit;
   }
   .legend {
     display: flex;
     justify-content: center;
     flex-wrap: wrap;
-    gap: var(--space-3);
+    gap: var(--gap-2);
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .legend li {
-    --c: var(--line-strong);
-  }
-  .legend .high {
-    --c: var(--danger);
-  }
-  .legend .mid {
-    --c: var(--warn);
-  }
-  .legend .ok {
-    --c: var(--success);
   }
   .legend i {
     display: inline-block;
-    width: 18px;
+    width: 14px;
     height: 4px;
-    margin-right: 6px;
-    vertical-align: middle;
-    background: var(--c);
+    border-radius: 2px;
+    background: currentColor;
   }
   .detail {
     --c: var(--line-strong);
     display: grid;
-    gap: var(--space-2);
-    padding: var(--ui-pad-y) var(--ui-pad-x);
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border-soft);
+    gap: var(--gap-2);
     border-left: 3px solid var(--c);
-    border-radius: var(--ui-radius);
   }
   .detail.high {
-    --c: var(--danger);
+    --c: var(--red);
   }
   .detail.mid {
-    --c: var(--warn);
+    --c: var(--amber);
   }
   .detail.ok {
-    --c: var(--success);
+    --c: var(--good);
   }
   .dn {
     display: grid;
-    font-size: var(--ui-title-fs);
+    gap: 2px;
+    font-size: var(--fs-label);
   }
-  .dn span {
-    font-size: var(--ui-detail-fs);
-    color: var(--ui-detail);
+  .dn > span {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .dn .need {
+    margin-top: var(--gap-1);
   }
   .dn strong.rare {
     color: var(--r-rare);
@@ -655,7 +702,7 @@
   .tiers {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
+    gap: var(--gap-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -665,7 +712,7 @@
     justify-items: center;
     align-content: end;
     gap: 2px;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
   .tiers .bar {
@@ -677,7 +724,7 @@
     background: var(--primary-strong);
   }
   .tiers .tv {
-    font-size: var(--fs-sm);
+    font-size: var(--fs-body);
     font-variant-numeric: tabular-nums;
     color: var(--text);
   }
@@ -694,12 +741,17 @@
   .progress {
     display: grid;
     gap: 4px;
-    font-size: var(--fs-xs);
-    color: var(--accent);
+    font-size: var(--fs-secondary);
+    color: var(--primary-strong);
   }
   .progress progress {
     width: 100%;
     height: 8px;
     accent-color: var(--primary);
+  }
+  .error {
+    margin: 0;
+    font-size: var(--fs-body);
+    color: var(--red);
   }
 </style>

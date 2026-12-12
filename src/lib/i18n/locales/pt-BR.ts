@@ -1656,5 +1656,27 @@ export const ptBR: Catalog = {
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Adicionar chave",
+  "assistant.key.none": "Nenhuma salva",
+  "assistant.key.saved": "Salva",
+  "assistant.passives.label": "Mudanças de passivas",
+  "assistant.progress.label": "Nível e área",
+  "assistant.trade.label": "Buscar no trade",
+  "cost.repriceAll.short": "Precificar de novo",
+  "gear.cancel.short": "Cancelar",
+  "gear.captureAgain.short": "Capturar de novo",
+  "gear.empty.short": "Vazio",
+  "gear.saveSoFar.short": "Salvar",
+  "gear.skip.short": "Pular",
+  "guide.findUpgrade.short": "Melhorar",
+  "telemetry.deleted.short": "Exclusão pedida",
+  "telemetry.prices": "De onde vêm os preços",
+  "telemetry.termsChanged.short": "Termos novos",
+  "terms.craft.short": "Mods dos itens que você checa, sem números",
+  "terms.gameplay.short": "Níveis, atos e mortes do log do jogo",
+  "terms.read": "Ler os termos",
+  "terms.usage.short": "Telas, atalhos e ações que você usa",
+  "update.install.short": "Instalar",
+  "upgrades.how.craft": "Planejar no Craft",
   // ── end sweep 3 ──
 };

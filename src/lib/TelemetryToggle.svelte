@@ -1,5 +1,4 @@
 <script lang="ts">
-  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { formatDate, t } from "./i18n/index.svelte";
   // Opt-in crafting telemetry (issue #68): the visible toggle, the terms screen and, in the
@@ -11,6 +10,8 @@
   import type { TelemetryDataType } from "./domain";
   import TelemetryTerms from "./TelemetryTerms.svelte";
   import LucideIcon from "./ui/LucideIcon.svelte";
+  import Row from "./settings/Row.svelte";
+  import Toggle from "./settings/Toggle.svelte";
 
   interface Props {
     /** Settings view: status, last upload, where crafting odds come from, deletion. */
@@ -81,13 +82,16 @@
     }
   }
 
-  function onToggle(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
+  /** Bumped to redraw the switch off when a click asked to turn it on (that opens the terms). */
+  let flip = $state(0);
+  function onToggle(_checked: boolean) {
     if (on) {
-      void run("turn_off_telemetry");
+      void run("turn_off_telemetry").then((ok) => {
+        if (!ok) flip++;
+      });
     } else {
-      // Never on from the checkbox itself: only after the terms are accepted.
-      input.checked = false;
+      // Never on from the switch itself: only after the terms are accepted.
+      flip++;
       termsOpen = true;
     }
   }
@@ -161,16 +165,16 @@
   {/if}
 {:else}
 <div class="telemetry" class:detailed>
-  <label class="toggle">
-    <input type="checkbox" checked={on} disabled={busy || !status} onchange={onToggle} />
-    {t("telemetry.toggle")}
-  </label>
-  <p class="hint">{t("telemetry.disclosure.short")} <Hint tip={t("telemetry.disclosure")} name={t("common.moreInfo")} /></p>
+  <!-- The Privacidade row (C-ajustes-privacidade): icon, label, (i), the switch; the one-line
+       disclosure stays on screen. Turning it on never happens here: it opens the terms. -->
+  <Row icon="shield-check" label={t("telemetry.toggle")} labelFor="tm-toggle" note={t("telemetry.disclosure.short")} noteId="tm-note">
+    {#snippet more()}{t("telemetry.disclosure")}{/snippet}
+    <span class="x-badge amber"><LucideIcon name="signal" size={16} />{t("settings.tag.sends")}</span>
+    {#key flip}<Toggle id="tm-toggle" checked={on} disabled={busy || !status} describedby="tm-note" onchange={onToggle} />{/key}
+  </Row>
   {#if needsConsent}
-    <p class="hint">
-      {t("telemetry.termsChanged")}
-      <button class="link" onclick={() => (termsOpen = true)}>{t("telemetry.readTerms")}</button>
-    </p>
+    <p class="line"><span class="x-badge amber"><LucideIcon name="triangle-alert" size={16} />{t("telemetry.termsChanged.short")}</span><Hint tip={t("telemetry.termsChanged")} /></p>
+    <button type="button" class="x-chip tap" onclick={() => (termsOpen = true)}><LucideIcon name="file-text" size={18} />{t("telemetry.readTerms")}</button>
   {/if}
 
   {#if termsOpen && status}
@@ -188,41 +192,50 @@
   {/if}
 
   {#if detailed && status}
-    <p class="hint">
+    <p class="line">
       {#if on}
-        {t("telemetry.onSince", { date: status.accepted_at ? formatDate(status.accepted_at) : "?", version: status.terms_version })}
-        {#if status.last_sent_at}{t("telemetry.lastSent", { date: formatDate(status.last_sent_at, { dateStyle: "medium", timeStyle: "short" }) })}{/if}
-        {t("telemetry.types", { types: typeNames })}
-        {#if status.queued}{t("telemetry.queued", { count: status.queued })}{/if}
-        {#if status.queued_events}{t("telemetry.queuedEvents", { count: status.queued_events })}{/if}
+        <span class="x-badge good"><LucideIcon name="check" size={16} />{typeNames}</span>
+        <Hint name={t("common.moreInfo")}>
+          <p>{t("telemetry.onSince", { date: status.accepted_at ? formatDate(status.accepted_at) : "?", version: status.terms_version })}</p>
+          {#if status.last_sent_at}<p>{t("telemetry.lastSent", { date: formatDate(status.last_sent_at, { dateStyle: "medium", timeStyle: "short" }) })}</p>{/if}
+          {#if status.queued}<p>{t("telemetry.queued", { count: status.queued })}</p>{/if}
+          {#if status.queued_events}<p>{t("telemetry.queuedEvents", { count: status.queued_events })}</p>{/if}
+          <p>{t("telemetry.odds", { origin: originText[status.weights_origin] ?? status.weights_origin })}</p>
+        </Hint>
       {:else}
-        {t("telemetry.off")}
+        <span class="x-sec">{t("telemetry.odds", { origin: originText[status.weights_origin] ?? status.weights_origin })}</span>
       {/if}
-      {t("telemetry.odds", { origin: originText[status.weights_origin] ?? status.weights_origin })}
     </p>
-    {#if status.last_error}<p class="hint warn">{status.last_error}</p>{/if}
-    {#if on}
-      <button class="link" disabled={busy} onclick={() => (termsOpen = true)}>{t("telemetry.change")}</button>
-      <button class="link" aria-expanded={dataOpen} onclick={toggleData}>
-        {dataOpen ? t("telemetry.hideData") : t("telemetry.viewData")}
-      </button>
+    {#if status.last_error}<p class="line"><span class="x-badge amber"><LucideIcon name="triangle-alert" size={16} /><span class="ell">{status.last_error}</span></span></p>{/if}
+    {#if on || status.has_install_id}
+      <p class="chips">
+        {#if on}
+          <button type="button" class="x-chip tap" disabled={busy} onclick={() => (termsOpen = true)}><LucideIcon name="sliders-horizontal" size={18} />{t("telemetry.change")}</button>
+          <button type="button" class="x-chip tap" aria-expanded={dataOpen} onclick={toggleData}><LucideIcon name={dataOpen ? "eye-off" : "eye"} size={18} />{dataOpen ? t("telemetry.hideData") : t("telemetry.viewData")}</button>
+        {/if}
+        {#if status.has_install_id}
+          <button type="button" class="x-chip tap del" disabled={busy} onclick={requestDeletion}><LucideIcon name="trash-2" size={18} />{t("telemetry.delete")}</button>
+        {/if}
+      </p>
     {/if}
     {#if dataOpen && on}
       <section class="data" aria-label={t("telemetry.viewData")}>
-        <Hint tip={t("telemetry.dataIntro")} />
-        <IconAction icon="refresh" label={t("telemetry.dataRefresh")} onclick={loadLines} />
+        <p class="line">
+          <Hint tip={t("telemetry.dataIntro")} />
+          <button type="button" class="x-chip" onclick={loadLines}><LucideIcon name="refresh-cw" size={16} />{t("telemetry.dataRefresh")}</button>
+        </p>
         {#if audit}
-          <p class="hint">{t("telemetry.dataEnvelope")}</p>
+          <p class="x-sec">{t("telemetry.dataEnvelope")}</p>
           <code class="envelope">{audit.envelope}</code>
         {/if}
         {#if !audit || audit.lines.length === 0}
-          <p class="hint">{t("telemetry.dataEmpty")}</p>
+          <p class="x-sec">{t("telemetry.dataEmpty")}</p>
         {:else}
-          <p class="hint">{audit.lines.length < audit.total ? t("telemetry.dataShown", { shown: audit.lines.length, total: audit.total }) : t("telemetry.queuedEvents", { count: audit.total })}</p>
+          <p class="x-sec">{audit.lines.length < audit.total ? t("telemetry.dataShown", { shown: audit.lines.length, total: audit.total }) : t("telemetry.queuedEvents", { count: audit.total })}</p>
           <ul class="lines">
             {#each audit.lines as line, i (i)}
               <li>
-                <span class="kind">{t(`telemetry.kind.${line.kind}` as const)}</span>
+                <span class="x-badge kind">{t(`telemetry.kind.${line.kind}` as const)}</span>
                 {#if line.at}<time datetime={new Date(line.at * 1000).toISOString()}>{formatDate(new Date(line.at * 1000).toISOString(), { timeStyle: "medium" })}</time>{/if}
                 <code>{line.json}</code>
               </li>
@@ -231,12 +244,9 @@
         {/if}
       </section>
     {/if}
-    {#if status.has_install_id}
-      <button class="link" disabled={busy} onclick={requestDeletion}>{t("telemetry.delete")}</button>
-    {/if}
-    {#if deleted}<p class="hint">{t("telemetry.deleted")}</p>{/if}
+    {#if deleted}<p class="line"><span class="x-badge good"><LucideIcon name="check" size={16} />{t("telemetry.deleted.short")}</span><Hint tip={t("telemetry.deleted")} /></p>{/if}
   {/if}
-  {#if error}<p class="hint warn" role="alert">{error}</p>{/if}
+  {#if error}<p class="line warn" role="alert">{error}</p>{/if}
 </div>
 {/if}
 
@@ -266,45 +276,62 @@
     min-height: var(--tap);
   }
   .telemetry {
-    margin: 8px 0 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
+    display: grid;
+    gap: var(--gap-2);
+    margin: var(--gap-2) 0 0;
+    font-size: var(--fs-body);
+    color: var(--text-2);
   }
-  .toggle {
+  .line,
+  .chips {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    cursor: pointer;
+    gap: var(--gap-2);
+    margin: 0;
   }
-  .detailed .toggle {
-    font-size: var(--fs-md);
-    color: var(--text);
+  .tap {
+    min-height: var(--tap);
   }
-  .hint {
-    margin: 4px 0;
+  .telemetry > .tap {
+    justify-self: start;
+  }
+  .del {
+    color: var(--red);
   }
   .warn {
-    color: var(--warn);
+    color: var(--amber);
+  }
+  .ell {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .data {
-    margin: 4px 0;
+    display: grid;
+    gap: var(--gap-2);
+  }
+  .data p {
+    margin: 0;
   }
   .envelope {
     display: block;
     font-family: var(--mono, ui-monospace, monospace);
+    font-size: var(--fs-secondary);
     overflow-wrap: anywhere;
     user-select: text;
   }
   .lines {
-    margin: 4px 0;
+    margin: 0;
     padding: 0;
     list-style: none;
     max-height: 40vh;
     overflow-y: auto;
     user-select: text;
+    font-size: var(--fs-secondary);
   }
   .lines li {
-    padding: 3px 0;
+    padding: var(--gap-1) 0;
     border-top: 1px solid var(--line);
   }
   .lines code {
@@ -315,8 +342,5 @@
   }
   .kind {
     margin-right: 6px;
-    color: var(--accent);
-    text-transform: uppercase;
-    font-size: var(--fs-xs);
   }
 </style>

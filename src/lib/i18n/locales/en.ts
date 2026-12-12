@@ -1656,6 +1656,28 @@ export const en = {
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Add a key",
+  "assistant.key.none": "None saved",
+  "assistant.key.saved": "Saved",
+  "assistant.passives.label": "Passive changes",
+  "assistant.progress.label": "Level and area",
+  "assistant.trade.label": "Trade searches",
+  "cost.repriceAll.short": "Price again",
+  "gear.cancel.short": "Cancel",
+  "gear.captureAgain.short": "Capture again",
+  "gear.empty.short": "Empty",
+  "gear.saveSoFar.short": "Save",
+  "gear.skip.short": "Skip",
+  "guide.findUpgrade.short": "Upgrade",
+  "telemetry.deleted.short": "Deletion requested",
+  "telemetry.prices": "Where prices come from",
+  "telemetry.termsChanged.short": "New terms",
+  "terms.craft.short": "Mods of the items you check, no numbers",
+  "terms.gameplay.short": "Levels, acts and deaths from the game log",
+  "terms.read": "Read the terms",
+  "terms.usage.short": "Screens, hotkeys and actions you use",
+  "update.install.short": "Install",
+  "upgrades.how.craft": "Plan in Craft",
   // ── end sweep 3 ──
 } satisfies Record<string, Message>;
 

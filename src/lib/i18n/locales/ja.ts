@@ -1656,5 +1656,27 @@ export const ja: Catalog = {
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "キーを追加",
+  "assistant.key.none": "未保存",
+  "assistant.key.saved": "保存済み",
+  "assistant.passives.label": "パッシブの変更",
+  "assistant.progress.label": "レベルとエリア",
+  "assistant.trade.label": "トレード検索",
+  "cost.repriceAll.short": "再評価",
+  "gear.cancel.short": "キャンセル",
+  "gear.captureAgain.short": "再取得",
+  "gear.empty.short": "空",
+  "gear.saveSoFar.short": "保存",
+  "gear.skip.short": "スキップ",
+  "guide.findUpgrade.short": "強化",
+  "telemetry.deleted.short": "削除を依頼済み",
+  "telemetry.prices": "価格の出どころ",
+  "telemetry.termsChanged.short": "新しい規約",
+  "terms.craft.short": "チェックしたアイテムのMod（数値なし）",
+  "terms.gameplay.short": "ゲームログのレベル・章・死亡",
+  "terms.read": "規約を読む",
+  "terms.usage.short": "使う画面・ホットキー・操作",
+  "update.install.short": "インストール",
+  "upgrades.how.craft": "クラフトで計画",
   // ── end sweep 3 ──
 };

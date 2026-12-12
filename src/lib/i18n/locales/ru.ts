@@ -1656,5 +1656,27 @@ export const ru: Catalog = {
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Добавить ключ",
+  "assistant.key.none": "Не сохранён",
+  "assistant.key.saved": "Сохранён",
+  "assistant.passives.label": "Изменения пассивок",
+  "assistant.progress.label": "Уровень и зона",
+  "assistant.trade.label": "Поиск на трейде",
+  "cost.repriceAll.short": "Оценить заново",
+  "gear.cancel.short": "Отмена",
+  "gear.captureAgain.short": "Снять заново",
+  "gear.empty.short": "Пусто",
+  "gear.saveSoFar.short": "Сохранить",
+  "gear.skip.short": "Пропустить",
+  "guide.findUpgrade.short": "Улучшить",
+  "telemetry.deleted.short": "Удаление запрошено",
+  "telemetry.prices": "Откуда берутся цены",
+  "telemetry.termsChanged.short": "Новые условия",
+  "terms.craft.short": "Моды проверенных предметов, без чисел",
+  "terms.gameplay.short": "Уровни, акты и смерти из лога игры",
+  "terms.read": "Прочитать условия",
+  "terms.usage.short": "Экраны, клавиши и действия, которые вы используете",
+  "update.install.short": "Установить",
+  "upgrades.how.craft": "План в Craft",
   // ── end sweep 3 ──
 };

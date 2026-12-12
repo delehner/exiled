@@ -3,6 +3,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import type { TelemetryDataType } from "./domain";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import type { LucideName } from "./ui/lucide";
+  import Toggle from "./settings/Toggle.svelte";
   // The telemetry terms screen (issue #68, change `usage-telemetry`). Shown every time telemetry
   // is turned on or changed. One toggle per kind of data, all off by default; accepting needs at
   // least one. Changing what is collected means a new `domain::telemetry::TERMS_VERSION` and new
@@ -26,10 +29,10 @@
 
   let { version, offered, granted = [], installId, canDelete = false, busy = false, onaccept, ondecline, ondelete }: Props = $props();
 
-  const KINDS: Record<TelemetryDataType, { title: MessageKey; text: MessageKey }> = {
-    crafting_outcomes: { title: "terms.craft.title", text: "terms.craft.text" },
-    app_usage: { title: "terms.usage.title", text: "terms.usage.text" },
-    gameplay: { title: "terms.gameplay.title", text: "terms.gameplay.text" },
+  const KINDS: Record<TelemetryDataType, { title: MessageKey; short: MessageKey; text: MessageKey; icon: LucideName }> = {
+    crafting_outcomes: { title: "terms.craft.title", short: "terms.craft.short", text: "terms.craft.text", icon: "hammer" },
+    app_usage: { title: "terms.usage.title", short: "terms.usage.short", text: "terms.usage.text", icon: "mouse-pointer-2" },
+    gameplay: { title: "terms.gameplay.title", short: "terms.gameplay.short", text: "terms.gameplay.text", icon: "gamepad-2" },
   };
 
   // Everything off unless the player already accepted these terms and is changing the choice.
@@ -56,136 +59,189 @@
 </script>
 
 <div class="terms" role="dialog" aria-modal="false" aria-labelledby="telemetry-terms-title">
-  <h3 id="telemetry-terms-title">{t("terms.title", { version })}</h3>
-  <p class="intro">{t("terms.intro")}</p>
-  <p class="disclosure">{t("telemetry.disclosure")}</p>
+  <h3 id="telemetry-terms-title" class="x-cap">{t("terms.title", { version })}</h3>
+  <p class="intro">{t("telemetry.disclosure.short")}</p>
 
-  <h4>{t("terms.collected")}</h4>
-  <ul class="kinds">
+  <!-- One row per kind of data, off by default (spec usage-telemetry): icon, name, one line,
+       the switch. The full terms are one click away, below. -->
+  <ul class="kinds" aria-label={t("terms.collected")}>
     {#each offered as kind (kind)}
       <li>
-        <label class="kind">
-          <input
-            type="checkbox"
-            checked={chosen.includes(kind)}
-            disabled={busy}
-            onchange={(e) => toggle(kind, e.currentTarget.checked)}
-          />
-          <span class="kind-title">{t(KINDS[kind].title)}</span>
+        <span class="ico"><LucideIcon name={KINDS[kind].icon} size={22} /></span>
+        <label class="lbl" for="tt-{kind}">
+          <span class="kt">{t(KINDS[kind].title)}</span>
+          <span class="ks">{t(KINDS[kind].short)}</span>
         </label>
-        <p class="kind-text">{t(KINDS[kind].text)}</p>
+        <Toggle id="tt-{kind}" checked={chosen.includes(kind)} disabled={busy} onchange={(on) => toggle(kind, on)} />
       </li>
     {/each}
   </ul>
-  <p>{t("terms.collected.install")}</p>
 
-  <h4>{t("terms.never")}</h4>
-  <p>{t("terms.never.text")}</p>
-
-  <h4>{t("terms.why")}</h4>
-  <p>{t("terms.why.text")}</p>
-
-  <h4>{t("terms.where")}</h4>
-  <p>{t("terms.where.text")}</p>
-
-  <h4>{t("terms.off")}</h4>
-  <p>{t("terms.off.text")}</p>
+  <details class="full">
+    <summary class="x-chip"><LucideIcon name="file-text" size={18} />{t("terms.read")}<LucideIcon name="chevron-down" size={16} /></summary>
+    <div class="body">
+      <p>{t("terms.intro")}</p>
+      <p class="disclosure">{t("telemetry.disclosure")}</p>
+      <h4>{t("terms.collected")}</h4>
+      {#each offered as kind (kind)}
+        <p><b>{t(KINDS[kind].title)}</b>: {t(KINDS[kind].text)}</p>
+      {/each}
+      <p>{t("terms.collected.install")}</p>
+      <h4>{t("terms.never")}</h4>
+      <p>{t("terms.never.text")}</p>
+      <h4>{t("terms.why")}</h4>
+      <p>{t("terms.why.text")}</p>
+      <h4>{t("terms.where")}</h4>
+      <p>{t("terms.where.text")}</p>
+      <h4>{t("terms.off")}</h4>
+      <p>{t("terms.off.text")}</p>
+      <h4>{t("terms.without")}</h4>
+      <p>{t("terms.without.text")}</p>
+    </div>
+  </details>
 
   {#if installId}
-    <h4 id="telemetry-id-label">{t("terms.id.label")}</h4>
     <div class="id-row">
-      <code class="id" aria-labelledby="telemetry-id-label">{installId}</code>
-      <button disabled={busy} onclick={copyId}>{copied ? t("terms.id.copied") : t("terms.id.copy")}</button>
+      <span class="ico"><LucideIcon name="key-round" size={22} /></span>
+      <span class="lbl">
+        <span class="kt" id="telemetry-id-label">{t("terms.id.label")}</span>
+        <code class="id" aria-labelledby="telemetry-id-label">{installId}</code>
+      </span>
+      <button type="button" class="x-chip tap" disabled={busy} onclick={copyId}><LucideIcon name={copied ? "check" : "copy"} size={18} />{copied ? t("terms.id.copied") : t("terms.id.copy")}</button>
     </div>
     <p class="note">{t("terms.id.note")}</p>
     {#if copyError}<p class="warn" role="alert">{copyError}</p>{/if}
     {#if canDelete && ondelete}
-      <button class="link" disabled={busy} onclick={ondelete}>{t("telemetry.delete")}</button>
+      <button type="button" class="x-chip tap del" disabled={busy} onclick={ondelete}><LucideIcon name="trash-2" size={18} />{t("telemetry.delete")}</button>
     {/if}
   {/if}
 
-  <h4>{t("terms.without")}</h4>
-  <p>{t("terms.without.text")}</p>
-
   {#if !anyChosen}<p class="note" id="telemetry-pick">{t("terms.pickOne")}</p>{/if}
   <div class="actions">
-    <button class="accept" disabled={busy || !anyChosen} aria-describedby={anyChosen ? undefined : "telemetry-pick"} onclick={() => onaccept([...chosen])}>
-      {t("terms.accept")}
+    <button type="button" class="x-btn" disabled={busy || !anyChosen} aria-describedby={anyChosen ? undefined : "telemetry-pick"} onclick={() => onaccept([...chosen])}>
+      <LucideIcon name="check" size={20} />{t("terms.accept")}
     </button>
-    <button disabled={busy} onclick={ondecline}>{t("terms.decline")}</button>
+    <button type="button" class="x-chip tap" disabled={busy} onclick={ondecline}>{t("terms.decline")}</button>
   </div>
 </div>
 
 <style>
   .terms {
-    margin: 6px 0;
-    padding: 8px 10px;
-    max-height: 60vh;
-    overflow-y: auto;
+    display: grid;
+    gap: var(--gap-3);
+    margin: var(--gap-3) 0 0;
+    padding: var(--gap-3) var(--gap-4);
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    font-size: var(--fs-sm);
+    border-radius: var(--card-radius);
+    font-size: var(--fs-body);
     user-select: text;
+  }
+  h3.x-cap {
+    margin: 0;
+    padding: 0;
+    background: none;
   }
   p,
   ul {
     margin: 0;
   }
+  .intro,
+  .note {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
   .kinds {
     padding: 0;
     list-style: none;
   }
-  .kinds li {
-    margin: 0 0 8px;
-  }
-  .kind {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .kind-text {
-    margin: 2px 0 0 22px;
-    color: var(--text-muted);
-  }
-  .disclosure {
-    margin: 4px 0;
-    padding: 4px 6px;
-    border-left: 2px solid var(--accent);
-    color: var(--text);
-  }
-  .note {
-    color: var(--text-muted);
-    margin: 4px 0;
-  }
-  .warn {
-    color: var(--warn);
-  }
+  .kinds li,
   .id-row {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--gap-3);
+    min-height: 52px;
+    padding: var(--gap-1) 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .ico {
+    flex: none;
+    display: inline-grid;
+    color: var(--primary-strong);
+  }
+  .lbl {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .kt {
+    font-size: var(--fs-label);
+    color: var(--text);
+  }
+  .ks {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .full summary {
+    display: inline-flex;
+    min-height: var(--tap);
+    cursor: pointer;
+    list-style: none;
+  }
+  .full summary::-webkit-details-marker {
+    display: none;
+  }
+  .full summary > :global(svg:last-child) {
+    color: var(--text-muted);
+    transition: transform var(--dur) ease;
+  }
+  .full[open] summary > :global(svg:last-child) {
+    transform: rotate(180deg);
+  }
+  .body {
+    display: grid;
+    gap: var(--gap-2);
+    max-height: 50vh;
+    margin-top: var(--gap-2);
+    padding-right: 4px;
+    overflow-y: auto;
+    font-size: var(--fs-secondary);
+    color: var(--text-2);
+  }
+  .body h4 {
+    margin: var(--gap-2) 0 0;
+    font-size: var(--fs-body);
+    color: var(--primary-strong);
+  }
+  .disclosure {
+    padding-left: var(--gap-2);
+    border-left: 2px solid var(--primary);
+    color: var(--text);
+  }
+  .warn {
+    color: var(--amber);
   }
   .id {
     font-family: var(--mono, ui-monospace, monospace);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     overflow-wrap: anywhere;
+    color: var(--text-2);
+  }
+  .tap {
+    min-height: var(--tap);
+  }
+  .del {
+    justify-self: start;
+    color: var(--red);
   }
   .actions {
-    position: sticky;
-    bottom: -8px;
-    display: flex;
-    gap: 8px;
-    margin: 10px -10px -8px;
-    padding: 8px 10px;
-    background: var(--surface);
-    border-top: 1px solid var(--line);
+    display: grid;
+    gap: var(--gap-2);
   }
-  .accept {
-    color: var(--accent);
+  .actions .x-chip {
+    justify-self: center;
   }
 </style>

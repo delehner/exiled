@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatNumber, t } from "./i18n/index.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
 
   // One stat as a bullet bar: the candidate's value as the fill, the current value as a tick and
   // the build's target as a bracket. The fill is green once the target is reached. The numbers are
@@ -24,7 +25,7 @@
     <span class="nums"
       >{fmt(current)} → {fmt(candidate)}{#if target !== null}{" "}<span class="want">({t("upgrades.wants", { value: fmt(target) })})</span>{/if}</span
     >
-    <span class="mark" aria-hidden="true">{met ? "✓" : worse ? "▼" : ""}</span>
+    <span class="mark" aria-hidden="true">{#if met}<LucideIcon name="check" size={16} />{:else if worse}<LucideIcon name="trending-down" size={16} />{/if}</span>
   </p>
   <div class="track" aria-hidden="true">
     <span class="fill" style:width={pct(candidate)}></span>
@@ -36,13 +37,13 @@
 <style>
   .bullet {
     --c: var(--primary);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
   }
   .bullet.met {
-    --c: var(--success);
+    --c: var(--good);
   }
   .bullet.worse {
-    --c: var(--danger);
+    --c: var(--red);
   }
   .line {
     display: flex;
@@ -55,7 +56,8 @@
     flex: 1 1 8em;
     min-width: 0;
     overflow-wrap: anywhere;
-    color: var(--r-magic);
+    font-size: var(--fs-body);
+    color: var(--text);
   }
   .nums {
     font-variant-numeric: tabular-nums;
@@ -64,13 +66,15 @@
     color: var(--text-muted);
   }
   .mark {
-    min-width: 1ch;
+    display: inline-flex;
+    align-items: center;
+    min-width: 16px;
     color: var(--c);
   }
   .track {
     position: relative;
     height: 8px;
-    margin-top: 2px;
+    margin-top: 4px;
     background: var(--surface-sunken);
     border: 1px solid var(--line);
     border-radius: 2px;
@@ -92,6 +96,6 @@
     border-left: 2px solid var(--text);
   }
   .tgt {
-    border-left: 2px dashed var(--info);
+    border-left: 2px dashed var(--primary-strong);
   }
 </style>

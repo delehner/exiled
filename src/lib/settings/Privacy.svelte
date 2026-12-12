@@ -11,6 +11,7 @@
   import LucideIcon from "../ui/LucideIcon.svelte";
   import Row from "./Row.svelte";
   import Toggle from "./Toggle.svelte";
+  import Hint from "../Hint.svelte";
   import type { SectionProps } from "./sections";
 
   let { settings, loaded, save }: SectionProps = $props();
@@ -64,7 +65,12 @@
 <h3 class="x-title">{t("settings.telemetry")}</h3>
 <TelemetryToggle detailed />
 
-<p class="disclosure"><LucideIcon name="info" size={18} /><span>{t("settings.prices.disclosure")}</span></p>
+<!-- Where prices come from: a row with its (i), like the other Privacidade rows. -->
+<div class="prices">
+  <LucideIcon name="coins" size={22} />
+  <span class="pl">{t("telemetry.prices")}</span>
+  <Hint name={t("common.moreInfo")}>{t("settings.prices.disclosure")}</Hint>
+</div>
 
 <style>
   .x-title {
@@ -72,15 +78,22 @@
     padding: 0;
     background: none;
   }
-  .disclosure {
+  .prices {
     display: flex;
-    gap: var(--gap-2);
-    margin: var(--gap-4) 0 0;
-    font-size: var(--fs-secondary);
-    color: var(--text-muted);
+    align-items: center;
+    gap: var(--gap-3);
+    min-height: 52px;
+    margin-top: var(--gap-2);
+    border-top: 1px solid var(--line-soft);
   }
-  .disclosure :global(svg) {
+  .prices > :global(svg) {
     flex: none;
-    margin-top: 2px;
+    color: var(--primary-strong);
+  }
+  .pl {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-label);
+    color: var(--text);
   }
 </style>

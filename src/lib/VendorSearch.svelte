@@ -12,6 +12,8 @@
   // the screen and starts no trade search here.
   import { invoke } from "@tauri-apps/api/core";
   import type { VendorPreset, VendorSearch } from "./domain";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import Toggle from "./settings/Toggle.svelte";
 
   const PRESETS: { id: VendorPreset; label: MessageKey }[] = [
     { id: "upgrades", label: "vendor.preset.upgrades" },
@@ -76,13 +78,15 @@
 </script>
 
 <section class="vendor" aria-labelledby="vendor-title">
-  <h3 id="vendor-title">{t("vendor.title")} <Hint tip={t("vendor.intro")} /></h3>
-  <div class="presets" role="radiogroup" aria-label={t("vendor.search")}>
+  <div class="head">
+    <h3 id="vendor-title" class="x-cap">{t("vendor.title")}</h3>
+    <Hint tip={t("vendor.intro")} />
+  </div>
+  <div class="x-seg presets" role="group" aria-label={t("vendor.search")}>
     {#each PRESETS as p (p.id)}
       <button
-        role="radio"
-        aria-checked={preset === p.id}
-        class:active={preset === p.id}
+        type="button"
+        aria-pressed={preset === p.id}
         onclick={() => {
           preset = p.id;
           copied = false;
@@ -93,24 +97,29 @@
 
   {#if search}
     {#if search.text}
+      <code>{search.text}</code>
       <div class="result">
-        <code>{search.text}</code>
-        <button class="primary" onclick={copy} disabled={busy}>{copied ? t("vendor.copied") : t("vendor.copy")}</button>
+        <button type="button" class="x-chip tap" onclick={copy} disabled={busy}><LucideIcon name={copied ? "check" : "copy"} size={18} />{copied ? t("vendor.copied") : t("vendor.copy")}</button>
+        <span class="x-sec">{t("vendor.characters", { length: search.length, limit: search.limit })}</span>
       </div>
-      <p class="muted">{t("vendor.characters", { length: search.length, limit: search.limit })}</p>
     {/if}
-    {#each search.notes as note, i (i)}<p class="muted">{textOf(search.note_texts?.[i], note)}</p>{/each}
+    {#each search.notes as note, i (i)}<p class="x-sec">{textOf(search.note_texts?.[i], note)}</p>{/each}
     {#if search.terms.length}
+      <!-- Each term a row like Ajustes (label, where it applies, the switch on the right). -->
       <ul class="terms" aria-label={t("vendor.terms")}>
         {#each search.terms as term (term.id)}
-          <li class:dim={term.status !== "included"}>
-            <label title={term.pattern}>
-              <input type="checkbox" checked={term.status !== "off"} onchange={() => toggle(term.id)} />
-              {term.label}
-              {#if term.role === "all"}<span class="tag">{t("vendor.filter")}</span>{/if}
-              {#if term.slots.length && term.role === "any"}<span class="slots">{term.slots.map(slotName).join(", ")}</span>{/if}
-              {#if STATUS[term.status]}<span class="tag">{t(STATUS[term.status])}</span>{/if}
+          <li class:dim={term.status !== "included"} title={term.pattern}>
+            <label class="lbl" for="vt-{term.id}">
+              <span class="name">{term.label}</span>
+              {#if (term.slots.length && term.role === "any") || term.role === "all" || STATUS[term.status]}
+                <span class="meta">
+                  {#if term.slots.length && term.role === "any"}<span class="x-sec">{term.slots.map(slotName).join(", ")}</span>{/if}
+                  {#if term.role === "all"}<span class="x-badge"><LucideIcon name="funnel" size={14} />{t("vendor.filter")}</span>{/if}
+                  {#if STATUS[term.status]}<span class="x-badge amber">{t(STATUS[term.status])}</span>{/if}
+                </span>
+              {/if}
             </label>
+            <Toggle id="vt-{term.id}" checked={term.status !== "off"} onchange={() => toggle(term.id)} />
           </li>
         {/each}
       </ul>
@@ -121,69 +130,82 @@
 
 <style>
   .vendor {
-    margin-top: 12px;
-    padding-top: 6px;
-    border-top: 1px solid var(--line);
+    display: grid;
+    gap: var(--gap-2);
+    margin-top: var(--gap-3);
+    font-size: var(--fs-body);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  h3.x-cap {
+    margin: 0;
+    padding: 0;
+    background: none;
   }
   .presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 6px 0;
+    margin: 0;
   }
-  .presets button,
-  .result button {
-    padding: 1px 6px;
-    font: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text-muted);
-    background: none;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    cursor: pointer;
-  }
-  .presets button.active,
-  .result button.primary {
-    color: var(--accent);
-    border-color: var(--line-strong);
-    background: var(--surface-active);
+  p {
+    margin: 0;
   }
   .result {
     display: flex;
-    align-items: flex-start;
-    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  .tap {
+    min-height: var(--tap);
   }
   code {
-    flex: 1;
-    padding: 4px 6px;
-    font-size: var(--fs-xs);
+    display: block;
+    padding: var(--gap-2) var(--gap-3);
+    font-size: var(--fs-secondary);
     word-break: break-all;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    color: var(--text);
+    background: var(--surface-sunken);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
     user-select: text;
   }
   .terms {
     list-style: none;
-    margin: 4px 0;
+    margin: 0;
     padding: 0;
-    font-size: var(--fs-sm);
   }
   .terms li {
-    margin: 2px 0;
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    min-height: 52px;
+    padding: var(--gap-1) 0;
+    border-bottom: 1px solid var(--line-soft);
   }
-  .terms li.dim {
-    color: var(--text-faint);
-  }
-  .slots,
-  .tag {
-    margin-left: 4px;
-    font-size: var(--fs-2xs);
+  .terms li.dim .name {
     color: var(--text-muted);
   }
-  .tag {
-    padding: 0 4px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+  .lbl {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .name {
+    font-size: var(--fs-body);
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-1) var(--gap-2);
+  }
+  .error {
+    color: var(--red);
   }
 </style>

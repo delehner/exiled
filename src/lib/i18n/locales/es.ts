@@ -1656,5 +1656,27 @@ export const es: Catalog = {
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Añadir clave",
+  "assistant.key.none": "Ninguna guardada",
+  "assistant.key.saved": "Guardada",
+  "assistant.passives.label": "Cambios de pasivas",
+  "assistant.progress.label": "Nivel y zona",
+  "assistant.trade.label": "Buscar en el trade",
+  "cost.repriceAll.short": "Tasar de nuevo",
+  "gear.cancel.short": "Cancelar",
+  "gear.captureAgain.short": "Capturar de nuevo",
+  "gear.empty.short": "Vacío",
+  "gear.saveSoFar.short": "Guardar",
+  "gear.skip.short": "Saltar",
+  "guide.findUpgrade.short": "Mejorar",
+  "telemetry.deleted.short": "Borrado solicitado",
+  "telemetry.prices": "De dónde vienen los precios",
+  "telemetry.termsChanged.short": "Términos nuevos",
+  "terms.craft.short": "Mods de los objetos que consultas, sin números",
+  "terms.gameplay.short": "Niveles, actos y muertes del registro del juego",
+  "terms.read": "Leer los términos",
+  "terms.usage.short": "Pantallas, atajos y acciones que usas",
+  "update.install.short": "Instalar",
+  "upgrades.how.craft": "Planear en Craft",
   // ── end sweep 3 ──
 };

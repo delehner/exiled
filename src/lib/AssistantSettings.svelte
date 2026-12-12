@@ -1,16 +1,14 @@
 <script lang="ts">
   import ConfirmAction from "./ui/ConfirmAction.svelte";
-  import IconAction from "./ui/IconAction.svelte";
-  import Section from "./ui/Section.svelte";
-  import Hint from "./Hint.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import Row from "./settings/Row.svelte";
+  import Toggle from "./settings/Toggle.svelte";
   import { t, type MessageKey } from "./i18n/index.svelte";
   // The assistant's section of the settings: the player's own API key (BYOK, kept in the
   // Windows Credential Manager by the Rust side; this view never reads it back), the
   // model, and the two opt-ins, both off by default (ADR 0009).
   import { invoke } from "@tauri-apps/api/core";
   import type { Settings } from "./types";
-  import Chip from "./ui/Chip.svelte";
-  import Setting from "./Setting.svelte";
 
   interface Props {
     settings: Settings;
@@ -83,40 +81,42 @@
   }
 </script>
 
-<Section id="assistant-title" title={t("assistant.title")} />
-<div role="group" aria-labelledby="assistant-title">
-  <p class="note">{t("assistant.intro.short")} <Hint tip={t("assistant.intro")} name={t("common.moreInfo")} /></p>
-
-  <div class="row">
+<!-- Ajustes › IA like Privacidade (C-ajustes-privacidade): one row per setting, icon, label, the
+     control on the right, the "envia dados" badge and one line of what it sends. -->
+<h3 id="assistant-title" class="x-title">{t("assistant.title")}</h3>
+<div class="ai" role="group" aria-labelledby="assistant-title">
+  <Row icon="lock" label={t("assistant.apiKey")} labelFor={hasKey === false ? "ai-key" : undefined} note={t("assistant.intro.short")} noteId="ai-key-note">
+    {#snippet more()}{t("assistant.intro")}{/snippet}
     {#if hasKey === null}
-      <span class="muted">{t("assistant.checkingKey")}</span>
+      <span class="x-sec">{t("assistant.checkingKey")}</span>
     {:else if hasKey}
-      <span>{t("assistant.keySaved")}</span>
+      <span class="x-badge good"><LucideIcon name="check" size={16} />{t("assistant.key.saved")}</span>
       <ConfirmAction label={t("assistant.removeKey")} disabled={busy} testid="remove-key" onconfirm={removeKey} />
     {:else}
-      <span class="muted">{t("assistant.noKey")}</span>
-      <IconAction icon="external" label={t("assistant.getKey")} onclick={openKeysPage} />
+      <span class="x-badge amber"><LucideIcon name="key-round" size={16} />{t("assistant.key.none")}</span>
     {/if}
-  </div>
+  </Row>
   {#if hasKey === false}
-    <label class="row path">
-      {t("assistant.apiKey")}
+    <div class="keyin">
       <input
+        id="ai-key"
         type="password"
         bind:value={keyInput}
         disabled={busy}
         autocomplete="off"
         spellcheck="false"
+        aria-describedby="ai-key-note"
         placeholder={t("assistant.pasteKey")}
         onkeydown={(e) => e.key === "Enter" && saveKey()}
       />
-      <IconAction icon="check" tone="ok" label={t("assistant.save")} disabled={busy || !keyInput.trim()} onclick={saveKey} />
-    </label>
+      <button type="button" class="x-chip tap" disabled={busy || !keyInput.trim()} onclick={saveKey}><LucideIcon name="check" size={18} />{t("assistant.save")}</button>
+      <button type="button" class="x-chip tap" onclick={openKeysPage}><LucideIcon name="external-link" size={18} />{t("assistant.getKey")}</button>
+    </div>
   {/if}
 
-  <label class="row path">
-    {t("assistant.model")}
+  <Row icon="bot" label={t("assistant.model")} labelFor="ai-model">
     <input
+      id="ai-model"
       type="text"
       list="assistant-models"
       bind:value={modelInput}
@@ -125,75 +125,61 @@
       placeholder="claude-sonnet-5-5"
       spellcheck="false"
     />
-  </label>
+  </Row>
   <datalist id="assistant-models">
     {#each MODELS as model (model.id)}<option value={model.id}>{t(model.label)}</option>{/each}
   </datalist>
 
-  <Setting visible id="assistant-trade-note" short={t("assistant.trade.short")}>
-    <label class="row">
-      <input
-        aria-describedby="assistant-trade-note"
-        type="checkbox"
-        checked={settings.assistant_trade}
-        disabled={!loaded}
-        onchange={(e) => save({ ...settings, assistant_trade: e.currentTarget.checked })}
-      />
-      {t("assistant.trade")}
-      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
-    </label>
-    {#snippet note()}{t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
-  </Setting>
+  <Row icon="search" label={t("assistant.trade.label")} labelFor="ai-trade" note={t("assistant.trade.short")} noteId="assistant-trade-note">
+    {#snippet more()}{t("assistant.trade")}. {t("assistant.trade.note")}{#if !settings.trade_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+    {@render sends()}
+    <Toggle id="ai-trade" checked={settings.assistant_trade} disabled={!loaded} describedby="assistant-trade-note" onchange={(on) => save({ ...settings, assistant_trade: on })} />
+  </Row>
 
-  <Setting visible id="assistant-progress-note" short={t("assistant.progress.short")}>
-    <label class="row">
-      <input
-        aria-describedby="assistant-progress-note"
-        type="checkbox"
-        checked={settings.assistant_share_progress}
-        disabled={!loaded}
-        onchange={(e) => save({ ...settings, assistant_share_progress: e.currentTarget.checked })}
-      />
-      {t("assistant.progress")}
-      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
-    </label>
-    {#snippet note()}{t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
-  </Setting>
+  <Row icon="map" label={t("assistant.progress.label")} labelFor="ai-progress" note={t("assistant.progress.short")} noteId="assistant-progress-note">
+    {#snippet more()}{t("assistant.progress")}. {t("assistant.progress.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+    {@render sends()}
+    <Toggle id="ai-progress" checked={settings.assistant_share_progress} disabled={!loaded} describedby="assistant-progress-note" onchange={(on) => save({ ...settings, assistant_share_progress: on })} />
+  </Row>
 
-  <Setting visible id="assistant-passives-note" short={t("assistant.passives.short")}>
-    <label class="row">
-      <input
-        aria-describedby="assistant-passives-note"
-        type="checkbox"
-        checked={settings.assistant_share_passives}
-        disabled={!loaded}
-        onchange={(e) => save({ ...settings, assistant_share_passives: e.currentTarget.checked })}
-      />
-      {t("assistant.passives")}
-      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
-    </label>
-    {#snippet note()}{t("assistant.passives.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
-  </Setting>
+  <Row icon="network" label={t("assistant.passives.label")} labelFor="ai-passives" note={t("assistant.passives.short")} noteId="assistant-passives-note">
+    {#snippet more()}{t("assistant.passives")}. {t("assistant.passives.note")}{#if !settings.log_enabled}{" "}{t("assistant.itIsOff")}{/if}{/snippet}
+    {@render sends()}
+    <Toggle id="ai-passives" checked={settings.assistant_share_passives} disabled={!loaded} describedby="assistant-passives-note" onchange={(on) => save({ ...settings, assistant_share_passives: on })} />
+  </Row>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 
+{#snippet sends()}<span class="x-badge amber"><LucideIcon name="signal" size={16} />{t("settings.tag.sends")}</span>{/snippet}
+
 <style>
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 4px 0;
+  .x-title {
+    margin: var(--gap-3) 0 var(--gap-2);
+    padding: 0;
+    background: none;
   }
-  .path input {
-    flex: 1;
+  .keyin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+    padding: var(--gap-2) 0 var(--gap-2) 34px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .keyin input {
+    flex: 1 1 100%;
     min-width: 0;
-    padding: 1px 4px;
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: inherit;
-    background: var(--surface-sunken);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
+  .tap {
+    min-height: var(--tap);
+  }
+  #ai-model {
+    width: 12em;
+  }
+  .error {
+    color: var(--red);
   }
 </style>

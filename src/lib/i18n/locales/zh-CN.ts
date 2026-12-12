@@ -1656,5 +1656,27 @@ export const zhCN: Catalog = {
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "添加密钥",
+  "assistant.key.none": "未保存",
+  "assistant.key.saved": "已保存",
+  "assistant.passives.label": "天赋变化",
+  "assistant.progress.label": "等级和区域",
+  "assistant.trade.label": "交易搜索",
+  "cost.repriceAll.short": "重新估价",
+  "gear.cancel.short": "取消",
+  "gear.captureAgain.short": "重新采集",
+  "gear.empty.short": "空",
+  "gear.saveSoFar.short": "保存",
+  "gear.skip.short": "跳过",
+  "guide.findUpgrade.short": "升级",
+  "telemetry.deleted.short": "已请求删除",
+  "telemetry.prices": "价格来源",
+  "telemetry.termsChanged.short": "新条款",
+  "terms.craft.short": "你查询物品的词缀，不含数值",
+  "terms.gameplay.short": "游戏日志中的等级、章节和死亡",
+  "terms.read": "阅读条款",
+  "terms.usage.short": "你使用的界面、快捷键和操作",
+  "update.install.short": "安装",
+  "upgrades.how.craft": "在制作中规划",
   // ── end sweep 3 ──
 };
