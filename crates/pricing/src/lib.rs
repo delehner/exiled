@@ -33,8 +33,8 @@ pub use filters::{GroupFilter, RangeFilter, StatFilter, ToggleFilter, TradeFilte
 pub use page::{ListedMod, ListingsPage, SellerStatus, TradeListing};
 pub use units::{CurrencyRates, PriceLists, UnitPrefs, UnitView};
 pub use wealth::{
-    EquippedSlot, GearSource, GearValue, HeldCount, LeagueWealth, StackMode, WealthLog,
-    WealthSnapshot, run_prices, wealth_currencies,
+    CharacterSlots, EquippedSlot, GearSource, GearValue, HeldCount, LeagueGear, LeagueWealth,
+    StackMode, WealthLog, WealthSnapshot, run_prices, wealth_currencies,
 };
 
 use std::collections::HashMap;

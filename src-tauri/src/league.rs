@@ -29,6 +29,9 @@ pub(crate) fn apply(state: &Arc<State>, league: Option<String>) {
         return;
     }
     state.forget_last_price();
+    // Profiles belong to a league (change `character-profiles`): another league's active
+    // profile goes, with its build and gear.
+    state.gear.resync(state);
     match state.pricer.league_setting() {
         Some(name) => log::info!("league set to {name}"),
         None => log::info!("league set to the current league"),
@@ -145,6 +148,8 @@ async fn refresh(state: &Arc<State>) {
         Err(e) => log::warn!("league list: no source answered ({e}); the last list is kept"),
     }
     save_ended(state).await;
+    // The detected league may have changed with the list.
+    state.gear.resync(state);
 }
 
 /// A league set in Settings that the trade site no longer lists went back to automatic in

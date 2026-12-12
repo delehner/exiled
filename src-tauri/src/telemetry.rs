@@ -952,7 +952,7 @@ pub fn on_hotkey(app: &AppHandle, action: hotkey::Action) {
         hotkey::Action::ClickThrough => HotkeyAction::ClickThrough,
         hotkey::Action::VendorSearch => HotkeyAction::VendorSearch,
         // Not in the telemetry allowlist (`domain::telemetry::events`): not counted.
-        hotkey::Action::GearValues => return,
+        hotkey::Action::GearValues | hotkey::Action::PickCharacter => return,
     };
     let consent = state.settings().telemetry;
     state

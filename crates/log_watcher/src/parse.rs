@@ -32,6 +32,9 @@ pub enum Event {
     /// select screen (not on a zone change). The log never names the character picked
     /// afterwards, so whatever was known about the previous one is stale from here on.
     CharacterSelect,
+    /// `***** LOG FILE OPENING *****`: the game client started (a new session; whoever
+    /// played before is unknown until the player picks or the log names a character).
+    ClientOpened,
     /// `Successfully allocated passive skill id: <id>, name: <name>`: a passive of the
     /// character tree or of the atlas tree (the line does not say which) was allocated in
     /// this session. `at` is the log's own time stamp (`YYYY/MM/DD HH:MM:SS`, local time),
@@ -59,7 +62,11 @@ pub enum Event {
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
 /// event.
 pub fn parse_line(line: &str) -> Option<Event> {
-    let message = message(line.trim_end_matches(['\r', '\n']));
+    let line = line.trim_end_matches(['\r', '\n']);
+    if log_opening(line) {
+        return Some(Event::ClientOpened);
+    }
+    let message = message(line);
     if let Some(system) = message.strip_prefix(": ") {
         return level_up(system)
             .or_else(|| entered(system))
@@ -104,7 +111,7 @@ fn passive(message: &str, line: &str) -> Option<Event> {
 }
 
 /// The `YYYY/MM/DD HH:MM:SS` the line starts with; empty when it has none.
-fn time_stamp(line: &str) -> String {
+pub(crate) fn time_stamp(line: &str) -> String {
     let Some(head) = line.get(..19) else {
         return String::new();
     };
@@ -114,6 +121,18 @@ fn time_stamp(line: &str) -> String {
         other => b == *other,
     });
     if ok { head.to_owned() } else { String::new() }
+}
+
+/// `YYYY/MM/DD HH:MM:SS ***** LOG FILE OPENING *****` (or the marker alone): written by the
+/// client itself when it starts, with no `[... Client ...]` header, so no chat line has it.
+fn log_opening(line: &str) -> bool {
+    const MARK: &str = "***** LOG FILE OPENING *****";
+    let rest = if time_stamp(line).is_empty() {
+        line
+    } else {
+        &line[19..]
+    };
+    rest.trim() == MARK
 }
 
 fn login_server(message: &str) -> Option<Event> {
@@ -378,6 +397,24 @@ mod tests {
             // Chat and whispers cannot fake it.
             format!("{H} #Global: Async connecting to sao.login.pathofexile2.com:21271"),
             format!("{H} Someone: Async connecting to sao.login.pathofexile2.com:21271"),
+        ] {
+            assert_eq!(parse_line(&line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn client_start_marker() {
+        for line in [
+            "2026/12/11 19:00:00 ***** LOG FILE OPENING *****\r\n",
+            "***** LOG FILE OPENING *****",
+        ] {
+            assert_eq!(parse_line(line), Some(Event::ClientOpened), "{line}");
+        }
+        for line in [
+            format!("{H} #Global: ***** LOG FILE OPENING *****"),
+            format!("{H} : ***** LOG FILE OPENING *****"),
+            format!("{H} ***** LOG FILE OPENING *****"),
+            "2026/12/11 19:00:00 ***** LOG FILE OPENING ***** extra".into(),
         ] {
             assert_eq!(parse_line(&line), None, "{line}");
         }

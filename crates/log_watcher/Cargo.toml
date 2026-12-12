@@ -13,3 +13,5 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The character flow test saves the detected character the way the app does.
 domain = { path = "../domain" }
+# The profile harness fakes a `domain::capture::CharacterSource`, whose items are parsed items.
+item_parser = { path = "../item_parser" }

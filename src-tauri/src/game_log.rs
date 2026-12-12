@@ -8,7 +8,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -17,7 +16,6 @@ use crate::settings::Settings;
 
 /// Event the overlay listens to; the payload is a [`LogStatus`].
 pub const EVENT: &str = "log-status";
-const POLL: Duration = Duration::from_secs(1);
 
 // One value per report, at most once a second: the size of `Watching` does not matter.
 #[allow(clippy::large_enum_variant)]
@@ -154,6 +152,25 @@ impl GameLog {
         Ok(status)
     }
 
+    /// The player picked `name` outside the log (the picker with the log on, the Build view):
+    /// the detection takes it as the current character until the next login. Nothing when
+    /// the log is off.
+    pub fn picked(&self, app: &AppHandle, name: &str, class: &str, level: Option<u32>) {
+        let _ = self.pick_character(app, name, class, level);
+    }
+
+    /// The player chose nobody (the neutral state): the detection forgets the current
+    /// character until the next proof or pick.
+    pub fn clear_character(&self, app: &AppHandle) {
+        let mut inner = self.lock();
+        if !matches!(inner.status, LogStatus::Watching(_)) {
+            return;
+        }
+        inner.identity.clear();
+        inner.manual = None;
+        let _ = app.emit(EVENT, merged(&inner));
+    }
+
     /// The player's answer to "Is X you?" (`answer_log_character`).
     /// With a "yes", also the level-ups held while waiting, to pass on ([`pass_on`]).
     pub fn answer(&self, app: &AppHandle, yes: bool) -> (LogStatus, Vec<log_watcher::Event>) {
@@ -217,10 +234,13 @@ impl GameLog {
                 let weak = Arc::downgrade(self);
                 let reporter = app.clone();
                 let (events_log, events_app) = (weak.clone(), app.clone());
-                match log_watcher::spawn_with_events(
+                // Woken by a change notice on the log's folder (Windows), else every
+                // `FALLBACK_POLL` at the latest: a new line is read in well under a second.
+                match log_watcher::spawn_with_waiter(
                     path.clone(),
                     log_watcher::TailOptions::default(),
-                    POLL,
+                    log_watcher::FALLBACK_POLL,
+                    crate::log_wake::waiter(&path),
                     move |snapshot| report(&weak, &reporter, generation, snapshot),
                     move |events, backfill| {
                         report_events(&events_log, &events_app, generation, events, backfill);

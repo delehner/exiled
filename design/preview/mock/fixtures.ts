@@ -81,11 +81,16 @@ const walkSteps = (captured: Record<string, string>, skipped: string[], current:
   }));
 const savedGear = (session: unknown) => ({
   active: "Fenrir",
+  league: "Dawn of the Hunt",
+  unsure: false,
+  unplaced: [{ name: "Old_Mercenary", class: "Witch Hunter", level: 96, league: null, has_build: true, updated_at: NOW_S - 40 * DAY, slots: [], empty: [] }],
   characters: [
     {
       name: "Fenrir",
       class: "Deadeye",
       level: 87,
+      league: "Dawn of the Hunt",
+      has_build: false,
       updated_at: NOW_S - 3 * DAY,
       slots: [
         { slot: "Weapon 1", captured_at: NOW_S - 3 * DAY },
@@ -108,6 +113,7 @@ const savedGear = (session: unknown) => ({
 const NOW_S = Math.floor(Date.now() / 1000);
 
 export const BUILD: BuildSummary = {
+  owner: "Fenrir",
   class_name: "Ranger",
   ascendancy: "Deadeye",
   level: 87,
@@ -554,7 +560,11 @@ const snap = (ago: number, currency: number, gear: number, counts: Record<string
   gear_missing: 0,
   gear_priced_at: NOW - ago * day,
   gear_source: "equipped" as const,
+  // Each character's own gear (change character-profiles): the active one and an alt.
+  characters: { Fenrir: Math.round(gear * 0.8), Lyra: gear - Math.round(gear * 0.8) },
 });
+// ?wealth=neutral: no active profile (the "Personagem" view shows its neutral state).
+const wealthNeutral = new URLSearchParams(location.search).get("wealth") === "neutral";
 const WEALTH: WealthView = {
   league: LEAGUE,
   snapshots: [
@@ -567,6 +577,8 @@ const WEALTH: WealthView = {
   last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
   held: { "Divine Orb": { count: 4, at: NOW - 3600 }, "Exalted Orb": { count: 200, at: NOW - 2 * 86400 } },
   gear: { value: 948, unit: "Exalted Orb", priced: 6, missing: 1 },
+  active: wealthNeutral ? null : "Fenrir",
+  active_gear: wealthNeutral ? null : { value: 758, unit: "Exalted Orb", priced: 5, missing: 1 },
 };
 
 const LISTING_PRICES: [number, string, string][] = [
@@ -620,17 +632,14 @@ export const COMMANDS: Record<string, unknown> = {
     kind: "watching",
     path: "C:\\Games\\Path of Exile 2\\logs\\Client.txt",
     status: { state: "reading" },
-    progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79 },
+    progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79, switches: 1, manual: false, source: null, confirm: null, unsure: false, suggestion: null, hint: null },
   },
   get_build: BUILD,
-  // Builds per character (change build-per-character): the saved ones the active character can pick.
-  list_builds: {
-    character: "Fenrir",
-    offers: [
-      { id: 1, label: "Witch Hunter · 96 · Explosive Grenade", saved_at: 1_789_000_000, characters: ["Old_Mercenary"], unlinked: false },
-      { id: 2, label: "Deadeye · 92 · Lightning Arrow", saved_at: 1_780_000_000, characters: [], unlinked: true },
-    ],
-  },
+  // Builds per profile (change character-profiles): "copy a build from another character", on click only.
+  list_builds: [
+    { id: "p::Old_Mercenary", owner: "Old_Mercenary", league: null, label: "Witch Hunter · 96 · Explosive Grenade", saved_at: 1_789_000_000, archived: false },
+    { id: "a:0", owner: null, league: null, label: "Deadeye · 92 · Lightning Arrow", saved_at: 1_780_000_000, archived: true },
+  ],
   choose_build: BUILD,
   // The Build view's export actions (change build-export).
   copy_build_code: null,
@@ -681,10 +690,12 @@ export const COMMANDS: Record<string, unknown> = {
     });
     if (GEAR_STATE === "walk") return savedGear(session(false));
     if (GEAR_STATE === "mismatch") return savedGear(session(true));
-    if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye" };
+    if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye", unsure: true };
     if (GEAR_STATE === "saved") return savedGear(null);
     if (GEAR_STATE === "both") return { ...savedGear(null), has_code: true };
-    return { ...savedGear(null), active: null, characters: [], has_code: true };
+    // Default: the active profile with its imported build and no captured gear.
+    const base = savedGear(null);
+    return { ...base, characters: base.characters.map((c) => ({ ...c, slots: [], has_build: true })), has_code: true };
   },
   capture_start: () => {
     if (GEAR_STATE === "ask") throw "unknown_character";

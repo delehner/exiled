@@ -1,12 +1,16 @@
-//! Which character is the player's own, from the log alone (change `character-from-log`).
+//! Which character is the player's own, from the log alone (changes `character-from-log`
+//! and `character-profiles`).
 //!
 //! The log never says which character was picked on the character select screen, and it
 //! writes the level-ups of party members with the same wording as the player's own. So the
 //! character is worked out from the lines of the current login only (everything resets on
-//! [`Event::CharacterSelect`]):
+//! [`Event::CharacterSelect`] and [`Event::ClientOpened`], which leave the app in the
+//! neutral "which character?" state, [`Identity::unsure`]):
 //!
-//! 1. A level-up of a character the player already has (the `roster`, kept by the app) is
-//!    the player's own, when its class fits (same base class: a Monk can become an Invoker).
+//! 1. A level-up of a character the player already has in this league (the `roster`, the
+//!    app's profiles) is the player's own when its class fits (same base class: a Monk can
+//!    become an Invoker), and it switches to it at once, even when another one was proven
+//!    in this login (a known name is the player's: names are unique on the realm).
 //! 2. A level-up of any other name is never taken on trust: a party member may already have
 //!    been in the town at the login (no `has joined the area` line) or level up in another
 //!    area. The overlay asks once ("Is X you?"); until the answer the name is only held in
@@ -14,13 +18,15 @@
 //!    (as a one-way tag, in memory) until the next login.
 //! 3. Players seen joining or leaving the area are someone else: their level-ups are not
 //!    asked about.
-//! 4. Once the player's own character is proven (a known name's level-up or death, or the
-//!    player's "yes"), a level-up of another name in the same login is a party member: you
-//!    cannot change character without a new login.
+//! 4. Once the player's own character is proven, a level-up of another UNKNOWN name in the
+//!    same login is a party member.
 //! 5. Right after a login, the first zone entered is matched against the zone each known
-//!    character was last seen in: a single match is a guess (`Source::LastZone`) shown at
-//!    once, which the next level-up confirms or replaces.
+//!    character was last seen in: a single match (or the character played before the
+//!    login, among several) is only a [`suggestion`](Identity::suggestion) for the picker,
+//!    never the active character.
 //! 6. A death line (`<name> has been slain.`) of a known character names it too.
+//! 7. The login's first area at area level 1 is the first zone of a new character: a
+//!    [`Hint::FreshStart`] for the picker.
 //!
 //! So every character shown here is one the player already has or confirmed: the app may
 //! save it (its record) without ever saving another player's name.
@@ -71,8 +77,6 @@ pub enum Source {
     LevelUp,
     /// A death line of a known character.
     Death,
-    /// A guess: the login's first zone is the one this character was last seen in.
-    LastZone,
     /// The player picked or typed it in the overlay.
     Picked,
     /// The player answered "yes" to "Is X you?".
@@ -109,6 +113,14 @@ pub enum Verdict {
     Neutral,
 }
 
+/// A hint for the picker about who logged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hint {
+    /// The login's first area is at area level 1: the first zone of a new character.
+    FreshStart,
+}
+
 /// Most level-ups held while the player has not answered "Is X you?".
 pub const HELD_MAX: usize = 16;
 
@@ -128,6 +140,14 @@ pub struct Identity {
     just_logged_in: bool,
     /// The area level of the instance being entered (`Generating level N area`).
     area_level: Option<u32>,
+    /// A login (or client start) was seen: until a character is proven or picked, nobody
+    /// is known to be playing.
+    logged_in: bool,
+    /// The known character the login's first zone points at (picker suggestion only).
+    suggestion: Option<String>,
+    hint: Option<Hint>,
+    /// The character proven or picked before the last login (for the suggestion's tie).
+    previous: Option<String>,
 }
 
 impl Identity {
@@ -139,12 +159,35 @@ impl Identity {
         self.confirm.as_ref()
     }
 
+    /// The log showed a login (or the client starting) and no character was proven or
+    /// picked since: the app must not show anyone's data as the current character's.
+    pub fn unsure(&self) -> bool {
+        self.logged_in && self.own.is_none()
+    }
+
+    /// The known character the login's first zone points at: shown first in the picker,
+    /// never made active on its own.
+    pub fn suggestion(&self) -> Option<&str> {
+        self.suggestion.as_deref()
+    }
+
+    pub fn hint(&self) -> Option<Hint> {
+        self.hint
+    }
+
     /// Takes one event, in log order. `roster`: the player's known characters.
     pub fn observe(&mut self, event: &Event, roster: &[KnownCharacter]) -> Verdict {
         match event {
-            Event::CharacterSelect => {
+            Event::CharacterSelect | Event::ClientOpened => {
+                let previous = self
+                    .own
+                    .as_ref()
+                    .map(|o| o.name.clone())
+                    .or_else(|| self.previous.take());
                 *self = Identity {
                     just_logged_in: true,
+                    logged_in: true,
+                    previous,
                     ..Identity::default()
                 };
                 Verdict::Neutral
@@ -169,6 +212,9 @@ impl Identity {
                 Verdict::Neutral
             }
             Event::AreaGenerated { area_level, .. } => {
+                if self.just_logged_in && self.area_level.is_none() && *area_level == 1 {
+                    self.hint = Some(Hint::FreshStart);
+                }
                 self.area_level = Some(*area_level);
                 Verdict::Neutral
             }
@@ -178,7 +224,7 @@ impl Identity {
                 if self.just_logged_in && self.area_level.is_some() {
                     self.just_logged_in = false;
                     if self.own.is_none() {
-                        self.guess_from_zone(area, roster);
+                        self.suggestion = self.suggest_from_zone(area, roster);
                     }
                 }
                 Verdict::Neutral
@@ -217,6 +263,7 @@ impl Identity {
                 level: Some(c.level),
                 source: Source::Confirmed,
             });
+            self.suggestion = None;
             replay
         } else {
             let tag = player_tag(&c.name);
@@ -232,12 +279,22 @@ impl Identity {
         self.confirm = None;
         self.held.clear();
         self.just_logged_in = false;
+        self.suggestion = None;
         self.own = Some(OwnCharacter {
             name: name.to_owned(),
             class: class.to_owned(),
             level,
             source: Source::Picked,
         });
+    }
+
+    /// The player chose "no character" (or the neutral state) by hand: nobody is playing
+    /// as far as the app knows, until the next pick or proof.
+    pub fn clear(&mut self) {
+        if let Some(own) = self.own.take() {
+            self.previous = Some(own.name);
+        }
+        self.logged_in = true;
     }
 
     /// `progress` with the character, class and level of this login's own character (or
@@ -248,21 +305,30 @@ impl Identity {
         progress.level = self.own.as_ref().and_then(|o| o.level);
         progress.source = self.own.as_ref().map(|o| o.source);
         progress.confirm = self.confirm.clone();
+        progress.unsure = self.unsure();
+        progress.suggestion = self.suggestion.clone().filter(|_| self.own.is_none());
+        progress.hint = self.hint.filter(|_| self.own.is_none());
     }
 
-    fn guess_from_zone(&mut self, area: &str, roster: &[KnownCharacter]) {
+    /// The known character whose last zone (and its area level) is the login's first one:
+    /// the only match, or the character played before the login among several.
+    fn suggest_from_zone(&self, area: &str, roster: &[KnownCharacter]) -> Option<String> {
         let level = self.area_level;
-        let mut matches = roster.iter().filter(|k| {
-            k.last_area.as_deref() == Some(area)
-                && (k.last_area_level.is_none() || level.is_none() || k.last_area_level == level)
-        });
-        if let (Some(k), None) = (matches.next(), matches.next()) {
-            self.own = Some(OwnCharacter {
-                name: k.name.clone(),
-                class: k.class.clone(),
-                level: k.level,
-                source: Source::LastZone,
-            });
+        let matches: Vec<&KnownCharacter> = roster
+            .iter()
+            .filter(|k| {
+                k.last_area.as_deref() == Some(area)
+                    && (k.last_area_level.is_none()
+                        || level.is_none()
+                        || k.last_area_level == level)
+            })
+            .collect();
+        match matches.as_slice() {
+            [one] => Some(one.name.clone()),
+            many => many
+                .iter()
+                .find(|k| Some(&k.name) == self.previous.as_ref())
+                .map(|k| k.name.clone()),
         }
     }
 
@@ -284,35 +350,39 @@ impl Identity {
             this.confirm = None;
             this.held.clear();
             this.others.remove(&tag);
+            this.suggestion = None;
             Verdict::Own
         };
-        if let Some(own) = &mut self.own {
-            if own.name == name {
-                own.class = class.to_owned();
-                own.level = Some(level);
-                if own.source == Source::LastZone {
-                    own.source = Source::LevelUp;
-                }
-                return Verdict::Own;
+        if let Some(own) = &mut self.own
+            && own.name == name
+        {
+            own.class = class.to_owned();
+            own.level = Some(level);
+            if own.source == Source::Picked {
+                own.source = Source::LevelUp;
             }
-            if matches!(
-                own.source,
-                Source::LevelUp | Source::Death | Source::Confirmed
-            ) {
-                // One character per login: another name is someone else.
-                self.others.insert(tag);
-                return Verdict::Other;
-            }
+            return Verdict::Own;
         }
-        if self.rejected.contains(&tag) || self.others.contains(&tag) {
-            return Verdict::Other;
-        }
-        // A known name of a known base class only: an unknown class (a class newer than
-        // this build) proves nothing, so it is asked like an unknown name.
-        if let Some(known) = roster.iter().find(|k| k.name == name)
+        // A known name of a known base class: the player's own, switched to at once (names
+        // are unique on the realm, so no party member has it). An unknown class (a class
+        // newer than this build) proves nothing, so it is asked like an unknown name.
+        if !self.rejected.contains(&tag)
+            && let Some(known) = roster.iter().find(|k| k.name == name)
             && surely_same_base_class(&known.class, class)
         {
             return set_own(self, Source::LevelUp);
+        }
+        if self
+            .own
+            .as_ref()
+            .is_some_and(|o| o.source != Source::Picked)
+        {
+            // Proven in this login: another unknown name is someone else.
+            self.others.insert(tag);
+            return Verdict::Other;
+        }
+        if self.rejected.contains(&tag) || self.others.contains(&tag) {
+            return Verdict::Other;
         }
         // An unknown name: no proof it is the player's. Ask; the latest one waits, with its
         // level-ups held for a "yes".
@@ -332,16 +402,18 @@ impl Identity {
     }
 
     fn death(&mut self, name: &str, roster: &[KnownCharacter]) -> Verdict {
-        if let Some(own) = &self.own {
-            if own.name == name {
-                return Verdict::Own;
-            }
-            if own.source != Source::LastZone && own.source != Source::Picked {
+        if self.own.as_ref().is_some_and(|o| o.name == name) {
+            return Verdict::Own;
+        }
+        let Some(known) = roster.iter().find(|k| k.name == name) else {
+            if self
+                .own
+                .as_ref()
+                .is_some_and(|o| o.source != Source::Picked)
+            {
                 self.others.insert(player_tag(name));
                 return Verdict::Other;
             }
-        }
-        let Some(known) = roster.iter().find(|k| k.name == name) else {
             return Verdict::Neutral;
         };
         self.own = Some(OwnCharacter {
@@ -352,6 +424,7 @@ impl Identity {
         });
         self.confirm = None;
         self.held.clear();
+        self.suggestion = None;
         Verdict::Own
     }
 }

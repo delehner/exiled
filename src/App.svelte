@@ -1,10 +1,12 @@
 <script lang="ts">
-  import NumberField from "./lib/ui/NumberField.svelte";
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import Chip from "./lib/ui/Chip.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
-  import { statusLine, pickCharacter } from "./lib/logCharacter";
+  import { statusLine } from "./lib/logCharacter";
+  import CharacterPicker from "./lib/CharacterPicker.svelte";
+  import { buildForActive } from "./lib/buildLink";
+  import { picker } from "./lib/pickerState.svelte";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
@@ -25,9 +27,7 @@
   import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
   import ItemHub from "./lib/ItemHub.svelte";
   import { checkArrived, hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
-  import { CLASS_SUGGESTIONS } from "./lib/classes";
   import { gear, listenGear } from "./lib/gear.svelte";
-  import { characterSwitch } from "./lib/buildLink";
   import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
@@ -57,72 +57,9 @@
   // Plain variable: only read in callbacks, not rendered.
   let logEventSeen = false;
 
-  let picking = $state(false);
-  let pickName = $state("");
-  let pickClass = $state("");
-  let pickLevel = $state<number | null>(null);
-  let pickError = $state<string | null>(null);
-
-  function openPicker(p: { class: string | null; level: number | null }) {
-    pickName = "";
-    pickClass = p.class ?? "";
-    pickLevel = p.level;
-    pickError = null;
-    picking = true;
-  }
-
-  // Saving the character (change character-from-log): a known one or a typed name becomes the
-  // log's character and its record. "Forget" is confirmed at its button and runs at once
-  // (change inputs-monkey-hideout), so nothing is ever pending here.
-  const pickDeps = {
-    invoke: (cmd: string, args: Record<string, unknown>) => invoke(cmd, args),
-  };
-
-  async function pickKnown(c: { name: string }) {
-    pickError = null;
-    try {
-      await pickCharacter({ name: c.name }, pickDeps);
-      picking = false;
-    } catch (e) {
-      pickError = t("app.log.picker.error", { message: String(e) });
-    }
-  }
-
-  async function answer(yes: boolean) {
-    try {
-      await invoke("answer_log_character", { yes });
-    } catch (e) {
-      pickError = t("app.log.picker.error", { message: String(e) });
-    }
-  }
-
   $effect(() => {
     listenGear();
   });
-
-  async function savePicker(clear: boolean) {
-    pickError = null;
-    const level = pickLevel;
-    try {
-      if (!clear && pickName.trim()) {
-        await pickCharacter({ name: pickName, class: pickClass, level }, pickDeps);
-        picking = false;
-        return;
-      }
-      await invoke("set_log_character", {
-        class: clear ? null : pickClass.trim() || null,
-        level: clear ? null : level,
-      });
-      picking = false;
-    } catch (e) {
-      pickError = t("app.log.picker.error", { message: String(e) });
-    }
-  }
-
-  // The log never names the character picked after a login, so a new login asks whether
-  // the build should change too. The first value seen is the baseline (history is not news).
-  let switchesSeen: number | null = null;
-  let switchPrompt = $state(false);
 
   // Usage telemetry (only with the "Uso do app" toggle on, enforced in Rust): the view opened and
   // the time in it; time while the overlay is hidden is not counted.
@@ -140,28 +77,6 @@
   $effect(() => {
     if (nav.route.view !== "build" && gear.info?.session) invoke("capture_cancel").catch(() => {});
   });
-  $effect(() => {
-    if (logStatus.kind !== "watching") return;
-    const n = logStatus.progress.switches;
-    if (switchesSeen === null) {
-      switchesSeen = n;
-      return;
-    }
-    if (n <= switchesSeen) return;
-    switchesSeen = n;
-    picking = false;
-  });
-  // Each character has its own build (change build-per-character): when the active character
-  // changes to one without a build, the pill offers to import or pick one; never another's.
-  let activeSeen: string | null | undefined = undefined;
-  $effect(() => {
-    const info = gear.info;
-    if (!info) return;
-    const next = characterSwitch(activeSeen, info.active, info.has_code);
-    activeSeen = next.seen;
-    if (next.prompt !== null) switchPrompt = next.prompt;
-  });
-
   // F2 with the full overlay read nothing because the game was not in front, shown briefly.
   // (Mini HUD mode and the vendor search hotkey show their toasts in the mini HUD.)
   type F2Toast = "not_game";
@@ -248,6 +163,8 @@
       listen("open-guide", () => navigate({ view: "guide" })),
       // A click on an equipped slot's icon priced from the captured gear.
       listen("open-build", () => navigate({ view: "build" })),
+      // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
+      listen("open-character-picker", () => (picker.open = true)),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;
@@ -379,7 +296,8 @@
     let stale = false;
     invoke<BuildSummary | null>("get_build")
       .then((b) => {
-        if (!stale) buildSlots = b ? b.equipment.flatMap((eq) => eq.slots) : null;
+        const own = buildForActive(b, gear.info?.active);
+        if (!stale) buildSlots = own ? own.equipment.flatMap((eq) => eq.slots) : null;
       })
       .catch((e) => console.warn("could not read the build", e));
     return () => (stale = true);
@@ -505,18 +423,7 @@
     </div>
   {/if}
 
-  {#if switchPrompt}
-    <div class="switch" role="status" aria-label={t("app.charSwitch")} title={t("app.charSwitch")}>
-      <button
-        class="go"
-        onclick={() => {
-          switchPrompt = false;
-          navigate({ view: "build" });
-        }}><span aria-hidden="true">↻</span> {t("app.charSwitch.short")} · {t("app.charSwitch.open")}</button
-      >
-      <IconAction icon="close" label={t("app.charSwitch.dismiss")} onclick={() => (switchPrompt = false)} />
-    </div>
-  {/if}
+  <CharacterPicker progress={logStatus.kind === "watching" ? logStatus.progress : null} />
 
   {#if logStatus.kind === "not_found"}
     <p class="log missing">{t("app.log.notFound")}</p>
@@ -527,72 +434,19 @@
     {:else if logStatus.status.state === "error"}
       <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
     {:else}
-      {@const line = statusLine(p, gear.info?.characters)}
+      {@const line = statusLine(p)}
       <p class="log" title={logStatus.path}>
-        <Chip tone="neutral" compact>{line.level ? t("app.log.level", { level: line.level }) : t("app.log.levelUnknown")}</Chip>
-        {#if line.class}<span class="fit" title={line.class}><Chip tone="neutral" compact>{line.class}</Chip></span>{/if}
+        {#if !line.unsure}
+          <Chip tone="neutral" compact>{line.level ? t("app.log.level", { level: line.level }) : t("app.log.levelUnknown")}</Chip>
+          {#if line.class}<span class="fit" title={line.class}><Chip tone="neutral" compact>{line.class}</Chip></span>{/if}
+        {/if}
         <span class="fit zone" title={`${p.area ?? t("app.log.zoneUnknown")}${p.area_level ? ` ${t("app.log.areaLevel", { level: p.area_level })}` : ""}`}
           ><Chip tone="neutral" compact>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip></span
         >
         {#if line.name}
-          <span class="fit" title={line.guess ? t("app.log.character.guess") : line.name} data-testid="log-character"
-            ><Chip tone="neutral" compact>{line.name}{#if line.guess}&nbsp;?{/if}</Chip></span
-          >
-        {:else}
-          <button
-            class="chipbtn"
-            class:unknown={line.unknown}
-            onclick={() => openPicker(p)}
-            aria-label={p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
-            title={p.manual ? t("app.log.character.manual") : t("app.log.character.set")}
-          >
-            <Icon name="edit" size={12} />{#if line.unknown}<span>{t("app.log.characterUnknown")}</span>{/if}
-          </button>
-          {#if line.unknown}<Hint tip={t("app.log.characterUnknown.tip")} />{/if}
+          <span class="fit" title={line.name} data-testid="log-character"><Chip tone="neutral" compact>{line.name}</Chip></span>
         {/if}
       </p>
-      {#if line.ask}
-        <div class="known" role="group" aria-label={t("app.log.confirm", { name: line.ask.name, class: line.ask.class, level: line.ask.level })}>
-          <span>{t("app.log.confirm", { name: line.ask.name, class: line.ask.class, level: line.ask.level })}</span>
-          <button type="button" onclick={() => answer(true)}>{t("app.log.confirm.yes")}</button>
-          <button type="button" onclick={() => answer(false)}>{t("app.log.confirm.no")}</button>
-        </div>
-      {/if}
-      {#if line.known.length > 0}
-        <div class="known" role="group" aria-label={t("app.log.known")}>
-          {#each line.known as c (c.name)}
-            <button type="button" onclick={() => pickKnown(c)} title={c.name}>
-              {c.name} · {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
-            </button>
-          {/each}
-        </div>
-        {#if pickError && !picking}<p class="bad">{pickError}</p>{/if}
-      {/if}
-      {#if picking && p.character === null}
-        <form class="picker" onsubmit={(e) => { e.preventDefault(); savePicker(false); }}>
-          <label>
-            {t("app.log.picker.name")}
-            <input type="text" bind:value={pickName} maxlength="40" autocomplete="off" />
-          </label>
-          <label>
-            {t("app.log.picker.class")}
-            <input type="text" list="class-suggestions" bind:value={pickClass} maxlength="40" />
-          </label>
-          <datalist id="class-suggestions">
-            {#each CLASS_SUGGESTIONS as c (c)}<option value={c}></option>{/each}
-          </datalist>
-          <label>
-            {t("app.log.picker.level")}
-            <NumberField min={1} max={100} size={3} bind:value={pickLevel} />
-          </label>
-          <span class="picker-acts">
-            <IconAction icon="check" tone="ok" type="submit" label={t("app.log.picker.save")} />
-            <IconAction icon="trash" tone="danger" label={t("app.log.picker.clear")} onclick={() => savePicker(true)} />
-            <IconAction icon="close" label={t("app.log.picker.cancel")} onclick={() => (picking = false)} />
-          </span>
-          {#if pickError}<span class="bad">{pickError}</span>{/if}
-        </form>
-      {/if}
     {/if}
   {/if}
 
@@ -908,86 +762,6 @@
   .log.missing {
     white-space: normal;
     flex-wrap: wrap;
-    color: var(--warn);
-  }
-  .chipbtn,
-  .switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 22px;
-    padding: 1px var(--ui-pad-x) 1px 8px;
-    font-size: var(--ui-detail-fs);
-    line-height: 1.3;
-    border-radius: var(--ui-radius-pill);
-  }
-  .log .chipbtn {
-    min-height: 18px;
-    padding: 0 6px;
-  }
-  .chipbtn {
-    color: var(--primary);
-    background: transparent;
-    border: 1px solid var(--primary);
-  }
-  .chipbtn.unknown {
-    color: var(--caution);
-    border-color: var(--caution);
-  }
-  .switch {
-    margin: 0 0 var(--space-2);
-    padding: 0 2px 0 0;
-    color: var(--text);
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-  }
-  .switch .go {
-    min-height: 22px;
-    font-size: var(--ui-detail-fs);
-    color: inherit;
-    background: none;
-    border-color: transparent;
-    border-radius: var(--ui-radius-pill);
-    box-shadow: none;
-  }
-  .switch .go {
-    padding: 1px 4px 1px 10px;
-    color: var(--primary);
-  }
-  .known {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-3);
-    font-size: var(--fs-xs);
-  }
-  .known button {
-    border-radius: var(--ui-radius-pill);
-    font-size: var(--ui-detail-fs);
-  }
-  .picker-acts {
-    display: flex;
-    gap: 2px;
-  }
-  .picker {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-3);
-    font-size: var(--fs-xs);
-  }
-  .picker label {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    color: var(--text-muted);
-  }
-  .picker :global(input.num) {
-    width: 5em;
-  }
-  .picker .bad {
     color: var(--warn);
   }
   footer {

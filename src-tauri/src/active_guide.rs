@@ -105,7 +105,7 @@ pub fn signal(event: &log_watcher::Event) -> Option<Signal> {
         }),
         E::PassiveAllocated { .. } => Some(Signal::Allocated),
         E::PassiveUnallocated { .. } => Some(Signal::Unallocated),
-        E::CharacterSelect => Some(Signal::Login),
+        E::CharacterSelect | E::ClientOpened => Some(Signal::Login),
         E::AreaGenerated { .. } | E::Death { .. } | E::OtherPlayer { .. } => None,
     }
 }

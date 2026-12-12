@@ -14,7 +14,7 @@ Código: `crates/log_watcher/src/identity.rs` (`Identity`)
 #### Scenario: Membro do grupo já na cidade sobe de nível primeiro
 
 - **WHEN** sem linha de entrada na área, chega `: Party_Pal (Titan) is now level 29` antes de qualquer subida de nível do jogador
-- **THEN** o overlay só pergunta, nada é gravado em `gear.json`, e as subidas de nível seguintes do jogador continuam valendo
+- **THEN** o overlay só pergunta, nada é gravado em `profiles.json`, e as subidas de nível seguintes do jogador continuam valendo
 
 #### Scenario: Linha em outro idioma
 
@@ -23,7 +23,7 @@ Código: `crates/log_watcher/src/identity.rs` (`Identity`)
 
 ### Requirement: Membros do grupo não são o jogador
 
-As linhas `<nome> has joined the area.` e `<nome> has left the area.` SHALL marcar que há outro jogador no login. Depois que uma subida de nível nomeou o personagem do jogador, a de outro nome no mesmo login MUST ser tratada como de outro jogador, e MUST NOT chegar à árvore passiva ao vivo, à telemetria nem ao guia ativo.
+As linhas `<nome> has joined the area.` e `<nome> has left the area.` SHALL marcar outro jogador no login. Provado o personagem do jogador, a subida de nível de outro nome desconhecido no mesmo login MUST ser de outro jogador (nome conhecido troca, `character-profiles`) e MUST NOT chegar à árvore ao vivo, à telemetria nem ao guia ativo.
 
 Código: `crates/log_watcher/src/parse.rs` (`Event::OtherPlayer`), `src-tauri/src/game_log.rs` (`own_events`)
 
@@ -31,17 +31,6 @@ Código: `crates/log_watcher/src/parse.rs` (`Event::OtherPlayer`), `src-tauri/sr
 
 - **WHEN** o personagem do jogador já subiu de nível neste login e chega a subida de nível de outro nome
 - **THEN** a linha continua com o personagem do jogador
-
-### Requirement: Relogin reconhecido pela última zona
-
-Logo depois de um login, a primeira zona com linha `Generating level` SHALL ser comparada com a última zona de cada personagem conhecido. Uma só coincidência SHALL ser mostrada na hora como palpite marcado ("?"), com o nível salvo; a próxima subida de nível SHALL confirmá-lo ou substituí-lo. Duas ou mais coincidências MUST NOT gerar palpite. A linha de morte de um personagem conhecido SHALL nomeá-lo.
-
-Código: `crates/log_watcher/src/identity.rs` (`guess_from_zone`, `death`)
-
-#### Scenario: Relogin sem subida de nível
-
-- **WHEN** o jogador volta à seleção e entra de novo na zona em que só um personagem conhecido estava por último
-- **THEN** a linha mostra esse personagem com o nível salvo, marcado como palpite
 
 ### Requirement: Pergunta única quando há dúvida
 
@@ -56,14 +45,14 @@ Código: `crates/log_watcher/src/identity.rs` (`Identity::answer`), `src-tauri/s
 
 ### Requirement: Registro do personagem detectado
 
-O personagem detectado (conhecido, confirmado ou escolhido) SHALL ganhar registro local em `gear.json`, mesmo sem gear, com classe, nível e última zona, e virar o ativo. Um registro criado assim MUST NOT tirar lugar de um registro com gear capturado.
+O personagem detectado (conhecido, confirmado ou escolhido) SHALL ganhar registro local em `profiles.json`, mesmo sem gear, com classe, nível e última zona, e virar o ativo. Um registro criado assim MUST NOT tirar lugar de um registro com gear capturado.
 
-Código: `crates/domain/src/capture.rs` (`GearStore::remember`), `src-tauri/src/gear.rs` (`follow_log`)
+Código: `crates/domain/src/capture.rs` (`ProfileStore::remember`), `src-tauri/src/gear.rs` (`follow_log`)
 
 #### Scenario: Primeira subida de nível de um personagem novo
 
 - **WHEN** o jogador confirma Solo_Monk, que não tem registro
-- **THEN** `gear.json` ganha Solo_Monk (Monk, nível 16, última zona) e ele fica ativo
+- **THEN** `profiles.json` ganha Solo_Monk (Monk, nível 16, última zona) e ele fica ativo
 
 ### Requirement: Salvar o personagem à mão sempre funciona
 
@@ -90,7 +79,7 @@ Código: `crates/log_watcher/src/identity.rs` (`player_tag`)
 #### Scenario: Membro do grupo no arquivo de registros
 
 - **WHEN** o log tem subidas de nível do jogador e de um membro do grupo
-- **THEN** `gear.json` só tem o personagem do jogador
+- **THEN** `profiles.json` só tem o personagem do jogador
 
 ### Requirement: Harness da detecção
 

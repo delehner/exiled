@@ -207,6 +207,8 @@ export interface Hotkeys {
   vendor_search: string | null;
   /** Shows or hides the equipped items' values (change gear-equipped-only). */
   gear_values: string | null;
+  /** Shows the overlay with the character picker open (change character-profiles). */
+  pick_character: string | null;
 }
 
 export type HotkeyAction = keyof Hotkeys;
@@ -216,6 +218,7 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: MessageKey }[] = [
   { action: "toggle_overlay", label: "hotkey.label.toggleOverlay" },
   { action: "click_through", label: "hotkey.label.clickThrough" },
   { action: "gear_values", label: "hotkey.label.gearValues" },
+  { action: "pick_character", label: "hotkey.label.pickCharacter" },
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
@@ -224,6 +227,7 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   click_through: "F4",
   vendor_search: "F6",
   gear_values: "F10",
+  pick_character: "Shift+F3",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -441,9 +445,15 @@ export interface LogProgress {
   /** Class and level set by hand in the overlay (the log does not know the character). */
   manual: boolean;
   /** How the character was found (change character-from-log); null while unknown. */
-  source: "level_up" | "death" | "last_zone" | "picked" | "confirmed" | null;
+  source: "level_up" | "death" | "picked" | "confirmed" | null;
   /** A level-up that may be a party member's: the overlay asks "Is X you?" once. */
   confirm: { name: string; class: string; level: number } | null;
+  /** A login was seen and nobody confirmed or picked since: the neutral "which character?" state. */
+  unsure?: boolean;
+  /** A known character the login's first zone points at: the picker's first option, never active. */
+  suggestion?: string | null;
+  /** The login's first area is at area level 1: probably a new character. */
+  hint?: "fresh_start" | null;
 }
 
 export type WatchStatus =
@@ -539,14 +549,26 @@ export interface GearCharacter {
   name: string;
   class: string;
   level: number | null;
+  /** The league the profile plays in (null: unknown, from before profiles). */
+  league?: string | null;
+  /** The profile has its own build. */
+  has_build?: boolean;
   updated_at: number;
   slots: { slot: string; captured_at: number }[];
   empty: string[];
 }
 
 export interface GearInfo {
+  /** The active profile of the current league; null = no character (the neutral state). */
   active: string | null;
+  /** The profiles of the current league (change character-profiles). */
   characters: GearCharacter[];
+  /** The app's current league (the profiles' scope). */
+  league?: string | null;
+  /** Profiles from before profiles, with no league: picking one adopts it. */
+  unplaced?: GearCharacter[];
+  /** The log saw a login and nobody was confirmed or picked since. */
+  unsure?: boolean;
   session: CaptureSession | null;
   /** The character the game log names now. */
   log_character: { name: string; class: string } | null;
@@ -559,6 +581,8 @@ export interface GearInfo {
 }
 
 export interface BuildSummary {
+  /** The profile this build belongs to (change character-profiles); rendered only for the active one. */
+  owner?: string | null;
   class_name: string | null;
   ascendancy: string | null;
   level: number | null;
@@ -689,6 +713,9 @@ export interface WealthSnapshot {
   gear_priced_at: number | null;
   /** "equipped" when `gear` is the equipped items' value. */
   gear_source?: "equipped";
+  /** Each character's own gear value (change character-profiles); absent in older snapshots,
+   * whose `gear` was the then-active character's. */
+  characters?: Record<string, number>;
 }
 
 /** `wealth::WealthView`. */
@@ -700,9 +727,21 @@ export interface WealthView {
   last_counts: Record<string, number>;
   /** When each count was last set (typed or from a copied stack). */
   held: Record<string, HeldCount>;
-  /** The gear value of the next snapshot: what the equipped items are worth (automatic);
-   * `value` null when no equipped slot has a price. */
-  gear: { value: number | null; unit: string; priced: number; missing: number } | null;
+  /** The gear value of the next snapshot: what every character of the league wears is worth
+   * (automatic); `value` null when no equipped slot has a price. */
+  gear: GearValue | null;
+  /** The active profile; null in the neutral state (the "Personagem" view shows nothing). */
+  active: string | null;
+  /** The active profile's own gear value now. */
+  active_gear: GearValue | null;
+}
+
+/** `pricing::GearValue`. */
+export interface GearValue {
+  value: number | null;
+  unit: string;
+  priced: number;
+  missing: number;
 }
 
 /** Payload of the `build-price` event. */

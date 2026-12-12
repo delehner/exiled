@@ -4,40 +4,62 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { statusLine, pickCharacter } from "./logCharacter.ts";
+import { statusLine, pickCharacter, pickerOptions, activeProfile } from "./logCharacter.ts";
 
 const detected = JSON.parse(readFileSync(new URL("./fixtures/log-progress-detected.json", import.meta.url), "utf8"));
 
 const unknown = { ...detected, character: null, class: null, level: null, source: null };
-const record = (name, cls, level) => ({ name, class: cls, level, updated_at: 0, slots: [], empty: [] });
+const record = (name, cls, level) => ({ name, class: cls, level, league: "Dawn", has_build: false, updated_at: 0, slots: [], empty: [] });
+const info = (active, characters, unplaced = []) => ({ active, characters, unplaced, league: "Dawn", unsure: false, session: null, log_character: null, log_class: null, has_code: false, now: 0 });
+const kinds = (opts) => opts.map((o) => (o.kind === "new" || o.kind === "none" ? o.kind : `${o.kind}:${o.character?.name ?? o.name}`));
 
-test("the detected character shows its name and level, never ?", () => {
-  const line = statusLine(detected, []);
+test("the detected character shows its name and level", () => {
+  const line = statusLine(detected);
   assert.equal(line.name, "Solo_Monk");
   assert.equal(line.level, 16);
   assert.equal(line.class, "Monk");
   assert.equal(line.unknown, false);
-  assert.equal(line.guess, false);
-  assert.deepEqual(line.known, []);
+  assert.equal(line.unsure, false);
 });
 
-test("a zone guess is marked and still offers the other characters", () => {
-  const line = statusLine({ ...detected, source: "last_zone" }, [record("Solo_Monk", "Monk", 16), record("Alt", "Witch", 3)]);
-  assert.equal(line.name, "Solo_Monk");
-  assert.equal(line.guess, true);
-  assert.deepEqual(line.known.map((c) => c.name), ["Alt"]);
-});
-
-test("unknown character: the button and the known characters to pick from", () => {
-  const line = statusLine(unknown, [record("Solo_Monk", "Monk", 16)]);
+test("after a login nothing of the old character is shown", () => {
+  const line = statusLine({ ...unknown, class: "Monk", level: 16, unsure: true, suggestion: "Solo_Monk" });
   assert.equal(line.name, null);
-  assert.equal(line.unknown, true);
-  assert.deepEqual(line.known.map((c) => c.name), ["Solo_Monk"]);
+  assert.equal(line.unsure, true);
+  assert.equal(line.class, null);
+  assert.equal(line.level, null);
 });
 
 test("a level-up that may be a party member's is asked about", () => {
   const ask = { name: "Fresh_Druid", class: "Druid", level: 2 };
-  assert.deepEqual(statusLine({ ...unknown, confirm: ask }, []).ask, ask);
+  assert.deepEqual(statusLine({ ...unknown, confirm: ask }).ask, ask);
+});
+
+test("picker: suggestion first, then the question, the league, the league-less, new, none", () => {
+  const p = { ...unknown, unsure: true, suggestion: "B", confirm: { name: "Fresh", class: "Druid", level: 2 } };
+  const opts = pickerOptions(p, info("A", [record("A", "Monk", 9), record("B", "Witch", 50), record("C", "Huntress", 3)], [record("Old", "Ranger", 70)]));
+  assert.deepEqual(kinds(opts), ["suggested:B", "ask:Fresh", "known:C", "unplaced:Old", "new", "none"]);
+});
+
+test("picker: never offers the active one, never a name twice", () => {
+  const opts = pickerOptions({ ...unknown, suggestion: "A" }, info("A", [record("A", "Monk", 9)], [record("A", "Monk", 9)]));
+  assert.deepEqual(kinds(opts), ["new", "none"]);
+});
+
+test("picker: a fresh start puts new first; no one active, no none", () => {
+  const opts = pickerOptions({ ...unknown, unsure: true, hint: "fresh_start" }, info(null, [record("A", "Monk", 9)]));
+  assert.deepEqual(kinds(opts), ["new", "known:A"]);
+});
+
+test("picker works with the log off", () => {
+  assert.deepEqual(kinds(pickerOptions(null, info(null, [record("A", "Monk", 9)]))), ["known:A", "new"]);
+  assert.deepEqual(kinds(pickerOptions(null, null)), ["new"]);
+});
+
+test("the active profile is the league's record of the active name", () => {
+  assert.equal(activeProfile(info("A", [record("A", "Monk", 9)]))?.name, "A");
+  assert.equal(activeProfile(info(null, [record("A", "Monk", 9)])), null);
+  assert.equal(activeProfile(null), null);
 });
 
 /** A recorder of the backend calls, like App.svelte wires it, and the two answers of the

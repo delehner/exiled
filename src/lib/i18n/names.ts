@@ -52,6 +52,7 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   vendor_search: "hotkey.action.vendorSearch",
   "vendor search": "hotkey.action.vendorSearch",
   gear_values: "hotkey.action.gearValues",
+  pick_character: "hotkey.action.pickCharacter",
   "show/hide equipped values": "hotkey.action.gearValues",
 };
 

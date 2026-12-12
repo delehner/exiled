@@ -922,6 +922,7 @@ mod tests {
                 click_through: Some("F7".into()),
                 vendor_search: Some("Alt+V".into()),
                 gear_values: Some("F11".into()),
+                pick_character: Some("Shift+F4".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
