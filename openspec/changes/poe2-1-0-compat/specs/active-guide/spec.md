@@ -2,7 +2,7 @@
 
 ### Requirement: Atos 5 e 6 no lugar dos interlúdios
 
-As zonas dos interlúdios (`legacy`) MUST NOT ser carregadas; só o Ato 4 SHALL ser livre; o ato SHALL ser sempre "Ato N". Uma zona fora dos dados (Atos 5 e 6) MUST NOT gerar aviso nem manter o passo anterior; a aba Guia SHALL dizer que a zona ainda não está no guia.
+As zonas dos interlúdios (`legacy`) MUST NOT ser carregadas; só o Ato 4 SHALL ser livre; o ato SHALL ser sempre "Ato N". Uma zona fora dos dados MUST NOT gerar aviso nem manter o passo anterior; a aba Guia SHALL dizer que a zona ainda não está no guia.
 
 Código: `crates/guide/data/campaign.json`, `crates/guide/src/active/data.rs`, `src/lib/activeGuide.ts`, `src/lib/CampaignStep.svelte`
 
@@ -15,6 +15,17 @@ Código: `crates/guide/data/campaign.json`, `crates/guide/src/active/data.rs`, `
 
 - **WHEN** o log escreve "The Khari Bazaar"
 - **THEN** o guia não mostra nada
+
+### Requirement: Zonas dos Atos 5 e 6 nos dados
+
+As zonas dos Atos 5 e 6 do 1.0 SHALL estar em `campaign.json` (rota, waypoints e chefes de fontes públicas, `verify: true` até a conferência no jogo) e SHALL mostrar o passo da zona como nos Atos 1 a 4.
+
+Código: `crates/guide/data/campaign.json`, `crates/guide/src/active/tests.rs`
+
+#### Scenario: Zona do Ato 5 nos dados
+
+- **WHEN** o log escreve `: You have entered Oriath Harbour.`
+- **THEN** a pílula mostra o passo de Oriath Harbour (Ato 5)
 
 ### Requirement: Mapas que podem falhar
 

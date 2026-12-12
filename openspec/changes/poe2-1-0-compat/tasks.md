@@ -22,6 +22,7 @@
 - [x] 4.2 Rótulo sempre "Ato N"; zona fora do guia com linha neutra; `acts.rs` com `G[1-6]`
 - [x] 4.3 Destaque "uma tentativa só" nos mapas que podem falhar; Sacred Reservoir e Sealed Vault
 - [x] 4.4 Testes
+- [x] 4.5 Zonas dos Atos 5 e 6 do 1.0 em `campaign.json` (poe2db.tw, `verify: true`)
 
 ## 5. Verificação
 

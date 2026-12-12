@@ -26,7 +26,7 @@ Pedida explicitamente pelo Denilson, esta change conta como aprovada (ADR 0008 d
 - `game-log`: classes do 1.0 e classe desconhecida vai para a pergunta.
 - `price-check`: liga em branco com duas ligas atuais.
 - `item-parsing`: as três classes de escudo do 1.0.
-- `active-guide`: Atos 5 e 6 no lugar dos interlúdios; mapas que podem falhar.
+- `active-guide`: Atos 5 e 6 no lugar dos interlúdios (com as zonas nos dados); mapas que podem falhar.
 
 ## Impact
 
