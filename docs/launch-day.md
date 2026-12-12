@@ -84,6 +84,79 @@ Every parser change adds or updates a fixture ([`CLAUDE.md`](../CLAUDE.md)); rea
 - [ ] **Lines:** with **Read game log** on, entering Clearfell shows "Clearfell: Defeat Beira of the Rotten Pack · WP · → The Grelwood" centered below the zone name (20% down), whole (not cut), without flicker, and the game keeps the focus; the app log has one "active guide: prompt N shown" line per prompt and no "window moves in one second" warning; the pill stays until ✓ or ✕ (or until you enter The Grelwood, which replaces it); ✓ checks the zone on the Guide tab; F2 over it shows the badge, then the prompt comes back; a level-up shows the passive point and closes once the point is spent. If nothing shows, check the 1.0 wording of `: You have entered <area>.` and the level-up line in `Client.txt` (`crates/log_watcher/src/parse.rs`).
 - [ ] **Names:** 1.0 may rename or add zones and maps: compare the areas the log writes with `crates/guide/data/campaign.json` and `maps.json` (unknown names just show nothing) and add the new ones.
 - [ ] **Place and click:** the pill does not cover the game's own top UI; clicking the pill's text opens the Guide tab; every prompt has the same two-line layout; clicks pass through pills without it.
+- [ ] **Zone guide window (change `guide-window`):** ✕ on the pill, then F7: the same zone's guide comes back (F7 again hides it); the tray's **Zone guide** does the same. **Move** (✥) shows a dashed edge: drag the pill, release, change zone: it shows where you left it; the game keeps the focus all along (WASD still moves the character right after). Layout button: the tall panel with every highlight; with Move on, drag its bottom grip; restart exiled: layout, place and height are kept; change the game's resolution or window it: still inside the game. A click on a row checks it off; restart: still checked for that character.
+
+## Active guide: to-do lines to verify (change `guide-window`)
+
+The zone guide checks a to-do off by itself when the game log shows it done inside the zone (`done_when` in `crates/guide/data/campaign.json`). Every pattern below is `verify: true`: the 1.0 log's exact wording is not confirmed. In the game with **Read game log** on, for each boss: confirm `Client.txt` writes the boss's lines as `<Boss name>: <text>` (no channel prefix) with exactly that name; note the line it says when it dies and put it in `says` (so its intro line no longer checks it off); then drop `verify`. Also capture any `: <text>` system line written when a quest reward or item is received, and add it as a `system` pattern on the matching `reward` or `quest` highlight. A click on a to-do (pill, panel or Guide tab) always works meanwhile.
+
+| Highlight | Zone | Pattern |
+| --- | --- | --- |
+| `riverbank:boss` | The Riverbank | `The Bloated Miller` speaks |
+| `mud-burrow:boss` | Mud Burrow | `The Devourer` speaks |
+| `grelwood:boss` | The Grelwood | `The Brambleghast` speaks |
+| `red-vale:boss` | The Red Vale | `The Rust King` speaks |
+| `grim-tangle:boss` | The Grim Tangle | `The Rotten Druid` speaks |
+| `cemetery-of-the-eternals:boss` | Cemetery of the Eternals | `Lachlann of Endless Lament` speaks |
+| `tomb-of-the-consort:boss` | Tomb of the Consort | `Asinia, the Praetor's Consort` speaks |
+| `mausoleum-of-the-praetor:boss` | Mausoleum of the Praetor | `Draven, the Eternal Praetor` speaks |
+| `ogham-village:boss` | Ogham Village | `The Executioner` speaks |
+| `ogham-manor:boss` | Ogham Manor | `Count Geonor` speaks |
+| `mawdun-mine:boss` | Mawdun Mine | `Rudja, the Dread Engineer` speaks |
+| `traitor-s-passage:boss` | Traitor's Passage | `Balbala, the Traitor` speaks |
+| `halani-gates:boss` | The Halani Gates | `Jamanra, the Risen King` speaks |
+| `buried-shrines:boss` | Buried Shrines | `Azarian, the Forsaken Son` speaks |
+| `bone-pits:boss` | The Bone Pits | `Iktab, the Deathlord` speaks |
+| `titan-grotto:boss` | The Titan Grotto | `Zalmarath, the Colossus` speaks |
+| `spires-of-deshar:boss` | The Spires of Deshar | `Tor Gul, the Defiler` speaks |
+| `chimeral-wetlands:boss` | Chimeral Wetlands | `Xyclucian, the Chimera` speaks |
+| `jiquani-s-machinarium:boss` | Jiquani's Machinarium | `Blackjaw, the Remnant` speaks |
+| `jiquani-s-sanctum:boss` | Jiquani's Sanctum | `Zicoatl, Warden of the Core` speaks |
+| `molten-vault:boss` | The Molten Vault | `Mektul, the Forgemaster` speaks |
+| `apex-of-filth:boss` | Apex of Filth | `The Queen of Filth` speaks |
+| `temple-of-kopec:boss` | Temple of Kopec | `Ketzuli, High Priest of the Sun` speaks |
+| `utzaal:boss` | Utzaal | `Viper Napuatzi` speaks |
+| `black-chambers:boss` | The Black Chambers | `Doryani, Royal Thaumaturge` speaks |
+| `isle-of-kin:boss` | Isle of Kin | `The Blind Beast` speaks |
+| `volcanic-warrens:boss` | Volcanic Warrens | `Krutog, Lord of Kin` speaks |
+| `journey-s-end:boss` | Journey's End | `Captain Hartlin` speaks |
+| `whakapanu-island:boss` | Whakapanu Island | `Great White One` speaks |
+| `singing-caverns:boss` | Singing Caverns | `Diamora, Song of Death` speaks |
+| `halls-of-the-dead:boss` | Halls of the Dead | `Yama The White` speaks |
+| `solitary-confinement:boss` | Solitary Confinement | `The Prisoner` speaks |
+| `shrike-island:boss` | Shrike Island | `Scourge of the Skies` speaks |
+| `arastas:boss` | Arastas | `Torvian, Hand of the Saviour` speaks |
+| `excavation:boss` | The Excavation | `Benedictus, First Herald of Utopia` speaks |
+| `heart-of-the-tribe:boss` | Heart of the Tribe | `Tavakai, the Chieftain` speaks |
+| `oriath-harbour:boss` | Oriath Harbour | `Odyg, the Watch Sergeant` speaks |
+| `slums-of-theopolis:boss` | Slums of Theopolis | `Ursea, Matron of the Slumborn` speaks |
+| `cisterns:boss` | The Cisterns | `The Vermin Lord` speaks |
+| `plaza-of-patrons:boss` | Plaza of Patrons | `The Profane Colossus` speaks |
+| `grand-arena:boss` | The Grand Arena | `Thrax, Cyclops of Trarthus` speaks |
+| `eternal-pantheon:boss` | Eternal Pantheon | `Phanos, Last Disciple of Auria` speaks |
+| `hallowed-tombs:boss` | The Hallowed Tombs | `Caelus, Blighted Knight` speaks |
+| `blighted-crypt:boss` | Blighted Crypt | `Heart of the Blight` speaks |
+| `den-of-pleasure:boss` | Den of Pleasure | `Armando, the Showman` speaks |
+| `estate-of-the-high-templar:boss` | Estate of the High Templar | `Siro, the Tortured Beast` speaks |
+| `cradle-of-the-nine:boss` | Cradle of the Nine | `Paulius, Protector of the Nine` speaks |
+| `procession-hall:boss` | The Procession Hall | `Nero, Pontifex of Utopia` speaks |
+| `noble-terraces:boss` | Noble Terraces | `Magnus, Gavel of the Saviour` speaks |
+| `square-of-the-saviour:boss` | Square of the Saviour | `Lumerius, the Saviour` speaks |
+| `asala-s-dream:boss` | Asala's Dream | `Asala, the Divine Sekhema` speaks |
+| `doryani-s-dream:boss` | Doryani's Dream | `Doryani, the Prodigium` speaks |
+| `tavakai-s-dream:boss` | Tavakai's Dream | `Tavakai, the Ngakuramakoi` speaks |
+| `oriana-s-dream:boss` | Oriana's Dream | `Oriana, the Fractured` speaks |
+| `nexus-of-nightmare:boss` | Nexus of Nightmare | `The Beast` speaks |
+| `stones-of-serle:boss` | Stones of Serle | `Siora, Blade of the Mists` speaks |
+| `holten:boss` | Holten | `Sigbert of the Sullied Oath` speaks |
+| `holten-estate:boss` | Holten Estate | `Thane Wulfric` speaks |
+| `khari-crossing:boss` | The Khari Crossing | `Akthi, the Final Sting` speaks |
+| `sel-khari-sanctuary:boss` | Sel Khari Sanctuary | `Elzarah, the Cobra Lord` speaks |
+| `galai-gates:boss` | The Galai Gates | `Vornas, the Fell Flame` speaks |
+| `qimah-reservoir:boss` | Qimah Reservoir | `Azmadi, the Faridun Prince` speaks |
+| `glacial-tarn:boss` | Glacial Tarn | `Rakkar, the Frozen Talon` speaks |
+| `etched-ravine:boss` | Etched Ravine | `Stormgore, the Guardian` speaks |
+| `cuachic-vault:boss` | The Cuachic Vault | `Zelina, Blood Priestess` speaks |
 
 ## Loot filter: in-game checks (Denilson)
 

@@ -172,7 +172,7 @@
     {/each}
   </div>
 {:else if view?.kind === "guide"}
-  {#key view.id}<GuidePill id={view.id} prompt={view.prompt} {fading} />{/key}
+  {#key view.id}<GuidePill id={view.id} prompt={view.prompt} {fading} layout={view.layout ?? "horizontal"} unlocked={view.unlocked ?? false} />{/key}
 {:else if view?.kind === "calibrate"}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="calibrate" onclick={calibrateClick}>

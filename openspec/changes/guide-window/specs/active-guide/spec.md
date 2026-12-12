@@ -1,0 +1,108 @@
+## ADDED Requirements
+
+### Requirement: Reabrir o guia da zona atual
+
+Depois de ✕ ou ✓, o jogador SHALL trazer de volta o guia do lugar atual sem sair e voltar: pelo atalho, pela bandeja (**Guia da zona**) ou pela aba Guia (**Mostrar no jogo**). Fechar MUST só esconder: o estado fica na memória. Uma zona nova SHALL continuar mostrando o guia sozinha. Nada vai ao jogo.
+
+Código: `ActiveGuide::reopen`, `Pump::reopen`, `src-tauri/src/active_guide.rs` (`on_hotkey`, `reopen`)
+
+#### Scenario: Fechou e quer de volta
+
+- **WHEN** em Clearfell o jogador fecha o guia com ✕ e aperta F7
+- **THEN** o guia de Clearfell volta com os highlights como estavam
+
+#### Scenario: F7 com o guia na tela
+
+- **WHEN** o guia está na tela e o jogador aperta F7
+- **THEN** o guia some como no ✕, e outro F7 o traz de volta
+
+#### Scenario: Zona nova
+
+- **WHEN** depois de reabrir, o jogador entra em Mud Burrow
+- **THEN** o guia de Mud Burrow aparece sozinho, como antes
+
+#### Scenario: Esconderijo
+
+- **WHEN** o jogador aperta F7 no esconderijo
+- **THEN** o mini HUD diz "Sem guia de zona aqui"
+
+### Requirement: Mover a janela do guia
+
+**Mover** SHALL destravar a janela do guia para arrastá-la (e mudar a altura do painel vertical), sempre dentro da área do jogo. O lugar MUST ser salvo relativo à área do jogo, um por layout (`guide_window`). A janela MUST NOT tomar o foco do jogo; travada, não arrasta, e trava de novo ao sumir.
+
+Código: `crates/domain/src/guide_window.rs`, `src-tauri/src/hud.rs` (`hud_guide_drag`)
+
+#### Scenario: Lugar em outra resolução
+
+- **WHEN** o jogador deixou a pílula no canto superior direito com o jogo em 1920×1080 e depois joga em 2560×1440 ou em janela deslocada
+- **THEN** a pílula aparece no mesmo ponto relativo do jogo, inteira dentro dele
+
+#### Scenario: Arrasto para fora
+
+- **WHEN** o jogador arrasta a janela além da borda do jogo
+- **THEN** ela para na borda
+
+#### Scenario: Sem foco
+
+- **WHEN** o jogador destrava, arrasta e solta a janela
+- **THEN** o jogo continua com o foco e a janela não manda nada ao jogo
+
+### Requirement: Layout vertical
+
+Um botão da janela e Configurações SHALL alternar entre a pílula horizontal e um painel estreito e alto com todos os highlights do lugar, no mesmo visual do overlay. A escolha MUST ficar salva. A altura do painel SHALL ser a do conteúdo ou a escolhida pelo jogador, entre 120 px lógicos e a altura do jogo; o resto rola dentro do painel.
+
+Código: `src/lib/GuidePill.svelte`, `src-tauri/src/hud.rs` (`hud_guide_layout`, `GuidePlace::fit`)
+
+#### Scenario: Trocar para vertical
+
+- **WHEN** o jogador clica no botão de layout com a pílula de Clearfell na tela
+- **THEN** o painel vertical aparece no lugar salvo dele com todos os highlights de Clearfell, e o próximo guia também vem vertical
+
+### Requirement: To-dos atualizados ao vivo
+
+Cada leitura do log que muda um highlight do lugar atual MUST atualizar a pílula ou o painel na tela na hora (o mesmo, sem medir de novo) e a aba Guia, sem esperar uma troca de zona.
+
+Código: `src-tauri/src/active_guide.rs` (`on_events`, `Pump::refresh_current`, `hud::update_guide`)
+
+#### Scenario: Chefe na mesma zona
+
+- **WHEN** o guia de The Riverbank está na tela e o log escreve uma fala de The Bloated Miller
+- **THEN** o highlight do chefe aparece marcado na pílula sem o jogador sair da zona
+
+### Requirement: To-dos concluídos pelo log
+
+Os dados SHALL dizer, por highlight, que linhas do log o concluem (`done_when`: fala de NPC ou chefe pelo nome exato, mensagem de sistema, nível). Chat de jogador MUST NOT contar; só o lugar atual conta; a linha MUST NOT ser guardada, registrada ou enviada. Padrão não conferido no 1.0 MUST ter `verify: true` e constar em `docs/launch-day.md`.
+
+Código: `crates/guide/src/active/data.rs` (`DoneWhen`), `crates/guide/src/active/mod.rs` (`ActiveGuide::complete`), `crates/guide/data/campaign.json`
+
+#### Scenario: Chat com o nome do chefe
+
+- **WHEN** um jogador escreve no chat local "The Bloated Miller is easy"
+- **THEN** nada é marcado
+
+#### Scenario: Linha em outra zona
+
+- **WHEN** o log tem uma fala de The Bloated Miller enquanto o jogador está em Clearfell
+- **THEN** nada de The Riverbank é marcado
+
+### Requirement: Marcar e desmarcar com um clique
+
+Cada highlight SHALL ser marcado ou desmarcado com um clique na linha da pílula, do painel ou da aba Guia; a escolha do jogador MUST vencer o log.
+
+Código: `src/lib/GuidePill.svelte` (`tick`), `src/lib/CampaignStep.svelte`, `src-tauri/src/active_guide.rs` (`active_guide_tick`)
+
+#### Scenario: Desmarcar o que o log marcou
+
+- **WHEN** o log marcou o chefe e o jogador clica na linha
+- **THEN** o chefe fica desmarcado e continua assim
+
+### Requirement: Marcas por personagem
+
+As marcas do jogador e as conclusões do log MUST ficar salvas por personagem (`guide-marks.json` na pasta de configuração, só ids de highlight), atrás da interface `MarkStore` com um id de personagem, e voltar quando o mesmo personagem joga de novo ou o app reinicia; outro personagem começa das marcas dele.
+
+Código: `crates/guide/src/active/mod.rs` (`HighlightMarks`, `MarkStore`), `src-tauri/src/active_guide.rs` (`MarksFile`, `character_id`, `sync_character`)
+
+#### Scenario: App reiniciado
+
+- **WHEN** o jogador marcou highlights de The Riverbank, fecha e abre o exiled e volta a The Riverbank com o mesmo personagem
+- **THEN** os mesmos highlights aparecem marcados

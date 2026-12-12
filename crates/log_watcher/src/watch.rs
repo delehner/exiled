@@ -70,7 +70,9 @@ impl Progress {
             Event::PassiveAllocated { .. }
             | Event::PassiveUnallocated { .. }
             | Event::Death { .. }
-            | Event::OtherPlayer { .. } => {}
+            | Event::OtherPlayer { .. }
+            | Event::NpcLine { .. }
+            | Event::SystemLine { .. } => {}
             Event::CharacterSelect | Event::ClientOpened => {
                 *self = Progress {
                     switches: self.switches.saturating_add(1),

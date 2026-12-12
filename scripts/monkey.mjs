@@ -47,6 +47,11 @@ const VIEWS = [
   ["settings-pseudo", "view=settings&locale=pseudo"],
   ["agent", "view=agent&locale=ja"],
   ["launcher", "view=launcher&locale=pt-BR"],
+  // The zone guide window (change guide-window): the pill and the vertical panel, locked and
+  // unlocked; the monkey clicks its rows, Move and layout buttons.
+  ["hud-guide", "view=hud&hud=guide-zone-full&locale=pt-BR"],
+  ["hud-guide-vertical", "view=hud&hud=guide-zone-full&layout=vertical&locale=en"],
+  ["hud-guide-unlocked", "view=hud&hud=guide-hub&layout=vertical&unlocked=1&locale=ru"],
 ].filter(([name]) => ONLY.length === 0 || ONLY.includes(name));
 
 // Junk for numeric fields and for text fields. Text fields never get "NaN" or "undefined":

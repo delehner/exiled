@@ -66,6 +66,10 @@ pub struct Settings {
     /// game log shows (zone, level, reminders, maps). Needs **Read game log** on. On by
     /// default, each category too.
     pub active_guide: ActiveGuideSettings,
+    /// The active guide's window (change `guide-window`): layout, where the player left it
+    /// and the panel's height, relative to the game. Only the window's own controls change
+    /// it (`hud.rs`), never a settings save.
+    pub guide_window: domain::guide_window::GuideWindow,
     /// The game's inventory key ([`hotkey::watch::canonical`]); an unusable one reads as `I`.
     pub inventory_key: String,
     /// The player's inventory calibrations, one per game client size. Only the calibration
@@ -340,6 +344,7 @@ impl Default for Settings {
             inventory_icons: true,
             show_gear_values: true,
             active_guide: ActiveGuideSettings::default(),
+            guide_window: domain::guide_window::GuideWindow::default(),
             inventory_key: hotkey::watch::DEFAULT_INVENTORY_KEY.into(),
             inventory_calibration: Vec::new(),
             hotkeys: hotkey::Hotkeys::default(),
@@ -391,6 +396,7 @@ impl Settings {
             currency_units: self.currency_units.sanitized(),
             loot_filter: self.loot_filter.validated(),
             active_guide: self.active_guide.validated(),
+            guide_window: self.guide_window.sanitized(),
             inventory_key: hotkey::watch::canonical(&self.inventory_key)
                 .unwrap_or_else(|| hotkey::watch::DEFAULT_INVENTORY_KEY.into()),
             ui_language: self
@@ -527,7 +533,8 @@ mod tests {
                     "toggle_overlay": "F3",
                     "click_through": "F4",
                     "vendor_search": "F6",
-                    "gear_values": "F10"
+                    "gear_values": "F10",
+                    "zone_guide": "F7"
                 },
                 "hotkey_defaults_version": 2,
                 "assistant_provider": "anthropic",
@@ -909,6 +916,12 @@ mod tests {
                 maps: false,
                 cooldown_secs: 300,
             },
+            guide_window: domain::guide_window::GuideWindow {
+                layout: domain::guide_window::GuideLayout::Vertical,
+                horizontal: None,
+                vertical: Some(domain::guide_window::GuideAnchor { x: 0.9, y: 0.3 }),
+                vertical_height: Some(480.0),
+            },
             inventory_key: "F5".into(),
             inventory_calibration: vec![domain::inventory::Calibration {
                 client_width: 2560,
@@ -922,6 +935,7 @@ mod tests {
                 click_through: Some("F7".into()),
                 vendor_search: Some("Alt+V".into()),
                 gear_values: Some("F11".into()),
+                zone_guide: Some("Alt+G".into()),
                 pick_character: Some("Shift+F4".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
