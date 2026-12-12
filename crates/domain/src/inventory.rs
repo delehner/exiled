@@ -247,10 +247,19 @@ const SLOTS: [(EquipSlot, [f64; 4]); 15] = [
 
 /// The equipment panel's top edge, in cells above the grid.
 const EQUIPMENT_TOP: f64 = -9.65;
+/// The panel's header (its title and close button) above the equipment, up to the client
+/// area's top edge at the reference layout (586 px / 52.6 px per cell at 1920×1080), in cells
+/// above the grid (change `inventory-close-x`).
+const HEADER_TOP: f64 = -11.15;
 /// The panel around the equipment and the grid, in cells: what counts as "the cursor is on
-/// the inventory" for [`Panel`] (the frame, the gold row under the grid).
+/// the inventory" for [`Panel`] (the frame, the header, the gold row under the grid).
 const PANEL_MARGIN: f64 = 0.5;
 const PANEL_BELOW: f64 = 1.0;
+/// The panel's close button (the X at the right end of its header), in cells from the
+/// grid's top-left corner: left, top, width, height. Generous on purpose (the whole right end
+/// of the header, nothing else lives there): an estimate like the rest of the layout until
+/// confirmed in game (`docs/launch-day.md`); a calibration moves and scales it with the grid.
+const CLOSE_BUTTON: [f64; 4] = [10.9, HEADER_TOP, 1.6, EQUIPMENT_TOP - HEADER_TOP];
 
 impl EquipSlot {
     pub const ALL: [EquipSlot; 15] = [
@@ -367,15 +376,55 @@ impl Grid {
         ])
     }
 
-    /// The whole inventory panel with its frame: "the cursor is on the inventory".
+    /// The whole inventory panel with its frame and header: "the cursor is on the
+    /// inventory".
     pub fn panel_area(&self) -> Area {
         self.area_in_cells([
             -PANEL_MARGIN,
-            EQUIPMENT_TOP - PANEL_MARGIN,
+            HEADER_TOP,
             f64::from(COLUMNS) + 2.0 * PANEL_MARGIN,
-            f64::from(ROWS) - EQUIPMENT_TOP + PANEL_MARGIN + PANEL_BELOW,
+            f64::from(ROWS) - HEADER_TOP + PANEL_BELOW,
         ])
     }
+
+    /// The panel's close button (the X in its header).
+    pub fn close_button_area(&self) -> Area {
+        self.area_in_cells(CLOSE_BUTTON)
+    }
+
+    /// Where a left click at the screen point (`x`, `y`) landed, for [`Signal::Click`]:
+    /// the close button, elsewhere on the panel (an item, a slot, the frame), or outside it
+    /// (the game world, another panel). `None` off the game's client area `client`.
+    pub fn click_at(&self, client: ScreenRect, x: f64, y: f64) -> Option<ClickSpot> {
+        let on_client = Area {
+            left: f64::from(client.x),
+            top: f64::from(client.y),
+            width: f64::from(client.width),
+            height: f64::from(client.height),
+        }
+        .contains(x, y);
+        if !on_client {
+            return None;
+        }
+        Some(if self.close_button_area().contains(x, y) {
+            ClickSpot::CloseButton
+        } else if self.panel_area().contains(x, y) {
+            ClickSpot::Panel
+        } else {
+            ClickSpot::Outside
+        })
+    }
+}
+
+/// Where a left click landed (change `inventory-close-x`), from [`Grid::click_at`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickSpot {
+    /// The X of the panel's header: the game closes the panel.
+    CloseButton,
+    /// Anywhere else on the panel (an item, a slot, the frame): the panel stays.
+    Panel,
+    /// Off the panel (the game world, the stash, another panel): the player moved on.
+    Outside,
 }
 
 /// A remembered item at a place (a cell or an equipment slot).
@@ -415,14 +464,20 @@ pub const CHAT_FOR: Duration = Duration::from_secs(20);
 ///   fullscreen toggle, not the chat) (Escape then closes only the
 ///   chat); while the chat is open, the inventory key types a letter and changes nothing.
 ///   A chat left open is believed closed after [`CHAT_FOR`].
-/// - Escape, outside the chat, always closes the panel.
+/// - Escape or Space (the game's "close all panels"), outside the chat, always close the
+///   panel; Space typed in a chat line is a letter.
+/// - A left click on the panel's close button (X) closes it, and so does a left click off
+///   the panel (the game world, the stash, another panel: the player moved on), observed
+///   by a passive mouse hook only while the panel is believed open (change
+///   `inventory-close-x`). A click elsewhere on the panel (an item, a slot) keeps it.
+/// - A zone change (the game log) closes it.
 /// - The game leaving the foreground (alt-tab, a click on another window, minimize) hides
 ///   the icons at once; the panel stays open in the game, so they come back when the game
 ///   is in front again.
 /// - The cursor away from the panel for [`AWAY_FOR`] hides the icons; they come back when
 ///   it returns to the panel. This bounds an icon left over a panel closed in a way exiled
-///   cannot observe (a mouse click on its close button, another panel's key): it shows only
-///   while the cursor is over where the panel was.
+///   cannot observe (another panel's key): it shows only while the cursor is over where the
+///   panel was, until the next click or close key.
 /// - A Select item press never changes it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
@@ -450,6 +505,13 @@ pub enum Signal {
     InventoryKey,
     /// Escape went down with the game in front.
     Escape,
+    /// Space went down with the game in front (the game's "close all panels"; a letter in a
+    /// chat line).
+    Space,
+    /// A left click with the game in front, and where it landed on the panel.
+    Click(ClickSpot),
+    /// The game log saw the player enter a zone (or go back to the character selection).
+    ZoneChange,
     /// Enter went down with the game in front (opens or sends the chat line); `alt`: Alt was
     /// held (Alt+Enter toggles fullscreen and changes nothing).
     Enter { alt: bool },
@@ -473,6 +535,12 @@ impl Panel {
     /// The panel is believed open (the icons may still be hidden by the cursor rule).
     pub fn is_open(&self) -> bool {
         matches!(self.state, PanelState::Open { .. } | PanelState::Background)
+    }
+
+    /// The left clicks matter (the panel is open with the game in front): the mouse hook
+    /// runs only then.
+    pub fn watches_clicks(&self) -> bool {
+        matches!(self.state, PanelState::Open { .. })
     }
 
     /// The icons should be on the screen.
@@ -505,12 +573,22 @@ impl Panel {
                 self.chat = None;
                 state
             }
-            (state, Signal::InventoryKey) if chat => state,
+            (state, Signal::InventoryKey | Signal::Space) if chat => state,
             (PanelState::Closed, Signal::InventoryKey) => PanelState::Open {
                 near: now,
                 hidden: false,
             },
-            (_, Signal::InventoryKey | Signal::Escape) => PanelState::Closed,
+            (_, Signal::InventoryKey | Signal::Escape | Signal::Space | Signal::ZoneChange) => {
+                PanelState::Closed
+            }
+            (
+                PanelState::Open { .. },
+                Signal::Click(ClickSpot::CloseButton | ClickSpot::Outside),
+            ) => PanelState::Closed,
+            (PanelState::Open { .. }, Signal::Click(ClickSpot::Panel)) => PanelState::Open {
+                near: now,
+                hidden: false,
+            },
             (PanelState::Open { .. }, Signal::Foreground(false)) => PanelState::Background,
             (PanelState::Background, Signal::Foreground(true)) => PanelState::Open {
                 near: now,
@@ -1012,6 +1090,213 @@ mod tests {
         // Escape is a close for sure: in step again.
         p.signal(Signal::Escape, t + secs(30));
         assert_eq!(p.signal(Signal::InventoryKey, t + secs(31)), Change::Show);
+    }
+
+    // --- Closing without the key (change `inventory-close-x`, test24) ---
+
+    #[test]
+    fn the_close_button_sits_at_the_right_end_of_the_header() {
+        for (w, h) in [(1920, 1080), (2560, 1440), (2560, 1080), (1280, 1024)] {
+            let c = client(w, h);
+            let g = default_grid(c);
+            let x = g.close_button_area();
+            // Inside the panel, above the equipment, right of every slot.
+            let panel = g.panel_area();
+            assert!(panel.contains(x.left, x.top), "{w}x{h}");
+            assert!(x.top + x.height <= g.top + EQUIPMENT_TOP * g.cell_height + 0.01);
+            for slot in EquipSlot::ALL {
+                let a = g.slot_area(slot);
+                let overlaps = a.left < x.left + x.width
+                    && x.left < a.left + a.width
+                    && a.top < x.top + x.height
+                    && x.top < a.top + a.height;
+                assert!(!overlaps, "{slot:?} at {w}x{h}");
+            }
+            // Its top edge is the client's at the reference layout's proportions.
+            assert!(x.top >= f64::from(c.y) - 1.0, "{w}x{h}");
+        }
+        // 1080p: the X near the top-right corner of the screen is the close button.
+        let c = client(1920, 1080);
+        let g = default_grid(c);
+        assert_eq!(g.click_at(c, 1890.0, 25.0), Some(ClickSpot::CloseButton));
+        assert_eq!(g.click_at(c, 1900.0, 50.0), Some(ClickSpot::CloseButton));
+        // 1440p, same place scaled.
+        let c = client(2560, 1440);
+        let g = default_grid(c);
+        assert_eq!(g.click_at(c, 2520.0, 33.0), Some(ClickSpot::CloseButton));
+    }
+
+    #[test]
+    fn clicks_on_items_and_slots_stay_on_the_panel() {
+        let c = client(1920, 1080);
+        let g = default_grid(c);
+        // Every cell's centre and every slot's centre.
+        for column in 0..COLUMNS {
+            for row in 0..ROWS {
+                let a = g.cell_area(Cell { column, row });
+                let (x, y) = (a.left + a.width / 2.0, a.top + a.height / 2.0);
+                assert_eq!(g.click_at(c, x, y), Some(ClickSpot::Panel));
+            }
+        }
+        for slot in EquipSlot::ALL {
+            let a = g.slot_area(slot);
+            let (x, y) = (a.left + a.width / 2.0, a.top + a.height / 2.0);
+            assert_eq!(g.click_at(c, x, y), Some(ClickSpot::Panel), "{slot:?}");
+        }
+        // The header's title, the frame between the slots and the gold row below the grid.
+        assert_eq!(g.click_at(c, 1590.0, 30.0), Some(ClickSpot::Panel));
+        assert_eq!(g.click_at(c, 1285.0, 400.0), Some(ClickSpot::Panel));
+        assert_eq!(g.click_at(c, 1500.0, 870.0), Some(ClickSpot::Panel));
+    }
+
+    #[test]
+    fn clicks_off_the_panel_are_outside_and_off_the_client_nothing() {
+        let c = client(1920, 1080);
+        let g = default_grid(c);
+        // The game world, the stash or a vendor on the left, below the panel.
+        assert_eq!(g.click_at(c, 600.0, 500.0), Some(ClickSpot::Outside));
+        assert_eq!(g.click_at(c, 1200.0, 700.0), Some(ClickSpot::Outside));
+        assert_eq!(g.click_at(c, 1600.0, 1050.0), Some(ClickSpot::Outside));
+        // Another monitor, the taskbar: not the game.
+        assert_eq!(g.click_at(c, -10.0, 500.0), None);
+        assert_eq!(g.click_at(c, 1890.0, 1085.0), None);
+        // A window moved on the desktop: the same rule from its corner.
+        let moved = ScreenRect {
+            x: -1920,
+            y: 100,
+            width: 1920,
+            height: 1080,
+        };
+        let g = default_grid(moved);
+        assert_eq!(
+            g.click_at(moved, -30.0, 125.0),
+            Some(ClickSpot::CloseButton)
+        );
+        assert_eq!(g.click_at(moved, -1000.0, 600.0), Some(ClickSpot::Outside));
+    }
+
+    #[test]
+    fn a_calibration_moves_the_close_button_with_the_grid() {
+        let c = client(1920, 1080);
+        let cal = Calibration::from_clicks(c, (1230, 530), (1230 + 660, 530 + 240)).unwrap();
+        let g = grid(c, &[cal]);
+        let x = g.close_button_area();
+        assert!((x.left - (g.left + 10.9 * g.cell_width)).abs() < 0.01);
+        assert!((x.width - 1.6 * g.cell_width).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_close_button_closes_the_panel() {
+        // test24: inventory opened with I, closed with the panel's X: the icons go.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert!(p.watches_clicks());
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::CloseButton), t + secs(2)),
+            Change::Hide
+        );
+        assert!(!p.is_open() && !p.watches_clicks());
+        // In step: the next I opens.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Show);
+    }
+
+    #[test]
+    fn clicks_on_the_panel_keep_it_and_bring_the_icons_back() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        for n in 1..10 {
+            assert_eq!(
+                p.signal(Signal::Click(ClickSpot::Panel), t + secs(n)),
+                Change::Keep
+            );
+        }
+        assert!(p.shows());
+        // Hidden by the cursor rule, a click on the panel shows them again.
+        p.signal(Signal::Cursor(false), t + secs(30));
+        assert!(!p.shows());
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Panel), t + secs(31)),
+            Change::Show
+        );
+    }
+
+    #[test]
+    fn a_click_off_the_panel_closes_it() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(1)),
+            Change::Hide
+        );
+        assert!(!p.is_open());
+        // Hidden by the cursor rule: closed too, nothing to hide.
+        p.signal(Signal::InventoryKey, t + secs(2));
+        p.signal(Signal::Cursor(false), t + secs(2) + AWAY_FOR);
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(20)),
+            Change::Keep
+        );
+        assert!(!p.is_open());
+    }
+
+    #[test]
+    fn clicks_do_nothing_while_closed_or_in_the_background() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        for spot in [ClickSpot::CloseButton, ClickSpot::Panel, ClickSpot::Outside] {
+            assert_eq!(p.signal(Signal::Click(spot), t), Change::Keep);
+            assert!(!p.is_open());
+        }
+        p.signal(Signal::InventoryKey, t);
+        p.signal(Signal::Foreground(false), t + secs(1));
+        assert!(!p.watches_clicks());
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(2)),
+            Change::Keep
+        );
+        assert_eq!(
+            p.signal(Signal::Foreground(true), t + secs(3)),
+            Change::Show
+        );
+    }
+
+    #[test]
+    fn space_closes_all_panels_but_is_a_letter_in_the_chat() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(p.signal(Signal::Space, t + secs(1)), Change::Hide);
+        assert!(!p.is_open());
+        assert_eq!(p.signal(Signal::Space, t + secs(2)), Change::Keep);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Show);
+        // "trade bob please": the spaces in the chat line change nothing.
+        p.signal(Signal::Enter { alt: false }, t + secs(4));
+        assert_eq!(p.signal(Signal::Space, t + secs(5)), Change::Keep);
+        assert!(p.shows());
+        p.signal(Signal::Enter { alt: false }, t + secs(6));
+        assert_eq!(p.signal(Signal::Space, t + secs(7)), Change::Hide);
+    }
+
+    #[test]
+    fn a_zone_change_closes_it_even_in_the_background() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        assert_eq!(p.signal(Signal::ZoneChange, t + secs(1)), Change::Hide);
+        assert!(!p.is_open());
+        p.signal(Signal::InventoryKey, t + secs(2));
+        p.signal(Signal::Foreground(false), t + secs(3));
+        assert_eq!(p.signal(Signal::ZoneChange, t + secs(4)), Change::Keep);
+        assert!(!p.is_open());
+        // Back in front: nothing shows, the panel is closed.
+        assert_eq!(
+            p.signal(Signal::Foreground(true), t + secs(5)),
+            Change::Keep
+        );
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(6)), Change::Show);
     }
 
     #[test]
