@@ -8,11 +8,12 @@
 //! dropped). If the API starts asking for a login, we report it instead of working around
 //! it. See `docs/adr/0002` and `0005`.
 
-mod listings;
+pub(crate) mod listings;
 pub(crate) mod query;
 mod rate_limit;
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,10 @@ pub(crate) struct TradeSource {
     base_url: String,
     cache_ttl: Duration,
     stats: Mutex<Option<(Instant, Arc<StatIndex>)>>,
+    /// Base type names of `/api/trade2/data/items`, to split a magic item's name line.
+    /// Same refresh, rate-limit policy and backoff as the stat list; downloaded only by a
+    /// trade search or "Filters" of a magic item that needs it.
+    bases: Mutex<Option<(Instant, Arc<HashSet<String>>)>>,
     /// Item art of `/api/trade2/data/static`, kept for the session once downloaded.
     static_icons: Mutex<Option<Arc<HashMap<String, String>>>>,
     limiter: StdMutex<RateLimiter>,
@@ -79,6 +84,7 @@ impl TradeSource {
             base_url: base_url.trim_end_matches('/').to_string(),
             cache_ttl,
             stats: Mutex::new(None),
+            bases: Mutex::new(None),
             static_icons: Mutex::new(None),
             limiter: StdMutex::new(RateLimiter::default()),
             cache: StdMutex::new(HashMap::new()),
@@ -111,6 +117,70 @@ impl TradeSource {
                         .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
                 }
                 Err(e)
+            }
+        }
+    }
+
+    /// The trade site's base names, downloaded on first need and kept for a day like the
+    /// stat list (same policy and backoff).
+    async fn base_list(&self) -> Result<Arc<HashSet<String>>, Error> {
+        let mut bases = self.bases.lock().await;
+        if let Some((at, list)) = bases.as_ref()
+            && at.elapsed() < STATS_REFRESH
+        {
+            return Ok(list.clone());
+        }
+        self.lock_limiter()
+            .acquire(&[Policy::Stats], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        let url = format!("{}/api/trade2/data/items", self.base_url);
+        let downloaded = async {
+            let res = self.http.get(&url).send().await.map_err(unavailable)?;
+            let res = check_status(res, Policy::Stats, &self.limiter).await?;
+            let list = base_names(read_json::<ItemsResponse>(res).await?);
+            if list.is_empty() {
+                return Err(Error::Rejected("empty item list".into()));
+            }
+            Ok(Arc::new(list))
+        }
+        .await;
+        match downloaded {
+            Ok(list) => {
+                *bases = Some((Instant::now(), list.clone()));
+                Ok(list)
+            }
+            Err(e) => {
+                if !matches!(e, Error::RateLimited { .. }) {
+                    self.lock_limiter()
+                        .block(Policy::Stats, Instant::now(), STATS_BACKOFF);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The base list already in memory, without waiting.
+    fn cached_bases(&self) -> Option<Arc<HashSet<String>>> {
+        let bases = self.bases.try_lock().ok()?;
+        bases
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < STATS_REFRESH)
+            .map(|(_, list)| list.clone())
+    }
+
+    /// The item with its magic base split, loading the base list only when the item needs
+    /// it. Without the list (failed download, rate limit) the item is searched as it is.
+    async fn with_base<'a>(&self, item: &'a Item) -> Cow<'a, Item> {
+        if !needs_base(item) {
+            return Cow::Borrowed(item);
+        }
+        match self.base_list().await {
+            Ok(list) => resolved(item, &list),
+            Err(e) => {
+                log::debug!("trade base list unavailable: {e}");
+                Cow::Borrowed(item)
             }
         }
     }
@@ -161,6 +231,37 @@ impl TradeSource {
         Ok(Arc::new(index))
     }
 
+    /// The trade site's league ids (`/api/trade2/data/leagues`, PoE 2 realm only, no SSF or
+    /// private league): exactly what a search takes. One request, under a policy of its own
+    /// (its backoff after a failure, and any `Retry-After`), so a failed league list never
+    /// holds back the stat list the next rare's price check needs.
+    async fn download_leagues(&self) -> Result<Vec<String>, Error> {
+        self.lock_limiter()
+            .acquire(&[Policy::Leagues], Instant::now())
+            .map_err(|wait| Error::Cooldown {
+                wait_secs: round_up(wait),
+            })?;
+        let url = format!("{}/api/trade2/data/leagues", self.base_url);
+        let downloaded = async {
+            let res = self.http.get(&url).send().await.map_err(unavailable)?;
+            let res = check_status(res, Policy::Leagues, &self.limiter).await?;
+            let body: LeaguesResponse = read_json(res).await?;
+            let list = leagues_of(body);
+            if list.is_empty() {
+                return Err(Error::TradeUnavailable("unexpected answer".into()));
+            }
+            Ok(list)
+        }
+        .await;
+        if let Err(e) = &downloaded
+            && !matches!(e, Error::RateLimited { .. })
+        {
+            self.lock_limiter()
+                .block(Policy::Leagues, Instant::now(), STATS_BACKOFF);
+        }
+        downloaded
+    }
+
     fn lock_limiter(&self) -> std::sync::MutexGuard<'_, RateLimiter> {
         self.limiter.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -190,7 +291,9 @@ impl TradeSource {
     ) -> Result<(TradeFilters, Vec<String>, String), Error> {
         let (filters, skipped, body) = match req.search {
             RareSearch::Item(item) => {
-                let search = self.stat_index().await?.filters(item, req.options)?;
+                let index = self.stat_index().await?;
+                let item = self.with_base(item).await;
+                let search = index.filters(&item, req.options)?;
                 // Built from the stat list: not held to the edit rules, never fails.
                 let body = query::default_body(&search.filters);
                 (search.filters, search.skipped, body)
@@ -474,7 +577,45 @@ fn icons_of_static(response: &StaticResponse) -> HashMap<String, String> {
         .collect()
 }
 
+/// `/api/trade2/data/leagues`.
+#[derive(Deserialize)]
+struct LeaguesResponse {
+    result: Vec<TradeLeague>,
+}
+
+#[derive(Deserialize)]
+struct TradeLeague {
+    id: String,
+    #[serde(default)]
+    realm: Option<String>,
+}
+
+/// The league ids of a `data/leagues` answer, in the site's order: PoE 2 realm only (an
+/// entry without a realm is kept), no SSF or private league, no blank or repeated id.
+fn leagues_of(body: LeaguesResponse) -> Vec<String> {
+    let mut list: Vec<String> = Vec::new();
+    for league in body.result {
+        let id = league.id.trim();
+        let poe2 = league
+            .realm
+            .as_deref()
+            .is_none_or(|r| r.eq_ignore_ascii_case("poe2"));
+        if poe2
+            && !id.is_empty()
+            && !crate::leagues::is_excluded(id)
+            && !list.iter().any(|l| l.eq_ignore_ascii_case(id))
+        {
+            list.push(id.to_owned());
+        }
+    }
+    list
+}
+
 impl RarePriceSource for TradeSource {
+    fn leagues(&self) -> BoxFuture<'_, Result<Vec<String>, Error>> {
+        Box::pin(self.download_leagues())
+    }
+
     fn static_icons(&self) -> BoxFuture<'_, Result<Arc<HashMap<String, String>>, Error>> {
         Box::pin(self.static_icon_map())
     }
@@ -494,14 +635,27 @@ impl RarePriceSource for TradeSource {
     ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
         Box::pin(async move {
             let index = self.stat_index().await?;
-            item_search(&index, item, options)
+            let item = self.with_base(item).await;
+            item_search(&index, &item, options)
         })
     }
 
     fn editable_search(&self, item: &Item, options: RareOptions) -> Option<ItemSearch> {
         // Only a stat list already in memory: no download, no wait on one in progress.
         let index = self.stats.try_lock().ok()?.as_ref()?.1.clone();
-        item_search(&index, item, options).ok()
+        let item = match self.cached_bases() {
+            Some(list) => resolved(item, &list),
+            None => Cow::Borrowed(item),
+        };
+        item_search(&index, &item, options).ok()
+    }
+
+    fn resolve_base(&self, item: &mut Item) -> bool {
+        if !needs_base(item) {
+            return false;
+        }
+        self.cached_bases()
+            .is_some_and(|list| item_parser::resolve_magic_base(item, |b| list.contains(b)))
     }
 
     fn listings<'a>(&'a self, req: RareRequest<'a>) -> BoxFuture<'a, Result<ListingsPage, Error>> {
@@ -529,7 +683,12 @@ impl RarePriceSource for TradeSource {
     }
 }
 
-fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option<String>) -> Quote {
+pub(crate) fn trade_quote(
+    league: &str,
+    url: &str,
+    summary: listings::Summary,
+    icon: Option<String>,
+) -> Quote {
     Quote {
         source: "trade".into(),
         source_url: Some(url.to_string()),
@@ -545,6 +704,52 @@ fn trade_quote(league: &str, url: &str, summary: listings::Summary, icon: Option
         fetched_at: None,
         ninja_unreachable: false,
         ninja_pair: None,
+        samples: summary.samples,
+    }
+}
+
+/// `/api/trade2/data/items`: item categories, each with its entries (base types; uniques
+/// add a `name`).
+#[derive(Debug, Deserialize)]
+struct ItemsResponse {
+    result: Vec<ItemGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ItemGroup {
+    id: String,
+    entries: Vec<ItemEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ItemEntry {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// The base type names a magic item can have: every category but currency and gems.
+fn base_names(res: ItemsResponse) -> HashSet<String> {
+    res.result
+        .into_iter()
+        .filter(|g| g.id != "currency" && g.id != "gem")
+        .flat_map(|g| g.entries)
+        .map(|e| e.kind)
+        .filter(|k| !k.is_empty())
+        .collect()
+}
+
+/// A magic item whose name line was not split (simple text, or affix names that did not
+/// match).
+fn needs_base(item: &Item) -> bool {
+    item.rarity == item_parser::Rarity::Magic && item.name.is_none()
+}
+
+fn resolved<'a>(item: &'a Item, list: &HashSet<String>) -> Cow<'a, Item> {
+    let mut owned = item.clone();
+    if item_parser::resolve_magic_base(&mut owned, |b| list.contains(b)) {
+        Cow::Owned(owned)
+    } else {
+        Cow::Borrowed(item)
     }
 }
 
@@ -711,7 +916,10 @@ mod tests {
             &config.user_agent,
             config.trade_cache_ttl,
         );
-        Pricer::with_rare_source(config, Box::new(rare))
+        let pricer = Pricer::with_rare_source(config, Box::new(rare));
+        // The league list is known: no request for it before the canned answers.
+        pricer.seed_trade_leagues(&["Standard", "Hardcore"]);
+        pricer
     }
 
     #[tokio::test]
@@ -901,6 +1109,91 @@ mod tests {
         assert!(seen[3].starts_with("GET /api/trade2/fetch/"));
     }
 
+    const RUBY: &str = "Item Class: Jewels\nRarity: Magic\nHaemorrhaging Ruby\n--------\nItem Level: 81\n--------\n10% increased Physical Damage";
+    const ITEMS: &str = r#"{"result":[
+        {"id":"jewel","label":"Jewels","entries":[{"type":"Ruby"},{"type":"Sapphire"}]},
+        {"id":"currency","label":"Currency","entries":[{"type":"Haemorrhaging Ruby"}]}
+    ]}"#;
+
+    /// `data/items` is downloaded once, on the first search of a magic item that needs it,
+    /// and then kept: the next magic item and the item view use it without a request. A
+    /// rare never asks for it.
+    #[tokio::test]
+    async fn the_base_list_is_loaded_once_on_first_need() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let fetch = include_str!("../../tests/fixtures/trade_fetch.json").to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("200 OK", search.clone()),
+            ("200 OK", fetch.clone()),
+            ("200 OK", ITEMS.to_string()),
+            ("200 OK", search),
+            ("200 OK", fetch),
+        ]);
+        let pricer = offline_pricer(&url);
+
+        // A rare: stats, search, fetch; no item list.
+        pricer
+            .price_rare(&item_parser::parse(RING).unwrap(), RareOptions::default())
+            .await
+            .unwrap();
+        let mut ruby = item_parser::parse(RUBY).unwrap();
+        // Nothing in memory yet: the item view keeps the line, no request.
+        assert!(!pricer.resolve_base(&mut ruby));
+        assert_eq!(seen.lock().unwrap().len(), 3);
+
+        let quote = pricer
+            .price_rare(&ruby, RareOptions::default())
+            .await
+            .unwrap();
+        let filters = quote.filters.unwrap();
+        assert_eq!(filters.base_type.as_deref(), Some("Ruby"));
+        assert_eq!(filters.rarity, crate::TradeRarity::Magic);
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 6, "{seen:?}");
+            assert!(
+                seen[3].starts_with("GET /api/trade2/data/items"),
+                "{seen:?}"
+            );
+        }
+
+        // Kept: the item view and the editable search split it with no request.
+        assert!(pricer.resolve_base(&mut ruby));
+        assert_eq!(ruby.base_type, "Ruby");
+        assert_eq!(ruby.name.as_deref(), Some("Haemorrhaging Ruby"));
+        let again = item_parser::parse(RUBY).unwrap();
+        let search = pricer
+            .editable_search(&again, RareOptions::default())
+            .unwrap();
+        assert_eq!(search.filters.base_type.as_deref(), Some("Ruby"));
+        assert_eq!(seen.lock().unwrap().len(), 6);
+    }
+
+    /// Without the list (here the trade site fails it), the magic item is searched as it
+    /// was before: by its mods, no type.
+    #[tokio::test]
+    async fn no_base_list_searches_without_a_type() {
+        let stats = include_str!("../../tests/fixtures/trade_stats.json").to_string();
+        let search = include_str!("../../tests/fixtures/trade_search.json").to_string();
+        let fetch = include_str!("../../tests/fixtures/trade_fetch.json").to_string();
+        let (url, seen) = serve(vec![
+            ("200 OK", stats),
+            ("503 Service Unavailable", "{}".to_string()),
+            ("200 OK", search),
+            ("200 OK", fetch),
+        ]);
+        let pricer = offline_pricer(&url);
+        let ruby = item_parser::parse(RUBY).unwrap();
+        let quote = pricer
+            .price_rare(&ruby, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(quote.filters.unwrap().base_type, None);
+        assert_eq!(seen.lock().unwrap().len(), 4);
+    }
+
     #[test]
     fn editable_search_only_for_trade_priced_items() {
         let pricer = offline_pricer("http://127.0.0.1:9");
@@ -933,6 +1226,33 @@ mod tests {
         assert!(q.value > 0.0);
         assert!(q.low.unwrap() <= q.high.unwrap());
         assert!(q.source_url.unwrap().contains("/trade2/search/poe2/"));
+    }
+
+    /// The bug report's item, magic Gauze Wraps with added physical damage and attack
+    /// speed, against the real trade API in Conquerors of Wraeclast: one stats GET, one search, one
+    /// fetch. A simple item like this one must find listings. Rate-limited and needs the
+    /// trade site: `cargo test -p pricing live_magic_gloves -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_magic_gloves() {
+        let pricer = Pricer::new(Config {
+            league: Some("Conquerors of Wraeclast".into()),
+            ..Config::default()
+        });
+        let text = std::fs::read_to_string(format!(
+            "{}/../item_parser/tests/fixtures/magic_gloves_advanced.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let item = item_parser::parse(&text).unwrap();
+        assert_eq!(item.base_type, "Gauze Wraps");
+        let q = pricer
+            .price_rare(&item, RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(q.source, "trade");
+        assert!(q.volume.unwrap_or(0) > 0, "{q:?}");
+        assert!(q.skipped_mods.is_empty(), "{:?}", q.skipped_mods);
     }
 
     /// Every id in the live stat list must pass the edit rules, or edited searches with
@@ -1096,5 +1416,106 @@ mod static_tests {
             icons.get("Synthetic Orb").map(String::as_str),
             Some("https://web.poecdn.com/image/Synthetic/Orb.png")
         );
+    }
+}
+
+#[cfg(test)]
+mod league_tests {
+    use super::*;
+
+    const LEAGUES: &str = include_str!("../../tests/fixtures/trade_leagues.json");
+
+    fn parse(body: &str) -> Vec<String> {
+        leagues_of(serde_json::from_str(body).unwrap())
+    }
+
+    #[test]
+    fn the_real_league_list_is_read_in_order() {
+        assert_eq!(
+            parse(LEAGUES),
+            vec![
+                "Conquerors of Wraeclast",
+                "HC Conquerors of Wraeclast",
+                "Standard",
+                "Hardcore",
+            ]
+        );
+    }
+
+    #[test]
+    fn other_realms_ssf_private_and_repeats_are_left_out() {
+        let body = r#"{"result":[
+            {"id":"Conquerors of Wraeclast","realm":"poe2","text":"Conquerors of Wraeclast"},
+            {"id":"Mercenaries","realm":"pc","text":"Mercenaries"},
+            {"id":"SSF Conquerors of Wraeclast","realm":"poe2","text":"SSF Conquerors of Wraeclast"},
+            {"id":"HC SSF Conquerors of Wraeclast","realm":"poe2","text":"HC SSF Conquerors of Wraeclast"},
+            {"id":"My Race (PL12345)","realm":"poe2","text":"My Race (PL12345)"},
+            {"id":"conquerors of wraeclast","realm":"poe2","text":"conquerors of wraeclast"},
+            {"id":"  ","realm":"poe2","text":""},
+            {"id":"Standard","text":"Standard"}
+        ]}"#;
+        assert_eq!(parse(body), vec!["Conquerors of Wraeclast", "Standard"]);
+    }
+
+    #[tokio::test]
+    async fn one_request_and_a_backoff_after_a_failure() {
+        let server = crate::test_server::TestServer::start(|_, path| match path {
+            "/api/trade2/data/leagues" => (200, LEAGUES.into()),
+            _ => (404, "{}".into()),
+        });
+        let source = TradeSource::new(&server.url, "exiled-test", Duration::from_secs(60));
+        assert_eq!(source.leagues().await.unwrap().len(), 4);
+        assert_eq!(server.count("/api/trade2/data/leagues"), 1);
+
+        let down = crate::test_server::TestServer::start(|_, _| (503, "{}".into()));
+        let source = TradeSource::new(&down.url, "exiled-test", Duration::from_secs(60));
+        assert!(matches!(
+            source.leagues().await,
+            Err(Error::TradeUnavailable(_))
+        ));
+        assert!(
+            matches!(source.leagues().await, Err(Error::Cooldown { .. })),
+            "not asked again right after a failure"
+        );
+        assert_eq!(down.requests().len(), 1);
+
+        // A failed league list never holds back the stat list a rare's price check needs.
+        let stats = include_str!("../../tests/fixtures/trade_stats.json");
+        let leagues_down = crate::test_server::TestServer::start(move |_, path| match path {
+            "/api/trade2/data/stats" => (200, stats.into()),
+            _ => (503, "{}".into()),
+        });
+        let source = TradeSource::new(&leagues_down.url, "exiled-test", Duration::from_secs(60));
+        assert!(source.leagues().await.is_err());
+        assert!(source.stat_index().await.is_ok());
+        assert_eq!(leagues_down.count("/api/trade2/data/stats"), 1);
+
+        let html = crate::test_server::TestServer::start(|_, _| (200, "<html>".into()));
+        let source = TradeSource::new(&html.url, "exiled-test", Duration::from_secs(60));
+        assert!(matches!(
+            source.leagues().await,
+            Err(Error::TradeUnavailable(_))
+        ));
+        let empty = crate::test_server::TestServer::start(|_, _| (200, r#"{"result":[]}"#.into()));
+        let source = TradeSource::new(&empty.url, "exiled-test", Duration::from_secs(60));
+        assert!(source.leagues().await.is_err(), "an empty list is no list");
+    }
+
+    /// `cargo test -p pricing -- --ignored live_trade_leagues --nocapture` prints the list.
+    #[tokio::test]
+    #[ignore]
+    async fn live_trade_leagues() {
+        let config = crate::Config::default();
+        let source = TradeSource::new(
+            &config.trade_url,
+            &config.user_agent,
+            config.trade_cache_ttl,
+        );
+        let list = source
+            .leagues()
+            .await
+            .expect("the trade site lists leagues");
+        eprintln!("trade2 leagues: {list:?}");
+        assert!(list.iter().any(|l| l == "Standard"));
     }
 }

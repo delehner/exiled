@@ -82,6 +82,27 @@ pub struct GemUse {
 }
 
 impl BuildSummary {
+    /// A short label for the saved-build picker (change `build-per-character`): the
+    /// ascendancy (else the class), the level and the main skill, as the export has them;
+    /// no words to translate.
+    pub fn label(&self) -> String {
+        let who = self.ascendancy.clone().or_else(|| self.class_name.clone());
+        let parts: Vec<String> = [
+            who,
+            self.level.map(|l| l.to_string()),
+            self.main_skill.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|p| !p.trim().is_empty())
+        .collect();
+        if parts.is_empty() {
+            "?".into()
+        } else {
+            parts.join(" · ")
+        }
+    }
+
     /// The skill groups that use the gem `name` (case-insensitive), as a skill or a
     /// support.
     pub fn gem_uses(&self, name: &str) -> Vec<GemUse> {
@@ -234,6 +255,15 @@ mod tests {
         assert!(!skill[0].support && skill[0].main);
         assert!(summary.gem_uses("Chain")[0].support);
         assert!(summary.gem_uses("Fireball").is_empty());
+        assert_eq!(summary.label(), "?");
+        let named = BuildSummary {
+            class_name: Some("Ranger".into()),
+            ascendancy: Some("Deadeye".into()),
+            level: Some(92),
+            main_skill: Some("Lightning Arrow".into()),
+            ..summary
+        };
+        assert_eq!(named.label(), "Deadeye · 92 · Lightning Arrow");
     }
 
     #[test]

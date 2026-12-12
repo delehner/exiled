@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import { t } from "./i18n/index.svelte";
   import InfoTip from "./InfoTip.svelte";
   import { PRESET_NAME, fromPreset, groupTier, maxCount, presetOf, setTier, toggleMember } from "./craftGroups";
@@ -114,7 +115,7 @@
 
   <div class="actions">
     {#if ontoone}<button class="text" onclick={ontoone} {disabled}>{t("craft.group.toOne")}</button>{/if}
-    <button class="text" onclick={onremove} {disabled}>{t("craft.group.remove")}</button>
+    <IconAction icon="trash" tone="danger" label={t("craft.group.remove")} onclick={onremove} {disabled} />
   </div>
 </div>
 

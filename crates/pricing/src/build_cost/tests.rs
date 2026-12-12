@@ -96,6 +96,7 @@ impl RarePriceSource for FakeTrade {
                 fetched_at: None,
                 ninja_unreachable: false,
                 ninja_pair: None,
+                samples: Vec::new(),
                 source: "trade".into(),
                 source_url: Some(format!("https://example.invalid/search/{n}")),
                 league: req.league.to_string(),
@@ -160,15 +161,21 @@ impl RarePriceSource for Shared {
 
 async fn pricer(fake: Arc<FakeTrade>) -> Pricer {
     let config = Config {
-        // No league set: the league is the hand-set snapshot's. (A set league would win
-        // over a snapshot of another league, which is never served.)
-        league: None,
+        // The hand-set snapshot's league: a snapshot of another league, or any snapshot
+        // with no league decidable, is never served.
+        league: Some(snapshot().league),
         // Nothing listens there; the snapshot is set by hand below.
         scout_url: crate::test_server::closed_url(),
+        // Never the live poe.ninja (its league list would decide the blank league).
+        ninja_url: crate::test_server::closed_url(),
         ..Config::default()
     };
     let pricer = Pricer::with_rare_source(config, Box::new(Shared(fake)));
-    *pricer.cache.lock().await = Some((Instant::now(), Arc::new(snapshot())));
+    *pricer
+        .cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((Instant::now(), Arc::new(snapshot())));
     pricer
 }
 
@@ -385,7 +392,7 @@ async fn prices_the_real_build_in_three_tiers() {
         .await;
 
     assert_eq!(cost.stopped, None);
-    assert_eq!(cost.league.as_deref(), Some("Forbidden Rites"));
+    assert_eq!(cost.league.as_deref(), Some("Conquerors of Wraeclast"));
     assert_eq!(cost.unit.as_deref(), Some("Exalted Orb"));
     assert_eq!(cost.slots.len(), 14);
     assert_eq!(cost.searches, fake.calls());
@@ -664,6 +671,7 @@ fn build_cost_json_shape() {
         listings: Some(10),
         url: None,
         at: Some(1),
+        low: None,
     };
     let json = serde_json::to_value(&outcome).unwrap();
     assert_eq!(json["status"], "priced");
@@ -1079,3 +1087,330 @@ fn stop_reasons_carry_a_code() {
     assert_eq!(text.params["wait"], "5");
     assert_eq!(cancelled().1.code, "cost_cancelled");
 }
+
+// --- test17: Budget looked dearer than Recommended and Ideal --------------------------
+//
+// The saved result of that run (`build_price_test17.json`, trade search links removed):
+// Budget 22 191 ex (Weapon 1 142 ex, Gloves 22.5 div, Boots 1 ex plus the uniques),
+// Recommended and Ideal 12 889 ex (the uniques only: their Weapon 1 and Gloves searches
+// found no listings, Boots and the rest stayed pending when the rate limit stopped the
+// run). Each tier summed only the slots it had a price for.
+
+fn test17() -> BuildCost {
+    let (saved, note) = saved::SavedBuildPrices::from_json(&read("build_price_test17.json"));
+    assert_eq!(note, None);
+    saved.entries[0].cost.clone()
+}
+
+#[test]
+fn test17_own_sums_are_not_comparable() {
+    let cost = test17();
+    // The bug as seen: each tier's own sum has Budget above the others...
+    assert!(cost.totals.budget.value > cost.totals.recommended.value);
+    assert_eq!(cost.totals.recommended.value, cost.totals.ideal.value);
+    assert_eq!(cost.totals.budget.missing, 4);
+    assert_eq!(cost.totals.recommended.missing, 7);
+    // ...because they sum different slots: Weapon 1, Gloves and Boots only in Budget.
+    for name in ["Weapon 1", "Gloves", "Boots"] {
+        let s = slot(&cost, name);
+        assert!(s.price.budget.is_some(), "{name}");
+        assert!(s.price.recommended.is_none(), "{name}");
+        assert!(s.price.ideal.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn test17_tiers_are_never_collapsed_to_the_common_slots() {
+    let cost = test17();
+    // Only the 7 uniques have a price in every tier, but no total is cut down to them:
+    // each tier shows its own sum with its own missing slots (pricing-sanity).
+    assert_eq!(cost.compared_slots, 7);
+    let t = &cost.totals;
+    assert!((t.recommended.value - 12_889.497_703_610_87).abs() < 1e-6);
+    assert!(t.budget.value > t.recommended.value);
+    assert!(t.recommended.missing > t.budget.missing);
+}
+
+#[test]
+fn test17_mixed_runs_are_marked() {
+    let cost = test17();
+    // 7 tiers kept from the run before (Weapon 1, Gloves, Boots's budget), uniques priced
+    // again ~6 minutes later.
+    assert_eq!(cost.reused, 7);
+    assert!(cost.mixed_runs);
+    let oldest = cost.oldest_price_at().unwrap();
+    let newest = cost.newest_price_at.unwrap();
+    assert_eq!(newest - oldest, 1_796_143_506 - 1_796_143_164);
+}
+
+/// One slot with the given base prices per tier (None: no listings).
+fn tiered(budget: Option<f64>, recommended: Option<f64>, ideal: Option<f64>) -> SlotCost {
+    let outcome = |v: Option<f64>| match v {
+        Some(v) => TierOutcome::Priced {
+            value: v,
+            unit: "Exalted Orb".into(),
+            base: Some(v),
+            listings: Some(3),
+            url: None,
+            at: Some(1_000),
+            low: None,
+        },
+        None => TierOutcome::Failed {
+            reason: "no listings".into(),
+            transient: false,
+        },
+    };
+    SlotCost {
+        slots: vec!["Gloves".into()],
+        name: "Blood Talons".into(),
+        rarity: Rarity::Rare,
+        source: PriceSource::Trade,
+        tiers: PerTier {
+            budget: outcome(budget),
+            recommended: outcome(recommended),
+            ideal: outcome(ideal),
+        },
+        skipped_mods: Vec::new(),
+        price: PerTier::default(),
+        level: None,
+        doubt: PerTier::default(),
+    }
+}
+
+fn settled(slots: Vec<SlotCost>, reused: usize) -> BuildCost {
+    let mut cost = test17();
+    cost.slots = slots;
+    cost.reused = reused;
+    cost.settle();
+    cost
+}
+
+#[test]
+fn tiers_are_never_lowered_to_another_tier() {
+    // test17's gloves (medians saved before the robust price): Budget 22.5 div over 10
+    // listings, Recommended 9 div over 3. Each tier shows its own search's price; nothing
+    // is lowered to another tier, so the tiers can't collapse into one number.
+    let cost = settled(vec![tiered(Some(9_159.0), Some(3_663.0), Some(5_000.0))], 0);
+    let s = &cost.slots[0];
+    assert_eq!(s.price.budget, Some(9_159.0));
+    assert_eq!(s.price.recommended, Some(3_663.0));
+    assert_eq!(s.price.ideal, Some(5_000.0));
+    assert_eq!(s.doubt, PerTier::default());
+    assert_eq!(cost.totals.budget.value, 9_159.0);
+
+    // A robust price (with its cheapest listing kept) of a stricter tier below a looser
+    // one's: the stricter one's sample is price fixers, so it is doubtful, not summed.
+    let mut robust = tiered(Some(4_000.0), Some(1_000.0), Some(6_000.0));
+    for tier in Tier::ALL {
+        if let TierOutcome::Priced { low, base, .. } = robust.tiers.get_mut(tier) {
+            *low = *base;
+        }
+    }
+    let cost = settled(vec![robust], 0);
+    let s = &cost.slots[0];
+    assert_eq!(s.price.budget, Some(4_000.0));
+    assert_eq!(s.price.recommended, None);
+    assert_eq!(s.doubt.recommended, Some(Doubt::BelowLooser));
+    assert_eq!(s.price.ideal, Some(6_000.0));
+    assert_eq!(
+        (
+            cost.totals.recommended.missing,
+            cost.totals.recommended.doubtful
+        ),
+        (1, 1)
+    );
+    // In order already: nothing changes.
+    let cost = settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 0);
+    assert_eq!(cost.slots[0].doubt, PerTier::default());
+    assert_eq!(cost.slots[0].price.budget, Some(1.0));
+
+    // A pre-change saved Budget (a median, no `low`) is no floor: "Price missing only"
+    // prices Recommended now at the 3rd cheapest, below that old median, and it counts.
+    let mut resumed = tiered(Some(4_000.0), Some(1_000.0), None);
+    if let TierOutcome::Priced { low, base, at, .. } = &mut resumed.tiers.recommended {
+        *low = *base;
+        *at = Some(1_000 + 5 * CACHE_TTL.as_secs());
+    }
+    let cost = settled(vec![resumed], 1);
+    assert_eq!(cost.slots[0].price.recommended, Some(1_000.0));
+    assert_eq!(cost.slots[0].doubt.recommended, None);
+
+    // Two robust prices from runs further apart than the cache window (the market moved):
+    // no floor either.
+    let mut moved = tiered(Some(4_000.0), Some(1_000.0), None);
+    for tier in [Tier::Budget, Tier::Recommended] {
+        if let TierOutcome::Priced { low, base, .. } = moved.tiers.get_mut(tier) {
+            *low = *base;
+        }
+    }
+    if let TierOutcome::Priced { at, .. } = &mut moved.tiers.recommended {
+        *at = Some(1_000 + CACHE_TTL.as_secs());
+    }
+    let cost = settled(vec![moved.clone()], 1);
+    assert_eq!(cost.slots[0].price.recommended, Some(1_000.0));
+    assert_eq!(cost.slots[0].doubt.recommended, None);
+    // The same two prices within one window: the stricter one is doubtful.
+    if let TierOutcome::Priced { at, .. } = &mut moved.tiers.recommended {
+        *at = Some(1_000 + CACHE_TTL.as_secs() - 1);
+    }
+    let cost = settled(vec![moved], 0);
+    assert_eq!(cost.slots[0].doubt.recommended, Some(Doubt::BelowLooser));
+}
+
+#[test]
+fn doubtful_prices_are_marked_and_left_out() {
+    // test20: Boots at 900 div in Recommended from one listing, a level-15 build.
+    let mut boots = tiered(Some(380.0), Some(900.0 * 380.0), None);
+    boots.level = Some(15);
+    if let TierOutcome::Priced { listings, .. } = &mut boots.tiers.recommended {
+        *listings = Some(1);
+    }
+    let mut amulet = tiered(Some(10.0), Some(249.0 * 380.0), Some(300.0 * 380.0));
+    amulet.level = Some(15);
+    let mut cost = settled(vec![boots, amulet], 0);
+    cost.divine_price = Some(380.0);
+    cost.settle();
+    let (boots, amulet) = (&cost.slots[0], &cost.slots[1]);
+    assert_eq!(boots.doubt.recommended, Some(Doubt::FewListings));
+    assert_eq!(boots.price.recommended, None);
+    // 249 div for a level-15 amulet with 3 listings: above the level's bound.
+    assert_eq!(amulet.doubt.recommended, Some(Doubt::AboveLevel));
+    assert_eq!(amulet.doubt.budget, None);
+    assert_eq!(cost.totals.recommended.value, 0.0);
+    assert_eq!(cost.totals.recommended.doubtful, 2);
+    // With a strong signal (8 listings or more) the same price counts.
+    if let TierOutcome::Priced { listings, .. } = &mut cost.slots[1].tiers.recommended {
+        *listings = Some(STRONG_LISTINGS);
+    }
+    cost.settle();
+    assert_eq!(cost.slots[1].price.recommended, Some(249.0 * 380.0));
+}
+
+#[test]
+fn each_tier_sums_its_own_trusted_prices() {
+    let cost = settled(
+        vec![
+            tiered(Some(9_159.0), None, None),
+            tiered(Some(10.0), Some(20.0), Some(30.0)),
+            tiered(Some(50.0), Some(40.0), None),
+            tiered(Some(5.0), Some(4.0), Some(6.0)),
+        ],
+        0,
+    );
+    assert_eq!(cost.compared_slots, 2);
+    let t = &cost.totals;
+    assert_eq!(
+        (t.budget.value, t.recommended.value, t.ideal.value),
+        (9_159.0 + 10.0 + 50.0 + 5.0, 64.0, 36.0)
+    );
+    // Budget has every slot, ideal two: each tier says how many it misses.
+    assert_eq!(
+        (t.budget.missing, t.recommended.missing, t.ideal.missing),
+        (0, 1, 2)
+    );
+    assert_eq!((t.budget.doubtful, t.ideal.doubtful), (0, 0));
+}
+
+#[test]
+fn prices_far_apart_are_mixed_runs() {
+    let mut late = tiered(Some(1.0), Some(2.0), Some(3.0));
+    if let TierOutcome::Priced { at, .. } = &mut late.tiers.ideal {
+        *at = Some(1_000 + CACHE_TTL.as_secs());
+    }
+    assert!(settled(vec![late], 0).mixed_runs);
+    // One run, minutes apart and nothing kept: not mixed.
+    let cost = settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 0);
+    assert!(!cost.mixed_runs);
+    // Kept from an earlier run: mixed, however close.
+    assert!(settled(vec![tiered(Some(1.0), Some(2.0), Some(3.0))], 1).mixed_runs);
+}
+
+#[test]
+fn test17_gear_searches_nest_from_budget_to_ideal() {
+    // The searches behind those prices: no bug made Budget's gloves dear. Budget keeps
+    // the gloves' main mods (life, dexterity and the +2 to Level of all Projectile
+    // Skills, at least +1), and gloves with a projectile skill level (a Marksman
+    // modifier) are rare on trade. Every tier asks for at least what the tier below asks,
+    // so its listings are a subset of the lower tier's.
+    let xml = read("pob_test17_gear.xml");
+    let build = build::parse_xml(&xml).unwrap();
+    let fake = FakeTrade::new();
+    let mut seen = 0;
+    for e in build.equipped_items() {
+        let mut item = e.item.expect("parses");
+        item.item_class = item_class(&e.slots[0], &item.base_type).map(str::to_string);
+        let search = fake.index.filters(&item, RareOptions::default()).unwrap();
+        let tiers = PerTier::from_fn(|t| tier_filters(&search.filters, t));
+        let on = |f: &TradeFilters| -> Vec<(String, Option<f64>)> {
+            f.stats
+                .iter()
+                .filter(|s| s.enabled)
+                .map(|s| (s.id.clone(), s.min))
+                .collect()
+        };
+        for (lower, upper) in [
+            (&tiers.budget, &tiers.recommended),
+            (&tiers.recommended, &tiers.ideal),
+        ] {
+            assert_eq!(lower.category, upper.category);
+            assert_eq!(lower.rarity, upper.rarity);
+            for (id, min) in on(lower) {
+                let up = on(upper).into_iter().find(|(u, _)| *u == id);
+                let (_, up_min) = up.unwrap_or_else(|| panic!("{id} dropped above"));
+                assert!(min.unwrap_or(0.0) <= up_min.unwrap_or(0.0), "{id}");
+            }
+        }
+        if e.slots[0] == "Gloves" {
+            assert_eq!(
+                on(&tiers.budget)
+                    .iter()
+                    .map(|(id, min)| (id.as_str(), *min))
+                    .collect::<Vec<_>>(),
+                vec![
+                    ("pseudo.pseudo_total_life", Some(32.0)),
+                    ("pseudo.pseudo_total_dexterity", Some(15.0)),
+                    ("explicit.stat_1202301673", Some(1.0)),
+                ]
+            );
+            assert_eq!(tiers.budget.category.as_deref(), Some("armour.gloves"));
+            // The gloves' "41% increased Evasion Rating" and desecrated "94% increased
+            // Evasion Rating": the trade list keeps desecrated mods in their own group, so
+            // Recommended asks for the explicit 41% only (at least 36%), which these very
+            // gloves have, not the 135% sum (at least 121%) that missed them.
+            assert!(item.modifiers.iter().any(|m| m.desecrated));
+            let evasion = |f: &TradeFilters| {
+                f.stats
+                    .iter()
+                    .find(|s| s.enabled && s.id == "explicit.stat_124859000")
+                    .and_then(|s| s.min)
+            };
+            assert_eq!(evasion(&tiers.recommended), Some(36.0));
+            assert_eq!(evasion(&tiers.ideal), Some(46.0));
+            // Every Recommended minimum is within what the gloves themselves have.
+            for stat in tiers.recommended.stats.iter().filter(|s| s.enabled) {
+                assert!(
+                    stat.min.unwrap_or(0.0) <= stat.value.unwrap_or(0.0),
+                    "{}",
+                    stat.id
+                );
+            }
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 3);
+}
+
+#[test]
+fn test17_summary_gives_each_tier_its_own_total() {
+    // What upgrades and the assistant read: each tier's own total with its missing slots.
+    let s = test17().summary();
+    let r = s.recommended.unwrap();
+    assert!((r - 12_889.497_703_610_87).abs() < 1e-6);
+    assert_eq!((s.compared_slots, s.not_compared), (7, 7));
+    assert!(s.partial);
+    assert_eq!(s.recommended_own, s.recommended);
+    assert_eq!(s.budget_own, s.budget);
+    assert_eq!((s.budget_missing, s.recommended_missing), (4, 7));
+}
+
+mod sanity;

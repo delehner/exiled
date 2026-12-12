@@ -1,0 +1,8 @@
+2026/12/11 20:00:00 1200000000 cff94598 [INFO Client 4242] Synthetic Client.txt (PoE 2 1.0: the hyphenated Master-at-Arms ascendancy). Names are made up; the formats are the ones the game writes.
+2026/12/11 20:01:00 1200100000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/11 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/12/11 20:01:00 1200100000 1186a0e0 [DEBUG Client 4242] Got Instance Details from login server
+2026/12/11 20:01:00 1200100000 1186a0e0 [DEBUG Client 4242] Generating level 15 area "G1_town" with seed 1
+2026/12/11 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [Clearfell Encampment]
+2026/12/11 20:01:00 1200100000 cff94598 [INFO Client 4242] : You have entered Clearfell Encampment.
+2026/12/11 20:05:00 1200500000 cff94598 [INFO Client 4242] : Hyph_Duel (Master-at-Arms) is now level 40

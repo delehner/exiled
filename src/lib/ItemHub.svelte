@@ -4,10 +4,12 @@
   import { reasonText } from "./i18n/errors";
   import { GAME_LANGUAGE_NAMES, slotName } from "./i18n/names";
   import { navigate } from "./nav.svelte";
-  import { hub, checkPrice, loadDefaultSearch, loadListings } from "./itemHubStore.svelte";
+  import { hub, checkPrice, loadDefaultSearch, loadListings, searchedAgain } from "./itemHubStore.svelte";
+  import { isEdited, shownQuote } from "./searchResult";
   import { invoke } from "@tauri-apps/api/core";
   import type { CheckEvent, HubAction, Item, ItemKind, KindInfo, Quote, Rarity, Settings } from "./types";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import KindActions from "./KindActions.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Icon from "./Icon.svelte";
@@ -18,6 +20,7 @@
   import ListingsList from "./ListingsList.svelte";
   import TradeFilterEditor from "./TradeFilterEditor.svelte";
   import WealthStack from "./WealthStack.svelte";
+  import { gear } from "./gear.svelte";
 
   // The item view: what the price-check hotkey copied, and what to do with it. The hotkey
   // only selects the item; each action below is a click (or, when the player turned it on in
@@ -68,7 +71,10 @@
     waystone: "kind.waystone", tablet: "kind.tablet", relic: "kind.relic", key: "kind.key", logbook: "kind.logbook",
     quest: "kind.quest", unknown: "kind.unknown",
   };
-  const quote = $derived<Quote | null>(hub.edited ?? (check.status === "priced" ? check.quote : null));
+  // One result at a time: the last search that found nothing hides any earlier price, so
+  // the price, its confidence and the listings never come from different searches.
+  const empty = $derived(hub.error === "no_listings");
+  const quote = $derived<Quote | null>(shownQuote(hub, check.status === "priced" ? check.quote : null));
   const search = $derived(
     hub.defaultSearch ??
       (check.status === "priced" ? check.quote.filters && { filters: check.quote.filters, skipped_mods: check.quote.skipped_mods } : null) ??
@@ -126,6 +132,7 @@
     {#if quote?.icon}<GameIcon url={quote.icon} alt={t("icon.item")} size="40px" />{/if}
     <h2 class="name">{item.name ?? item.base_type}</h2>
     {#if info}<p class="kindchip"><Chip tone="neutral" glyph={info.kind === "unknown" ? "?" : "◆"}>{t(KIND_KEY[info.kind] as never)}</Chip></p>{/if}
+    {#if gear.press}<p class="kindchip" data-testid="gear-saved"><Chip tone={gear.press.status === "saved" ? "ok" : "warn"} glyph={gear.press.status === "saved" ? "✓" : "!"} caps={false}>{gear.press.status === "saved" ? t("hub.gearSaved", { slot: slotName(gear.press.slot) }) : t("hub.gearNoCharacter")}</Chip></p>{/if}
     <p class="meta">
       {#if item.name}<span>{item.base_type}</span>{/if}
       {#if item.item_class}<span>{item.item_class}</span>{/if}
@@ -139,14 +146,22 @@
   {#if lookingUp}
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
-    <PriceHero {quote} {points} edited={hub.edited !== null} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size}>
+    <PriceHero {quote} {points} edited={isEdited(hub)} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size}>
       {#snippet extra()}{#if item.rarity === "currency" && quote.source !== "trade"}<PricePin name={item.base_type} {quote} />{/if}{/snippet}
     </PriceHero>
+  {:else if empty}
+    <div class="empty" role="status">
+      <p class="muted">{t("quote.noListings")}</p>
+      {#if hub.panel !== "filters" && can("filters")}<button class="link" disabled={!tradable} onclick={toggleFilters}>{t("quote.relax")}</button>{/if}
+    </div>
   {:else if check.status === "no_price" && check.reason === "trade_disabled"}
     <Hint tip={t("app.price.tradeOff")} />
     <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
   {:else if check.status === "no_price"}
-    <p class="muted">{reasonText(check.reason, check.code)}</p>
+    <div class="empty">
+      <p class="muted">{reasonText(check.reason, check.code)}</p>
+      {#if check.code?.code === "no_listings" && search && hub.panel !== "filters" && can("filters")}<button class="link" disabled={!tradable} onclick={toggleFilters}>{t("quote.relax")}</button>{/if}
+    </div>
   {:else}
     <Hint tip={t("hub.selected")} />
   {/if}
@@ -158,9 +173,7 @@
     </p>
   {/if}
 
-  {#if hub.error === "no_listings"}
-    <p class="muted" role="status">{t("quote.noListings")}</p>
-  {:else if hub.error}
+  {#if hub.error && !empty}
     <p class="error" role="alert">{hub.error}</p>
   {/if}
   {#if waiting > 0}<p class="muted" role="status">{t("trade.rateLimit", { seconds: waiting })}</p>{/if}
@@ -199,23 +212,25 @@
 
   {#if hasBar}
   <nav class="acts" aria-label={t("app.itemActions")}>
-    {#if can("filters")}<button class="act" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters}
-      ><Icon name="filters" size={22} /><span>{t("hub.act.filters")}</span></button
+    {#if can("filters")}<button class="act ico" disabled={!tradable} aria-pressed={hub.panel === "filters"} onclick={toggleFilters} aria-label={t("hub.act.filters")} title={t("hub.act.filters")}
+      ><Icon name="filters" size={18} /></button
     >{/if}
-    {#if can("price")}<button class="act" disabled={!canAct || hub.pricing} onclick={checkPrice}
-      ><Icon name="price" size={22} /><span>{hub.pricing ? "…" : t("hub.act.price")}</span></button
+    {#if can("price")}<button class="act ico" disabled={!canAct || hub.pricing} aria-busy={hub.pricing} onclick={checkPrice} aria-label={t("hub.act.price")} title={t("hub.act.price")}
+      ><Icon name="price" size={18} /></button
     >{/if}
-    {#if can("listings")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")}
-      ><Icon name="listings" size={22} /><span>{t("hub.act.listings")}</span></button
+    {#if can("listings")}<button class="act ico" disabled={!canAct || !tradable} aria-pressed={hub.panel === "listings"} onclick={() => showListings("listings")} aria-label={t("hub.act.listings")} title={t("hub.act.listings")}
+      ><Icon name="listings" size={18} /></button
     >{/if}
     {#if can("craft")}<button
-      class="act"
+      class="act ico"
       disabled={!craftable}
+      aria-label={t("hub.act.craft")}
+      title={t("hub.act.craft")}
       onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-      ><Icon name="craft" size={22} /><span>{t("hub.act.craft")}</span></button
+      ><Icon name="craft" size={18} /></button
     >{/if}
-    {#if can("buy")}<button class="act" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")}
-      ><Icon name="buy" size={22} /><span>{t("hub.act.buy")}</span></button
+    {#if can("buy")}<button class="act ico" disabled={!canAct || !tradable} aria-pressed={hub.panel === "buy"} onclick={() => showListings("buy")} aria-label={t("hub.act.buy")} title={t("hub.act.buy")}
+      ><Icon name="buy" size={18} /></button
     >{/if}
     <Hint name={t("hub.acts.note")}><p>{t("hub.acts.note")}</p><p>{t("hub.acts.explain")}</p></Hint>
   </nav>
@@ -228,13 +243,12 @@
           initial={search.filters}
           {clickThrough}
           open={true}
-          onquote={(q) => {
-            hub.edited = q;
+          onquote={(q, searched, changed, seq) => searchedAgain(seq, q, searched, changed)}
+          onnolistings={(searched, changed, seq) => searchedAgain(seq, null, searched, changed)}
+          onsearch={() => {
             hub.error = null;
+            return hub.seq;
           }}
-          onnolistings={() => (hub.error = "no_listings")}
-          onsearch={() => (hub.error = null)}
-          onedit={(f) => (hub.filters = f)}
         />
       {/key}
     {:else if hub.loading}
@@ -253,9 +267,7 @@
 
 <nav class="links" aria-label={t("hub.more")}>
   {#if compareSlots.length === 1}
-    <button class="link" onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-      ><Icon name="compare" size={14} />{t("app.compareTo", { slot: slotName(compareSlots[0]) })}</button
-    >
+    <IconAction icon="compare" label={t("app.compareTo", { slot: slotName(compareSlots[0]) })} onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })} />
   {:else if compareSlots.length}
     <span class="muted">{t("app.compareToMy")}</span>
     {#each compareSlots as slot (slot)}
@@ -263,9 +275,7 @@
     {/each}
   {/if}
   <!-- Pre-fills the question; the assistant runs only when the player clicks Send. -->
-  <button class="link" onclick={() => navigate({ view: "agent", prompt: askPrompt })}
-    ><Icon name="agent" size={14} />{t("app.askAssistant")}</button
-  >
+  <IconAction icon="agent" label={t("app.askAssistant")} onclick={() => navigate({ view: "agent", prompt: askPrompt })} />
 </nav>
 
 <style>
@@ -324,6 +334,15 @@
   }
   .kindchip {
     margin: 2px 0;
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    text-align: center;
+  }
+  .empty p {
+    margin: 0;
   }
   .meta {
     display: flex;
@@ -462,15 +481,19 @@
     justify-content: center;
     gap: var(--space-2);
   }
-  .act {
-    flex: 1 1 72px;
-    max-width: 104px;
-    display: grid;
-    justify-items: center;
-    gap: 2px;
-    padding: 6px 2px;
-    min-height: 48px;
-    font-size: var(--fs-xs);
+  /* Icons only, all the same size and evenly spaced; the name is the aria-label and the
+     title tooltip, and the global :focus-visible ring shows keyboard focus. */
+  .act.ico {
+    width: 2.25rem;
+    min-height: 2.25rem;
+    padding: 0;
+  }
+  .act[aria-busy="true"] {
+    opacity: 0.6;
+  }
+  .act[aria-pressed="true"] {
+    color: var(--primary-strong);
+    border-color: var(--primary);
   }
   .links {
     display: flex;

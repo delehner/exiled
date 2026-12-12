@@ -28,9 +28,9 @@
     justify-items: center;
     min-width: 0;
     padding: var(--space-4) var(--space-2) var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
     color: var(--text-2);
   }
   .big.win {
@@ -75,7 +75,7 @@
     position: absolute;
     top: -10px;
     padding: 1px 10px;
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     background: var(--success);
     color: var(--btn-ink);
     font-size: var(--fs-xs);

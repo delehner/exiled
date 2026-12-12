@@ -920,6 +920,7 @@ dependencies = [
  "telemetry",
  "upgrades",
  "windows-native-keyring-store",
+ "windows-registry",
  "windows-sys 0.61.2",
 ]
 
@@ -1444,6 +1445,7 @@ version = "0.1.0"
 dependencies = [
  "build",
  "domain",
+ "log_watcher",
  "serde",
  "serde_json",
  "sha2",
@@ -2199,6 +2201,8 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "log_watcher"
 version = "0.1.0"
 dependencies = [
+ "domain",
+ "item_parser",
  "serde",
  "serde_json",
 ]

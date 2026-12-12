@@ -44,6 +44,9 @@ pub struct TradeListing {
     pub can_whisper: bool,
     #[serde(skip)]
     pub whisper: Option<String>,
+    /// An instant buyout listing (the trade site shows "Travel to Hideout" for it, which
+    /// needs the player's logged-in session there: the overlay only opens that page).
+    pub instant_buyout: bool,
 }
 
 /// A page of listings of one search, cheapest first (the search sorts by price). More are

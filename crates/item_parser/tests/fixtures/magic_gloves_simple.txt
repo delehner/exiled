@@ -1,0 +1,13 @@
+Item Class: Gloves
+Rarity: Magic
+Glinting Gauze Wraps of Skill
+--------
+Evasion Rating: 11
+Energy Shield: 6
+--------
+Requires: Level 5
+--------
+Item Level: 5
+--------
+Adds 2 to 3 Physical Damage to Attacks
+6% increased Attack Speed

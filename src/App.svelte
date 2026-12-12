@@ -1,7 +1,12 @@
 <script lang="ts">
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
-  import Chip from "./lib/Chip.svelte";
+  import Chip from "./lib/ui/Chip.svelte";
+  import IconAction from "./lib/ui/IconAction.svelte";
+  import { statusLine } from "./lib/logCharacter";
+  import CharacterPicker from "./lib/CharacterPicker.svelte";
+  import { buildForActive } from "./lib/buildLink";
+  import { picker } from "./lib/pickerState.svelte";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
@@ -14,14 +19,14 @@
     type BuildSummary,
     type CheckEvent,
     type HotkeyIssue,
+    type HudShown,
     type LogStatus,
     type Rarity,
     type Settings,
   } from "./lib/types";
   import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
   import ItemHub from "./lib/ItemHub.svelte";
-  import { hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
-  import { CLASS_SUGGESTIONS } from "./lib/classes";
+  import { checkArrived, hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { gear, listenGear } from "./lib/gear.svelte";
   import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
@@ -38,6 +43,7 @@
   import { trackView, trackVisible } from "./lib/telemetry";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
+  import { summary as hudLine } from "./lib/hud";
   import Icon, { type IconName } from "./lib/Icon.svelte";
 
   let check = $state<CheckEvent | null>(null);
@@ -51,50 +57,9 @@
   // Plain variable: only read in callbacks, not rendered.
   let logEventSeen = false;
 
-  let picking = $state(false);
-  let pickClass = $state("");
-  let pickLevel = $state<number | null>(null);
-  let pickError = $state<string | null>(null);
-
-  function openPicker(p: { class: string | null; level: number | null }) {
-    pickClass = p.class ?? "";
-    pickLevel = p.level;
-    pickError = null;
-    picking = true;
-  }
-
-  async function pickKnown(c: { class: string; level: number | null }) {
-    pickError = null;
-    try {
-      await invoke("set_log_character", { class: c.class, level: c.level });
-      picking = false;
-    } catch (e) {
-      pickError = t("app.log.picker.error", { message: String(e) });
-    }
-  }
-
   $effect(() => {
     listenGear();
   });
-
-  async function savePicker(clear: boolean) {
-    pickError = null;
-    const level = pickLevel === null || `${pickLevel}` === "" ? null : Math.round(Number(pickLevel));
-    try {
-      await invoke("set_log_character", {
-        class: clear ? null : pickClass.trim() || null,
-        level: clear ? null : level,
-      });
-      picking = false;
-    } catch (e) {
-      pickError = t("app.log.picker.error", { message: String(e) });
-    }
-  }
-
-  // The log never names the character picked after a login, so a new login asks whether
-  // the build should change too. The first value seen is the baseline (history is not news).
-  let switchesSeen: number | null = null;
-  let switchPrompt = $state(false);
 
   // Usage telemetry (only with the "Uso do app" toggle on, enforced in Rust): the view opened and
   // the time in it; time while the overlay is hidden is not counted.
@@ -112,35 +77,34 @@
   $effect(() => {
     if (nav.route.view !== "build" && gear.info?.session) invoke("capture_cancel").catch(() => {});
   });
+  // F2 with the full overlay read nothing because the game was not in front, shown briefly.
+  // (Mini HUD mode and the vendor search hotkey show their toasts in the mini HUD.)
+  type F2Toast = "not_game";
+  const TOAST_KEYS: Record<F2Toast, MessageKey> = { not_game: "f2.notGame" };
+  let toast = $state<F2Toast | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // What the mini HUD showed last (src/Hud.svelte), for screen readers once the overlay opens.
+  let hudSummary = $state("");
+
+  // Hidden, the overlay keeps the line and says it once the player opens it (on the badge's
+  // click or the show/hide hotkey).
+  let hudPending: string | null = null;
+  function onHud(shown: HudShown) {
+    const line = hudLine(shown.view);
+    if (document.visibilityState === "visible") hudSummary = line;
+    else hudPending = line;
+  }
   $effect(() => {
-    if (logStatus.kind !== "watching") return;
-    const n = logStatus.progress.switches;
-    if (switchesSeen === null) {
-      switchesSeen = n;
-      return;
-    }
-    if (n <= switchesSeen) return;
-    switchesSeen = n;
-    picking = false;
-    invoke<BuildSummary | null>("get_build")
-      .then((b) => (switchPrompt = b !== null))
-      .catch((e) => console.warn("could not read the build", e));
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || hudPending === null) return;
+      hudSummary = hudPending;
+      hudPending = null;
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   });
 
-  // The result of a vendor search hotkey press, shown briefly.
-  type VendorToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game";
-  const TOAST_KEYS: Record<VendorToast, MessageKey> = {
-    filled: "vendor.hotkey.filled",
-    no_build: "vendor.hotkey.noBuild",
-    empty: "vendor.hotkey.empty",
-    failed: "vendor.hotkey.failed",
-    busy: "vendor.hotkey.busy",
-    not_game: "f2.notGame",
-  };
-  let toast = $state<VendorToast | null>(null);
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function showToast(kind: VendorToast) {
+  function showToast(kind: F2Toast) {
     toast = kind;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = null), 4000);
@@ -155,6 +119,15 @@
   function onCheck(event: CheckEvent) {
     check = event;
     const first = event.status === "parsed" || !("item" in event);
+    // An F2 press on an equipment slot saves the item as gear (change gear-equipped-only).
+    if (first) gear.press = event.status === "parsed" && !event.stored ? (event.gear ?? null) : null;
+    if (first && event.status === "parsed" && event.stored) {
+      // A remembered item's stored result (a click on its inventory icon): shown as it was,
+      // none of the press's actions run again, so nothing is searched.
+      showPriceCheck();
+      resetHub(event.pricing, false);
+      return;
+    }
     if (first) {
       showPriceCheck();
       const pricing = event.status === "parsed" && event.pricing;
@@ -169,8 +142,7 @@
       return;
     }
     if (event.status === "priced" || event.status === "no_price") {
-      hub.pricing = false;
-      hub.edited = null;
+      checkArrived();
       if (hub.autoListings) {
         hub.autoListings = false;
         loadListings("listings");
@@ -181,12 +153,18 @@
   $effect(() => {
     const unlisten = [
       listen<CheckEvent>("check", (e) => onCheck(e.payload)),
-      listen<VendorToast>("vendor-hotkey", (e) => showToast(e.payload)),
       // F2 read nothing because the game was not the foreground window (no Ctrl+C was sent).
-      listen<VendorToast>("f2-notice", (e) => showToast(e.payload)),
+      listen<F2Toast>("f2-notice", (e) => showToast(e.payload)),
+      listen<HudShown>("hud", (e) => onHud(e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => navigate({ view: "settings" })),
+      // The mini HUD's "see in the guide" (active guide).
+      listen("open-guide", () => navigate({ view: "guide" })),
+      // A click on an equipped slot's icon priced from the captured gear.
+      listen("open-build", () => navigate({ view: "build" })),
+      // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
+      listen("open-character-picker", () => (picker.open = true)),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;
@@ -241,6 +219,7 @@
         quit: t("tray.quit"),
         unavailable: t("tray.unavailable", { keys: "{keys}" }),
         tooltip_unavailable: t("tray.tooltipUnavailable", { keys: "{keys}" }),
+        waiting: t("tray.waiting"),
       },
     }).catch((e) => console.warn("could not translate the tray menu", e));
   });
@@ -317,7 +296,8 @@
     let stale = false;
     invoke<BuildSummary | null>("get_build")
       .then((b) => {
-        if (!stale) buildSlots = b ? b.equipment.flatMap((eq) => eq.slots) : null;
+        const own = buildForActive(b, gear.info?.active);
+        if (!stale) buildSlots = own ? own.equipment.flatMap((eq) => eq.slots) : null;
       })
       .catch((e) => console.warn("could not read the build", e));
     return () => (stale = true);
@@ -404,15 +384,16 @@
           </li>
         {/each}
       </ul>
-      <button onclick={() => (hotkeyWarningDismissed = true)} aria-label={t("app.dismissHotkeyWarning")}>×</button>
+      <IconAction icon="close" label={t("app.dismissHotkeyWarning")} onclick={() => (hotkeyWarningDismissed = true)} />
     </div>
   {/if}
 
   <UpdateBanner />
 
   {#if toast}
-    <div class="toast" class:bad={toast !== "filled"} role="status">{t(TOAST_KEYS[toast])}</div>
+    <div class="toast bad" role="status">{t(TOAST_KEYS[toast])}</div>
   {/if}
+  <p class="sr-live" aria-live="polite">{hudSummary}</p>
 
   {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
     <div class="notice" role="status">
@@ -426,7 +407,7 @@
           ></Hint
         >
       </p>
-      <button onclick={dismissCopyNotice} aria-label={t("app.dismissCopyNotice")}>×</button>
+      <IconAction icon="close" label={t("app.dismissCopyNotice")} onclick={dismissCopyNotice} />
     </div>
   {/if}
 
@@ -438,22 +419,11 @@
           {#if currentHotkeys.toggle_overlay}<Rich text={t("gear.bannerHide")}>{#snippet key()}<kbd>{currentHotkeys.toggle_overlay}</kbd>{/snippet}</Rich>{/if}
         {/if}
       </p>
-      {#if !clickThrough}<button onclick={() => invoke("capture_cancel")}>{t("gear.cancel")}</button>{/if}
+      {#if !clickThrough}<IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => invoke("capture_cancel")} />{/if}
     </div>
   {/if}
 
-  {#if switchPrompt}
-    <div class="switch" role="status" aria-label={t("app.charSwitch")} title={t("app.charSwitch")}>
-      <button
-        class="go"
-        onclick={() => {
-          switchPrompt = false;
-          navigate({ view: "build" });
-        }}><span aria-hidden="true">↻</span> {t("app.charSwitch.short")} · {t("app.charSwitch.open")}</button
-      >
-      <button class="x" onclick={() => (switchPrompt = false)} aria-label={t("app.charSwitch.dismiss")}>×</button>
-    </div>
-  {/if}
+  <CharacterPicker progress={logStatus.kind === "watching" ? logStatus.progress : null} />
 
   {#if logStatus.kind === "not_found"}
     <p class="log missing">{t("app.log.notFound")}</p>
@@ -464,58 +434,19 @@
     {:else if logStatus.status.state === "error"}
       <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
     {:else}
+      {@const line = statusLine(p)}
       <p class="log" title={logStatus.path}>
-        <Chip tone="neutral">{p.level ? t("app.log.level", { level: p.level }) : t("app.log.levelUnknown")}</Chip>
-        {#if p.class}<Chip tone="neutral">{p.class}</Chip>{/if}
-        <Chip tone="neutral">{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip>
-        {#if p.character === null}
-          {@const unknown = !p.class && !p.level}
-          <button
-            class="chipbtn"
-            class:unknown
-            onclick={() => openPicker(p)}
-            aria-label={p.manual ? t("app.log.character.edit") : t("app.log.character.set")}
-            title={p.manual ? t("app.log.character.manual") : t("app.log.character.set")}
-          >
-            <Icon name="edit" size={12} />{#if unknown}<span>{t("app.log.characterUnknown")}</span>{/if}
-          </button>
-          {#if unknown}<Hint tip={t("app.log.characterUnknown.tip")} />{/if}
+        {#if !line.unsure}
+          <Chip tone="neutral" compact>{line.level ? t("app.log.level", { level: line.level }) : t("app.log.levelUnknown")}</Chip>
+          {#if line.class}<span class="fit" title={line.class}><Chip tone="neutral" compact>{line.class}</Chip></span>{/if}
+        {/if}
+        <span class="fit zone" title={`${p.area ?? t("app.log.zoneUnknown")}${p.area_level ? ` ${t("app.log.areaLevel", { level: p.area_level })}` : ""}`}
+          ><Chip tone="neutral" compact>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip></span
+        >
+        {#if line.name}
+          <span class="fit" title={line.name} data-testid="log-character"><Chip tone="neutral" compact>{line.name}</Chip></span>
         {/if}
       </p>
-      {#if p.character === null && gear.info && gear.info.characters.length > 0}
-        <div class="known" role="group" aria-label={t("app.log.known")}>
-          {#each gear.info.characters as c (c.name)}
-            <button
-              type="button"
-              aria-pressed={p.manual && p.class === c.class && p.level === c.level}
-              onclick={() => pickKnown(c)}
-              title={c.name}
-            >
-              {c.name} · {c.class}{#if c.level}{" · "}{t("app.log.level", { level: c.level })}{/if}
-            </button>
-          {/each}
-        </div>
-        {#if pickError && !picking}<p class="bad">{pickError}</p>{/if}
-      {/if}
-      {#if picking && p.character === null}
-        <form class="picker" onsubmit={(e) => { e.preventDefault(); savePicker(false); }}>
-          <label>
-            {t("app.log.picker.class")}
-            <input type="text" list="class-suggestions" bind:value={pickClass} maxlength="40" />
-          </label>
-          <datalist id="class-suggestions">
-            {#each CLASS_SUGGESTIONS as c (c)}<option value={c}></option>{/each}
-          </datalist>
-          <label>
-            {t("app.log.picker.level")}
-            <input type="number" min="1" max="100" bind:value={pickLevel} />
-          </label>
-          <button type="submit">{t("app.log.picker.save")}</button>
-          <button type="button" onclick={() => savePicker(true)}>{t("app.log.picker.clear")}</button>
-          <button type="button" onclick={() => (picking = false)}>{t("app.log.picker.cancel")}</button>
-          {#if pickError}<span class="bad">{pickError}</span>{/if}
-        </form>
-      {/if}
     {/if}
   {/if}
 
@@ -548,7 +479,11 @@
       />
     {/key}
   {:else if nav.route.view === "wealth"}
-    <WealthPanel {clickThrough} onopenbuild={() => navigate({ view: "build" })} />
+    <WealthPanel
+      {clickThrough}
+      onopenbuild={() => navigate({ view: "build" })}
+      onopensettings={() => navigate({ view: "settings" })}
+    />
   {:else if nav.route.view === "agent"}
     {#key nav.route}
       <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
@@ -750,23 +685,33 @@
     align-items: flex-start;
     gap: 6px;
     margin: 0 0 var(--space-2);
-    padding: 6px 8px;
-    font-size: var(--fs-sm);
-    border-radius: var(--radius-sm);
+    align-items: center;
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
+    border-radius: var(--ui-radius);
   }
   .notice {
     color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
   }
   .toast {
     margin: 0 0 var(--space-2);
-    padding: 6px 8px;
-    font-size: var(--fs-sm);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
     color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+  }
+  .sr-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .toast.bad {
     color: var(--warn);
@@ -788,97 +733,35 @@
     margin: 0;
     padding: 0;
   }
-  .warning button,
-  .notice button {
-    padding: 0 4px;
-    color: inherit;
-    background: none;
-    border-color: transparent;
-  }
+
+  /* The status line stays on one line at any width and in any language: level, class and the
+     character button keep their size, and the class and zone end in an ellipsis (full text in
+     the tooltip) when the row runs out of room. */
   .log {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    min-width: 0;
     align-items: center;
     gap: var(--space-1, 4px) var(--space-2);
     margin: 0 0 var(--space-3);
     font-size: var(--fs-xs);
     color: var(--text-muted);
   }
+  .log > :global(*) {
+    flex: none;
+  }
+  .log > .fit {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 2.5em;
+  }
+  .log > .zone {
+    min-width: 4em;
+  }
   .log.missing {
-    color: var(--warn);
-  }
-  .chipbtn,
-  .switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 24px;
-    padding: 1px 8px;
-    font-size: var(--fs-xs);
-    line-height: 1.4;
-    border-radius: 14px;
-  }
-  .chipbtn {
-    color: var(--primary);
-    background: transparent;
-    border: 1px solid var(--primary);
-  }
-  .chipbtn.unknown {
-    color: var(--caution);
-    border-color: var(--caution);
-  }
-  .switch {
-    margin: 0 0 var(--space-2);
-    padding: 0;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-  }
-  .switch button {
-    min-height: 24px;
-    font-size: var(--fs-xs);
-    color: inherit;
-    background: none;
-    border-color: transparent;
-    border-radius: 14px;
-  }
-  .switch .go {
-    padding: 1px 4px 1px 10px;
-    color: var(--primary);
-  }
-  .switch .x {
-    padding: 1px 8px 1px 4px;
-  }
-  .known {
-    display: flex;
+    white-space: normal;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-3);
-    font-size: var(--fs-xs);
-  }
-  .known button[aria-pressed="true"] {
-    border-color: var(--primary);
-    color: var(--accent);
-  }
-  .picker {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-3);
-    font-size: var(--fs-xs);
-  }
-  .picker label {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    color: var(--text-muted);
-  }
-  .picker input[type="number"] {
-    width: 5em;
-  }
-  .picker .bad {
     color: var(--warn);
   }
   footer {

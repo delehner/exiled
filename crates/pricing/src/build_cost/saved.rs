@@ -59,7 +59,8 @@ pub enum LoadNote {
 impl SavedBuildPrices {
     /// Parses the file. Never fails: an unreadable file starts empty and a bad entry is
     /// dropped on its own (with a note for the log). Files without `version` are version 1;
-    /// fields added later (price timestamps) default.
+    /// fields added later (price timestamps) default, and the derived ones (shown prices,
+    /// totals, mixed runs) are worked out again ([`BuildCost::settle`]).
     pub fn from_json(text: &str) -> (Self, Option<LoadNote>) {
         let Ok(Value::Object(map)) = serde_json::from_str::<Value>(text) else {
             return (Self::default(), Some(LoadNote::Invalid));
@@ -78,7 +79,11 @@ impl SavedBuildPrices {
         let mut entries: Vec<SavedBuildPrice> = Vec::with_capacity(raw.len());
         for entry in raw {
             match serde_json::from_value::<SavedBuildPrice>(entry.clone()) {
-                Ok(e) => entries.push(e),
+                Ok(mut e) => {
+                    // Derived fields follow today's rules, whatever the file has.
+                    e.cost.settle();
+                    entries.push(e);
+                }
                 Err(_) => dropped += 1,
             }
         }
@@ -166,7 +171,7 @@ mod tests {
     use crate::{PerTier, PriceSource, SlotCost, TierOutcome, TierTotal};
 
     fn cost(league: &str, at: u64) -> BuildCost {
-        BuildCost {
+        let mut cost = BuildCost {
             league: Some(league.into()),
             unit: Some("Exalted Orb".into()),
             divine_price: Some(200.0),
@@ -183,6 +188,7 @@ mod tests {
                         listings: Some(10),
                         url: None,
                         at: Some(at),
+                        low: None,
                     },
                     recommended: TierOutcome::Pending,
                     ideal: TierOutcome::Failed {
@@ -191,11 +197,15 @@ mod tests {
                     },
                 },
                 skipped_mods: Vec::new(),
+                price: PerTier::default(),
+                level: None,
+                doubt: PerTier::default(),
             }],
             totals: PerTier {
                 budget: TierTotal {
                     value: 3.0,
                     missing: 0,
+                    doubtful: 0,
                 },
                 ..PerTier::default()
             },
@@ -205,7 +215,12 @@ mod tests {
             stopped_text: None,
             priced_at: at,
             reused: 0,
-        }
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
+        };
+        cost.settle();
+        cost
     }
 
     #[test]

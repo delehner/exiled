@@ -49,6 +49,28 @@ pub struct Settings {
     /// search box with the vendor search (Ctrl+F, Ctrl+A, Ctrl+V once, clipboard restored;
     /// `vendor_hotkey.rs`). Off by default; its key is `hotkeys.vendor_search`.
     pub vendor_hotkey: bool,
+    /// What the price-check hotkey (F2, "Select item") opens: the mini HUD's badge near the
+    /// cursor (default, `hud.rs`) or the full overlay. An unknown value reads as the default.
+    #[serde(deserialize_with = "f2_opens_or_default")]
+    pub f2_opens: F2Opens,
+    /// "Inventory icons": while Path of Exile 2 runs, the inventory key (observed, never
+    /// taken or sent: `inventory.rs`) shows the mini HUD's arrow and price on the inventory
+    /// cells of the items pressed with F2 this session. On by default.
+    pub inventory_icons: bool,
+    /// The values of the equipped items (the icons over the inventory's equipment slots)
+    /// are shown; the equipped values hotkey (`hotkeys.gear_values`, default F10) flips it
+    /// (change `gear-equipped-only`). Only that hotkey changes it, never a settings save.
+    /// On by default.
+    pub show_gear_values: bool,
+    /// "Active guide" (change `active-guide`): short prompts in the mini HUD from what the
+    /// game log shows (zone, level, reminders, maps). Needs **Read game log** on. On by
+    /// default, each category too.
+    pub active_guide: ActiveGuideSettings,
+    /// The game's inventory key ([`hotkey::watch::canonical`]); an unusable one reads as `I`.
+    pub inventory_key: String,
+    /// The player's inventory calibrations, one per game client size. Only the calibration
+    /// commands change them, never a settings save.
+    pub inventory_calibration: Vec<domain::inventory::Calibration>,
     /// Global hotkeys. Files from before configurable hotkeys have no `hotkeys` field and get
     /// the defaults (Alt+D and Alt+Shift+T are gone: they clash with game keys).
     pub hotkeys: hotkey::Hotkeys,
@@ -92,6 +114,10 @@ pub struct Settings {
     /// Where the player left the launcher (`None` = the default place); only its position
     /// is used. Saved by the app, like `window`.
     pub launcher_position: Option<WindowGeometry>,
+    /// "Start with Windows": the app starts with Windows in the tray and waits for Path of
+    /// Exile 2 (`lifecycle.rs`). On by default, also for files from before it; once the
+    /// player turns it off, it stays off.
+    pub start_with_windows: bool,
     /// Currency units for money and budgets: the global default (Settings) and the last
     /// unit picked in each view (saved by `set_view_unit`, never by a settings save).
     /// Files from before units get the defaults (divines; the Craft budget in exalted, as
@@ -110,7 +136,80 @@ pub struct Settings {
     pub loot_filter: LootFilterSettings,
 }
 
+/// What the price-check hotkey opens (change `mini-hud`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum F2Opens {
+    /// The badge in the mini HUD; the overlay opens on its click or on the show/hide key.
+    #[default]
+    Mini,
+    /// The full overlay, as before the mini HUD.
+    Overlay,
+}
+
+fn f2_opens_or_default<'de, D>(deserializer: D) -> Result<F2Opens, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 /// Longest folder path kept from the file.
+/// The active guide's settings (change `active-guide`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActiveGuideSettings {
+    pub enabled: bool,
+    /// The step of the zone entered (and the next zone, in town).
+    pub zone: bool,
+    /// Passive point and the build's gems on a level up.
+    pub level: bool,
+    /// Trial, reward, skipped zone, waypoint and idle-in-town reminders.
+    pub reminders: bool,
+    /// Notes of the endgame map or content area entered.
+    pub maps: bool,
+    /// The same prompt does not come back for this long, in seconds (30..=900).
+    pub cooldown_secs: u16,
+}
+
+impl Default for ActiveGuideSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            zone: true,
+            level: true,
+            reminders: true,
+            maps: true,
+            cooldown_secs: guide::active::DEFAULT_COOLDOWN_SECS as u16,
+        }
+    }
+}
+
+impl ActiveGuideSettings {
+    fn validated(self) -> Self {
+        Self {
+            cooldown_secs: self.cooldown_secs.clamp(
+                guide::active::MIN_COOLDOWN_SECS as u16,
+                guide::active::MAX_COOLDOWN_SECS as u16,
+            ),
+            ..self
+        }
+    }
+
+    /// The guide's configuration.
+    pub fn config(&self) -> guide::active::Config {
+        guide::active::Config {
+            zone: self.zone,
+            level: self.level,
+            reminders: self.reminders,
+            maps: self.maps,
+            cooldown_secs: u64::from(self.cooldown_secs),
+            ..guide::active::Config::default()
+        }
+    }
+}
+
 const MAX_FOLDER_LEN: usize = 1024;
 
 /// The loot filter's settings (change `loot-filter`).
@@ -237,6 +336,12 @@ impl Default for Settings {
             hotkey_update_wealth: false,
             wealth_add_stacks: false,
             vendor_hotkey: false,
+            f2_opens: F2Opens::Mini,
+            inventory_icons: true,
+            show_gear_values: true,
+            active_guide: ActiveGuideSettings::default(),
+            inventory_key: hotkey::watch::DEFAULT_INVENTORY_KEY.into(),
+            inventory_calibration: Vec::new(),
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
@@ -250,6 +355,7 @@ impl Default for Settings {
             window: None,
             launcher_enabled: true,
             launcher_position: None,
+            start_with_windows: true,
             currency_units: pricing::UnitPrefs::default(),
             ui_language: None,
             game_language: None,
@@ -284,6 +390,9 @@ impl Settings {
                 .filter(|l| !l.is_empty()),
             currency_units: self.currency_units.sanitized(),
             loot_filter: self.loot_filter.validated(),
+            active_guide: self.active_guide.validated(),
+            inventory_key: hotkey::watch::canonical(&self.inventory_key)
+                .unwrap_or_else(|| hotkey::watch::DEFAULT_INVENTORY_KEY.into()),
             ui_language: self
                 .ui_language
                 .filter(|l| UI_LANGUAGES.contains(&l.as_str())),
@@ -408,11 +517,17 @@ mod tests {
                 "hotkey_update_wealth": false,
                 "wealth_add_stacks": false,
                 "vendor_hotkey": false,
+                "f2_opens": "mini",
+                "inventory_icons": true,
+                "show_gear_values": true,
+                "inventory_key": "I",
+                "inventory_calibration": [],
                 "hotkeys": {
                     "price_check": "F2",
                     "toggle_overlay": "F3",
                     "click_through": "F4",
-                    "vendor_search": "F6"
+                    "vendor_search": "F6",
+                    "gear_values": "F10"
                 },
                 "hotkey_defaults_version": 2,
                 "assistant_provider": "anthropic",
@@ -432,6 +547,7 @@ mod tests {
                 "window": null,
                 "launcher_enabled": true,
                 "launcher_position": null,
+                "start_with_windows": true,
                 "currency_units": {
                     "default_unit": "Divine Orb",
                     "views": { "craft": "Exalted Orb" }
@@ -468,6 +584,7 @@ mod tests {
             "an old file gets the hotkey that only selects the item"
         );
         assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
+        assert_eq!(s.f2_opens, F2Opens::Mini, "an old file gets the mini HUD");
         assert_eq!(s.hotkeys, hotkey::Hotkeys::default());
         assert_eq!(
             s.league, None,
@@ -591,6 +708,10 @@ mod tests {
         // Files from before these fields: default scale, launcher on, default places.
         let s: Settings = serde_json::from_str(r#"{"trade_enabled":true}"#).unwrap();
         assert_eq!((s.ui_scale_pct, s.launcher_enabled), (100, true));
+        // Start with Windows: on for files from before it, and the player's "off" is kept.
+        assert!(s.start_with_windows);
+        let off: Settings = serde_json::from_str(r#"{"start_with_windows":false}"#).unwrap();
+        assert!(!off.start_with_windows);
         assert_eq!(s.text_size_pct, 100);
         assert_eq!((s.window, s.launcher_position), (None, None));
     }
@@ -635,12 +756,33 @@ mod tests {
     #[test]
     fn league_from_the_ui_is_trimmed() {
         let s = Settings {
-            league: Some("  Dawn of the Hunt ".into()),
+            league: Some("  Conquerors of Wraeclast ".into()),
             ..Settings::default()
         }
         .validated_from_ui()
         .unwrap();
-        assert_eq!(s.league.as_deref(), Some("Dawn of the Hunt"));
+        assert_eq!(s.league.as_deref(), Some("Conquerors of Wraeclast"));
+    }
+
+    #[test]
+    fn active_guide_is_on_by_default_also_for_old_files_and_the_cooldown_is_clamped() {
+        let s: Settings = serde_json::from_str(r#"{"log_enabled":true}"#).unwrap();
+        assert_eq!(s.active_guide, ActiveGuideSettings::default());
+        assert!(s.active_guide.enabled && s.active_guide.maps);
+        let s: Settings =
+            serde_json::from_str(r#"{"active_guide":{"maps":false,"cooldown_secs":5}}"#).unwrap();
+        let g = s.validated().active_guide;
+        assert!(g.enabled && !g.maps);
+        assert_eq!(g.cooldown_secs, 30);
+        assert_eq!(
+            ActiveGuideSettings {
+                cooldown_secs: 60_000,
+                ..ActiveGuideSettings::default()
+            }
+            .validated()
+            .cooldown_secs,
+            900
+        );
     }
 
     #[test]
@@ -655,8 +797,8 @@ mod tests {
         };
         assert_eq!(with(" \t "), None);
         assert_eq!(
-            with("  Dawn of the Hunt ").as_deref(),
-            Some("Dawn of the Hunt")
+            with("  Conquerors of Wraeclast ").as_deref(),
+            Some("Conquerors of Wraeclast")
         );
     }
 
@@ -704,6 +846,40 @@ mod tests {
     }
 
     #[test]
+    fn inventory_key_falls_back_to_i() {
+        let s: Settings = serde_json::from_str(r#"{"inventory_key":"Ctrl+Q"}"#).unwrap();
+        assert_eq!(s.validated().inventory_key, "I");
+        let s: Settings = serde_json::from_str(r#"{"inventory_key":"f5"}"#).unwrap();
+        assert_eq!(s.validated().inventory_key, "F5");
+        assert!(Settings::default().inventory_icons);
+    }
+
+    #[test]
+    fn equipped_values_are_shown_by_default_and_the_toggle_is_kept() {
+        assert!(Settings::default().show_gear_values);
+        // A file from before the toggle shows them.
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(s.show_gear_values);
+        // Turned off, saved and read back.
+        let dir = temp_dir("gear-values");
+        let file = path(&dir);
+        let off = Settings {
+            show_gear_values: false,
+            ..Settings::default()
+        };
+        save(&file, &off).unwrap();
+        assert!(!load(&file).show_gear_values);
+    }
+
+    #[test]
+    fn f2_opens_reads_unknown_values_as_the_mini_hud() {
+        let s: Settings = serde_json::from_str(r#"{"f2_opens":"overlay"}"#).unwrap();
+        assert_eq!(s.f2_opens, F2Opens::Overlay);
+        let s: Settings = serde_json::from_str(r#"{"f2_opens":"popup"}"#).unwrap();
+        assert_eq!(s.f2_opens, F2Opens::Mini);
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let dir = temp_dir("roundtrip");
         let file = path(&dir);
@@ -713,7 +889,7 @@ mod tests {
             trade_range_pct: 15,
             log_enabled: true,
             log_path: Some(r"D:\Games\Path of Exile 2\logs\Client.txt".into()),
-            league: Some("Dawn of the Hunt".into()),
+            league: Some("Conquerors of Wraeclast".into()),
             copy_item: false,
             copy_item_notice_seen: true,
             hotkey_check_price: true,
@@ -722,11 +898,31 @@ mod tests {
             hotkey_update_wealth: true,
             wealth_add_stacks: true,
             vendor_hotkey: true,
+            f2_opens: F2Opens::Overlay,
+            inventory_icons: false,
+            show_gear_values: false,
+            active_guide: ActiveGuideSettings {
+                enabled: false,
+                zone: true,
+                level: false,
+                reminders: true,
+                maps: false,
+                cooldown_secs: 300,
+            },
+            inventory_key: "F5".into(),
+            inventory_calibration: vec![domain::inventory::Calibration {
+                client_width: 2560,
+                client_height: 1440,
+                first: (1730, 780),
+                last: (2500, 1100),
+            }],
             hotkeys: hotkey::Hotkeys {
                 price_check: Some("Alt+S".into()),
                 toggle_overlay: None,
                 click_through: Some("F7".into()),
                 vendor_search: Some("Alt+V".into()),
+                gear_values: Some("F11".into()),
+                pick_character: Some("Shift+F4".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
@@ -754,6 +950,7 @@ mod tests {
                 width: 66,
                 height: 66,
             }),
+            start_with_windows: false,
             currency_units: pricing::UnitPrefs {
                 default_unit: "Chaos Orb".into(),
                 views: [(pricing::UnitView::Wealth, "Exalted Orb".to_string())].into(),

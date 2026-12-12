@@ -51,6 +51,17 @@ pub fn item_class_for_slot(slot: &str) -> Option<&'static str> {
     }
 }
 
+/// The `Item Class:` values of a shield: PoE 2 1.0 split "Shields" into Tower Shields, Crest
+/// Shields and Targes ("Shields" stays for items captured before 1.0).
+pub const SHIELD_CLASSES: &[&str] = &["Shields", "Tower Shields", "Crest Shields", "Targes"];
+
+/// Whether `item_class` is one of [`SHIELD_CLASSES`] (case ignored).
+pub fn is_shield_class(item_class: &str) -> bool {
+    SHIELD_CLASSES
+        .iter()
+        .any(|c| c.eq_ignore_ascii_case(item_class.trim()))
+}
+
 /// The `Item Class:` values a base type can have, from the words in its name, for items
 /// that carry no class line (PoB's) in a weapon or off-hand slot. Several classes when the
 /// name does not tell one from the other (maces, swords and axes come in one and two hand
@@ -71,8 +82,13 @@ pub fn item_classes_for_base(base_type: &str) -> &'static [&'static str] {
         ("talisman", &["Talismans"]),
         ("focus", &["Foci"]),
         ("buckler", &["Bucklers", "Shields"]),
-        ("shield", &["Shields", "Bucklers"]),
-        ("targe", &["Shields", "Bucklers"]),
+        // PoE 2 1.0 split shields into Tower Shields, Crest Shields and Targes; "Shields"
+        // stays for items captured before.
+        (
+            "shield",
+            &["Shields", "Tower Shields", "Crest Shields", "Bucklers"],
+        ),
+        ("targe", &["Shields", "Targes", "Bucklers"]),
         ("mace", &["One Hand Maces", "Two Hand Maces"]),
         ("club", &["One Hand Maces", "Two Hand Maces"]),
         ("hammer", &["One Hand Maces", "Two Hand Maces"]),
@@ -130,6 +146,9 @@ fn is_weapon_or_offhand_class(item_class: &str) -> bool {
         "Flails",
         "Talismans",
         "Shields",
+        "Tower Shields",
+        "Crest Shields",
+        "Targes",
         "Bucklers",
         "Foci",
         "Quivers",
@@ -146,7 +165,11 @@ mod tests {
         assert_eq!(classes("Short Bow"), ["Bows"]);
         assert_eq!(classes("Gothic Quarterstaff"), ["Quarterstaves"]);
         assert_eq!(classes("Ashen Staff"), ["Staves"]);
-        assert_eq!(classes("Tower Shield"), ["Shields", "Bucklers"]);
+        assert_eq!(
+            classes("Tower Shield"),
+            ["Shields", "Tower Shields", "Crest Shields", "Bucklers"]
+        );
+        assert_eq!(classes("Painted Targe"), ["Shields", "Targes", "Bucklers"]);
         assert_eq!(classes("Twig Focus"), ["Foci"]);
         assert_eq!(classes("Fine Quiver"), ["Quivers"]);
         assert_eq!(classes("Driftwood Wand"), ["Wands"]);
@@ -176,6 +199,19 @@ mod tests {
     fn weapons_and_offhands_fit_both_weapon_slots() {
         assert_eq!(slots_for_item_class("Wands"), ["Weapon 1", "Weapon 2"]);
         assert_eq!(slots_for_item_class("Foci"), ["Weapon 1", "Weapon 2"]);
+    }
+
+    #[test]
+    fn the_three_shield_classes_of_1_0_fit_the_weapon_slots() {
+        for class in ["Shields", "Tower Shields", "Crest Shields", "Targes"] {
+            assert!(is_shield_class(class), "{class}");
+            assert_eq!(
+                slots_for_item_class(class),
+                ["Weapon 1", "Weapon 2"],
+                "{class}"
+            );
+        }
+        assert!(!is_shield_class("Bucklers"));
     }
 
     #[test]

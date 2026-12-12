@@ -9,8 +9,12 @@
 //! Each hotkey registers on its own: one that fails never stops the others or the app. It
 //! is logged, shown in the tray and reported to the UI so the overlay can warn the player.
 //! Registration runs again when the player saves new hotkeys, and is paused while the
-//! settings record a new key combination (the old one would otherwise fire instead).
+//! settings record a new key combination (the old one would otherwise fire instead): a
+//! save or a game start meanwhile waits for the end of the recording ([`Registry::resume`]).
+//! Nothing registers while Path of Exile 2 is not running ([`Registry::set_armed`],
+//! `lifecycle.rs`): outside the game the keys belong to the other apps.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use hotkey::Action;
@@ -45,6 +49,9 @@ pub struct TrayLabels {
     pub quit: String,
     pub unavailable: String,
     pub tooltip_unavailable: String,
+    /// Tooltip and disabled menu line while Path of Exile 2 is not running.
+    #[serde(default)]
+    pub waiting: String,
 }
 
 impl Default for TrayLabels {
@@ -57,6 +64,7 @@ impl Default for TrayLabels {
             quit: "Quit".into(),
             unavailable: "{keys} unavailable (used by another app)".into(),
             tooltip_unavailable: "exiled - {keys} unavailable".into(),
+            waiting: "Waiting for Path of Exile 2".into(),
         }
     }
 }
@@ -88,12 +96,17 @@ impl TrayLabels {
             quit: pick(self.quit, english.quit, false),
             unavailable: pick(self.unavailable, english.unavailable, true),
             tooltip_unavailable: pick(self.tooltip_unavailable, english.tooltip_unavailable, true),
+            waiting: pick(self.waiting, english.waiting, false),
         }
     }
 }
 
-/// Tray tooltip: the app name, plus the unavailable keys when there are any.
-pub fn tooltip(issues: &[HotkeyIssue], labels: &TrayLabels) -> String {
+/// Tray tooltip: the app name, plus the unavailable keys when there are any, or that it is
+/// waiting for the game (`in_game` false: no hotkey is registered then).
+pub fn tooltip(issues: &[HotkeyIssue], labels: &TrayLabels, in_game: bool) -> String {
+    if !in_game {
+        return format!("exiled - {}", labels.waiting);
+    }
     if issues.is_empty() {
         return "exiled".into();
     }
@@ -110,8 +123,12 @@ pub struct Registry {
     /// that waits for the main thread.
     bound: RwLock<Vec<(Shortcut, Action)>>,
     issues: RwLock<Vec<HotkeyIssue>>,
-    /// Serializes [`Registry::apply`] and [`Registry::pause`].
-    changing: Mutex<()>,
+    /// Serializes [`Registry::apply`], [`Registry::pause`] and [`Registry::resume`]; holds
+    /// whether the settings are recording a key (paused: nothing registers until
+    /// [`Registry::resume`]).
+    changing: Mutex<bool>,
+    /// Path of Exile 2 is running: only then does [`Registry::apply`] register anything.
+    armed: AtomicBool,
 }
 
 impl Registry {
@@ -132,19 +149,69 @@ impl Registry {
             .clone()
     }
 
-    /// Drops every hotkey exiled registered and registers `hotkeys`, one by one. Returns the
-    /// ones that failed. Blocks until the main thread has run each registration: never call
-    /// it from an async task without `spawn_blocking`.
+    /// Arms or disarms the hotkeys (the game started or closed). Takes effect on the next
+    /// [`Registry::apply`], which the caller runs right after (or on [`Registry::resume`]
+    /// while the settings record a key).
+    pub fn set_armed(&self, armed: bool) {
+        self.armed.store(armed, Ordering::SeqCst);
+    }
+
+    /// Drops every hotkey exiled registered and, while armed, registers the ones `hotkeys`
+    /// returns, one by one. `hotkeys` runs under the registry's lock, so the settings it
+    /// reads are the latest: a save that lands meanwhile applies after this one, never
+    /// before. While the settings record a key ([`Registry::pause`]) nothing changes: the
+    /// next [`Registry::resume`] applies the state of then. Returns the ones that failed
+    /// (none while disarmed; the last ones while paused). Blocks until the main thread has
+    /// run each registration: never call it from an async task without `spawn_blocking`.
     pub fn apply<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        hotkeys: impl FnOnce() -> hotkey::Hotkeys,
+    ) -> Vec<HotkeyIssue> {
+        let paused = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        if *paused {
+            log::debug!("hotkeys not applied while a key is being recorded");
+            return self.issues();
+        }
+        self.register(app, &hotkeys())
+    }
+
+    /// Unregisters every hotkey while the settings record a new one, and keeps them off
+    /// (also when the game starts or the hotkeys are saved) until [`Registry::resume`].
+    /// The issues are kept.
+    pub fn pause<R: Runtime>(&self, app: &AppHandle<R>) {
+        let mut paused = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        *paused = true;
+        self.unregister_all(app);
+    }
+
+    /// The recording ended: registers what [`Registry::apply`] would now (the saved
+    /// hotkeys while the game runs, none otherwise).
+    pub fn resume<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        hotkeys: impl FnOnce() -> hotkey::Hotkeys,
+    ) -> Vec<HotkeyIssue> {
+        let mut paused = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        *paused = false;
+        self.register(app, &hotkeys())
+    }
+
+    /// The body of [`Registry::apply`]; the caller holds `changing`.
+    fn register<R: Runtime>(
         &self,
         app: &AppHandle<R>,
         hotkeys: &hotkey::Hotkeys,
     ) -> Vec<HotkeyIssue> {
-        let _changing = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         self.unregister_all(app);
         let mut bound = Vec::new();
         let mut issues = Vec::new();
-        for (action, keys) in hotkeys.bindings() {
+        let bindings = if self.armed.load(Ordering::SeqCst) {
+            hotkeys.bindings()
+        } else {
+            Vec::new()
+        };
+        for (action, keys) in bindings {
             let keys = keys.to_string();
             // The canonical form of `crates/hotkey` is what the plugin parses.
             let registered = keys
@@ -170,13 +237,6 @@ impl Registry {
         *self.bound.write().unwrap_or_else(PoisonError::into_inner) = bound;
         *self.issues.write().unwrap_or_else(PoisonError::into_inner) = issues.clone();
         issues
-    }
-
-    /// Unregisters every hotkey while the settings record a new one. The issues are kept;
-    /// [`Registry::apply`] puts everything back.
-    pub fn pause<R: Runtime>(&self, app: &AppHandle<R>) {
-        let _changing = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.unregister_all(app);
     }
 
     /// Unregisters the hotkeys exiled registered. `unregister_multiple`, not the plugin's
@@ -208,7 +268,7 @@ mod tests {
 
     #[test]
     fn tooltip_is_the_app_name_without_issues() {
-        assert_eq!(tooltip(&[], &TrayLabels::default()), "exiled");
+        assert_eq!(tooltip(&[], &TrayLabels::default(), true), "exiled");
     }
 
     #[test]
@@ -217,10 +277,18 @@ mod tests {
         let click = issue("F4", "click-through");
         let en = TrayLabels::default();
         assert_eq!(
-            tooltip(std::slice::from_ref(&price), &en),
+            tooltip(std::slice::from_ref(&price), &en, true),
             "exiled - F2 unavailable"
         );
-        assert_eq!(tooltip(&[price, click], &en), "exiled - F2, F4 unavailable");
+        assert_eq!(
+            tooltip(&[price, click], &en, true),
+            "exiled - F2, F4 unavailable"
+        );
+        // Waiting for the game: no hotkey is registered, so the issues are not news.
+        assert_eq!(
+            tooltip(&[issue("F2", "price check")], &en, false),
+            "exiled - Waiting for Path of Exile 2"
+        );
     }
 
     #[test]

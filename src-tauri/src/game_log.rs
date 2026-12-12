@@ -8,17 +8,17 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::settings::Settings;
 
 /// Event the overlay listens to; the payload is a [`LogStatus`].
 pub const EVENT: &str = "log-status";
-const POLL: Duration = Duration::from_secs(1);
 
+// One value per report, at most once a second: the size of `Watching` does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LogStatus {
@@ -41,6 +41,9 @@ struct Inner {
     /// What the watcher reported, without the player's hand-set character.
     status: LogStatus,
     manual: Option<Manual>,
+    /// Which character is the player's own (change `character-from-log`): fed with every
+    /// event of the log, in order, and with the player's answers and picks.
+    identity: log_watcher::Identity,
 }
 
 impl Default for Inner {
@@ -49,6 +52,7 @@ impl Default for Inner {
             handle: None,
             status: LogStatus::Off,
             manual: None,
+            identity: log_watcher::Identity::default(),
         }
     }
 }
@@ -61,6 +65,27 @@ struct Manual {
     class: Option<String>,
     level: Option<u32>,
     switches: u32,
+}
+
+/// What the overlay shows: the watcher's snapshot with the player's own character (never a
+/// party member's level-up) and the hand-set class and level on top.
+fn merged(inner: &Inner) -> LogStatus {
+    let status = match &inner.status {
+        LogStatus::Watching(snapshot) => {
+            let mut snapshot = snapshot.clone();
+            inner.identity.apply_to(&mut snapshot.progress);
+            LogStatus::Watching(snapshot)
+        }
+        other => other.clone(),
+    };
+    with_manual(&status, inner.manual.as_ref())
+}
+
+fn progress_of(status: &LogStatus) -> Option<&log_watcher::Progress> {
+    match status {
+        LogStatus::Watching(s) => Some(&s.progress),
+        _ => None,
+    }
 }
 
 /// `status` with the hand-set character on top when it still applies. The log wins as soon
@@ -104,8 +129,56 @@ fn validate_manual(
 
 impl GameLog {
     pub fn status(&self) -> LogStatus {
-        let inner = self.lock();
-        with_manual(&inner.status, inner.manual.as_ref())
+        merged(&self.lock())
+    }
+
+    /// The player picked or typed their character in the overlay (`pick_log_character`):
+    /// it is the current one until the next login. Returns what the overlay now shows.
+    pub fn pick_character(
+        &self,
+        app: &AppHandle,
+        name: &str,
+        class: &str,
+        level: Option<u32>,
+    ) -> Result<LogStatus, String> {
+        let mut inner = self.lock();
+        if !matches!(inner.status, LogStatus::Watching(_)) {
+            return Err("the game log is not on".into());
+        }
+        inner.identity.pick(name, class, level);
+        inner.manual = None;
+        let status = merged(&inner);
+        let _ = app.emit(EVENT, &status);
+        Ok(status)
+    }
+
+    /// The player picked `name` outside the log (the picker with the log on, the Build view):
+    /// the detection takes it as the current character until the next login. Nothing when
+    /// the log is off.
+    pub fn picked(&self, app: &AppHandle, name: &str, class: &str, level: Option<u32>) {
+        let _ = self.pick_character(app, name, class, level);
+    }
+
+    /// The player chose nobody (the neutral state): the detection forgets the current
+    /// character until the next proof or pick.
+    pub fn clear_character(&self, app: &AppHandle) {
+        let mut inner = self.lock();
+        if !matches!(inner.status, LogStatus::Watching(_)) {
+            return;
+        }
+        inner.identity.clear();
+        inner.manual = None;
+        let _ = app.emit(EVENT, merged(&inner));
+    }
+
+    /// The player's answer to "Is X you?" (`answer_log_character`).
+    /// With a "yes", also the level-ups held while waiting, to pass on ([`pass_on`]).
+    pub fn answer(&self, app: &AppHandle, yes: bool) -> (LogStatus, Vec<log_watcher::Event>) {
+        let mut inner = self.lock();
+        let replay = inner.identity.answer(yes);
+        let status = merged(&inner);
+        let _ = app.emit(EVENT, &status);
+        (status, replay)
     }
 
     /// Sets the class and level by hand, for the character the log does not know. Both
@@ -127,7 +200,7 @@ impl GameLog {
             level,
             switches,
         });
-        let _ = app.emit(EVENT, with_manual(&inner.status, inner.manual.as_ref()));
+        let _ = app.emit(EVENT, merged(&inner));
         Ok(())
     }
 
@@ -151,7 +224,9 @@ impl GameLog {
         // live passive tree starts over from the log, before the new watcher reports.
         inner.handle = None;
         crate::passives::on_log_restart(app);
+        crate::active_guide::on_log_restart(app);
         inner.manual = None;
+        inner.identity = log_watcher::Identity::default();
         inner.status = match (settings.log_enabled, path) {
             (false, _) => LogStatus::Off,
             (true, None) => LogStatus::NotFound,
@@ -159,10 +234,13 @@ impl GameLog {
                 let weak = Arc::downgrade(self);
                 let reporter = app.clone();
                 let (events_log, events_app) = (weak.clone(), app.clone());
-                match log_watcher::spawn_with_events(
+                // Woken by a change notice on the log's folder (Windows), else every
+                // `FALLBACK_POLL` at the latest: a new line is read in well under a second.
+                match log_watcher::spawn_with_waiter(
                     path.clone(),
                     log_watcher::TailOptions::default(),
-                    POLL,
+                    log_watcher::FALLBACK_POLL,
+                    crate::log_wake::waiter(&path),
                     move |snapshot| report(&weak, &reporter, generation, snapshot),
                     move |events, backfill| {
                         report_events(&events_log, &events_app, generation, events, backfill);
@@ -186,7 +264,10 @@ impl GameLog {
     }
 }
 
-/// Passes the log's events to the live passive tree, unless the watcher was replaced.
+/// Feeds the log's events to the character detection, then passes them on to the live
+/// passive tree, telemetry and the active guide, unless the watcher was replaced. Level-ups
+/// that are not the player's own (a party member's, or one still waiting for the player's
+/// answer) are dropped here, so nothing downstream takes them for the player's.
 fn report_events(
     log: &Weak<GameLog>,
     app: &AppHandle,
@@ -197,12 +278,66 @@ fn report_events(
     let Some(log) = log.upgrade() else {
         return;
     };
-    if log.generation.load(Ordering::SeqCst) != generation {
+    // Before the log's lock: the gear takes it when it builds its info (lock order gear → log).
+    let roster = app
+        .try_state::<Arc<crate::State>>()
+        .map(|s| s.gear.roster())
+        .unwrap_or_default();
+    let (kept, changed) = {
+        let mut inner = log.lock();
+        if log.generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        let before = (
+            inner.identity.current().cloned(),
+            inner.identity.pending().cloned(),
+        );
+        let kept = own_events(&mut inner.identity, events, &roster);
+        let after = (
+            inner.identity.current().cloned(),
+            inner.identity.pending().cloned(),
+        );
+        let changed = (before != after).then(|| merged(&inner));
+        if let Some(status) = &changed {
+            // Under the lock, like `report`.
+            let _ = app.emit(EVENT, status);
+        }
+        (kept, changed)
+    };
+    drop(log);
+    if let Some(progress) = changed.as_ref().and_then(progress_of) {
+        crate::gear::on_log_progress(app, progress);
+    }
+    pass_on(app, &kept, backfill);
+}
+
+/// Hands the player's events to the live passive tree, telemetry, the active guide and the
+/// inventory icons (a zone change closes the panel).
+pub fn pass_on(app: &AppHandle, events: &[log_watcher::Event], backfill: bool) {
+    if events.is_empty() {
         return;
     }
-    drop(log);
     crate::passives::on_events(app, events, backfill);
     crate::telemetry::on_log_events(app, events, backfill);
+    crate::active_guide::on_events(app, events, backfill);
+    crate::inventory::on_log_events(app, events, backfill);
+}
+
+/// The events of one poll after the detection saw them: level-ups that are not the player's
+/// own are left out.
+fn own_events(
+    identity: &mut log_watcher::Identity,
+    events: &[log_watcher::Event],
+    roster: &[log_watcher::KnownCharacter],
+) -> Vec<log_watcher::Event> {
+    events
+        .iter()
+        .filter(|e| {
+            let verdict = identity.observe(e, roster);
+            !matches!(e, log_watcher::Event::LevelUp { .. }) || verdict == log_watcher::Verdict::Own
+        })
+        .cloned()
+        .collect()
 }
 
 fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_watcher::Snapshot) {
@@ -216,14 +351,17 @@ fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_w
     if let log_watcher::WatchStatus::Error(e) = &snapshot.status {
         log::warn!("game log unreadable: {e}");
     }
-    let progress = snapshot.progress.clone();
     inner.status = LogStatus::Watching(snapshot);
+    let status = merged(&inner);
     // Under the lock, so a restart's status is never overtaken by an older report.
-    let _ = app.emit(EVENT, with_manual(&inner.status, inner.manual.as_ref()));
+    let _ = app.emit(EVENT, &status);
     drop(inner);
-    // Not under the lock: it reads the log status itself.
-    crate::gear::on_log_progress(app, &progress);
-    crate::telemetry::on_log_progress(app, &progress);
+    let Some(progress) = progress_of(&status) else {
+        return;
+    };
+    // Not under the lock: they read the log status themselves.
+    crate::gear::on_log_progress(app, progress);
+    crate::telemetry::on_log_progress(app, progress);
 }
 
 #[cfg(test)]

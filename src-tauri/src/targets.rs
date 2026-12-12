@@ -257,7 +257,8 @@ fn gear_error(e: domain::capture::UseError) -> String {
 
 /// "Use as my current item": the last checked item goes to `slot` of the active
 /// character's gear, as a one-slot capture does. No Ctrl+C: the item is the one the last
-/// press parsed.
+/// press parsed. Only an item pressed on that slot of the equipment (a calibrated inventory)
+/// is taken: a bag item is never saved as gear (change `gear-equipped-only`).
 #[tauri::command]
 pub fn use_as_current(
     app: AppHandle,
@@ -266,14 +267,21 @@ pub fn use_as_current(
     name: Option<String>,
     class: Option<String>,
 ) -> Result<(), String> {
-    let item = checked(&state)?;
+    let check = state.last_checked().ok_or_else(|| "no_item".to_string())?;
+    domain::capture::equipped_in(check.place, &slot).map_err(|e| match e {
+        domain::capture::NotEquipped::Unknown => "uncalibrated".to_string(),
+        domain::capture::NotEquipped::Elsewhere => "not_equipped".to_string(),
+    })?;
+    // The check's own price (of the league in use; `last_checked` drops another league's)
+    // goes with the item: Wealth's gear value is what the equipped items are worth.
+    let price = check.price(None);
     let who = match (name.as_deref(), class.as_deref()) {
         (Some(n), Some(c)) => domain::capture::CharacterId::new(n, c),
         _ => None,
     };
     state
         .gear
-        .use_item(&app, &state, &slot, item, who)
+        .use_item(&app, &state, &slot, check.item, price, who)
         .map_err(gear_error)
 }
 

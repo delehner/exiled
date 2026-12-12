@@ -3,7 +3,8 @@ import type { MessageKey } from "./i18n/locales/en";
 import type { ErrorCode } from "./i18n/errors";
 // Mirrors the Rust types serialized by item_parser and pricing.
 
-import type { TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
+import type { GuidePrompt } from "./activeGuide";
+import type { GearTrend, GearVerdict, TelemetryConsent, TelemetryDataType, TelemetryState, WeightsOrigin } from "./domain";
 
 export type Rarity = "normal" | "magic" | "rare" | "unique" | "currency" | "gem" | "quest_item" | "other";
 
@@ -67,7 +68,7 @@ export interface Quote {
   fetched_at: number | null;
   /** A stackable shown from poe2scout because poe.ninja could not be reached. */
   ninja_unreachable: boolean;
-  /** poe.ninja quotes: the item's own Exalted Orb pair, or its divine price at the divine rate. */
+  /** poe.ninja quotes: the item's own Exalted Orb pair, or its divine price at the divine rate; null for the Divine and Exalted Orbs (the rate itself). */
   ninja_pair: "exalted" | "divine" | null;
 }
 
@@ -101,7 +102,7 @@ export interface ToggleFilter {
   value: boolean;
 }
 
-export type TradeRarity = "normal" | "nonunique" | "unique";
+export type TradeRarity = "normal" | "magic" | "nonunique" | "unique";
 
 export interface TradeFilters {
   stats: StatFilter[];
@@ -147,6 +148,8 @@ export interface TradeListing {
   mods: { kind: "enchant" | "implicit" | "fractured" | "explicit" | "crafted" | "rune"; text: string }[];
   /** Whether "Copy whisper" has a text to copy. */
   can_whisper: boolean;
+  /** Instant buyout (merchant tab): "Travel to Hideout" on the trade site. */
+  instant_buyout: boolean;
 }
 
 /** `pricing::ListingsPage`: the listings of a search so far, cheapest first. */
@@ -202,6 +205,10 @@ export interface Hotkeys {
   click_through: string | null;
   /** Only registered while `Settings.vendor_hotkey` is on. */
   vendor_search: string | null;
+  /** Shows or hides the equipped items' values (change gear-equipped-only). */
+  gear_values: string | null;
+  /** Shows the overlay with the character picker open (change character-profiles). */
+  pick_character: string | null;
 }
 
 export type HotkeyAction = keyof Hotkeys;
@@ -210,6 +217,8 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: MessageKey }[] = [
   { action: "price_check", label: "hotkey.label.priceCheck" },
   { action: "toggle_overlay", label: "hotkey.label.toggleOverlay" },
   { action: "click_through", label: "hotkey.label.clickThrough" },
+  { action: "gear_values", label: "hotkey.label.gearValues" },
+  { action: "pick_character", label: "hotkey.label.pickCharacter" },
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
@@ -217,6 +226,8 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   toggle_overlay: "F3",
   click_through: "F4",
   vendor_search: "F6",
+  gear_values: "F10",
+  pick_character: "Shift+F3",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -231,6 +242,17 @@ export interface HotkeyCheck {
   hotkeys: Hotkeys;
   problems: HotkeyProblem[];
 }
+
+/** `domain::inventory::Calibration`. */
+export interface InventoryCalibration {
+  client_width: number;
+  client_height: number;
+  first: [number, number];
+  last: [number, number];
+}
+
+/** `settings::F2Opens`. */
+export type F2Opens = "mini" | "overlay";
 
 export interface Settings {
   trade_enabled: boolean;
@@ -252,6 +274,18 @@ export interface Settings {
   wealth_add_stacks: boolean;
   /** "Vendor search hotkey": one press fills the game's search box (Ctrl+F, Ctrl+A, Ctrl+V once). Off by default. */
   vendor_hotkey: boolean;
+  /** What the price-check hotkey opens: the mini HUD's badge (default) or the full overlay. */
+  f2_opens: F2Opens;
+  /** "Inventory icons": arrows and prices on the remembered inventory cells (on by default). */
+  inventory_icons: boolean;
+  /** The equipped items' values show; only their hotkey changes it. */
+  show_gear_values: boolean;
+  /** "Active guide": short prompts in the mini HUD from the game log (on by default, each category too). */
+  active_guide: ActiveGuideSettings;
+  /** The game's inventory key, observed only (default `I`). */
+  inventory_key: string;
+  /** Calibrations per game client size; only the calibration commands change them. */
+  inventory_calibration: InventoryCalibration[];
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
@@ -279,6 +313,8 @@ export interface Settings {
   launcher_enabled: boolean;
   /** Where the launcher was left; saved by the app. */
   launcher_position: WindowGeometry | null;
+  /** Start with Windows, in the tray, and follow Path of Exile 2. On by default. */
+  start_with_windows: boolean;
   /** Currency units: the global default (here) and the last unit per view (saved by the views). */
   currency_units: UnitPrefs;
   /** Overlay language (BCP 47); null = the system's, English when it is not translated. */
@@ -292,10 +328,20 @@ export interface Settings {
 /** Mirrors `settings::AssistantProvider`. */
 export type AssistantProvider = "anthropic";
 
-/** A league poe2scout knows (`get_leagues`), as a suggestion for the league field. */
+/** A league of the picker (`get_leagues`): the trade site's leagues merged with poe.ninja's
+ * and poe2scout's running ones; Standard and Hardcore last. Any other name can be typed. */
 export interface LeagueInfo {
   name: string;
+  /** The league prices are of while the setting is blank: one whenever a league is listed
+   * (the trade site's newest when two run at once). */
   current: boolean;
+}
+
+/** `get_leagues`: the picker's list, and the league set in Settings that the trade site no
+ * longer lists (it ended; the setting went back to the current league). */
+export interface LeagueList {
+  leagues: LeagueInfo[];
+  ended: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -312,6 +358,12 @@ export const DEFAULT_SETTINGS: Settings = {
   hotkey_update_wealth: false,
   wealth_add_stacks: false,
   vendor_hotkey: false,
+  f2_opens: "mini",
+  inventory_icons: true,
+  show_gear_values: true,
+  active_guide: { enabled: true, zone: true, level: true, reminders: true, maps: true, cooldown_secs: 90 },
+  inventory_key: "I",
+  inventory_calibration: [],
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
   assistant_provider: "anthropic",
@@ -325,6 +377,7 @@ export const DEFAULT_SETTINGS: Settings = {
   window: null,
   launcher_enabled: true,
   launcher_position: null,
+  start_with_windows: true,
   currency_units: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
   ui_language: null,
   game_language: null,
@@ -391,6 +444,16 @@ export interface LogProgress {
   switches: number;
   /** Class and level set by hand in the overlay (the log does not know the character). */
   manual: boolean;
+  /** How the character was found (change character-from-log); null while unknown. */
+  source: "level_up" | "death" | "picked" | "confirmed" | null;
+  /** A level-up that may be a party member's: the overlay asks "Is X you?" once. */
+  confirm: { name: string; class: string; level: number } | null;
+  /** A login was seen and nobody confirmed or picked since: the neutral "which character?" state. */
+  unsure?: boolean;
+  /** A known character the login's first zone points at: the picker's first option, never active. */
+  suggestion?: string | null;
+  /** The login's first area is at area level 1: probably a new character. */
+  hint?: "fresh_start" | null;
 }
 
 export type WatchStatus =
@@ -411,7 +474,7 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 
 export type CheckEvent =
   /** Copied and parsed. `pricing`: "Check price" ran with the press (automatic); else the item waits for the player's choice. */
-  | { status: "parsed"; item: Item; pricing: boolean }
+  | { status: "parsed"; item: Item; pricing: boolean; stored?: boolean; gear?: GearNote }
   | { status: "priced"; item: Item; quote: Quote; base_price?: Quote }
   | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null; base_price?: Quote }
   | { status: "not_an_item" }
@@ -486,14 +549,26 @@ export interface GearCharacter {
   name: string;
   class: string;
   level: number | null;
+  /** The league the profile plays in (null: unknown, from before profiles). */
+  league?: string | null;
+  /** The profile has its own build. */
+  has_build?: boolean;
   updated_at: number;
   slots: { slot: string; captured_at: number }[];
   empty: string[];
 }
 
 export interface GearInfo {
+  /** The active profile of the current league; null = no character (the neutral state). */
   active: string | null;
+  /** The profiles of the current league (change character-profiles). */
   characters: GearCharacter[];
+  /** The app's current league (the profiles' scope). */
+  league?: string | null;
+  /** Profiles from before profiles, with no league: picking one adopts it. */
+  unplaced?: GearCharacter[];
+  /** The log saw a login and nobody was confirmed or picked since. */
+  unsure?: boolean;
   session: CaptureSession | null;
   /** The character the game log names now. */
   log_character: { name: string; class: string } | null;
@@ -506,6 +581,8 @@ export interface GearInfo {
 }
 
 export interface BuildSummary {
+  /** The profile this build belongs to (change character-profiles); rendered only for the active one. */
+  owner?: string | null;
   class_name: string | null;
   ascendancy: string | null;
   level: number | null;
@@ -536,6 +613,8 @@ export type TierOutcome =
       url: string | null;
       /** When the price was fetched (Unix seconds); null in results saved before timestamps. */
       at: number | null;
+      /** Trade: the cheapest valid listing in `unit` (price fixers dropped); null otherwise. */
+      low?: number | null;
     }
   /** `transient`: may go away by itself; "Price missing only" tries it again. */
   | { status: "failed"; reason: string; transient?: boolean }
@@ -549,11 +628,25 @@ export interface SlotCost {
   source: "poe2scout" | "trade" | "none";
   tiers: PerTier<TierOutcome>;
   skipped_mods: string[];
+  /** Each tier's trusted price as shown and summed (base unit), its own search's;
+   * null when not priced or doubtful. */
+  price: PerTier<number | null>;
+  /** Level used for the sanity bounds; null when unknown. */
+  level?: number | null;
+  /** Why a priced tier is doubtful (shown with "?", never summed); null when trusted. */
+  doubt?: PerTier<PriceDoubt | null>;
 }
 
+/** `pricing::Doubt`: why a trade price is not trusted. */
+export type PriceDoubt = "few_listings" | "above_level" | "scattered" | "below_looser";
+
 export interface TierTotal {
+  /** The tier's own sum of its trusted prices (each tier priced by its own searches). */
   value: number;
+  /** Slots left out of `value`: unpriced or doubtful. */
   missing: number;
+  /** Of `missing`, the doubtful ones. */
+  doubtful?: number;
 }
 
 export interface BuildCost {
@@ -570,8 +663,14 @@ export interface BuildCost {
   stopped_text?: RustText | null;
   /** When the run ended (Unix seconds); 0 when unknown. */
   priced_at: number;
-  /** Tiers kept from the last result by a "Price missing only" run. */
+  /** Tier prices (one per slot and tier) kept from the last result by a "Price missing only" run. */
   reused: number;
+  /** Slots with a trusted price in all three tiers. */
+  compared_slots: number;
+  /** Newest price in the result (Unix seconds). */
+  newest_price_at: number | null;
+  /** Prices from different runs: kept from an earlier run, or 30 minutes or more apart. */
+  mixed_runs: boolean;
 }
 
 /** `pricing::PriceMode`: what a build price click prices. */
@@ -612,17 +711,22 @@ export interface WealthSnapshot {
   gear: number | null;
   gear_missing: number;
   gear_priced_at: number | null;
+  /** "equipped" when `gear` is the equipped items' value. */
+  gear_source?: "equipped";
 }
 
 /** `wealth::WealthView`. */
 export interface WealthView {
+  /** The league shown: the one selected in Settings (only its snapshots and counts). */
+  league: string;
   snapshots: WealthSnapshot[];
   currencies: string[];
   last_counts: Record<string, number>;
   /** When each count was last set (typed or from a copied stack). */
   held: Record<string, HeldCount>;
-  /** The gear value of the next snapshot, from the last build price (automatic). */
-  gear: { value: number; unit: string; missing: number; priced_at: number | null } | null;
+  /** The gear value of the next snapshot: what the equipped items are worth (automatic);
+   * `value` null when no equipped slot has a price. */
+  gear: { value: number | null; unit: string; priced: number; missing: number } | null;
 }
 
 /** Payload of the `build-price` event. */
@@ -691,4 +795,72 @@ export interface GemCheck {
   name: string;
   uses: { label: string | null; skills: string[]; main: boolean; support: boolean }[];
   local: boolean;
+}
+
+/** `settings::ActiveGuideSettings` (change `active-guide`). */
+export interface ActiveGuideSettings {
+  enabled: boolean;
+  zone: boolean;
+  level: boolean;
+  reminders: boolean;
+  maps: boolean;
+  /** The same prompt does not come back for this long (30–900 s). */
+  cooldown_secs: number;
+}
+
+/** `hud::Amount`. */
+export interface HudAmount {
+  amount: number;
+  unit: string;
+}
+
+/** `hud::BadgePrice`: in Exalted Orbs, or Divine Orbs from one divine up. */
+export interface HudPrice {
+  each: HudAmount;
+  stack: number | null;
+  total: HudAmount | null;
+  source: QuoteSource;
+  league: string;
+}
+
+/** `hud::Toast`. */
+export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory" | "values_on" | "values_off";
+
+/** `gear::GearNote`: an F2 press on an equipment slot saved in the active character's gear, or not (no character). */
+export type GearNote = { status: "saved"; slot: string } | { status: "no_character" };
+
+/** `hud::IconCell`: one remembered inventory cell. */
+/** `hud::Icon`: one icon over the inventory panel (a grid cell or an equipment slot). */
+export interface HudIcon {
+  /** The F2 press whose stored result a click opens (`inventory_open`). */
+  id: number | null;
+  /** An equipped slot priced by the Build view's captured gear: a click opens the Build view. */
+  slot: string | null;
+  /** The cell or slot in percent of the window: left, top, width, height. */
+  area: [number, number, number, number];
+  equipped: boolean;
+  trend: GearTrend | null;
+  price: HudAmount | null;
+}
+
+/** `hud::View`: the mini HUD's badge of an F2 press, or a toast. */
+export type HudView =
+  | {
+      kind: "item";
+      id: number;
+      name: string;
+      rarity: Rarity;
+      verdict: GearVerdict | null;
+      price: HudPrice | null;
+      loading: boolean;
+    }
+  | { kind: "toast"; toast: HudToast }
+  | { kind: "inventory"; icons: HudIcon[] }
+  | { kind: "calibrate"; step: 0 | 1 }
+  | { kind: "guide"; id: number; prompt: GuidePrompt };
+
+/** `hud::Shown`: the `hud` event and `get_hud`. */
+export interface HudShown {
+  view: HudView;
+  locale: string | null;
 }

@@ -15,19 +15,27 @@
     UI_SCALES,
     type Hotkeys,
     type LeagueInfo,
+    type LeagueList,
     type Settings,
     GAME_LANGUAGES,
     type ClientLanguage,
+    type F2Opens,
   } from "./types";
   import HotkeyField from "./HotkeyField.svelte";
+  import InventoryKeyField from "./InventoryKeyField.svelte";
   import Setting from "./Setting.svelte";
-  import Chip from "./Chip.svelte";
-  import Icon, { type IconName } from "./Icon.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
+  import type { IconName } from "./Icon.svelte";
   import UpdateCheck from "./UpdateCheck.svelte";
   import AssistantSettings from "./AssistantSettings.svelte";
   import TelemetryToggle from "./TelemetryToggle.svelte";
   import { trackSettingsChange } from "./telemetry";
   import { loadMoney, short, unitNames } from "./moneyStore.svelte";
+  import NumberField from "./ui/NumberField.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
+  import { isHardcoreLeague } from "./leagues";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -41,6 +49,8 @@
   let logPathInput = $state("");
   let leagueInput = $state("");
   let leagues = $state<LeagueInfo[]>([]);
+  /** The league set here until the trade site stopped listing it (it ended). */
+  let endedLeague = $state<string | null>(null);
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let toggle = $state<HTMLInputElement | null>(null);
@@ -50,11 +60,12 @@
   $effect(() => {
     invoke<Settings>("get_settings")
       .then((s) => {
-        settings = s;
+        // The backend moved an ended league back to automatic (either reply may come first).
+        settings = endedLeague && s.league?.toLowerCase() === endedLeague.toLowerCase() ? { ...s, league: null } : s;
         rangeInput = s.trade_range_pct;
         logPathInput = s.log_path ?? "";
-        leagueInput = s.league ?? "";
-        onchange?.(s);
+        leagueInput = settings.league ?? "";
+        onchange?.(settings);
       })
       .catch((e: unknown) => (error = t("settings.loadFailed", { reason: errorText(e) })))
       .finally(() => (loaded = true));
@@ -62,8 +73,13 @@
 
   // Suggestions only: without them (poe2scout down) the field still takes any name.
   $effect(() => {
-    invoke<LeagueInfo[]>("get_leagues")
-      .then((l) => (leagues = l))
+    invoke<LeagueList>("get_leagues")
+      .then((l) => {
+        leagues = l.leagues;
+        endedLeague = l.ended;
+        // The backend moved an ended league back to automatic.
+        if (l.ended && settings.league?.toLowerCase() === l.ended.toLowerCase()) settings = { ...settings, league: null };
+      })
       .catch(() => (leagues = []));
   });
 
@@ -148,8 +164,36 @@
     save({ ...settings, game_language: value === "" ? null : (value as ClientLanguage) });
   }
 
+  // Inventory icons (src-tauri/src/inventory.rs): remembered items and the calibration.
+  let inventoryCount = $state(0);
+  $effect(() => {
+    invoke<number>("inventory_count")
+      .then((n) => (inventoryCount = n))
+      .catch(() => {});
+  });
+
+  function clearInventory() {
+    invoke("inventory_clear")
+      .then(() => (inventoryCount = 0))
+      .catch((e) => console.warn("could not clear the inventory icons", e));
+  }
+
+  function calibrateInventory() {
+    invoke("inventory_calibrate_start").catch((e) => console.warn("could not start the calibration", e));
+  }
+
+  function resetCalibration() {
+    invoke("inventory_calibration_reset")
+      .then(() => (settings = { ...settings, inventory_calibration: [] }))
+      .catch((e) => console.warn("could not reset the calibration", e));
+  }
+
   function onLauncherToggle(e: Event & { currentTarget: HTMLInputElement }) {
     save({ ...settings, launcher_enabled: e.currentTarget.checked });
+  }
+
+  function onStartWithWindowsToggle(e: Event & { currentTarget: HTMLInputElement }) {
+    save({ ...settings, start_with_windows: e.currentTarget.checked });
   }
 
   function onLogToggle(e: Event & { currentTarget: HTMLInputElement }) {
@@ -162,14 +206,45 @@
     if (next !== settings.log_path) save({ ...settings, log_path: next });
   }
 
-  function onLeague() {
-    const name = leagueInput.trim();
-    const next = name === "" ? null : name;
+  /** The picker's "Other…" entry: shows the field where any league name can be typed. */
+  const OTHER_LEAGUE = "\u0000other";
+  let typingLeague = $state(false);
+
+  /** Every listed league, plus the one set when no source lists it (typed by hand). */
+  const leagueChoices = $derived.by(() => {
+    const names = leagues.map((l) => l.name);
+    const set = settings.league;
+    return set && !names.some((n) => n.toLowerCase() === set.toLowerCase()) ? [set, ...names] : names;
+  });
+
+  const leagueSelected = $derived.by(() => {
+    if (typingLeague) return OTHER_LEAGUE;
+    const set = settings.league;
+    if (!set) return "";
+    return leagueChoices.find((n) => n.toLowerCase() === set.toLowerCase()) ?? set;
+  });
+
+  function onLeaguePick(e: Event & { currentTarget: HTMLSelectElement }) {
+    const value = e.currentTarget.value;
+    if (value === OTHER_LEAGUE) {
+      leagueInput = settings.league ?? "";
+      typingLeague = true;
+      return;
+    }
+    typingLeague = false;
+    const next = value === "" ? null : value;
     if (next !== settings.league) save({ ...settings, league: next });
   }
 
+  async function onLeague() {
+    const name = leagueInput.trim();
+    const next = name === "" ? null : name;
+    if (next !== settings.league && !(await save({ ...settings, league: next }))) return;
+    typingLeague = false;
+  }
+
   function onRange() {
-    // bind:value on a number input yields number | null (null when empty).
+    // NumberField commits a whole number in range, or the previous value when emptied.
     const n = rangeInput === null ? NaN : Math.round(rangeInput);
     if (!Number.isFinite(n)) {
       rangeInput = settings.trade_range_pct;
@@ -197,13 +272,22 @@
   function openSupportPage() {
     invoke("open_support_page").catch(() => {});
   }
+
+  // The active guide's categories and cooldown steps (settings::ActiveGuideSettings).
+  const GUIDE_CATEGORIES: { key: "zone" | "level" | "reminders" | "maps"; label: MessageKey }[] = [
+    { key: "zone", label: "settings.activeGuide.zone" },
+    { key: "level", label: "settings.activeGuide.level" },
+    { key: "reminders", label: "settings.activeGuide.reminders" },
+    { key: "maps", label: "settings.activeGuide.maps" },
+  ];
+  const GUIDE_COOLDOWNS = [30, 60, 90, 180, 300, 600, 900];
 </script>
 
 <section id="settings" class="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">{t("settings.title")}</h2>
   <nav class="jump" aria-label={t("settings.jump")}>
     {#each SECTIONS as sec (sec.id)}
-      <button type="button" onclick={() => jump(sec.id)}><Icon name={sec.icon} size={14} />{t(sec.label)}</button>
+      <IconAction icon={sec.icon} size={16} label={t(sec.label)} onclick={() => jump(sec.id)} />
     {/each}
   </nav>
 
@@ -244,7 +328,7 @@
         onchange={onToggle}
       />
       {t("settings.trade")}
-      <Chip tone="caution" glyph="▲">{t("settings.tag.sends")}</Chip>
+      <Chip tone="warn" glyph="▲">{t("settings.tag.sends")}</Chip>
     </label>
     {#snippet note()}
     <Rich text={t("settings.trade.note")}
@@ -255,15 +339,14 @@
 
   <label class="row">
     {t("settings.range")}
-    <input
-      type="number"
+    <NumberField
       min={TRADE_RANGE_MIN}
       max={TRADE_RANGE_MAX}
-      step="1"
-      inputmode="numeric"
+      empty="previous"
+      size={4}
       bind:value={rangeInput}
       disabled={!loaded || !settings.trade_enabled}
-      onchange={onRange}
+      oncommit={onRange}
     />
     %
   </label>
@@ -271,19 +354,29 @@
   <Setting>
     <label class="row path">
       {t("settings.league")}
-      <input
-        type="text"
-        list="league-options"
-        bind:value={leagueInput}
-        disabled={!loaded}
-        onchange={onLeague}
-        placeholder={currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}
-        spellcheck="false"
-      />
+      <select value={leagueSelected} disabled={!loaded} onchange={onLeaguePick}>
+        <option value="">{currentLeague ? t("settings.league.current", { league: currentLeague }) : t("settings.league.currentUnknown")}</option>
+        {#each leagueChoices as name (name)}<option value={name}>{name}</option>{/each}
+        <option value={OTHER_LEAGUE}>{t("settings.league.other")}</option>
+      </select>
+      {#if typingLeague}
+        <input
+          type="text"
+          bind:value={leagueInput}
+          disabled={!loaded}
+          onchange={onLeague}
+          aria-label={t("settings.league.other")}
+          spellcheck="false"
+        />
+      {/if}
     </label>
-    <datalist id="league-options">
-      {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
-    </datalist>
+    {#if !settings.league && endedLeague && currentLeague}
+      <p class="league-hc" role="status">{t("settings.league.ended", { ended: endedLeague, league: currentLeague })}</p>
+    {/if}
+    {#if !settings.league && currentLeague && isHardcoreLeague(currentLeague)}
+      <!-- Never a silent hardcore fallback: only hardcore leagues are listed (no Standard). -->
+      <p class="league-hc" role="status">{t("settings.league.hardcore", { league: currentLeague })}</p>
+    {/if}
     {#snippet note()}{t("settings.league.note")}{/snippet}
   </Setting>
 
@@ -296,7 +389,7 @@
         onchange={onLogToggle}
       />
       {t("settings.log")}
-      <Chip tone="good" glyph="●">{t("settings.tag.local")}</Chip>
+      <Chip tone="ok" glyph="●">{t("settings.tag.local")}</Chip>
     </label>
     {#snippet note()}{t("settings.log.note")}{/snippet}
   </Setting>
@@ -318,16 +411,14 @@
   {/snippet}
   </Setting>
 
-  <h3 id="hotkeys-title">{t("settings.hotkeys")}</h3>
+  <Section id="hotkeys-title" title={t("settings.hotkeys")}>
+    {#snippet actions()}<IconAction icon="reset" label={t("settings.hotkeys.reset")} tip={`${t("settings.hotkeys.reset")}: ${t("settings.hotkeys.note")}`} disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })} />{/snippet}
+  </Section>
   <div role="group" aria-labelledby="hotkeys-title">
     {#each HOTKEY_ACTIONS as { action, label } (action)}
       <HotkeyField {action} label={t(label)} hotkeys={settings.hotkeys} disabled={!loaded} onsave={saveHotkeys} />
     {/each}
   </div>
-  <p class="note flush">
-    <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>{t("settings.hotkeys.reset")}</button>
-    <Hint tip={t("settings.hotkeys.note")} name={t("common.moreInfo")} />
-  </p>
 
   <label class="row">
     <input
@@ -340,6 +431,97 @@
     {t("settings.copyItem")}
   </label>
   <p id="copy-note" class="note">{t("settings.copyItem.short")} <Hint tip={t("settings.copyItem.note")} name={t("common.moreInfo")} /></p>
+
+  <Setting>
+    <label class="row">
+      {t("settings.f2Opens", { key: settings.hotkeys.price_check ?? t("hotkey.label.priceCheck") })}
+      <select
+        value={settings.f2_opens}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, f2_opens: e.currentTarget.value as F2Opens })}
+      >
+        <option value="mini">{t("settings.f2Opens.mini")}</option>
+        <option value="overlay">{t("settings.f2Opens.overlay")}</option>
+      </select>
+    </label>
+    {#snippet note()}{t("settings.f2Opens.note")}{/snippet}
+  </Setting>
+
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.inventory_icons}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, inventory_icons: e.currentTarget.checked })}
+      />
+      {t("settings.inventoryIcons")}
+    </label>
+    {#snippet note()}{t("settings.inventoryIcons.note")}{/snippet}
+  </Setting>
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.active_guide.enabled}
+        disabled={!loaded}
+        onchange={(e) => save({ ...settings, active_guide: { ...settings.active_guide, enabled: e.currentTarget.checked } })}
+      />
+      {t("settings.activeGuide")}
+    </label>
+    {#snippet note()}{t("settings.activeGuide.note")}{/snippet}
+  </Setting>
+  <div class="guide-row" role="group" aria-label={t("settings.activeGuide")}>
+    {#each GUIDE_CATEGORIES as { key, label } (key)}
+      <label class="row">
+        <input
+          type="checkbox"
+          checked={settings.active_guide[key]}
+          disabled={!loaded || !settings.active_guide.enabled}
+          onchange={(e) => save({ ...settings, active_guide: { ...settings.active_guide, [key]: e.currentTarget.checked } })}
+        />
+        {t(label)}
+      </label>
+    {/each}
+    <label class="row">
+      {t("settings.activeGuide.cooldown")}
+      <select
+        value={String(settings.active_guide.cooldown_secs)}
+        disabled={!loaded || !settings.active_guide.enabled}
+        onchange={(e) => save({ ...settings, active_guide: { ...settings.active_guide, cooldown_secs: Number(e.currentTarget.value) } })}
+      >
+        {#each GUIDE_COOLDOWNS as secs (secs)}
+          <option value={String(secs)}>{secs}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
+  {#if settings.active_guide.enabled && !settings.log_enabled}
+    <p class="note flush">{t("settings.activeGuide.needsLog")}</p>
+  {/if}
+
+  <div class="inventory-row">
+    <InventoryKeyField
+      label={t("settings.inventoryKey")}
+      value={settings.inventory_key}
+      disabled={!loaded || !settings.inventory_icons}
+      onsave={(key) => save({ ...settings, inventory_key: key })}
+    />
+    <span class="acts">
+      <IconAction icon="target" label={t("settings.inventoryCalibrate")} disabled={!loaded || !settings.inventory_icons} onclick={calibrateInventory} />
+      {#if settings.inventory_calibration.length > 0}
+        <IconAction icon="undo" label={t("settings.inventoryCalibrate.reset")} onclick={resetCalibration} />
+      {/if}
+      <ConfirmAction
+        label={inventoryCount > 0 ? `${t("settings.inventoryClear")} (${inventoryCount})` : t("settings.inventoryClear")}
+        tip={`${t("settings.inventoryClear")}: ${t("settings.inventoryCount", { count: inventoryCount })}`}
+        disabled={inventoryCount === 0}
+        testid="clear-inventory"
+        onconfirm={clearInventory}
+      />
+      <Hint tip={t("settings.inventoryCalibrate.note")} name={t("common.moreInfo")} />
+    </span>
+  </div>
 
   <fieldset class="hotkey-actions">
     <legend>{t("settings.hotkeyActions")} <Hint name={t("common.moreInfo")}><p>{t("settings.hotkeyActions.note")}</p><p>{t("settings.hotkeyActions.buy")}</p></Hint></legend>
@@ -380,7 +562,7 @@
   />
   <p id="vendor-hotkey-note" class="note">{t("settings.vendorHotkey.short")} <Hint tip={t("settings.vendorHotkey.note")} name={t("common.moreInfo")} /></p>
 
-  <h3 id="settings-currency" tabindex="-1">{t("settings.currency")}</h3>
+  <Section id="settings-currency" tabindex={-1} title={t("settings.currency")} />
   <Setting>
     <label class="row">
       {t("settings.currency.unit")}
@@ -391,7 +573,7 @@
     {#snippet note()}{t("settings.currency.note")}{/snippet}
   </Setting>
 
-  <h3>{t("settings.window")}</h3>
+  <Section title={t("settings.window")} />
   <Setting>
     <label class="row">
       {t("settings.scale")}
@@ -426,9 +608,22 @@
     {#snippet note()}{t("settings.launcher.note")}{/snippet}
   </Setting>
 
+  <Setting>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={settings.start_with_windows}
+        disabled={!loaded}
+        onchange={onStartWithWindowsToggle}
+      />
+      {t("settings.startWithWindows")}
+    </label>
+    {#snippet note()}{t("settings.startWithWindows.note")}{/snippet}
+  </Setting>
+
   <div id="settings-assistant" tabindex="-1"><AssistantSettings {settings} {loaded} {save} /></div>
 
-  <h3 id="settings-privacy" tabindex="-1">{t("settings.telemetry")}</h3>
+  <Section id="settings-privacy" tabindex={-1} title={t("settings.telemetry")} />
   <TelemetryToggle detailed />
   <p class="note">{t("settings.prices.disclosure")}</p>
 
@@ -444,9 +639,9 @@
 <style>
   .settings {
     margin-bottom: 8px;
-    padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    padding: var(--ui-pad-x);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
     background: var(--surface);
   }
   .note.flush {
@@ -469,9 +664,18 @@
     padding: 4px 0;
     background: var(--surface);
   }
-  .jump button {
-    padding: 2px 8px;
-    font-size: var(--fs-xs);
+  .settings :global([id][tabindex="-1"]),
+  .settings :global(#hotkeys-title) {
+    scroll-margin-top: 44px;
+  }
+  .jump {
+    gap: 2px;
+    border-bottom: 1px solid var(--ui-border-soft);
+  }
+  .acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
   }
   .aa {
     font-family: var(--font-display);
@@ -491,12 +695,31 @@
   }
   .hotkey-actions {
     margin: var(--space-3) 0 0;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
   }
   .hotkey-actions legend {
     padding: 0 var(--space-2);
     font-weight: 600;
+  }
+  .guide-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: 0 0 var(--space-2) var(--space-4);
+  }
+  .inventory-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-2);
+  }
+  .league-hc {
+    margin: var(--space-1) 0 0;
+    color: var(--warning, var(--text-muted));
+    font-size: var(--fs-sm);
   }
 </style>

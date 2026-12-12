@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
   import { t } from "./i18n/index.svelte";
   import { effectMessage } from "./craftEffects";
@@ -14,7 +14,7 @@
   <div class="effects" role="group" aria-label={t("craft.effect.label")}>
     {#each effects as e, i}
       {@const m = effectMessage(e)}
-      <Chip tone="info" glyph="◈">
+      <Chip tone="info" glyph="◈" caps={false}>
         {t(m.key, m.values)}
         {#if onremove}<button class="x" onclick={() => onremove(i)} aria-label={t("craft.effect.remove", { effect: t(m.key, m.values) })}>×</button>{/if}
       </Chip>

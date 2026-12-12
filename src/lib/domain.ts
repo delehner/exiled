@@ -95,10 +95,19 @@ export interface BuildCostSummary {
   unit: string | null;
   divine_price: number | null;
   slots: SlotCostSummary[];
+  /** Each tier's own total of its trusted prices (each tier priced by its own searches). */
   budget: number | null;
   recommended: number | null;
   ideal: number | null;
-  /** Slots left out of each total. */
+  /** Slots with a trusted price in all three tiers. */
+  compared_slots: number;
+  /** Slots without a trusted price in some tier. */
+  not_compared: number;
+  /** The same as the totals above (kept for older readers). */
+  budget_own: number | null;
+  recommended_own: number | null;
+  ideal_own: number | null;
+  /** Slots left out of each tier's total (unpriced or doubtful). */
   budget_missing: number;
   recommended_missing: number;
   ideal_missing: number;
@@ -281,6 +290,15 @@ export interface SlotComparison {
   deltas: StatDelta[];
   meets_target: boolean;
   score: number;
+}
+
+/** `domain::GearTrend`: the mini HUD's arrow. */
+export type GearTrend = "upgrade" | "same" | "worse";
+
+/** `domain::GearVerdict`. */
+export interface GearVerdict {
+  slot: string;
+  trend: GearTrend;
 }
 
 /** `domain::UpgradeSource`. */

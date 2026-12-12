@@ -27,7 +27,11 @@
   import Money from "./Money.svelte";
   import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
+  import Section from "./ui/Section.svelte";
+  import Tile from "./ui/Tile.svelte";
   import InfoTip from "./InfoTip.svelte";
   import SlotGrid, { type Need, type SlotCell } from "./SlotGrid.svelte";
   import { gear, activeCharacter, ageDays } from "./gear.svelte";
@@ -239,27 +243,35 @@
     return k
       ? cells.flatMap((c) => {
           const sc = costOf(c.slot);
-          const v = sc ? baseOf(sc.tiers[tier]) : null;
+          // The tier's trusted prices: the bar splits the tier's own total.
+          const v = sc ? sc.price[tier] : null;
           return v !== null && v > 0
             ? [{ id: c.slot, value: v, tone: c.need === "high" ? "bad" : c.need === "mid" ? "caution" : c.need === "ok" ? "good" : "neutral", label: `${slotName(c.slot)}: ${fmtBase(v, k)}` } satisfies BarPart]
             : [];
         })
       : [];
   });
+  // Each tier is priced by its own searches and totals its own trusted prices: never cut
+  // down to the slots the three share (change pricing-sanity). A tier with slots it could
+  // not price (or priced doubtfully) says how many, and its total is a lower bound ("≥").
   const total = $derived(cost ? cost.totals[tier] : null);
+  const atLeast = (tr: Tier, s: string) => (cost && cost.totals[tr].missing > 0 ? `≥ ${s}` : s);
+  /** Equal for a real reason: only uniques (one poe2scout price for all tiers) are priced. */
   const sameTiers = $derived(
     cost !== null &&
       cost.totals.budget.value === cost.totals.recommended.value &&
       cost.totals.recommended.value === cost.totals.ideal.value &&
-      cost.totals.recommended.missing > 0 &&
-      cost.slots.every((sc) => sc.source === "poe2scout" || Object.values(sc.tiers).every((o) => o.status !== "priced")),
+      cost.slots.some((sc) => sc.source === "trade") &&
+      cost.slots.every((sc) => sc.source === "poe2scout" || TIERS.every((x) => sc.price[x] === null)),
   );
+  /** Why a priced tier is doubtful, when it is. */
+  const doubtOf = (sc: SlotCost, tr: Tier) => sc.doubt?.[tr] ?? null;
   /** A slot's price as text, for the grid's accessible names. */
   function cellText(c: SlotCell): string {
     const sc = costOf(c.slot);
     if (!sc || !cost) return "";
-    const v = baseOf(sc.tiers[tier]);
-    return v !== null ? fmtBase(v, cost) : cell(sc.tiers[tier], cost);
+    const v = sc.price[tier];
+    return v !== null ? fmtBase(v, cost) : cell(sc.tiers[tier], cost, doubtOf(sc, tier) !== null);
   }
   const toDivine = (v: number, c: BuildCost) => (c.unit ? fmtIn(v, "Divine Orb", c.unit) : "");
 
@@ -297,15 +309,13 @@
     return `${fmtNum(v)} ${short(c.unit ?? "")}`;
   }
 
-  /** The base-unit amount of a priced tier, else null. */
-  function baseOf(o: TierOutcome): number | null {
-    return o.status === "priced" ? o.base : null;
-  }
-
-  function cell(o: TierOutcome, c: BuildCost): string {
+  /** An outcome as text; a doubtful price shows "?" with its value (never summed). */
+  function cell(o: TierOutcome, c: BuildCost, doubtful = false): string {
     switch (o.status) {
-      case "priced":
-        return o.base !== null ? fmtBase(o.base, c) : `${fmtNum(o.value)} ${short(o.unit)}`;
+      case "priced": {
+        const v = o.base !== null ? fmtBase(o.base, c) : `${fmtNum(o.value)} ${short(o.unit)}`;
+        return doubtful ? `? ${v}` : v;
+      }
       case "failed":
         return "—";
       case "trade_disabled":
@@ -315,10 +325,16 @@
     }
   }
 
-  function title(o: TierOutcome): string {
+  function title(o: TierOutcome, sc?: SlotCost, tr?: Tier): string {
     switch (o.status) {
-      case "priced":
-        return o.listings !== null ? t("cost.listings", { count: o.listings }) : "";
+      case "priced": {
+        const parts: string[] = [];
+        const doubt = sc && tr ? doubtOf(sc, tr) : null;
+        if (doubt && cost) parts.push(`${t(`cost.doubt.${doubt}` as MessageKey)}. ${t("cost.doubtful", { amount: cell(o, cost) })}`);
+        if (o.listings !== null) parts.push(t("cost.listings", { count: o.listings }));
+        if (o.at !== null) parts.push(t("cost.priced", { age: age(now - o.at) }));
+        return parts.join(" · ");
+      }
       case "failed":
         return o.reason;
       case "trade_disabled":
@@ -330,13 +346,14 @@
 </script>
 
 <section class="cost" aria-labelledby="cost-title">
-  <div class="h3row">
-    <h3 id="cost-title">{t("cost.title")}</h3>
-    {#if tradeEnabled}<InfoTip label={t("common.moreInfo")}>
-        <p>{t("cost.intro")}</p>
-        {#if cost}<p>{t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if} · {t("cost.searches", { count: cost.searches })}</p>{/if}
-      </InfoTip>{/if}
-  </div>
+  <Section id="cost-title" title={t("cost.title")}>
+    {#snippet info()}
+      {#if tradeEnabled}<InfoTip label={t("common.moreInfo")}>
+          <p>{t("cost.intro")}</p>
+          {#if cost}<p>{t("cost.source")}{#if cost.league}{" "}· {cost.league}{/if} · {t("cost.searches", { count: cost.searches })}</p>{/if}
+        </InfoTip>{/if}
+    {/snippet}
+  </Section>
   {#if !tradeEnabled}
     <p class="note">
       {t("cost.tradeOff")}
@@ -348,7 +365,7 @@
     <div class="total">
       <BigNumber label={t("cost.total")} win note={oldest !== null ? t("cost.priced", { age: age(now - oldest) }) : ""}>
         {#if total && cost.unit}
-          {#if money.rates}<Money {...moneyIn(total.value, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.value, cost)}{/if}
+          {#if total.missing > 0}≥ {/if}{#if money.rates}<Money {...moneyIn(total.value, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(total.value, cost)}{/if}
         {:else}—{/if}
       </BigNumber>
       {#if total && cost.unit && unitOf("build_cost") !== "Divine Orb"}<p class="alt">≈ {toDivine(total.value, cost)}</p>{/if}
@@ -356,29 +373,31 @@
         <!-- Only the slots that were captured: a slot with no capture is not "missing" gear. -->
         {@const have = new Set(cost.slots.flatMap((s) => s.slots))}
         {@const wanted = buildCost.slots.filter((s) => s.slots.some((x) => have.has(x)))}
-        {@const gap = wanted.reduce((n, s) => n + (baseOf(s.tiers[tier]) ?? 0), 0) - cost.slots.reduce((n, s) => n + (baseOf(s.tiers[tier]) ?? 0), 0)}
+        {@const gap = wanted.reduce((n, s) => n + (s.price[tier] ?? 0), 0) - cost.slots.reduce((n, s) => n + (s.price[tier] ?? 0), 0)}
         {@const uncaptured = buildCost.slots.length - wanted.length}
         <p class="gap" role="status" title={uncaptured > 0 ? t("cmp.gapPartial", { count: uncaptured }) : undefined}>
           {gap > 0 ? t("cmp.gap", { amount: toDivine(gap, cost) }) : t("cmp.gapNone")}{#if uncaptured > 0}<span class="muted"> (+{uncaptured})</span>{/if}
         </p>
       {/if}
       <div class="chips">
-        {#if total?.missing}<Chip tone="caution" glyph="?">+{total.missing} {t("cost.missingSlots")}</Chip>{/if}
-        {#if stale}<Chip tone="caution" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
+        {#if total && total.missing > 0}<Chip tone="warn" glyph="!">{t("cost.tierMissing", { count: total.missing })}</Chip> <Hint tip={t("cost.tierMissingTip", { count: total.missing, doubtful: total.doubtful ?? 0 })} />{/if}
+        {#if cost.mixed_runs && oldest !== null && cost.newest_price_at !== null}<Chip tone="warn" glyph="!">{t("cost.mixed.short")}</Chip> <Hint tip={t("cost.mixed", { from: age(now - oldest), to: age(now - cost.newest_price_at) })} />{/if}
+        {#if stale}<Chip tone="warn" glyph="!">{t("cost.stale.short")}</Chip> <Hint tip={t("cost.stale")} />{/if}
         {#if cost.reused}<Chip tone="info">{t("cost.reused", { count: cost.reused })}</Chip>{/if}
         {#if sameTiers}<Chip tone="info" glyph="=">{t("cost.sameTiers.short")}</Chip> <Hint tip={t("cost.sameTiers")} />{/if}
       </div>
       <div class="seg" role="group" aria-label={t("cost.tierLabel")}>
         {#each TIERS as tr}
-          <button type="button" aria-pressed={tier === tr} class:on={tier === tr} onclick={() => (tier = tr)}>
+          <Tile aria-pressed={tier === tr} selected={tier === tr} onclick={() => (tier = tr)}>
             <span>{t(TIER_LABEL[tr])}</span>
-            <b>{cost.unit ? fmtBase(cost.totals[tr].value, cost) : "—"}</b>
-          </button>
+            <b>{cost.unit ? atLeast(tr, fmtBase(cost.totals[tr].value, cost)) : "—"}</b>
+            {#if cost.unit && cost.totals[tr].missing > 0}<small class="miss">{t("cost.tierMissing", { count: cost.totals[tr].missing })}</small>{/if}
+          </Tile>
         {/each}
       </div>
     </div>
     {#if parts.length}
-      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? fmtBase(total.value, cost) : ""} />
+      <StackedBar {parts} summary={t("cost.share")} total={total && cost.unit ? atLeast(tier, fmtBase(total.value, cost)) : ""} />
     {/if}
   {/if}
 
@@ -386,8 +405,8 @@
     {#snippet price(c)}
       {@const sc = costOf(c.slot)}
       {#if sc && cost}
-        {@const v = baseOf(sc.tiers[tier])}
-        {#if v !== null}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}<span class="faint">{cell(sc.tiers[tier], cost)}</span>{/if}
+        {@const v = sc.price[tier]}
+        {#if v !== null}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}<span class="faint" title={title(sc.tiers[tier], sc, tier)}>{cell(sc.tiers[tier], cost, doubtOf(sc, tier) !== null)}</span>{/if}
       {/if}
     {/snippet}
   </SlotGrid>
@@ -408,12 +427,12 @@
       {#if sc && cost}
         <ul class="tiers">
           {#each TIERS as tr}
-            {@const v = baseOf(sc.tiers[tr])}
-            {@const max = Math.max(0, ...TIERS.map((x) => baseOf(sc.tiers[x]) ?? 0))}
-            <li class:on={tier === tr} title={title(sc.tiers[tr])}>
+            {@const v = sc.price[tr]}
+            {@const max = Math.max(0, ...TIERS.map((x) => sc.price[x] ?? 0))}
+            <li class:on={tier === tr} title={title(sc.tiers[tr], sc, tr)}>
               <span class="bar" style:height="{v !== null && max > 0 ? Math.max(8, (v / max) * 36) : 4}px"></span>
               <span class="tl">{t(TIER_LABEL[tr])}</span>
-              <span class="tv">{#if money.rates && v !== null}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{cell(sc.tiers[tr], cost)}{/if}</span>
+              <span class="tv">{#if v !== null}{#if money.rates}<Money {...moneyIn(v, unitOf("build_cost"), cost.unit)} />{:else}{fmtBase(v, cost)}{/if}{:else}{cell(sc.tiers[tr], cost, doubtOf(sc, tr) !== null)}{/if}</span>
             </li>
           {/each}
         </ul>
@@ -422,18 +441,21 @@
       {#if ago(chosen.slots[0])}<p class="note">{t("gear.captured", { when: ago(chosen.slots[0]) ?? "" })}</p>{/if}
       <div class="btns">
         {#if capturedAt.has(chosen.slots[0])}
-          <button class="link" onclick={() => recapture(chosen.slots[0])} disabled={clickThrough}>{t("gear.recapture")}</button>
+          <IconAction icon="refresh" label={t("gear.recapture")} onclick={() => recapture(chosen.slots[0])} disabled={clickThrough} />
           {#if gear.info?.has_code}
-            <button class="link" onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough}>{t("gear.restore")}</button>
+            <IconAction icon="undo" label={t("gear.restore")} onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough} />
+          {:else}
+            <!-- An item saved by mistake (a bag item from before change gear-equipped-only): removed after "Remove?" ✓. -->
+            <ConfirmAction label={t("gear.removeCaptured")} testid="remove-captured" disabled={clickThrough} onconfirm={() => invoke("gear_restore", { slot: chosen.slots[0] })} />
           {/if}
         {/if}
-        <button class="link" onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })}>{t("app.tab.upgrades")}</button>
+        <IconAction icon="upgrades" label={t("app.tab.upgrades")} onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })} />
         {#if chosen.item && chosen.item.rarity !== "unique"}
-          <button
-            class="link"
+          <IconAction
+            icon="craft"
             onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: chosen.slots[0] } })}
-            aria-label={t("cost.craftVsBuyFor", { slot: slotName(chosen.slots[0]) })}>{t("cost.craftVsBuy")}</button
-          >
+            label={t("cost.craftVsBuyFor", { slot: slotName(chosen.slots[0]) })}
+          />
         {/if}
       </div>
     </div>
@@ -444,7 +466,7 @@
       <button class="primary" onclick={() => price("missing")} disabled={busy || clickThrough} title={t("cost.missingTitle", { count: missing })}>
         {t("cost.priceMissing", { count: missing })}
       </button>
-      <button onclick={() => price("all")} disabled={busy || clickThrough}>{t("cost.repriceAll")}</button>
+      <IconAction icon="refresh" label={t("cost.repriceAll")} onclick={() => price("all")} disabled={busy || clickThrough} />
     {:else}
       <button class="primary" onclick={() => price("all")} disabled={busy || clickThrough}>
         {cost ? t("cost.repriceAll") : set === "gear" ? t("cmp.priceCurrent") : t("cost.priceBuild")}
@@ -452,7 +474,7 @@
     {/if}
     <UnitSelect view="build_cost" />
     {#if busy}
-      <button onclick={cancel} disabled={cancelling}>{cancelling ? t("common.cancelling") : t("common.cancel")}</button>
+      <IconAction icon="stop" tone="danger" label={cancelling ? t("common.cancelling") : t("common.cancel")} onclick={cancel} disabled={cancelling} />
     {/if}
   </div>
   {#if clickThrough}
@@ -491,17 +513,6 @@
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid var(--line);
-  }
-  .cost h3 {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-  }
-  .h3row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
   }
   .note {
     margin: 0;
@@ -545,21 +556,16 @@
     width: 100%;
     gap: 4px;
   }
-  .seg button {
-    display: grid;
-    gap: 0;
+  .seg :global(.tile) {
     min-height: 48px;
-    padding: 4px 2px;
-    font-size: var(--fs-xs);
   }
-  .seg button b {
-    font-size: var(--fs-sm);
+  .seg b {
+    font-size: var(--ui-title-fs);
     font-variant-numeric: tabular-nums;
   }
-  .seg button.on {
-    border-color: var(--focus);
-    background: var(--surface-active);
-    outline: 1px solid var(--focus);
+  .seg .miss {
+    font-size: var(--fs-xs);
+    color: var(--warn);
   }
   .legend {
     display: flex;
@@ -596,11 +602,11 @@
     --c: var(--line-strong);
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--c);
-    border-radius: var(--radius);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-left: 3px solid var(--c);
+    border-radius: var(--ui-radius);
   }
   .detail.high {
     --c: var(--danger);
@@ -613,11 +619,11 @@
   }
   .dn {
     display: grid;
-    font-size: var(--fs-sm);
+    font-size: var(--ui-title-fs);
   }
   .dn span {
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
+    font-size: var(--ui-detail-fs);
+    color: var(--ui-detail);
   }
   .dn strong.rare {
     color: var(--r-rare);
@@ -660,7 +666,8 @@
   .btns {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    justify-content: flex-end;
+    gap: 2px;
   }
   .faint {
     color: var(--text-faint);

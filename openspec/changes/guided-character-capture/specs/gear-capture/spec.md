@@ -2,7 +2,7 @@
 
 ### Requirement: Captura guiada com a hotkey de price check
 
-O modo "Capturar equipamento" SHALL percorrer os slots do equipamento, pedindo para abrir o painel do personagem (C), passar o mouse sobre o slot e apertar a hotkey de price check. Enquanto a captura está ativa, o item lido SHALL ir ao slot esperado em vez de abrir a view do item.
+O modo "Capturar equipamento" SHALL percorrer os slots do equipamento, pedindo para abrir o inventário (I), passar o mouse sobre o slot do equipamento e apertar a hotkey de price check. Enquanto a captura está ativa, o item lido SHALL ir ao slot esperado em vez de abrir a view do item.
 
 Código: `crates/domain/src/capture.rs` (`CaptureSession`, `route_press`), `src-tauri/src/gear.rs` (`Gear::route`), `src-tauri/src/lib.rs` (`price_check`)
 
@@ -19,7 +19,7 @@ Código: `crates/domain/src/capture.rs` (`CaptureSession`, `route_press`), `src-
 #### Scenario: Aperto sem captura
 
 - **WHEN** nenhuma captura está ativa e o jogador aperta a hotkey
-- **THEN** o item vai para a view do item como antes
+- **THEN** o item vai para a view do item como antes (e, sobre um slot do equipamento, também é salvo no personagem ativo: change `gear-equipped-only`)
 
 #### Scenario: Aperto sem item
 
@@ -50,7 +50,7 @@ Código: `crates/domain/src/capture.rs` (`slot_fits`, `CaptureSession::offer`, `
 
 ### Requirement: Equipamento por personagem
 
-O equipamento capturado SHALL ser salvo em `gear.json`, por personagem (nome e classe do log; sem nome no log, o jogador escolhe um salvo ou digita), com a data de cada slot, e ficar só na máquina: nunca enviado ao provedor de IA nem à telemetria. Um arquivo ausente ou inválido MUST valer como vazio.
+O equipamento capturado SHALL ser salvo em `profiles.json`, por personagem (nome e classe do log; sem nome no log, o jogador escolhe um salvo ou digita), com a data de cada slot, e ficar só na máquina: nunca enviado ao provedor de IA nem à telemetria. Um arquivo ausente ou inválido MUST valer como vazio.
 
 Código: `crates/domain/src/capture.rs` (`GearStore`), `src-tauri/src/gear.rs` (`Gear::load`, `follow_log`)
 
@@ -88,7 +88,7 @@ Código: `crates/build/src/overlay.rs` (`Build::from_character`, `Build::with_eq
 
 ### Requirement: Idade dos slots e aviso de que não há atualização automática
 
-A view Build SHALL mostrar a idade de cada slot capturado ("há 3 dias") e MUST dizer que o app não vê quando o painel do personagem é aberto ou mudado, então o equipamento só muda com uma nova captura.
+A view Build SHALL mostrar a idade de cada slot capturado ("há 3 dias") e MUST dizer que o app não vê quando o equipamento muda: ele só se atualiza com uma captura ou com um aperto do F2 sobre o slot do equipamento (change `gear-equipped-only`).
 
 Código: `src/lib/CapturePanel.svelte`, `src/lib/BuildCostPanel.svelte`
 
@@ -173,7 +173,7 @@ Código: `crates/domain/src/build.rs` (`BuildProfile::for_provider`), `src-tauri
 - **WHEN** a build é só equipamento capturado e o assistente pede o resumo da build sem permissão de progresso
 - **THEN** o perfil não traz classe, ascendência nem nível
 
-### Requirement: Salvamento robusto de `gear.json`
+### Requirement: Salvamento robusto de `profiles.json`
 
 Os salvamentos SHALL ser serializados, com um snapshot mais antigo nunca sobrescrevendo um mais novo e com nome de arquivo temporário próprio a cada escrita. Ao carregar, um arquivo acima de 4 MiB MUST ser ignorado, nomes de personagem e slots inválidos descartados e, havendo mais de 24 registros, os menos recentes saem primeiro.
 
@@ -181,7 +181,7 @@ Código: `src-tauri/src/gear.rs` (`Gear::save`, `Gear::load`), `src-tauri/src/bu
 
 #### Scenario: Arquivo corrompido
 
-- **WHEN** `gear.json` tem um personagem com nome inválido e um slot que não existe
+- **WHEN** `profiles.json` tem um personagem com nome inválido e um slot que não existe
 - **THEN** o registro inválido e o slot são descartados e o resto é carregado
 
 #### Scenario: Registros demais

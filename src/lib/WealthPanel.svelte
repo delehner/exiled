@@ -1,8 +1,9 @@
 <script lang="ts">
   import { formatDate, i18n, t } from "./i18n/index.svelte";
   import { ageOf } from "./listingText";
-  // Wealth over time: the build's gear value (the last "Price this build" result,
-  // recommended tier) and the currency the player holds, per snapshot.
+  // Wealth over time: what the equipped items are worth (per captured slot: the captured
+  // gear's price run, else the F2 price of the item put there; never the build's target
+  // price, change pricing-sanity) and the currency the player holds, per snapshot.
   //
   // Policy (CLAUDE.md non-negotiables): there is no allowed way to read the stash (no
   // memory or screen reading; GGG's account stash OAuth needs an approved app, future
@@ -10,50 +11,78 @@
   // backend values the counts with poe2scout's rates (no trade search, no clipboard) and
   // keeps the snapshots locally (wealth.json, capped). The chart is a small SVG, no library.
   import { invoke } from "@tauri-apps/api/core";
-  import { fmtNum, iconOf, loadMoney, money, short, unitOf, unitValue } from "./moneyStore.svelte";
+  import { fmtNum, iconOf, loadMoney, money, setUnit, short, unitOf, unitValue } from "./moneyStore.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Money from "./Money.svelte";
-  import UnitSelect from "./UnitSelect.svelte";
   import BigNumber from "./BigNumber.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Section from "./ui/Section.svelte";
+  import Hint from "./Hint.svelte";
   import { gameName } from "./i18n/gameNames.svelte";
+  import { commandErrorText, errorCode } from "./i18n/errors";
   import type { WealthSnapshot, WealthView } from "./types";
+  import NumberField from "./ui/NumberField.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
 
-  let { clickThrough, onopenbuild }: { clickThrough: boolean; onopenbuild: () => void } = $props();
+  /** The most of one currency a snapshot takes (the backend refuses more: wealth.rs). */
+  const MAX_COUNT = 1_000_000_000;
+
+  let {
+    clickThrough,
+    onopenbuild,
+    onopensettings,
+  }: { clickThrough: boolean; onopenbuild: () => void; onopensettings: () => void } = $props();
 
   let data = $state<WealthView | null>(null);
-  let counts = $state<Record<string, string>>({});
+  let counts = $state<Record<string, number | null>>({});
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** No league decidable (blank setting, no league listed): Wealth shows nothing else. */
+  let noLeague = $state(false);
+
+  /** Shows a command error; `no_league` turns the view into the "choose the league" line. */
+  function fail(e: unknown) {
+    if (errorCode(e) === "no_league") {
+      noLeague = true;
+      data = null;
+      error = null;
+    } else {
+      error = commandErrorText(e);
+    }
+  }
 
   $effect(() => {
     loadMoney();
     invoke<WealthView>("get_wealth")
       .then((v) => {
         data = v;
-        counts = Object.fromEntries(v.currencies.map((c) => [c, v.last_counts[c] ? String(v.last_counts[c]) : ""]));
+        noLeague = false;
+        counts = Object.fromEntries(v.currencies.map((c) => [c, v.last_counts[c] || null]));
       })
-      .catch((e) => (error = String(e)));
+      .catch(fail);
   });
 
-  const unit = $derived(unitOf("wealth"));
+  // Wealth switches between exalteds and divines only (the toggle by the total); the choice is
+  // the view's unit preference (`set_view_unit`), and any other saved unit reads as exalteds.
+  const EX = "Exalted Orb";
+  const DIV = "Divine Orb";
+  const unit = $derived(unitOf("wealth") === DIV ? DIV : EX);
 
-  // One chart per league (prices and stashes don't carry over): the current league by
-  // default (poe2scout's, else the latest snapshot's), others from the selector.
-  let leagueChoice = $state<string | null>(null);
-  const leagues = $derived([...new Set((data?.snapshots ?? []).map((s) => s.league ?? ""))]);
-  const league = $derived(leagueChoice ?? money.rates?.league ?? data?.snapshots.at(-1)?.league ?? "");
+  // One league only (prices and stashes don't carry over): the backend sends just the
+  // league selected in Settings, so no other league's snapshots or counts reach here.
+  const league = $derived(data?.league ?? "");
   const sameLeague = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
   const snapshots = $derived((data?.snapshots ?? []).filter((s) => sameLeague(s.league, league)));
 
-  /** Parsed counts; null when one is not a whole number ≥ 0. */
+  /** The counts to send: whole numbers from 0 to MAX_COUNT (NumberField never holds
+   * anything else); null when one is somehow not, so "Add" stays off. */
   const parsed = $derived.by(() => {
     const out: Record<string, number> = {};
-    for (const [name, text] of Object.entries(counts)) {
-      const t = text.trim();
-      if (!t) continue;
-      const n = Number(t);
-      if (!Number.isInteger(n) || n < 0) return null;
+    for (const [name, n] of Object.entries(counts)) {
+      if (n === null || n === undefined) continue;
+      if (!Number.isInteger(n) || n < 0 || n > MAX_COUNT) return null;
       if (n > 0) out[name] = n;
     }
     return out;
@@ -66,7 +95,7 @@
     try {
       data = await invoke<WealthView>("add_wealth_snapshot", { counts: parsed });
     } catch (e) {
-      error = String(e);
+      fail(e);
     } finally {
       busy = false;
     }
@@ -76,22 +105,28 @@
     try {
       data = await invoke<WealthView>("delete_wealth_snapshot", { at });
     } catch (e) {
-      error = String(e);
+      fail(e);
     }
   }
 
-  /** A snapshot value (in its own base unit) in the chosen unit: divines at that
-   * snapshot's divine price, other units at today's rates; null when unknown. */
-  function inUnit(v: number, s: WealthSnapshot): number | null {
-    if (unit === s.unit) return v;
-    if (unit === "Divine Orb" && s.divine_price) return v / s.divine_price;
-    const rate = money.rates && money.rates.unit === s.unit ? unitValue(unit) : null;
+  /** A snapshot value (in its own base unit) in `to`: divines at that snapshot's divine price
+   * (same league), other units at today's rates of this league only; null when unknown. */
+  function inUnit(v: number, s: WealthSnapshot, to: string = unit): number | null {
+    if (to === s.unit) return v;
+    if (to === DIV && s.divine_price) return v / s.divine_price;
+    const rates = money.rates && money.rates.unit === s.unit && sameLeague(money.rates.league, league) ? money.rates : null;
+    const rate = rates ? unitValue(to, rates) : null;
     return rate ? v / rate : null;
   }
 
+  const convertible = (to: string) => snapshots.every((s) => inUnit(1, s, to) !== null);
+  /** Both units have this league's rate for every snapshot: the toggle works. */
+  const rateOk = $derived(convertible(EX) && convertible(DIV));
   const shownUnit = $derived(
-    snapshots.length && snapshots.every((s) => inUnit(1, s) !== null) ? unit : (snapshots[0]?.unit ?? unit),
+    snapshots.length && convertible(unit) ? unit : (snapshots[0]?.unit ?? unit),
   );
+  /** The total is shown in another unit than it was valued in. */
+  const converted = $derived(snapshots.some((s) => s.unit !== shownUnit));
 
   function val(v: number | null, s: WealthSnapshot): number | null {
     if (v === null) return null;
@@ -154,29 +189,49 @@
 </script>
 
 <section class="wealth" aria-labelledby="wealth-title">
-  <div class="h2row">
-    <h2 id="wealth-title">{t("wealth.title")}</h2>
-    <InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>
-  </div>
+  <Section level={2} id="wealth-title" title={t("wealth.title")}>
+    {#snippet info()}<InfoTip label={t("common.moreInfo")}><p>{t("wealth.intro")}</p></InfoTip>{/snippet}
+  </Section>
 
-  <div class="bar">
-    <UnitSelect view="wealth" />
-    {#if leagues.length > 1 || (leagues.length === 1 && !sameLeague(leagues[0], league))}
-      <label class="league">
-        {t("settings.league")}
-        <select value={league} onchange={(e) => (leagueChoice = e.currentTarget.value)}>
-          {#each leagues.some((l) => sameLeague(l, league)) ? leagues : [league, ...leagues] as l (l)}<option value={l}>{l || t("wealth.unknownLeague")}</option>{/each}
-        </select>
-      </label>
-    {/if}
-    {#if shownUnit !== unit}<span class="note">{t("wealth.otherUnit", { unit: short(unit), shown: short(shownUnit) })}</span>{/if}
-  </div>
-
+  {#if noLeague}
+  <p class="note" role="alert">
+    {t("error.no_league")} <Hint tip={t("settings.league.note")} />
+    <button class="link" onclick={onopensettings}>{t("app.openSettings")}</button>
+  </p>
+  {:else}
   {#if kpis.length}
+    <div class="hero">
+      <BigNumber label={t("cost.total")} win>
+        <Money amount={kpis[0].cur} unit={shownUnit} fineDivines />
+      </BigNumber>
+      <div class="unit-pick">
+        <div class="chips" role="group" aria-label={t("wealth.unitToggle")}>
+          {#each [EX, DIV] as u (u)}
+            <button
+              type="button"
+              class:on={shownUnit === u}
+              aria-pressed={shownUnit === u}
+              aria-label={gameName(u)}
+              title={gameName(u)}
+              disabled={!rateOk}
+              onclick={() => setUnit("wealth", u)}
+            >
+              <GameIcon url={iconOf(u)} alt="" size="22px">{#snippet fallback()}{short(u)}{/snippet}</GameIcon>
+            </button>
+          {/each}
+        </div>
+        {#if !rateOk}
+          <Hint tip={t("wealth.noRate", { league, unit: gameName(shownUnit) })} />
+        {:else if converted}
+          <Hint tip={t("wealth.convertedAt", { league })} />
+        {/if}
+      </div>
+    </div>
+    {#if money.unitError}<p class="error" role="alert">{money.unitError}</p>{/if}
     <div class="kpis">
-      {#each kpis as k (k.id)}
-        <BigNumber size="md" label={k.label} win={k.id === "total"}>
-          <Money amount={k.cur} unit={shownUnit} />
+      {#each kpis.slice(1) as k (k.id)}
+        <BigNumber size="md" label={k.label}>
+          <Money amount={k.cur} unit={shownUnit} fineDivines />
         </BigNumber>
       {/each}
     </div>
@@ -186,7 +241,7 @@
           <li class:up={k.diff > 0} class:down={k.diff < 0}>
             <span class="dk">{k.label}</span>
             <span aria-hidden="true">{k.diff > 0 ? "▲" : k.diff < 0 ? "▼" : "="}</span>
-            {k.diff > 0 ? "+" : ""}<Money amount={k.diff} unit={shownUnit} />
+            {k.diff > 0 ? "+" : ""}<Money amount={k.diff} unit={shownUnit} fineDivines />
           </li>
         {/if}
       {/each}
@@ -212,18 +267,18 @@
     </p>
   {:else if data}
     <p class="note">
-      {t("wealth.empty", { league: league || t("wealth.thisLeague") })}
+      {t("wealth.emptyShort", { league: league || t("wealth.thisLeague") })}
+      <Hint tip={t("wealth.empty", { league: league || t("wealth.thisLeague") })} />
     </p>
   {/if}
 
   <p class="gear-line">
-    <span class="auto">{t("wealth.auto")}</span>
-    {#if data?.gear}
+    <Chip tone="ok">{t("wealth.auto")}</Chip>
+    {#if data?.gear && data.gear.value !== null}
       {t("wealth.gearAuto", { value: fmtNum(data.gear.value), unit: short(data.gear.unit) })}
-      {#if data.gear.priced_at}· {t("wealth.gearPricedAt", { date: dateTime(data.gear.priced_at) })}{/if}
       {#if data.gear.missing}· {t("wealth.gearMissing", { count: data.gear.missing })}{/if}
     {:else}
-      {t("wealth.gearNone")}
+      {t("wealth.gearNoneShort")} <Hint tip={t("wealth.gearNone")} />
     {/if}
   </p>
 
@@ -241,12 +296,12 @@
           <span class="txt"><span class="nm">{name}</span>
           {#if data?.held[name]}<small class="age" title={dateTime(data.held[name].at)}>{t("wealth.updated", { age: ageOf(new Date(data.held[name].at * 1000).toISOString(), i18n.locale) ?? "" })}</small>{/if}</span>
         </span>
-        <input type="text" inputmode="numeric" size="6" placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
+        <NumberField min={0} max={MAX_COUNT} size={6} placeholder="0" bind:value={counts[name]} disabled={clickThrough} />
       </label>
     {/each}
     <div class="actions">
       <button class="primary" type="submit" disabled={busy || clickThrough || !parsed}>{busy ? "…" : t("wealth.add")}</button>
-      <button type="button" class="link" onclick={onopenbuild}>{t("wealth.buildPrice")}</button>
+      <IconAction icon="build" label={t("wealth.buildPrice")} onclick={onopenbuild} />
     </div>
     {#if !parsed}<p class="error">{t("wealth.countsError")}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -265,13 +320,13 @@
           <tr>
             <td title={s.league ?? ""}>{dateTime(s.at)}</td>
             <td class="num" title={s.unpriced.length ? t("wealth.noPrice", { names: s.unpriced.join(", ") }) : ""}>
-              <Money amount={val(s.currency, s)} unit={shownUnit} />{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
+              <Money amount={val(s.currency, s)} unit={shownUnit} fineDivines />{#if s.unpriced.length}<span class="missing">+{s.unpriced.length}?</span>{/if}
             </td>
             <td class="num" title={s.gear === null ? t("wealth.noGearPrice") : ""}>
-              <Money amount={val(s.gear, s)} unit={shownUnit} />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
+              <Money amount={val(s.gear, s)} unit={shownUnit} fineDivines />{#if s.gear_missing}<span class="missing">+{s.gear_missing}?</span>{/if}
             </td>
-            <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} /></td>
-            <td><button class="link" onclick={() => remove(s.at)} aria-label={t("wealth.delete", { date: dateTime(s.at) })}>×</button></td>
+            <td class="num"><Money amount={val(total(s), s)} unit={shownUnit} fineDivines /></td>
+            <td><ConfirmAction size={14} label={t("wealth.delete", { date: dateTime(s.at) })} testid="delete-snapshot" onconfirm={() => remove(s.at)} /></td>
           </tr>
         {/each}
       </tbody>
@@ -279,19 +334,10 @@
     </div>
     </details>
   {/if}
+  {/if}
 </section>
 
 <style>
-  .h2row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .h2row h2 {
-    flex: 1;
-    min-width: 0;
-  }
   .note,
   .legend {
     margin: 4px 0;
@@ -303,22 +349,38 @@
     align-items: center;
     gap: 4px;
   }
-  .league {
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .league select {
-    font: inherit;
-    color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-  }
-  .bar {
-    display: flex;
-    gap: 8px;
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
     align-items: center;
-    margin: 6px 0;
+    margin: var(--space-2) 0;
+  }
+  .hero :global(.num) {
+    font-size: var(--fs-price);
+  }
+  .unit-pick {
+    display: grid;
+    gap: var(--space-1);
+    justify-items: center;
+  }
+  .chips {
+    display: flex;
+    gap: 4px;
+  }
+  .chips button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    min-height: 2.25rem;
+    padding: 2px 6px;
+    font-size: var(--ui-detail-fs);
+    border-radius: var(--ui-radius);
+  }
+  .chips button.on {
+    background: var(--surface-active);
+    border-color: var(--focus);
   }
   svg {
     width: 100%;
@@ -372,7 +434,7 @@
   }
   .kpis {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
     margin: var(--space-2) 0;
   }
@@ -419,7 +481,7 @@
   .counts {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 2px 8px;
+    gap: var(--ui-stack) var(--ui-gap);
     margin: 8px 0;
   }
   .counts label {
@@ -428,12 +490,12 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    padding: 4px 8px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    font-size: var(--fs-xs);
-    color: var(--text);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-soft);
+    border-radius: var(--ui-radius);
+    font-size: var(--ui-detail-fs);
+    color: var(--ui-title);
   }
   .counts .name {
     flex: 1 1 0;
@@ -455,20 +517,21 @@
     overflow: hidden;
     overflow-wrap: break-word;
   }
-  .counts input {
+  .counts :global(input.num) {
     flex: none;
     box-sizing: border-box;
     width: 64px;
     font: inherit;
     color: var(--text);
-    background: var(--surface-active);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    background: var(--surface-sunken);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--radius-sm);
     text-align: right;
   }
   .actions {
     grid-column: 1 / -1;
     display: flex;
+    align-items: center;
     gap: 6px;
     margin-top: 4px;
   }
@@ -501,19 +564,13 @@
   }
   .age {
     display: block;
-    font-size: var(--fs-2xs);
-    color: var(--text-faint);
+    font-size: var(--ui-detail-fs);
+    color: var(--ui-detail);
   }
   .gear-line {
     margin: var(--space-2) 0;
     font-size: var(--fs-sm);
     color: var(--text-2);
   }
-  .gear-line .auto {
-    padding: 0 6px;
-    border: 1px solid var(--success);
-    border-radius: 99px;
-    font-size: var(--fs-2xs);
-    color: var(--success);
-  }
+
 </style>

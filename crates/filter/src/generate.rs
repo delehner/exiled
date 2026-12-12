@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use domain::{BuildProfile, SlotTarget};
 
+use crate::classes::poe2_class;
 use crate::known::Known;
 use serde::{Deserialize, Serialize};
 
@@ -180,6 +181,18 @@ impl Generated {
     }
 }
 
+/// PoE 2 1.0 split "Shields" into these three classes and has no "Shields" class any more
+/// (the 1.0 client's `ItemClasses`, [`crate::classes`]). A build item of the old class (an
+/// earlier capture) stands for all three.
+pub const SHIELD_CLASSES_1_0: &[&str] = &["Tower Shields", "Crest Shields", "Targes"];
+
+/// Whether a class name may be written to a filter: only a class of the 1.0 client
+/// ([`crate::classes::POE2_ITEM_CLASSES`]); the game may refuse a whole filter over a class
+/// it does not know.
+fn writable_class(class: &str) -> bool {
+    poe2_class(class).is_some()
+}
+
 /// Weapon and armour classes of the PoE 2 client: the only classes "hide useless" may
 /// hide (never jewellery, flasks, charms, jewels, gems, currency or maps).
 pub const EQUIPMENT_CLASSES: &[&str] = &[
@@ -202,7 +215,9 @@ pub const EQUIPMENT_CLASSES: &[&str] = &[
     "Traps",
     "Quivers",
     "Foci",
-    "Shields",
+    "Tower Shields",
+    "Crest Shields",
+    "Targes",
     "Gloves",
     "Boots",
     "Body Armours",
@@ -228,9 +243,11 @@ pub fn generate(
     let bases = build
         .map(|b| bases_of(b, known, &mut dropped))
         .unwrap_or_default();
-    let classes = build
+    let mut classes = build
         .map(|b| classes_of(b, known, &mut dropped))
         .unwrap_or_default();
+    // Only classes of the 1.0 client are ever written.
+    classes.retain(|c| writable_class(c));
     out.build_bases = bases.clone();
     out.build_classes = classes.clone();
 
@@ -435,8 +452,16 @@ fn hide_block(out: &mut Generated, build: &BuildProfile, classes: &[String], fro
     }
     let hidden: Vec<String> = EQUIPMENT_CLASSES
         .iter()
-        .filter(|c| !worn.iter().any(|k| k.eq_ignore_ascii_case(c)))
-        .map(|c| (*c).to_string())
+        .copied()
+        .filter(|c| writable_class(c))
+        .filter(|c| {
+            // A shield of any of 1.0's three classes keeps them all (one off-hand slot).
+            let shield = domain::slot::is_shield_class(c);
+            !worn
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(c) || (shield && domain::slot::is_shield_class(k)))
+        })
+        .map(str::to_string)
         .collect();
     if hidden.is_empty() {
         out.warn(WarningCode::NothingToHide, None);
@@ -497,7 +522,12 @@ fn bases_of(build: &BuildProfile, known: &Known, dropped: &mut Dropped) -> Vec<S
 fn classes_of(build: &BuildProfile, known: &Known, dropped: &mut Dropped) -> Vec<String> {
     let mut set = BTreeSet::new();
     for class in build.slots.iter().filter_map(|s| s.item_class.as_deref()) {
-        match known.resolve_class(class) {
+        // Pre-1.0 "Shields": the three classes 1.0 split it into.
+        if class.trim().eq_ignore_ascii_case("Shields") {
+            set.extend(SHIELD_CLASSES_1_0.iter().map(|c| (*c).to_string()));
+            continue;
+        }
+        match known.resolve_class(class).and_then(poe2_class) {
             Some(c) => {
                 set.insert(c.to_string());
             }
@@ -618,6 +648,7 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::classes::POE2_ITEM_CLASSES;
     use crate::{Document, validate};
 
     fn known() -> Known {
@@ -794,7 +825,11 @@ mod tests {
         for worn in ["\"Bows\"", "\"Quivers\"", "\"Helmets\""] {
             assert!(!class_line.contains(worn), "{worn}");
         }
-        assert!(class_line.contains("\"Shields\""));
+        // 1.0's three shield classes, never the pre-1.0 "Shields" (unknown to the game).
+        for name in SHIELD_CLASSES_1_0 {
+            assert!(class_line.contains(&format!("\"{name}\"")), "{name}");
+        }
+        assert!(!hide.text.contains("\"Shields\""));
         for never in [
             "Currency",
             "Gems",
@@ -886,9 +921,102 @@ mod tests {
         assert!(!text.contains("One Hand Maces") && !text.contains("Two Hand Maces"));
     }
 
+    /// Every `Class ==` value of a generated filter.
+    fn written_classes(g: &Generated) -> Vec<String> {
+        g.text()
+            .lines()
+            .filter(|l| l.trim_start().starts_with("Class"))
+            .flat_map(|l| {
+                l.split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The game may refuse a filter over an unknown class: every class written is one of
+    /// the 1.0 client's, whatever the build wears (pre-1.0 "Shields", the three new shield
+    /// classes, a PoB base with no class line, a class 1.0 does not have).
+    #[test]
+    fn every_written_class_is_a_1_0_class() {
+        for c in EQUIPMENT_CLASSES.iter().chain(crate::BUILTIN_CLASSES) {
+            assert!(POE2_ITEM_CLASSES.contains(c), "{c} is not a 1.0 class");
+        }
+        let wears: [&[(&str, &str, &str)]; 4] = [
+            &[
+                ("Weapon 2", "Shields", "Some Shield"),
+                ("Weapon 1", "Bows", "Dualstring Bow"),
+            ],
+            &[
+                ("Weapon 2", "Targes", "Painted Targe"),
+                ("Weapon 2 Swap", "Tower Shields", "Tawhoan Tower Shield"),
+            ],
+            &[
+                ("Weapon 2", "Crest Shields", "Blazon Crest Shield"),
+                ("Helmet", "Helmets", "Some Helm"),
+            ],
+            &[
+                ("Weapon 1", "Wombats", "Some Wombat"),
+                ("Weapon 2", "Foci", "Some Focus"),
+            ],
+        ];
+        for slots in wears {
+            let mut b = build();
+            b.slots = slots
+                .iter()
+                .map(|(s, c, base)| slot(s, c, base, "Rare", None))
+                .collect();
+            for hide_useless in [false, true] {
+                let g = generate(
+                    Some(&b),
+                    None,
+                    &Options {
+                        hide_useless,
+                        highlight_classes: true,
+                        price_tiers: false,
+                        ..Options::default()
+                    },
+                    &known(),
+                );
+                let written = written_classes(&g);
+                for c in &written {
+                    assert!(
+                        POE2_ITEM_CLASSES.contains(&c.as_str()),
+                        "{c} in:\n{}",
+                        g.text()
+                    );
+                }
+                assert!(!written.iter().any(|c| c == "Shields"));
+            }
+        }
+    }
+
+    /// A build item of the pre-1.0 "Shields" class highlights the three 1.0 shield classes.
+    #[test]
+    fn a_pre_1_0_shield_highlights_the_three_shield_classes() {
+        let mut b = build();
+        b.slots = vec![slot("Weapon 2", "Shields", "Some Shield", "Rare", None)];
+        let g = generate(
+            Some(&b),
+            None,
+            &Options {
+                highlight_classes: true,
+                price_tiers: false,
+                ..Options::default()
+            },
+            &known(),
+        );
+        let written = written_classes(&g);
+        for c in SHIELD_CLASSES_1_0 {
+            assert!(written.iter().any(|w| w == c), "{c}: {written:?}");
+        }
+    }
+
     #[test]
     fn the_hide_block_never_lists_a_class_outside_the_equipment_list() {
-        for classes in [vec!["Bows"], vec![], vec!["Wands", "Staves", "Shields"]] {
+        for classes in [vec!["Bows"], vec![], vec!["Wands", "Staves", "Targes"]] {
             let mut b = build();
             b.slots = classes
                 .iter()

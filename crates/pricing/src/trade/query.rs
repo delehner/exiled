@@ -2,9 +2,9 @@
 //!
 //! Mod lines are matched to trade stat ids through the public `data/stats` list by their
 //! `template` ("+#% to Fire Resistance"). Matching ignores case and the `+` sign before a
-//! number, prefers the "(Local)" variant on weapons and armour, and falls back to the
-//! opposite wording ("reduced" ↔ "increased", "fewer" ↔ "additional", "less" ↔ "more")
-//! with the value negated, to the literal line for stats stored with a fixed number, and
+//! number, prefers the "(Local)" variant on weapons and for the defences of armour, and
+//! falls back to the opposite wording ("reduced" ↔ "increased", "fewer" ↔ "additional",
+//! "less" ↔ "more") with the value negated, to the literal line for stats stored with a fixed number, and
 //! to plurals folded ("2 Charm Slots" ↔ "# Charm Slot"). Stats whose text spans several
 //! lines (tablet implicits with their uses remaining) are matched on the lines of one
 //! modifier joined. Resistances, life, mana and attributes are summed into the pseudo
@@ -108,7 +108,7 @@ impl StatIndex {
 
     /// Stat id and the value to search for one or more lines of one modifier, read as a
     /// single stat text. Tried in order: the template as is (the "(Local)" variant first
-    /// on weapons and armour), the opposite wording with the value negated ("10% reduced
+    /// where [`Local`] says so), the opposite wording with the value negated ("10% reduced
     /// X" is stored as "#% increased X" with -10, "4 fewer" as "# additional" with -4),
     /// the literal text for stats stored with a fixed number ("... for 60 seconds"), and
     /// last the same templates with plurals folded ("2 Charm Slots" ↔ "# Charm Slot").
@@ -116,7 +116,7 @@ impl StatIndex {
         &self,
         group: &str,
         lines: &[&ModLine],
-        local: bool,
+        local: Local,
     ) -> Option<(String, Option<f64>)> {
         let join = |f: fn(&ModLine) -> &str| {
             normalize(&lines.iter().map(|l| f(l)).collect::<Vec<_>>().join(" "))
@@ -126,7 +126,7 @@ impl StatIndex {
         let value = average(lines);
         let flipped = flip_wording(&text);
         let negated = value.map(|v| -v);
-        let local_of = |t: &str| local.then(|| format!("{t} (local)"));
+        let local_of = |t: &str| local.applies(t).then(|| format!("{t} (local)"));
         let templates = [
             (local_of(&text), value),
             (Some(text.clone()), value),
@@ -150,9 +150,7 @@ impl StatIndex {
     /// the item has mods but none of them match.
     pub(crate) fn filters(&self, item: &Item, options: RareOptions) -> Result<Search, Error> {
         let category = category(item.item_class.as_deref());
-        let local = category.is_some_and(|c| {
-            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
-        });
+        let local = Local::of(category);
 
         let unique = item.rarity == Rarity::Unique;
         let mut pseudo: Vec<(String, f64)> = Vec::new();
@@ -160,6 +158,14 @@ impl StatIndex {
         let mut skipped = Vec::new();
         let mut lines = 0;
 
+        // Desecrated lines: the trade list keeps them in their own `desecrated` group,
+        // so they are not summed into an explicit filter (see [`merge`]).
+        let desecrated = |line: &ModLine| {
+            item.modifiers
+                .iter()
+                .filter(|m| m.desecrated)
+                .any(|m| m.lines.iter().any(|l| std::ptr::eq(l, line)))
+        };
         for block in blocks(item) {
             let group = block.group;
             lines += block.lines.len();
@@ -178,7 +184,8 @@ impl StatIndex {
                         .map(|l| l.text.as_str())
                         .collect::<Vec<_>>()
                         .join(", ");
-                    merge(&mut stats, id, &label, value);
+                    let state = block.lines[i..i + n].iter().all(|l| desecrated(l));
+                    merge(&mut stats, id, &label, value, state);
                     i += n;
                     continue;
                 }
@@ -189,7 +196,7 @@ impl StatIndex {
                     continue;
                 }
                 match self.match_lines(group, &[line], local) {
-                    Some((id, value)) => merge(&mut stats, id, &line.text, value),
+                    Some((id, value)) => merge(&mut stats, id, &line.text, value, desecrated(line)),
                     None => skipped.push(line.text.clone()),
                 }
             }
@@ -262,13 +269,22 @@ impl StatIndex {
                 rarity: match item.rarity {
                     Rarity::Normal => TradeRarity::Normal,
                     Rarity::Unique => TradeRarity::Unique,
+                    // Rares with the same mods and more would price a cheap magic item.
+                    Rarity::Magic if explicit_count(item) <= 2 => TradeRarity::Magic,
                     _ => TradeRarity::Nonunique,
                 },
                 name: if unique { item.name.clone() } else { None },
-                // Without mods to search on, the base type is what sets the price. Magic
-                // base lines still carry the affix names, so they can't be used as a type.
-                base_type: ((lines == 0 || unique) && item.rarity != Rarity::Magic)
-                    .then(|| item.base_type.clone()),
+                // Without mods to search on, the base type is what sets the price; so it
+                // does for normal and magic jewels, flasks, charms and waystones (a Ruby is
+                // not a Sapphire, a tier 15 waystone not a tier 1). Gear is searched by
+                // category and mods. A magic base is only searched once known: from simple
+                // text without the base list its line still carries the affix names.
+                base_type: ((lines == 0
+                    || unique
+                    || (typed_by_base(category)
+                        && matches!(item.rarity, Rarity::Normal | Rarity::Magic)))
+                    && (item.rarity != Rarity::Magic || item.name.is_some()))
+                .then(|| item.base_type.clone()),
                 groups: Vec::new(),
             },
             skipped,
@@ -285,9 +301,7 @@ impl StatIndex {
         options: RareOptions,
     ) -> Result<Search, Error> {
         let category = category(item.item_class.as_deref());
-        let local = category.is_some_and(|c| {
-            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
-        });
+        let local = Local::of(category);
         let mut stats = Vec::new();
         let mut skipped = Vec::new();
         for line in item
@@ -342,10 +356,10 @@ impl StatIndex {
     }
 
     /// The stat id of a mod template ("+#% to Fire Resistance") in the `explicit` list, the
-    /// "(Local)" variant first on weapons and armour.
-    fn explicit_id(&self, template: &str, local: bool) -> Option<String> {
+    /// "(Local)" variant first where [`Local`] says the item has one.
+    fn explicit_id(&self, template: &str, local: Local) -> Option<String> {
         let text = normalize(template);
-        let local_text = local.then(|| format!("{text} (local)"));
+        let local_text = local.applies(&text).then(|| format!("{text} (local)"));
         local_text
             .iter()
             .chain([&text])
@@ -366,9 +380,7 @@ impl StatIndex {
         options: RareOptions,
     ) -> Result<Search, Error> {
         let category = category(target.item_class.as_deref());
-        let local = category.is_some_and(|c| {
-            (c.starts_with("weapon") || c.starts_with("armour")) && c != "armour.quiver"
-        });
+        let local = Local::of(category);
         let mut skipped = Vec::new();
         let mut filter = |stat: &StatTarget| -> Option<StatFilter> {
             let Some(id) = self.explicit_id(&stat.template, local) else {
@@ -531,27 +543,96 @@ fn blocks(item: &Item) -> Vec<Block<'_>> {
     blocks
 }
 
+/// Categories priced by their base as much as by their mods: jewels, flasks, charms and
+/// waystones.
+fn typed_by_base(category: Option<&str>) -> bool {
+    category.is_some_and(|c| c == "jewel" || c.starts_with("flask.") || c == "map.waystone")
+}
+
+/// Prefixes and suffixes (or explicit lines of simple text) of the item.
+fn explicit_count(item: &Item) -> usize {
+    item.modifiers
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.kind,
+                ModKind::Prefix | ModKind::Suffix | ModKind::Explicit
+            )
+        })
+        .count()
+}
+
+/// Which stats of an item are local, so their "(Local)" trade variant is searched first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Local {
+    /// Jewellery, jewels, flasks, quivers...: every stat is global.
+    None,
+    /// Weapons: their attack speed, accuracy and damage are the weapon's own.
+    Weapon,
+    /// Armour: only the defences are the item's own. Attack speed or accuracy on gloves
+    /// and helmets is global, though the trade list has a "(Local)" variant of both (the
+    /// weapon's); searching that one finds no gloves at all.
+    Armour,
+}
+
+impl Local {
+    fn of(category: Option<&str>) -> Self {
+        match category {
+            Some(c) if c.starts_with("weapon") => Self::Weapon,
+            Some(c) if c.starts_with("armour") && c != "armour.quiver" => Self::Armour,
+            _ => Self::None,
+        }
+    }
+
+    /// The "(Local)" variant of this normalized stat text is the one to try first.
+    fn applies(self, text: &str) -> bool {
+        match self {
+            Self::None => false,
+            Self::Weapon => true,
+            Self::Armour => ["armour", "evasion", "energy shield", "block"]
+                .iter()
+                .any(|w| text.contains(w)),
+        }
+    }
+}
+
 /// A matched stat while building: the item lines behind it and their summed value.
 struct Matched {
     id: String,
     labels: Vec<String>,
     value: Option<f64>,
+    /// Every line behind `value` is desecrated.
+    desecrated: bool,
 }
 
 /// Same stat twice (e.g. two lines of one hybrid): one filter with the summed value.
-fn merge(stats: &mut Vec<Matched>, id: String, label: &str, value: Option<f64>) {
+///
+/// A desecrated line is not summed with plain lines of the same stat: the trade list keeps
+/// desecrated mods in their own group (`desecrated.stat_…`), and whether an explicit
+/// filter counts them is not known, so a summed minimum could miss the very same item.
+/// The filter keeps the plain lines' value (the desecrated line stays in the label);
+/// a stat with only desecrated lines keeps theirs.
+fn merge(stats: &mut Vec<Matched>, id: String, label: &str, value: Option<f64>, desecrated: bool) {
     match stats.iter_mut().find(|m| m.id == id) {
         Some(existing) => {
             existing.labels.push(label.to_string());
-            existing.value = match (existing.value, value) {
-                (Some(a), Some(b)) => Some(a + b),
-                (a, b) => a.or(b),
-            }
+            existing.value = match (existing.desecrated, desecrated) {
+                // A desecrated line next to plain ones: left out of the value.
+                (false, true) => existing.value,
+                // The first plain line replaces the desecrated value.
+                (true, false) => value,
+                _ => match (existing.value, value) {
+                    (Some(a), Some(b)) => Some(a + b),
+                    (a, b) => a.or(b),
+                },
+            };
+            existing.desecrated &= desecrated;
         }
         None => stats.push(Matched {
             id,
             labels: vec![label.to_string()],
             value,
+            desecrated,
         }),
     }
 }
@@ -751,6 +832,10 @@ pub(crate) const CATEGORIES: &[(&str, &str)] = &[
     ("Boots", "armour.boots"),
     ("Quivers", "armour.quiver"),
     ("Shields", "armour.shield"),
+    // PoE 2 1.0 split shields into three classes; the trade category stays one.
+    ("Tower Shields", "armour.shield"),
+    ("Crest Shields", "armour.shield"),
+    ("Targes", "armour.shield"),
     ("Foci", "armour.focus"),
     ("Bucklers", "armour.buckler"),
     ("Amulets", "accessory.amulet"),
@@ -943,6 +1028,140 @@ mod tests {
         filter(&built, "explicit.stat_681332047");
     }
 
+    /// The bug report's item: magic gloves with added physical damage and attack speed.
+    /// Both are global on gloves; the "(Local)" attack speed is a weapon's and would find
+    /// no gloves at all.
+    #[test]
+    fn magic_gloves_search_global_attack_stats() {
+        for fixture in ["magic_gloves_advanced.txt", "magic_gloves_simple.txt"] {
+            let built = index()
+                .build(&fixture_item(fixture), RareOptions::default())
+                .unwrap();
+            assert!(built.skipped.is_empty(), "{fixture}: {:?}", built.skipped);
+            let q = &built.body["query"];
+            assert_eq!(
+                q["filters"]["type_filters"]["filters"]["category"]["option"],
+                "armour.gloves"
+            );
+            // Magic with two mods: magic listings, not rares that have them and more.
+            assert_eq!(
+                q["filters"]["type_filters"]["filters"]["rarity"]["option"],
+                "magic"
+            );
+            // Gear is searched by its mods: no type, no item level.
+            assert!(q.get("type").is_none(), "{fixture}");
+            assert!(
+                q["filters"]["type_filters"]["filters"]
+                    .get("ilvl")
+                    .is_none(),
+                "{fixture}"
+            );
+            let speed = filter(&built, "explicit.stat_681332047");
+            assert_eq!(speed["value"]["min"], 5.0);
+            assert_eq!(speed["value"]["max"], 7.0);
+            // Adds 2 to 3 → 2.5 ± 10%.
+            let phys = filter(&built, "explicit.stat_3032590688");
+            assert_eq!(phys["value"]["min"], 2.25);
+            assert_eq!(phys["value"]["max"], 2.75);
+            assert_eq!(filters(&built).len(), 2, "{fixture}");
+        }
+    }
+
+    #[test]
+    fn armour_keeps_local_defences_only() {
+        let built = index()
+            .build(
+                &with_mods(
+                    "Helmets",
+                    "Rare",
+                    "+50 to Accuracy Rating\n20% increased Evasion Rating\n+30 to maximum Energy Shield",
+                ),
+                RareOptions::default(),
+            )
+            .unwrap();
+        filter(&built, "explicit.stat_803737631"); // # to Accuracy Rating (global)
+        filter(&built, "explicit.stat_124859000"); // #% increased Evasion Rating (Local)
+        filter(&built, "explicit.stat_4052037485"); // # to maximum Energy Shield (Local)
+        // A weapon still takes the local attack stats.
+        let built = index()
+            .build(
+                &with_mods("Bows", "Magic", "10% increased Attack Speed"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        filter(&built, "explicit.stat_210067635");
+        // A quiver is not armour here: global.
+        let built = index()
+            .build(
+                &with_mods("Quivers", "Magic", "10% increased Attack Speed"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        filter(&built, "explicit.stat_681332047");
+    }
+
+    /// Jewels, flasks, charms and waystones are searched with their base as type once it
+    /// is known; a magic one from simple text without the base list is not.
+    #[test]
+    fn jewels_flasks_and_waystones_search_their_base() {
+        for (fixture, base) in [
+            ("magic_jewel_ruby.txt", "Ruby"),
+            ("magic_life_flask.txt", "Ultimate Life Flask"),
+            ("magic_waystone.txt", "Waystone (Tier 6)"),
+        ] {
+            let built = real_index()
+                .filters(&fixture_item(fixture), RareOptions::default())
+                .unwrap();
+            assert_eq!(built.filters.base_type.as_deref(), Some(base), "{fixture}");
+            assert_eq!(built.filters.rarity, TradeRarity::Magic, "{fixture}");
+            assert_eq!(default_body(&built.filters)["query"]["type"], base);
+            // The same search passes the edit rules ("Search again" with magic rarity).
+            let edited = body(&built.filters).unwrap();
+            assert_eq!(
+                edited["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"],
+                "magic"
+            );
+        }
+        let simple = with_mods("Jewels", "Magic", "10% increased Physical Damage");
+        let built = index().build(&simple, RareOptions::default()).unwrap();
+        assert!(built.body["query"].get("type").is_none());
+        let mut known = simple.clone();
+        assert!(item_parser::resolve_magic_base(&mut known, |b| b == "Thing"));
+        let built = index().build(&known, RareOptions::default()).unwrap();
+        assert_eq!(built.body["query"]["type"], "Thing");
+        // A rare jewel is still searched by its mods only.
+        let built = index()
+            .build(
+                &with_mods("Jewels", "Rare", "10% increased Physical Damage"),
+                RareOptions::default(),
+            )
+            .unwrap();
+        assert!(built.body["query"].get("type").is_none());
+        assert_eq!(
+            built.body["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"],
+            "nonunique"
+        );
+    }
+
+    /// A normal item has no mods: it is searched by its base type and the normal rarity.
+    #[test]
+    fn normal_items_search_their_base() {
+        let built = index()
+            .build(&fixture_item("normal_gloves.txt"), RareOptions::default())
+            .unwrap();
+        let q = &built.body["query"];
+        assert_eq!(q["type"], "Gauze Wraps");
+        assert_eq!(
+            q["filters"]["type_filters"]["filters"]["rarity"]["option"],
+            "normal"
+        );
+        assert_eq!(
+            q["filters"]["type_filters"]["filters"]["category"]["option"],
+            "armour.gloves"
+        );
+        assert!(filters(&built).is_empty());
+    }
+
     #[test]
     fn flips_increased_and_reduced_with_negated_value() {
         let built = index()
@@ -1083,13 +1302,39 @@ mod tests {
     #[test]
     fn same_stat_twice_joins_labels_and_sums() {
         let mut stats = Vec::new();
-        merge(&mut stats, "explicit.a".into(), "+5 to X", Some(5.0));
-        merge(&mut stats, "explicit.a".into(), "+3 to X", Some(3.0));
-        merge(&mut stats, "explicit.b".into(), "Y", None);
+        merge(&mut stats, "explicit.a".into(), "+5 to X", Some(5.0), false);
+        merge(&mut stats, "explicit.a".into(), "+3 to X", Some(3.0), false);
+        merge(&mut stats, "explicit.b".into(), "Y", None, false);
         assert_eq!(stats.len(), 2);
         assert_eq!(stats[0].labels.join(" / "), "+5 to X / +3 to X");
         assert_eq!(stats[0].value, Some(8.0));
         assert_eq!(stats[1].value, None);
+    }
+
+    #[test]
+    fn a_desecrated_line_is_not_summed_with_plain_ones() {
+        // Either order: the plain lines' value, both labels.
+        for order in [[false, true], [true, false]] {
+            let mut stats = Vec::new();
+            for desecrated in order {
+                let (label, v) = if desecrated {
+                    ("94% desecrated", 94.0)
+                } else {
+                    ("41%", 41.0)
+                };
+                merge(&mut stats, "explicit.ev".into(), label, Some(v), desecrated);
+            }
+            assert_eq!(stats.len(), 1);
+            assert_eq!(stats[0].value, Some(41.0), "{order:?}");
+            assert_eq!(stats[0].labels.len(), 2);
+            assert!(!stats[0].desecrated);
+        }
+        // Only desecrated lines: their own (summed) value.
+        let mut stats = Vec::new();
+        merge(&mut stats, "explicit.ev".into(), "a", Some(10.0), true);
+        merge(&mut stats, "explicit.ev".into(), "b", Some(5.0), true);
+        assert_eq!(stats[0].value, Some(15.0));
+        assert!(stats[0].desecrated);
     }
 
     #[test]
@@ -1579,6 +1824,27 @@ mod tests {
         assert_eq!(category(Some("Precursor Tablets")), Some("map.tablet"));
         assert_eq!(category(Some("Made Up")), None);
         assert_eq!(category(None), None);
+    }
+
+    /// PoE 2 1.0's three shield classes (synthetic captures, to confirm on launch day)
+    /// parse and search the shield category, like plain "Shields".
+    #[test]
+    fn the_three_shield_classes_of_1_0_search_shields() {
+        let fixtures = [
+            include_str!("../../../item_parser/tests/fixtures/rare_tower_shield_1_0.txt"),
+            include_str!("../../../item_parser/tests/fixtures/rare_crest_shield_1_0.txt"),
+            include_str!("../../../item_parser/tests/fixtures/rare_targe_1_0.txt"),
+        ];
+        for text in fixtures {
+            let parsed = item(text);
+            assert_eq!(
+                category(parsed.item_class.as_deref()),
+                Some("armour.shield"),
+                "{:?}",
+                parsed.item_class
+            );
+        }
+        assert_eq!(category(Some("Shields")), Some("armour.shield"));
     }
 
     // ---- broadened craft targets: the trade API's `count` group ----

@@ -19,12 +19,15 @@ use std::time::{Duration, Instant};
 use reqwest::header::HeaderMap;
 
 /// The trade API limits searches and fetches separately. `Stats` (the CDN-cached stat
-/// list) has no published limits; it only gets blocked after a failure.
+/// list and static data) and `Leagues` (the league list) have no published limits; they
+/// only get blocked after a failure, each on its own, so a failed league list never delays
+/// the stat list a rare's price check needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Policy {
     Search,
     Fetch,
     Stats,
+    Leagues,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +119,7 @@ pub(crate) struct RateLimiter {
     search: PolicyState,
     fetch: PolicyState,
     stats: PolicyState,
+    leagues: PolicyState,
 }
 
 impl Default for RateLimiter {
@@ -130,6 +134,7 @@ impl Default for RateLimiter {
             search: PolicyState::new(vec![rule(5, 10), rule(15, 60), rule(30, 300)]),
             fetch: PolicyState::new(vec![rule(12, 4), rule(16, 12), rule(50, 300)]),
             stats: PolicyState::new(Vec::new()),
+            leagues: PolicyState::new(Vec::new()),
         }
     }
 }
@@ -140,6 +145,7 @@ impl RateLimiter {
             Policy::Search => &mut self.search,
             Policy::Fetch => &mut self.fetch,
             Policy::Stats => &mut self.stats,
+            Policy::Leagues => &mut self.leagues,
         }
     }
 
@@ -171,6 +177,7 @@ impl RateLimiter {
                     Policy::Search => &self.search,
                     Policy::Fetch => &self.fetch,
                     Policy::Stats => &self.stats,
+                    Policy::Leagues => &self.leagues,
                 };
                 state.check(now).err().unwrap_or(Duration::ZERO)
             })
@@ -422,6 +429,15 @@ mod tests {
             rl.acquire(&[Policy::Stats], t0 + Duration::from_secs(1))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_league_list_backoff_leaves_the_stat_list_alone() {
+        let mut rl = RateLimiter::default();
+        let t0 = Instant::now();
+        rl.block(Policy::Leagues, t0, Duration::from_secs(60));
+        assert!(rl.acquire(&[Policy::Leagues], t0).is_err());
+        assert!(rl.acquire(&[Policy::Stats], t0).is_ok());
     }
 
     #[test]

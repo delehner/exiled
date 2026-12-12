@@ -1,10 +1,13 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
   import Hint from "./Hint.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import { formatNumber, t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { reasonText } from "./i18n/errors";
   import { currentHotkeys } from "./hotkeys.svelte";
+  import { changedFrom } from "./searchResult";
+
   // Edits the trade search of the current quote and searches again.
   //
   // Policy: a new trade search happens only when the player clicks "Search again" (never
@@ -12,7 +15,10 @@
   // limiter. While rate-limited the button counts down and stays disabled. Editing needs
   // the overlay to take clicks, so it is disabled while click-through is on.
   import { invoke } from "@tauri-apps/api/core";
-  import type { Quote, RangeFilter, SearchError, StatFilter, TradeFilters } from "./types";
+  import type { Quote, RangeFilter, SearchError, StatFilter, TradeFilters, TradeRarity } from "./types";
+
+  /** The bounds of a stat filter (the backend refuses beyond 1e9: price-check spec). */
+  const STAT_LIMIT = 1_000_000_000;
 
   let {
     initial,
@@ -21,20 +27,26 @@
     onquote,
     onnolistings,
     onsearch,
-    onedit,
   }: {
     /** The item's default search, from the hotkey price check (Reset goes back to it). */
     initial: TradeFilters;
     clickThrough: boolean;
     /** Start expanded (the check found no price, so editing is the next step). */
     open?: boolean;
-    onquote: (quote: Quote) => void;
+    /**
+     * "Search again" found listings. `searched` are the filters it ran with (for "Listings"
+     * to show the same search) and `changed` whether they differ from the item's default
+     * search (only then is the price an "edited search").
+     */
+    onquote: (quote: Quote, searched: TradeFilters, changed: boolean, token: number) => void;
     /** "Search again" ran and found no listings; the edited filters stay as they are. */
-    onnolistings: () => void;
-    /** A "Search again" started: the previous outcome no longer applies. */
-    onsearch: () => void;
-    /** The filters as they are now, after every edit (for "Listings" to search with them). */
-    onedit?: (filters: TradeFilters) => void;
+    onnolistings: (searched: TradeFilters, changed: boolean, token: number) => void;
+    /**
+     * A "Search again" started: the previous outcome no longer applies. Returns a token
+     * (the press it belongs to) handed back with the result, so the parent can drop a
+     * result that arrives after another item was pressed.
+     */
+    onsearch: () => number;
   } = $props();
 
   /** A fresh, deep copy of the item's default search. */
@@ -42,9 +54,6 @@
 
   // The editor is remounted for every price check, so the initial filters are read once.
   let filters = $state<TradeFilters>(fresh());
-  $effect(() => {
-    onedit?.($state.snapshot(filters));
-  });
   let busy = $state(false);
   let error = $state<string | null>(null);
   let waitUntil = $state(0);
@@ -95,14 +104,16 @@
     if (!canSearch) return;
     busy = true;
     error = null;
-    onsearch();
+    const token = onsearch();
+    const searched = $state.snapshot(filters) as TradeFilters;
+    const changed = changedFrom(searched, fresh());
     try {
-      onquote(await invoke<Quote>("search_again", { filters: $state.snapshot(filters) }));
+      onquote(await invoke<Quote>("search_again", { filters: searched }), searched, changed, token);
     } catch (e: unknown) {
       const err = e as Partial<SearchError> | string;
       if (typeof err === "object" && err !== null && typeof err.message === "string") {
         if (err.no_listings) {
-          onnolistings();
+          onnolistings(searched, changed, token);
           return;
         }
         if (typeof err.wait_secs === "number" && err.wait_secs > 0) {
@@ -146,19 +157,19 @@
           {#if stat.id.startsWith("pseudo.")}<span class="tag">{t("trade.pseudo")}</span>{/if}
         </label>
         {#if stat.value !== null || stat.min !== null || stat.max !== null}
-          <input
-            class="num"
-            type="number"
-            step="any"
+          <NumberField
+            min={-STAT_LIMIT}
+            max={STAT_LIMIT}
+            decimals={2}
             bind:value={stat.min}
             disabled={!stat.enabled}
             aria-label={t("trade.minimumOf", { name: label(stat) })}
             aria-invalid={stat.enabled && badBounds(stat)}
           />
-          <input
-            class="num"
-            type="number"
-            step="any"
+          <NumberField
+            min={-STAT_LIMIT}
+            max={STAT_LIMIT}
+            decimals={2}
             bind:value={stat.max}
             disabled={!stat.enabled}
             placeholder={t("trade.any")}
@@ -177,19 +188,17 @@
           <input type="checkbox" bind:checked={filters[key].enabled} />
           {name}
         </label>
-        <input
-          class="num"
-          type="number"
-          step="1"
+        <NumberField
+          min={0}
+          max={100}
           bind:value={filters[key].min}
           disabled={!filters[key].enabled}
           aria-label={t("trade.minimumOf", { name })}
           aria-invalid={filters[key].enabled && badBounds(filters[key])}
         />
-        <input
-          class="num"
-          type="number"
-          step="1"
+        <NumberField
+          min={0}
+          max={100}
           bind:value={filters[key].max}
           disabled={!filters[key].enabled}
           placeholder={t("trade.any")}
@@ -198,6 +207,27 @@
         />
       </div>
     {/each}
+
+    <!-- Rarity: the default is magic for a magic item with its few mods; the player can
+         widen it to any non-unique (rares with the same mods too). A unique stays one. -->
+    <div class="row">
+      <span class="name">{t("trade.rarity")}</span>
+      <select
+        class="wide"
+        aria-label={t("trade.rarity")}
+        disabled={filters.rarity === "unique"}
+        value={filters.rarity}
+        onchange={(e) => (filters.rarity = e.currentTarget.value as TradeRarity)}
+      >
+        {#if filters.rarity === "unique"}
+          <option value="unique">{t("trade.rarity.unique")}</option>
+        {:else}
+          <option value="normal">{t("trade.rarity.normal")}</option>
+          <option value="magic">{t("trade.rarity.magic")}</option>
+          <option value="nonunique">{t("trade.rarity.nonunique")}</option>
+        {/if}
+      </select>
+    </div>
 
     <div class="row" class:off={!filters.corrupted.enabled}>
       <label class="name">
@@ -286,7 +316,7 @@
     width: 116px;
     flex: none;
   }
-  input.num,
+  fieldset :global(input.num),
   select {
     box-sizing: border-box;
     padding: 1px 4px;
@@ -297,7 +327,7 @@
     border-radius: var(--radius-sm);
     user-select: text;
   }
-  input.num:disabled,
+  fieldset :global(input.num:disabled),
   select:disabled {
     opacity: 0.45;
   }

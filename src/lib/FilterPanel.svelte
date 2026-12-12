@@ -1,4 +1,6 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -217,8 +219,10 @@
 </script>
 
 <section class="filter" aria-labelledby="filter-title">
-  <button class="link back" onclick={back}>← {t("filter.back")}</button>
-  <h2 id="filter-title">{t("filter.title")} <Hint tip={t("filter.intro")} /></h2>
+  <div class="head">
+    <IconAction icon="back" label={t("filter.back")} onclick={back} />
+    <h2 id="filter-title">{t("filter.title")} <Hint tip={t("filter.intro")} /></h2>
+  </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if !folder}
@@ -236,11 +240,11 @@
         <button onclick={() => chooseFolder("pick")} disabled={!folder.can_save}>{t("filter.folder.pick")}</button>
       </div>
     {:else}
-      <p class="muted wrap">{t("filter.folder.reading", { folder: folder.confirmed })}</p>
-      {#if !folder.confirmed_exists}<p class="error" role="alert">{t("filter.folder.missing")}</p>{/if}
       <div class="row">
-        <button onclick={() => chooseFolder("pick")} disabled={!folder.can_save}>{t("filter.folder.change")}</button>
+        <code class="path inline" title={t("filter.folder.reading", { folder: folder.confirmed })}>{folder.confirmed}</code>
+        <IconAction icon="folder" label={t("filter.folder.change")} onclick={() => chooseFolder("pick")} disabled={!folder.can_save} />
       </div>
+      {#if !folder.confirmed_exists}<p class="error" role="alert">{t("filter.folder.missing")}</p>{/if}
     {/if}
 
     <h3>{t("filter.source.title")}</h3>
@@ -313,13 +317,21 @@
           <Hint tip={t("filter.option.hideNote")} />
           <label class="field">
             {t("filter.option.hideLevel")}
-            <input type="number" min="1" max="100" bind:value={options.hide_from_area_level} />
+            <NumberField min={1} max={100} empty="previous" size={3} bind:value={() => options.hide_from_area_level, (v) => (options.hide_from_area_level = v ?? options.hide_from_area_level)} />
           </label>
         {/if}
       </li>
     </ul>
 
-    <h3>{t("filter.preview.title")}</h3>
+    <h3>
+      {t("filter.preview.title")}
+      {#if preview?.base || (preview?.price_league && preview.generated.thresholds)}
+        <Hint name={t("filter.preview.title")}>
+          {#if preview.base}<p>{t("filter.preview.baseNote")}</p>{/if}
+          {#if preview.price_league && preview.generated.thresholds}<p>{t("filter.prices.note", { league: preview.price_league })}</p>{/if}
+        </Hint>
+      {/if}
+    </h3>
     {#if previewError}<p class="error" role="alert">{previewError}</p>{/if}
     {#if preview}
       {#if preview.needs_download}
@@ -332,9 +344,6 @@
       {/if}
       {#if preview.output_name}<p class="muted">{t("filter.preview.file", { file: preview.output_name })}</p>{/if}
       {#each preview.generated.warnings as w}<p class="warn" role="alert">{warningText(w)}</p>{/each}
-      {#if preview.price_league && preview.generated.thresholds}
-        <Hint tip={t("filter.prices.note", { league: preview.price_league })} />
-      {/if}
       {#if !preview.generated.blocks.length}
         <p class="muted">{t("filter.preview.empty")}</p>
       {:else}
@@ -353,14 +362,12 @@
 
     <div class="row save-row">
       <button class="primary" onclick={save} disabled={!canSave}>{saving ? t("filter.saving") : t("filter.save")}</button>
+      <Hint name={t("filter.next.title")}><p><strong>{t("filter.next.title")}</strong></p><p>{t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? t("filter.next.fileFallback") })}</p></Hint>
       {#if !folder.can_save}<span class="muted">{t("filter.save.windows")}</span>{/if}
     </div>
     {#if saveNote}<p class:error={saveError} class="note" role={saveError ? "alert" : "status"}>{saveNote}</p>{/if}
 
-    <h3>{t("filter.next.title")} <Hint tip={t("filter.next.steps", { file: savedAs ?? preview?.output_name ?? t("filter.next.fileFallback") })} /></h3>
-
-    <h3>{t("filter.blade.title")} <Hint tip={t("filter.blade.note")} /></h3>
-    <div class="row"><button onclick={openBlade}>{t("filter.blade.open")}</button></div>
+    <div class="row"><button onclick={openBlade}>{t("filter.blade.open")}</button> <Hint tip={t("filter.blade.note")} /></div>
   {/if}
 </section>
 
@@ -371,9 +378,13 @@
   h3 {
     margin: var(--space-3) 0 var(--space-1);
   }
-  .back {
-    padding-left: 0;
-    margin-bottom: var(--space-2);
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .head h2 {
+    margin: 0;
   }
   .row {
     display: flex;
@@ -421,8 +432,11 @@
     border-radius: var(--radius);
     user-select: text;
   }
-  .wrap {
-    word-break: break-all;
+  .path.inline {
+    display: inline-block;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
   }
   .ok {
     font-size: var(--fs-sm);

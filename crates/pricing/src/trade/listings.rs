@@ -35,6 +35,18 @@ pub(crate) struct Listing {
     pub indexed: Option<String>,
     pub account: Option<Account>,
     pub whisper: Option<String>,
+    /// Present on instant buyout listings (the seller's merchant tab): the trade site's
+    /// "Travel to Hideout" uses it with the player's own logged-in session. exiled only
+    /// reads whether it is there; the token itself is dropped here and never stored, sent
+    /// or shown.
+    #[serde(default, deserialize_with = "present")]
+    pub hideout_token: bool,
+}
+
+/// Whether a field holds a non-empty string; its value is discarded.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(matches!(value, Some(serde_json::Value::String(s)) if !s.is_empty()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -219,6 +231,7 @@ pub(crate) fn to_listings(fetch: &FetchResponse) -> Vec<TradeListing> {
                     .as_deref()
                     .is_some_and(|w| !w.is_empty()),
                 whisper: entry.listing.whisper.clone().filter(|w| !w.is_empty()),
+                instant_buyout: entry.listing.hideout_token,
             })
         })
         .collect()
@@ -232,6 +245,8 @@ pub(crate) struct Summary {
     pub low: f64,
     pub high: f64,
     pub count: u32,
+    /// The prices the summary is based on, cheapest first, in `unit`.
+    pub samples: Vec<f64>,
 }
 
 /// Median, min and max of the cheapest `n` listings, in one currency.
@@ -317,6 +332,7 @@ pub(crate) fn summarize(
         low: low / scale,
         high: high / scale,
         count: values.len() as u32,
+        samples: values.iter().map(|v| v / scale).collect(),
     })
 }
 
@@ -367,7 +383,7 @@ mod tests {
         };
         Snapshot {
             icons: std::collections::HashMap::new(),
-            league: "Forbidden Rites".into(),
+            league: "Conquerors of Wraeclast".into(),
             unit: "Exalted Orb".into(),
             divine_price: Some(divine),
             currency: HashMap::from([("Regal Orb".to_string(), entry(0.5))]),
@@ -449,6 +465,21 @@ mod tests {
         assert!(l[0].mods.iter().any(|m| m.text == "+115 to Evasion Rating"));
         assert!(!l[0].can_whisper);
         assert_eq!(l[0].seller_status, None);
+    }
+
+    #[test]
+    fn instant_buyout_listings_are_marked_without_keeping_the_token() {
+        let f: FetchResponse = serde_json::from_str(
+            r#"{"result":[{"id":"a","listing":{"price":{"amount":2,"currency":"divine"},"hideout_token":"secret-token"},"item":{}},{"id":"b","listing":{"price":{"amount":3,"currency":"divine"},"whisper":"@s hi","hideout_token":""},"item":{}}]}"#,
+        )
+        .unwrap();
+        let l = to_listings(&f);
+        assert!(l[0].instant_buyout);
+        assert!(!l[0].can_whisper);
+        assert!(!l[1].instant_buyout);
+        assert!(l[1].can_whisper);
+        let json = serde_json::to_string(&l).unwrap();
+        assert!(!json.contains("secret-token"));
     }
 
     #[test]

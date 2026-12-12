@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
   import Hint from "./Hint.svelte";
   import ListingStrip from "./ListingStrip.svelte";
   import ConfidenceBar from "./ConfidenceBar.svelte";
@@ -37,6 +37,23 @@
   const estimate = $derived(quote.source === "poe2scout" && stackable);
   const minutes = $derived(quote.fetched_at === null ? null : Math.max(0, Math.round((Date.now() / 1000 - quote.fetched_at) / 60)));
   const count = $derived(quote.volume ?? 0);
+  // poe.ninja names the pair only for items priced through one; the Divine and Exalted Orbs
+  // are the rate itself (`ninja_pair` null) and read just "poe.ninja".
+  const sourceName = $derived(
+    trade
+      ? t("quote.tradeSite")
+      : pinned
+        ? t("quote.pinSource")
+        : estimate
+          ? t("quote.scoutEstimate")
+          : ninja
+            ? quote.ninja_pair === "exalted"
+              ? t("quote.ninjaExalted")
+              : quote.ninja_pair === "divine"
+                ? t("quote.ninjaDivine")
+                : "poe.ninja"
+            : quote.source,
+  );
 </script>
 
 <div class="hero">
@@ -67,7 +84,7 @@
 {/if}
 
 <div class="source">
-  <Chip tone="neutral">{trade ? t("quote.tradeSite") : pinned ? t("quote.pinSource") : estimate ? t("quote.scoutEstimate") : ninja && quote.ninja_pair ? t(quote.ninja_pair === "exalted" ? "quote.ninjaExalted" : "quote.ninjaDivine") : quote.source}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</Chip>
+  <Chip tone="neutral">{sourceName}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</Chip>
   <Hint name={t("hub.price.why")}>
     {#if estimate && quote.low !== null && quote.high !== null}<p>{t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}</p>{/if}
     <p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p>

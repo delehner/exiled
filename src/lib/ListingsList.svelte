@@ -5,6 +5,7 @@
   import { i18n, t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import { ageOf, modTemplate } from "./listingText";
   import { describeSearchError } from "./searchError";
   import type { ListingsPage } from "./types";
@@ -16,7 +17,10 @@
   // on the player's click, through the backend's rate limiter. "Copy whisper" puts the
   // listing's whisper text on the clipboard on the click (not restored: it is the
   // player's own copy) and "Open on trade site" opens the official trade page of this
-  // exact search in the browser. exiled never opens the game's market and never types or
+  // exact search in the browser. An instant buyout listing (merchant tab) gets a tag and
+  // "Go to hideout": the same trade page, where the player, logged in, clicks "Travel to
+  // Hideout" himself. The overlay never handles the player's session cookie or any token,
+  // so it cannot travel by itself (that needs GGG's OAuth API, planned after 1.0). exiled never opens the game's market and never types or
   // sends anything to the game: the player pastes the whisper in the game's chat.
   let {
     page = $bindable(),
@@ -111,7 +115,7 @@
   <header>
     <h3>{buy ? t("hub.buy.title") : t("hub.listings.title")}</h3>
     <span class="count" role="status">{t("hub.listings.shown", { shown: page.listings.length, total: page.total })}</span>
-    <button class="link" disabled={clickThrough} onclick={openSite}>{t("hub.openSite")}</button>
+    <button class="link" disabled={clickThrough} onclick={() => openSite()}>{t("hub.openSite")}</button>
   </header>
 
   {#if buy}
@@ -131,13 +135,31 @@
             <span class="chip {l.seller_status}">{t(l.seller_status === "online" ? "hub.seller.online" : "hub.seller.afk")}</span>
           {/if}
           {#if age(l.indexed)}<span class="age">{t("hub.listings.listed", { age: age(l.indexed) ?? "" })}</span>{/if}
-          <button
-            class="whisper"
-            disabled={clickThrough || !l.can_whisper}
-            onclick={() => copyWhisper(l.id)}
-            title={l.can_whisper ? "" : t("hub.whisper.none")}
-            >{copied === l.id ? t("hub.whisper.copied") : t("hub.whisper.copy")}</button
-          >
+          {#if l.instant_buyout}
+            <span class="chip instant" title={t("hub.instant.tip")}>{t("hub.instant.tag")}</span>
+          {/if}
+          <span class="acts">
+            {#if l.instant_buyout}
+              <IconAction
+                icon="portal"
+                tone="accent"
+                label={t("hub.hideout.go")}
+                tip={t("hub.hideout.tip")}
+                disabled={clickThrough}
+                data-testid="go-hideout"
+                onclick={() => openSite()}
+              />
+            {/if}
+            {#if l.can_whisper || !l.instant_buyout}
+              <button
+                class="whisper"
+                disabled={clickThrough || !l.can_whisper}
+                onclick={() => copyWhisper(l.id)}
+                title={l.can_whisper ? "" : t("hub.whisper.none")}
+                >{copied === l.id ? t("hub.whisper.copied") : t("hub.whisper.copy")}</button
+              >
+            {/if}
+          </span>
         </div>
         {#if l.mods.length}
           <ul class="mods">
@@ -225,7 +247,7 @@
   .chip {
     padding: 0 6px;
     border: 1px solid var(--chip-line);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     font-size: var(--fs-2xs);
   }
   .chip.online {
@@ -236,8 +258,17 @@
     color: var(--caution);
     border-color: var(--caution);
   }
-  .whisper {
+  .acts {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .chip.instant {
+    color: var(--primary-strong);
+    border-color: var(--primary);
+  }
+  .whisper {
     min-height: 32px;
     font-size: var(--fs-xs);
   }

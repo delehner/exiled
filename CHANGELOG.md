@@ -8,10 +8,16 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ### Changed
 
+- Each build now belongs to a character: the overlay loads the build of the character you play (named by the game log or picked by you) and a new character starts without one, instead of showing another character's build. **Saved builds** in the Build tab lets a character use a build saved for another. The build saved by older versions is kept, not linked to any character, and offered first.
+- The overlay and the mini HUD take the look of the site: nearly square corners, tags in Cinzel caps, gold section rules with a diamond, and lighter marks inside the tags.
+- Wealth: the league's total wealth is the big number at the top, with an Exalted ⇄ Divine toggle (converted at the selected league's rate, remembered); the chart, tiles and history follow the same unit.
 - exiled moves to **exiledoverlay.com** (site, updates and data) and `api.exiledoverlay.com` (telemetry). The old addresses keep working, so versions already installed keep updating.
 
 ### Added
 
+- The game log now names your character by itself: the level-ups of a character it knows (never a party member's), the zone you log back in to, or a one-time "Is this you?" for a new name. The character's record is saved on its own, and picking a known character or typing a name in the status line always saves it, even with an undo pending.
+
+- **Undo** after removing the build, deleting a Wealth snapshot, clearing the inventory memory or forgetting a character: a toast with "Undo" for about 6 seconds; nothing is deleted until it goes away.
 - **Capture gear** (Build tab): a guided walk over the character's slots. Open the character panel (C), hover each item and press the price-check hotkey; the items are saved per character and become the gear the Build, Upgrades and Craft tabs use. Each slot shows how old its capture is and can be captured again. Exiled cannot see the character panel, so nothing updates until you capture again; the passive tree still comes from your Path of Building code.
 - A **Craft** tab: choose what to craft from the last price-checked item, a slot of your build, or a custom item you build by hand (class, base type, item level, mods with a tier each, optionally one fractured or desecrated), with the checks on what an item can hold. "Change item" goes back to the choice.
 

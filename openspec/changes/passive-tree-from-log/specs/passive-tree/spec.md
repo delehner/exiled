@@ -86,7 +86,7 @@ Código: `crates/build/src/live_tree.rs` (`LiveTrees::view`, `detect_gap`, `Live
 
 ### Requirement: Persistência atômica e reimportação
 
-As mudanças, com o horário do log, SHALL ser salvas em `passives.json` (nunca o código do PoB), de forma atômica (nome temporário único e rename), uma gravação de cada vez. Arquivo inválido MUST virar estado vazio, sem o conteúdo no log. Uma nova importação, ou a remoção da build, SHALL apagar as mudanças de todos os personagens.
+As mudanças, com o horário do log, SHALL ser salvas em `passives.json` (nunca o código do PoB), de forma atômica (nome temporário único e rename), uma gravação de cada vez. Arquivo inválido MUST virar estado vazio, sem o conteúdo no log. Uma nova importação, ou a remoção da build, SHALL apagar as mudanças do personagem ativo (change `build-per-character`).
 
 Código: `crates/build/src/live_tree.rs` (`LiveStore`), `src-tauri/src/passives.rs` (`on_import`), `src-tauri/src/builds.rs`
 
@@ -98,7 +98,7 @@ Código: `crates/build/src/live_tree.rs` (`LiveStore`), `src-tauri/src/passives.
 #### Scenario: Reimportar do PoB
 
 - **WHEN** o jogador importa o código do PoB de novo
-- **THEN** a árvore volta a ser a importada, com 0 mudanças
+- **THEN** a árvore do personagem ativo volta a ser a importada, com 0 mudanças
 
 ### Requirement: Aba Build e consumidores
 

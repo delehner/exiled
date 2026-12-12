@@ -10,6 +10,8 @@ on:
     branches: [main]
     paths:
       - "crates/**"
+      # The status payload the log flow test shares with the front-end test.
+      - "src/lib/fixtures/**"
       - "xtask/**"
       - "data/**/*.json"
       - "src-tauri/**"
@@ -25,6 +27,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "crates/**"
+      # The status payload the log flow test shares with the front-end test.
+      - "src/lib/fixtures/**"
       - "xtask/**"
       - "data/**/*.json"
       - "src-tauri/**"

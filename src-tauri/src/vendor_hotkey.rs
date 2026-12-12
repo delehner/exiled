@@ -13,22 +13,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hotkey::press::{self, Io, Outcome, Refused};
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use crate::{OVERLAY, State, capture, overlay};
-
-/// The overlay's toast for a press that did something or had nothing to send.
-#[derive(Serialize, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
-enum Toast {
-    Filled,
-    NoBuild,
-    Empty,
-    Failed,
-    Busy,
-}
+use crate::hud::{self, Toast};
+use crate::{State, capture};
 
 /// The vendor hotkey was pressed (`hotkey::Action::VendorSearch`): runs on its own thread.
 pub fn on_press(app: &AppHandle) {
@@ -47,7 +36,7 @@ fn press(app: &AppHandle) {
         Err(Refused::Running) => {
             log::debug!("vendor search pressed while another key press is running; ignored");
             if enabled && capture::game_is_foreground() {
-                show_toast(app, &state, Toast::Busy);
+                hud::toast(app, Toast::Busy);
             }
             return;
         }
@@ -67,18 +56,11 @@ fn press(app: &AppHandle) {
         }
         Outcome::Aborted => {
             log::debug!("vendor search hotkey: the game lost the focus; stopped");
-            Toast::Failed
+            Toast::NotGame
         }
     };
-    show_toast(app, &state, toast);
-}
-
-fn show_toast(app: &AppHandle, state: &Arc<State>, kind: Toast) {
-    if let Some(window) = app.get_webview_window(OVERLAY) {
-        // Never takes focus: the game keeps it.
-        overlay::show(&window, state);
-        let _ = window.emit("vendor-hotkey", kind);
-    }
+    // A toast in the mini HUD for a couple of seconds; the overlay stays as it is.
+    hud::toast(app, toast);
 }
 
 struct GameIo<'a> {

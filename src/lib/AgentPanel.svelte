@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { t } from "./i18n/index.svelte";
   // The assistant chat (plan, Phase 5; ADR 0009). Runs only when the player sends a
@@ -10,7 +11,7 @@
   import { listen } from "@tauri-apps/api/event";
   import type { PriceOrigin } from "./domain";
   import { SETTINGS_EVENT, type Settings } from "./types";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
 
   interface Props {
     /** Pre-fills the message box (never sent without a click). */
@@ -170,7 +171,7 @@
     box?.focus();
   }
   const NETWORK_GLYPH: Record<string, string> = { local: "●", aggregated: "◆", trade: "▲" };
-  const NETWORK_TONE: Record<string, "good" | "info" | "caution"> = { local: "good", aggregated: "info", trade: "caution" };
+  const NETWORK_TONE: Record<string, "ok" | "info" | "warn"> = { local: "ok", aggregated: "info", trade: "warn" };
 
   const sharing = $derived((settings?.assistant_share_progress || settings?.assistant_share_passives) && settings?.log_enabled);
 </script>
@@ -178,25 +179,20 @@
 <section class="agent" aria-label={t("app.tab.agent")}>
   <div class="status">
     {#if hasKey === false}
-      <Chip tone="bad" glyph="×">{t("agent.chip.noKey")}</Chip>
+      <Chip tone="error" glyph="×">{t("agent.chip.noKey")}</Chip>
+      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
+      <Hint tip={t("agent.ownKey")} />
     {:else if hasKey}
-      <Chip tone="good" glyph="✓">{t("agent.chip.keySet")}</Chip>
+      <Chip tone="ok" glyph="✓">{t("agent.chip.keySet")}</Chip>
     {/if}
     {#if settings}
-      <Chip tone={settings.trade_enabled ? "caution" : "good"} glyph={settings.trade_enabled ? "▲" : "●"}
+      <Chip tone={settings.trade_enabled ? "warn" : "ok"} glyph={settings.trade_enabled ? "▲" : "●"}
         >{settings.trade_enabled ? t("agent.chip.tradeOn") : t("agent.chip.tradeOff")}</Chip
       >
-      <Chip tone={sharing ? "caution" : "good"} glyph={sharing ? "▲" : "●"}>{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</Chip>
+      <Chip tone={sharing ? "warn" : "ok"} glyph={sharing ? "▲" : "●"}>{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</Chip>
     {/if}
   </div>
   <p class="sent">{sharing ? t("agent.sentWithProgress.short") : t("agent.sent.short")} <Hint tip={sharing ? t("agent.sentWithProgress") : t("agent.sent")} name={t("common.moreInfo")} /></p>
-
-  {#if hasKey === false}
-    <p class="muted">
-      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
-      <Hint tip={t("agent.ownKey")} />
-    </p>
-  {/if}
 
   {#if !lines.length && hasKey}
     <ul class="suggest" aria-label={t("agent.suggest.label")}>
@@ -218,7 +214,7 @@
           <ul class="tools" aria-label={t("agent.tools")}>
             {#each line.tools as tool}
               <li title={tool.error ?? ""}>
-                <Chip tone={tool.ok ? (NETWORK_TONE[tool.network ?? ""] ?? "info") : "bad"} glyph={tool.ok ? (NETWORK_GLYPH[tool.network ?? ""] ?? "◆") : "×"}
+                <Chip tone={tool.ok ? (NETWORK_TONE[tool.network ?? ""] ?? "info") : "error"} glyph={tool.ok ? (NETWORK_GLYPH[tool.network ?? ""] ?? "◆") : "×"}
                   >{toolLabel(tool)}</Chip
                 >
               </li>
@@ -241,13 +237,13 @@
       disabled={hasKey === false}
     ></textarea>
     {#if running}
-      <button onclick={stop}>{t("agent.stop")}</button>
+      <IconAction icon="stop" tone="danger" label={t("agent.stop")} onclick={stop} />
     {:else}
       <button class="primary" onclick={send} disabled={!input.trim() || hasKey === false}>{t("agent.send")}</button>
     {/if}
   </div>
   {#if lines.length && !running}
-    <button class="link" onclick={newChat}>{t("agent.newChat")}</button>
+    <IconAction icon="plus" label={t("agent.newChat")} onclick={newChat} />
   {/if}
 </section>
 
@@ -307,7 +303,7 @@
   }
   .suggest button {
     padding: 4px 12px;
-    border-radius: 16px;
+    border-radius: var(--radius-sm);
     font-size: var(--fs-sm);
     text-align: left;
   }

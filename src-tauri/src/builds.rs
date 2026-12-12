@@ -1,8 +1,15 @@
 //! The imported Path of Building (PoE 2) build and its price.
 //!
 //! The player pastes a PoB export code in the Build view; it is decoded with the `build`
-//! crate and only the code is saved, in `build.json` in the app config dir. Build site
-//! URLs are never fetched. The code is never logged.
+//! crate and only the code is saved, on the ACTIVE character profile in `profiles.json`
+//! (change `character-profiles`, `gear.rs`). Build site URLs are never fetched. The code is
+//! never logged.
+//!
+//! There is no global build: the build in memory is always the active profile's own
+//! (`set_profile`, pushed by `Gear::push_to_builds`), and with no active profile there is
+//! none. A new profile starts without one; another profile's build (or an archived one from
+//! before profiles) is only copied on the player's explicit "Copy a build from another
+//! character" (`list_builds`, `choose_build`).
 //!
 //! Policy (ADR 0006): `price_build` runs only on the player's click on "Price this build".
 //! Its trade searches go one at a time through the pricer's rate limiter, with progress
@@ -26,7 +33,6 @@ use tauri::{Emitter, WebviewWindow};
 
 use crate::{BusyGuard, State};
 
-const FILE: &str = "build.json";
 const PRICE_FILE: &str = "build-price.json";
 /// Event with a `ProgressOut` payload (a `pricing::BuildProgress` and its set) while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
@@ -43,16 +49,12 @@ pub enum PriceSet {
     Gear,
 }
 
-/// What `build.json` holds: the export code only.
-#[derive(Serialize, Deserialize)]
-struct Stored {
-    code: String,
-}
-
 /// Build state kept by the app.
 pub struct Builds {
-    file: PathBuf,
-    /// Code read from `build.json` at startup, decoded on first use.
+    /// The active profile's name (`gear.rs`); `None`: no profile, no build. Locked before
+    /// `stored_code` when both are.
+    character: Mutex<Option<String>>,
+    /// The active profile's code, decoded on first use.
     stored_code: Mutex<Option<String>>,
     /// The decoded imported build (Path of Building), without the captured gear.
     current: Mutex<Option<Arc<build::Build>>>,
@@ -132,34 +134,14 @@ impl Builds {
     /// is restored once poe2scout names the current league (`current_cost`), never a
     /// result of another league. A missing or invalid file means no build, or no saved
     /// price.
-    pub fn load(config_dir: &Path, league: Option<&str>) -> Self {
-        let file = config_dir.join(FILE);
-        let stored_code = match std::fs::read_to_string(&file) {
-            Ok(text) => match serde_json::from_str::<Stored>(&text) {
-                Ok(s) => Some(s.code),
-                Err(e) => {
-                    // Only the position: serde's message can quote the file (the code).
-                    log::warn!(
-                        "build file is invalid (line {}, column {}), ignoring it",
-                        e.line(),
-                        e.column()
-                    );
-                    None
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                log::warn!("build file unreadable, ignoring it: {e}");
-                None
-            }
-        };
+    pub fn load(config_dir: &Path) -> Self {
+        // No build before the active profile is pushed (`Gear::push_to_builds`), which
+        // restores its saved price.
         let price_file = config_dir.join(PRICE_FILE);
         let saved = load_prices(&price_file);
-        let hash = stored_code.as_deref().map(pricing::code_hash);
-        let cost = saved.current(None, hash.as_deref(), league);
         Self {
-            file,
-            stored_code: Mutex::new(stored_code),
+            character: Mutex::new(None),
+            stored_code: Mutex::new(None),
             current: Mutex::new(None),
             overlay: Mutex::new(None),
             targets: Mutex::new((Vec::new(), String::new())),
@@ -167,7 +149,7 @@ impl Builds {
             live: Mutex::new(None),
             live_built: Mutex::new(None),
             generation: AtomicU64::new(0),
-            cost: Mutex::new(cost),
+            cost: Mutex::new(None),
             gear_cost: Mutex::new(None),
             price_file,
             saved: Mutex::new(saved),
@@ -239,6 +221,26 @@ impl Builds {
         current
     }
 
+    /// Runs `f` on the captured gear's last price in `league`, without copying it when this
+    /// session already holds it (the inventory icons read it on every show).
+    pub(crate) fn with_gear_cost<R>(
+        &self,
+        league: Option<&str>,
+        f: impl FnOnce(&pricing::BuildCost) -> R,
+    ) -> Option<R> {
+        {
+            let cost = lock(&self.gear_cost);
+            if let (Some(c), Some(league)) = (cost.as_ref(), league)
+                && c.league
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(league))
+            {
+                return Some(f(c));
+            }
+        }
+        self.current_gear_cost(league).as_ref().map(f)
+    }
+
     /// The captured items (and the slots marked empty) of the active character.
     pub(crate) fn gear_items(&self) -> Option<(GearItems, Vec<String>)> {
         lock(&self.overlay)
@@ -300,6 +302,41 @@ impl Builds {
         lock(&self.stored_code).is_some()
     }
 
+    /// The active profile or its build changed (`Gear::push_to_builds`): its own code
+    /// becomes the build, or none. Returns whether the build changed; the caller then runs
+    /// [`after_switch`].
+    pub(crate) fn set_profile(&self, character: Option<String>, code: Option<String>) -> bool {
+        let mut active = lock(&self.character);
+        let moved = *active != character;
+        *active = character;
+        // A profile change always starts over (its own price, edits and live tree), even
+        // when two profiles hold the same code.
+        if moved {
+            *lock(&self.stored_code) = None;
+            *lock(&self.current) = None;
+        }
+        self.put_code(code) || moved
+    }
+
+    /// The active profile's name, when there is one.
+    pub(crate) fn character(&self) -> Option<String> {
+        lock(&self.character).clone()
+    }
+
+    /// Makes `code` the build in memory. Returns whether it changed.
+    fn put_code(&self, code: Option<String>) -> bool {
+        let mut stored = lock(&self.stored_code);
+        if *stored == code {
+            return false;
+        }
+        *stored = code;
+        *lock(&self.current) = None;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *lock(&self.composed) = None;
+        *lock(&self.cost) = None;
+        true
+    }
+
     /// The imported build, decoding the saved code the first time.
     async fn imported(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();
@@ -309,7 +346,14 @@ impl Builds {
         let Some(code) = lock(&self.stored_code).clone() else {
             return Ok(None);
         };
-        match decode(code).await {
+        let result = decode(code.clone()).await;
+        // Another character (or an import) may have replaced the code meanwhile: the
+        // result is kept only for the code still in use, never put on another character.
+        let mut stored = lock(&self.stored_code);
+        if stored.as_deref() != Some(code.as_str()) {
+            return Ok(None);
+        }
+        match result {
             Ok(build) => {
                 *lock(&self.current) = Some(build.clone());
                 Ok(Some(build))
@@ -317,7 +361,7 @@ impl Builds {
             Err(e) => {
                 // A saved code that no longer decodes (e.g. a format change) is dropped
                 // from memory; the player imports again.
-                *lock(&self.stored_code) = None;
+                *stored = None;
                 Err(e)
             }
         }
@@ -515,38 +559,65 @@ async fn decode(code: String) -> Result<Arc<build::Build>, String> {
         .map_err(|e| format!("could not read the build code: {e}"))
 }
 
-/// Writes `build.json` atomically (temp file + rename).
-fn save(file: &Path, code: &str) -> std::io::Result<()> {
-    let json = serde_json::to_string(&Stored {
-        code: code.to_string(),
-    })
-    .map_err(std::io::Error::other)?;
-    write_atomic(file, &json)
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
-fn remove(file: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+/// What follows a change of the build in memory (an import, a pick, a removal or another
+/// character): the price of the new build in the current league comes back, its local
+/// edits are put on it, and the features that read the build forget the old one. An
+/// import or a removal (`fresh`, with the character it was for, read when the build was
+/// linked) also starts the live passive tree over for that character.
+pub(crate) fn after_switch(state: &State, fresh: Option<Option<&str>>) {
+    let builds = &state.builds;
+    if let Some(character) = fresh {
+        crate::passives::on_import(state, character);
+    } else {
+        // The live tree is recomputed for the character in use on the next read.
+        builds.set_live_nodes(None);
     }
+    let league = state.pricer.current_league();
+    let restored =
+        lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
+    *lock(&builds.cost) = restored;
+    state.crafting.on_build_changed();
+    state.targets.push_to_builds(state);
 }
 
 /// The active build, or `None` when none was imported.
 #[tauri::command]
 pub async fn get_build(
     state: tauri::State<'_, Arc<State>>,
-) -> Result<Option<build::BuildSummary>, String> {
+) -> Result<Option<OwnedSummary>, String> {
     let state = state.inner().clone();
-    Ok(state.builds.active().await?.map(|b| {
-        let mut summary = b.summary();
-        // Gems the player added by hand show as one more skill group.
-        summary.skill_groups.extend(
-            state
-                .targets
-                .gem_group(&state.builds.build_key().unwrap_or_default()),
-        );
-        summary
-    }))
+    state.gear.resync(&state);
+    let owner = state.builds.character();
+    let Some(b) = state.builds.active().await? else {
+        return Ok(None);
+    };
+    // The profile changed while the build was decoded: not this one's.
+    if state.builds.character() != owner {
+        return Ok(None);
+    }
+    let mut summary = b.summary();
+    // Gems the player added by hand show as one more skill group.
+    summary.skill_groups.extend(
+        state
+            .targets
+            .gem_group(&state.builds.build_key().unwrap_or_default()),
+    );
+    Ok(Some(OwnedSummary { owner, summary }))
+}
+
+/// A build summary with the profile it belongs to (`owner`), so the overlay shows it only
+/// for that profile (change `character-profiles`).
+#[derive(Debug, Serialize)]
+pub struct OwnedSummary {
+    pub owner: Option<String>,
+    #[serde(flatten)]
+    pub summary: build::BuildSummary,
 }
 
 /// Why an import failed: the English message, and the same as a code for the overlay's
@@ -571,13 +642,16 @@ impl From<String> for ImportError {
 pub async fn import_build(
     state: tauri::State<'_, Arc<State>>,
     code: String,
-) -> Result<build::BuildSummary, ImportError> {
+) -> Result<OwnedSummary, ImportError> {
     let state = state.inner().clone();
     let builds = &state.builds;
     if builds.busy.swap(true, Ordering::SeqCst) {
         return Err(busy_error(builds));
     }
     let _busy = BusyGuard(&builds.busy);
+    // The profile the player imports for, read before the decode: a switch meanwhile never
+    // puts this code on another character.
+    let character = builds.character();
     let code = code.trim().to_string();
     let to_decode = code.clone();
     let decoded = tauri::async_runtime::spawn_blocking(move || build::decode(&to_decode))
@@ -588,29 +662,99 @@ pub async fn import_build(
             message: format!("could not read the build code: {e}"),
             text: Some(e.text()),
         })?;
-    let file = builds.file.clone();
-    let to_save = code.clone();
-    tauri::async_runtime::spawn_blocking(move || save(&file, &to_save))
-        .await
-        .map_err(|e| format!("could not save the build: {e}"))?
-        .map_err(|e| format!("could not save the build: {e}"))?;
     let summary = decoded.summary();
+    // Saved on that profile only, while it is still the active one.
+    let Some(name) = character.clone() else {
+        return Err("pick your character first".to_string().into());
+    };
+    let saved = state.gear.set_build(
+        &state,
+        &name,
+        Some(domain::capture::ProfileBuild {
+            code: code.clone(),
+            label: Some(summary.label()),
+            saved_at: now(),
+        }),
+    );
+    if !saved {
+        return Err(
+            "could not save the build: the character changed or the code is too big"
+                .to_string()
+                .into(),
+        );
+    }
+    {
+        let stored = lock(&builds.stored_code);
+        if stored.as_deref() == Some(code.as_str()) {
+            *lock(&builds.current) = Some(decoded);
+            builds.generation.fetch_add(1, Ordering::SeqCst);
+        }
+    }
     // The same build imported again gets its saved price of the current league back.
-    let league = state.pricer.current_league();
-    *lock(&builds.stored_code) = Some(code);
-    *lock(&builds.current) = Some(decoded);
-    builds.generation.fetch_add(1, Ordering::SeqCst);
-    *lock(&builds.composed) = None;
-    crate::passives::on_import(&state);
-    let restored =
-        lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
-    *lock(&builds.cost) = restored;
-    state.crafting.on_build_changed();
-    state.targets.push_to_builds(&state);
-    Ok(summary)
+    after_switch(&state, Some(character.as_deref()));
+    Ok(OwnedSummary {
+        owner: character,
+        summary,
+    })
 }
 
-/// Forgets the active build and deletes `build.json`.
+/// "Copy a build from another character" (change `character-profiles`): every other
+/// profile's build (owner, league, date) and the archived ones from before profiles. Only on
+/// the player's click; a build saved without a label is decoded once to make it.
+#[tauri::command]
+pub async fn list_builds(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<Vec<domain::capture::BuildSource>, String> {
+    let state = state.inner().clone();
+    let unlabelled = state.gear.unlabelled();
+    if !unlabelled.is_empty() {
+        let labels = tauri::async_runtime::spawn_blocking(move || {
+            unlabelled
+                .into_iter()
+                .map(|(id, code)| {
+                    // A code that no longer decodes still gets a label, so it is tried once.
+                    let label = build::decode(&code)
+                        .map_or_else(|_| "?".to_string(), |b| b.summary().label());
+                    (id, label)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|e| format!("could not read the saved builds: {e}"))?;
+        state.gear.set_labels(labels);
+    }
+    Ok(state.gear.copy_sources())
+}
+
+/// The player copies build `id` (from [`list_builds`]) to the ACTIVE profile: it becomes
+/// that profile's own copy. Refused with no active profile.
+#[tauri::command]
+pub async fn choose_build(
+    state: tauri::State<'_, Arc<State>>,
+    id: String,
+) -> Result<Option<OwnedSummary>, String> {
+    let state = state.inner().clone();
+    let builds = &state.builds;
+    if builds.busy.swap(true, Ordering::SeqCst) {
+        return Err(busy_message(builds));
+    }
+    let _busy = BusyGuard(&builds.busy);
+    let Some(name) = builds.character() else {
+        return Err("pick your character first".into());
+    };
+    if !state.gear.copy_build(&state, &name, &id) {
+        return Err("that build is no longer saved".into());
+    }
+    // A new build for this character: its live tree starts over, as on an import.
+    after_switch(&state, Some(Some(name.as_str())));
+    let owner = builds.character();
+    Ok(builds.active().await?.map(|b| OwnedSummary {
+        owner,
+        summary: b.summary(),
+    }))
+}
+
+/// The active profile no longer has a build.
 #[tauri::command]
 pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
     let state = state.inner().clone();
@@ -619,19 +763,11 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
         return Err(busy_message(builds));
     }
     let _busy = BusyGuard(&builds.busy);
-    let file = builds.file.clone();
-    tauri::async_runtime::spawn_blocking(move || remove(&file))
-        .await
-        .map_err(|e| format!("could not remove the build: {e}"))?
-        .map_err(|e| format!("could not remove the build: {e}"))?;
-    *lock(&builds.stored_code) = None;
-    *lock(&builds.current) = None;
-    builds.generation.fetch_add(1, Ordering::SeqCst);
-    *lock(&builds.composed) = None;
-    *lock(&builds.cost) = None;
-    crate::passives::on_import(&state);
-    state.crafting.on_build_changed();
-    state.targets.push_to_builds(&state);
+    let character = builds.character();
+    if let Some(name) = &character {
+        state.gear.set_build(&state, name, None);
+    }
+    after_switch(&state, Some(character.as_deref()));
     Ok(())
 }
 
@@ -688,17 +824,16 @@ pub async fn get_build_cost(
     })
 }
 
-/// The league prices are for: the one set, else poe2scout's current one (asking it when
-/// not known yet). `None` when poe2scout is down and no league is set.
+/// The league prices are for: the one set, else the blank setting's league (asking for it
+/// when not known yet). `None` when no league is set and none is decidable (the league
+/// lists unavailable or empty): never a cached snapshot's league.
 pub(crate) async fn current_league(state: &State) -> Option<String> {
     if let Some(league) = state.pricer.current_league() {
         return Some(league);
     }
-    let rates = state.pricer.rates_snapshot().await;
-    state
-        .pricer
-        .current_league()
-        .or_else(|| rates.map(|r| r.league.clone()))
+    // Refreshes `detected` when due; the snapshot itself is not a league source.
+    let _ = state.pricer.rates_snapshot().await;
+    state.pricer.current_league()
 }
 
 /// Prices the active build. Only the "Price this build" (`mode` all, the default) and
@@ -795,6 +930,8 @@ async fn run_price(
         return Err("There are no items to price".into());
     }
     let key = builds.key_of(set);
+    // The character whose gear this run prices (the active one may change meanwhile).
+    let character = state.gear.active_name();
     let options = pricing::BuildCostOptions {
         trade_enabled: state.settings().trade_enabled,
     };
@@ -845,6 +982,13 @@ async fn run_price(
         match set {
             PriceSet::Build => *lock(&builds.cost) = Some(cost.clone()),
             PriceSet::Gear => *lock(&builds.gear_cost) = Some(cost.clone()),
+        }
+        // The captured items' own prices (Wealth's gear value), kept per slot and item:
+        // a run of the captured gear, or of the build when the captured gear is the build.
+        if (set == PriceSet::Gear || !builds.has_code())
+            && let Some(character) = &character
+        {
+            state.gear.record_run_prices(character, &cost, false);
         }
         if let Some(key) = key {
             let text = {

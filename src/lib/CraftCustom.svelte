@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
   import Hint from "./Hint.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount, tick } from "svelte";
@@ -116,8 +117,12 @@
   });
 
   let family = $state("");
-  const addRune = (e: ItemEffect) => (custom.effects = addEffect(custom.effects, e));
-  const removeRune = (i: number) => (custom.effects = custom.effects.filter((_, j) => j !== i));
+  const addRune = (e: ItemEffect) => {
+    custom.effects = addEffect(custom.effects, e);
+  };
+  const removeRune = (i: number) => {
+    custom.effects = custom.effects.filter((_, j) => j !== i);
+  };
 
   function pickBase(name: string, itemClass: string) {
     if (custom.base !== name) custom.stats = [];
@@ -208,7 +213,7 @@
       </label>
       <label class="field ilvl">
         {t("craft.custom.ilvl")}
-        <input type="number" min="1" max="100" step="1" bind:value={custom.level} aria-invalid={!levelValid} />
+        <NumberField min={1} max={100} empty="previous" size={3} bind:value={() => custom.level, (v) => (custom.level = v ?? custom.level)} aria-invalid={!levelValid} />
       </label>
     </div>
 

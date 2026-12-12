@@ -32,6 +32,9 @@ pub enum Event {
     /// select screen (not on a zone change). The log never names the character picked
     /// afterwards, so whatever was known about the previous one is stale from here on.
     CharacterSelect,
+    /// `***** LOG FILE OPENING *****`: the game client started (a new session; whoever
+    /// played before is unknown until the player picks or the log names a character).
+    ClientOpened,
     /// `Successfully allocated passive skill id: <id>, name: <name>`: a passive of the
     /// character tree or of the atlas tree (the line does not say which) was allocated in
     /// this session. `at` is the log's own time stamp (`YYYY/MM/DD HH:MM:SS`, local time),
@@ -50,16 +53,25 @@ pub enum Event {
     /// `: <name> has been slain.`: a character died. The log writes it for every player in
     /// the area, so the reader must compare `character` with the one that is playing.
     Death { character: String },
+    /// `: <name> has joined the area.` / `: <name> has left the area.`: another player is
+    /// (or was) in the area, so the session is not solo. Only a one-way tag of the name is
+    /// kept ([`crate::player_tag`]): other players' names are never stored.
+    OtherPlayer { tag: u64 },
 }
 
 /// Parses one line (with or without the trailing `\r\n`). `None` for lines that carry no
 /// event.
 pub fn parse_line(line: &str) -> Option<Event> {
-    let message = message(line.trim_end_matches(['\r', '\n']));
+    let line = line.trim_end_matches(['\r', '\n']);
+    if log_opening(line) {
+        return Some(Event::ClientOpened);
+    }
+    let message = message(line);
     if let Some(system) = message.strip_prefix(": ") {
         return level_up(system)
             .or_else(|| entered(system))
-            .or_else(|| slain(system));
+            .or_else(|| slain(system))
+            .or_else(|| other_player(system));
     }
     scene(message)
         .or_else(|| generating(message))
@@ -99,7 +111,7 @@ fn passive(message: &str, line: &str) -> Option<Event> {
 }
 
 /// The `YYYY/MM/DD HH:MM:SS` the line starts with; empty when it has none.
-fn time_stamp(line: &str) -> String {
+pub(crate) fn time_stamp(line: &str) -> String {
     let Some(head) = line.get(..19) else {
         return String::new();
     };
@@ -109,6 +121,18 @@ fn time_stamp(line: &str) -> String {
         other => b == *other,
     });
     if ok { head.to_owned() } else { String::new() }
+}
+
+/// `YYYY/MM/DD HH:MM:SS ***** LOG FILE OPENING *****` (or the marker alone): written by the
+/// client itself when it starts, with no `[... Client ...]` header, so no chat line has it.
+fn log_opening(line: &str) -> bool {
+    const MARK: &str = "***** LOG FILE OPENING *****";
+    let rest = if time_stamp(line).is_empty() {
+        line
+    } else {
+        &line[19..]
+    };
+    rest.trim() == MARK
 }
 
 fn login_server(message: &str) -> Option<Event> {
@@ -151,6 +175,21 @@ fn slain(text: &str) -> Option<Event> {
     })
 }
 
+/// `<name> has joined the area.` / `<name> has left the area.`
+fn other_player(text: &str) -> Option<Event> {
+    let name = text
+        .strip_suffix(" has joined the area.")
+        .or_else(|| text.strip_suffix(" has left the area."))?;
+    let valid = !name.is_empty()
+        && name.chars().count() <= 40
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    valid.then(|| Event::OtherPlayer {
+        tag: crate::identity::player_tag(name),
+    })
+}
+
 fn level_up(text: &str) -> Option<Event> {
     let (head, level) = text.rsplit_once(" is now level ")?;
     let level: u32 = level.trim().parse().ok()?;
@@ -159,11 +198,14 @@ fn level_up(text: &str) -> Option<Event> {
         && character
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
-    // Classes and ascendancies: "Monk", "Blood Mage", "Acolyte of Chayula". Words of
-    // letters joined by single spaces.
-    let valid_class = class
-        .split(' ')
-        .all(|word| !word.is_empty() && word.chars().all(char::is_alphabetic));
+    // Classes and ascendancies: "Monk", "Blood Mage", "Acolyte of Chayula",
+    // "Master-at-Arms". Words of letters (hyphens inside a word) joined by single spaces.
+    let valid_class = class.split(' ').all(|word| {
+        !word.is_empty()
+            && !word.starts_with('-')
+            && !word.ends_with('-')
+            && word.chars().all(|c| c.is_alphabetic() || c == '-')
+    });
     if !valid_name || !valid_class || !(1..=100).contains(&level) {
         return None;
     }
@@ -237,6 +279,32 @@ mod tests {
     }
 
     #[test]
+    fn other_players_are_a_tag_never_a_name() {
+        let tag = crate::identity::player_tag("Party_Pal");
+        assert_eq!(
+            parse_line(&format!("{H} : Party_Pal has joined the area.\r\n")),
+            Some(Event::OtherPlayer { tag })
+        );
+        assert_eq!(
+            parse_line(&format!("{H} : Party_Pal has left the area.")),
+            Some(Event::OtherPlayer { tag })
+        );
+        let debug = format!(
+            "{:?}",
+            parse_line(&format!("{H} : Party_Pal has joined the area."))
+        );
+        assert!(!debug.contains("Party_Pal"), "{debug}");
+        for line in [
+            "#Global: Party_Pal has joined the area.",
+            "Someone: Party_Pal has joined the area.",
+            ": Two Words has joined the area.",
+            ": Party_Pal has joined the area",
+        ] {
+            assert_eq!(parse_line(&format!("{H} {line}")), None, "{line}");
+        }
+    }
+
+    #[test]
     fn level_up() {
         assert_eq!(
             parse_line(&format!("{H} : Test_Char (Monk) is now level 12\r\n")),
@@ -255,6 +323,8 @@ mod tests {
             "Blood Mage",
             "Smith of Kitava",
             "Gemling Legionnaire",
+            "Master at Arms",
+            "Master-at-Arms",
         ] {
             assert_eq!(
                 parse_line(&format!("{H} : Test_Char ({class}) is now level 40")),
@@ -266,7 +336,15 @@ mod tests {
                 "{class}"
             );
         }
-        for class in [" Blood Mage", "Blood Mage ", "Blood  Mage", "", "Mage2"] {
+        for class in [
+            " Blood Mage",
+            "Blood Mage ",
+            "Blood  Mage",
+            "",
+            "Mage2",
+            "-Mage",
+            "Mage-",
+        ] {
             assert_eq!(
                 parse_line(&format!("{H} : Test_Char ({class}) is now level 40")),
                 None,
@@ -319,6 +397,24 @@ mod tests {
             // Chat and whispers cannot fake it.
             format!("{H} #Global: Async connecting to sao.login.pathofexile2.com:21271"),
             format!("{H} Someone: Async connecting to sao.login.pathofexile2.com:21271"),
+        ] {
+            assert_eq!(parse_line(&line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn client_start_marker() {
+        for line in [
+            "2026/12/11 19:00:00 ***** LOG FILE OPENING *****\r\n",
+            "***** LOG FILE OPENING *****",
+        ] {
+            assert_eq!(parse_line(line), Some(Event::ClientOpened), "{line}");
+        }
+        for line in [
+            format!("{H} #Global: ***** LOG FILE OPENING *****"),
+            format!("{H} : ***** LOG FILE OPENING *****"),
+            format!("{H} ***** LOG FILE OPENING *****"),
+            "2026/12/11 19:00:00 ***** LOG FILE OPENING ***** extra".into(),
         ] {
             assert_eq!(parse_line(&line), None, "{line}");
         }

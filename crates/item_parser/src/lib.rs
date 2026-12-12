@@ -157,7 +157,79 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
         }
     }
 
+    split_magic_name(&mut item);
     Ok(item)
+}
+
+/// A magic item's text has no base line: its one name line is "<prefix> <Base> <suffix>".
+/// Advanced text names the affixes, so the base is that line without them, and the line
+/// becomes the item's name. Simple text has no affix names: the line stays the base, as
+/// the game wrote it (consumers that need the base look for a known base inside it).
+fn split_magic_name(item: &mut Item) {
+    if item.rarity != Rarity::Magic || item.name.is_some() {
+        return;
+    }
+    let affix = |kind: ModKind| {
+        item.modifiers
+            .iter()
+            .filter(|m| m.kind == kind)
+            .filter_map(|m| m.name.as_deref())
+            .map(str::trim)
+            .find(|n| !n.is_empty())
+    };
+    let line = item.base_type.trim();
+    let mut base = line;
+    if let Some(prefix) = affix(ModKind::Prefix)
+        && let Some(rest) = base.strip_prefix(prefix)
+        && rest.starts_with(' ')
+    {
+        base = rest.trim_start();
+    }
+    if let Some(suffix) = affix(ModKind::Suffix)
+        && let Some(rest) = base.strip_suffix(suffix)
+        && rest.ends_with(' ')
+    {
+        base = rest.trim_end();
+    }
+    if base.len() < line.len() && !base.is_empty() {
+        let base = base.to_string();
+        item.name = Some(line.to_string());
+        item.base_type = base;
+    }
+}
+
+/// The base of a magic item whose name line [`parse`] could not split (simple text, which
+/// names no affixes): the longest run of whole words of the line that `is_base` knows, as
+/// "Gauze Wraps" in "Glinting Gauze Wraps of Skill". Takes it as `base_type` and the line as
+/// `name`; `false` (item unchanged) when the item is not such a magic item or no run is a
+/// known base.
+pub fn resolve_magic_base(item: &mut Item, is_base: impl Fn(&str) -> bool) -> bool {
+    if item.rarity != Rarity::Magic || item.name.is_some() {
+        return false;
+    }
+    let line = item.base_type.trim().to_string();
+    let words: Vec<&str> = line.split(' ').filter(|w| !w.is_empty()).collect();
+    let mut best: Option<String> = None;
+    for start in 0..words.len() {
+        for end in (start + 1..=words.len()).rev() {
+            let run = words[start..end].join(" ");
+            if best.as_ref().is_some_and(|b| b.len() >= run.len()) {
+                break;
+            }
+            if is_base(&run) {
+                best = Some(run);
+                break;
+            }
+        }
+    }
+    let Some(base) = best else {
+        return false;
+    };
+    if base != line {
+        item.name = Some(line);
+    }
+    item.base_type = base;
+    true
 }
 
 fn parse_header(header: &[&str]) -> Result<Item, ParseError> {

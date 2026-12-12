@@ -41,6 +41,7 @@
   --pad-x: 14px;
   --pad-y: 10px;
 
+  /* Nearly square corners, as on the site (change overlay-site-visual): cards 4 px, buttons 3 px. */
   --radius-sm: 3px;
   --radius: 4px;
   --radius-lg: 4px;
@@ -111,6 +112,47 @@
   --r-currency: #dcc894;
 
   --dur: 0.2s;
+
+  /* One visual language (change overlay-visual-consistency): the anatomy of the guide's map pill,
+     shared by the overlay's rows, cards, tiles, chips and icon actions (src/lib/ui/) and by the
+     mini HUD's pills (Hud.svelte, GuidePill.svelte). A dark surface, a thin border, round corners,
+     a leading icon, a bright title over a muted detail, icon-only actions on the right. */
+  --ui-surface: linear-gradient(180deg, var(--surface-2), var(--surface));
+  --ui-surface-flat: var(--surface);
+  --ui-surface-hot: var(--surface-active);
+  --ui-border: var(--line-strong);
+  --ui-border-soft: var(--line);
+  --ui-border-hot: var(--primary);
+  --ui-radius: var(--radius);
+  /* The site has no round pills: the HUD's pills, the icon actions and the chips take the card's corner. */
+  --ui-radius-pill: var(--radius);
+  --ui-radius-tag: 0;
+  --ui-pad-y: 6px;
+  --ui-pad-x: 10px;
+  --ui-gap: 8px;
+  --ui-stack: 6px;
+  --ui-title-fs: var(--fs-sm);
+  --ui-detail-fs: var(--fs-xs);
+  --ui-title: var(--text);
+  --ui-detail: var(--text-muted);
+  --ui-icon: 18px;
+  --ui-action: 24px;
+
+  /* The site's section divider (.section::before/::after): a gold rule that fades out, with a
+     diamond where it starts. Background layers only, so any heading can wear it. The diamond is an
+     SVG (fill --bg-solid, stroke --primary: data URIs cannot read tokens). */
+  --ui-rule-diamond: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M4.5 .7 8.3 4.5 4.5 8.3 .7 4.5z' fill='%230e0c0a' stroke='%23c9a25a'/%3E%3C/svg%3E")
+    left bottom / 9px 9px no-repeat;
+  --ui-rule-line: linear-gradient(90deg, var(--primary), var(--line-strong) 55%, transparent) left 4px bottom 4px / 100% 1px
+    no-repeat;
+  --ui-rule: var(--ui-rule-diamond), var(--ui-rule-line);
+  --ui-rule-pad: 11px;
+
+  /* The site's tag (.tag, .tag-launch): Cinzel caps with wide tracking, square corners. */
+  --ui-tag-font: var(--font-display);
+  --ui-tag-tracking: 0.08em;
+  --ui-tag-case: uppercase;
+  --ui-tag-weight: 700;
 }
 
 /*
@@ -123,6 +165,8 @@
 :root:lang(pt-BR),
 :root:lang(es),
 :root:lang(ru) {
+  /* Palatino caps in bold read much heavier than Cinzel's: tags take the regular weight. */
+  --ui-tag-weight: 400;
   --font-display: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --font-ui: "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", Georgia, serif;
 }
@@ -147,8 +191,18 @@
 :root:lang(ja) h3,
 :root:lang(ko) h1,
 :root:lang(ko) h2,
-:root:lang(ko) h3 {
+:root:lang(ko) h3,
+:root:lang(zh-CN) button,
+:root:lang(ja) button,
+:root:lang(ko) button {
   letter-spacing: 0;
+}
+/* The site turns caps and tracking off for CJK tags too. */
+:root:lang(zh-CN),
+:root:lang(ja),
+:root:lang(ko) {
+  --ui-tag-tracking: 0;
+  --ui-tag-case: none;
 }
 
 /* Global base in a layer: any component rule wins over it, whatever its specificity. */
@@ -188,9 +242,9 @@ h2 {
 }
 h3 {
   margin-top: var(--space-3);
-  padding-bottom: 4px;
+  padding-bottom: var(--ui-rule-pad);
   font-size: var(--fs-md);
-  background: linear-gradient(90deg, var(--primary), transparent) bottom left / 100% 1px no-repeat;
+  background: var(--ui-rule);
 }
 h4 {
   font-size: var(--fs-sm);
@@ -217,7 +271,10 @@ button {
   gap: 5px;
   padding: 3px 10px;
   font: inherit;
+  font-family: var(--font-display);
   font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.03em;
   line-height: 1.3;
   color: var(--text);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
@@ -254,11 +311,17 @@ button.primary:hover:not(:disabled) {
 button.link,
 .link {
   padding: 2px 8px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  letter-spacing: 0;
   font-size: var(--fs-xs);
   color: var(--link-fg);
 }
 button.text {
   padding: 0 2px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  letter-spacing: 0;
   color: var(--link-fg);
   background: none;
   border-color: transparent;

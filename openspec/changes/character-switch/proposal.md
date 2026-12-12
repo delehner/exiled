@@ -1,3 +1,5 @@
+> **Substituída em parte pela change `character-profiles`** (perfil por personagem e liga em `profiles.json`, sem build "sem personagem", sem oferta automática de builds salvas, estado neutro sem perfil confirmado). Onde esta change contradiz aquela, vale aquela.
+
 ## Why
 
 Bug do Denilson: ao trocar de um Mercenary nível 11 para um Witch Hunter nível 96, a linha do overlay continuou mostrando "Level 11 • Mercenary". O `Client.txt` nunca diz qual personagem foi escolhido na tela de seleção: só traz `: <nome> (<classe>) is now level <n>` numa subida de nível. O app guardava o último desses para sempre. Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do handbook).

@@ -1,0 +1,1093 @@
+//! The event → prompt mapping, fed with synthetic `Client.txt` lines (no real names or
+//! chat): `log_watcher` parses them as the app does.
+
+use super::*;
+use domain::GuideStep;
+
+const H: &str = "2026/12/01 20:00:00 1000 abcd1234 [INFO Client 77]";
+
+fn line(text: &str) -> String {
+    format!("{H} {text}")
+}
+
+/// The shell's conversion (`src-tauri/src/active_guide.rs`, `signal`).
+fn signal(event: log_watcher::Event) -> Option<Signal> {
+    use log_watcher::Event as E;
+    match event {
+        E::ZoneEntered { area } => Some(Signal::Zone(area)),
+        E::LevelUp { level, class, .. } => Some(Signal::Level { level, class }),
+        E::PassiveAllocated { .. } => Some(Signal::Allocated),
+        E::PassiveUnallocated { .. } => Some(Signal::Unallocated),
+        E::CharacterSelect | E::ClientOpened => Some(Signal::Login),
+        E::AreaGenerated { .. } | E::Death { .. } | E::OtherPlayer { .. } => None,
+    }
+}
+
+struct Run {
+    guide: ActiveGuide,
+    cfg: Config,
+    now: u64,
+    build: Vec<GuideStep>,
+    /// Whether the prompts made are shown (the HUD was free).
+    show: bool,
+}
+
+impl Run {
+    fn new() -> Self {
+        Self {
+            guide: ActiveGuide::new(),
+            cfg: Config::default(),
+            now: 1_000,
+            build: Vec::new(),
+            show: true,
+        }
+    }
+
+    /// Feeds lines as live log lines, `step` seconds apart; the prompts they produced.
+    fn live(&mut self, lines: &[&str]) -> Vec<Prompt> {
+        self.feed(lines, true)
+    }
+
+    fn backfill(&mut self, lines: &[&str]) -> Vec<Prompt> {
+        self.feed(lines, false)
+    }
+
+    fn feed(&mut self, lines: &[&str], live: bool) -> Vec<Prompt> {
+        let mut out = Vec::new();
+        for l in lines {
+            self.now += 5;
+            let Some(event) = log_watcher::parse_line(&line(l)) else {
+                continue;
+            };
+            let Some(s) = signal(event) else { continue };
+            let made = self
+                .guide
+                .observe(&s, self.now, live, &self.cfg, &self.build);
+            // As the HUD does: each prompt is shown (starting its cooldown).
+            if self.show {
+                for p in &made {
+                    self.guide.shown(p, self.now);
+                }
+            }
+            out.extend(made);
+        }
+        out
+    }
+}
+
+fn kinds(prompts: &[Prompt]) -> Vec<&'static str> {
+    prompts
+        .iter()
+        .map(|p| match p.body {
+            Body::Zone { .. } => "zone",
+            Body::Town { .. } => "town",
+            Body::LevelUp { .. } => "level",
+            Body::Trial { .. } => "trial",
+            Body::Reward { .. } => "reward",
+            Body::SkippedSide { .. } => "side",
+            Body::Waypoint { .. } => "waypoint",
+            Body::Passives { .. } => "passives",
+            Body::Map { .. } => "map",
+            Body::Content { .. } => "content",
+        })
+        .collect()
+}
+
+#[test]
+fn entering_a_campaign_zone_shows_its_step() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].category, Category::Zone);
+    assert!(p[0].guide);
+    assert_eq!(
+        p[0].body,
+        Body::Zone {
+            area: "Clearfell".into(),
+            act: 1,
+            task: Some(Task::Boss {
+                name: "Beira of the Rotten Pack".into()
+            }),
+            waypoint: true,
+            next: Some("The Grelwood".into()),
+        }
+    );
+}
+
+#[test]
+fn the_scene_line_matches_too_and_case_and_spaces_do_not_matter() {
+    let mut r = Run::new();
+    let p = r.live(&["[SCENE] Set Source [  the   GRELWOOD ]"]);
+    assert_eq!(kinds(&p), ["zone"]);
+}
+
+#[test]
+fn unknown_areas_and_hideouts_show_nothing() {
+    let mut r = Run::new();
+    assert!(
+        r.live(&[": You have entered Some Made Up Place."])
+            .is_empty()
+    );
+    assert!(r.live(&[": You have entered Felled Hideout."]).is_empty());
+    assert!(r.live(&["[SCENE] Set Source [(null)]"]).is_empty());
+}
+
+/// PoE 2 1.0 (change `poe2-1-0-compat`): Acts 5 and 6 replace the interludes. A zone the
+/// data does not have yet, and a zone of the old interludes, show nothing: no prompt, no
+/// place card, and the step of the zone left behind is no longer relevant (no stale pill).
+#[test]
+fn an_act_5_or_6_zone_not_in_the_data_shows_nothing_and_ends_the_last_step() {
+    let mut r = Run::new();
+    let p = r.live(&[
+        ": Test_Char (Duelist) is now level 50",
+        ": You have entered Isle of Kin.",
+    ]);
+    let zone = p
+        .iter()
+        .find(|x| kinds(std::slice::from_ref(x)) == ["zone"])
+        .cloned();
+    let zone = zone.expect("act 4 zone step");
+    assert!(r.guide.relevant(&zone));
+    for area in [
+        "Some Act Five Zone",
+        "The Khari Bazaar",
+        "Scorched Farmlands",
+    ] {
+        let p = r.live(&[&format!(": You have entered {area}.")]);
+        assert!(p.is_empty(), "{area}: {:?}", kinds(&p));
+        assert!(!r.guide.relevant(&zone), "{area}: stale step");
+        let v = r.guide.view();
+        assert_eq!(v.area.as_deref(), Some(area));
+        assert!(v.place.is_none(), "{area}");
+        assert!(v.zones.iter().all(|z| !z.current), "{area}");
+        assert!(v.act.is_none_or(|a| a <= 4), "{area}");
+    }
+}
+
+#[test]
+fn the_backfill_updates_the_state_but_never_prompts() {
+    let mut r = Run::new();
+    let p = r.backfill(&[
+        ": Test_Char (Warrior) is now level 3",
+        ": You have entered Clearfell.",
+        ": Test_Char (Warrior) is now level 4",
+        ": You have entered The Grelwood.",
+    ]);
+    assert!(p.is_empty());
+    let v = r.guide.view();
+    assert_eq!(v.act, Some(1));
+    assert_eq!(v.level, Some(4));
+    let clearfell = v.zones.iter().find(|z| z.area == "Clearfell").unwrap();
+    assert!(clearfell.done && clearfell.tasks.iter().all(|t| t.done));
+    assert!(
+        v.zones
+            .iter()
+            .find(|z| z.area == "The Grelwood")
+            .unwrap()
+            .current
+    );
+    // The backfill's level-ups are not points to spend.
+    assert_eq!(v.passives_pending, 0);
+}
+
+#[test]
+fn chat_lines_never_trigger_anything() {
+    let mut r = Run::new();
+    let p = r.live(&[
+        "#Global: : You have entered Clearfell.",
+        "@From Someone: You have entered The Grelwood.",
+        "Someone: Fake (Monk) is now level 99",
+    ]);
+    assert!(p.is_empty());
+    assert_eq!(r.guide.view().area, None);
+}
+
+#[test]
+fn level_up_says_the_passive_point_and_the_build_gems_at_that_level() {
+    let mut r = Run::new();
+    r.build = vec![
+        GuideStep {
+            id: "g1".into(),
+            level: Some(4),
+            act: None,
+            kind: GuideStepKind::Gem {
+                name: "Test Bolt".into(),
+                action: GemAction::Add,
+            },
+            text: String::new(),
+            message: None,
+        },
+        GuideStep {
+            id: "g2".into(),
+            level: Some(5),
+            act: None,
+            kind: GuideStepKind::Gem {
+                name: "Later Gem".into(),
+                action: GemAction::Add,
+            },
+            text: String::new(),
+            message: None,
+        },
+    ];
+    r.backfill(&[": Test_Char (Warrior) is now level 3"]);
+    let p = r.live(&[": Test_Char (Warrior) is now level 4"]);
+    assert_eq!(
+        p[0].body,
+        Body::LevelUp {
+            level: 4,
+            points: 1,
+            gems: vec!["Test Bolt".into()]
+        }
+    );
+    assert_eq!(p[0].category, Category::Level);
+    // Without a build: only the point.
+    r.build.clear();
+    let p = r.live(&[": Test_Char (Warrior) is now level 5"]);
+    assert_eq!(
+        p[0].body,
+        Body::LevelUp {
+            level: 5,
+            points: 1,
+            gems: vec![]
+        }
+    );
+}
+
+#[test]
+fn the_first_level_line_after_a_login_is_not_a_level_up() {
+    let mut r = Run::new();
+    r.live(&[": Test_Char (Warrior) is now level 30"]);
+    let p = r.live(&[
+        "Async connecting to sao.login.pathofexile2.com:21271",
+        ": Other_Char (Ranger) is now level 12",
+    ]);
+    assert!(p.is_empty(), "{p:?}");
+}
+
+#[test]
+fn leaving_a_zone_without_its_optional_side_area_reminds_once() {
+    let mut r = Run::new();
+    r.live(&[": You have entered Clearfell."]);
+    let p = r.live(&[": You have entered The Grelwood."]);
+    assert!(kinds(&p).contains(&"side"), "{p:?}");
+    let side = p
+        .iter()
+        .find(|p| matches!(p.body, Body::SkippedSide { .. }))
+        .unwrap();
+    assert_eq!(
+        side.body,
+        Body::SkippedSide {
+            from: "Clearfell".into(),
+            side: "Mud Burrow".into()
+        }
+    );
+    // Back and forth later: not again.
+    r.now += 10_000;
+    r.live(&[": You have entered Clearfell."]);
+    let p = r.live(&[": You have entered The Grelwood."]);
+    assert!(!kinds(&p).contains(&"side"));
+}
+
+#[test]
+fn no_side_reminder_when_the_side_area_was_done() {
+    let mut r = Run::new();
+    r.live(&[
+        ": You have entered Clearfell.",
+        ": You have entered Mud Burrow.",
+        ": You have entered Clearfell.",
+    ]);
+    let p = r.live(&[": You have entered The Grelwood."]);
+    assert!(!kinds(&p).contains(&"side"), "{p:?}");
+}
+
+#[test]
+fn leaving_a_hub_asks_about_its_waypoint_once() {
+    let mut r = Run::new();
+    r.live(&[": You have entered Cemetery of the Eternals."]);
+    let p = r.live(&[": You have entered Tomb of the Consort."]);
+    assert!(
+        p.iter().any(|p| p.body
+            == Body::Waypoint {
+                area: "Cemetery of the Eternals".into()
+            }),
+        "{p:?}"
+    );
+    r.live(&[": You have entered Cemetery of the Eternals."]);
+    let p = r.live(&[": You have entered Mausoleum of the Praetor."]);
+    assert!(!kinds(&p).contains(&"waypoint"));
+}
+
+#[test]
+fn a_reward_waits_until_the_town() {
+    let mut r = Run::new();
+    r.live(&[
+        ": You have entered Hunting Grounds.",
+        ": You have entered Freythorn.",
+        ": You have entered Hunting Grounds.",
+    ]);
+    let p = r.live(&[": You have entered Clearfell Encampment."]);
+    assert!(
+        p.iter().any(|p| p.body
+            == Body::Reward {
+                npc: "Finn".into(),
+                gift: Some(Gift::SupportGem)
+            }),
+        "{p:?}"
+    );
+    // Taken (the player left the town): no more.
+    r.now += 10_000;
+    r.live(&[": You have entered Hunting Grounds."]);
+    let p = r.live(&[": You have entered Clearfell Encampment."]);
+    assert!(!kinds(&p).contains(&"reward"), "{p:?}");
+}
+
+#[test]
+fn the_town_says_where_to_go_next() {
+    let mut r = Run::new();
+    r.live(&[": You have entered The Grim Tangle."]);
+    let p = r.live(&[": You have entered Clearfell Encampment."]);
+    let town = p
+        .iter()
+        .find(|p| matches!(p.body, Body::Town { .. }))
+        .unwrap();
+    assert_eq!(
+        town.body,
+        Body::Town {
+            area: "Clearfell Encampment".into(),
+            next: Some("The Grim Tangle".into())
+        }
+    );
+}
+
+#[test]
+fn the_ascendancy_trial_opens_after_its_zone_until_the_class_ascends() {
+    let mut r = Run::new();
+    r.live(&[
+        ": Test_Char (Warrior) is now level 22",
+        ": You have entered Traitor's Passage.",
+        ": You have entered The Halani Gates.",
+    ]);
+    let p = r.live(&[": You have entered The Ardura Caravan."]);
+    assert!(
+        p.iter().any(|p| p.body
+            == Body::Trial {
+                area: "Trial of the Sekhemas".into()
+            }),
+        "{p:?}"
+    );
+    assert_eq!(
+        r.guide.view().trial.as_deref(),
+        Some("Trial of the Sekhemas")
+    );
+    // Ascended: the log names the ascendancy now.
+    r.live(&[": Test_Char (Titan) is now level 23"]);
+    assert_eq!(r.guide.view().trial, None);
+    r.now += 10_000;
+    r.live(&[": You have entered Keth."]);
+    let p = r.live(&[": You have entered The Ardura Caravan."]);
+    assert!(!kinds(&p).contains(&"trial"));
+}
+
+#[test]
+fn entering_the_trial_area_reminds_its_risk() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Trial of the Sekhemas."]);
+    assert_eq!(
+        p[0].body,
+        Body::Content {
+            area: "Trial of the Sekhemas".into(),
+            mechanic: Mechanic::Sekhemas
+        }
+    );
+}
+
+#[test]
+fn idle_in_town_nudges_only_with_something_pending_and_not_too_often() {
+    let mut r = Run::new();
+    r.backfill(&[": Test_Char (Warrior) is now level 7"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    // Nothing pending: quiet.
+    assert!(r.guide.tick(r.now + 500, &r.cfg).is_none());
+    r.live(&[
+        ": Test_Char (Warrior) is now level 8",
+        ": Test_Char (Warrior) is now level 9",
+        "Successfully allocated passive skill id: test_node1, name: Test Node",
+    ]);
+    let entered = r.now;
+    // Too early.
+    assert!(r.guide.tick(entered + 10, &r.cfg).is_none());
+    let p = r.guide.tick(entered + IDLE_SECS + 1, &r.cfg).unwrap();
+    assert_eq!(p.body, Body::Passives { points: 1 });
+    // Not shown yet (the HUD was busy): the next tick offers it again.
+    assert!(r.guide.tick(entered + IDLE_SECS + 11, &r.cfg).is_some());
+    r.guide.shown(&p, entered + IDLE_SECS + 11);
+    // Not again right away.
+    assert!(r.guide.tick(entered + IDLE_SECS + 20, &r.cfg).is_none());
+    // Out of town: never.
+    r.live(&[": You have entered Clearfell."]);
+    assert!(r.guide.tick(r.now + 10_000, &r.cfg).is_none());
+}
+
+#[test]
+fn the_same_prompt_waits_for_the_cooldown() {
+    let mut r = Run::new();
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    // Back within the cooldown: nothing.
+    assert!(r.live(&[": You have entered Clearfell."]).is_empty());
+    r.now += DEFAULT_COOLDOWN_SECS;
+    r.live(&[": You have entered Clearfell Encampment."]);
+    r.now += DEFAULT_COOLDOWN_SECS;
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+}
+
+#[test]
+fn the_cooldown_starts_only_when_a_prompt_is_shown() {
+    let mut r = Run::new();
+    r.show = false;
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    // Never shown (the HUD was busy and it went stale): it comes back.
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.show = true;
+    r.live(&[": You have entered Clearfell Encampment."]);
+    assert_eq!(kinds(&r.live(&[": You have entered Clearfell."])), ["zone"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    // Shown now: cooling down.
+    assert!(r.live(&[": You have entered Clearfell."]).is_empty());
+}
+
+#[test]
+fn categories_turned_off_stay_quiet() {
+    let mut r = Run::new();
+    r.cfg = Config {
+        zone: false,
+        level: false,
+        reminders: false,
+        maps: false,
+        ..Config::default()
+    };
+    r.backfill(&[": Test_Char (Warrior) is now level 3"]);
+    let p = r.live(&[
+        ": You have entered Clearfell.",
+        ": You have entered The Grelwood.",
+        ": Test_Char (Warrior) is now level 4",
+        ": You have entered Rustbowl.",
+        ": You have entered Twisted Domain.",
+        ": You have entered Clearfell Encampment.",
+    ]);
+    assert!(p.is_empty(), "{p:?}");
+}
+
+#[test]
+fn a_map_shows_its_notes_and_content_areas_their_reminder() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Rustbowl."]);
+    assert_eq!(p[0].category, Category::Map);
+    let Body::Map {
+        layout, boss, like, ..
+    } = &p[0].body
+    else {
+        panic!("{p:?}");
+    };
+    assert_eq!(*layout, Some(Layout::Linear));
+    assert_eq!(boss.as_deref(), Some("Gozen, Rebellious Rustlord"));
+    assert_eq!(like.as_deref(), Some("The Rust King"));
+    let p = r.live(&["[SCENE] Set Source [twisted domain]"]);
+    assert_eq!(
+        p[0].body,
+        Body::Content {
+            area: "Twisted Domain".into(),
+            mechanic: Mechanic::Breach
+        }
+    );
+}
+
+#[test]
+fn a_map_tip_comes_in_every_language() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Crypt."]);
+    let Body::Map { tip, .. } = &p[0].body else {
+        panic!()
+    };
+    assert_eq!(tip.len(), 7);
+}
+
+#[test]
+fn a_login_forgets_the_character_but_not_the_cooldowns() {
+    let mut r = Run::new();
+    r.live(&[
+        ": Test_Char (Warrior) is now level 10",
+        ": You have entered Clearfell.",
+    ]);
+    let p = r.live(&[
+        "Async connecting to sao.login.pathofexile2.com:21271",
+        ": You have entered Clearfell.",
+    ]);
+    assert!(p.is_empty(), "the zone prompt is still cooling down: {p:?}");
+    assert_eq!(r.guide.view().level, None);
+}
+
+#[test]
+fn free_order_acts_check_off_a_zone_only_once_left_forward() {
+    let mut r = Run::new();
+    r.live(&[
+        ": You have entered Kingsmarch.",
+        ": You have entered Whakapanu Island.",
+    ]);
+    let v = r.guide.view();
+    assert_eq!(v.act, Some(4));
+    // Isle of Kin comes first in the data but was not done.
+    assert!(
+        !v.zones
+            .iter()
+            .find(|z| z.area == "Isle of Kin")
+            .unwrap()
+            .done
+    );
+    r.live(&[": You have entered Singing Caverns."]);
+    assert!(
+        r.guide
+            .view()
+            .zones
+            .iter()
+            .find(|z| z.area == "Whakapanu Island")
+            .unwrap()
+            .done
+    );
+}
+
+#[test]
+fn the_queue_keeps_one_place_and_a_few_reminders() {
+    let mk = |key: &str, body: Body, category| Prompt::new(key.into(), category, false, body);
+    let zone = |a: &str| {
+        mk(
+            a,
+            Body::Town {
+                area: a.into(),
+                next: None,
+            },
+            Category::Zone,
+        )
+    };
+    let mut q = Queue::default();
+    q.push(0, zone("a"));
+    q.push(
+        1,
+        mk("r1", Body::Passives { points: 1 }, Category::Reminder),
+    );
+    q.push(2, zone("b"));
+    assert_eq!(q.len(), 2, "the older place went");
+    q.push(
+        3,
+        mk("r2", Body::Passives { points: 1 }, Category::Reminder),
+    );
+    q.push(
+        4,
+        mk("r3", Body::Passives { points: 1 }, Category::Reminder),
+    );
+    assert_eq!(q.len(), queue::MAX_WAITING);
+    assert_eq!(
+        q.pop(5).unwrap().key,
+        "b",
+        "the oldest reminder was dropped first"
+    );
+    // Reminders wait as long as they are relevant: not stale.
+    assert_eq!(q.pop(5 + queue::STALE_SECS + 10).unwrap().key, "r2");
+    // The shell drops the ones the log resolved.
+    q.retain(|p| p.key != "r3");
+    assert!(q.is_empty());
+    // A place prompt goes stale.
+    q.push(100, zone("c"));
+    assert!(q.head_is_a_place());
+    assert!(q.pop(100 + queue::STALE_SECS + 1).is_none());
+}
+
+#[test]
+fn a_prompt_the_hud_refused_stays_at_the_head_until_stale() {
+    let mut q = Queue::default();
+    let p = |k: &str| Prompt {
+        key: k.into(),
+        category: Category::Map,
+        guide: false,
+        highlights: Vec::new(),
+        body: Body::Content {
+            area: k.into(),
+            mechanic: Mechanic::Breach,
+        },
+    };
+    q.push(0, p("a"));
+    q.push(
+        1,
+        Prompt {
+            key: "b".into(),
+            category: Category::Reminder,
+            guide: true,
+            highlights: Vec::new(),
+            body: Body::Passives { points: 1 },
+        },
+    );
+    // Peeked (the HUD refused it): still first, nothing lost.
+    assert_eq!(q.peek(2).unwrap().key, "a");
+    assert_eq!(q.peek(3).unwrap().key, "a");
+    assert_eq!(q.len(), 2);
+    // Shown: taken.
+    assert_eq!(q.pop(4).unwrap().key, "a");
+    // A reminder is never stale; a place prompt is (see the test above).
+    assert_eq!(q.peek(1 + queue::STALE_SECS + 1).unwrap().key, "b");
+}
+
+#[test]
+fn a_zone_prompt_closes_itself_when_the_log_shows_the_zone_left_forward() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let zone = p[0].clone();
+    assert!(r.guide.relevant(&zone));
+    assert_eq!(r.guide.open_prompts().len(), 1);
+    r.live(&[": You have entered The Grelwood."]);
+    assert!(!r.guide.relevant(&zone), "left forward: done");
+    assert!(r.guide.open_prompts().iter().all(|o| o.key != zone.key));
+}
+
+#[test]
+fn done_marks_the_zone_in_the_guide_and_survives_a_restart() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Mud Burrow."]);
+    assert!(r.guide.mark_done(&p[0].key));
+    assert!(r.guide.open_prompts().is_empty());
+    let view = r.guide.view();
+    assert!(
+        view.zones
+            .iter()
+            .find(|z| z.area == "Mud Burrow")
+            .unwrap()
+            .done
+    );
+    assert_eq!(r.guide.marked(), ["Mud Burrow"]);
+    // A new session restores the marks: no zone prompt for a zone marked done.
+    let mut again = Run::new();
+    again.guide.set_marked(&r.guide.marked());
+    assert!(again.live(&[": You have entered Mud Burrow."]).is_empty());
+    assert!(!again.guide.mark_done("nothing:open"));
+}
+
+#[test]
+fn dismiss_hides_a_prompt_until_the_next_zone_or_level() {
+    let mut r = Run::new();
+    r.cfg.cooldown_secs = MIN_COOLDOWN_SECS;
+    r.backfill(&[": Test_Char (Warrior) is now level 7"]);
+    r.live(&[": You have entered Clearfell Encampment."]);
+    r.live(&[": Test_Char (Warrior) is now level 8"]);
+    let entered = r.now;
+    let idle = r.guide.tick(entered + IDLE_SECS + 1, &r.cfg).unwrap();
+    r.guide.shown(&idle, entered + IDLE_SECS + 1);
+    r.guide.dismiss(&idle.key);
+    assert!(!r.guide.relevant(&idle));
+    // Long after any cooldown, still in the same zone: not back.
+    assert!(r.guide.tick(entered + 10_000, &r.cfg).is_none());
+    // A level-up starts over: the reminder may come back.
+    r.live(&[": Test_Char (Warrior) is now level 9"]);
+    let later = r.now;
+    assert!(r.guide.tick(later + 10_000, &r.cfg).is_some());
+}
+
+#[test]
+fn a_level_prompt_closes_once_the_point_is_spent() {
+    let mut r = Run::new();
+    r.backfill(&[": Test_Char (Warrior) is now level 3"]);
+    let p = r.live(&[": Test_Char (Warrior) is now level 4"]);
+    assert!(r.guide.relevant(&p[0]));
+    r.live(&["Successfully allocated passive skill id: test_node1, name: Test Node"]);
+    assert!(!r.guide.relevant(&p[0]));
+}
+
+#[test]
+fn done_on_the_trial_stops_its_reminder() {
+    let mut r = Run::new();
+    r.live(&[
+        ": Test_Char (Warrior) is now level 22",
+        ": You have entered Traitor's Passage.",
+        ": You have entered The Halani Gates.",
+    ]);
+    let p = r.live(&[": You have entered The Ardura Caravan."]);
+    let trial = p
+        .iter()
+        .find(|p| matches!(p.body, Body::Trial { .. }))
+        .unwrap();
+    assert!(r.guide.mark_done(&trial.key));
+    assert_eq!(r.guide.view().trial, None);
+}
+
+#[test]
+fn reminders_about_leaving_a_zone_last_until_the_next_entry() {
+    let mut r = Run::new();
+    r.live(&[": You have entered Clearfell."]);
+    let p = r.live(&[": You have entered The Grelwood."]);
+    let side = p
+        .iter()
+        .find(|p| matches!(p.body, Body::SkippedSide { .. }))
+        .unwrap()
+        .clone();
+    assert!(r.guide.relevant(&side));
+    r.live(&[": You have entered The Red Vale."]);
+    assert!(!r.guide.relevant(&side));
+}
+
+/// The mini HUD as the shell drives it (`active_guide.rs::pump`): the pill on screen, a
+/// busy flag (the F2 badge or the overlay) and the pill ids.
+struct FakeHud {
+    on_screen: Option<(u64, Prompt)>,
+    busy: bool,
+    next_id: u64,
+}
+
+struct Shell {
+    run: Run,
+    pump: Pump,
+    hud: FakeHud,
+}
+
+impl Shell {
+    fn new() -> Self {
+        let mut run = Run::new();
+        run.show = false;
+        Self {
+            run,
+            pump: Pump::default(),
+            hud: FakeHud {
+                on_screen: None,
+                busy: false,
+                next_id: 1,
+            },
+        }
+    }
+
+    /// One log line, then the pump runs until it settles (as `on_events` does).
+    fn enter(&mut self, area: &str) {
+        self.observe(area);
+        self.settle();
+    }
+
+    fn observe(&mut self, area: &str) {
+        let made = self
+            .run
+            .feed(&[&format!(": You have entered {area}.")], true);
+        for p in made {
+            self.pump.queue.push(self.run.now, p);
+        }
+    }
+
+    fn decide(&mut self) -> Step {
+        let on_screen = self.hud.on_screen.as_ref().map(|(id, _)| *id);
+        let free = !self.hud.busy && on_screen.is_none();
+        self.pump
+            .next(&self.run.guide, on_screen, free, self.run.now)
+    }
+
+    /// The HUD draws `prompt` (outside the shell's lock), then the shell confirms it.
+    fn show(&mut self, prompt: Prompt) {
+        let id = self.hud.next_id;
+        self.hud.next_id += 1;
+        self.hud.on_screen = Some((id, prompt.clone()));
+        if !self
+            .pump
+            .shown(&mut self.run.guide, id, prompt, self.run.now)
+        {
+            self.hud.on_screen = None;
+        }
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..8 {
+            match self.decide() {
+                Step::Idle | Step::Wait => return,
+                Step::Close(id) => {
+                    if self.hud.on_screen.as_ref().is_some_and(|(i, _)| *i == id) {
+                        self.hud.on_screen = None;
+                    }
+                }
+                Step::Show(p) => self.show(p),
+            }
+        }
+        panic!("the pump never settled");
+    }
+
+    /// The pill on screen, if any, is about the area the player is in.
+    fn assert_matches_zone(&self) {
+        let Some((_, p)) = &self.hud.on_screen else {
+            return;
+        };
+        if let Some(place) = p.place() {
+            let here = self.run.guide.area().map(normalize);
+            assert_eq!(
+                Some(normalize(place)),
+                here,
+                "the pill shows {place} but the player is in {here:?}"
+            );
+            let expected = self.run.guide.highlights_of(place);
+            assert_eq!(
+                p.highlights, expected,
+                "the pill's highlights are {place}'s"
+            );
+        }
+    }
+
+    fn on_screen_place(&self) -> Option<String> {
+        self.hud
+            .on_screen
+            .as_ref()
+            .and_then(|(_, p)| p.place().map(str::to_string))
+    }
+}
+
+/// The test20 bug: the pill said "Hunting Grounds" while the player stood in Cemetery of
+/// the Eternals. A zone the route counts as gone past (a hub the player comes back to) must
+/// still get its own pill, and the old zone's pill must never stay.
+#[test]
+fn the_pill_follows_the_zone_back_to_a_hub() {
+    let mut sh = Shell::new();
+    for z in [
+        "Clearfell",
+        "The Grelwood",
+        "The Red Vale",
+        "The Grim Tangle",
+        "Cemetery of the Eternals",
+        "Tomb of the Consort",
+        "Mausoleum of the Praetor",
+        "Hunting Grounds",
+    ] {
+        sh.enter(z);
+        sh.assert_matches_zone();
+        assert_eq!(sh.on_screen_place().as_deref(), Some(z));
+    }
+    // Back to the Cemetery by waypoint (more than the cooldown later).
+    sh.run.now += 200;
+    sh.enter("Cemetery of the Eternals");
+    sh.assert_matches_zone();
+    assert_eq!(
+        sh.on_screen_place().as_deref(),
+        Some("Cemetery of the Eternals")
+    );
+    // Gone past by the route: its highlights show ticked, not hidden.
+    let (_, p) = sh.hud.on_screen.as_ref().unwrap();
+    assert!(p.highlights.iter().all(|h| h.done));
+}
+
+/// The race behind the stale pill: the pump picked a zone's prompt, the log moved to
+/// another zone while the HUD drew it, and the old pill must not stay on screen.
+#[test]
+fn a_zone_change_while_the_hud_draws_never_leaves_the_old_pill() {
+    let mut sh = Shell::new();
+    sh.enter("Clearfell");
+    sh.run.now += 200;
+    // The F2 badge covers the pill (the HUD shows the badge, not the pill).
+    sh.hud.on_screen = None;
+    sh.hud.busy = true;
+    sh.observe("The Grelwood");
+    sh.settle();
+    assert_eq!(sh.on_screen_place(), None);
+    // The badge goes; the pump picks The Grelwood's prompt...
+    sh.hud.busy = false;
+    let Step::Show(picked) = sh.decide() else {
+        panic!("a prompt to show")
+    };
+    assert_eq!(picked.place(), Some("The Grelwood"));
+    // ...and while it draws, the log says the player went on to The Red Vale.
+    sh.observe("The Red Vale");
+    sh.show(picked);
+    assert_eq!(sh.on_screen_place(), None, "the outdated pill is refused");
+    sh.settle();
+    sh.assert_matches_zone();
+    assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
+}
+
+/// A long walk through acts, maps, towns and back, with the HUD sometimes busy: after every
+/// step the pill on screen is about the area the player is in, with that area's highlights.
+#[test]
+fn the_pill_always_matches_the_current_zone() {
+    let route = [
+        "Clearfell Encampment",
+        "Clearfell",
+        "Mud Burrow",
+        "Clearfell",
+        "The Grelwood",
+        "Clearfell Encampment",
+        "The Grelwood",
+        "The Red Vale",
+        "The Grelwood",
+        "The Grim Tangle",
+        "Cemetery of the Eternals",
+        "Mausoleum of the Praetor",
+        "Cemetery of the Eternals",
+        "Tomb of the Consort",
+        "Cemetery of the Eternals",
+        "Hunting Grounds",
+        "Freythorn",
+        "Hunting Grounds",
+        "Cemetery of the Eternals",
+        "Ogham Farmlands",
+        "My Hideout",
+        "Crypt",
+        "Twisted Domain",
+        "Rustbowl",
+        "Nowhere Special",
+        "Willow",
+    ];
+    for busy_every in [0usize, 2, 3] {
+        let mut sh = Shell::new();
+        for (i, z) in route.iter().enumerate() {
+            sh.run.now += 7;
+            sh.hud.busy = busy_every > 0 && i % busy_every == 0;
+            sh.enter(z);
+            sh.assert_matches_zone();
+            // The badge goes away: whatever comes back still matches.
+            sh.hud.busy = false;
+            sh.settle();
+            sh.assert_matches_zone();
+            // A tick of the done marks (a highlight ticked in the Guide tab) keeps it right.
+            if let Some(h) = sh.run.guide.highlights_of(z).into_iter().find(|h| !h.done) {
+                sh.run.guide.tick_highlight(&h.id, true);
+                assert!(
+                    sh.run
+                        .guide
+                        .highlights_of(z)
+                        .iter()
+                        .any(|x| x.id == h.id && x.done)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn highlights_done_from_the_log_and_ticks() {
+    let mut run = Run::new();
+    run.live(&[": You have entered Clearfell."]);
+    let hl = run.guide.highlights_of("Clearfell");
+    assert!(hl.iter().all(|h| !h.done));
+    // Highest priority first: Beira's permanent reward.
+    assert_eq!(hl[0].kind, HighlightKind::Reward);
+    run.live(&[": You have entered Mud Burrow."]);
+    let side = run
+        .guide
+        .highlights_of("Clearfell")
+        .into_iter()
+        .find(|h| h.kind == HighlightKind::Side)
+        .unwrap();
+    assert!(side.done, "the side zone was entered");
+    // Not done comes first, done last.
+    let hl = run.guide.highlights_of("Clearfell");
+    assert!(hl.last().unwrap().done);
+    // A tick from the Guide tab, and its undo.
+    run.guide.tick_highlight("clearfell:reward", true);
+    assert!(
+        run.guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && h.done)
+    );
+    run.guide.tick_highlight("clearfell:reward", false);
+    assert!(
+        run.guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && !h.done)
+    );
+    // Ticks survive a relog.
+    run.guide.tick_highlight("clearfell:reward", true);
+    run.live(&["[INFO Client 77] Connecting to instance server at 1.2.3.4:6112"]);
+    run.guide
+        .observe(&Signal::Login, run.now, true, &Config::default(), &[]);
+    assert!(
+        run.guide
+            .ticked()
+            .contains(&("clearfell:reward".to_string(), true))
+    );
+    // The Guide tab's card for the place the player is in.
+    run.live(&[": You have entered Crypt."]);
+    let place = run.guide.view().place.unwrap();
+    assert_eq!((place.area.as_str(), place.kind), ("Crypt", "map"));
+    assert!(place.highlights.len() >= 3);
+}
+
+/// Two pumps interleave: A picks The Grelwood, B picks and fully shows The Red Vale, then
+/// A's draw lands (outdated). B's prompt must stay current and come back on screen.
+#[test]
+fn an_outdated_draw_never_drops_a_newer_prompt() {
+    let mut sh = Shell::new();
+    sh.enter("Clearfell");
+    sh.run.now += 200;
+    sh.hud.on_screen = None;
+    sh.hud.busy = true;
+    sh.observe("The Grelwood");
+    sh.settle();
+    sh.hud.busy = false;
+    let Step::Show(a) = sh.decide() else {
+        panic!("A picks a prompt")
+    };
+    assert_eq!(a.place(), Some("The Grelwood"));
+    sh.observe("The Red Vale");
+    let Step::Show(b) = sh.decide() else {
+        panic!("B picks a prompt")
+    };
+    assert_eq!(b.place(), Some("The Red Vale"));
+    sh.show(b);
+    assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
+    // A's draw lands over B's and is refused (its pill hidden).
+    sh.show(a);
+    assert_eq!(sh.on_screen_place(), None);
+    assert_eq!(
+        sh.pump.current().and_then(|(_, p)| p.place()),
+        Some("The Red Vale")
+    );
+    sh.settle();
+    sh.assert_matches_zone();
+    assert_eq!(sh.on_screen_place().as_deref(), Some("The Red Vale"));
+}
+
+/// An explicit untick in the Guide tab wins over "the route passed this zone", and a tick
+/// refreshes the pill on screen in place.
+#[test]
+fn unticks_override_the_log_and_ticks_refresh_the_pill() {
+    let mut sh = Shell::new();
+    sh.enter("Clearfell");
+    sh.enter("The Grelwood");
+    assert!(
+        sh.run
+            .guide
+            .highlights_of("Clearfell")
+            .iter()
+            .all(|h| h.done)
+    );
+    sh.run.guide.tick_highlight("clearfell:reward", false);
+    assert!(
+        sh.run
+            .guide
+            .highlights_of("Clearfell")
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && !h.done)
+    );
+    let id = sh.run.guide.highlights_of("The Grelwood")[0].id.clone();
+    sh.run.guide.tick_highlight(&id, true);
+    let (pill, p) = sh.pump.refresh_current(&sh.run.guide).expect("changed");
+    assert_eq!(Some(pill), sh.hud.on_screen.as_ref().map(|(i, _)| *i));
+    assert!(p.highlights.iter().any(|h| h.id == id && h.done));
+    assert!(
+        sh.pump.refresh_current(&sh.run.guide).is_none(),
+        "no change, no update"
+    );
+}
+
+/// PoE 2 1.0: Acts 5 and 6 are in the data, so their zones show their step.
+#[test]
+fn an_act_5_or_6_zone_shows_its_step() {
+    let mut r = Run::new();
+    r.live(&[": Test_Char (Duelist) is now level 54"]);
+    for (area, act) in [("Oriath Harbour", 5), ("Corrupted Expanse", 6)] {
+        let p = r.live(&[&format!(": You have entered {area}.")]);
+        assert_eq!(kinds(&p), ["zone"], "{area}");
+        let v = r.guide.view();
+        assert_eq!(v.act, Some(act), "{area}");
+        assert!(v.place.is_some(), "{area}");
+    }
+}

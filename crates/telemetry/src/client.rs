@@ -250,7 +250,7 @@ mod tests {
     #[tokio::test]
     async fn weights_download() {
         let server = TestServer::start(|_, path, _| match path {
-            "/telemetry/dawn-of-the-hunt/weights.json" => (
+            "/telemetry/conquerors-of-wraeclast/weights.json" => (
                 200,
                 r#"{"source":"s","weights":[{"mod":"a","weight":1.5,"samples":3}]}"#.into(),
                 None,
@@ -260,7 +260,10 @@ mod tests {
             _ => (403, "<Error/>".into(), None),
         });
         let client = Client::new(&server.url, &server.url, "t");
-        let Fetched::Fresh { file, .. } = client.weights("Dawn of the Hunt", None).await.unwrap()
+        let Fetched::Fresh { file, .. } = client
+            .weights("Conquerors of Wraeclast", None)
+            .await
+            .unwrap()
         else {
             panic!("no file")
         };

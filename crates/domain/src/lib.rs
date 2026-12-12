@@ -20,6 +20,8 @@
 //! Modules:
 //!
 //! - [`capture`]: guided gear capture (session, slot check, gear per character).
+//! - [`lifecycle`]: the overlay follows the game (game watch state machine, background
+//!   start, the "start with Windows" entry).
 //! - [`slot`]: PoB slot names, canonical order, slot ↔ item class.
 //! - [`progress`]: the character's level and zone, from the game log (local unless the
 //!   player opts in to share it with the AI provider).
@@ -36,12 +38,16 @@
 //!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
+pub mod build_link;
 pub mod capture;
 #[doc(hidden)]
 pub mod catalog;
 pub mod craft;
 pub mod guide;
+pub mod inventory;
 pub mod kind;
+pub mod lifecycle;
+pub mod placement;
 pub mod price;
 pub mod progress;
 pub mod slot;
@@ -70,8 +76,8 @@ pub use tools::{
     ToolOutput, ToolSpec, TradePermit, TurnBudget, TurnLimits,
 };
 pub use upgrade::{
-    InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver, StatDelta, UpgradeReport,
-    UpgradeSource, UpgradeSuggestion,
+    GearTrend, GearVerdict, InvestmentPlan, InvestmentStep, RiskView, SlotComparison, Solver,
+    StatDelta, UpgradeReport, UpgradeSource, UpgradeSuggestion,
 };
 pub use vendor::{
     BuildVerdict, CraftBase, TermRole, TermStatus, VendorPreset, VendorSearch, VendorTerm,
@@ -114,6 +120,18 @@ mod json_shape {
         assert_eq!(
             serde_json::to_value(&source).unwrap(),
             serde_json::json!({"kind": "checked", "price": null})
+        );
+    }
+
+    #[test]
+    fn gear_verdict_is_flat_and_snake_case() {
+        let v = GearVerdict {
+            slot: "Ring 2".into(),
+            trend: GearTrend::Upgrade,
+        };
+        assert_eq!(
+            serde_json::to_value(&v).unwrap(),
+            serde_json::json!({"slot": "Ring 2", "trend": "upgrade"})
         );
     }
 

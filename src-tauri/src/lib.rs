@@ -23,9 +23,13 @@
 //! turns on through the terms screen, reuses the item each price check already parsed,
 //! and sends from its own thread.
 //!
+//! The overlay follows the game ([`lifecycle`]): the app starts with Windows in the tray,
+//! and the launcher and the hotkeys only exist while Path of Exile 2 runs.
+//!
 //! Logs go to `exiled.log` in the app log dir (see [`logging`]); "Open log folder" in the
 //! tray opens it.
 
+mod active_guide;
 mod agent;
 mod builds;
 mod capture;
@@ -37,8 +41,12 @@ mod game_log;
 mod gear;
 mod guide;
 mod hotkeys;
+mod hud;
+mod inventory;
 mod item_text;
 mod league;
+mod lifecycle;
+mod log_wake;
 mod logging;
 mod money;
 mod overlay;
@@ -92,6 +100,15 @@ enum CheckEvent {
     Parsed {
         item: item_parser::Item,
         pricing: bool,
+        /// A remembered item's stored result shown again (a click on its inventory icon,
+        /// `inventory::inventory_open`): the view runs none of the press's actions (listings,
+        /// Craft), so nothing is searched again. Left out when `false`.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        stored: bool,
+        /// A press on an equipment slot: saved in the active character's gear, or not
+        /// because none is active (change `gear-equipped-only`). Left out otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gear: Option<gear::GearNote>,
     },
     Priced {
         item: item_parser::Item,
@@ -195,6 +212,16 @@ impl State {
     /// [`State::set_last_quote`]. `None` (no item found) clears it. Either way the Craft
     /// view's searches for the old item no longer apply.
     fn set_last_check(&self, item: Option<item_parser::Item>) -> u64 {
+        self.set_last_check_at(item, domain::inventory::PressPlace::Unknown)
+    }
+
+    /// [`State::set_last_check`] with where the press was (`place`): "Use as my current
+    /// item" takes only an item pressed on its equipment slot (change `gear-equipped-only`).
+    fn set_last_check_at(
+        &self,
+        item: Option<item_parser::Item>,
+        place: domain::inventory::PressPlace,
+    ) -> u64 {
         let id = self.check_seq.fetch_add(1, Ordering::SeqCst) + 1;
         *self
             .last_check
@@ -203,6 +230,7 @@ impl State {
             id,
             item,
             quote: None,
+            place,
         });
         self.crafting.on_check();
         id
@@ -268,6 +296,8 @@ struct LastCheck {
     id: u64,
     item: item_parser::Item,
     quote: Option<pricing::Quote>,
+    /// Where the press was: an equipment slot, the bag, elsewhere or unknown.
+    place: domain::inventory::PressPlace,
 }
 
 impl LastCheck {
@@ -279,6 +309,12 @@ impl LastCheck {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // One exiled per Windows session: a second start (the Start menu while the one started
+    // with Windows runs) leaves at once.
+    if !lifecycle::claim_single_instance() {
+        return;
+    }
+    let background = domain::lifecycle::launched_in_background(std::env::args().skip(1));
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(updater::plugin())
@@ -291,6 +327,12 @@ pub fn run() {
                     let Some(registry) = app.try_state::<hotkeys::Registry>() else {
                         return;
                     };
+                    // The game is minimized: its windows stay hidden until it is restored
+                    // (change `overlay-follows-minimize`).
+                    if lifecycle::game_minimized(app) {
+                        log::debug!("hotkey ignored: Path of Exile 2 is minimized");
+                        return;
+                    }
                     let action = registry.action(shortcut);
                     if let Some(action) = action {
                         telemetry::on_hotkey(app, action);
@@ -300,8 +342,12 @@ pub fn run() {
                         Some(hotkey::Action::ToggleOverlay) => on_toggle_overlay(app),
                         Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
                         Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
+                        Some(hotkey::Action::GearValues) => inventory::on_gear_values_hotkey(app),
+                        Some(hotkey::Action::PickCharacter) => on_pick_character(app),
                         None => {}
                     }
+                    // Minimized while the action ran: what it showed hides too.
+                    lifecycle::after_hotkey(app);
                 })
                 .build(),
         )
@@ -313,7 +359,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_file = settings::path(&config_dir);
             let loaded = settings::load(&settings_file);
-            let builds = builds::Builds::load(&config_dir, loaded.league.as_deref());
+            let builds = builds::Builds::load(&config_dir);
             let state = Arc::new(State {
                 pricer: pricing::Pricer::new(pricing::Config {
                     league: loaded.league.clone(),
@@ -345,6 +391,7 @@ pub fn run() {
                 item_text: item_text::ItemText::new(&app.path().app_cache_dir()?),
             });
             state.pricer.load_pins(pins::load(&config_dir));
+            state.pricer.seed_leagues(league::load_saved(&config_dir));
             state.gear.push_to_builds(&state);
             state.targets.push_to_builds(&state);
             app.manage(state.clone());
@@ -355,7 +402,10 @@ pub fn run() {
                 let placed = overlay::restore(&window, state.settings().window);
                 state.overlay_placed.store(placed, Ordering::SeqCst);
             }
-            overlay::apply_launcher(app.handle(), &state.settings());
+            // The launcher shows when the game starts (`lifecycle`), not here.
+            hud::init(app.handle());
+            inventory::init(app.handle());
+            active_guide::init(app.handle());
             overlay::track(app.handle());
             guide::follow_log(app.handle());
             telemetry::start(app.handle(), state.clone());
@@ -367,6 +417,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || {
                 log_state.game_log.apply(&log_app, &log_state.settings());
             });
+            league::start(app.handle().clone(), state.clone());
             let warm = state.clone();
             tauri::async_runtime::spawn(async move {
                 let state = warm;
@@ -383,19 +434,19 @@ pub fn run() {
             });
 
             // One by one, so a hotkey owned by another app does not block the others or
-            // the app itself.
+            // the app itself; only while the game runs (`lifecycle`).
             app.manage(hotkeys::Registry::default());
             app.manage(TrayText::default());
-            let issues = app
-                .state::<hotkeys::Registry>()
-                .apply(app.handle(), &state.settings().registered_hotkeys());
+            app.manage(lifecycle::Lifecycle::default());
 
             // Without a tray the overlay still works by hotkey; don't abort over it.
-            if let Err(e) = build_tray(app, &issues) {
+            if let Err(e) = build_tray(app, &[]) {
                 log::warn!("could not create the tray icon: {e}");
             }
 
             updater::init(app.handle());
+            // Last: arms the hotkeys and shows the launcher when the game runs.
+            lifecycle::start(app.handle(), background);
             Ok(())
         })
         // The UI scale is the overlay's webview zoom; set again on each load.
@@ -414,6 +465,25 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hide_overlay,
             toggle_overlay,
+            hud::get_hud,
+            hud::hud_open,
+            hud::hud_hold,
+            hud::hud_fit,
+            hud::hud_open_guide,
+            hud::hud_guide_fit,
+            hud::hud_guide_expand,
+            active_guide::active_guide_done,
+            active_guide::active_guide_dismiss,
+            active_guide::active_guide_tick,
+            active_guide::get_active_guide,
+            inventory::inventory_calibrate_start,
+            inventory::inventory_calibrate_click,
+            inventory::inventory_calibrate_cancel,
+            inventory::inventory_calibration_reset,
+            inventory::inventory_clear,
+            inventory::inventory_count,
+            inventory::inventory_open,
+            hud::hud_icons_fit,
             get_settings,
             set_settings,
             get_hotkey_issues,
@@ -424,6 +494,8 @@ pub fn run() {
             resume_hotkeys,
             get_log_status,
             set_log_character,
+            pick_log_character,
+            answer_log_character,
             get_last_check,
             item_slots,
             league::get_leagues,
@@ -465,6 +537,8 @@ pub fn run() {
             passives::get_live_tree,
             builds::import_build,
             builds::clear_build,
+            builds::list_builds,
+            builds::choose_build,
             builds::get_build_cost,
             builds::get_build_price_state,
             builds::price_build,
@@ -545,7 +619,10 @@ pub fn run() {
 
 #[tauri::command]
 fn hide_overlay(window: WebviewWindow) -> Result<(), String> {
-    overlay::hide(&window).map_err(|e| e.to_string())
+    overlay::hide(&window).map_err(|e| e.to_string())?;
+    // The item view's result goes away: a bag icon with it (change `gear-equipped-only`).
+    inventory::forget_bag(window.app_handle());
+    Ok(())
 }
 
 /// The launcher button: shows or hides the overlay like the show/hide hotkey (no focus
@@ -625,29 +702,56 @@ async fn pause_hotkeys(app: AppHandle) -> Result<(), String> {
     .map_err(|e| format!("could not pause the hotkeys: {e}"))
 }
 
-/// Registers the saved hotkeys again (after `pause_hotkeys`); returns the ones that failed.
+/// Ends the recording (after `pause_hotkeys`): registers the saved hotkeys again (none
+/// while the game is not running); returns the ones that failed.
 #[tauri::command]
-async fn resume_hotkeys(
-    app: AppHandle,
-    state: tauri::State<'_, Arc<State>>,
-) -> Result<Vec<HotkeyIssue>, String> {
-    let hotkeys = state.settings().registered_hotkeys();
-    tauri::async_runtime::spawn_blocking(move || apply_hotkeys(&app, &hotkeys))
-        .await
-        .map_err(|e| format!("could not register the hotkeys: {e}"))
+async fn resume_hotkeys(app: AppHandle) -> Result<Vec<HotkeyIssue>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let issues = app
+            .state::<hotkeys::Registry>()
+            .resume(&app, || saved_hotkeys(&app));
+        report_hotkeys(&app, &issues);
+        issues
+    })
+    .await
+    .map_err(|e| format!("could not register the hotkeys: {e}"))
 }
 
-/// Registers `hotkeys`, then updates the tray and tells the overlay which ones failed.
-/// Blocking (waits for the main thread): call it from `spawn_blocking`.
-fn apply_hotkeys(app: &AppHandle, hotkeys: &hotkey::Hotkeys) -> Vec<HotkeyIssue> {
-    let issues = app.state::<hotkeys::Registry>().apply(app, hotkeys);
-    if let Err(e) = refresh_tray(app, &issues) {
+/// The hotkeys to register per the saved settings (none before the state is managed).
+fn saved_hotkeys(app: &AppHandle) -> hotkey::Hotkeys {
+    app.try_state::<Arc<State>>().map_or(
+        hotkey::Hotkeys {
+            price_check: None,
+            toggle_overlay: None,
+            click_through: None,
+            vendor_search: None,
+            gear_values: None,
+            pick_character: None,
+        },
+        |state| state.settings().registered_hotkeys(),
+    )
+}
+
+/// Registers the saved hotkeys (read under the registry's lock, so the latest save wins;
+/// nothing changes while the settings record a key), then updates the tray and tells the
+/// overlay which ones failed. Blocking (waits for the main thread): call it from
+/// `spawn_blocking`.
+fn apply_hotkeys(app: &AppHandle) -> Vec<HotkeyIssue> {
+    let issues = app
+        .state::<hotkeys::Registry>()
+        .apply(app, || saved_hotkeys(app));
+    report_hotkeys(app, &issues);
+    issues
+}
+
+/// Updates the tray and tells the overlay which hotkeys failed.
+fn report_hotkeys(app: &AppHandle, issues: &[HotkeyIssue]) {
+    if let Err(e) = refresh_tray(app, issues) {
         log::warn!("could not update the tray menu: {e}");
     }
     if let Some(window) = app.get_webview_window(OVERLAY) {
-        let _ = window.emit("hotkey-issues", &issues);
+        let _ = window.emit("hotkey-issues", issues);
     }
-    issues
 }
 
 /// Game log watcher state, for the overlay's level and zone line. Async so it never runs
@@ -671,6 +775,46 @@ async fn set_log_character(
     level: Option<u32>,
 ) -> Result<(), String> {
     state.game_log.set_character(&app, class, level)
+}
+
+/// The player's character, picked from the profiles or typed as a new one in the overlay's
+/// picker (changes `character-from-log` and `character-profiles`): a profile of the league
+/// (or a league-less one, adopted), else a new EMPTY profile with `class`. It becomes the
+/// active profile, with or without the game log; with the log on, the detection takes it
+/// as the current character until the next login. Changes nothing in the game.
+#[tauri::command]
+async fn pick_log_character(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    name: String,
+    class: Option<String>,
+    level: Option<u32>,
+) -> Result<(), String> {
+    if level.is_some_and(|l| !(1..=100).contains(&l)) {
+        return Err("invalid level".into());
+    }
+    let id = state.gear.resolve(&app, &name, class.as_deref())?;
+    let level = level.or_else(|| state.gear.record(&id.name).and_then(|(_, l)| l));
+    // The detection first, so a log report in between never undoes the pick.
+    state.game_log.picked(&app, &id.name, &id.class, level);
+    state.gear.pick(&app, &id, level)
+}
+
+/// The player's answer to the overlay's "Is X you?" about a level-up that may be a party
+/// member's (change `character-from-log`).
+#[tauri::command]
+async fn answer_log_character(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    yes: bool,
+) -> Result<(), String> {
+    let (status, replay) = state.game_log.answer(&app, yes);
+    if let game_log::LogStatus::Watching(s) = &status {
+        gear::on_log_progress(&app, &s.progress);
+    }
+    // The level-ups held while the question waited, now known to be the player's.
+    game_log::pass_on(&app, &replay, false);
+    Ok(())
 }
 
 /// The item of the last price check, or `None` (no check yet, or the last one found no
@@ -718,6 +862,10 @@ async fn set_settings(
     settings.currency_units.views = state.settings().currency_units.views;
     // The loot filter folder is only confirmed through the filter commands.
     settings.loot_filter = state.settings().loot_filter;
+    // The inventory calibration only changes through its own commands (`inventory.rs`).
+    settings.inventory_calibration = state.settings().inventory_calibration;
+    // The equipped values only change with their hotkey (`inventory.rs`).
+    settings.show_gear_values = state.settings().show_gear_values;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -750,18 +898,28 @@ async fn set_settings(
         overlay::apply_scale(&window, settings.ui_scale_pct);
     }
     if previous.launcher_enabled != settings.launcher_enabled {
-        overlay::apply_launcher(&app, &settings);
+        lifecycle::apply_launcher(&app, &settings);
+    }
+    if previous.start_with_windows != settings.start_with_windows {
+        let enabled = settings.start_with_windows;
+        // Touches the registry: off the async runtime.
+        tauri::async_runtime::spawn_blocking(move || lifecycle::apply_autostart(enabled));
     }
     if previous.game_language != settings.game_language {
         let state = state.clone();
         let language = settings.game_language;
         tauri::async_runtime::spawn(async move { state.item_text.refresh(language).await });
     }
+    if (previous.inventory_icons, &previous.inventory_key)
+        != (settings.inventory_icons, &settings.inventory_key)
+    {
+        inventory::apply(&app);
+    }
     if previous.hotkeys != settings.hotkeys || previous.vendor_hotkey != settings.vendor_hotkey {
-        let state = state.clone();
-        // Reads the settings when it runs, so the last of two quick saves wins.
+        // Reads the settings under the registry's lock, so the last of two quick saves (or
+        // a save racing a game start) wins.
         tauri::async_runtime::spawn_blocking(move || {
-            apply_hotkeys(&app, &state.settings().registered_hotkeys());
+            apply_hotkeys(&app);
         });
     }
     if settings.trade_enabled && !previous.trade_enabled {
@@ -1103,13 +1261,18 @@ async fn price_event(state: &State, item: item_parser::Item) -> CheckEvent {
 }
 
 /// The trade search of a rare or a unique, as a check event.
-async fn trade_event(state: &State, item: item_parser::Item) -> CheckEvent {
+async fn trade_event(state: &State, mut item: item_parser::Item) -> CheckEvent {
     let settings = state.settings();
     if !settings.trade_enabled {
         return no_price(item, TRADE_DISABLED.into(), None, None);
     }
     let options = rare_options(&settings);
-    match state.pricer.price_rare(&item, options).await {
+    let result = state.pricer.price_rare(&item, options).await;
+    // A league set in Settings that ended went back to automatic: settings.json follows.
+    league::save_ended(state).await;
+    // The search may have loaded the trade base list: the view shows the item's base.
+    state.pricer.resolve_base(&mut item);
+    match result {
         Ok(quote) => CheckEvent::Priced {
             item,
             quote: Box::new(quote),
@@ -1173,11 +1336,19 @@ fn price_check(app: &AppHandle) {
         return;
     };
     let state = app.state::<Arc<State>>().inner().clone();
+    // The inventory cell's inputs, now: once the overlay or the badge shows, the game may
+    // no longer be in front.
+    let spot = inventory::press_spot(app);
+    // A new press: the bag's earlier icons go (change `gear-equipped-only`).
+    inventory::forget_bag(app);
+    // Whether the item is equipped, from the same cursor read (change `gear-equipped-only`):
+    // only a press on an equipment slot of a calibrated panel saves gear.
+    let place = inventory::press_place(spot, &state.settings().inventory_calibration);
 
     // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
     // view, or the slot a guided gear capture is waiting for (`gear.rs`).
     let effect = std::cell::RefCell::new(Vec::new());
-    let routed = state.gear.route(app, || {
+    let routed = state.gear.route(app, place, || {
         let text =
             capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
         let preferred = state.settings().game_language;
@@ -1204,6 +1375,10 @@ fn price_check(app: &AppHandle) {
         item.map_err(gear::PressError::Parse)
     });
 
+    // The item view's answers go to the mini HUD instead of the overlay when the player
+    // chose it (the default) and the overlay is hidden. A guided gear capture keeps the
+    // overlay.
+    let mini = hud::wanted(&state, window.is_visible().unwrap_or(false));
     let item = match routed {
         domain::capture::Routed::Capture(domain::capture::Offer::Ignored) => return,
         domain::capture::Routed::Capture(_) => {
@@ -1214,12 +1389,20 @@ fn price_check(app: &AppHandle) {
         domain::capture::Routed::Hub(Err(gear::PressError::GameNotInFront)) => {
             // Nothing was copied because the game was not in front (another window had the
             // focus, so no Ctrl+C was sent): a toast, and the last item stays.
-            overlay::show(&window, &state);
-            let _ = window.emit("f2-notice", "not_game");
+            if mini {
+                hud::toast(app, hud::Toast::NotGame);
+            } else {
+                overlay::show(&window, &state);
+                let _ = window.emit("f2-notice", "not_game");
+            }
             return;
         }
         domain::capture::Routed::Hub(Err(gear::PressError::Parse(e))) => {
-            overlay::show(&window, &state);
+            if mini {
+                hud::toast(app, hud::Toast::NotAnItem);
+            } else {
+                overlay::show(&window, &state);
+            }
             state.set_last_check(None);
             let event = match e {
                 item_parser::ParseError::UnsupportedLanguage(language) => {
@@ -1231,8 +1414,13 @@ fn price_check(app: &AppHandle) {
             let _ = window.emit("check", event);
             return;
         }
-        domain::capture::Routed::Hub(Ok(item)) => {
-            overlay::show(&window, &state);
+        domain::capture::Routed::Hub(Ok(mut item)) => {
+            // A magic item from simple text: its base from the trade base list when it is
+            // in memory (no request).
+            state.pricer.resolve_base(&mut item);
+            if !mini {
+                overlay::show(&window, &state);
+            }
             // Only an item that goes to the item view replaces the last effect text.
             *state
                 .last_effect
@@ -1243,14 +1431,32 @@ fn price_check(app: &AppHandle) {
     };
 
     // Before the `check` event, so a view opened from it already reads this item.
-    let check_id = state.set_last_check(Some(item.clone()));
+    let check_id = state.set_last_check_at(Some(item.clone()), place);
     let settings = state.settings();
-    let pricing = settings.hotkey_check_price;
+    // An item pressed on an equipment slot goes into the active character's gear, no click.
+    let gear = state.gear.save_pressed(app, &state, place, &item, check_id);
+    // The badge shows a price: in mini mode the press also looks up the poe2scout and
+    // poe.ninja prices; a trade search still needs "Check the price" on.
+    let pricing = settings.hotkey_check_price || (mini && hud::prices_without_trade(&item));
+    if mini {
+        hud::item(
+            app,
+            &state,
+            &item,
+            check_id,
+            pricing,
+            spot.map(|s| (s.cursor(), s.client())),
+        );
+    }
+    // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
+    inventory::remember(app, &state, spot, &item, check_id);
     let _ = window.emit(
         "check",
         CheckEvent::Parsed {
             item: item.clone(),
             pricing,
+            stored: false,
+            gear,
         },
     );
 
@@ -1290,10 +1496,24 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
     let state = state.clone();
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
+        let stack = item.stack_size.as_ref().map(|s| s.current);
+        let priced = item.clone();
         let event = price_event(&state, item).await;
-        if let CheckEvent::Priced { quote, .. } = &event {
-            state.set_last_quote(check_id, (**quote).clone());
+        let quote = match &event {
+            CheckEvent::Priced { quote, .. } => Some((**quote).clone()),
+            _ => None,
+        };
+        if let Some(quote) = &quote {
+            state.set_last_quote(check_id, quote.clone());
+            // The item this press saved as gear takes its price.
+            state
+                .gear
+                .price_pressed(check_id, &priced, quote.to_price(None));
         }
+        // The mini HUD's badge of this press, if it shows one.
+        hud::price(window.app_handle(), &state, check_id, quote, stack);
+        // Kept with the press's inventory icon, for a click on it.
+        inventory::set_result(window.app_handle(), check_id, &event);
         if state.check_id() == check_id {
             let _ = window.emit("check", event);
         }
@@ -1324,9 +1544,23 @@ fn on_toggle_overlay(app: &AppHandle) {
     };
     if window.is_visible().unwrap_or(false) {
         let _ = overlay::hide(&window);
+        // The item view's result goes away: a bag icon with it (change `gear-equipped-only`).
+        inventory::forget_bag(app);
     } else {
         overlay::show(&window, &app.state::<Arc<State>>());
     }
+}
+
+/// The character picker hotkey (change `character-profiles`): shows the overlay with the
+/// picker open. Nothing is sent to the game.
+fn on_pick_character(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(OVERLAY) else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
+        overlay::show(&window, &app.state::<Arc<State>>());
+    }
+    let _ = window.emit("open-character-picker", ());
 }
 
 fn on_toggle_click_through(app: &AppHandle) {
@@ -1347,7 +1581,11 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip(hotkeys::tooltip(issues, &tray_labels(app)))
+        .tooltip(hotkeys::tooltip(
+            issues,
+            &tray_labels(app),
+            lifecycle::in_game(app),
+        ))
         .on_menu_event(on_tray_menu)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -1367,11 +1605,16 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Show overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
+/// "Waiting for Path of Exile 2" (disabled, only while the game is not running), Show
+/// overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
 /// (disabled) and Quit.
 fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
     let labels = tray_labels(app);
     let menu = Menu::new(app)?;
+    if !lifecycle::in_game(app) {
+        menu.append(&MenuItem::new(app, &labels.waiting, false, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
     menu.append(&MenuItem::with_id(
         app,
         MENU_SHOW,
@@ -1422,13 +1665,18 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
     Ok(menu)
 }
 
-/// Rebuilds the tray menu and tooltip after the hotkeys changed.
+/// Rebuilds the tray menu and tooltip after the hotkeys changed (and when the game starts
+/// or closes, which re-applies the hotkeys).
 fn refresh_tray(app: &AppHandle, issues: &[HotkeyIssue]) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id(TRAY) else {
         return Ok(());
     };
     tray.set_menu(Some(tray_menu(app, issues)?))?;
-    tray.set_tooltip(Some(hotkeys::tooltip(issues, &tray_labels(app))))
+    tray.set_tooltip(Some(hotkeys::tooltip(
+        issues,
+        &tray_labels(app),
+        lifecycle::in_game(app),
+    )))
 }
 
 fn on_tray_menu(app: &AppHandle, event: MenuEvent) {

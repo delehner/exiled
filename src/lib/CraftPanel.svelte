@@ -1,10 +1,12 @@
 <script lang="ts">
+  import NumberField from "./ui/NumberField.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import Hint from "./Hint.svelte";
   import { formatDate, formatNumber, t, type MessageKey } from "./i18n/index.svelte";
-  import Rich from "./i18n/Rich.svelte";
   import { reasonText, type ErrorCode } from "./i18n/errors";
   import { textOf, textsOf, type RustText } from "./i18n/text";
   import { slotName as slotLabel } from "./i18n/names";
+
   // Craft view (issue #67): the best ways to craft a build slot or the last checked item,
   // and "buy vs craft".
   //
@@ -28,7 +30,8 @@
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
   import BigNumber from "./BigNumber.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import Icon from "./Icon.svelte";
   import InfoTip from "./InfoTip.svelte";
   import RangeBar from "./RangeBar.svelte";
   import CraftIcon from "./CraftIcon.svelte";
@@ -52,6 +55,9 @@
     WeightsOrigin,
   } from "./domain";
   import type { ListingsPage } from "./types";
+
+  /** The largest budget or price typed here (crafting.rs refuses more). */
+  const BUDGET_MAX = 10_000_000;
 
   let {
     source,
@@ -619,6 +625,7 @@
       .sort((a, b) => (a.base_value ?? 0) - (b.base_value ?? 0))[0] ?? null,
   );
   const bestCraft = $derived(view?.plans.options[0]?.plan ?? null);
+  const isUnrealistic = $derived(!!bestCraft && unrealistic(bestCraft.expected_cost));
 
   function verdict(): string | null {
     if (bestCraft && unrealistic(bestCraft.expected_cost)) {
@@ -671,7 +678,7 @@
   }
   const MAX_ICONS = 7;
 
-  const RISK_TONE: Record<string, "good" | "caution" | "bad"> = { low: "good", medium: "caution", high: "bad" };
+  const RISK_TONE: Record<string, "ok" | "warn" | "error"> = { low: "ok", medium: "warn", high: "error" };
   const RISK_GLYPH: Record<string, string> = { low: "●", medium: "◆", high: "▲" };
 
   const dataWarn = $derived(
@@ -688,7 +695,7 @@
   <h3>
     {#if start}{t("craft.titleOf", { name: start.name })}{:else}{t("craft.title")}{/if}
     {#if slotName}<span class="slot">{slotLabel(slotName)}</span>{/if}
-    <button class="link change" onclick={() => navigate({ view: "craft" })}>{t("craft.changeItem")}</button>
+    <IconAction class="change" icon="swap" label={t("craft.changeItem")} onclick={() => navigate({ view: "craft" })} />
   </h3>
 
   {#if startError}
@@ -699,7 +706,7 @@
     <p class="base">
       {start.target.base_type ?? t("craft.unknownBase")}
       <label class="ilvl"
-        >{t("craft.ilvl")} <input type="number" min="1" max="100" bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
+        >{t("craft.ilvl")} <NumberField min={1} max={100} size={3} bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
       >
     </p>
     <CraftEffects effects={start.target.effects ?? []} />
@@ -750,7 +757,9 @@
           {pool}
           {presets}
           disabled={clickThrough}
-          onchange={(next) => (g.group = next)}
+          onchange={(next) => {
+            g.group = next;
+          }}
           ontoone={() => groupToOne(g)}
           onremove={() => removeGroup(g)}
         />
@@ -770,7 +779,7 @@
       >
       {#if hasFractured}
         <label title={t("craft.fracturedBase.title")}
-          >{t("craft.fracturedBase")} <input type="number" min="0" bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
+          >{t("craft.fracturedBase")} <NumberField min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
           {short(view?.plans.base_unit ?? "Exalted Orb")}</label
         >
         {#if tradeEnabled}
@@ -782,7 +791,7 @@
     </div>
     {#if fracturedError}<p class="error">{fracturedError}</p>{/if}
     <div class="controls">
-      <label>{t("upgrades.budget")} <input type="number" min="0" bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} /></label>
+      <label>{t("upgrades.budget")} <NumberField min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} /></label>
       <UnitSelect view="craft" label="" disabled={clickThrough} />
       <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
         >{t("craft.currencies")}{#if owned.length}{" "}({owned.length}){/if}</button
@@ -802,9 +811,9 @@
     {/if}
     <div class="actions">
       <button class="primary" onclick={plan} disabled={running || clickThrough || tooFewNow}>{running ? t("craft.planning") : t("craft.plan")}</button>
-      {#if running}<button onclick={cancel}>{t("craft.cancel")}</button>{/if}
+      {#if running}<IconAction icon="stop" tone="danger" label={t("craft.cancel")} onclick={cancel} />{/if}
       {#if isSlot && slotName}
-        <button class="link" onclick={() => navigate({ view: "upgrades", slot: slotName })}>{t("craft.upgradesForSlot")}</button>
+        <IconAction icon="upgrades" label={t("upgrades.title")} tip={t("craft.upgradesForSlot")} onclick={() => navigate({ view: "upgrades", slot: slotName })} />
       {/if}
     </div>
   {:else}
@@ -834,9 +843,9 @@
   {#if view}
     {@const plans = view.plans}
     <div class="meta">
-      {#if dataWarn === "bundled"}<span role="alert"><Chip tone="bad" glyph="!">{t("craft.chip.bundled")}</Chip></span>
-      {:else if dataWarn === "stale"}<Chip tone="caution" glyph="!">{t("craft.chip.stale")}</Chip>
-      {:else if dataWarn === "partial"}<Chip tone="caution" glyph="!">{t("craft.chip.partial")}</Chip>{/if}
+      {#if dataWarn === "bundled"}<span role="alert"><Chip tone="error" glyph="!">{t("craft.chip.bundled")}</Chip></span>
+      {:else if dataWarn === "stale"}<Chip tone="warn" glyph="!">{t("craft.chip.stale")}</Chip>
+      {:else if dataWarn === "partial"}<Chip tone="warn" glyph="!">{t("craft.chip.partial")}</Chip>{/if}
       <InfoTip label={t("craft.notesLabel")}>
         <p>{t("craft.sources", { weights: t(WEIGHTS[plans.weights]), data: plans.data_version, league: view.league })}</p>
         {#if view.data_origin.kind === "bundled"}
@@ -861,7 +870,7 @@
           label={t("craft.vs.buy")}
           win={versus.winner === "buy"}
           ribbon={versus.winner === "buy" ? t("craft.vs.cheaper") : ""}
-          note={bestBuy ? buyLabel(bestBuy.label) : isSlot ? t("craft.noBuyPriceSlot") : t("craft.noBuyPrice")}
+          note={bestBuy ? buyLabel(bestBuy.label) : t("craft.noBuyPrice")}
         >
           {@render amount(bestBuy?.base_value ?? null)}
         </BigNumber>
@@ -875,10 +884,13 @@
           {@render amount(bestCraft?.expected_cost ?? null)}
         </BigNumber>
       </div>
-      {#if versus.winner && versus.percent > 0}
-        <p class="save"><span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}</p>
+      {#if (versus.winner && versus.percent > 0) || verdict()}
+        <p class="save">
+          {#if isUnrealistic}<Chip tone="warn" glyph="!">{t("craft.verdict.unrealisticShort")}</Chip>
+          {:else if versus.winner && versus.percent > 0}<span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}{/if}
+          {#if verdict()}<Hint tip={verdict() ?? ""} />{/if}
+        </p>
       {/if}
-      {#if verdict()}<p class="verdict">{verdict()}</p>{/if}
       {#if view.buy.length > 1}
         <details>
           <summary>{t("craft.vs.otherPrices", { count: view.buy.length })}</summary>
@@ -893,17 +905,18 @@
         </details>
       {/if}
       {#if tradeEnabled}
-        <button onclick={searchBuyPrice} disabled={searching || clickThrough}
-          >{searching ? t("craft.searching") : t("craft.searchBuy")}</button
-        >
-        <button onclick={seeListings} disabled={loadingListings || clickThrough}
-          >{loadingListings ? t("craft.searching") : t("craft.seeListings")}</button
-        >
-      {:else}
-        <p class="note">
-          <Rich text={t("craft.tradeOffLink")}
-            >{#snippet link()}<button class="link" onclick={onopensettings}>{t("craft.openSettings")}</button>{/snippet}</Rich
+        <div class="actions">
+          <button onclick={searchBuyPrice} disabled={searching || clickThrough}
+            ><Icon name="price" size={16} />{searching ? t("craft.searching") : t("craft.searchBuy")}</button
           >
+          <button onclick={seeListings} disabled={loadingListings || clickThrough}
+            ><Icon name="listings" size={16} />{loadingListings ? t("craft.searching") : t("hub.act.listings")}</button
+          >
+        </div>
+      {:else}
+        <p class="note actions">
+          {t("craft.tradeOff")}
+          <IconAction icon="settings" label={t("craft.openSettings")} onclick={onopensettings} />
         </p>
       {/if}
       {#if searchError}<p class="error">{searchError}</p>{/if}
@@ -1021,10 +1034,6 @@
     margin-top: 8px;
     font-size: var(--fs-sm);
   }
-  .change {
-    margin-left: 8px;
-    font-size: var(--fs-xs);
-  }
   .slot {
     margin-left: 6px;
     font-size: var(--fs-2xs);
@@ -1036,7 +1045,7 @@
     margin: 2px 0 4px;
     color: var(--r-rare);
   }
-  .ilvl input {
+  .ilvl :global(input.num) {
     width: 44px;
   }
   .stats {
@@ -1054,7 +1063,7 @@
     max-width: 100%;
     padding: 2px 8px;
     border: 1px solid var(--r-magic);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
     font-size: var(--fs-xs);
     color: var(--r-magic);
     background: color-mix(in srgb, var(--r-magic) 9%, transparent);
@@ -1115,7 +1124,7 @@
     align-items: center;
     margin: 6px 0;
   }
-  .controls input {
+  .controls :global(input.num) {
     width: 60px;
   }
   .owned {
@@ -1170,7 +1179,11 @@
     color: var(--text-muted);
   }
   .save {
-    text-align: center;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
     font-weight: 700;
     color: var(--success);
   }
@@ -1181,9 +1194,6 @@
     color: var(--text-muted);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
-  }
-  .verdict {
-    color: var(--text);
   }
   .plans-title {
     margin: var(--space-3) 0 0;
@@ -1329,7 +1339,7 @@
     font-weight: 700;
     color: var(--on-accent);
     background: var(--accent);
-    border-radius: 99px;
+    border-radius: var(--ui-radius-tag);
   }
   .tabs {
     display: flex;

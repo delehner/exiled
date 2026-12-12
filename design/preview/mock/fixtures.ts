@@ -1,5 +1,6 @@
 // Realistic fixture data for the design preview (shapes from src/lib/types.ts and domain.ts).
-import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
+import { DEFAULT_SETTINGS, type BuildCost, type BuildSummary, type PerTier, type PriceDoubt, type CheckEvent, type Item, type Settings, type WealthView } from "../../../src/lib/types";
+import { ACTIVE_GUIDE } from "./activeGuide";
 import type { BuildVerdict, CraftPlanSummary, FlowStep, GuideStep, UpgradeReport, VendorSearch } from "../../../src/lib/domain";
 
 const LEAGUE = "Standard";
@@ -80,11 +81,16 @@ const walkSteps = (captured: Record<string, string>, skipped: string[], current:
   }));
 const savedGear = (session: unknown) => ({
   active: "Fenrir",
+  league: "Dawn of the Hunt",
+  unsure: false,
+  unplaced: [{ name: "Old_Mercenary", class: "Witch Hunter", level: 96, league: null, has_build: true, updated_at: NOW_S - 40 * DAY, slots: [], empty: [] }],
   characters: [
     {
       name: "Fenrir",
       class: "Deadeye",
       level: 87,
+      league: "Dawn of the Hunt",
+      has_build: false,
       updated_at: NOW_S - 3 * DAY,
       slots: [
         { slot: "Weapon 1", captured_at: NOW_S - 3 * DAY },
@@ -107,6 +113,7 @@ const savedGear = (session: unknown) => ({
 const NOW_S = Math.floor(Date.now() / 1000);
 
 export const BUILD: BuildSummary = {
+  owner: "Fenrir",
   class_name: "Ranger",
   ascendancy: "Deadeye",
   level: 87,
@@ -139,6 +146,9 @@ const slotCost = (slot: string, name: string, rarity: "rare" | "unique", b: numb
     ideal: priced(i, "Exalted Orb", i),
   },
   skipped_mods: [],
+  price: { budget: b, recommended: r, ideal: i } as { budget: number; recommended: number; ideal: number | null },
+  level: 80,
+  doubt: { budget: null, recommended: null, ideal: null } as PerTier<PriceDoubt | null>,
 });
 
 export const BUILD_COST: BuildCost = {
@@ -154,18 +164,29 @@ export const BUILD_COST: BuildCost = {
     {
       ...slotCost("Ring 1", "Storm Loop", "rare", 40, 160, 900),
       tiers: { budget: priced(40, "Exalted Orb", 40), recommended: priced(160, "Exalted Orb", 160), ideal: { status: "failed", reason: "no listings" } },
+      price: { budget: 40, recommended: 160, ideal: null },
+    },
+    {
+      // test20: one 900 div listing in Ideal: shown with "?", never summed.
+      ...slotCost("Amulet", "Beast Charm", "rare", 20, 70, 234000),
+      tiers: { budget: priced(20, "Exalted Orb", 20), recommended: priced(70, "Exalted Orb", 70), ideal: { ...priced(900, "Divine Orb", 234000), listings: 1 } },
+      price: { budget: 20, recommended: 70, ideal: null },
+      doubt: { budget: null, recommended: null, ideal: "few_listings" },
     },
   ],
   totals: {
-    budget: { value: 268, missing: 0 },
-    recommended: { value: 948, missing: 0 },
-    ideal: { value: 3233, missing: 1 },
+    budget: { value: 288, missing: 0, doubtful: 0 },
+    recommended: { value: 1018, missing: 0, doubtful: 0 },
+    ideal: { value: 3233, missing: 2, doubtful: 1 },
   },
   trade_enabled: true,
   searches: 15,
   stopped: null,
   priced_at: NOW - 600,
   reused: 0,
+  compared_slots: 5,
+  newest_price_at: NOW - 600,
+  mixed_runs: false,
 };
 
 const craftPlan = (method: string, mean: number, p50: number, p90: number, chance: number, steps: string[]): CraftPlanSummary => ({
@@ -538,8 +559,10 @@ const snap = (ago: number, currency: number, gear: number, counts: Record<string
   gear,
   gear_missing: 0,
   gear_priced_at: NOW - ago * day,
+  gear_source: "equipped" as const,
 });
 const WEALTH: WealthView = {
+  league: LEAGUE,
   snapshots: [
     snap(6, 410, 520, { "Divine Orb": 1, "Exalted Orb": 150 }),
     snap(4, 690, 610, { "Divine Orb": 2, "Exalted Orb": 170 }),
@@ -549,7 +572,7 @@ const WEALTH: WealthView = {
   currencies: ["Chaos Orb", "Exalted Orb", "Divine Orb", "Mirror of Kalandra", "Orb of Annulment", "Fracturing Orb", "Perfect Exalted Orb", "Perfect Chaos Orb", "Vaal Orb", "Regal Orb", "Orb of Alchemy", "Gemcutter's Prism", "Artificer's Orb", "Orb of Augmentation", "Orb of Transmutation"],
   last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
   held: { "Divine Orb": { count: 4, at: NOW - 3600 }, "Exalted Orb": { count: 200, at: NOW - 2 * 86400 } },
-  gear: { value: 948, unit: "Exalted Orb", missing: 0, priced_at: NOW - 86400 },
+  gear: { value: 948, unit: "Exalted Orb", priced: 6, missing: 1 },
 };
 
 const LISTING_PRICES: [number, string, string][] = [
@@ -571,7 +594,8 @@ const listing = (i: number) => ({
     { kind: "explicit", text: `+${36 + (i % 5)}% to Lightning Resistance` },
     { kind: "explicit", text: "+14 to Intelligence" },
   ],
-  can_whisper: i !== 4,
+  can_whisper: i % 2 === 1 && i !== 5,
+  instant_buyout: i % 2 === 0,
 });
 const listingsPage = (shown: number) => ({
   league: LEAGUE,
@@ -602,9 +626,15 @@ export const COMMANDS: Record<string, unknown> = {
     kind: "watching",
     path: "C:\\Games\\Path of Exile 2\\logs\\Client.txt",
     status: { state: "reading" },
-    progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79 },
+    progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79, switches: 1, manual: false, source: null, confirm: null, unsure: false, suggestion: null, hint: null },
   },
   get_build: BUILD,
+  // Builds per profile (change character-profiles): "copy a build from another character", on click only.
+  list_builds: [
+    { id: "p::Old_Mercenary", owner: "Old_Mercenary", league: null, label: "Witch Hunter · 96 · Explosive Grenade", saved_at: 1_789_000_000, archived: false },
+    { id: "a:0", owner: null, league: null, label: "Deadeye · 92 · Lightning Arrow", saved_at: 1_780_000_000, archived: true },
+  ],
+  choose_build: BUILD,
   classify_item: (args: unknown) => {
     const cls = (args as { item: { item_class: string | null } }).item.item_class ?? "";
     const [kind, actions] = KIND_OF[cls] ?? ["gear", ["filters", "price", "listings", "craft", "buy", "use_as_current", "set_build_target"]];
@@ -644,10 +674,12 @@ export const COMMANDS: Record<string, unknown> = {
     });
     if (GEAR_STATE === "walk") return savedGear(session(false));
     if (GEAR_STATE === "mismatch") return savedGear(session(true));
-    if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye" };
+    if (GEAR_STATE === "ask") return { ...savedGear(null), active: null, characters: [], log_class: "Deadeye", unsure: true };
     if (GEAR_STATE === "saved") return savedGear(null);
     if (GEAR_STATE === "both") return { ...savedGear(null), has_code: true };
-    return { ...savedGear(null), active: null, characters: [], has_code: true };
+    // Default: the active profile with its imported build and no captured gear.
+    const base = savedGear(null);
+    return { ...base, characters: base.characters.map((c) => ({ ...c, slots: [], has_build: true })), has_code: true };
   },
   capture_start: () => {
     if (GEAR_STATE === "ask") throw "unknown_character";
@@ -756,6 +788,9 @@ export const COMMANDS: Record<string, unknown> = {
     v.plans.target = { ...v.plans.target, groups: t.groups, stats: t.stats };
     return v;
   },
+  get_active_guide: ACTIVE_GUIDE,
+  hud_guide_expand: true,
+  active_guide_tick: null,
   get_guide: {
     steps: GUIDE_STEPS,
     position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },
@@ -827,10 +862,13 @@ export const COMMANDS: Record<string, unknown> = {
     { slot: "Helmet", score: 0.6 },
   ],
   vendor_search: VENDOR,
-  get_leagues: [
-    { name: LEAGUE, current: true },
-    { name: "Hardcore", current: false },
-  ],
+  get_leagues: {
+    leagues: [
+      { name: LEAGUE, current: true },
+      { name: "Hardcore", current: false },
+    ],
+    ended: null,
+  },
   has_api_key: false,
   get_agent_history: [],
   // ?telemetry=on shows the state after accepting the terms with Craft and App usage on.
@@ -893,6 +931,13 @@ export const COMMANDS: Record<string, unknown> = {
     });
   },
   get_unit_prefs: { default_unit: "Divine Orb", views: { craft: "Exalted Orb" } },
+  // A unit picked in the preview sticks for the session, as `set_view_unit` saves it in the app.
+  set_view_unit: (a: unknown) => {
+    const { view, unit } = a as { view: string; unit: string };
+    const prefs = COMMANDS.get_unit_prefs as { default_unit: string; views: Record<string, string> };
+    prefs.views[view] = unit;
+    return structuredClone(prefs);
+  },
   check_hotkeys: (a: unknown) => ({ hotkeys: (a as { hotkeys: unknown }).hotkeys, problems: [] }),
 };
 

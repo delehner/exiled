@@ -1,7 +1,7 @@
 <script lang="ts">
   import Hint from "./Hint.svelte";
   import { textOf, type RustText } from "./i18n/text";
-  import { t } from "./i18n/index.svelte";
+  import { formatDate, t } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
   import { slotName } from "./i18n/names";
   import { currentHotkeys } from "./hotkeys.svelte";
@@ -17,18 +17,35 @@
   import GearCompare from "./GearCompare.svelte";
   import BuildEditsList from "./BuildEditsList.svelte";
   import type { EquippedItem } from "./types";
-  import { gear } from "./gear.svelte";
-  import Chip from "./Chip.svelte";
+  import { gear, refreshGear } from "./gear.svelte";
+  import { buildForActive, sortSources, type BuildSource } from "./buildLink";
+  import { activeProfile } from "./logCharacter";
+  import { openPicker } from "./pickerState.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
 
   let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
 
-  let build = $state<BuildSummary | null>(null);
+  // What get_build returned; rendered only through `build` (its owner must be the active profile).
+  let received = $state<BuildSummary | null>(null);
+  // Never another character's build (change character-profiles): the payload's owner is checked.
+  const active = $derived(gear.info?.active ?? null);
+  const build = $derived(buildForActive(received, active));
   let loaded = $state(false);
   let importing = $state(false);
   let changing = $state(false);
   let code = $state("");
   let error = $state<string | null>(null);
   let tradeEnabled = $state(false);
+  // Each profile has its own build (change character-profiles). Another character's build is only
+  // reachable through the explicit "copy a build from another character" click, never offered.
+  let sources = $state<BuildSource[] | null>(null);
+  function loadSources() {
+    invoke<BuildSource[]>("list_builds")
+      .then((c) => (sources = sortSources(c)))
+      .catch((e: unknown) => (error = String(e)));
+  }
   // A guided gear capture is running: the capture panel has the slot grid then.
   const capturing = $derived(gear.info?.session != null);
   // The build shown follows the gear in use: a capture or another character changes it.
@@ -41,8 +58,9 @@
   $effect(() => {
     const key = gearKey;
     if (gearSeen !== null && gearSeen !== key) {
+      sources = null;
       invoke<BuildSummary | null>("get_build")
-        .then((b) => (build = b))
+        .then((b) => (received = b))
         .catch((e: unknown) => (error = String(e)));
     }
     gearSeen = key;
@@ -66,7 +84,7 @@
 
   $effect(() => {
     invoke<BuildSummary | null>("get_build")
-      .then((b) => (build = b))
+      .then((b) => (received = b))
       .catch((e: unknown) => (error = String(e)))
       .finally(() => (loaded = true));
     invoke<Settings>("get_settings")
@@ -84,10 +102,12 @@
     error = null;
     try {
       const kind = /^https?:\/\//i.test(code.trim()) ? "link" : "pob_code";
-      build = await invoke<BuildSummary>("import_build", { code });
+      received = await invoke<BuildSummary>("import_build", { code });
       track({ type: "build_imported", source: kind });
       code = "";
       changing = false;
+      sources = null;
+      void refreshGear();
     } catch (e: unknown) {
       track({ type: "error_shown", code: "build_import" });
       const err = e as { message?: string; text?: RustText | null } | string;
@@ -101,13 +121,28 @@
     error = null;
     try {
       await invoke("clear_build");
-      build = null;
+      received = null;
       changing = false;
+      sources = null;
+      void refreshGear();
     } catch (e: unknown) {
       error = String(e);
     }
   }
 
+  // The player copies another character's build onto the active profile (explicit click only).
+  async function copyFrom(id: string) {
+    error = null;
+    try {
+      received = await invoke<BuildSummary | null>("choose_build", { id });
+      changing = false;
+      sources = null;
+      void refreshGear();
+    } catch (e: unknown) {
+      error = String(e);
+    }
+  }
+  const profile = $derived(activeProfile(gear.info));
 </script>
 
 <section class="build" aria-labelledby="build-title">
@@ -115,10 +150,17 @@
 
   {#if !loaded}
     <p class="muted">{t("common.loading")}</p>
+  {:else if !active}
+    <!-- Neutral state (change character-profiles): no character, nobody's build or gear. -->
+    <p class="muted" role="status">{t("build.which")}</p>
+    <button class="primary" onclick={openPicker}>{t("app.char.which")}</button>
   {:else if !changing}
     <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
   {/if}
-  {#if loaded && (!build || changing)}
+  {#if loaded && active && !capturing && !hasCode}
+    <p class="muted" role="status">{t("build.empty", { name: active })}</p>
+  {/if}
+  {#if loaded && active && (!build || changing)}
     <label for="pob-code" class="muted">
       {t("build.paste.short")} <Hint tip={t("build.paste")} />
     </label>
@@ -135,15 +177,34 @@
       <button class="primary" onclick={importCode} disabled={clickThrough || importing || !code.trim()}>
         {importing ? t("build.importing") : t("build.import")}
       </button>
-      {#if build}<button onclick={() => (changing = false)}>{t("app.back")}</button>{/if}
+      {#if build}<IconAction icon="back" label={t("app.back")} onclick={() => (changing = false)} />{/if}
     </div>
+    {#if !profile?.has_build}
+      {#if sources === null}
+        <button class="copy" onclick={loadSources} disabled={clickThrough}>{t("build.copy")}</button>
+      {:else}
+        <section class="saved" aria-label={t("build.copy")}>
+          <p class="muted">{t("build.copy")}</p>
+          {#if sources.length === 0}<p class="muted">{t("build.copy.empty")}</p>{/if}
+          <ul>
+            {#each sources as o (o.id)}
+              <li>
+                <span class="lbl">{o.label ?? "?"}</span>
+                <span class="tag">{o.archived && !o.owner ? t("build.copy.archived") : o.owner}{o.archived && o.owner ? ` · ${t("build.copy.archived")}` : ""} · {o.league ?? t("build.copy.noLeague")} · {formatDate(o.saved_at * 1000)}</span>
+                <button onclick={() => copyFrom(o.id)} disabled={clickThrough}>{t("build.copy.use")}</button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
     {#if clickThrough}
       <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
     {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  {#if build && !changing && !capturing}
+  {#if build && active && !changing && !capturing}
     <header class="who">
       <span class="emblem" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" focusable="false"
@@ -153,19 +214,20 @@
       <div class="id">
         <p class="head">{[build.class_name, build.ascendancy].filter(Boolean).join(" · ") || t("build.unknownClass")}</p>
         <p class="pills">
+          {#if hasCode}<Chip>{t("build.for", { name: active ?? "" })}</Chip>{/if}
           {#if build.level}<Chip>{t("build.level", { level: build.level })}</Chip>{/if}
           {#if build.main_skill}<Chip tone="info" glyph="★" label={t("build.main")}>{build.main_skill}</Chip>{/if}
         </p>
       </div>
+      <span class="acts">
+        {#if hasCode}
+          <IconAction icon="swap" label={t("build.change")} onclick={() => (changing = true)} />
+          <ConfirmAction label={t("build.remove")} testid="remove-build" onconfirm={clear} />
+        {:else}
+          <IconAction icon="tree" label={t("gear.treeImport")} onclick={() => (changing = true)} />
+        {/if}
+      </span>
     </header>
-    <div class="actions">
-      {#if hasCode}
-        <button onclick={() => (changing = true)}>{t("build.change")}</button>
-        <button onclick={clear}>{t("build.remove")}</button>
-      {:else}
-        <button onclick={() => (changing = true)}>{t("gear.treeImport")}</button>
-      {/if}
-    </div>
 
     {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
@@ -219,6 +281,16 @@
     gap: var(--space-3);
     margin: var(--space-2) 0;
   }
+  .id {
+    flex: 1;
+    min-width: 0;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    align-self: flex-start;
+    gap: 2px;
+  }
   .emblem {
     display: grid;
     place-items: center;
@@ -228,7 +300,7 @@
     color: var(--r-unique);
     background: var(--surface);
     border: 1px solid var(--r-unique);
-    border-radius: var(--radius);
+    border-radius: var(--ui-radius);
   }
   .head {
     margin: 0;
@@ -254,6 +326,9 @@
     gap: 4px;
     margin: var(--space-2) 0;
   }
+  .modes button {
+    border-radius: var(--ui-radius-pill);
+  }
   .modes button.on {
     background: var(--surface-active);
     border-color: var(--focus);
@@ -278,12 +353,23 @@
   .groups li.off {
     opacity: 0.5;
   }
+  .copy {
+    margin: 4px 0;
+  }
+  .saved li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .saved .lbl {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .tag {
-    font-size: var(--fs-2xs);
+    font-size: var(--ui-detail-fs);
     margin-left: 4px;
-    padding: 0 4px;
-    border-radius: var(--radius-sm);
-    background: var(--chip-bg);
-    color: var(--text-muted);
+    color: var(--ui-detail);
   }
 </style>

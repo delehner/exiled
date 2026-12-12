@@ -34,6 +34,24 @@ pub struct SlotComparison {
     pub score: f64,
 }
 
+/// The mini HUD's arrow: a checked piece of gear against what the player has in the best
+/// slot it fits (the captured item, else the build's), by the comparison's weighted value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearTrend {
+    Upgrade,
+    /// Within a few percent of the slot's value.
+    Same,
+    Worse,
+}
+
+/// [`GearTrend`] and the slot it was found for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GearVerdict {
+    pub slot: String,
+    pub trend: GearTrend,
+}
+
 /// How the player would get the upgrade.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

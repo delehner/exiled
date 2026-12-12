@@ -46,7 +46,10 @@ pub(crate) fn get_price_pins(state: tauri::State<'_, Arc<State>>) -> Vec<pricing
         .unwrap_or_default()
 }
 
-/// Sets (`value` a positive number) or clears (`None`) the price of `name` in the selected
+/// The highest pin price (same as `PIN_MAX` in src/lib/PricePin.svelte).
+const PIN_MAX: f64 = 1_000_000.0;
+
+/// Sets (`value` a positive number up to `PIN_MAX`) or clears (`None`) the price of `name` in the selected
 /// league. Local only; nothing is sent anywhere.
 #[tauri::command]
 pub(crate) fn set_price_pin(
@@ -64,7 +67,7 @@ pub(crate) fn set_price_pin(
         return Err("that item has no usable name".into());
     }
     let price = match value {
-        Some(v) if v.is_finite() && v > 0.0 && unit_allowed(&unit) => {
+        Some(v) if v.is_finite() && v > 0.0 && v <= PIN_MAX && unit_allowed(&unit) => {
             Some((v, unit.trim().to_owned()))
         }
         Some(_) => return Err("type a price above zero, in Exalted or Divine Orbs".into()),

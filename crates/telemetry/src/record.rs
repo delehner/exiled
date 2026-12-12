@@ -337,7 +337,7 @@ Stack Size: 3/20
         assert!(valid_key("Adds # to # Physical Damage to Attacks"));
         assert!(!valid_name("Ruby Ring\nDoom"));
         assert!(!valid_name(""));
-        assert!(valid_name("Dawn of the Hunt"));
+        assert!(valid_name("Conquerors of Wraeclast"));
         let seven = RARE.replace(
             "12% increased Rarity of Items found",
             "12% increased Rarity of Items found\n+5 to Strength\n+6 to Dexterity\n+7 to Intelligence\n+8 to Armour",

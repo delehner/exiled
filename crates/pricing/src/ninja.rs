@@ -9,6 +9,10 @@
 //! nothing cached, it is left alone for `UNREACHABLE` (a minute, so a VPN turned on works on
 //! the next click; never saved to disk) and poe2scout answers as an estimate.
 //!
+//! The league list (`/poe2/api/data/index-state`, its `economyLeagues`) comes from here too:
+//! poe.ninja names every league running now, poe2scout may lag behind. One request, cached
+//! for `refresh`; a failed one is left alone for `retry_pause` and the last list kept.
+//!
 //! The overview prices every item against the Divine Orb; converted to exalted through the
 //! divine rate it can be far from the in-game ratio of the Exalted Orb pair (Omen of
 //! Amelioration: 0.22 div × 488 = 109 ex, while the exchange traded it at about 46-50 ex).
@@ -47,6 +51,8 @@ pub(crate) const FRESH: Duration = Duration::from_secs(3 * 60 * 60);
 const TOTAL_CAP: Duration = Duration::from_secs(8);
 /// The one details request of a check never waits longer than this.
 const DETAILS_CAP: Duration = Duration::from_secs(4);
+/// The league list request never waits longer than this.
+const LEAGUES_CAP: Duration = Duration::from_secs(4);
 /// Details cached per league at most (oldest dropped first).
 const MAX_DETAILS: usize = 256;
 
@@ -92,11 +98,37 @@ struct ItemRef {
     details_id: Option<String>,
 }
 
+/// poe.ninja's index: the leagues it has economy data for.
+#[derive(Deserialize)]
+struct IndexState {
+    #[serde(rename = "economyLeagues")]
+    economy_leagues: Vec<IndexLeague>,
+}
+
+#[derive(Deserialize)]
+struct IndexLeague {
+    name: String,
+    #[serde(rename = "isPrivate", default)]
+    is_private: bool,
+}
+
+/// The public economy league names of an index-state answer, in poe.ninja's order; `None`
+/// when the body is not one (HTML, no `economyLeagues`) or lists no league.
+pub(crate) fn parse_leagues(body: &[u8]) -> Option<Vec<String>> {
+    let index = serde_json::from_slice::<IndexState>(body).ok()?;
+    let names: Vec<String> = index
+        .economy_leagues
+        .into_iter()
+        .filter(|l| !l.is_private)
+        .map(|l| l.name.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
 #[derive(Clone)]
 struct Price {
     exalted: f64,
-    /// Price in divine (the overview's own number), to weigh a pair's volume.
-    divine: f64,
     per_hour: Option<f64>,
     /// The id of the item's details page (`detailsId`).
     details: String,
@@ -129,16 +161,18 @@ pub(crate) struct Pair {
 
 impl Pair {
     /// The Exalted Orb pair of a details answer, when it has a rate and at least one unit
-    /// of the item (worth `divine` each) traded in it; `None` otherwise.
-    fn parse(body: &[u8], divine: f64) -> Option<Self> {
+    /// of the item traded in it; `None` otherwise. The volume (in divine) is counted in
+    /// units at the pair's own price in divine (its rate over `divine_in_exalted`), not at
+    /// the overview's price.
+    fn parse(body: &[u8], divine_in_exalted: f64) -> Option<Self> {
         let details = serde_json::from_slice::<Details>(body).ok()?;
         let line = details.pairs.iter().find(|p| p.id == PAIR_EXALTED)?;
         let rate = line.rate.filter(|r| r.is_finite() && *r > 0.0)?;
         let volume = line.volume_primary_value.filter(|v| v.is_finite())?;
-        if !(divine.is_finite() && divine > 0.0) {
+        if !(divine_in_exalted.is_finite() && divine_in_exalted > 0.0) {
             return None;
         }
-        let per_hour = volume / divine;
+        let per_hour = volume / (rate / divine_in_exalted);
         (per_hour >= 1.0).then_some(Self {
             exalted: rate,
             per_hour,
@@ -188,7 +222,6 @@ impl Category {
                 name.to_lowercase(),
                 Price {
                     exalted: value * rate,
-                    divine: value,
                     per_hour,
                     details: format!("{category}/{details}"),
                 },
@@ -243,9 +276,9 @@ impl Loaded {
         loaded
     }
 
-    /// Where to ask for the details of `name` (`<category>/<detailsId>`) and its price in
-    /// divine, or `None` for the Divine and Exalted Orbs (priced by the rate itself) and
-    /// items poe.ninja does not list.
+    /// Where to ask for the details of `name` (`<category>/<detailsId>`) and the divine
+    /// rate in exalted (to count the pair's volume in units), or `None` for the Divine and
+    /// Exalted Orbs (priced by the rate itself) and items poe.ninja does not list.
     pub(crate) fn details_of(&self, name: &str) -> Option<(String, f64)> {
         let key = name.to_lowercase();
         if key == "divine orb" || key == "exalted orb" {
@@ -253,11 +286,12 @@ impl Loaded {
         }
         self.prices
             .get(&key)
-            .map(|(p, _)| (p.details.clone(), p.divine))
+            .map(|(p, _)| (p.details.clone(), self.divine_in_exalted))
     }
 
     /// The price of `name`: from its Exalted Orb `pair` when there is one, else the
-    /// overview's divine price converted at the divine rate.
+    /// overview's divine price converted at the divine rate. The Divine and Exalted Orbs
+    /// are the rate itself: no pair is named (`ninja_pair` is `None`).
     pub(crate) fn quote(&self, name: &str, pair: Option<Pair>) -> Option<Quote> {
         let key = name.to_lowercase();
         let own = self.prices.get(&key);
@@ -297,14 +331,15 @@ impl Loaded {
             icon: None,
             fetched_at: Some(fetched),
             ninja_unreachable: false,
-            ninja_pair: Some(
+            ninja_pair: (!rate_itself).then(|| {
                 if pair.is_some() {
                     PAIR_EXALTED
                 } else {
                     PAIR_DIVINE
                 }
-                .into(),
-            ),
+                .into()
+            }),
+            samples: Vec::new(),
         })
     }
 }
@@ -319,6 +354,9 @@ struct State {
     /// Exalted Orb pairs by `<category>/<detailsId>` of the league: the pair (or `None`
     /// when it had too little volume or the answer failed) and until when it is reused.
     pairs: HashMap<String, (Instant, Option<Pair>)>,
+    /// The economy league list as last downloaded, and when.
+    leagues: Option<(Instant, Arc<Vec<String>>)>,
+    leagues_failed_at: Option<Instant>,
 }
 
 pub(crate) struct Client {
@@ -466,11 +504,77 @@ impl Client {
         Self::answer(&state)
     }
 
+    /// The leagues poe.ninja has economy data for (see [`parse_leagues`]): one request when
+    /// the cached list is older than `refresh`, none while poe.ninja is left alone or within
+    /// `retry_pause` of a failed one (the last list is kept then). `None` when there is no
+    /// list at all.
+    pub(crate) async fn leagues(&self) -> Option<Arc<Vec<String>>> {
+        {
+            let state = lock(&self.state);
+            let cached = state.leagues.as_ref();
+            if let Some((at, list)) = cached
+                && at.elapsed() < self.refresh
+            {
+                return Some(list.clone());
+            }
+            let paused = Self::blocked(&state)
+                || state
+                    .leagues_failed_at
+                    .is_some_and(|at| at.elapsed() < self.retry_pause);
+            if paused {
+                return cached.map(|(_, list)| list.clone());
+            }
+        }
+        let url = format!("{}/poe2/api/data/index-state", self.base);
+        let fetched = tokio::time::timeout(LEAGUES_CAP, Self::one(&self.http, &url, "leagues"))
+            .await
+            .unwrap_or_else(|_| {
+                log::warn!(
+                    "poe.ninja leagues: no answer within {}s",
+                    LEAGUES_CAP.as_secs()
+                );
+                Fetched::Unreachable
+            });
+        let list = match fetched {
+            Fetched::Body(body) => {
+                let list = parse_leagues(&body);
+                match &list {
+                    Some(list) => log::info!("league list from poe.ninja: {} leagues", list.len()),
+                    None => log::warn!("poe.ninja leagues: answer not understood"),
+                }
+                list
+            }
+            Fetched::Nothing => {
+                log::warn!("poe.ninja leagues: HTTP 404");
+                None
+            }
+            Fetched::Failed | Fetched::Unreachable => None,
+        };
+        let mut state = lock(&self.state);
+        match list {
+            Some(list) => {
+                let list = Arc::new(list);
+                state.leagues = Some((Instant::now(), list.clone()));
+                state.leagues_failed_at = None;
+                Some(list)
+            }
+            None => {
+                state.leagues_failed_at = Some(Instant::now());
+                state.leagues.as_ref().map(|(_, list)| list.clone())
+            }
+        }
+    }
+
     /// The Exalted Orb pair of one item (`details` from [`Loaded::details_of`]): one
     /// request, capped at `DETAILS_CAP`, reused for `refresh` per league and item (a failed
     /// answer for `retry_pause`). `None` while poe.ninja is left alone, for another league
     /// than the one last asked, or when the pair has too little volume.
-    pub(crate) async fn pair(&self, league: &str, details: &str, divine: f64) -> Option<Pair> {
+    pub(crate) async fn pair(
+        &self,
+        league: &str,
+        details: &str,
+        divine_in_exalted: f64,
+    ) -> Option<Pair> {
         let key = league.to_lowercase();
         {
             let state = lock(&self.state);
@@ -498,7 +602,7 @@ impl Client {
             .await
             .unwrap_or(Fetched::Unreachable);
         let (pair, keep) = match fetched {
-            Fetched::Body(body) => (Pair::parse(&body, divine), self.refresh),
+            Fetched::Body(body) => (Pair::parse(&body, divine_in_exalted), self.refresh),
             Fetched::Nothing => (None, self.refresh),
             Fetched::Failed | Fetched::Unreachable => (None, self.retry_pause),
         };
@@ -601,20 +705,24 @@ mod tests {
             "Ritual",
             Category::parse(RITUAL.as_bytes(), "Ritual").unwrap(),
         );
-        Loaded::merge("Runes of Aldur", &cats)
+        Loaded::merge("Old League", &cats)
     }
 
     #[test]
     fn the_exalted_pair_wins_when_it_traded() {
         let l = loaded();
-        let (details, divine) = l.details_of("Omen of Amelioration").unwrap();
+        let (details, rate) = l.details_of("Omen of Amelioration").unwrap();
         assert_eq!(details, "Ritual/omen-of-amelioration");
-        assert!((divine - 0.2018).abs() < 1e-9);
-        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), divine).unwrap();
+        assert_eq!(rate, l.divine_in_exalted);
+        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), rate).unwrap();
         let q = l.quote("Omen of Amelioration", Some(pair)).unwrap();
         assert_eq!((q.value, q.unit.as_str()), (45.86, "Exalted Orb"));
         assert_eq!(q.ninja_pair.as_deref(), Some(PAIR_EXALTED));
-        assert_eq!(q.volume, Some(4), "0.8773 div traded / 0.2018 div each");
+        assert_eq!(
+            q.volume,
+            Some(9),
+            "0.8773 div traded / (45.86 ex / 489.8 ex per div) each, not / 0.2018 div"
+        );
 
         let q = l.quote("Omen of Amelioration", None).unwrap();
         assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
@@ -623,14 +731,14 @@ mod tests {
 
     #[test]
     fn a_thin_or_missing_exalted_pair_is_ignored() {
-        // 0.0003416 div traded at 0.25 ex, for an essence worth 0.0667 div.
-        assert!(Pair::parse(DETAILS_THIN.as_bytes(), 0.06667).is_none());
+        // 0.0003416 div traded at 0.25 ex (0.00051 div): 0.67 of one unit.
+        assert!(Pair::parse(DETAILS_THIN.as_bytes(), 489.8).is_none());
         let no_rate = DETAILS_OMEN.replace("\"rate\":45.86,", "");
-        assert!(Pair::parse(no_rate.as_bytes(), 0.2018).is_none());
+        assert!(Pair::parse(no_rate.as_bytes(), 489.8).is_none());
         let no_exalted =
             DETAILS_OMEN.replace("\"id\":\"exalted\",\"rate\"", "\"id\":\"other\",\"rate\"");
-        assert!(Pair::parse(no_exalted.as_bytes(), 0.2018).is_none());
-        assert!(Pair::parse(b"<html>", 0.2018).is_none());
+        assert!(Pair::parse(no_exalted.as_bytes(), 489.8).is_none());
+        assert!(Pair::parse(b"<html>", 489.8).is_none());
         assert!(Pair::parse(DETAILS_OMEN.as_bytes(), 0.0).is_none());
     }
 
@@ -640,8 +748,13 @@ mod tests {
         assert!(l.details_of("Divine Orb").is_none());
         assert!(l.details_of("Exalted Orb").is_none());
         assert!(l.details_of("Unknown").is_none());
-        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), 0.2018);
-        assert_eq!(l.quote("Exalted Orb", pair).unwrap().value, 1.0);
+        let pair = Pair::parse(DETAILS_OMEN.as_bytes(), 489.8);
+        let ex = l.quote("Exalted Orb", pair).unwrap();
+        assert_eq!(ex.value, 1.0);
+        assert_eq!(ex.ninja_pair, None, "the rate itself, not a pair");
+        let div = l.quote("Divine Orb", None).unwrap();
+        assert_eq!((div.value, div.unit.as_str()), (1.0, "Divine Orb"));
+        assert_eq!(div.ninja_pair, None, "the rate itself, not \"via Divine\"");
         assert!(l.quote("Unknown", pair).is_none());
     }
 
@@ -656,7 +769,7 @@ mod tests {
             "Ritual",
             Category::parse(RITUAL.as_bytes(), "Ritual").unwrap(),
         );
-        let l = Loaded::merge("Runes of Aldur", &cats);
+        let l = Loaded::merge("Old League", &cats);
         let q = l.quote("Omen of Amelioration", None).unwrap();
         assert_eq!(q.unit, "Exalted Orb");
         assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
@@ -678,6 +791,43 @@ mod tests {
         assert!(Category::parse(b"<html>", "Ritual").is_none());
     }
 
+    #[test]
+    fn economy_leagues_come_from_the_index_state() {
+        let body = include_bytes!("fixtures/ninja_index_state.json");
+        assert_eq!(
+            parse_leagues(body).unwrap(),
+            vec![
+                "Conquerors of Wraeclast",
+                "Old League",
+                "HC Conquerors of Wraeclast",
+                "HC Old League",
+                "Standard",
+                "Hardcore",
+            ],
+            "economy leagues only: no SSF, no private build leagues"
+        );
+        let private =
+            r#"{"economyLeagues":[{"name":"Mine (PL1)","isPrivate":true},{"name":" A "}]}"#;
+        assert_eq!(parse_leagues(private.as_bytes()).unwrap(), vec!["A"]);
+        assert!(parse_leagues(br#"{"economyLeagues":[]}"#).is_none());
+        assert!(parse_leagues(CURRENCY.as_bytes()).is_none(), "an overview");
+        assert!(parse_leagues(b"<html>").is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "hits the live poe.ninja"]
+    async fn live_leagues() {
+        let client = Client::new(
+            "https://poe.ninja",
+            "exiled/0.2.0 (+https://exiled.denilsonlehner.com)",
+            Duration::from_secs(1800),
+            Duration::from_secs(60),
+        );
+        let list = client.leagues().await.expect("poe.ninja lists leagues");
+        eprintln!("poe.ninja economy leagues: {list:?}");
+        assert!(list.len() >= 2);
+    }
+
     #[tokio::test]
     #[ignore = "hits the live poe.ninja"]
     async fn live_omen_price() {
@@ -688,7 +838,7 @@ mod tests {
             Duration::from_secs(60),
         );
         let started = Instant::now();
-        let answer = client.get("Runes of Aldur").await;
+        let answer = client.get("Old League").await;
         eprintln!("took {:?}", started.elapsed());
         match answer {
             Answer::Prices(l) => {
@@ -704,7 +854,7 @@ mod tests {
                         eprintln!("{name}: not listed");
                         continue;
                     };
-                    let pair = client.pair("Runes of Aldur", &details, divine).await;
+                    let pair = client.pair("Old League", &details, divine).await;
                     let q = l.quote(name, pair).unwrap();
                     eprintln!(
                         "{name}: {} {} ({:?} pair; divine-converted {:.2} ex; vol {:?}/h)",

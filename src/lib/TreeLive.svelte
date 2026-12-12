@@ -3,7 +3,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
-  import Chip from "./Chip.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import Row from "./ui/Row.svelte";
   import type { LiveTreeInfo } from "./types";
 
   // The passive tree of the build: what Path of Building exported plus the allocations and refunds the
@@ -31,16 +33,19 @@
 
 {#if info?.has_tree}
   <section class="tree" aria-labelledby="tree-summary">
-    <p id="tree-summary" class="summary">
-      {info.changes > 0 ? t("build.tree.summary", { count: info.changes }) : t("build.tree.imported")}
-    </p>
+    <Row icon="tree">
+      {#snippet title()}<span id="tree-summary" class="summary">{info?.changes ? t("build.tree.summary", { count: info.changes }) : t("build.tree.imported")}</span>{/snippet}
+      {#snippet actions()}
+        {#if info?.recent.length}<Hint tip={t("build.tree.recent")} />{/if}
+        <IconAction icon="refresh" label={t("build.tree.reimport")} onclick={onreimport} disabled={clickThrough} />
+      {/snippet}
+    </Row>
     {#if info.recent.length > 0}
-      <Hint tip={t("build.tree.recent")} />
       <ul class="recent">
         {#each info.recent as change}
           <li>
             <Chip
-              tone={change.allocate ? "good" : "caution"}
+              tone={change.allocate ? "ok" : "warn"}
               glyph={change.allocate ? "+" : "−"}
               label={change.allocate ? t("build.tree.added") : t("build.tree.removed")}>{change.name}</Chip
             >
@@ -57,9 +62,6 @@
     {#if info.pending > 0}
       <p class="muted" role="status">{t("build.tree.pending", { count: info.pending })}</p>
     {/if}
-    <div class="actions">
-      <button onclick={onreimport} disabled={clickThrough}>{t("build.tree.reimport")}</button>
-    </div>
   </section>
 {/if}
 
@@ -69,14 +71,13 @@
     font-size: var(--fs-sm);
   }
   .summary {
-    margin: 0;
     color: var(--heading-fg);
   }
   .recent {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin: 4px 0 0;
+    margin: var(--ui-stack) 0 0;
     padding: 0;
     list-style: none;
   }
@@ -89,12 +90,7 @@
     color: var(--warn);
     background: var(--warn-bg);
     border: 1px solid var(--warn-line);
-    border-radius: var(--radius);
-  }
-  .actions {
-    display: flex;
-    gap: 6px;
-    margin: 6px 0;
+    border-radius: var(--ui-radius);
   }
   p.muted {
     margin: var(--space-1) 0 0;

@@ -1,11 +1,15 @@
 //! Campaign act of a zone by the name the game log shows (change `usage-telemetry`).
 //!
 //! Generated from the RePoE PoE 2 export (`world_areas.json`, field `act`, game data
-//! belonging to GGG; see `data/NOTICE`): the areas whose id starts `G1_` to `G4_`, `P1_` to
-//! `P9_` (interludes, act 6) or the same with `C_` (cruel), without the world maps; names
-//! shared by two acts are left out. A zone not listed has no act. Regenerate with
-//! `jq -r 'to_entries[] | select(.key|test("^(C_)?(G[1-4]|P[1-9])_") and (.key|contains("WorldMap")|not)) | [.value.name,.value.act] | @tsv'`
-//! on the export, lowercase the names, drop duplicates with two acts, sort.
+//! belonging to GGG; see `data/NOTICE`): the areas whose id starts `G1_` to `G6_` (PoE 2
+//! 1.0 adds Acts 5 and 6), `P1_` to `P9_` (the Early Access interludes, act 6 in that
+//! export; kept while the 1.0 export may still list them) or the same with `C_` (cruel),
+//! without the world maps; names shared by two acts are left out. A zone not listed has no
+//! act. Regenerate with
+//! `jq -r 'to_entries[] | select(.key|test("^(C_)?(G[1-6]|P[1-9])_") and (.key|contains("WorldMap")|not)) | [.value.name,.value.act] | @tsv'`
+//! on the export, lowercase the names, drop duplicates with two acts, sort. The table below
+//! is still the Early Access one: no Act 5/6 zone of 1.0 yet (regenerate when the 1.0
+//! export is out; until then those zones have no act).
 
 /// `(lowercase zone name, act)`, sorted by name.
 const ZONES: &[(&str, u8)] = &[
@@ -133,6 +137,16 @@ mod tests {
         assert_eq!(act_of("Mud Burrow"), Some(1));
         assert_eq!(act_of("Hideout"), None);
         assert_eq!(act_of("Some Map Nobody Knows"), None);
+    }
+
+    /// The regeneration filter takes PoE 2 1.0's Acts 5 and 6 (`G5_`, `G6_`) and keeps the
+    /// interludes' `P9_`; a zone of 1.0 not in the table yet has no act (never a panic).
+    #[test]
+    fn acts_5_and_6_of_1_0_are_in_the_filter() {
+        let doc = include_str!("acts.rs");
+        assert!(doc.contains(r#"test("^(C_)?(G[1-6]|P[1-9])_")"#));
+        assert_eq!(act_of("A Zone Of Act Five"), None);
+        assert_eq!(act_of(""), None);
     }
 
     #[test]

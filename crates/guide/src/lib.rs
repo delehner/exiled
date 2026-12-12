@@ -12,6 +12,7 @@
 //! Levels come from the stage titles ("Level 1-12", "Act 2"), the item's level requirement,
 //! or an estimate that spreads the passive points between level 1 and the build's level.
 
+pub mod active;
 pub mod agent;
 pub mod build_file;
 mod gear;
