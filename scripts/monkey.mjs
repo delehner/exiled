@@ -55,6 +55,12 @@ const VIEWS = [
   ["buy", "view=price&panel=buy&locale=ru"],
   ["wealth", "view=wealth&gear=saved&locale=pt-BR"],
   ["wealth-en", "view=wealth&locale=en"],
+  // Preço before the first F2 (with the recent items), a reopened recent item (its last-check
+  // actions off), and Riqueza with no active character (only Liga).
+  ["price-empty", "view=price&price=empty&locale=pt-BR"],
+  ["price-stored", "view=price&price=stored&locale=es"],
+  ["price-pseudo", "view=price&locale=pseudo"],
+  ["wealth-neutral", "view=wealth&wealth=neutral&gear=neutral&locale=ru"],
   // ── chunk C: Guia, Ajustes ──
   ["guide", "view=guide&locale=pt-BR"],
   // The Guide tab with no confirmed character: the state, the picker, nothing checkable.

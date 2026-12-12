@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { describeSearchError } from "./searchError";
 import { applyCheck, applySearch } from "./searchResult";
+import { loadRecent, pushRecent, saveRecent, type PricedCheck, type RecentItem } from "./price/recent";
 import { track } from "./telemetry";
 import type { ItemSearch, ListingsPage, Quote, TradeFilters } from "./types";
 
@@ -54,7 +55,34 @@ export const hub = $state<{
   autoListings: false,
 });
 
+/**
+ * "Recentes" of the Preço tab (price/recent.ts): the last priced items, kept on this machine.
+ * `open` is the one reopened from the list (its stored result, no new search); a new press
+ * closes it. Rust keeps only the last press (`last_check`), so nothing that reads it runs on
+ * a reopened item.
+ */
+export const recent = $state<{ items: RecentItem[]; open: RecentItem | null }>({ items: loadRecent(), open: null });
+
+/** The press already kept in "Recentes" (each press is kept once, never again on a remount). */
+let rememberedSeq = -1;
+
+/** Keeps the priced check of the current press at the top of "Recentes" (`league` = the League
+ * setting it was priced under). Once per press: going back to Preço does not move it again. */
+export function rememberCheck(check: PricedCheck, league: string | null) {
+  if (rememberedSeq === hub.seq) return;
+  rememberedSeq = hub.seq;
+  const items = pushRecent(recent.items, $state.snapshot(check) as PricedCheck, league, Date.now());
+  recent.items = items;
+  saveRecent(items);
+}
+
+/** Shows a recent item's stored result (null: back to the last press). Never searches. */
+export function reopen(item: RecentItem | null) {
+  recent.open = item;
+}
+
 export function resetHub(pricing: boolean, autoListings: boolean) {
+  recent.open = null;
   hub.seq += 1;
   hub.panel = "none";
   hub.pricing = pricing;
