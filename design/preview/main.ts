@@ -2,6 +2,7 @@
 // ?view=price|build|craft|craft-start|guide|upgrades|filter|wealth|settings|agent|launcher|hud
 // &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate (view=hud: the mini
 //   HUD at its real size; the pill is drawn in the top-left corner at its own size, as in the app)
+// &layout=vertical &unlocked=1 (a guide pill: the vertical panel, unlocked to move)
 // &state=selected (the hotkey only selected the item) &panel=filters|listings|buy (item view)
 // &locale=en|pt-BR|es|ru|zh-CN|ja|ko|pseudo (pseudo: longer accented English, to find clipped text)
 import { mount, tick } from "svelte";
@@ -11,6 +12,7 @@ import Launcher from "../../src/Launcher.svelte";
 import Hud from "../../src/Hud.svelte";
 import { COMMANDS } from "./mock/fixtures";
 import { hudFixture } from "./mock/hud";
+import { mockEmit } from "./mock/event";
 import { navigate } from "../../src/lib/nav.svelte";
 import { hub, loadListings } from "../../src/lib/itemHubStore.svelte";
 import { setLocale } from "../../src/lib/i18n/index.svelte";
@@ -23,6 +25,23 @@ const locale = q.get("locale");
 if (locale) setLocale(locale === "pseudo" ? "en" : locale, { pseudo: locale === "pseudo" });
 if (view === "hud") COMMANDS.get_hud = hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
 if (view === "hud") COMMANDS.hud_fit = null;
+// The guide window (change `guide-window`): `&layout=vertical` and `&unlocked=1`; its Move
+// and layout buttons answer as Rust does (the same pill redrawn, or a new pill).
+if (view === "hud" && COMMANDS.get_hud && (COMMANDS.get_hud as { view: { kind: string } }).view.kind === "guide") {
+  const shown = COMMANDS.get_hud as { view: Record<string, unknown>; locale: string | null };
+  shown.view = { ...shown.view, layout: q.get("layout") === "vertical" ? "vertical" : "horizontal", unlocked: q.get("unlocked") === "1" };
+  COMMANDS.hud_guide_unlock = (args: unknown) => {
+    shown.view = { ...shown.view, unlocked: Boolean((args as { unlocked?: boolean })?.unlocked) };
+    mockEmit("hud", structuredClone(shown));
+    return true;
+  };
+  COMMANDS.hud_guide_layout = (args: unknown) => {
+    const layout = (args as { layout?: string })?.layout === "vertical" ? "vertical" : "horizontal";
+    shown.view = { ...shown.view, id: Number(shown.view.id) + 100, layout };
+    mockEmit("hud", structuredClone(shown));
+    return true;
+  };
+}
 // The inventory icons over a stand-in of the game's grid (preview only: the real window is transparent).
 // The window is 12 × 14.65 cells: the equipment (9.65 cells) above the 5 rows of the grid.
 // `&backdrop=<url>` puts a local capture of the panel behind it instead (never committed).

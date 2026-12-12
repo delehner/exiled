@@ -15,18 +15,28 @@
 //! shows it done (`ActiveGuide::relevant`); a new zone's prompt replaces it (it stays in
 //! the Guide tab's list). The badge or a toast cover it for a moment, then it comes back;
 //! the game closing hides it, and it comes back on the next start while still relevant.
-//! The zones marked done are kept in memory for the app's run (nothing on disk: the log's
-//! history rebuilds the rest).
+//! The zones marked done are kept in memory for the app's run (the log's history rebuilds
+//! the rest). The highlights ticked or completed by a log line (change `guide-window`) are
+//! kept per character in `guide-marks.json` in the app config dir ([`MarksFile`], behind
+//! `guide::active::MarkStore`, keyed by [`character_id`]): highlight ids only, never a log
+//! line.
+//!
+//! The zone guide hotkey, the tray's **Zone guide** and the Guide tab bring the place's
+//! prompt back after ✕ ([`on_hotkey`], [`reopen`]); a log line inside the zone updates the
+//! pill on screen at once ([`on_events`]).
 //!
 //! CPU: work happens only on a log poll that had events, and, while the game runs, on a
 //! tick every few seconds that only compares numbers (the tick thread sleeps otherwise).
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use guide::active::{ActiveGuide, Body, CampaignView, Pump, Signal, Step};
-use serde::Serialize;
+use guide::active::{
+    ActiveGuide, Body, CampaignView, HighlightMarks, MarkStore, MemoryMarks, Pump, Signal, Step,
+};
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::State;
@@ -56,6 +66,103 @@ pub struct ActiveGuideState {
     start: Instant,
     /// Bumped for every prompt shown (the HUD's pill id).
     next_id: AtomicU64,
+    /// The highlight marks of every character (`guide-marks.json`).
+    marks: Mutex<MarksFile>,
+}
+
+/// `guide-marks.json`: each character's [`HighlightMarks`] (highlight ids only), the
+/// [`MarkStore`] of the shell. The character profiles may replace it with their own store
+/// (same trait, same character id).
+pub struct MarksFile {
+    file: Option<PathBuf>,
+    memory: MemoryMarks,
+    all: MarksOnDisk,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct MarksOnDisk {
+    version: u32,
+    characters: std::collections::BTreeMap<String, HighlightMarks>,
+    /// The characters by last save, oldest first: the oldest go beyond the limit (a file
+    /// without it: in name order, then by use).
+    recent: Vec<String>,
+}
+
+/// Most characters kept (the oldest beyond go).
+const MAX_CHARACTERS: usize = 64;
+
+impl MarksFile {
+    fn load(file: Option<PathBuf>) -> Self {
+        let all = file
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str::<MarksOnDisk>(&t).ok())
+            .unwrap_or_default();
+        Self {
+            file,
+            memory: MemoryMarks::default(),
+            all,
+        }
+    }
+}
+
+impl MarkStore for MarksFile {
+    fn load(&self, character: &str) -> HighlightMarks {
+        self.all
+            .characters
+            .get(character)
+            .cloned()
+            .unwrap_or_else(|| self.memory.load(character))
+    }
+
+    fn save(&mut self, character: &str, marks: &HighlightMarks) {
+        self.memory.save(character, marks);
+        self.all.version = 1;
+        self.all
+            .characters
+            .insert(character.to_string(), marks.clone());
+        evict(&mut self.all, character);
+        let Some(file) = &self.file else {
+            return;
+        };
+        match serde_json::to_vec_pretty(&self.all) {
+            Ok(bytes) => {
+                let tmp = file.with_extension("json.tmp");
+                let written =
+                    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, file));
+                if let Err(e) = written {
+                    log::warn!("active guide: could not save the highlight marks: {e}");
+                }
+            }
+            Err(e) => log::warn!("active guide: could not write the highlight marks: {e}"),
+        }
+    }
+}
+
+/// Puts `character` last in the recency list and drops the least recently saved
+/// characters beyond [`MAX_CHARACTERS`] (never `character` itself).
+fn evict(all: &mut MarksOnDisk, character: &str) {
+    let MarksOnDisk {
+        characters, recent, ..
+    } = all;
+    recent.retain(|c| c != character && characters.contains_key(c));
+    for c in characters.keys() {
+        if c != character && !recent.contains(c) {
+            recent.insert(0, c.clone());
+        }
+    }
+    recent.push(character.to_string());
+    while characters.len() > MAX_CHARACTERS && recent.len() > 1 {
+        let oldest = recent.remove(0);
+        characters.remove(&oldest);
+    }
+}
+
+/// The id the highlight marks are kept under: the active character (`gear.rs`), local only.
+/// The one place the character profiles change to give their own id.
+pub fn character_id(app: &AppHandle) -> Option<String> {
+    app.try_state::<Arc<State>>()?.gear.active_name()
 }
 
 struct Inner {
@@ -65,6 +172,8 @@ struct Inner {
     pump: Pump,
     /// A retry is scheduled; another one is not needed.
     retrying: bool,
+    /// The character whose marks the guide holds (`None`: none known yet).
+    character: Option<String>,
 }
 
 impl Default for ActiveGuideState {
@@ -74,11 +183,13 @@ impl Default for ActiveGuideState {
                 guide: ActiveGuide::new(),
                 pump: Pump::default(),
                 retrying: false,
+                character: None,
             }),
             in_game: Mutex::new(false),
             wake: Condvar::new(),
             start: Instant::now(),
             next_id: AtomicU64::new(1),
+            marks: Mutex::new(MarksFile::load(None)),
         }
     }
 }
@@ -106,6 +217,12 @@ pub fn signal(event: &log_watcher::Event) -> Option<Signal> {
         E::PassiveAllocated { .. } => Some(Signal::Allocated),
         E::PassiveUnallocated { .. } => Some(Signal::Unallocated),
         E::CharacterSelect | E::ClientOpened => Some(Signal::Login),
+        // Compared with the place's to-dos and dropped (never kept or logged).
+        E::NpcLine { speaker, text } => Some(Signal::Npc {
+            speaker: speaker.clone(),
+            text: text.clone(),
+        }),
+        E::SystemLine { text } => Some(Signal::System(text.clone())),
         E::AreaGenerated { .. } | E::Death { .. } | E::OtherPlayer { .. } => None,
     }
 }
@@ -113,7 +230,15 @@ pub fn signal(event: &log_watcher::Event) -> Option<Signal> {
 /// Registers the state and starts the idle tick: its own small thread, parked on a condvar
 /// while the game is not running (woken by `lifecycle` through [`set_in_game`]).
 pub fn init(app: &AppHandle) {
-    app.manage(ActiveGuideState::default());
+    let file = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("guide-marks.json"));
+    app.manage(ActiveGuideState {
+        marks: Mutex::new(MarksFile::load(file)),
+        ..ActiveGuideState::default()
+    });
     set_in_game(app, crate::lifecycle::in_game(app));
     let app = app.clone();
     let spawned = std::thread::Builder::new()
@@ -186,10 +311,10 @@ pub fn on_log_restart(app: &AppHandle) {
     let closed = {
         let mut inner = g.lock();
         let marked = inner.guide.marked();
-        let ticked = inner.guide.ticked();
+        let marks = inner.guide.marks();
         inner.guide = ActiveGuide::new();
         inner.guide.set_marked(&marked);
-        inner.guide.set_ticked(&ticked);
+        inner.guide.set_marks(&marks);
         inner.pump.queue.clear();
         inner.pump.take_current()
     };
@@ -216,24 +341,86 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
     let empty = Vec::new();
     let steps = build.as_deref().unwrap_or(&empty);
     let live = !backfill && settings.is_some() && crate::lifecycle::in_game(app);
+    let character = character_id(app);
+    // The active character is already the one at the end of this batch (`game_log.rs`):
+    // the lines before a login belong to whoever played before, so the switch waits for
+    // the login line; without one, the batch is the active character's.
+    let login_at = events
+        .iter()
+        .position(|e| matches!(signal(e), Some(Signal::Login)));
     let mut changed = false;
-    {
+    let (update, marks) = {
         let now = g.now();
         let mut inner = g.lock();
-        for event in events {
+        if login_at.is_none() {
+            sync_character(&g, &mut inner, character.clone());
+        }
+        let mut before = inner.guide.marks();
+        for (i, event) in events.iter().enumerate() {
             let Some(signal) = signal(event) else {
                 continue;
             };
-            changed |= !matches!(signal, Signal::Allocated | Signal::Unallocated);
+            // The history read at start: whose lines they were is not known, so NPC and
+            // system lines check nothing off (the zones and levels still count).
+            if backfill && matches!(signal, Signal::Npc { .. } | Signal::System(_)) {
+                continue;
+            }
+            if Some(i) == login_at {
+                // Saves the previous character's marks, loads the new one's.
+                sync_character(&g, &mut inner, character.clone());
+                before = inner.guide.marks();
+            }
+            changed |= matches!(
+                signal,
+                Signal::Zone(_) | Signal::Level { .. } | Signal::Login
+            );
             for prompt in inner.guide.observe(&signal, now, live, &cfg, steps) {
                 inner.pump.queue.push(now, prompt);
             }
         }
+        let after = inner.guide.marks();
+        let marks = (after != before).then_some(after);
+        changed |= marks.is_some();
+        // A line inside the zone (a boss, a level) may have checked a to-do off: the pill
+        // on screen shows it now, not on the next zone (change `guide-window`).
+        let Inner { guide, pump, .. } = &mut *inner;
+        (pump.refresh_current(guide), marks)
+    };
+    if let (Some(marks), Some(character)) = (marks, character) {
+        save_marks(&g, &character, &marks);
     }
     if changed {
         emit_state(app);
     }
+    if let Some((pill, prompt)) = update {
+        hud::update_guide(app, pill, prompt);
+    }
     pump(app);
+}
+
+/// The guide holds the marks of `character`: when another character plays, the previous
+/// one's marks are saved and the new one's loaded (under the guide's lock).
+fn sync_character(g: &ActiveGuideState, inner: &mut Inner, character: Option<String>) {
+    if inner.character == character {
+        return;
+    }
+    let mut store = g.marks.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(old) = inner.character.as_deref() {
+        store.save(old, &inner.guide.marks());
+    }
+    let marks = character
+        .as_deref()
+        .map(|c| store.load(c))
+        .unwrap_or_default();
+    inner.guide.set_marks(&marks);
+    inner.character = character;
+}
+
+fn save_marks(g: &ActiveGuideState, character: &str, marks: &HighlightMarks) {
+    g.marks
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .save(character, marks);
 }
 
 fn tick(app: &AppHandle) {
@@ -384,25 +571,129 @@ fn close(app: &AppHandle, key: &str, done: bool) {
     }
 }
 
-/// A tick on a highlight of the Guide tab's card (`id` from the data): done or not. Kept in
-/// memory for the app's run, like the zones marked done.
+/// A tick on a highlight (the Guide tab's card, the pill's or the panel's row; `id` from
+/// the data): done or not, whatever the log says. Kept for the active character
+/// (`guide-marks.json`, change `guide-window`).
 #[tauri::command]
 pub fn active_guide_tick(app: AppHandle, id: String, done: bool) {
     let Some(g) = guide_state(&app) else {
         return;
     };
+    let character = character_id(&app);
     let update = {
         let mut inner = g.lock();
+        sync_character(&g, &mut inner, character.clone());
         let Inner { guide, pump, .. } = &mut *inner;
         guide.tick_highlight(&id, done);
         pump.refresh_current(guide)
     };
+    // Kept for the character (change `guide-window`), off the main thread; the marks are
+    // read there, so a later save never writes older marks over newer ones.
+    if character.is_some() {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(g) = guide_state(&app) {
+                let inner = g.lock();
+                if let Some(c) = inner.character.as_deref() {
+                    save_marks(&g, c, &inner.guide.marks());
+                }
+            }
+        });
+    }
     emit_state(&app);
     // The pill on screen shows the tick too: its content is replaced in place (same id, so
     // no new measure; the rows only reorder, the height stays).
     if let Some((pill, prompt)) = update {
         hud::update_guide(&app, pill, prompt);
     }
+}
+
+/// The zone guide hotkey (`hotkey::Action::ZoneGuide`, change `guide-window`): hides the
+/// guide's window when it shows (like ✕: the zone's state stays in memory), else brings
+/// back the prompt of the place the player is in. Nothing is sent to the game.
+pub fn on_hotkey(app: &AppHandle) {
+    let on_screen = hud::guide_id(app);
+    let current = guide_state(app).and_then(|g| {
+        g.lock()
+            .pump
+            .current()
+            .filter(|(id, _)| Some(*id) == on_screen)
+            .map(|(_, p)| p.key.clone())
+    });
+    match current {
+        Some(key) => close(app, &key, false),
+        None => reopen(app),
+    }
+}
+
+/// Brings back the prompt of the place the player is in (the hotkey, the tray's **Zone
+/// guide**, the Guide tab's button), even after ✕ or ✓; it shows as soon as the HUD is free
+/// (not over the F2 badge, the icons, the calibration or the open overlay). A toast says
+/// so when the guide is off or has nothing for this place.
+pub fn reopen(app: &AppHandle) {
+    let Some(g) = guide_state(app) else {
+        return;
+    };
+    if settings(app).is_none() {
+        hud::toast(app, hud::Toast::GuideOff);
+        return;
+    }
+    let prompt = {
+        let now = g.now();
+        let mut inner = g.lock();
+        let Inner { guide, pump, .. } = &mut *inner;
+        let prompt = guide.reopen();
+        if let Some(p) = &prompt {
+            pump.reopen(now, p.clone());
+        }
+        prompt
+    };
+    match prompt {
+        Some(p) => {
+            log::info!("active guide: {} prompt brought back", body_kind(&p.body));
+            emit_state(app);
+            pump(app);
+        }
+        None => hud::toast(app, hud::Toast::GuideNothing),
+    }
+}
+
+/// The layout or the place changed (`hud_guide_layout`, `guide_window_reset`): the prompt
+/// on screen shows again as a new pill (measured and placed anew).
+pub fn reshow(app: &AppHandle) {
+    let Some(g) = guide_state(app) else {
+        return;
+    };
+    let on_screen = hud::guide_id(app);
+    let prompt = {
+        let inner = g.lock();
+        inner
+            .pump
+            .current()
+            .filter(|(id, _)| Some(*id) == on_screen)
+            .map(|(_, p)| p.clone())
+    };
+    let Some(prompt) = prompt else {
+        return;
+    };
+    let id = g.next_id.fetch_add(1, Ordering::SeqCst);
+    if hud::guide(app, id, prompt.clone()) {
+        let now = g.now();
+        let fits = {
+            let mut inner = g.lock();
+            let Inner { guide, pump, .. } = &mut *inner;
+            pump.shown(guide, id, prompt, now)
+        };
+        if !fits {
+            hud::hide_guide(app, id);
+        }
+    }
+}
+
+/// The Guide tab's **Show in game** button: [`reopen`].
+#[tauri::command]
+pub fn active_guide_show(app: AppHandle) {
+    reopen(&app);
 }
 
 /// A prompt's kind for the app log (no area, no name).
@@ -479,5 +770,24 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn the_least_recently_saved_character_goes_never_the_one_saved() {
+        let mut all = MarksOnDisk::default();
+        for n in 0..MAX_CHARACTERS {
+            let name = format!("Char_{n:02}");
+            all.characters
+                .insert(name.clone(), HighlightMarks::default());
+            evict(&mut all, &name);
+        }
+        // A name first in order is kept: the oldest save goes.
+        all.characters
+            .insert("Aaron".into(), HighlightMarks::default());
+        evict(&mut all, "Aaron");
+        assert_eq!(all.characters.len(), MAX_CHARACTERS);
+        assert!(all.characters.contains_key("Aaron"));
+        assert!(!all.characters.contains_key("Char_00"));
+        assert_eq!(all.recent.last().map(String::as_str), Some("Aaron"));
     }
 }

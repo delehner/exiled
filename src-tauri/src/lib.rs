@@ -85,6 +85,7 @@ const LISTINGS_EXPIRED: &str = "listings_expired";
 
 const TRAY: &str = "exiled";
 const MENU_SHOW: &str = "tray:show";
+const MENU_GUIDE: &str = "tray:guide";
 const MENU_SETTINGS: &str = "tray:settings";
 const MENU_CHECK_UPDATES: &str = "tray:check-updates";
 const MENU_LOG_FOLDER: &str = "tray:log-folder";
@@ -343,6 +344,7 @@ pub fn run() {
                         Some(hotkey::Action::ClickThrough) => on_toggle_click_through(app),
                         Some(hotkey::Action::VendorSearch) => vendor_hotkey::on_press(app),
                         Some(hotkey::Action::GearValues) => inventory::on_gear_values_hotkey(app),
+                        Some(hotkey::Action::ZoneGuide) => active_guide::on_hotkey(app),
                         Some(hotkey::Action::PickCharacter) => on_pick_character(app),
                         None => {}
                     }
@@ -473,6 +475,11 @@ pub fn run() {
             hud::hud_open_guide,
             hud::hud_guide_fit,
             hud::hud_guide_expand,
+            hud::hud_guide_unlock,
+            hud::hud_guide_drag,
+            hud::hud_guide_layout,
+            hud::guide_window_reset,
+            active_guide::active_guide_show,
             active_guide::active_guide_done,
             active_guide::active_guide_dismiss,
             active_guide::active_guide_tick,
@@ -727,6 +734,7 @@ fn saved_hotkeys(app: &AppHandle) -> hotkey::Hotkeys {
             click_through: None,
             vendor_search: None,
             gear_values: None,
+            zone_guide: None,
             pick_character: None,
         },
         |state| state.settings().registered_hotkeys(),
@@ -867,6 +875,8 @@ async fn set_settings(
     settings.inventory_calibration = state.settings().inventory_calibration;
     // The equipped values only change with their hotkey (`inventory.rs`).
     settings.show_gear_values = state.settings().show_gear_values;
+    // The guide window only changes with its own controls (`hud.rs`, change `guide-window`).
+    settings.guide_window = state.settings().guide_window;
     let file = state.settings_file.clone();
     let to_save = settings.clone();
     tauri::async_runtime::spawn_blocking(move || settings::save(&file, &to_save))
@@ -1607,7 +1617,7 @@ fn build_tray(app: &App, issues: &[HotkeyIssue]) -> tauri::Result<()> {
 }
 
 /// "Waiting for Path of Exile 2" (disabled, only while the game is not running), Show
-/// overlay, Settings, Check for updates, Open log folder, the unavailable hotkeys
+/// overlay, Zone guide, Settings, Check for updates, Open log folder, the unavailable hotkeys
 /// (disabled) and Quit.
 fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<Menu<Wry>> {
     let labels = tray_labels(app);
@@ -1620,6 +1630,13 @@ fn tray_menu<M: Manager<Wry>>(app: &M, issues: &[HotkeyIssue]) -> tauri::Result<
         app,
         MENU_SHOW,
         &labels.show,
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_GUIDE,
+        &labels.guide,
         true,
         None::<&str>,
     )?)?;
@@ -1685,6 +1702,9 @@ fn on_tray_menu(app: &AppHandle, event: MenuEvent) {
         MENU_SHOW => {
             show_from_tray(app);
         }
+        // The zone guide of the place the player is in (change `guide-window`), in the mini
+        // HUD; the overlay stays as it is.
+        MENU_GUIDE => active_guide::reopen(app),
         MENU_SETTINGS => {
             if let Some(window) = show_from_tray(app) {
                 let _ = window.emit("open-settings", ());

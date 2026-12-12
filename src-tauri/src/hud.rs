@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use domain::guide_window::{self as gw, GuideLayout, GuideWindow};
 use domain::inventory::{Area, ScreenRect};
 use domain::{GearTrend, GearVerdict};
 use item_parser::{Item, Rarity};
@@ -58,21 +59,21 @@ const PILL_MAX: (f64, f64) = (240.0, 40.0);
 /// The guide pill's size until the page reports its drawn one (`hud_guide_fit`); the window
 /// stays hidden until then (or [`GUIDE_SHOW_ANYWAY`]), so the player never sees a resize.
 const GUIDE_SIZE: (f64, f64) = (440.0, 40.0);
+/// The vertical panel's size until the page reports its drawn one.
+const PANEL_SIZE: (f64, f64) = (300.0, 240.0);
 /// The largest guide pill the page may report (logical pixels): a long line, and the
-/// title with every highlight of a busy zone.
-const GUIDE_MAX: (f64, f64) = (1200.0, 320.0);
+/// title with every highlight of a busy zone (the vertical panel lists them all).
+const GUIDE_MAX: (f64, f64) = (1200.0, gw::MAX_VERTICAL_HEIGHT);
 /// A pill whose size never arrives is shown at its first size after this long.
 const GUIDE_SHOW_ANYWAY: Duration = Duration::from_millis(500);
 /// Room added to the measured width, so a subpixel difference never cuts the last letter.
 const GUIDE_SLACK: f64 = 6.0;
-/// The guide pill sits this far down the game's client area (a share of its height): under
-/// the zone name banner and the boss life bar (top center, in the top ~15%), away from the
-/// buffs (top left), the minimap and the quest tracker under it (top right), and well above
-/// the character in the middle of the screen.
-const GUIDE_TOP: f64 = 0.20;
 /// Safety net: at most this many window moves or resizes of the HUD per second; past it
 /// they are skipped and a warning is logged (a resize loop would make the game stutter).
 const MAX_WINDOW_OPS_PER_SEC: u32 = 20;
+/// The same safety net while the player drags the guide window (one move per frame the
+/// page sends, at most this many per second).
+const MAX_DRAG_OPS_PER_SEC: u32 = 60;
 
 /// How long each view stays.
 const TOAST_FOR: Duration = Duration::from_millis(2500);
@@ -105,6 +106,10 @@ pub enum Toast {
     /// The equipped values hotkey turned the values on, or off.
     ValuesOn,
     ValuesOff,
+    /// The zone guide hotkey with the active guide (or the game log) off.
+    GuideOff,
+    /// The zone guide hotkey where the guide has nothing (a hideout, an unknown area).
+    GuideNothing,
 }
 
 /// An amount in a currency unit.
@@ -204,6 +209,10 @@ pub struct GuidePill {
     /// A newer prompt replaces it; `hud_guide_fit` only fits this one.
     pub id: u64,
     pub prompt: guide::active::Prompt,
+    /// The pill or the vertical panel (change `guide-window`).
+    pub layout: GuideLayout,
+    /// The player unlocked it to move it (and to resize the panel).
+    pub unlocked: bool,
 }
 
 /// What the HUD shows, without the details.
@@ -311,7 +320,7 @@ struct OpBudget {
 impl OpBudget {
     /// Whether one more window operation is allowed at `now`; `Err(count)` the first time a
     /// second goes over the limit (to log once), `Ok(false)` for the rest of that second.
-    fn take(&mut self, now: Instant) -> Result<bool, u32> {
+    fn take(&mut self, now: Instant, limit: u32) -> Result<bool, u32> {
         let fresh = self
             .since
             .is_none_or(|s| now.saturating_duration_since(s) >= Duration::from_secs(1));
@@ -323,7 +332,7 @@ impl OpBudget {
             };
         }
         self.count += 1;
-        if self.count <= MAX_WINDOW_OPS_PER_SEC {
+        if self.count <= limit {
             return Ok(true);
         }
         if self.warned {
@@ -335,16 +344,16 @@ impl OpBudget {
     }
 }
 
-/// Where the guide pill goes: its window's top center (physical pixels) inside the game's
-/// area, the area's horizontal bounds and the scale. Set when the pill is shown; the pill
-/// is fitted (sized to its drawn width) at most once.
+/// Where the guide window goes: the game's client area (or the monitor), the saved place
+/// in it and the layout (change `guide-window`), and the scale. Set when the pill is shown;
+/// the pill is fitted (sized to its drawn size) at most once.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct GuidePlace {
     id: u64,
-    center_x: i32,
-    top: i32,
-    left: i32,
-    right: i32,
+    /// Physical pixels.
+    area: ScreenRect,
+    /// The layout, the place and the panel's height (from `settings.json`).
+    window: GuideWindow,
     scale: f64,
     clickable: bool,
     fitted: bool,
@@ -366,15 +375,34 @@ fn stale_move(current: Option<&GuidePlace>, moved_for: u64) -> Option<((i32, i32
 }
 
 impl GuidePlace {
-    /// The window's position and size for a pill drawn `width` × `height` logical pixels:
-    /// centered on the anchor, inside the area, with a little slack on the width.
+    /// The window's position and size for a pill drawn `width` × `height` logical pixels
+    /// (the vertical panel: its content's height, or the height the player chose): at the
+    /// saved place (`domain::guide_window::place`), inside the area, with a little slack on
+    /// the width.
     fn fit(&self, width: f64, height: f64) -> ((i32, i32), (u32, u32)) {
-        let area = (self.right - self.left).max(1) as f64;
-        let w = ((width + GUIDE_SLACK) * self.scale).ceil().clamp(1.0, area) as i32;
-        let h = (height * self.scale).ceil().clamp(1.0, 400.0 * self.scale) as i32;
-        let x = (self.center_x - w / 2).clamp(self.left, (self.right - w).max(self.left));
-        ((x, self.top), (w as u32, h as u32))
+        let (aw, ah) = (
+            f64::from(self.area.width.max(1)),
+            f64::from(self.area.height.max(1)),
+        );
+        let height = match self.window.layout {
+            GuideLayout::Horizontal => height,
+            GuideLayout::Vertical => self.window.panel_height(height),
+        };
+        let w = ((width + GUIDE_SLACK) * self.scale).ceil().clamp(1.0, aw) as u32;
+        let h = (height * self.scale).ceil().clamp(1.0, ah) as u32;
+        (gw::place(self.window.anchor(), self.area, (w, h)), (w, h))
     }
+}
+
+/// A drag of the guide window that is under way (change `guide-window`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Drag {
+    id: u64,
+    resize: bool,
+    /// The pointer where it started (logical pixels, the page's `screenX`/`screenY`).
+    from: (f64, f64),
+    /// The window where it started (physical pixels).
+    start: ((i32, i32), (u32, u32)),
 }
 
 /// The HUD's state.
@@ -391,6 +419,13 @@ pub struct Hud {
     guide: Mutex<Option<GuidePlace>>,
     /// Window moves and resizes this second.
     ops: Mutex<OpBudget>,
+    /// The same for the player's drag of the guide window.
+    drag_ops: Mutex<OpBudget>,
+    /// The guide window is unlocked to be moved (change `guide-window`); locked again
+    /// when it hides.
+    guide_unlocked: AtomicBool,
+    /// The drag under way, if any.
+    drag: Mutex<Option<Drag>>,
     /// The icons view's window (physical pixels) and the drawn icons in it, for the hit test
     /// that lets only the icons take clicks (`hud_icons_fit`, [`icon_hit`]).
     icons: Mutex<IconHits>,
@@ -459,7 +494,7 @@ fn move_window(
         return true;
     }
     if let Some(hud) = hud_state(app) {
-        match lock(&hud.ops).take(Instant::now()) {
+        match lock(&hud.ops).take(Instant::now(), MAX_WINDOW_OPS_PER_SEC) {
             Ok(true) => {}
             Ok(false) => return false,
             Err(count) => {
@@ -739,6 +774,9 @@ pub fn hide(app: &AppHandle) {
         *lock(&hud.guide) = None;
         *lock(&hud.icons) = IconHits::default();
         hud.clickable.store(false, Ordering::SeqCst);
+        // The guide window locks again: it never stays movable once gone.
+        hud.guide_unlocked.store(false, Ordering::SeqCst);
+        *lock(&hud.drag) = None;
     }
     if let Some(w) = app.get_webview_window(HUD) {
         let _ = w.set_ignore_cursor_events(true);
@@ -849,12 +887,11 @@ fn guide_area(app: &AppHandle) -> Option<(i32, i32, u32, u32, f64)> {
     Some((x, y, width, height, scale))
 }
 
-/// Where a `size` window goes at the top center of an area (physical pixels).
-pub fn top_center(x: i32, y: i32, width: u32, height: u32, size: (u32, u32)) -> (i32, i32) {
-    let w = i64::from(size.0.min(width));
-    let px = i64::from(x) + (i64::from(width) - w) / 2;
-    let py = i64::from(y) + (f64::from(height) * GUIDE_TOP).round() as i64;
-    (px as i32, py as i32)
+/// The guide window's settings (layout, place, panel height).
+fn guide_window(app: &AppHandle) -> GuideWindow {
+    app.try_state::<Arc<State>>()
+        .map(|s| s.settings().guide_window)
+        .unwrap_or_default()
 }
 
 /// Sets the guide's view (without telling the page: the caller places the window first,
@@ -900,15 +937,27 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     let Some((x, y, width, height, scale)) = guide_area(app) else {
         return false;
     };
-    // Every prompt has the same two-line layout (`GuidePill.svelte`).
-    let size = physical(GUIDE_SIZE, scale);
-    let (px, py) = top_center(x, y, width, height, size);
+    let area = ScreenRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let window_settings = guide_window(app);
+    let layout = window_settings.layout;
+    // The first size of the layout (`GuidePill.svelte`), at the saved place, until the page
+    // reports the drawn one.
+    let first = match layout {
+        GuideLayout::Horizontal => GUIDE_SIZE,
+        GuideLayout::Vertical => PANEL_SIZE,
+    };
+    let size = physical(first, scale);
+    let size = (size.0.min(width), size.1.min(height));
+    let (px, py) = gw::place(window_settings.anchor(), area, size);
     let place = GuidePlace {
         id,
-        center_x: px + (size.0.min(width) / 2) as i32,
-        top: py,
-        left: x,
-        right: x + width as i32,
+        area,
+        window: window_settings,
         scale,
         clickable: true,
         fitted: false,
@@ -917,9 +966,19 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
         measured: None,
         expanded: false,
     };
-    let view = View::Guide(GuidePill { id, prompt });
+    let unlocked = hud_state(app).is_some_and(|h| h.guide_unlocked.load(Ordering::SeqCst));
+    let view = View::Guide(GuidePill {
+        id,
+        prompt,
+        layout,
+        unlocked,
+    });
     if !set_guide_view(app, view.clone(), place) {
         return false;
+    }
+    // A drag of the previous pill ends with it.
+    if let Some(h) = hud_state(app) {
+        *lock(&h.drag) = None;
     }
     // Hidden, click-through and placed at the first size BEFORE the page hears of the pill:
     // its size report (`hud_guide_fit`) can then only come after, and never be undone here.
@@ -1420,6 +1479,222 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64, expanded: f64) {
     show_guide_window(app, id);
 }
 
+/// Changes the guide window's settings (`settings.json` `guide_window`) and saves them;
+/// `false` when the save failed (nothing changed then).
+async fn save_guide_window(app: &AppHandle, change: impl FnOnce(&mut GuideWindow)) -> bool {
+    let Some(state) = app.try_state::<Arc<State>>().map(|s| s.inner().clone()) else {
+        return false;
+    };
+    let _guard = state.save_lock.lock().await;
+    let mut next = state.settings();
+    change(&mut next.guide_window);
+    next.guide_window = next.guide_window.sanitized();
+    let file = state.settings_file.clone();
+    let to_save = next.clone();
+    let saved =
+        tauri::async_runtime::spawn_blocking(move || crate::settings::save(&file, &to_save))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()));
+    if let Err(e) = saved {
+        log::warn!("guide window: could not save settings: {e}");
+        return false;
+    }
+    *state
+        .settings
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = next;
+    true
+}
+
+/// The "Move" toggle of the guide window (change `guide-window`): unlocked, the page lets
+/// the player drag it (and resize the panel's height); locked, it only takes clicks on its
+/// buttons. Never focusable either way. The pill on screen redraws with the new state
+/// (same id: no new measure, the window is not touched). `false` for another pill.
+#[tauri::command]
+pub fn hud_guide_unlock(app: AppHandle, id: u64, unlocked: bool) -> bool {
+    let Some(hud) = hud_state(&app) else {
+        return false;
+    };
+    let view = {
+        let mut current = lock(&hud.current);
+        match current.as_mut() {
+            Some(View::Guide(g)) if g.id == id => {
+                g.unlocked = unlocked;
+                View::Guide(g.clone())
+            }
+            _ => return false,
+        }
+    };
+    hud.guide_unlocked.store(unlocked, Ordering::SeqCst);
+    if !unlocked {
+        *lock(&hud.drag) = None;
+    }
+    emit(&app, &view);
+    true
+}
+
+/// What a drag of the guide window reports (`hud_guide_drag`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DragPhase {
+    Start,
+    Move,
+    End,
+}
+
+/// The player drags the unlocked guide window (`resize`: the panel's bottom edge). `x`,
+/// `y`: the pointer on the screen in logical pixels (the page's `screenX`/`screenY`). The
+/// window follows within the game's client area (`domain::guide_window::dragged`,
+/// `resized`), at most [`MAX_DRAG_OPS_PER_SEC`] moves a second; at the end the place (or
+/// the panel's height) is saved relative to the game. Ignored while locked, for another
+/// pill, or a resize of the horizontal pill. Reads and sends nothing to the game.
+#[tauri::command]
+pub async fn hud_guide_drag(
+    app: AppHandle,
+    id: u64,
+    phase: DragPhase,
+    resize: bool,
+    x: f64,
+    y: f64,
+) -> bool {
+    let Some(hud) = hud_state(&app) else {
+        return false;
+    };
+    if !(x.is_finite() && y.is_finite()) || !hud.guide_unlocked.load(Ordering::SeqCst) {
+        return false;
+    }
+    let place = {
+        let current = lock(&hud.current);
+        if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
+            return false;
+        }
+        match *lock(&hud.guide) {
+            Some(p) if p.id == id && p.fitted => p,
+            _ => return false,
+        }
+    };
+    if resize && place.window.layout != GuideLayout::Vertical {
+        return false;
+    }
+    let Some(window) = app.get_webview_window(HUD) else {
+        return false;
+    };
+    match phase {
+        DragPhase::Start => {
+            *lock(&hud.drag) = Some(Drag {
+                id,
+                resize,
+                from: (x, y),
+                start: place.rect,
+            });
+            true
+        }
+        DragPhase::Move | DragPhase::End => {
+            let Some(drag) = *lock(&hud.drag) else {
+                return false;
+            };
+            if drag.id != id || drag.resize != resize {
+                return false;
+            }
+            let ((sx, sy), (sw, sh)) = drag.start;
+            let (pos, size) = if resize {
+                let start_h = f64::from(sh) / place.scale;
+                let h = gw::resized(start_h, y - drag.from.1, sy, place.scale, place.area);
+                ((sx, sy), (sw, (h * place.scale).round() as u32))
+            } else {
+                (
+                    gw::dragged(
+                        (sx, sy),
+                        drag.from,
+                        (x, y),
+                        place.scale,
+                        (sw, sh),
+                        place.area,
+                    ),
+                    (sw, sh),
+                )
+            };
+            let allowed = matches!(
+                lock(&hud.drag_ops).take(Instant::now(), MAX_DRAG_OPS_PER_SEC),
+                Ok(true)
+            );
+            if allowed || phase == DragPhase::End {
+                if pos != place.rect.0 {
+                    let _ = window.set_position(PhysicalPosition::new(pos.0, pos.1));
+                }
+                if size != place.rect.1 {
+                    let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+                }
+                // A newer pill came between the check and the move: its rect goes back.
+                let redo = {
+                    let mut guide = lock(&hud.guide);
+                    match guide.as_mut() {
+                        Some(p) if p.id == id => {
+                            p.rect = (pos, size);
+                            None
+                        }
+                        other => stale_move(other.as_deref(), id),
+                    }
+                };
+                if let Some((pos, size)) = redo {
+                    move_window(&app, &window, pos, size);
+                    *lock(&hud.drag) = None;
+                    return false;
+                }
+            }
+            if phase == DragPhase::Move {
+                return true;
+            }
+            *lock(&hud.drag) = None;
+            let height = f64::from(size.1) / place.scale;
+            let anchor = gw::anchor_of(pos, size, place.area);
+            let saved = save_guide_window(&app, |w| {
+                if resize {
+                    w.vertical_height = Some(height.round());
+                } else {
+                    w.set_anchor(anchor);
+                }
+            })
+            .await;
+            // Kept for this pill even when the file could not be written (no snap back).
+            if let Some(p) = lock(&hud.guide).as_mut().filter(|p| p.id == id) {
+                if resize {
+                    p.window.vertical_height = Some(height.round());
+                } else {
+                    p.window.set_anchor(anchor);
+                }
+            }
+            log::info!(
+                "guide window {} saved",
+                if resize { "height" } else { "place" }
+            );
+            saved
+        }
+    }
+}
+
+/// The layout toggle (the pill's button or Settings): the horizontal pill or the vertical
+/// panel, saved; the prompt on screen shows again in the new layout at that layout's place.
+#[tauri::command]
+pub async fn hud_guide_layout(app: AppHandle, layout: GuideLayout) -> bool {
+    let saved = save_guide_window(&app, |w| w.layout = layout).await;
+    if saved {
+        crate::active_guide::reshow(&app);
+    }
+    saved
+}
+
+/// **Reset position** (Settings): the default places and the panel's own height again.
+#[tauri::command]
+pub async fn guide_window_reset(app: AppHandle) -> bool {
+    let saved = save_guide_window(&app, GuideWindow::reset).await;
+    if saved {
+        crate::active_guide::reshow(&app);
+    }
+    saved
+}
+
 /// The pointer entered (`true`) or left the badge: the badge stays while the pointer is on
 /// it, and hides a few seconds after it leaves.
 #[tauri::command]
@@ -1445,6 +1720,7 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::guide_window::GuideAnchor;
 
     const FHD: Rect = Rect {
         x: 0,
@@ -1612,43 +1888,40 @@ mod tests {
         assert!(!next.clickable, "the old press's size is not reused");
     }
 
-    #[test]
-    fn guide_pill_at_the_top_center_of_the_game() {
-        // 20% down: under the zone name banner and the boss life bar.
-        assert_eq!(top_center(0, 0, 1920, 1080, (360, 30)), (780, 216));
-        // A window on a second monitor to the left, and a pill wider than the area.
-        assert_eq!(top_center(-2560, 0, 2560, 1440, (400, 30)), (-1480, 288));
-        assert_eq!(top_center(10, 10, 200, 100, (360, 30)), (10, 30));
-    }
-
-    #[test]
-    fn the_guide_pill_fits_its_full_width_centered_once() {
-        let place = GuidePlace {
-            id: 1,
-            center_x: 960,
-            top: 216,
-            left: 0,
-            right: 1920,
+    fn place_at(window: GuideWindow, id: u64, rect: ((i32, i32), (u32, u32))) -> GuidePlace {
+        GuidePlace {
+            id,
+            area: ScreenRect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            window,
             scale: 1.5,
             clickable: true,
             fitted: false,
             shown: false,
-            rect: ((780, 216), (660, 60)),
+            rect,
             measured: None,
             expanded: false,
-        };
-        // 500 logical + slack at 150%: wider than the first size, centered on the anchor.
+        }
+    }
+
+    #[test]
+    fn the_guide_pill_fits_its_full_width_centered_once() {
+        let place = place_at(GuideWindow::default(), 1, ((780, 216), (660, 60)));
+        // 500 logical + slack at 150%: centered at the default place, 20% down the game.
         let ((x, y), (w, h)) = place.fit(500.0, 27.0);
         assert_eq!((w, h), (759, 41));
         assert_eq!(y, 216);
-        assert_eq!(x, 960 - 759 / 2);
+        assert_eq!(x, (960.0 - 759.0 / 2.0_f64).round() as i32);
         // Wider than the game: kept inside it.
         let ((x, _), (w, _)) = place.fit(5000.0, 27.0);
         assert_eq!((x, w), (0, 1920));
         // The same size gives the same place (a second fit would be a no-op anyway).
         assert_eq!(place.fit(500.0, 27.0), place.fit(500.0, 27.0));
-        // Opening the list keeps the width and the top, only the height grows (no flicker:
-        // the pill is drawn from the top-left corner).
+        // Opening the list keeps the width and the top, only the height grows.
         let ((x2, y2), (w2, h2)) = place.fit(500.0, 120.0);
         let ((x1, y1), (w1, _)) = place.fit(500.0, 27.0);
         assert_eq!((x2, y2, w2), (x1, y1, w1));
@@ -1656,21 +1929,42 @@ mod tests {
     }
 
     #[test]
-    fn a_fit_that_lost_the_race_puts_the_newer_pill_back() {
-        let newer = GuidePlace {
-            id: 2,
-            center_x: 960,
-            top: 216,
-            left: 0,
-            right: 1920,
-            scale: 1.0,
-            clickable: true,
-            fitted: false,
-            shown: false,
-            rect: ((740, 216), (440, 40)),
-            measured: None,
-            expanded: false,
+    fn the_guide_window_goes_where_the_player_left_it() {
+        // Moved to the right edge, near the top: the pill is pinned inside the game.
+        let mut moved = GuideWindow::default();
+        moved.set_anchor(GuideAnchor { x: 1.0, y: 0.05 });
+        let ((x, y), (w, _)) = place_at(moved, 1, ((0, 0), (1, 1))).fit(500.0, 27.0);
+        assert_eq!(x + w as i32, 1920);
+        assert_eq!(y, 54);
+        // The vertical panel: its own place, and the height the player chose (not the
+        // content's), never past the bottom of the game.
+        let panel = GuideWindow {
+            layout: GuideLayout::Vertical,
+            vertical_height: Some(400.0),
+            ..moved
         };
+        let ((_, _), (_, h)) = place_at(panel, 1, ((0, 0), (1, 1))).fit(280.0, 900.0);
+        assert_eq!(h, 600);
+        let tall = GuideWindow {
+            vertical_height: Some(2000.0),
+            ..panel
+        };
+        let ((_, y), (_, h)) = place_at(tall, 1, ((0, 0), (1, 1))).fit(280.0, 100.0);
+        assert_eq!(h, 1080);
+        assert_eq!(y, 0);
+        // Without a chosen height: as tall as its content.
+        let natural = GuideWindow {
+            vertical_height: None,
+            ..panel
+        };
+        let (_, (_, h)) = place_at(natural, 1, ((0, 0), (1, 1))).fit(280.0, 300.0);
+        assert_eq!(h, 450);
+    }
+
+    #[test]
+    fn a_fit_that_lost_the_race_puts_the_newer_pill_back() {
+        let mut newer = place_at(GuideWindow::default(), 2, ((740, 216), (440, 40)));
+        newer.scale = 1.0;
         // Pill 1's move landed after pill 2 was placed: pill 2's rect goes back.
         assert_eq!(stale_move(Some(&newer), 1), Some(((740, 216), (440, 40))));
         // The current pill's own move, or nothing shown: nothing to redo.
@@ -1683,13 +1977,18 @@ mod tests {
         let mut b = OpBudget::default();
         let t0 = Instant::now();
         for _ in 0..MAX_WINDOW_OPS_PER_SEC {
-            assert_eq!(b.take(t0), Ok(true));
+            assert_eq!(b.take(t0, MAX_WINDOW_OPS_PER_SEC), Ok(true));
         }
-        assert_eq!(b.take(t0), Err(MAX_WINDOW_OPS_PER_SEC + 1), "warns once");
-        assert_eq!(b.take(t0 + Duration::from_millis(500)), Ok(false));
-        assert_eq!(b.take(t0 + Duration::from_millis(999)), Ok(false));
+        let take = |b: &mut OpBudget, t| b.take(t, MAX_WINDOW_OPS_PER_SEC);
+        assert_eq!(
+            take(&mut b, t0),
+            Err(MAX_WINDOW_OPS_PER_SEC + 1),
+            "warns once"
+        );
+        assert_eq!(take(&mut b, t0 + Duration::from_millis(500)), Ok(false));
+        assert_eq!(take(&mut b, t0 + Duration::from_millis(999)), Ok(false));
         // A new second starts over.
-        assert_eq!(b.take(t0 + Duration::from_secs(1)), Ok(true));
+        assert_eq!(take(&mut b, t0 + Duration::from_secs(1)), Ok(true));
     }
 
     #[test]
@@ -1712,9 +2011,13 @@ mod tests {
                     done: false,
                 }],
             },
+            layout: GuideLayout::Vertical,
+            unlocked: false,
         });
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["kind"], "guide");
+        assert_eq!(json["layout"], "vertical");
+        assert_eq!(json["unlocked"], false);
         assert_eq!(json["prompt"]["highlights"][0]["kind"], "exit");
         assert_eq!(
             json["prompt"]["highlights"][0]["text"]["en"],

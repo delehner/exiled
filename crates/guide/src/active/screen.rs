@@ -24,6 +24,20 @@ impl Pump {
         self.current.take()
     }
 
+    /// The player brought back the place's prompt ([`ActiveGuide::reopen`]): it goes first
+    /// (replacing a waiting prompt about an older place) and shows as soon as the HUD is
+    /// free; a prompt still held as current for it is forgotten, so it shows again.
+    pub fn reopen(&mut self, now: u64, prompt: Prompt) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|(_, p)| p.key == prompt.key)
+        {
+            self.current = None;
+        }
+        self.queue.push(now, prompt);
+    }
+
     /// Closes the prompt `key` if it is the one on screen: its pill id, to hide.
     pub fn close(&mut self, key: &str) -> Option<u64> {
         self.queue.retain(|p| p.key != key);

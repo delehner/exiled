@@ -213,6 +213,7 @@
     invoke("set_tray_labels", {
       labels: {
         show: t("tray.show"),
+        guide: t("tray.guide"),
         settings: t("tray.settings"),
         check_updates: t("tray.checkUpdates"),
         log_folder: t("tray.logFolder"),

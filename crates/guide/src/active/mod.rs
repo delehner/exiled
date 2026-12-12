@@ -48,6 +48,45 @@ pub enum Signal {
     Unallocated,
     /// The client went to the login server: another character may be playing.
     Login,
+    /// A line an NPC or a boss said (`log_watcher::Event::NpcLine`, change `guide-window`):
+    /// compared with the place's `done_when` patterns, never kept.
+    Npc { speaker: String, text: String },
+    /// Another system message (`log_watcher::Event::SystemLine`): compared, never kept.
+    System(String),
+}
+
+/// The highlights the player ticked or unticked and the ones the log completed, by id (ids
+/// name their place, so this is per zone): what is kept per character (change
+/// `guide-window`, [`MarkStore`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct HighlightMarks {
+    /// An explicit choice wins over the log.
+    pub ticked: Vec<(String, bool)>,
+    /// Completed by a log line (`done_when`).
+    pub logged: Vec<String>,
+}
+
+/// Where the highlight marks of each character are kept (the shell's file now; the
+/// character profiles can plug in their own). `character`: a stable id of the character
+/// playing (never sent anywhere).
+pub trait MarkStore {
+    fn load(&self, character: &str) -> HighlightMarks;
+    fn save(&mut self, character: &str, marks: &HighlightMarks);
+}
+
+/// A [`MarkStore`] in memory (tests, and no character known yet).
+#[derive(Debug, Default)]
+pub struct MemoryMarks(HashMap<String, HighlightMarks>);
+
+impl MarkStore for MemoryMarks {
+    fn load(&self, character: &str) -> HighlightMarks {
+        self.0.get(character).cloned().unwrap_or_default()
+    }
+
+    fn save(&mut self, character: &str, marks: &HighlightMarks) {
+        self.0.insert(character.to_string(), marks.clone());
+    }
 }
 
 /// The player's settings for the active guide.
@@ -296,6 +335,9 @@ pub struct ActiveGuide {
     born: HashMap<String, u64>,
     /// Keys the player dismissed (✕) in this epoch.
     dismissed: HashSet<String>,
+    /// The place prompt the player brought back ([`ActiveGuide::reopen`], change
+    /// `guide-window`): relevant while they stay in that place, even a zone marked done.
+    reopened: Option<String>,
     /// Zones the player marked done (✓), kept by the shell across sessions.
     marked: HashSet<usize>,
     /// The trial reminder was marked done (until the next login).
@@ -305,6 +347,9 @@ pub struct ActiveGuide {
     /// Highlights the player ticked (`true`) or unticked (`false`) in the Guide tab, by id;
     /// an explicit choice wins over what the log suggests. Kept like `marked`.
     ticked: HashMap<String, bool>,
+    /// Highlights a log line completed (`done_when`, change `guide-window`). Kept like
+    /// `ticked`.
+    logged: HashSet<String>,
 }
 
 /// Most prompts kept open for the Guide tab.
@@ -342,10 +387,12 @@ impl ActiveGuide {
             epoch: 0,
             born: HashMap::new(),
             dismissed: HashSet::new(),
+            reopened: None,
             marked: HashSet::new(),
             trial_ack: false,
             open: Vec::new(),
             ticked: HashMap::new(),
+            logged: HashSet::new(),
         }
     }
 
@@ -368,12 +415,14 @@ impl ActiveGuide {
                 let last_reminder = self.last_reminder;
                 let marked = std::mem::take(&mut self.marked);
                 let ticked = std::mem::take(&mut self.ticked);
+                let logged = std::mem::take(&mut self.logged);
                 let epoch = self.epoch + 1;
                 *self = Self::with_data(self.campaign, self.maps);
                 self.shown = shown;
                 self.last_reminder = last_reminder;
                 self.marked = marked;
                 self.ticked = ticked;
+                self.logged = logged;
                 self.epoch = epoch;
             }
             Signal::Allocated => self.spent = self.spent.saturating_add(1),
@@ -386,6 +435,7 @@ impl ActiveGuide {
                 let gained = self.level.map_or(0, |l| level.saturating_sub(l));
                 self.level = Some(*level);
                 self.class = Some(class.clone());
+                self.complete(data::LogLine::Level(*level));
                 if up && live {
                     self.earned = self.earned.saturating_add(gained);
                     if cfg.level {
@@ -404,6 +454,12 @@ impl ActiveGuide {
                 }
             }
             Signal::Zone(area) => self.enter(area, now, live, cfg, &mut out),
+            Signal::Npc { speaker, text } => {
+                self.complete(data::LogLine::Npc { speaker, text });
+            }
+            Signal::System(text) => {
+                self.complete(data::LogLine::System(text));
+            }
         }
         for p in &mut out {
             self.born.insert(p.key.clone(), self.epoch);
@@ -431,6 +487,7 @@ impl ActiveGuide {
     fn new_epoch(&mut self) {
         self.epoch += 1;
         self.dismissed.clear();
+        self.reopened = None;
     }
 
     /// Whether `prompt` still asks for something: the log has not shown it done (zone left,
@@ -440,6 +497,10 @@ impl ActiveGuide {
             return false;
         }
         let here = |area: &str| self.area.as_deref().map(normalize) == Some(normalize(area));
+        // Brought back by the player: the place's prompt until they leave it.
+        if self.reopened.as_deref() == Some(prompt.key.as_str()) {
+            return prompt.place().is_some_and(here);
+        }
         let same_epoch = self.born.get(&prompt.key) == Some(&self.epoch);
         match &prompt.body {
             // The zone the player is in, even one the route counts as gone past (a hub they
@@ -666,6 +727,9 @@ impl ActiveGuide {
         if let Some(&done) = self.ticked.get(&h.id) {
             return done;
         }
+        if self.logged.contains(&h.id) {
+            return true;
+        }
         if zone.is_some_and(|z| self.is_done(z)) {
             return true;
         }
@@ -710,6 +774,47 @@ impl ActiveGuide {
             kind,
             highlights: self.highlights_of(area),
         })
+    }
+
+    /// The highlights of the place the player is in whose `done_when` matches `line` are
+    /// done (change `guide-window`); `true` when one was not done before. Only the current
+    /// place: a line elsewhere completes nothing. The line itself is not kept.
+    pub fn complete(&mut self, line: data::LogLine<'_>) -> bool {
+        let Some(area) = self.area.as_deref() else {
+            return false;
+        };
+        let list = if let Some(z) = self.campaign.find(area) {
+            &self.campaign.zone(z).highlights
+        } else if let Some(m) = self.maps.map(area) {
+            &m.highlights
+        } else if let Some(c) = self.maps.content(area) {
+            &c.highlights
+        } else {
+            return false;
+        };
+        let mut changed = false;
+        for h in list {
+            if h.done_when.iter().any(|d| d.matches(line)) {
+                changed |= self.logged.insert(h.id.clone());
+            }
+        }
+        changed
+    }
+
+    /// What is kept per character: the ticks and the log's completions.
+    pub fn marks(&self) -> HighlightMarks {
+        let mut logged: Vec<String> = self.logged.iter().cloned().collect();
+        logged.sort();
+        HighlightMarks {
+            ticked: self.ticked(),
+            logged,
+        }
+    }
+
+    /// Restores a character's marks (another character starts from theirs).
+    pub fn set_marks(&mut self, marks: &HighlightMarks) {
+        self.set_ticked(&marks.ticked);
+        self.logged = marks.logged.iter().cloned().collect();
     }
 
     /// The player ticked (or unticked) highlight `id` in the Guide tab.
@@ -787,19 +892,7 @@ impl ActiveGuide {
             if zone.town {
                 self.town_prompts(to, cfg, out);
             } else if cfg.zone && !self.marked.contains(&to) {
-                out.push(Prompt {
-                    key: format!("zone:{}", normalize(&zone.area)),
-                    category: Category::Zone,
-                    guide: true,
-                    highlights: Vec::new(),
-                    body: Body::Zone {
-                        area: zone.area.clone(),
-                        act: zone.act,
-                        task: zone.tasks.first().cloned(),
-                        waypoint: zone.waypoint,
-                        next: zone.next.clone(),
-                    },
-                });
+                out.push(zone_prompt(self.campaign, to));
             }
             return;
         }
@@ -810,32 +903,7 @@ impl ActiveGuide {
         if !cfg.maps {
             return;
         }
-        if let Some(note) = self.maps.map(area) {
-            out.push(Prompt {
-                key: format!("map:{}", normalize(&note.area)),
-                category: Category::Map,
-                guide: false,
-                highlights: Vec::new(),
-                body: Body::Map {
-                    area: note.area.clone(),
-                    layout: note.layout,
-                    boss: note.boss.clone(),
-                    like: note.like.clone(),
-                    tip: note.tip.clone(),
-                },
-            });
-        } else if let Some(content) = self.maps.content(area) {
-            out.push(Prompt {
-                key: format!("content:{}", normalize(&content.area)),
-                category: Category::Map,
-                guide: false,
-                highlights: Vec::new(),
-                body: Body::Content {
-                    area: content.area.clone(),
-                    mechanic: content.mechanic,
-                },
-            });
-        }
+        out.extend(map_prompt(self.maps, area));
     }
 
     /// Zones behind the player: in an ordered act, every route zone before the one entered;
@@ -931,21 +999,44 @@ impl ActiveGuide {
             }
         }
         if cfg.zone {
-            let next = self.next_zone(town);
-            out.push(Prompt {
-                key: format!(
-                    "town:{}",
-                    next.as_deref().map(normalize).unwrap_or_default()
-                ),
-                category: Category::Zone,
-                highlights: Vec::new(),
-                guide: true,
-                body: Body::Town {
-                    area: c.zone(town).area.clone(),
-                    next,
-                },
-            });
+            out.push(self.town_prompt(town));
         }
+    }
+
+    fn town_prompt(&self, town: usize) -> Prompt {
+        let next = self.next_zone(town);
+        Prompt {
+            key: format!(
+                "town:{}",
+                next.as_deref().map(normalize).unwrap_or_default()
+            ),
+            category: Category::Zone,
+            highlights: Vec::new(),
+            guide: true,
+            body: Body::Town {
+                area: self.campaign.zone(town).area.clone(),
+                next,
+            },
+        }
+    }
+
+    /// The player asked for the guide of the place they are in (the zone guide hotkey, the
+    /// tray or the Guide tab; change `guide-window`): its prompt, made again from what is
+    /// known now, even when they closed it (✕ or ✓), its category is off or its cooldown
+    /// runs. It stays relevant while they are in that place; a new zone works as before.
+    /// `None` where the guide has nothing to show (a hideout, an unknown area, no zone yet).
+    pub fn reopen(&mut self) -> Option<Prompt> {
+        let area = self.area.clone()?;
+        let mut prompt = match self.campaign.find(&area) {
+            Some(z) if self.campaign.zone(z).town => self.town_prompt(z),
+            Some(z) => zone_prompt(self.campaign, z),
+            None => map_prompt(self.maps, &area)?,
+        };
+        self.dismissed.remove(&prompt.key);
+        self.reopened = Some(prompt.key.clone());
+        self.born.insert(prompt.key.clone(), self.epoch);
+        self.refresh(&mut prompt);
+        Some(prompt)
     }
 
     /// The first zone of the town's act the player has not gone past.
@@ -994,6 +1085,54 @@ impl ActiveGuide {
                 .retain(|_, t| now.saturating_sub(*t) < MAX_COOLDOWN_SECS);
         }
     }
+}
+
+/// The prompt of campaign zone `z` (not a town).
+fn zone_prompt(campaign: &Campaign, z: usize) -> Prompt {
+    let zone = campaign.zone(z);
+    Prompt {
+        key: format!("zone:{}", normalize(&zone.area)),
+        category: Category::Zone,
+        guide: true,
+        highlights: Vec::new(),
+        body: Body::Zone {
+            area: zone.area.clone(),
+            act: zone.act,
+            task: zone.tasks.first().cloned(),
+            waypoint: zone.waypoint,
+            next: zone.next.clone(),
+        },
+    }
+}
+
+/// The prompt of an endgame map or content area, `None` for other areas.
+fn map_prompt(maps: &Maps, area: &str) -> Option<Prompt> {
+    if let Some(note) = maps.map(area) {
+        return Some(Prompt {
+            key: format!("map:{}", normalize(&note.area)),
+            category: Category::Map,
+            guide: false,
+            highlights: Vec::new(),
+            body: Body::Map {
+                area: note.area.clone(),
+                layout: note.layout,
+                boss: note.boss.clone(),
+                like: note.like.clone(),
+                tip: note.tip.clone(),
+            },
+        });
+    }
+    let content = maps.content(area)?;
+    Some(Prompt {
+        key: format!("content:{}", normalize(&content.area)),
+        category: Category::Map,
+        guide: false,
+        highlights: Vec::new(),
+        body: Body::Content {
+            area: content.area.clone(),
+            mechanic: content.mechanic,
+        },
+    })
 }
 
 fn reward_body(c: &Campaign, zone: usize) -> Option<Body> {

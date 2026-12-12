@@ -34,6 +34,7 @@
   const place = $derived(campaign?.place ?? null);
   const tick = (id: string, done: boolean) =>
     invoke("active_guide_tick", { id, done }).catch((e) => console.warn("could not tick it", e));
+  const showInGame = () => invoke("active_guide_show").catch((e) => console.warn("could not show the zone guide", e));
   const dismiss = (key: string) => invoke("active_guide_dismiss", { key }).catch((e) => console.warn("could not dismiss it", e));
 </script>
 
@@ -49,7 +50,11 @@
   {:else}
     {#if place}
       <div class="place" role="group" aria-labelledby="place-title">
-        <h4 id="place-title" title={t("guide.place.hint")}>{t("guide.place.title", { area: place.area })}</h4>
+        <div class="place-head">
+          <h4 id="place-title" title={t("guide.place.hint")}>{t("guide.place.title", { area: place.area })}</h4>
+          <!-- Brings the zone guide back in the game after ✕ (change `guide-window`). -->
+          <button type="button" class="show" onclick={showInGame}>{t("activeGuide.showInGame")}</button>
+        </div>
         <ul class="highlights">
           {#each place.highlights as h (h.id)}
             <li class:done={h.done}>
@@ -124,6 +129,15 @@
 </section>
 
 <style>
+  .place-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2, 8px);
+  }
+  .place-head .show {
+    flex: none;
+  }
   .campaign {
     margin: 0 0 var(--space-3);
     padding: var(--ui-pad-y) var(--ui-pad-x) var(--ui-pad-x);
