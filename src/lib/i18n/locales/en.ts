@@ -1657,6 +1657,24 @@ export const en = {
   "trade.listings.fewerMods": "Show less",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Add a key",
+  "assistant.key.none": "None saved",
+  "assistant.key.saved": "Saved",
+  "assistant.passives.label": "Passive changes",
+  "assistant.progress.label": "Level and area",
+  "assistant.trade.label": "Trade searches",
+  "cost.repriceAll.short": "Price again",
+  "gear.cancel.short": "Cancel",
+  "gear.captureAgain.short": "Capture again",
+  "gear.empty.short": "Empty",
+  "gear.saveSoFar.short": "Save",
+  "gear.skip.short": "Skip",
+  "guide.findUpgrade.short": "Upgrade",
+  "telemetry.deleted.short": "Deletion requested",
+  "telemetry.prices": "Where prices come from",
+  "telemetry.termsChanged.short": "New terms",
+  "terms.read": "Read the terms",
+  "upgrades.how.craft": "Plan in Craft",
   // ── end sweep 3 ──
 } satisfies Record<string, Message>;
 

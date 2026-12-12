@@ -99,6 +99,20 @@ const VIEWS = [
   ["hud-inventory", "view=hud&hud=inventory&locale=pt-BR"],
   ["hud-calibrate", "view=hud&hud=calibrate&locale=ko"],
   // ── sweep 3: Personagem, Guia, Ajustes leftovers, IA (chunk 3) ──
+  // Equip. with the build and the current gear (cost total, tiers, compare), the capture walk in
+  // another language, the upgrades with Como/Vendedor, the terms rows, the IA screens, Guia levels.
+  ["sweep3-equip-both", "view=character&sub=gear&gear=both&locale=pt-BR"],
+  ["sweep3-capture", "view=character&sub=gear&gear=walk&locale=ru"],
+  ["sweep3-capture-mismatch", "view=character&sub=gear&gear=mismatch&locale=en"],
+  ["sweep3-upgrades", "view=character&sub=upgrades&gear=saved&locale=pt-BR"],
+  ["sweep3-build", "view=character&sub=build&gear=saved&locale=zh-CN"],
+  ["sweep3-terms", "view=character&gear=saved&telemetry=ask&locale=es"],
+  ["sweep3-agent", "view=agent&locale=pt-BR"],
+  ["sweep3-privacy", "view=settings&section=privacy&locale=pseudo"],
+  ["sweep3-assistant", "view=settings&section=assistant&locale=pt-BR"],
+  ["sweep3-guide-levels", "view=guide&guide=map&locale=pt-BR"],
+  ["sweep3-guide-neutral", "view=guide&who=none&gear=neutral&locale=pt-BR"],
+  ["sweep3-update", "view=character&gear=saved&update=available&locale=ja"],
   // ── outside the overlay window (unchanged by the redesign) ──
   ["launcher", "view=launcher&locale=pt-BR"],
   // The zone guide window (change guide-window): the pill and the vertical panel, locked and

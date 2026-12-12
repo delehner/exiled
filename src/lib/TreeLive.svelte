@@ -3,7 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
-  import Chip from "./ui/Chip.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import Row from "./ui/Row.svelte";
   import type { LiveTreeInfo } from "./types";
@@ -43,18 +43,14 @@
     {#if info.recent.length > 0}
       <ul class="recent">
         {#each info.recent as change}
-          <li>
-            <Chip
-              tone={change.allocate ? "ok" : "warn"}
-              glyph={change.allocate ? "+" : "−"}
-              label={change.allocate ? t("build.tree.added") : t("build.tree.removed")}>{change.name}</Chip
-            >
+          <li class="x-badge {change.allocate ? 'good' : 'amber'}">
+            <LucideIcon name={change.allocate ? "plus" : "minus"} size={16} /><span class="sr">{change.allocate ? t("build.tree.added") : t("build.tree.removed")}: </span>{change.name}
           </li>
         {/each}
       </ul>
     {/if}
     {#if info.diverged}
-      <p class="warn" role="status">{t("build.tree.diverged")}</p>
+      <p class="warn" role="status"><LucideIcon name="triangle-alert" size={18} /><span>{t("build.tree.diverged")}</span></p>
     {/if}
     {#if info.dropped > 0}
       <p class="muted" role="status">{t("build.tree.dropped", { count: info.dropped })}</p>
@@ -67,8 +63,8 @@
 
 <style>
   .tree {
-    margin: var(--space-2) 0;
-    font-size: var(--fs-sm);
+    margin: var(--gap-2) 0;
+    font-size: var(--fs-body);
   }
   .summary {
     color: var(--heading-fg);
@@ -76,23 +72,38 @@
   .recent {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin: var(--ui-stack) 0 0;
+    gap: var(--gap-1);
+    margin: var(--gap-2) 0 0;
     padding: 0;
     list-style: none;
   }
   .recent li {
     margin: 0;
   }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .warn {
-    margin: var(--space-2) 0 0;
-    padding: 2px 6px;
-    color: var(--warn);
-    background: var(--warn-bg);
-    border: 1px solid var(--warn-line);
-    border-radius: var(--ui-radius);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-2);
+    margin: var(--gap-2) 0 0;
+    padding: var(--gap-2) var(--gap-3);
+    color: var(--amber);
+    background: var(--amber-bg);
+    border: 1px solid var(--amber);
+    border-radius: var(--card-radius);
+  }
+  .warn :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
   p.muted {
-    margin: var(--space-1) 0 0;
+    margin: var(--gap-1) 0 0;
+    font-size: var(--fs-secondary);
   }
 </style>

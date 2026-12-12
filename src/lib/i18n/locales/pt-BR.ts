@@ -1657,5 +1657,23 @@ export const ptBR: Catalog = {
   "trade.listings.fewerMods": "Mostrar menos",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Adicionar chave",
+  "assistant.key.none": "Nenhuma salva",
+  "assistant.key.saved": "Salva",
+  "assistant.passives.label": "Mudanças de passivas",
+  "assistant.progress.label": "Nível e área",
+  "assistant.trade.label": "Buscar no trade",
+  "cost.repriceAll.short": "Precificar de novo",
+  "gear.cancel.short": "Cancelar",
+  "gear.captureAgain.short": "Capturar de novo",
+  "gear.empty.short": "Vazio",
+  "gear.saveSoFar.short": "Salvar",
+  "gear.skip.short": "Pular",
+  "guide.findUpgrade.short": "Melhorar",
+  "telemetry.deleted.short": "Exclusão pedida",
+  "telemetry.prices": "De onde vêm os preços",
+  "telemetry.termsChanged.short": "Termos novos",
+  "terms.read": "Ler os termos",
+  "upgrades.how.craft": "Planejar no Craft",
   // ── end sweep 3 ──
 };

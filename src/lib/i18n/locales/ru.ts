@@ -1657,5 +1657,23 @@ export const ru: Catalog = {
   "trade.listings.fewerMods": "Свернуть",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "Добавить ключ",
+  "assistant.key.none": "Не сохранён",
+  "assistant.key.saved": "Сохранён",
+  "assistant.passives.label": "Изменения пассивок",
+  "assistant.progress.label": "Уровень и зона",
+  "assistant.trade.label": "Поиск на трейде",
+  "cost.repriceAll.short": "Оценить заново",
+  "gear.cancel.short": "Отмена",
+  "gear.captureAgain.short": "Снять заново",
+  "gear.empty.short": "Пусто",
+  "gear.saveSoFar.short": "Сохранить",
+  "gear.skip.short": "Пропустить",
+  "guide.findUpgrade.short": "Улучшить",
+  "telemetry.deleted.short": "Удаление запрошено",
+  "telemetry.prices": "Откуда берутся цены",
+  "telemetry.termsChanged.short": "Новые условия",
+  "terms.read": "Прочитать условия",
+  "upgrades.how.craft": "План в Craft",
   // ── end sweep 3 ──
 };

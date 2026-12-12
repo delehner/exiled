@@ -23,7 +23,6 @@
   import { activeProfile } from "./logCharacter";
   import { navigate } from "./nav.svelte";
   import LucideIcon from "./ui/LucideIcon.svelte";
-  import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import ConfirmAction from "./ui/ConfirmAction.svelte";
 
@@ -165,7 +164,9 @@
     <!-- The neutral state is the chooser's (CharacterTab): nothing from any profile here. -->
   {:else if part === "build"}
     {#if !capturing && !hasCode}
-      <p class="muted" role="status">{t("build.empty", { name: active })}</p>
+      <!-- Gear captured without a Path of Building code: the header below is the class and level
+           from the game log, not an imported build; the tree and skills are still to import. -->
+      <p class="x-card nocode" role="status"><LucideIcon name="file-text" size={22} /><span>{t("build.empty", { name: active })}</span></p>
     {/if}
     {#if !build || changing || (capturing && !hasCode)}
       <label for="pob-code" class="lbl-code">
@@ -206,7 +207,7 @@
         {/if}
       {/if}
       {#if clickThrough}
-        <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
+        <p class="note"><span class="x-badge"><LucideIcon name="mouse-pointer-2" size={16} />{t("common.clickThrough.short")}</span> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
       {/if}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -233,14 +234,18 @@
       {#if hasCode}{#key `${gearKey}:${build.class_name}:${build.main_skill}`}<BuildExportActions {clickThrough} />{/key}{/if}
       {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
-      <details>
-        <summary>{t("build.skills", { count: build.skill_groups.length })}</summary>
+      <details class="skills">
+        <summary><LucideIcon name="sparkles" size={20} /><span>{t("build.skills", { count: build.skill_groups.length })}</span><LucideIcon name="chevron-down" size={18} /></summary>
         <ul class="groups">
           {#each build.skill_groups as group}
             <li class:main={group.main} class:off={!group.enabled}>
-              <Chip tone={group.main ? "info" : "neutral"} glyph={group.main ? "★" : ""}>{group.skills.join(", ") || group.label || "—"}</Chip>
-              {#if group.slot}<span class="tag">{slotName(group.slot)}</span>{/if}
-              {#each group.supports as sup}<Chip tone="magic">{sup}</Chip>{/each}
+              <span class="skill">
+                <span class="x-chip" class:gold={group.main} title={group.main ? t("build.main") : undefined}>{#if group.main}<LucideIcon name="sparkles" size={16} />{/if}{group.skills.join(", ") || group.label || "—"}</span>
+                {#if group.slot}<span class="x-sec">{slotName(group.slot)}</span>{/if}
+              </span>
+              {#if group.supports.length}
+                <span class="sups">{#each group.supports as sup}<span class="x-badge">{sup}</span>{/each}</span>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -250,7 +255,7 @@
     {/if}
   {:else}
     <!-- Equip.: a running capture first; else the doll with prices, then the captured gear. -->
-    {#if capturing && !changing}<CapturePanel {clickThrough} onimporttree={() => navigate({ view: "character", tab: "build" })} />{/if}
+    {#if capturing && !changing}<CapturePanel {clickThrough} primary={!build} onimporttree={() => navigate({ view: "character", tab: "build" })} />{/if}
     {#if !build && !capturing}
       <p class="x-card none">
         <span>{t("upgrades.noBuildShort")}</span>
@@ -282,14 +287,27 @@
       {/if}
     {/if}
     {#if !capturing}
-      <CapturePanel {clickThrough} onimporttree={() => navigate({ view: "character", tab: "build" })} />
+      <CapturePanel {clickThrough} primary={!build} onimporttree={() => navigate({ view: "character", tab: "build" })} />
     {/if}
   {/if}
 </section>
 
 <style>
   #pob-code {
-    font: var(--fs-xs) / 1.35 var(--font-mono);
+    width: 100%;
+    font: var(--fs-secondary) / 1.35 var(--font-mono);
+  }
+  .nocode {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-2);
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .nocode :global(svg) {
+    flex: none;
+    color: var(--primary-strong);
   }
   .build {
     margin-bottom: 8px;
@@ -339,7 +357,7 @@
   .head {
     margin: 0;
     font-family: var(--font-display);
-    font-size: var(--fs-lg);
+    font-size: var(--fs-heading);
     font-weight: 700;
     color: var(--heading-fg);
   }
@@ -349,31 +367,82 @@
     gap: 6px;
     margin: 4px 0 0;
   }
-  .groups li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-  }
   .actions {
     display: flex;
-    gap: 6px;
-    margin: 6px 0;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: var(--gap-2) 0;
   }
-  details {
-    margin: 6px 0;
-    font-size: var(--fs-sm);
+  .actions .x-btn {
+    flex: 1;
+  }
+  .skills {
+    margin: var(--gap-3) 0;
+  }
+  .skills summary {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+    color: var(--text);
+    cursor: pointer;
+    list-style: none;
+  }
+  .skills summary::-webkit-details-marker {
+    display: none;
+  }
+  .skills summary > :global(svg:first-child) {
+    color: var(--primary-strong);
+  }
+  .skills summary > :global(svg:last-child) {
+    margin-left: auto;
+    color: var(--text-muted);
+    transition: transform var(--dur) ease;
+  }
+  .skills[open] summary > :global(svg:last-child) {
+    transform: rotate(180deg);
   }
   ul {
     list-style: none;
-    margin: 4px 0 0;
+    margin: 0;
     padding: 0;
   }
-  li {
-    margin: 3px 0;
+  .groups {
+    display: grid;
+    gap: var(--gap-2);
+  }
+  .groups li {
+    display: grid;
+    gap: var(--gap-1);
+    padding: var(--gap-2) 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .groups li:last-child {
+    border-bottom: 0;
+  }
+  .skill,
+  .sups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-1) var(--gap-2);
+  }
+  .skill .x-chip {
+    font-size: var(--fs-body);
+  }
+  .skill .x-chip.gold {
+    color: var(--primary-strong);
+    background: var(--gold-bg);
+    border-color: var(--primary);
   }
   .groups li.off {
     opacity: 0.5;
+  }
+  .saved ul {
+    display: grid;
+    gap: var(--gap-2);
+    margin-top: var(--gap-2);
   }
   .copy {
     margin: 4px 0;
@@ -390,8 +459,8 @@
     overflow-wrap: anywhere;
   }
   .tag {
-    font-size: var(--ui-detail-fs);
+    font-size: var(--fs-secondary);
     margin-left: 4px;
-    color: var(--ui-detail);
+    color: var(--text-muted);
   }
 </style>

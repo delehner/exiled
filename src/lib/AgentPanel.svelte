@@ -1,5 +1,7 @@
 <script lang="ts">
-  import IconAction from "./ui/IconAction.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import type { LucideName } from "./ui/lucide";
+  import { navigate } from "./nav.svelte";
   import Hint from "./Hint.svelte";
   import { t } from "./i18n/index.svelte";
   // The assistant chat (plan, Phase 5; ADR 0009). Runs only when the player sends a
@@ -11,15 +13,15 @@
   import { listen } from "@tauri-apps/api/event";
   import type { PriceOrigin } from "./domain";
   import { SETTINGS_EVENT, type Settings } from "./types";
-  import Chip from "./ui/Chip.svelte";
 
   interface Props {
     /** Pre-fills the message box (never sent without a click). */
     prompt?: string;
+    /** Kept for App's call; the empty state opens Ajustes › IA itself (navigate). */
     onopensettings: () => void;
   }
 
-  let { prompt = "", onopensettings }: Props = $props();
+  let { prompt = "" }: Props = $props();
 
   /** Mirrors `agent::ToolReport`. */
   interface ToolReport {
@@ -170,34 +172,45 @@
     input = text;
     box?.focus();
   }
-  const NETWORK_GLYPH: Record<string, string> = { local: "●", aggregated: "◆", trade: "▲" };
-  const NETWORK_TONE: Record<string, "ok" | "info" | "warn"> = { local: "ok", aggregated: "info", trade: "warn" };
+  const NETWORK_ICON: Record<string, LucideName> = { local: "circle-check", aggregated: "layers", trade: "globe" };
+  const NETWORK_TONE: Record<string, "good" | "" | "amber"> = { local: "good", aggregated: "", trade: "amber" };
+  /** No key yet: straight to Ajustes › IA (the key's section), not the settings' first page. */
+  function openKeySettings() {
+    navigate({ view: "settings", section: "assistant" });
+  }
 
   const sharing = $derived((settings?.assistant_share_progress || settings?.assistant_share_passives) && settings?.log_enabled);
 </script>
 
 <section class="agent" aria-label={t("app.tab.agent")}>
+  <!-- Status as one row of badges with icons (no stacked uppercase chips). -->
   <div class="status">
     {#if hasKey === false}
-      <Chip tone="error" glyph="×">{t("agent.chip.noKey")}</Chip>
-      <button class="link" onclick={onopensettings}>{t("agent.addKey")}</button>
-      <Hint tip={t("agent.ownKey")} />
+      <span class="x-badge red"><LucideIcon name="key-round" size={16} />{t("agent.chip.noKey")}</span>
     {:else if hasKey}
-      <Chip tone="ok" glyph="✓">{t("agent.chip.keySet")}</Chip>
+      <span class="x-badge good"><LucideIcon name="key-round" size={16} />{t("agent.chip.keySet")}</span>
     {/if}
     {#if settings}
-      <Chip tone={settings.trade_enabled ? "warn" : "ok"} glyph={settings.trade_enabled ? "▲" : "●"}
-        >{settings.trade_enabled ? t("agent.chip.tradeOn") : t("agent.chip.tradeOff")}</Chip
-      >
-      <Chip tone={sharing ? "warn" : "ok"} glyph={sharing ? "▲" : "●"}>{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</Chip>
+      <span class="x-badge" class:amber={settings.trade_enabled}><LucideIcon name="search" size={16} />{settings.trade_enabled ? t("agent.chip.tradeOn") : t("agent.chip.tradeOff")}</span>
+      <span class="x-badge" class:amber={sharing}><LucideIcon name="map" size={16} />{sharing ? t("agent.chip.shared") : t("agent.chip.notShared")}</span>
     {/if}
   </div>
-  <p class="sent">{sharing ? t("agent.sentWithProgress.short") : t("agent.sent.short")} <Hint tip={sharing ? t("agent.sentWithProgress") : t("agent.sent")} name={t("common.moreInfo")} /></p>
+
+  {#if hasKey === false}
+    <!-- Empty state like Preço's (B-preco-vazio): one icon, one line, one way forward. -->
+    <div class="x-card empty">
+      <LucideIcon name="bot" size={44} stroke={1.5} />
+      <p class="el">{t("agent.ownKey")}</p>
+      <button type="button" class="x-chip tap" onclick={openKeySettings}><LucideIcon name="key-round" size={18} />{t("agent.addKey.short")}</button>
+    </div>
+  {:else}
+    <p class="sent"><LucideIcon name="signal" size={16} /><span>{sharing ? t("agent.sentWithProgress.short") : t("agent.sent.short")}</span> <Hint tip={sharing ? t("agent.sentWithProgress") : t("agent.sent")} name={t("common.moreInfo")} /></p>
+  {/if}
 
   {#if !lines.length && hasKey}
     <ul class="suggest" aria-label={t("agent.suggest.label")}>
       {#each SUGGESTIONS as key}
-        <li><button type="button" onclick={() => suggest(t(key))}>{t(key)}</button></li>
+        <li><button type="button" class="x-chip" onclick={() => suggest(t(key))}><LucideIcon name="message-square" size={18} />{t(key)}</button></li>
       {/each}
     </ul>
   {/if}
@@ -213,10 +226,8 @@
         {#if line.tools.length}
           <ul class="tools" aria-label={t("agent.tools")}>
             {#each line.tools as tool}
-              <li title={tool.error ?? ""}>
-                <Chip tone={tool.ok ? (NETWORK_TONE[tool.network ?? ""] ?? "info") : "error"} glyph={tool.ok ? (NETWORK_GLYPH[tool.network ?? ""] ?? "◆") : "×"}
-                  >{toolLabel(tool)}</Chip
-                >
+              <li class="x-badge {tool.ok ? (NETWORK_TONE[tool.network ?? ''] ?? '') : 'red'}" title={tool.error ?? ""}>
+                <LucideIcon name={tool.ok ? (NETWORK_ICON[tool.network ?? ""] ?? "layers") : "x"} size={16} />{toolLabel(tool)}
               </li>
             {/each}
           </ul>
@@ -226,24 +237,26 @@
     {/each}
   </div>
 
-  <div class="compose">
-    <textarea
-      bind:this={box}
-      bind:value={input}
-      onkeydown={onKey}
-      rows="2"
-      maxlength="4000"
-      placeholder={t("agent.placeholder")}
-      disabled={hasKey === false}
-    ></textarea>
-    {#if running}
-      <IconAction icon="stop" tone="danger" label={t("agent.stop")} onclick={stop} />
-    {:else}
-      <button class="primary" onclick={send} disabled={!input.trim() || hasKey === false}>{t("agent.send")}</button>
-    {/if}
-  </div>
-  {#if lines.length && !running}
-    <IconAction icon="plus" label={t("agent.newChat")} onclick={newChat} />
+  {#if hasKey !== false}
+    <div class="compose">
+      <textarea
+        bind:this={box}
+        bind:value={input}
+        onkeydown={onKey}
+        rows="3"
+        maxlength="4000"
+        aria-label={t("agent.placeholder")}
+        placeholder={t("agent.placeholder")}
+      ></textarea>
+      {#if running}
+        <button type="button" class="x-chip tap stop" onclick={stop}><LucideIcon name="square" size={18} />{t("agent.stop")}</button>
+      {:else}
+        <button type="button" class="x-btn" onclick={send} disabled={!input.trim()}><LucideIcon name="send" size={20} />{t("agent.send")}</button>
+      {/if}
+      {#if lines.length && !running}
+        <button type="button" class="x-chip tap new" onclick={newChat}><LucideIcon name="plus" size={18} />{t("agent.newChat")}</button>
+      {/if}
+    </div>
   {/if}
 </section>
 
@@ -251,12 +264,49 @@
   .agent {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--gap-3);
+    font-size: var(--fs-body);
   }
-  .sent,
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--gap-3);
+    padding: var(--gap-5) var(--gap-4);
+    text-align: center;
+    border-color: var(--primary);
+  }
+  .empty > :global(svg) {
+    color: var(--primary-strong);
+  }
+  .el {
+    margin: 0;
+    font-size: var(--fs-label);
+    color: var(--text);
+  }
+  .tap {
+    min-height: var(--tap);
+  }
+  .sent {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: 0;
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .sent > :global(svg) {
+    flex: none;
+    color: var(--amber);
+  }
   .muted {
     margin: 0;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
   .lines {
@@ -264,10 +314,13 @@
     overflow-y: auto;
     user-select: text;
   }
+  .lines:empty {
+    display: none;
+  }
   .line {
-    margin: 4px 0;
-    padding: 4px 6px;
-    border-radius: var(--radius);
+    margin: var(--gap-2) 0;
+    padding: var(--gap-2) var(--gap-3);
+    border-radius: var(--card-radius);
   }
   .line p {
     margin: 0;
@@ -275,36 +328,29 @@
   }
   .line.user {
     background: var(--surface);
+    border: 1px solid var(--line);
   }
   .line.error p {
-    color: var(--danger);
+    color: var(--red);
   }
   .tools {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--gap-1);
     list-style: none;
-    margin: 4px 0 0;
+    margin: var(--gap-2) 0 0;
     padding: 0;
   }
-  .status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
   .suggest {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: grid;
+    gap: var(--gap-2);
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .suggest button {
-    padding: 4px 12px;
-    border-radius: var(--radius-sm);
-    font-size: var(--fs-sm);
+  .suggest .x-chip {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
     text-align: left;
   }
   .spin {
@@ -323,9 +369,20 @@
     }
   }
   .compose {
-    display: flex;
-    gap: 6px;
-    align-items: flex-end;
+    display: grid;
+    gap: var(--gap-2);
+  }
+  .compose textarea {
+    width: 100%;
+    min-height: 88px;
+    font-size: var(--fs-body);
+  }
+  .stop {
+    justify-self: start;
+    color: var(--red);
+  }
+  .new {
+    justify-self: center;
   }
   button:disabled,
   textarea:disabled {

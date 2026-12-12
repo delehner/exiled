@@ -15,11 +15,12 @@
   import ConfirmAction from "./ui/ConfirmAction.svelte";
   import SlotGrid, { type SlotCell } from "./SlotGrid.svelte";
   import Hint from "./Hint.svelte";
-  import Chip from "./ui/Chip.svelte";
-  import IconAction from "./ui/IconAction.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import type { StepState } from "./types";
 
-  let { clickThrough, onimporttree }: { clickThrough: boolean; onimporttree: () => void } = $props();
+  // `primary`: the first capture is this screen's primary button (Equip. with no build); with a
+  // build, the price is, and capture stays a chip (one primary per screen).
+  let { clickThrough, onimporttree, primary = true }: { clickThrough: boolean; onimporttree: () => void; primary?: boolean } = $props();
 
   const info = $derived(gear.info);
   const session = $derived(info?.session ?? null);
@@ -134,7 +135,7 @@
 
 <section class="gear" aria-labelledby="gear-title">
   <div class="head">
-    <h3 id="gear-title">{t("gear.title")}</h3>
+    <h3 id="gear-title" class="x-cap">{t("gear.title")}</h3>
     {#if !session && !asking}<Hint name={t("gear.tipLabel")}><p>{t("gear.notDetected")}</p></Hint>{/if}
     {#if active && !session && !asking}
       <ConfirmAction class="forget" label={t("gear.forget")} testid="forget-character" onconfirm={() => call("forget_character", { name: active.name })} />
@@ -145,7 +146,8 @@
     <div class="walk" role="group" aria-label={t("gear.panelLabel")}>
       {#if session.current}
         <p class="step" role="status">
-          <b>{slotName(session.current)}</b> · {t("gear.line", { done: Math.min(done + 1, session.steps.length), total: session.steps.length })}
+          <LucideIcon name="mouse-pointer-2" size={20} />
+          <span class="st"><b>{slotName(session.current)}</b><span class="x-sec">{t("gear.line", { done: Math.min(done + 1, session.steps.length), total: session.steps.length })}</span></span>
           {#if currentHotkeys.price_check}<kbd>{currentHotkeys.price_check}</kbd>{/if}
           <Hint name={t("gear.tipLabel")}>
             <p>{t("gear.character", { name: session.character.name, class: session.character.class })}</p>
@@ -154,46 +156,46 @@
             {#if !session.single}<p>{t("gear.hintClick")}</p>{/if}
           </Hint>
         </p>
+        <p class="count"><span class="x-badge gold">{done}/{session.steps.length}</span></p>
       {:else}
-        <p class="step" role="status">{t("gear.doneTitle")}</p>
+        <p class="step" role="status"><LucideIcon name="circle-check" size={20} /><span>{t("gear.doneTitle")}</span></p>
       {/if}
 
       {#if session.mismatch}
         <div class="alert" role="alert">
-          <p>{t("gear.mismatch", { item: session.mismatch.item, class: session.mismatch.item_class ?? "?", slot: slotName(session.mismatch.slot) })}</p>
+          <p class="note"><LucideIcon name="triangle-alert" size={20} /><span>{t("gear.mismatch", { item: session.mismatch.item, class: session.mismatch.item_class ?? "?", slot: slotName(session.mismatch.slot) })}</span></p>
           <div class="row">
-            <IconAction icon="check" tone="ok" label={t("gear.mismatchKeep")} onclick={() => call("capture_confirm")} />
-            <IconAction icon="refresh" label={t("gear.mismatchRetry")} onclick={() => call("capture_reject")} />
+            <button type="button" class="x-chip tap" onclick={() => call("capture_confirm")}><LucideIcon name="check" size={18} />{t("gear.mismatchKeep")}</button>
+            <button type="button" class="x-chip tap" onclick={() => call("capture_reject")}><LucideIcon name="refresh-cw" size={18} />{t("gear.mismatchRetry")}</button>
           </div>
         </div>
       {:else if gear.notice}
         <p class="row" role="status">
-          <Chip tone="warn" glyph="!" caps={false}>{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : gear.notice === "not_equipped" ? t("gear.notEquipped") : gear.notice === "uncalibrated" ? t("gear.uncalibrated") : t("gear.finishedHint")}</Chip>
+          <span class="x-badge amber"><LucideIcon name="triangle-alert" size={16} />{gear.notice === "not_game" ? t("f2.notGame") : gear.notice === "not_item" ? t("gear.notItem") : gear.notice === "retry" ? t("gear.retry") : gear.notice === "not_equipped" ? t("gear.notEquipped") : gear.notice === "uncalibrated" ? t("gear.uncalibrated") : t("gear.finishedHint")}</span>
         </p>
       {/if}
 
       <SlotGrid {cells} selected={session.current} onselect={(slot) => call("capture_redo", { slot })} />
 
-      <div class="row bar">
-        {#if session.done}
-          <button class="primary" onclick={() => call("capture_finish", { early: false })}>{t("gear.save")}</button>
+      {#if session.done}
+        <button type="button" class="x-btn" onclick={() => call("capture_finish", { early: false })}><LucideIcon name="save" size={20} />{t("gear.save")}</button>
+      {/if}
+      <!-- The step controls, each a labelled 44 px chip (never an unlabeled glyph). -->
+      <div class="row steps">
+        <button type="button" class="x-chip tap" onclick={() => call("capture_back")} disabled={!anyCaptured}><LucideIcon name="chevron-left" size={18} />{t("gear.back")}</button>
+        {#if session.current}
+          <button type="button" class="x-chip tap" title={t("gear.skip")} onclick={() => call("capture_skip")}><LucideIcon name="skip-forward" size={18} />{t("gear.skip.short")}</button>
+          <button type="button" class="x-chip tap" title={t("gear.empty")} onclick={() => call("capture_empty")}><LucideIcon name="ban" size={18} />{t("gear.empty.short")}</button>
         {/if}
-        <span class="acts">
-          <IconAction icon="back" label={t("gear.back")} onclick={() => call("capture_back")} disabled={!anyCaptured} />
-          {#if session.current}
-            <IconAction icon="skip" label={t("gear.skip")} onclick={() => call("capture_skip")} />
-            <IconAction icon="empty" label={t("gear.empty")} onclick={() => call("capture_empty")} />
-          {/if}
-          {#if !session.done && anyCaptured && !session.single}
-            <IconAction icon="save" tone="ok" label={t("gear.saveSoFar")} onclick={() => call("capture_finish", { early: true })} />
-          {/if}
-          <IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => call("capture_cancel")} />
-        </span>
+        {#if !session.done && anyCaptured && !session.single}
+          <button type="button" class="x-chip tap" title={t("gear.saveSoFar")} onclick={() => call("capture_finish", { early: true })}><LucideIcon name="save" size={18} />{t("gear.saveSoFar.short")}</button>
+        {/if}
+        <button type="button" class="x-chip tap stop" title={t("gear.cancel")} onclick={() => call("capture_cancel")}><LucideIcon name="x" size={18} />{t("gear.cancel.short")}</button>
       </div>
       {#if session.done && !session.single && !info?.has_code}
         <div class="tree">
-          <h4 class="head">{t("gear.treeTitle")} <Hint name={t("gear.treeTitle")}><p>{t("gear.treeBody")}</p></Hint></h4>
-          <span><IconAction icon="tree" label={t("gear.treeImport")} onclick={onimporttree} disabled={clickThrough} /></span>
+          <p class="note"><LucideIcon name="network" size={20} /><span>{t("gear.treeTitle")}</span> <Hint name={t("gear.treeTitle")}><p>{t("gear.treeBody")}</p></Hint></p>
+          <button type="button" class="x-chip tap" onclick={onimporttree} disabled={clickThrough}><LucideIcon name="arrow-down-to-line" size={18} />{t("gear.treeImport")}</button>
         </div>
       {/if}
     </div>
@@ -205,7 +207,7 @@
         submitWho();
       }}
     >
-      <h4 class="head">{t("gear.who.title")} <Hint name={t("gear.who.title")}><p>{t("gear.who.help")}</p></Hint></h4>
+      <p class="q"><LucideIcon name="user-round" size={20} /><span>{t("gear.who.title")}</span> <Hint name={t("gear.who.title")}><p>{t("gear.who.help")}</p></Hint></p>
       {#if info?.characters.length}
         <label for="gear-saved">{t("gear.who.saved")}</label>
         <select id="gear-saved" bind:value={chosen}>
@@ -222,10 +224,8 @@
         <input id="gear-class" type="text" list="gear-classes" bind:value={newClass} maxlength="40" autocomplete="off" />
         <datalist id="gear-classes">{#each CLASS_SUGGESTIONS as c}<option value={c}></option>{/each}</datalist>
       {/if}
-      <div class="row">
-        <button class="primary" type="submit" disabled={!canStart || clickThrough}>{t("gear.who.start")}</button>
-        <IconAction icon="close" label={t("gear.cancel")} onclick={() => (asking = false)} />
-      </div>
+      <button class={primary ? "x-btn" : "x-chip tap"} type="submit" disabled={!canStart || clickThrough}><LucideIcon name="play" size={primary ? 20 : 18} />{t("gear.who.start")}</button>
+      <button type="button" class="x-chip tap" onclick={() => (asking = false)}><LucideIcon name="x" size={18} />{t("common.cancel")}</button>
     </form>
   {:else}
     {#if active}
@@ -236,21 +236,23 @@
               <option value={c.name}>{t("gear.character", { name: c.name, class: c.class })}</option>
             {/each}
           </select>
-        {:else}
-          <strong>{t("gear.character", { name: active.name, class: active.class })}</strong>
         {/if}
         {#if newest !== null && oldest !== null}
-          <Chip tone="neutral">{t("gear.captured", { when: when(newest) })}</Chip>
-          {#if oldest !== newest}<Chip tone="warn" glyph="!">{t("gear.oldest", { when: when(oldest) })}</Chip>{/if}
+          <span class="x-badge"><LucideIcon name="camera" size={16} />{t("gear.captured", { when: when(newest) })}</span>
+          {#if oldest !== newest}<span class="x-badge amber"><LucideIcon name="clock" size={16} />{t("gear.oldest", { when: when(oldest) })}</span>{/if}
         {/if}
       </div>
     {:else}
-      <p class="muted">{t("gear.none")}</p>
+      <p class="note"><LucideIcon name="camera" size={20} /><span>{t("gear.none")}</span></p>
     {/if}
     <div class="row">
-      <button class="primary" onclick={begin} disabled={clickThrough}>{active ? t("gear.captureAgain") : t("gear.capture")}</button>
+      {#if primary && !active}
+        <button class="x-btn" onclick={begin} disabled={clickThrough}><LucideIcon name="camera" size={20} />{t("gear.capture")}</button>
+      {:else}
+        <button type="button" class="x-chip tap" onclick={begin} disabled={clickThrough}><LucideIcon name="camera" size={18} />{active ? t("gear.captureAgain.short") : t("gear.capture")}</button>
+      {/if}
       {#if active && !info?.has_code}
-        <IconAction icon="tree" label={t("gear.treeImport")} onclick={onimporttree} disabled={clickThrough} />
+        <button type="button" class="x-chip tap" onclick={onimporttree} disabled={clickThrough}><LucideIcon name="network" size={18} />{t("gear.treeImport")}</button>
       {/if}
     </div>
   {/if}
@@ -260,18 +262,21 @@
 <style>
   .gear {
     display: grid;
-    gap: var(--space-2);
-    margin: var(--space-2) 0 var(--space-3);
-    padding: var(--ui-pad-x);
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border-soft);
-    border-radius: var(--ui-radius);
+    gap: var(--gap-3);
+    margin: var(--gap-3) 0;
+    padding: var(--gap-3) var(--gap-4);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    font-size: var(--fs-body);
   }
-  h3,
-  h4 {
+  /* The v2 caption: no gold rule under it (the global h3 draws one). */
+  h3.x-cap {
+    flex: 1;
+    min-width: 0;
     margin: 0;
-    font-family: var(--font-display);
-    color: var(--heading-fg);
+    padding: 0;
+    background: none;
   }
   p {
     margin: 0;
@@ -279,49 +284,90 @@
   .head {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
   }
-  .who {
-    align-items: center;
-    font-weight: 700;
-    color: var(--heading-fg);
+  .walk,
+  .ask {
+    display: grid;
+    gap: var(--gap-3);
   }
-  /* Top right of the panel, so it never wraps under the actions at narrow widths. */
-  .head :global(.forget) {
-    margin-left: auto;
-  }
-  .bar {
-    align-items: center;
-  }
-  .acts {
+  .step,
+  .note,
+  .q {
     display: flex;
-    gap: 2px;
-    margin-left: auto;
+    align-items: center;
+    gap: var(--gap-2);
+    font-size: var(--fs-body);
+    color: var(--text);
   }
-  .step {
-    font-size: var(--fs-md);
+  .step > :global(svg),
+  .q > :global(svg) {
+    flex: none;
+    color: var(--primary-strong);
+  }
+  .note {
+    align-items: flex-start;
+    color: var(--text-2);
+  }
+  .note > :global(svg) {
+    flex: none;
+    margin-top: 1px;
+  }
+  .st {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .st b {
+    font-size: var(--fs-label);
+    color: var(--primary-strong);
+  }
+  .count {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: calc(-1 * var(--gap-2));
   }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--gap-2);
+  }
+  .tap {
+    min-height: var(--tap);
+  }
+  .stop {
+    color: var(--red);
   }
   .alert {
     display: grid;
-    gap: 6px;
-    padding: var(--space-2);
-    border: 1px solid var(--warn-line);
-    border-radius: var(--ui-radius);
+    gap: var(--gap-2);
+    padding: var(--gap-3);
+    background: var(--amber-bg);
+    border: 1px solid var(--amber);
+    border-radius: var(--card-radius);
   }
-  .ask {
-    display: grid;
-    gap: 6px;
+  .ask label {
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .ask select,
+  .ask input,
+  .who select {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
+  .ask .x-chip {
+    justify-self: start;
   }
   .tree {
     display: grid;
-    gap: 6px;
-    padding-top: var(--space-2);
+    justify-items: start;
+    gap: var(--gap-2);
+    padding-top: var(--gap-3);
     border-top: 1px solid var(--line);
+  }
+  .error {
+    color: var(--red);
   }
 </style>

@@ -40,9 +40,12 @@
 </script>
 
 {#if gear.info && !gear.info.active}
-  <p class="need-char" role="status" data-testid="need-character">
-    <button class="link" onclick={() => navigate({ view: "character" })}>{t("app.char.pointer")}</button>
-  </p>
+  <!-- Neutral banner (C-guia-sem-personagem): a card with the person icon, not an ember chip. -->
+  <div class="x-card need-char" role="status" data-testid="need-character">
+    <LucideIcon name="user-round" size={24} />
+    <span class="nt">{t("app.char.pointer")}</span>
+    <button type="button" class="x-chip tap" onclick={() => navigate({ view: "character" })}><LucideIcon name="arrow-right" size={18} />{t("shell.tab.character")}</button>
+  </div>
 {/if}
 
 <div class="x-seg" role="group" aria-label={t("shell.tab.guide")}>
@@ -67,9 +70,21 @@
 
 <style>
   .need-char {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2) var(--gap-3);
     margin: 0 0 var(--gap-3);
+  }
+  .need-char > :global(svg) {
+    flex: none;
+    color: var(--primary-strong);
+  }
+  .nt {
+    flex: 1 1 12em;
+    min-width: 0;
     font-size: var(--fs-body);
-    color: var(--caution);
+    color: var(--text);
   }
   .who {
     display: flex;
@@ -82,9 +97,5 @@
   }
   .tap {
     min-height: var(--tap);
-  }
-  .need-char .link {
-    color: inherit;
-    font-size: var(--fs-body);
   }
 </style>

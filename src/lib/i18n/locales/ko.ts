@@ -1657,5 +1657,23 @@ export const ko: Catalog = {
   "trade.listings.fewerMods": "접기",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  "agent.addKey.short": "키 추가",
+  "assistant.key.none": "저장 안 됨",
+  "assistant.key.saved": "저장됨",
+  "assistant.passives.label": "패시브 변경",
+  "assistant.progress.label": "레벨과 지역",
+  "assistant.trade.label": "거래 검색",
+  "cost.repriceAll.short": "다시 시세 확인",
+  "gear.cancel.short": "취소",
+  "gear.captureAgain.short": "다시 캡처",
+  "gear.empty.short": "비어 있음",
+  "gear.saveSoFar.short": "저장",
+  "gear.skip.short": "건너뛰기",
+  "guide.findUpgrade.short": "업그레이드",
+  "telemetry.deleted.short": "삭제 요청됨",
+  "telemetry.prices": "가격 출처",
+  "telemetry.termsChanged.short": "새 약관",
+  "terms.read": "약관 읽기",
+  "upgrades.how.craft": "제작에서 계획",
   // ── end sweep 3 ──
 };
