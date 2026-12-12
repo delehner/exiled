@@ -144,15 +144,55 @@ async fn refresh(state: &Arc<State>) {
         }
         Err(e) => log::warn!("league list: no source answered ({e}); the last list is kept"),
     }
+    save_ended(state).await;
+}
+
+/// A league set in Settings that the trade site no longer lists went back to automatic in
+/// the pricer (`Pricer::ended_league`); `settings.json` follows, so the next start never
+/// searches it either (migration of a saved league that ended).
+pub(crate) async fn save_ended(state: &State) {
+    let Some(ended) = state.pricer.ended_league() else {
+        return;
+    };
+    let _guard = state.save_lock.lock().await;
+    let mut settings = state.settings();
+    let same = settings
+        .league
+        .as_deref()
+        .is_some_and(|l| l.trim().eq_ignore_ascii_case(&ended));
+    if !same || state.pricer.league_setting().is_some() {
+        return;
+    }
+    settings.league = None;
+    let file = state.settings_file.clone();
+    let to_save = settings.clone();
+    match tauri::async_runtime::spawn_blocking(move || crate::settings::save(&file, &to_save)).await
+    {
+        Ok(Ok(())) => {
+            log::info!("league setting {ended} ended: saved as the current league");
+            *state
+                .settings
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = settings;
+        }
+        Ok(Err(e)) => log::warn!("settings not saved: {e}"),
+        Err(e) => log::warn!("settings not saved: {e}"),
+    }
+}
+
+/// The picker's list and, when the league set in Settings ended, its name (the notice
+/// "X ended; using Y").
+#[derive(serde::Serialize)]
+pub(crate) struct LeagueList {
+    leagues: Vec<pricing::LeagueInfo>,
+    ended: Option<String>,
 }
 
 /// The league list for the picker in Settings (fetched again when older than
-/// [`STALE_ON_OPEN`]): every league the sources name, running ones first. A league missing
-/// there can still be typed.
+/// [`STALE_ON_OPEN`]): every league the sources name, running ones first, and the league
+/// set in Settings that ended, if any. A league missing there can still be typed.
 #[tauri::command]
-pub(crate) async fn get_leagues(
-    state: tauri::State<'_, Arc<State>>,
-) -> Result<Vec<pricing::LeagueInfo>, String> {
+pub(crate) async fn get_leagues(state: tauri::State<'_, Arc<State>>) -> Result<LeagueList, String> {
     let state = state.inner().clone();
     if state
         .pricer
@@ -161,7 +201,11 @@ pub(crate) async fn get_leagues(
     {
         refresh(&state).await;
     }
-    Ok(state.pricer.known_leagues())
+    save_ended(&state).await;
+    Ok(LeagueList {
+        leagues: state.pricer.known_leagues(),
+        ended: state.pricer.ended_league(),
+    })
 }
 
 #[cfg(test)]
@@ -171,8 +215,11 @@ mod tests {
     #[test]
     fn a_saved_list_is_read_and_a_broken_one_ignored() {
         assert_eq!(
-            parse_saved(r#"["Forbidden Rites"," ","Standard "]"#),
-            Some(vec!["Forbidden Rites".to_string(), "Standard".to_string()])
+            parse_saved(r#"["Conquerors of Wraeclast"," ","Standard "]"#),
+            Some(vec![
+                "Conquerors of Wraeclast".to_string(),
+                "Standard".to_string()
+            ])
         );
         assert_eq!(parse_saved("[]"), Some(Vec::new()));
         assert!(parse_saved("{").is_none());

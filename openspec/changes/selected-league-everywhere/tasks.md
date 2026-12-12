@@ -10,3 +10,5 @@
 - [x] 1.8 Busca ao abrir o jogo, a cada 30 min com o jogo aberto e ao abrir Settings (mais de 5 min); última lista salva em `leagues.json`; log por fonte
 - [x] 1.9 Seletor de liga com a lista inteira no lugar do `<datalist>` filtrado pelo valor atual
 - [x] 1.10 Testes com a lista real do trade (recortada) e testes ao vivo ignorados (`live_trade_leagues`, `live_league_list`)
+- [x] 1.11 Liga encerrada: volta para automática (`retire_ended_league`), lista do trade antes da primeira busca, "Invalid query" explicado, `settings.json` migrado (`save_ended`), aviso em Settings e "Liga atual (automática)" no seletor
+- [x] 1.12 Testes: liga encerrada salva, liga no ar à mão, nenhuma busca para liga morta, liga que termina com o app aberto

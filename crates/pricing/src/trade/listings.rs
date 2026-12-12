@@ -383,7 +383,7 @@ mod tests {
         };
         Snapshot {
             icons: std::collections::HashMap::new(),
-            league: "Forbidden Rites".into(),
+            league: "Conquerors of Wraeclast".into(),
             unit: "Exalted Orb".into(),
             divine_price: Some(divine),
             currency: HashMap::from([("Regal Orb".to_string(), entry(0.5))]),

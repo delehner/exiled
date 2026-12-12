@@ -705,7 +705,7 @@ mod tests {
             "Ritual",
             Category::parse(RITUAL.as_bytes(), "Ritual").unwrap(),
         );
-        Loaded::merge("Runes of Aldur", &cats)
+        Loaded::merge("Old League", &cats)
     }
 
     #[test]
@@ -769,7 +769,7 @@ mod tests {
             "Ritual",
             Category::parse(RITUAL.as_bytes(), "Ritual").unwrap(),
         );
-        let l = Loaded::merge("Runes of Aldur", &cats);
+        let l = Loaded::merge("Old League", &cats);
         let q = l.quote("Omen of Amelioration", None).unwrap();
         assert_eq!(q.unit, "Exalted Orb");
         assert!((q.value - 98.84).abs() < 0.01, "{}", q.value);
@@ -797,10 +797,10 @@ mod tests {
         assert_eq!(
             parse_leagues(body).unwrap(),
             vec![
-                "Forbidden Rites",
-                "Runes of Aldur",
-                "HC Forbidden Rites",
-                "HC Runes of Aldur",
+                "Conquerors of Wraeclast",
+                "Old League",
+                "HC Conquerors of Wraeclast",
+                "HC Old League",
                 "Standard",
                 "Hardcore",
             ],
@@ -838,7 +838,7 @@ mod tests {
             Duration::from_secs(60),
         );
         let started = Instant::now();
-        let answer = client.get("Runes of Aldur").await;
+        let answer = client.get("Old League").await;
         eprintln!("took {:?}", started.elapsed());
         match answer {
             Answer::Prices(l) => {
@@ -854,7 +854,7 @@ mod tests {
                         eprintln!("{name}: not listed");
                         continue;
                     };
-                    let pair = client.pair("Runes of Aldur", &details, divine).await;
+                    let pair = client.pair("Old League", &details, divine).await;
                     let q = l.quote(name, pair).unwrap();
                     eprintln!(
                         "{name}: {} {} ({:?} pair; divine-converted {:.2} ex; vol {:?}/h)",

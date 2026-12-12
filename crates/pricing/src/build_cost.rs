@@ -658,6 +658,9 @@ impl Pricer {
         cancel: &AtomicBool,
         progress: &(dyn Fn(BuildProgress) + Send + Sync),
     ) -> BuildCost {
+        // A league set in Settings that the trade site no longer lists is never searched
+        // (checked again on the trade site first: the cached list may predate the league).
+        self.check_trade_league(false).await;
         let snapshot = self.rates().await;
         let rates = snapshot.as_deref();
         let league = self.league(rates);

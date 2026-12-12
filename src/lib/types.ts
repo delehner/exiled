@@ -327,6 +327,13 @@ export interface LeagueInfo {
   current: boolean;
 }
 
+/** `get_leagues`: the picker's list, and the league set in Settings that the trade site no
+ * longer lists (it ended; the setting went back to the current league). */
+export interface LeagueList {
+  leagues: LeagueInfo[];
+  ended: string | null;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   trade_enabled: false,
   trade_range_pct: 10,

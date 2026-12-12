@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The weapon, gloves and boots of the test17 build (PoE 2, Forbidden Rites), as PoB
+  The weapon, gloves and boots of the test17 build (PoE 2, Conquerors of Wraeclast), as PoB
   exported them (unique ids removed). Their build cost made Budget look dearer than
   Recommended and Ideal: see `build_cost/tests.rs` (`test17_*`).
 -->

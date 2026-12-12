@@ -171,10 +171,10 @@ mod tests {
 
     fn trade() -> Vec<String> {
         [
-            "Forbidden Rites",
-            "HC Forbidden Rites",
-            "Runes of Aldur",
-            "HC Runes of Aldur",
+            "Conquerors of Wraeclast",
+            "HC Conquerors of Wraeclast",
+            "Old League",
+            "HC Old League",
             "Standard",
             "Hardcore",
         ]
@@ -196,10 +196,10 @@ mod tests {
     }
 
     const EVERY_LEAGUE: [(&str, bool); 6] = [
-        ("Forbidden Rites", true),
-        ("Runes of Aldur", true),
-        ("HC Forbidden Rites", true),
-        ("HC Runes of Aldur", true),
+        ("Conquerors of Wraeclast", true),
+        ("Old League", true),
+        ("HC Conquerors of Wraeclast", true),
+        ("HC Old League", true),
         ("Standard", false),
         ("Hardcore", false),
     ];
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(names(&list), EVERY_LEAGUE.to_vec());
         assert_eq!(
             default_league(&list),
-            Some("Forbidden Rites"),
+            Some("Conquerors of Wraeclast"),
             "two leagues running: the trade site's first (newest)"
         );
     }
@@ -218,9 +218,9 @@ mod tests {
     #[test]
     fn sources_merge_without_repeats_and_past_leagues_drop_out() {
         let scout = vec![
-            league("Dawn of the Hunt", false),
-            league("runes of aldur", true),
-            league("HC Runes of Aldur", true),
+            league("Past League", false),
+            league("old league", true),
+            league("HC Old League", true),
             league("Standard", false),
         ];
         let list = of(Some(&trade()), Some(&ninja()), Some(&scout));
@@ -236,8 +236,8 @@ mod tests {
         assert_eq!(
             names(&list),
             vec![
-                ("runes of aldur", true),
-                ("HC Runes of Aldur", true),
+                ("old league", true),
+                ("HC Old League", true),
                 ("Standard", false)
             ]
         );
@@ -246,14 +246,14 @@ mod tests {
     #[test]
     fn ssf_and_private_leagues_are_never_listed() {
         let names_in = [
-            "SSF Forbidden Rites",
-            "HC SSF Forbidden Rites",
+            "SSF Conquerors of Wraeclast",
+            "HC SSF Conquerors of Wraeclast",
             "Solo (PL1234)",
-            "Forbidden Rites",
+            "Conquerors of Wraeclast",
         ]
         .map(String::from);
         let list = of(Some(&names_in), None, None);
-        assert_eq!(names(&list), vec![("Forbidden Rites", true)]);
+        assert_eq!(names(&list), vec![("Conquerors of Wraeclast", true)]);
         assert!(is_excluded("ssf standard") && is_excluded("Race (pl99)"));
         assert!(!is_excluded("Classic") && !is_excluded("Splash (PLAY)") && !is_excluded("Lessf"));
     }
@@ -342,15 +342,15 @@ mod tests {
         assert_eq!(default_league(&list), Some("Conquerors of Wraeclast"));
         // poe2scout alone, marking both: its first.
         let two = vec![
-            league("Forbidden Rites", true),
-            league("HC Forbidden Rites", true),
-            league("Runes of Aldur", true),
-            league("HC Runes of Aldur", true),
+            league("Conquerors of Wraeclast", true),
+            league("HC Conquerors of Wraeclast", true),
+            league("Old League", true),
+            league("HC Old League", true),
             league("Standard", false),
         ];
         assert_eq!(
             default_league(&of(None, None, Some(&two))),
-            Some("Forbidden Rites")
+            Some("Conquerors of Wraeclast")
         );
     }
 

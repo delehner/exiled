@@ -61,7 +61,7 @@ impl WeightsFile {
 }
 
 /// The league's path segment in the aggregates URL: lowercase letters and digits, other
-/// characters collapsed to one `-` (e.g. "Dawn of the Hunt" → `dawn-of-the-hunt`). The
+/// characters collapsed to one `-` (e.g. "Conquerors of Wraeclast" → `conquerors-of-wraeclast`). The
 /// backend uses the same rule.
 pub fn league_slug(league: &str) -> String {
     let mut out = String::new();
@@ -95,10 +95,13 @@ mod tests {
 
     #[test]
     fn slug() {
-        assert_eq!(league_slug("Dawn of the Hunt"), "dawn-of-the-hunt");
         assert_eq!(
-            league_slug("Hardcore Dawn of the Hunt"),
-            "hardcore-dawn-of-the-hunt"
+            league_slug("Conquerors of Wraeclast"),
+            "conquerors-of-wraeclast"
+        );
+        assert_eq!(
+            league_slug("Hardcore Conquerors of Wraeclast"),
+            "hardcore-conquerors-of-wraeclast"
         );
         assert_eq!(league_slug(" SSF  (Standard) "), "ssf-standard");
         assert_eq!(league_slug("---"), "");

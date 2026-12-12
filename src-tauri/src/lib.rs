@@ -1247,6 +1247,8 @@ async fn trade_event(state: &State, mut item: item_parser::Item) -> CheckEvent {
     }
     let options = rare_options(&settings);
     let result = state.pricer.price_rare(&item, options).await;
+    // A league set in Settings that ended went back to automatic: settings.json follows.
+    league::save_ended(state).await;
     // The search may have loaded the trade base list: the view shows the item's base.
     state.pricer.resolve_base(&mut item);
     match result {
