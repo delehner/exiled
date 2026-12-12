@@ -1576,4 +1576,31 @@ export const ko: Catalog = {
   "f2.notGame": "게임이 포커스를 잃었습니다. 게임을 클릭하고 F2를 누르세요.",
   "quote.uniqueBaseTip": "poe2scout가 이름만으로 매긴 이 유니크의 가격으로, 롤과 무관한 하한선입니다. 이 아이템의 가격은 롤 기반 거래 검색에서 나옵니다.",
   "quote.uniqueBase": "유니크 기준 가격",
+  // ── shell.*, strip.*, undo.*: the 5-tab shell (change overlay-ia-personagem-hub, step 0) ──
+  "shell.tab.character": "캐릭터",
+  "shell.tab.price": "가격",
+  "shell.tab.guide": "가이드",
+  "shell.tab.wealth": "자산",
+  "shell.tab.settings": "설정",
+  "shell.sub.label": "캐릭터 항목",
+  "shell.sub.summary": "요약",
+  "shell.sub.build": "빌드",
+  "shell.sub.gear": "장비",
+  "shell.sub.upgrades": "업그레이드",
+  "shell.ai": "AI",
+  "shell.ai.label": "AI에게 질문",
+  "shell.craft": "제작",
+  "strip.label": "현재 캐릭터",
+  "strip.switch": "변경",
+  "strip.choose": "선택",
+  "strip.none": "캐릭터 없음",
+  "undo.action": "실행 취소",
+  "undo.dismiss": "닫기",
+  // ── end shell ──
+  // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  // ── end chunk A ──
+  // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  // ── end chunk B ──
+  // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
+  // ── end chunk C ──
 };

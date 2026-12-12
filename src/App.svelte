@@ -1,22 +1,16 @@
 <script lang="ts">
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
-  import Chip from "./lib/ui/Chip.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
-  import { statusLine } from "./lib/logCharacter";
-  import CharacterPicker from "./lib/CharacterPicker.svelte";
-  import { buildForActive } from "./lib/buildLink";
   import { picker } from "./lib/pickerState.svelte";
   import Hint from "./lib/Hint.svelte";
   import Rich from "./lib/i18n/Rich.svelte";
   import { loadGameNames } from "./lib/i18n/gameNames.svelte";
-  import { reasonText } from "./lib/i18n/errors";
-  import { GAME_LANGUAGE_NAMES, hotkeyActionName, slotName } from "./lib/i18n/names";
+  import { hotkeyActionName } from "./lib/i18n/names";
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
   import {
     DEFAULT_SETTINGS,
-    type BuildSummary,
     type CheckEvent,
     type HotkeyIssue,
     type HudShown,
@@ -24,18 +18,23 @@
     type Rarity,
     type Settings,
   } from "./lib/types";
-  import { back, canGoBack, nav, navigate, showPriceCheck } from "./lib/nav.svelte";
-  import ItemHub from "./lib/ItemHub.svelte";
+  import {
+    activeTab,
+    back,
+    characterTab,
+    isSubScreen,
+    nav,
+    navigate,
+    openTab,
+    showPriceCheck,
+    telemetryView,
+    type Tab,
+  } from "./lib/nav.svelte";
   import { checkArrived, hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { gear, listenGear } from "./lib/gear.svelte";
   import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
-  import SettingsPanel from "./lib/SettingsPanel.svelte";
-  import BuildPanel from "./lib/BuildPanel.svelte";
-  import GuidePanel from "./lib/GuidePanel.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
-  import UpgradesPanel from "./lib/UpgradesPanel.svelte";
   import FilterPanel from "./lib/FilterPanel.svelte";
-  import WealthPanel from "./lib/WealthPanel.svelte";
   import CraftPanel from "./lib/CraftPanel.svelte";
   import CraftSources from "./lib/CraftSources.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
@@ -44,7 +43,17 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
   import { summary as hudLine } from "./lib/hud";
-  import Icon, { type IconName } from "./lib/Icon.svelte";
+  import Icon from "./lib/Icon.svelte";
+  import LucideIcon from "./lib/ui/LucideIcon.svelte";
+  import type { LucideName } from "./lib/ui/lucide";
+  import UndoToast from "./lib/ui/UndoToast.svelte";
+  import { undoState } from "./lib/undo.svelte";
+  import CharacterStrip from "./lib/shell/CharacterStrip.svelte";
+  import CharacterTab from "./lib/tabs/CharacterTab.svelte";
+  import PriceTab from "./lib/tabs/PriceTab.svelte";
+  import GuideTab from "./lib/tabs/GuideTab.svelte";
+  import WealthTab from "./lib/tabs/WealthTab.svelte";
+  import SettingsTab from "./lib/tabs/SettingsTab.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -64,7 +73,7 @@
   // Usage telemetry (only with the "Uso do app" toggle on, enforced in Rust): the view opened and
   // the time in it; time while the overlay is hidden is not counted.
   $effect(() => {
-    trackView(nav.route.view);
+    trackView(telemetryView(nav.route));
   });
   $effect(() => {
     const onVisibility = () => trackVisible(document.visibilityState === "visible");
@@ -72,10 +81,12 @@
     return () => document.removeEventListener("visibilitychange", onVisibility);
   });
 
-  // A guided gear capture belongs to the Build view: leaving it ends the walk (the backend also ends it
+  /** The Personagem tab's BuildPanel is on screen (Resumo, Build or Equip., or the chooser). */
+  const onBuildPanel = $derived(nav.route.view === "character" && characterTab(nav.route) !== "upgrades");
+  // A guided gear capture belongs to the Build panel: leaving it ends the walk (the backend also ends it
   // when the overlay hides or sits idle), and while one runs a banner says so on every view.
   $effect(() => {
-    if (nav.route.view !== "build" && gear.info?.session) invoke("capture_cancel").catch(() => {});
+    if (!onBuildPanel && gear.info?.session) invoke("capture_cancel").catch(() => {});
   });
   // F2 with the full overlay read nothing because the game was not in front, shown briefly.
   // (Mini HUD mode and the vendor search hotkey show their toasts in the mini HUD.)
@@ -162,11 +173,11 @@
       // The mini HUD's "see in the guide" (active guide).
       listen("open-guide", () => navigate({ view: "guide" })),
       // A click on an equipped slot's icon priced from the captured gear.
-      listen("open-build", () => navigate({ view: "build" })),
+      listen("open-build", () => navigate({ view: "character", tab: "gear" })),
       // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
-      // On the Character tab with no character, its "which character?" block already asks.
+      // On the Personagem tab with no character, its "which character?" block already asks.
       listen("open-character-picker", () => {
-        if (nav.route.view !== "build" || gear.info?.active) picker.open = true;
+        if (nav.route.view !== "character" || gear.info?.active) picker.open = true;
       }),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
@@ -265,76 +276,25 @@
 
   const hide = () => invoke("hide_overlay");
 
-  /** Views reachable from the tab row. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "craft" | "wealth" | "agent"; label: MessageKey; icon: IconName }[] = [
-    { view: "price", label: "app.tab.price", icon: "price" },
-    { view: "build", label: "app.tab.build", icon: "build" },
-    { view: "guide", label: "app.tab.guide", icon: "guide" },
-    { view: "upgrades", label: "app.tab.upgrades", icon: "upgrades" },
-    { view: "craft", label: "app.tab.craft", icon: "craft" },
-    { view: "wealth", label: "app.tab.wealth", icon: "wealth" },
-    { view: "agent", label: "app.tab.agent", icon: "agent" },
+  /** The five tabs (change overlay-ia-personagem-hub). */
+  const TAB_ITEMS: { tab: Tab; label: MessageKey; icon: LucideName }[] = [
+    { tab: "character", label: "shell.tab.character", icon: "user-round" },
+    { tab: "price", label: "shell.tab.price", icon: "coins" },
+    { tab: "guide", label: "shell.tab.guide", icon: "map" },
+    { tab: "wealth", label: "shell.tab.wealth", icon: "chart-pie" },
+    { tab: "settings", label: "shell.tab.settings", icon: "settings" },
   ];
+  const currentTab = $derived(activeTab(nav));
+  const subScreen = $derived(isSubScreen(nav.route.view));
 
-  /** The loot filter is a sub-view of Upgrades: that tab stays lit while it is open. */
-  const isActive = (view: string) =>
-    nav.route.view === view || (view === "upgrades" && nav.route.view === "filter");
-
-  function toggleSettings() {
-    if (nav.route.view === "settings") back();
-    else navigate({ view: "settings" });
+  /** The header's "IA": opens the assistant as a sub-screen; again (or "Voltar") goes back. */
+  function toggleAgent() {
+    if (nav.route.view === "agent") back();
+    else navigate({ view: "agent" });
   }
 
-  // Links from the checked item (docs/architecture.md, "UI navigation"). Local data only:
-  // the build from `get_build` and the slot list from `item_slots`; no trade search, no
-  // clipboard read.
+  // Links from the checked item open the craft view on the press when the player asked for it.
   const CRAFTABLE: Rarity[] = ["normal", "magic", "rare"];
-  /** Every slot name of the imported build (swaps included), or null without a build. */
-  let buildSlots = $state<string[] | null>(null);
-  /** Slots the checked item's class fits. */
-  let itemSlots = $state<string[]>([]);
-
-  // Read again each time the price view shows, so a build imported meanwhile counts.
-  $effect(() => {
-    if (nav.route.view !== "price") return;
-    let stale = false;
-    invoke<BuildSummary | null>("get_build")
-      .then((b) => {
-        const own = buildForActive(b, gear.info?.active);
-        if (!stale) buildSlots = own ? own.equipment.flatMap((eq) => eq.slots) : null;
-      })
-      .catch((e) => console.warn("could not read the build", e));
-    return () => (stale = true);
-  });
-
-  const checkedClass = $derived(check && "item" in check ? check.item.item_class : null);
-  $effect(() => {
-    const itemClass = checkedClass;
-    itemSlots = [];
-    if (!itemClass) return;
-    let stale = false;
-    invoke<string[]>("item_slots", { itemClass })
-      .then((slots) => {
-        if (!stale) itemSlots = slots;
-      })
-      .catch((e) => console.warn("could not read the item's slots", e));
-    return () => (stale = true);
-  });
-
-  /** "Compare to my slot" choices: the item's slots the build has (all of them when it
-   * has none, e.g. no ring equipped); empty without a build. */
-  const compareSlots = $derived.by(() => {
-    if (!buildSlots || !itemSlots.length) return [];
-    const have = buildSlots;
-    const equipped = itemSlots.filter((s) => have.includes(s));
-    return equipped.length ? equipped : itemSlots;
-  });
-
-
-  /** The question "Ask the assistant" pre-fills for the checked item (never sent by itself). */
-  function askPrompt(name: string): string {
-    return t("app.askPrompt", { name });
-  }
 
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") hide();
@@ -345,204 +305,142 @@
 
 <main data-tauri-drag-region>
   <header data-tauri-drag-region>
-    <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
+    {#if subScreen}
+      <button class="icon-btn" onclick={back} aria-label={t("app.back")} title={t("app.back")} data-testid="back"
+        ><LucideIcon name="chevron-left" size={24} /></button
+      >
+    {:else}
+      <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
+    {/if}
     <h1 class="brand" data-tauri-drag-region>exiled</h1>
     {#if toggleKey}<span class="hint" data-tauri-drag-region><Rich text={t("app.toggleHint")}>{#snippet key()}<kbd>{toggleKey}</kbd>{/snippet}</Rich></span>{/if}
-    {#if clickThrough}<span class="badge"><Icon name="pointer" size={12} />{t("app.clickThrough")}</span>{/if}
-    {#if canGoBack()}<button class="icon-btn" onclick={back} aria-label={t("app.back")} title={t("app.back")}><Icon name="back" /></button>{/if}
+    {#if clickThrough}<span class="badge"><Icon name="pointer" size={14} />{t("app.clickThrough")}</span>{/if}
     <button
-      class="icon-btn"
-      onclick={toggleSettings}
-      aria-label={t("app.settings")}
-      title={t("app.settings")}
-      aria-pressed={nav.route.view === "settings"}
-      class:active={nav.route.view === "settings"}><Icon name="settings" /></button
+      type="button"
+      class="x-chip ai"
+      onclick={toggleAgent}
+      aria-pressed={nav.route.view === "agent"}
+      aria-label={t("shell.ai.label")}
+      title={t("shell.ai.label")}
+      data-testid="open-agent"><LucideIcon name="bot" size={18} />{t("shell.ai")}</button
     >
-    <button class="icon-btn" onclick={hide} aria-label={t("app.hide")} title={t("app.hide")}><Icon name="close" /></button>
+    <button class="icon-btn" onclick={hide} aria-label={t("app.hide")} title={t("app.hide")}><LucideIcon name="x" size={24} /></button>
   </header>
 
+  <CharacterStrip {logStatus} />
+
   <nav class="tabs" aria-label={t("app.views")}>
-    {#each TABS as tab (tab.view)}
+    {#each TAB_ITEMS as item (item.tab)}
       <button
-        onclick={() => {
-          // Already in the Craft tab (a plan open): the tab keeps it; "Change item" leaves it.
-          if (tab.view === "craft" && nav.route.view === "craft") return;
-          navigate({ view: tab.view });
-        }}
-        aria-current={isActive(tab.view) ? "page" : undefined}
-        class:active={isActive(tab.view)}><Icon name={tab.icon} size={20} /><span>{t(tab.label)}</span></button
+        type="button"
+        onclick={() => openTab(item.tab)}
+        aria-current={currentTab === item.tab ? "page" : undefined}
+        class:active={currentTab === item.tab}
+        data-testid="tab-{item.tab}"><LucideIcon name={item.icon} size={24} stroke={1.75} /><span>{t(item.label)}</span></button
       >
     {/each}
   </nav>
 
-  <div class="content">
+  <div class="content" class:has-toast={undoState.current}>
+    {#if hotkeyIssues.length && !hotkeyWarningDismissed}
+      <div class="warning" role="alert">
+        <ul>
+          {#each hotkeyIssues as issue}
+            <li>
+              <Rich text={t("app.hotkeyTaken", { action: hotkeyActionName(issue.action) })}
+                >{#snippet keys()}<kbd>{issue.keys}</kbd>{/snippet}</Rich
+              >
+            </li>
+          {/each}
+        </ul>
+        <IconAction icon="close" label={t("app.dismissHotkeyWarning")} onclick={() => (hotkeyWarningDismissed = true)} />
+      </div>
+    {/if}
 
-  {#if hotkeyIssues.length && !hotkeyWarningDismissed}
-    <div class="warning" role="alert">
-      <ul>
-        {#each hotkeyIssues as issue}
-          <li>
-            <Rich text={t("app.hotkeyTaken", { action: hotkeyActionName(issue.action) })}
-              >{#snippet keys()}<kbd>{issue.keys}</kbd>{/snippet}</Rich
-            >
-          </li>
-        {/each}
-      </ul>
-      <IconAction icon="close" label={t("app.dismissHotkeyWarning")} onclick={() => (hotkeyWarningDismissed = true)} />
-    </div>
-  {/if}
+    <UpdateBanner />
 
-  <UpdateBanner />
+    {#if toast}
+      <div class="toast bad" role="status">{t(TOAST_KEYS[toast])}</div>
+    {/if}
+    <p class="sr-live" aria-live="polite">{hudSummary}</p>
 
-  {#if toast}
-    <div class="toast bad" role="status">{t(TOAST_KEYS[toast])}</div>
-  {/if}
-  <p class="sr-live" aria-live="polite">{hudSummary}</p>
-
-  {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
-    <div class="notice" role="status">
-      <p>
-        <Rich text={t("app.copyNotice.short")}
-          >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
-        >
-        <Hint name={t("common.moreInfo")}
-          ><Rich text={t("app.copyNotice")}
+    {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
+      <div class="notice" role="status">
+        <p>
+          <Rich text={t("app.copyNotice.short")}
             >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
-          ></Hint
-        >
-      </p>
-      <IconAction icon="close" label={t("app.dismissCopyNotice")} onclick={dismissCopyNotice} />
-    </div>
-  {/if}
-
-  {#if gear.info?.session && (nav.route.view !== "build" || clickThrough)}
-    <div class="notice" role="status">
-      <p>
-        {t("gear.banner")}
-        {#if clickThrough}
-          {#if currentHotkeys.toggle_overlay}<Rich text={t("gear.bannerHide")}>{#snippet key()}<kbd>{currentHotkeys.toggle_overlay}</kbd>{/snippet}</Rich>{/if}
-        {/if}
-      </p>
-      {#if !clickThrough}<IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => invoke("capture_cancel")} />{/if}
-    </div>
-  {/if}
-
-  {#snippet needCharacter()}
-    <!-- Views that need a character point to the Character tab while none is confirmed. -->
-    {#if gear.info && !gear.info.active}
-      <p class="need-char" role="status" data-testid="need-character">
-        <button class="link" onclick={() => navigate({ view: "build" })}>{t("app.char.pointer")}</button>
-      </p>
+          >
+          <Hint name={t("common.moreInfo")}
+            ><Rich text={t("app.copyNotice")}
+              >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
+            ></Hint
+          >
+        </p>
+        <IconAction icon="close" label={t("app.dismissCopyNotice")} onclick={dismissCopyNotice} />
+      </div>
     {/if}
-  {/snippet}
 
-  <CharacterPicker progress={logStatus.kind === "watching" ? logStatus.progress : null} />
-
-  {#if logStatus.kind === "not_found"}
-    <p class="log missing">{t("app.log.notFound")}</p>
-  {:else if logStatus.kind === "watching"}
-    {@const p = logStatus.progress}
-    {#if logStatus.status.state === "file_missing"}
-      <p class="log missing" title={logStatus.path}>{t("app.log.waiting")}</p>
-    {:else if logStatus.status.state === "error"}
-      <p class="log missing" title={logStatus.path}>{t("app.log.error", { message: logStatus.status.message })}</p>
-    {:else}
-      {@const line = statusLine(p)}
-      <p class="log" title={logStatus.path}>
-        {#if !line.unsure}
-          <Chip tone="neutral" compact>{line.level ? t("app.log.level", { level: line.level }) : t("app.log.levelUnknown")}</Chip>
-          {#if line.class}<span class="fit" title={line.class}><Chip tone="neutral" compact>{line.class}</Chip></span>{/if}
-        {/if}
-        <span class="fit zone" title={`${p.area ?? t("app.log.zoneUnknown")}${p.area_level ? ` ${t("app.log.areaLevel", { level: p.area_level })}` : ""}`}
-          ><Chip tone="neutral" compact>{p.area ?? t("app.log.zoneUnknown")}{#if p.area_level}&nbsp;{t("app.log.areaLevel", { level: p.area_level })}{/if}</Chip></span
-        >
-        {#if line.name}
-          <span class="fit" title={line.name} data-testid="log-character"><Chip tone="neutral" compact>{line.name}</Chip></span>
-        {/if}
-      </p>
+    {#if gear.info?.session && (!onBuildPanel || clickThrough)}
+      <div class="notice" role="status">
+        <p>
+          {t("gear.banner")}
+          {#if clickThrough}
+            {#if currentHotkeys.toggle_overlay}<Rich text={t("gear.bannerHide")}>{#snippet key()}<kbd>{currentHotkeys.toggle_overlay}</kbd>{/snippet}</Rich>{/if}
+          {/if}
+        </p>
+        {#if !clickThrough}<IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => invoke("capture_cancel")} />{/if}
+      </div>
     {/if}
-  {/if}
 
-  {#if nav.route.view === "settings"}
-    <SettingsPanel
-      onchange={(s) => {
-        settings = s;
-        setCurrentHotkeys(s.hotkeys);
-      }}
-    />
-  {:else if nav.route.view === "build"}
-    <BuildPanel
-      {clickThrough}
-      onopensettings={() => navigate({ view: "settings" })}
-      progress={logStatus.kind === "watching" ? logStatus.progress : null}
-    />
-  {:else if nav.route.view === "guide"}
-    {@render needCharacter()}
-    <GuidePanel />
-  {:else if nav.route.view === "upgrades"}
-    {@render needCharacter()}
-    {#key nav.route}
-      <UpgradesPanel slot={nav.route.slot} compare={nav.route.compare} onopenbuild={() => navigate({ view: "build" })} />
-    {/key}
-  {:else if nav.route.view === "filter"}
-    <FilterPanel />
-  {:else if nav.route.view === "craft" && !nav.route.target}
-    <CraftSources item={check && "item" in check ? check.item : null} {clickThrough} />
-  {:else if nav.route.view === "craft" && nav.route.target}
-    {#key nav.route}
-      <CraftPanel
-        source={nav.route.target}
+    {#if nav.route.view === "character"}
+      <CharacterTab
         {clickThrough}
-        tradeEnabled={settings.trade_enabled}
+        progress={logStatus.kind === "watching" ? logStatus.progress : null}
         onopensettings={() => navigate({ view: "settings" })}
       />
-    {/key}
-  {:else if nav.route.view === "wealth"}
-    <WealthPanel
-      {clickThrough}
-      onopenbuild={() => navigate({ view: "build" })}
-      onopensettings={() => navigate({ view: "settings" })}
-    />
-  {:else if nav.route.view === "agent"}
-    {#key nav.route}
-      <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
-    {/key}
-  {:else if !check}
-    {#if !priceKey}
-      <p class="muted">{t("app.price.hotkeyOff")}</p>
-    {:else if settings.copy_item}
-      <p class="muted"><Rich text={t("app.price.hover")}>{#snippet key()}<kbd>{priceKey}</kbd>{/snippet}</Rich></p>
+    {:else if nav.route.view === "guide"}
+      <GuideTab />
+    {:else if nav.route.view === "wealth"}
+      <WealthTab {clickThrough} />
+    {:else if nav.route.view === "settings"}
+      <SettingsTab
+        onchange={(s) => {
+          settings = s;
+          setCurrentHotkeys(s.hotkeys);
+        }}
+      />
+    {:else if nav.route.view === "filter"}
+      <FilterPanel />
+    {:else if nav.route.view === "craft" && !nav.route.target}
+      <CraftSources item={check && "item" in check ? check.item : null} {clickThrough} />
+    {:else if nav.route.view === "craft" && nav.route.target}
+      {#key nav.route}
+        <CraftPanel
+          source={nav.route.target}
+          {clickThrough}
+          tradeEnabled={settings.trade_enabled}
+          onopensettings={() => navigate({ view: "settings" })}
+        />
+      {/key}
+    {:else if nav.route.view === "agent"}
+      {#key nav.route}
+        <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
+      {/key}
     {:else}
-      <p class="muted"><Rich text={t("app.price.copyFirst")}>{#snippet key()}<kbd>{priceKey}</kbd>{/snippet}</Rich></p>
-    {/if}
-  {:else if check.status === "not_an_item"}
-    {#if settings.copy_item}
-      <p class="muted">{t("app.price.notAnItem.short")} <Hint tip={t("app.price.notAnItem")} /></p>
-    {:else}
-      <p class="muted">{t("app.price.notAnItemClipboard")}</p>
-    {/if}
-  {:else if check.status === "unsupported_language"}
-    <p class="muted">{t("app.price.unsupportedLanguage.short")} <Hint tip={t("app.price.unsupportedLanguage")} /></p>
-  {:else if check.status === "unknown_language"}
-    <p class="muted">{t("app.price.unknownLanguage.short")} <Hint tip={t("app.price.unknownLanguage")} /></p>
-  {:else}
-    {#key hub.seq}
-      <ItemHub
+      <PriceTab
         {check}
         {settings}
         {clickThrough}
-        {compareSlots}
         onsettings={(s) => (settings = s)}
         onopensettings={() => navigate({ view: "settings" })}
-        askPrompt={askPrompt(check.item.name ?? check.item.base_type)}
       />
-    {/key}
-  {/if}
+    {/if}
 
-  {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
+    {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
 
     <footer>{t("app.notAffiliated")}</footer>
   </div>
+  <UndoToast />
 </main>
 <div class="grip" aria-hidden="true" title={t("app.dragToResize")} onpointerdown={startResize}></div>
 
@@ -583,9 +481,9 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    min-height: 44px;
-    padding: 6px var(--pad-x);
+    gap: var(--gap-2);
+    min-height: var(--header-h);
+    padding: 4px var(--screen-pad);
     background: var(--header-bg);
     border-bottom: 1px solid var(--line);
     cursor: move;
@@ -607,9 +505,9 @@
     flex: 1 0 auto;
     margin: 0;
     font-family: var(--font-display);
-    font-size: var(--fs-lg);
+    font-size: var(--fs-heading);
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--primary-strong);
   }
@@ -619,7 +517,7 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
   /* Too narrow for the hint at this text size (em of the header = the scaled base): drop it, keep the buttons. */
@@ -633,16 +531,25 @@
     align-items: center;
     gap: 4px;
     padding: 0 6px;
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-secondary);
     color: var(--warn);
     background: var(--warn-bg);
     border: 1px solid var(--warn-line);
     border-radius: var(--radius-sm);
   }
+  .ai {
+    flex: none;
+    min-height: 40px;
+  }
+  .ai[aria-pressed="true"] {
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+    border-color: var(--btn-border);
+  }
   .icon-btn {
     flex: none;
-    width: 1.75rem;
-    height: 1.75rem;
+    width: var(--tap);
+    height: var(--tap);
     padding: 0;
     color: var(--text-2);
     background: none;
@@ -653,33 +560,35 @@
     border-color: var(--line-strong);
     box-shadow: none;
   }
-  .icon-btn.active {
-    color: var(--primary-strong);
-    border-color: var(--primary);
-    background: var(--primary-faint);
-  }
   .tabs {
+    flex: none;
     display: flex;
-    flex-wrap: wrap;
-    padding: 0 6px;
+    padding: 0 4px;
     background: linear-gradient(180deg, var(--tabs-bg), transparent);
     border-bottom: 1px solid var(--line);
   }
   .tabs button {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
     flex-direction: column;
-    gap: 2px;
-    min-height: 44px;
-    padding: 5px 2px 4px;
+    gap: 3px;
+    min-height: var(--tabbar-h);
+    padding: 6px 0 4px;
     font-family: var(--font-display);
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-secondary);
     font-weight: 700;
-    letter-spacing: 0.05em;
+    letter-spacing: 0;
     color: var(--text-muted);
     background: none;
     border: none;
-    border-bottom: 2px solid transparent;
+    border-bottom: 3px solid transparent;
     border-radius: 0;
+  }
+  .tabs button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tabs button:hover:not(:disabled) {
     color: var(--primary-strong);
@@ -688,13 +597,16 @@
   .tabs button.active {
     color: var(--primary-strong);
     border-bottom-color: var(--primary);
-    background: radial-gradient(80% 90% at 50% 100%, var(--primary-faint), transparent);
+    background: radial-gradient(80% 90% at 50% 100%, var(--gold-glow), transparent);
   }
   .content {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-3) var(--pad-x) var(--space-3);
+    padding: var(--screen-pad);
+  }
+  .content.has-toast {
+    padding-bottom: calc(var(--screen-pad) + 72px);
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
   }
@@ -753,40 +665,10 @@
     padding: 0;
   }
 
-  /* The status line stays on one line at any width and in any language: level, class and the
-     character button keep their size, and the class and zone end in an ellipsis (full text in
-     the tooltip) when the row runs out of room. */
-  .log {
-    display: flex;
-    flex-wrap: nowrap;
-    white-space: nowrap;
-    min-width: 0;
-    align-items: center;
-    gap: var(--space-1, 4px) var(--space-2);
-    margin: 0 0 var(--space-3);
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .log > :global(*) {
-    flex: none;
-  }
-  .log > .fit {
-    display: flex;
-    flex: 0 1 auto;
-    min-width: 2.5em;
-  }
-  .log > .zone {
-    min-width: 4em;
-  }
-  .log.missing {
-    white-space: normal;
-    flex-wrap: wrap;
-    color: var(--warn);
-  }
   footer {
     margin-top: var(--space-3);
     padding-top: var(--space-2);
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-secondary);
     font-style: italic;
     color: var(--text-faint);
     border-top: 1px solid var(--line);
@@ -800,13 +682,5 @@
     height: 14px;
     cursor: se-resize;
     background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 70%, var(--line-strong) 70%, var(--line-strong) 80%, transparent 80%);
-  }
-  .need-char {
-    margin: 0 0 var(--space-2);
-    font-size: var(--fs-xs);
-    color: var(--caution);
-  }
-  .need-char .link {
-    color: inherit;
   }
 </style>

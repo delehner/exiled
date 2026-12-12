@@ -1576,4 +1576,31 @@ export const zhCN: Catalog = {
   "f2.notGame": "游戏未获得焦点：请点击游戏后再按 F2。",
   "quote.uniqueBaseTip": "poe2scout 按名称给出的该暗金价格，与词缀数值无关：只是下限。此物品的价格来自按词缀数值的交易搜索。",
   "quote.uniqueBase": "暗金基础价",
+  // ── shell.*, strip.*, undo.*: the 5-tab shell (change overlay-ia-personagem-hub, step 0) ──
+  "shell.tab.character": "角色",
+  "shell.tab.price": "价格",
+  "shell.tab.guide": "攻略",
+  "shell.tab.wealth": "财富",
+  "shell.tab.settings": "设置",
+  "shell.sub.label": "角色分区",
+  "shell.sub.summary": "概览",
+  "shell.sub.build": "构筑",
+  "shell.sub.gear": "装备",
+  "shell.sub.upgrades": "升级",
+  "shell.ai": "AI",
+  "shell.ai.label": "询问 AI",
+  "shell.craft": "制作",
+  "strip.label": "当前角色",
+  "strip.switch": "切换",
+  "strip.choose": "选择",
+  "strip.none": "无角色",
+  "undo.action": "撤销",
+  "undo.dismiss": "关闭提示",
+  // ── end shell ──
+  // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
+  // ── end chunk A ──
+  // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  // ── end chunk B ──
+  // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
+  // ── end chunk C ──
 };
