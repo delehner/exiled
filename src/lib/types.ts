@@ -886,7 +886,7 @@ export type HudView =
       loading: boolean;
     }
   | { kind: "toast"; toast: HudToast }
-  | { kind: "inventory"; icons: HudIcon[] }
+  | { kind: "inventory"; icons: HudIcon[]; /** A hotkey's word over the icons for a moment (F10's "Values: on/off"). */ notice?: HudToast | null }
   | { kind: "calibrate"; step: 0 | 1 }
   | { kind: "guide"; id: number; prompt: GuidePrompt; layout?: GuideLayout; unlocked?: boolean };
 

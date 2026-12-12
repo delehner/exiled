@@ -94,6 +94,8 @@ const VIEWS = [
   ["hud-guide-unlocked", "view=hud&hud=guide-hub&layout=vertical&unlocked=1&locale=ru"],
   // States the site's guides capture (delehner/exiled-site, content/shots.js).
   ["hud-values", "view=hud&hud=values-on&locale=en"],
+  // F10 with the inventory open: the icons and "Values: on" over them at once.
+  ["hud-inventory-values", "view=hud&hud=inventory-values-on&locale=pt-BR"],
   ["update-banner", "view=character&gear=saved&update=available&locale=pt-BR"],
   ["settings-about-uptodate", "view=settings&section=about&update=uptodate&locale=en"],
 ].filter(([name]) => ONLY.length === 0 || ONLY.includes(name));

@@ -24,6 +24,15 @@ export const TOAST_KEYS: Record<HudToast, MessageKey> = {
   guide_nothing: "hud.toast.guideNothing",
 };
 
+/** The sign before a toast's words. */
+export function toastGlyph(toast: HudToast): string {
+  if (toast === "filled" || toast === "calibrated") return "✓";
+  if (toast === "open_inventory") return "→";
+  if (toast === "values_on") return "◉";
+  if (toast === "values_off") return "○";
+  return "!";
+}
+
 export const TREND_KEYS: Record<GearTrend, MessageKey> = {
   upgrade: "hud.trend.upgrade",
   same: "hud.trend.same",
@@ -68,7 +77,10 @@ export function iconSummary(icon: HudIcon): string {
  * source (or that it is loading, or that there is none) and a stack's total. */
 export function summary(view: HudView): string {
   if (view.kind === "toast") return t(TOAST_KEYS[view.toast]);
-  if (view.kind === "inventory") return t("hud.inventory", { count: view.icons.length });
+  if (view.kind === "inventory") {
+    const icons = t("hud.inventory", { count: view.icons.length });
+    return view.notice ? `${t(TOAST_KEYS[view.notice])} · ${icons}` : icons;
+  }
   if (view.kind === "guide") return promptLines(view.prompt).filter(Boolean).join(". ");
   if (view.kind === "calibrate") return t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last");
   const parts = [view.name];

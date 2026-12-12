@@ -112,6 +112,8 @@ pub struct Inventory {
     /// Bumped by every change of the remembered items, so the poll tries to show them
     /// again only when something changed.
     entries_gen: AtomicU64,
+    /// The equipped values hotkey's "Values: on/off" drawn over the icons, until then.
+    notice: Mutex<Option<(hud::Toast, Instant)>>,
 }
 
 /// Bumped by every settings save and calibration change: the panel poll reads the
@@ -606,16 +608,41 @@ pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: b
     after_signal(app, &inv, change, "zone change");
 }
 
+/// What a try to draw the icons did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    /// The icons are on the screen.
+    Icons,
+    /// Nothing to draw: no remembered place and no priced slot (or the values hidden).
+    Nothing,
+    /// Not tried now: the game is not in front, or the app is not ready. A later try may
+    /// draw them, so the poll must not take it for "nothing to draw".
+    NotNow,
+}
+
+impl Drawn {
+    /// The poll waits for the remembered items to change before trying again: only after a
+    /// try that found nothing to draw, never after one that could not run (the game's window
+    /// not readable for a moment), which would leave the icons off until the panel reopens.
+    fn waits_for_change(self) -> bool {
+        self == Drawn::Nothing
+    }
+}
+
 /// The icons of the current league and character over the panel of the game in front:
 /// every remembered place (even one without an arrow or a price yet: the HUD marks it, so
 /// the player sees it was remembered) and each equipped slot the Build view priced from the
 /// captured gear. `false` when there is nothing to show.
 fn show(app: &AppHandle) -> bool {
+    draw(app) == Drawn::Icons
+}
+
+fn draw(app: &AppHandle) -> Drawn {
     let (Some(inv), Some(state)) = (inventory(app), app.try_state::<Arc<State>>()) else {
-        return false;
+        return Drawn::NotNow;
     };
     let Some(client) = game::client_rect() else {
-        return false;
+        return Drawn::NotNow;
     };
     let settings = state.settings();
     let grid = geo::grid(client, &settings.inventory_calibration);
@@ -623,45 +650,57 @@ fn show(app: &AppHandle) -> bool {
     // The equipped values hotkey hides the equipment slots' icons (change
     // `gear-equipped-only`).
     let values = settings.show_gear_values;
-    let mut icons: Vec<hud::Icon> = lock(&inv.entries)
+    let (mut icons, pressed) = lock(&inv.entries)
         .get(&key(&state))
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|e| geo::icon_shows(e.place, values))
-                .map(|e| hud::Icon {
-                    id: Some(e.data.id),
-                    slot: None,
-                    area: hud::percent_of(area, grid.place_area(e.place)),
-                    equipped: matches!(e.place, Place::Slot { .. }),
-                    trend: e.data.trend,
-                    price: e.data.price.clone(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let pressed: Vec<EquipSlot> = lock(&inv.entries)
-        .get(&key(&state))
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|e| match e.place {
-                    Place::Slot { slot } => Some(slot),
-                    Place::Cell(_) => None,
-                })
-                .collect()
-        })
+        .map(|entries| remembered_icons(entries, values, &grid, area))
         .unwrap_or_default();
     if values {
         icons.extend(gear_icons(&state, &grid, area, &pressed));
     }
     if icons.is_empty() {
         log::debug!("inventory: nothing remembered, no icon to show");
-        return false;
+        return Drawn::Nothing;
     }
+    let notice = live_notice(*lock(&inv.notice), Instant::now());
     log::info!("inventory: icons shown on {} places", icons.len());
-    hud::show_icons(app, area, icons);
-    true
+    hud::show_icons(app, area, icons, notice);
+    Drawn::Icons
+}
+
+/// The icons of the remembered places that show with the equipped values `values` (the bag
+/// always, the equipment slots only with the values on), and every equipment slot an F2
+/// press remembered (the captured gear's price never covers one).
+fn remembered_icons(
+    entries: &[Remembered<Entry>],
+    values: bool,
+    grid: &Grid,
+    area: ScreenRect,
+) -> (Vec<hud::Icon>, Vec<EquipSlot>) {
+    let icons = entries
+        .iter()
+        .filter(|e| geo::icon_shows(e.place, values))
+        .map(|e| hud::Icon {
+            id: Some(e.data.id),
+            slot: None,
+            area: hud::percent_of(area, grid.place_area(e.place)),
+            equipped: matches!(e.place, Place::Slot { .. }),
+            trend: e.data.trend,
+            price: e.data.price.clone(),
+        })
+        .collect();
+    let pressed = entries
+        .iter()
+        .filter_map(|e| match e.place {
+            Place::Slot { slot } => Some(slot),
+            Place::Cell(_) => None,
+        })
+        .collect();
+    (icons, pressed)
+}
+
+/// The notice still drawn over the icons at `now`.
+fn live_notice(notice: Option<(hud::Toast, Instant)>, now: Instant) -> Option<hud::Toast> {
+    notice.and_then(|(toast, until)| (now < until).then_some(toast))
 }
 
 /// The equipped slots the Build view priced from the captured gear (its last price in the
@@ -829,8 +868,10 @@ fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_s
     let mut shown = true;
     match (shows, hud::showing(app)) {
         // Nothing to show leaves the HUD free (the panel stays open).
-        (true, None | Some(hud::Showing::Guide)) if may_show => {
-            shown = crate::lifecycle::shown(app) && show(app);
+        (true, None | Some(hud::Showing::Guide)) if may_show && crate::lifecycle::shown(app) => {
+            // Only "nothing to draw" waits for a change; a try the game's focus or
+            // window blocked is tried again on the next tick.
+            shown = !draw(app).waits_for_change();
         }
         (false, Some(hud::Showing::Inventory)) => hud::hide(app),
         _ => {}
@@ -934,15 +975,20 @@ pub async fn inventory_calibration_reset(
 
 /// The equipped values hotkey (`hotkey::Action::GearValues`, change `gear-equipped-only`):
 /// flips whether the equipment slots' values show, saves it in `settings.json`, and says
-/// "Values: on/off" in a toast. Sends nothing to the game and reads nothing.
+/// "Values: on/off". With the inventory's icons on the screen, they are drawn again at once
+/// with the new choice and the words over them (a toast in their place would leave them
+/// hidden until it fades); otherwise a toast says it. Sends nothing to the game and reads
+/// nothing.
 pub fn on_gear_values_hotkey(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let Some(state) = app.try_state::<Arc<State>>().map(|s| s.inner().clone()) else {
             return;
         };
+        // Held until the screen says it, so two quick presses never show their words out
+        // of order.
+        let _guard = state.save_lock.lock().await;
         let shown = {
-            let _guard = state.save_lock.lock().await;
             let next = state.settings().with_gear_values_toggled();
             let shown = next.show_gear_values;
             if let Err(e) = write(&state, next).await {
@@ -953,17 +999,64 @@ pub fn on_gear_values_hotkey(app: &AppHandle) {
             shown
         };
         log::info!("equipped values {}", if shown { "shown" } else { "hidden" });
-        hud::toast(
-            &app,
-            if shown {
-                hud::Toast::ValuesOn
-            } else {
-                hud::Toast::ValuesOff
-            },
-        );
-        // The icons come back with the new choice once the toast fades.
-        if let Some(inv) = inventory(&app) {
-            inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        let toast = if shown {
+            hud::Toast::ValuesOn
+        } else {
+            hud::Toast::ValuesOff
+        };
+        let Some(inv) = inventory(&app) else {
+            hud::toast(&app, toast);
+            return;
+        };
+        // The poll tries the icons again with the new choice.
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        if values_redraw(&inv, &app) {
+            let until = Instant::now() + hud::TOAST_FOR;
+            *lock(&inv.notice) = Some((toast, until));
+            if draw(&app) == Drawn::Icons {
+                clear_notice_after(&app, until);
+                return;
+            }
+            *lock(&inv.notice) = None;
+        }
+        hud::toast(&app, toast);
+    });
+}
+
+/// The equipped values hotkey draws the icons again in place (the panel shows them and the
+/// HUD is free or already shows them) rather than a toast.
+fn values_redraw(inv: &Inventory, app: &AppHandle) -> bool {
+    inv.watching.load(Ordering::SeqCst)
+        && crate::lifecycle::shown(app)
+        && lock(&inv.panel).shows()
+        && matches!(
+            hud::showing(app),
+            None | Some(hud::Showing::Inventory | hud::Showing::Toast | hud::Showing::Guide)
+        )
+}
+
+/// Draws the icons again without the notice once it ends (`until`), unless a newer press
+/// put a newer one.
+fn clear_notice_after(app: &AppHandle, until: Instant) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(until.saturating_duration_since(Instant::now()));
+        let Some(inv) = inventory(&app) else {
+            return;
+        };
+        {
+            let mut notice = lock(&inv.notice);
+            if live_notice(*notice, Instant::now()).is_some() {
+                return;
+            }
+            *notice = None;
+        }
+        // The panel closed meanwhile: its own signal hides the icons, never drawn again here.
+        if !lock(&inv.panel).shows() {
+            return;
+        }
+        if hud::showing(&app) == Some(hud::Showing::Inventory) && !show(&app) {
+            hud::hide(&app);
         }
     });
 }
@@ -1173,6 +1266,73 @@ mod tests {
         ]));
         c.unit = None;
         assert!(gear_prices(&c).is_empty());
+    }
+
+    fn remembered(id: u64, place: Place) -> Remembered<Entry> {
+        let text = "Item Class: Stackable Currency\nRarity: Currency\nExalted Orb\n--------\nStack Size: 3/20\n";
+        let item = item_parser::parse(text).unwrap();
+        Remembered {
+            place,
+            identity: id,
+            data: Entry {
+                id,
+                item,
+                result: None,
+                trend: None,
+                price: None,
+            },
+        }
+    }
+
+    /// F10 off then on with the inventory open: the equipped slots' icons go and come back
+    /// in the same panel, the bag's icon stays through both (spec `hotkeys`, "Tecla de
+    /// valores do equipamento").
+    #[test]
+    fn values_off_then_on_brings_the_equipped_icons_back() {
+        let client = ScreenRect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let grid = geo::grid(client, &[]);
+        let area = grid.icons_area().rect();
+        let entries = vec![
+            remembered(
+                1,
+                Place::Slot {
+                    slot: EquipSlot::Helmet,
+                },
+            ),
+            remembered(2, Place::Cell(geo::Cell { column: 3, row: 1 })),
+        ];
+        let ids = |values| {
+            let (icons, pressed) = remembered_icons(&entries, values, &grid, area);
+            assert_eq!(pressed, vec![EquipSlot::Helmet]);
+            icons.into_iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(true), vec![Some(1), Some(2)]);
+        assert_eq!(ids(false), vec![Some(2)]);
+        assert_eq!(ids(true), vec![Some(1), Some(2)]);
+    }
+
+    /// The regression: a draw that could not run (no client rect for a moment) after F10
+    /// turned the values back on must not stop the poll from trying again.
+    #[test]
+    fn only_nothing_to_draw_waits_for_a_change() {
+        assert!(Drawn::Nothing.waits_for_change());
+        assert!(!Drawn::NotNow.waits_for_change());
+        assert!(!Drawn::Icons.waits_for_change());
+    }
+
+    #[test]
+    fn the_values_notice_ends_on_time() {
+        let now = Instant::now();
+        let until = now + hud::TOAST_FOR;
+        let notice = Some((hud::Toast::ValuesOn, until));
+        assert_eq!(live_notice(notice, now), Some(hud::Toast::ValuesOn));
+        assert_eq!(live_notice(notice, until), None);
+        assert_eq!(live_notice(None, now), None);
     }
 }
 
