@@ -16,6 +16,7 @@
   import TreeLive from "./TreeLive.svelte";
   import GearCompare from "./GearCompare.svelte";
   import BuildEditsList from "./BuildEditsList.svelte";
+  import BuildExportActions from "./BuildExportActions.svelte";
   import type { EquippedItem } from "./types";
   import { gear, refreshGear } from "./gear.svelte";
   import { sortOffers, type BuildChoices } from "./buildLink";
@@ -216,6 +217,7 @@
       </span>
     </header>
 
+    {#if hasCode}<BuildExportActions {clickThrough} />{/if}
     {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
     <details>

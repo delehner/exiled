@@ -1,5 +1,6 @@
-//! The one guarded writer into a game folder, shared by the guide's **Save .build** and the
-//! loot filter's **Save filter** (CLAUDE.md, the two write exceptions).
+//! The one guarded writer into a game folder, shared by the guide's **Save .build**, the Build
+//! view's **Export .build** and the loot filter's **Save filter** (CLAUDE.md, the two write
+//! exceptions).
 //!
 //! Only on the player's click (the caller is a command), only to the path the player
 //! confirms in a native Save dialog (`rfd`, Windows), and only a file the dialog's name
@@ -55,8 +56,18 @@ impl Drop for Busy {
 
 /// Shows the Save dialog and, when the player confirms, writes the file. Returns the saved
 /// file's name, `None` when the player cancelled.
-#[cfg(windows)]
 pub async fn save_new_file(app: &AppHandle, file: SaveFile) -> Result<Option<String>, String> {
+    Ok(save_file(app, file).await?.map(|path| {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string()
+    }))
+}
+
+/// [`save_new_file`], returning the saved file's full path.
+#[cfg(windows)]
+pub async fn save_file(app: &AppHandle, file: SaveFile) -> Result<Option<PathBuf>, String> {
     let _busy = Busy::take()?;
     let window = app.get_webview_window("overlay");
     let extension = file.extension;
@@ -83,17 +94,18 @@ pub async fn save_new_file(app: &AppHandle, file: SaveFile) -> Result<Option<Str
     };
     let contents = file.contents;
     let (replace, prefix) = (file.replace, file.name_prefix);
+    let folder = path.parent().map(std::path::Path::to_path_buf);
     let saved = tauri::async_runtime::spawn_blocking(move || {
         write_confirmed(path, extension, &contents, replace, prefix)
     })
     .await
     .map_err(|e| format!("Saving failed: {e}"))??;
     log::info!("saved a .{extension} file");
-    Ok(Some(saved))
+    Ok(Some(folder.unwrap_or_default().join(saved)))
 }
 
 #[cfg(not(windows))]
-pub async fn save_new_file(_app: &AppHandle, file: SaveFile) -> Result<Option<String>, String> {
+pub async fn save_file(_app: &AppHandle, file: SaveFile) -> Result<Option<PathBuf>, String> {
     let _busy = Busy::take()?;
     Err(format!(
         "Saving a .{} file is only available on Windows",

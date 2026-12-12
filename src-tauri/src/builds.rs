@@ -380,6 +380,12 @@ impl Builds {
         write_atomic(&self.file, &text)
     }
 
+    /// The active character's PoB code as it was imported (the Build view's "Copy PoB code"
+    /// and "Export .build", `build_export.rs`).
+    pub(crate) fn active_code(&self) -> Option<String> {
+        lock(&self.stored_code).clone()
+    }
+
     /// The imported build, decoding the saved code the first time.
     async fn imported(&self) -> Result<Option<Arc<build::Build>>, String> {
         let current = lock(&self.current).clone();

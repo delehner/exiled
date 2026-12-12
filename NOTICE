@@ -12,6 +12,36 @@ https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), licensed under
 the MIT License. No code or data was copied. The build test fixtures are a
 synthetic XML file and a build exported by the maintainer.
 
+The Build Planner export (crates/build_export) is a port of the logic of
+Path of Building Community's PoE 2 exporter, src/Modules/BuildExportPoE2.lua
+and the slot map of src/Data/InventorySlots.lua
+(https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), licensed
+under the MIT License:
+
+  Copyright (c) 2016 David Gowor
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+The ids it writes come from Grinding Gear Games' own data (data/NOTICE), not
+from Path of Building's data. The .build format is Grinding Gear Games'
+("Build Planner (PoE2 only)", https://www.pathofexile.com/developer/docs/game).
+
 The loot filter feature can download NeverSink's PoE 2 item filter
 (https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2, MIT License,
 Copyright (c) 2026 NeverSink) when the player clicks Download. It is fetched
@@ -23,9 +53,10 @@ The filter syntax was read from Grinding Gear Games' public item filter guide;
 the test filters in crates/filter/tests/fixtures are synthetic.
 
 Game data used by the app is listed in data/NOTICE: the passive tree for the
-build guide (Grinding Gear Games' official export) and the crafting league
-data (derived from the Path of Exile 2 game files through the RePoE export).
-Both belong to Grinding Gear Games; neither is stored in this repository.
+build guide (Grinding Gear Games' official export), the crafting league
+data (derived from the Path of Exile 2 game files through the RePoE export)
+and the game ids of the Build Planner export. All belong to Grinding Gear
+Games; none is stored in this repository.
 
 Path of Exile and Path of Exile 2 are trademarks of Grinding Gear Games.
 This project is not affiliated with or endorsed by Grinding Gear Games.

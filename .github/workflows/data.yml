@@ -13,11 +13,13 @@
 #      the app does,
 #      It also builds the item text dictionaries (`xtask item-text`, from the
 #      official trade sites' public data lists) for item text copied from a
-#      game client in another language,
+#      game client in another language, and the Build Planner export ids
+#      (`xtask build-export-data --check`, data/build-export/manifest.json),
 #   4. publish (Linux, environment `data`, OIDC role AWS_DATA_ROLE_ARN,
 #      nothing compiled): uploads the tree data under updates/data/ and the
 #      bundles under updates/crafting-data/ and the dictionaries under
-#      updates/data/item-text/ (content-addressed, immutable),
+#      updates/data/item-text/ and the export ids under updates/data/build-export/
+#      (content-addressed, immutable),
 #      then index.json last (no-cache), and invalidates index.json.
 # Invariant (as in release.yml): no job that holds a secret or an OIDC token
 # compiles or runs project code; building happens in jobs without an
@@ -156,12 +158,33 @@ jobs:
                       || cargo run --locked --package xtask -- item-text --out item-text
                   cat item-text/index.json
 
+            - name: Build the Build Planner export ids
+              # GGG's patch CDN may stop serving the pinned patch: the rest is
+              # published anyway, and the app keeps the file it has.
+              continue-on-error: true
+              run: |
+                  # Gem, ascendancy, inventory and unique ids of the patch pinned in
+                  # data/build-export/manifest.json (GGG's patch CDN through the
+                  # pinned pathofexile-dat). --check: only the exact file the
+                  # manifest compiled into the app names is kept.
+                  cargo run --locked --package xtask -- build-export-data --out build-export --check
+                  cp data/build-export/manifest.json build-export/
+                  ls -la build-export
+
             - name: Upload crafting data artifact
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: crafting-data
                   path: crafting-data/
                   if-no-files-found: error
+                  retention-days: 7
+
+            - name: Upload build export artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: build-export
+                  path: build-export/
+                  if-no-files-found: warn
                   retention-days: 7
 
             - name: Upload item text artifact
@@ -201,6 +224,13 @@ jobs:
               with:
                   name: item-text
                   path: item-text
+
+            - name: Download build export artifact
+              continue-on-error: true
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: build-export
+                  path: build-export
 
             - name: Check artifacts
               run: |
@@ -281,6 +311,15 @@ jobs:
                     aws s3 cp item-text/index.json "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text/index.json" \
                       --content-type "application/json" \
                       --cache-control "no-cache, max-age=0, must-revalidate"
+                  fi
+                  # Build Planner export ids: one file named by its hash.
+                  EXPORT_FILE=$(jq -er .file build-export/manifest.json 2>/dev/null) || EXPORT_FILE=""
+                  if [ -n "${EXPORT_FILE}" ] && [ -s "build-export/${EXPORT_FILE}" ]; then
+                    aws s3 cp "build-export/${EXPORT_FILE}" "s3://${DEPLOYMENT_BUCKET}/updates/data/build-export/${EXPORT_FILE}" \
+                      --content-type "application/json" \
+                      --cache-control "public, max-age=31536000, immutable"
+                  else
+                    echo "::warning::No Build Planner export ids in this run; the published file stays."
                   fi
 
             - name: Invalidate index.json

@@ -232,6 +232,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_export"
+version = "0.1.0"
+dependencies = [
+ "build",
+ "item_parser",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -896,6 +908,7 @@ version = "0.2.0"
 dependencies = [
  "agent",
  "build",
+ "build_export",
  "crafting",
  "domain",
  "file_log",
@@ -5510,6 +5523,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "build_export",
  "crafting",
  "item_parser",
  "pricing",

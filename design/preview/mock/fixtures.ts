@@ -632,6 +632,16 @@ export const COMMANDS: Record<string, unknown> = {
     ],
   },
   choose_build: BUILD,
+  // The Build view's export actions (change build-export).
+  copy_build_code: null,
+  export_build_file: {
+    file_name: "Witchhunter Explosive Grenade.build",
+    folder: "C:\\Users\\Exile\\Documents\\My Games\\Path of Exile 2\\BuildPlanner",
+    in_planner: true,
+    report: { passives: 118, passives_skipped: 0, gems: 41, gems_skipped: 2, granted: 1, slots: 14, slots_skipped: 0, ascendancy_skipped: false, no_game_data: false },
+    data_version: "1.0.0.2.3",
+  },
+  open_build_export_folder: null,
   classify_item: (args: unknown) => {
     const cls = (args as { item: { item_class: string | null } }).item.item_class ?? "";
     const [kind, actions] = KIND_OF[cls] ?? ["gear", ["filters", "price", "listings", "craft", "buy", "use_as_current", "set_build_target"]];
