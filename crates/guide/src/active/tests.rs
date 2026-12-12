@@ -1590,3 +1590,31 @@ fn without_a_confirmed_character_the_guide_tab_writes_nothing() {
     assert_eq!(r.guide.marks(), HighlightMarks::default());
     assert!(!r.guide.view().character_known);
 }
+
+#[test]
+fn a_zone_check_in_the_guide_tab_closes_its_pill_even_one_brought_back() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    // Closed with ✕, then brought back with "Show in game".
+    r.guide.dismiss(&p[0].key);
+    let again = r.guide.reopen().unwrap();
+    pump.reopen(r.now, again.clone());
+    let Step::Show(shown) = pump.next(&r.guide, None, true, r.now) else {
+        panic!("shown")
+    };
+    assert!(pump.shown(&mut r.guide, 3, shown, r.now));
+    assert!(r.guide.view().open.iter().any(|o| o.key == again.key));
+    // The tab checks Clearfell: the pill closes and the open list drops it.
+    click(
+        &mut r.guide,
+        &mut pump,
+        &Click::Zone {
+            area: "Clearfell".into(),
+            done: true,
+        },
+    );
+    assert!(!r.guide.relevant(&again));
+    assert_eq!(pump.next(&r.guide, Some(3), true, r.now), Step::Close(3));
+    assert!(r.guide.view().open.iter().all(|o| o.key != again.key));
+}

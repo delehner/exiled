@@ -882,11 +882,21 @@ impl ActiveGuide {
         let Some(z) = self.campaign.find(area).filter(|_| self.owner_known) else {
             return false;
         };
-        if done {
+        let changed = if done {
             self.marked.insert(z)
         } else {
             self.marked.remove(&z)
+        };
+        if changed && done {
+            // Done: its prompt closes, also one brought back by hand, and leaves the
+            // Guide tab's open list.
+            let key = format!("zone:{}", normalize(&self.campaign.zone(z).area));
+            if self.reopened.as_deref() == Some(key.as_str()) {
+                self.reopened = None;
+            }
+            self.prune_open();
         }
+        changed
     }
 
     /// Whether a click can mark anything (a confirmed character owns the marks).

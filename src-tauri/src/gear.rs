@@ -1207,6 +1207,7 @@ pub fn set_active_character(
         state.gear.commit();
         state.gear.push_to_builds(&state);
         let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
+        crate::active_guide::on_character_picked(&app);
         return Ok(());
     };
     let id = state.gear.resolve(&app, &name, None)?;
@@ -1216,7 +1217,10 @@ pub fn set_active_character(
     let level = state.gear.record(&id.name).and_then(|(_, l)| l);
     // The detection first, so a log report in between never undoes the pick.
     state.game_log.picked(&app, &id.name, &id.class, level);
-    state.gear.pick(&app, &id, level)
+    let picked = state.gear.pick(&app, &id, level);
+    // The zone guide's marks follow the pick (change `guide-window`).
+    crate::active_guide::on_character_picked(&app);
+    picked
 }
 
 /// Deletes a character's captured gear.

@@ -20,17 +20,10 @@
     invoke<GuideState>("get_active_guide")
       .then((s) => (guideState = s))
       .catch((e) => console.warn("could not read the active guide", e));
-    const unlisten = [
-      listen<GuideState>("active-guide", (e) => (guideState = e.payload)),
-      // Another character picked: its marks (the in-game window shows the same).
-      listen("gear-changed", () => {
-        invoke<GuideState>("get_active_guide")
-          .then((s) => (guideState = s))
-          .catch((e) => console.warn("could not read the active guide", e));
-      }),
-    ];
+    // Also after a pick in the character picker (Rust sends that character's marks).
+    const unlisten = listen<GuideState>("active-guide", (e) => (guideState = e.payload));
     return () => {
-      unlisten.forEach((p) => p.then((f) => f()));
+      unlisten.then((f) => f());
     };
   });
 
@@ -47,6 +40,14 @@
   // same marks as the in-game window, for the confirmed character only.
   const markZone = (area: string, done: boolean) =>
     invoke("active_guide_mark_zone", { area, done }).catch((e) => console.warn("could not mark the zone", e));
+  // A checkbox shows what Rust keeps, not the click: the box goes back until the answer
+  // (the `active-guide` event) sets it, so a refused click never leaves it toggled.
+  function settle(e: Event): boolean {
+    const box = e.currentTarget as HTMLInputElement;
+    const wanted = box.checked;
+    box.checked = !wanted;
+    return wanted;
+  }
   const canMark = $derived(campaign?.character_known ?? false);
   let openZone = $state<string | null>(null);
   const showInGame = () => invoke("active_guide_show").catch((e) => console.warn("could not show the zone guide", e));
@@ -81,7 +82,7 @@
           {#each place.highlights as h (h.id)}
             <li class:done={h.done}>
               <label>
-                <input type="checkbox" checked={h.done} disabled={!canMark} onchange={(e) => tick(h.id, (e.currentTarget as HTMLInputElement).checked)} />
+                <input type="checkbox" checked={h.done} disabled={!canMark} onchange={(e) => tick(h.id, settle(e))} />
                 <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-hidden="true">{HIGHLIGHT_GLYPH[h.kind]}</span>
                 <span class="sr">{t(HIGHLIGHT_KEYS[h.kind])}:</span>
                 <span class="text">{highlightText(h)}</span>
@@ -129,7 +130,7 @@
               disabled={!canMark}
               aria-label={t("guide.campaign.markZone", { area: zone.area })}
               title={t("guide.campaign.markZone", { area: zone.area })}
-              onchange={(e) => markZone(zone.area, (e.currentTarget as HTMLInputElement).checked)}
+              onchange={(e) => markZone(zone.area, settle(e))}
             />
           {/if}
           <span class="zone">
@@ -154,7 +155,7 @@
                   {#each zone.highlights as h (h.id)}
                     <li class:done={h.done}>
                       <label>
-                        <input type="checkbox" checked={h.done} disabled={!canMark} onchange={(e) => tick(h.id, (e.currentTarget as HTMLInputElement).checked)} />
+                        <input type="checkbox" checked={h.done} disabled={!canMark} onchange={(e) => tick(h.id, settle(e))} />
                         <span class="glyph {h.kind}" title={t(HIGHLIGHT_KEYS[h.kind])} aria-hidden="true">{HIGHLIGHT_GLYPH[h.kind]}</span>
                         <span class="sr">{t(HIGHLIGHT_KEYS[h.kind])}:</span>
                         <span class="text">{highlightText(h)}</span>
