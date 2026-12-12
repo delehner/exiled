@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "node scripts/check-case-collisions.mjs && svelte-check --tsconfig ./tsconfig.json",
+    "check": "node scripts/check-case-collisions.mjs && node scripts/design-lint.mjs && svelte-check --tsconfig ./tsconfig.json",
+    "lint:design": "node scripts/design-lint.mjs",
     "tauri": "tauri",
     "monkey": "node scripts/monkey.mjs",
     "test": "node --test \"scripts/*.test.mjs\" \"src/**/*.test.mjs\""
