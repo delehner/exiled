@@ -18,6 +18,7 @@
   import { moneyIn, unitOf } from "../moneyStore.svelte";
   import { CORE_SLOTS, nextUpgrade, slotIcon, upgradeKind } from "./slots";
   import { isPending } from "./pending.svelte";
+  import { NEXT_UPGRADE_TIMEOUT_MS, SUMMARY_TIMEOUT_MS, settleWithin } from "./summaryLoad";
   import type { BuildCost, BuildSummary } from "../types";
   import type { UpgradeReport } from "../domain";
 
@@ -32,6 +33,14 @@
   let report = $state<UpgradeReport | null>(null);
   let needs = $state<Record<string, Need>>({});
   let loaded = $state(false);
+  /** A memory read did not answer in time: the screen offers to try again instead of "Loading…". */
+  let failed = $state(false);
+  /** The upgrades report behind the next-upgrade card is running (it plans crafts: it can take a while). */
+  let planning = $state(false);
+  /** That report failed or did not answer in time. */
+  let planFailed = $state(false);
+  /** Bumped by "Try again" to load everything once more. */
+  let attempt = $state(0);
 
   const active = $derived(gear.info?.active ?? null);
   const build = $derived(buildForActive(received, active));
@@ -42,11 +51,21 @@
     return `${info?.active ?? ""}:${a?.updated_at ?? 0}`;
   });
 
+  function toNeeds(r: { slot: string; score: number }[] | null): Record<string, Need> {
+    const best = new Map((r ?? []).map((x) => [x.slot, x.score]));
+    const top = Math.max(0, ...best.values());
+    const out: Record<string, Need> = {};
+    for (const [slot, v] of best) out[slot] = top > 0 && v >= top * 0.6 ? "high" : v > 0 ? "mid" : "ok";
+    return out;
+  }
+
   // Another character (or new gear) starts over: nothing of the previous one stays on screen, and a
-  // late reply of an older run is dropped.
+  // late reply of an older run is dropped. Every call has a time limit (summaryLoad.ts): the memory
+  // reads decide whether the screen shows, the upgrades report only fills the next-upgrade card.
   let gen = 0;
   $effect(() => {
     void gearKey;
+    void attempt;
     const run = ++gen;
     const mine = () => run === gen;
     received = null;
@@ -55,29 +74,55 @@
     report = null;
     needs = {};
     loaded = false;
-    Promise.all([
-      invoke<BuildSummary | null>("get_build").then((b) => mine() && (received = b)),
-      invoke<BuildCost | null>("get_build_cost", { set: "build" }).then((c) => mine() && (cost = c)),
-      invoke<{ slot: string; score: number }[] | null>("get_upgrade_needs").then((r) => {
-        if (!mine()) return;
-        const best = new Map((r ?? []).map((x) => [x.slot, x.score]));
-        const top = Math.max(0, ...best.values());
-        const out: Record<string, Need> = {};
-        for (const [slot, v] of best) out[slot] = top > 0 && v >= top * 0.6 ? "high" : v > 0 ? "mid" : "ok";
-        needs = out;
-      }),
-      invoke<UpgradeContext>("get_upgrade_context").then(async (c) => {
-        if (!mine()) return;
-        context = c;
-        const r = c.has_build ? await invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null }) : null;
-        if (mine()) report = r;
-      }),
-    ])
-      .catch((e) => console.warn("could not read the character summary", e))
-      .finally(() => {
-        if (mine()) loaded = true;
-      });
+    failed = false;
+    planning = false;
+    planFailed = false;
+    const within = <T,>(p: Promise<T>) => settleWithin(p, SUMMARY_TIMEOUT_MS);
+    void Promise.all([
+      within(invoke<BuildSummary | null>("get_build")),
+      within(invoke<BuildCost | null>("get_build_cost", { set: "build" })),
+      within(invoke<{ slot: string; score: number }[] | null>("get_upgrade_needs")),
+      within(invoke<UpgradeContext>("get_upgrade_context")),
+    ]).then(([b, c, n, ctx]) => {
+      if (!mine()) return;
+      const all = [b, c, n, ctx];
+      for (const r of all) if (!r.ok) console.warn("could not read the character summary", r.reason, r.error);
+      // A read that never answered: say so and offer to try again (an error still shows the rest).
+      if (all.some((r) => !r.ok && r.reason === "timeout")) {
+        failed = true;
+        return;
+      }
+      if (b.ok) received = b.value;
+      if (c.ok) cost = c.value;
+      if (n.ok) needs = toNeeds(n.value);
+      if (ctx.ok) context = ctx.value;
+      loaded = true;
+      if (ctx.ok && ctx.value.has_build) planNext(mine);
+    });
   });
+
+  /** The next upgrade: the build-wide report, in its own card, with its own time limit. */
+  function planNext(mine: () => boolean) {
+    planning = true;
+    planFailed = false;
+    void settleWithin(
+      invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null }),
+      NEXT_UPGRADE_TIMEOUT_MS,
+    ).then((r) => {
+      if (!mine()) return;
+      planning = false;
+      if (r.ok) report = r.value;
+      else {
+        console.warn("could not plan the next upgrade", r.reason, r.error);
+        planFailed = true;
+      }
+    });
+  }
+
+  function retryPlan() {
+    const run = gen;
+    planNext(() => run === gen);
+  }
 
   const next = $derived(nextUpgrade(report));
   const plan = $derived(report?.expected ?? report?.conservative ?? null);
@@ -98,10 +143,22 @@
   }
 </script>
 
-{#if !loaded}
+{#if failed}
+  <section class="x-card empty" role="alert" data-testid="summary-failed">
+    <p>{t("char.loadFailed")}</p>
+    <button type="button" class="x-chip" onclick={() => attempt++}><LucideIcon name="refresh-cw" size={18} />{t("char.retry")}</button>
+  </section>
+{:else if !loaded}
   <p class="x-sec">{t("common.loading")}</p>
 {:else}
-  {#if next && plan}
+  {#if planning}
+    <p class="x-sec" role="status" data-testid="next-upgrade-planning">{t("char.planning")}</p>
+  {:else if planFailed}
+    <section class="x-card empty" role="alert" data-testid="next-upgrade-failed">
+      <p>{t("char.planFailed")}</p>
+      <button type="button" class="x-chip" onclick={retryPlan}><LucideIcon name="refresh-cw" size={18} />{t("char.retry")}</button>
+    </section>
+  {:else if next && plan}
     {@const s = next.suggestion}
     {@const slot = s.comparison.slot}
     <section class="x-card hot next" aria-labelledby="next-title" data-testid="next-upgrade">
