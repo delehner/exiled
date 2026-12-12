@@ -200,3 +200,39 @@ fn summarizes_real_build() {
     );
     assert!(equipment.iter().all(|e| e.item.is_some()));
 }
+
+#[test]
+fn captured_gear_goes_on_top_of_an_imported_build_and_nothing_else_changes() {
+    let build = decode(CODE).expect("real build code");
+    let before = build.equipped_items();
+    assert!(before.len() > 3);
+
+    // No gear: the same build.
+    let same = build.clone().with_equipment(&[], &[]);
+    assert_eq!(same.equipped_items(), before);
+    assert_eq!(same.profile(), build.profile());
+
+    // One captured helmet replaces the build's helmet; the other slots, the tree and the
+    // skills stay.
+    let helmet = item_parser::parse(
+        "Item Class: Helmets\nRarity: Rare\nDoom Crown\nIron Hat\n--------\nItem Level: 80\n",
+    )
+    .expect("helmet");
+    let over = build
+        .clone()
+        .with_equipment(&[("Helmet".to_string(), helmet)], &[]);
+    let after = over.equipped_items();
+    assert_eq!(after.len(), before.len());
+    let slot = |items: &[build::EquippedItem], s: &str| {
+        items
+            .iter()
+            .find(|e| e.slots[0] == s)
+            .map(|e| e.name.clone())
+    };
+    assert_eq!(slot(&after, "Helmet").as_deref(), Some("Doom Crown"));
+    for s in ["Body Armour", "Boots", "Weapon 1"] {
+        assert_eq!(slot(&after, s), slot(&before, s), "{s}");
+    }
+    assert_eq!(over.tree, build.tree);
+    assert_eq!(over.skills, build.skills);
+}

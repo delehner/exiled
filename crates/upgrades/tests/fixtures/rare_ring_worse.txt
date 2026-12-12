@@ -1,0 +1,13 @@
+Item Class: Rings
+Rarity: Rare
+Pain Band
+Sapphire Ring
+--------
+Requires: Level 30
+--------
+Item Level: 45
+--------
++18% to Cold Resistance (implicit)
+--------
++30 to maximum Life
++15% to Fire Resistance

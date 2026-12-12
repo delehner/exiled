@@ -1,7 +1,8 @@
 # Formats, lints and tests the Rust libraries in crates/ on Linux. The Tauri
 # app (src-tauri) needs webkit2gtk on Linux, so it is linted and built on
 # Windows by app.yml; `cargo fmt --all` here still covers it.
-# Runs only when Rust files change (docs-only changes trigger nothing).
+# Runs only when Rust files or the crafting data change (docs-only changes trigger
+# nothing; data/ is read by the crafting tests).
 name: "Rust: Libraries"
 
 on:
@@ -9,6 +10,10 @@ on:
     branches: [main]
     paths:
       - "crates/**"
+      # The status payload the log flow test shares with the front-end test.
+      - "src/lib/fixtures/**"
+      - "xtask/**"
+      - "data/**/*.json"
       - "src-tauri/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -22,6 +27,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "crates/**"
+      # The status payload the log flow test shares with the front-end test.
+      - "src/lib/fixtures/**"
+      - "xtask/**"
+      - "data/**/*.json"
       - "src-tauri/**"
       - "Cargo.toml"
       - "Cargo.lock"

@@ -1,0 +1,78 @@
+[
+ {
+  "_index": 0,
+  "Essence": 0,
+  "TargetItemCategory": 0,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 1,
+  "Essence": 0,
+  "TargetItemCategory": 1,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 2,
+  "Essence": 1,
+  "TargetItemCategory": 0,
+  "Mod": 1,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 3,
+  "Essence": 2,
+  "TargetItemCategory": 0,
+  "Mod": 2,
+  "OutcomeMods": [
+   3
+  ],
+  "OutcomeModWeights": [
+   1
+  ]
+ },
+ {
+  "_index": 4,
+  "Essence": 0,
+  "TargetItemCategory": 0,
+  "Mod": null,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 5,
+  "Essence": 1,
+  "TargetItemCategory": 1,
+  "Mod": 3,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 6,
+  "Essence": 3,
+  "TargetItemCategory": 0,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 7,
+  "Essence": 4,
+  "TargetItemCategory": 0,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ },
+ {
+  "_index": 8,
+  "Essence": 2,
+  "TargetItemCategory": 0,
+  "Mod": 0,
+  "OutcomeMods": [],
+  "OutcomeModWeights": []
+ }
+]

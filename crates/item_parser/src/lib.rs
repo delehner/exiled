@@ -1,18 +1,21 @@
 //! Parser for Path of Exile 2 item text, as the game puts it on the clipboard with
 //! Ctrl+C (simple) or Ctrl+Alt+C (advanced, with affix names, tiers and roll ranges).
 //!
-//! Only the English client text is supported for now.
+//! The parser reads the English client's text; [`lang`] translates the text of the other
+//! supported clients to it first, with dictionaries built from the official trade site.
 
+pub mod lang;
 mod model;
 mod mods;
 
+pub use lang::{ClientLanguage, Dictionary, parse_localized};
 pub use model::*;
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-const SEPARATOR: &str = "--------";
+pub(crate) const SEPARATOR: &str = "--------";
 const GRANTS_SKILL: &str = "Grants Skill: ";
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -23,6 +26,12 @@ pub enum ParseError {
     MissingRarity,
     #[error("item header has no name or base type")]
     MissingBaseType,
+    /// Looks like an item, but in a client language no loaded dictionary recognises.
+    #[error("item text in a language without a loaded dictionary")]
+    UnknownLanguage,
+    /// Recognised language whose realm is not supported (Tencent).
+    #[error("item text from an unsupported client: {0:?}")]
+    UnsupportedLanguage(ClientLanguage),
 }
 
 /// Parses item text copied from the game.
@@ -148,7 +157,79 @@ pub fn parse(text: &str) -> Result<Item, ParseError> {
         }
     }
 
+    split_magic_name(&mut item);
     Ok(item)
+}
+
+/// A magic item's text has no base line: its one name line is "<prefix> <Base> <suffix>".
+/// Advanced text names the affixes, so the base is that line without them, and the line
+/// becomes the item's name. Simple text has no affix names: the line stays the base, as
+/// the game wrote it (consumers that need the base look for a known base inside it).
+fn split_magic_name(item: &mut Item) {
+    if item.rarity != Rarity::Magic || item.name.is_some() {
+        return;
+    }
+    let affix = |kind: ModKind| {
+        item.modifiers
+            .iter()
+            .filter(|m| m.kind == kind)
+            .filter_map(|m| m.name.as_deref())
+            .map(str::trim)
+            .find(|n| !n.is_empty())
+    };
+    let line = item.base_type.trim();
+    let mut base = line;
+    if let Some(prefix) = affix(ModKind::Prefix)
+        && let Some(rest) = base.strip_prefix(prefix)
+        && rest.starts_with(' ')
+    {
+        base = rest.trim_start();
+    }
+    if let Some(suffix) = affix(ModKind::Suffix)
+        && let Some(rest) = base.strip_suffix(suffix)
+        && rest.ends_with(' ')
+    {
+        base = rest.trim_end();
+    }
+    if base.len() < line.len() && !base.is_empty() {
+        let base = base.to_string();
+        item.name = Some(line.to_string());
+        item.base_type = base;
+    }
+}
+
+/// The base of a magic item whose name line [`parse`] could not split (simple text, which
+/// names no affixes): the longest run of whole words of the line that `is_base` knows, as
+/// "Gauze Wraps" in "Glinting Gauze Wraps of Skill". Takes it as `base_type` and the line as
+/// `name`; `false` (item unchanged) when the item is not such a magic item or no run is a
+/// known base.
+pub fn resolve_magic_base(item: &mut Item, is_base: impl Fn(&str) -> bool) -> bool {
+    if item.rarity != Rarity::Magic || item.name.is_some() {
+        return false;
+    }
+    let line = item.base_type.trim().to_string();
+    let words: Vec<&str> = line.split(' ').filter(|w| !w.is_empty()).collect();
+    let mut best: Option<String> = None;
+    for start in 0..words.len() {
+        for end in (start + 1..=words.len()).rev() {
+            let run = words[start..end].join(" ");
+            if best.as_ref().is_some_and(|b| b.len() >= run.len()) {
+                break;
+            }
+            if is_base(&run) {
+                best = Some(run);
+                break;
+            }
+        }
+    }
+    let Some(base) = best else {
+        return false;
+    };
+    if base != line {
+        item.name = Some(line);
+    }
+    item.base_type = base;
+    true
 }
 
 fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
@@ -200,6 +281,7 @@ fn parse_header(header: &[&str]) -> Result<Item, ParseError> {
         modifiers: Vec::new(),
         granted_skills: Vec::new(),
         advanced: false,
+        language: ClientLanguage::English,
     })
 }
 
@@ -244,13 +326,34 @@ fn is_property_section(section: &[&str]) -> bool {
     })
 }
 
+/// The value of a stack size line, `1,041/40` in English and `1.041/40`, `1 041/40` or
+/// with a no-break space in the other client languages: `,` `.` space and the no-break
+/// spaces are only thousands separators.
+pub(crate) fn parse_stack_size(value: &str) -> Option<StackSize> {
+    let c = STACK_SIZE.captures(value.trim())?;
+    let number = |text: &str| -> Option<u32> {
+        text.chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()
+    };
+    Some(StackSize {
+        current: number(&c[1])?,
+        max: number(&c[2])?,
+    })
+}
+
+/// A stack size value: two numbers around a slash, with thousands separators.
+pub(crate) static STACK_SIZE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^([0-9][0-9,.\s]*?)\s*/\s*([0-9][0-9,.\s]*)$").expect("valid regex")
+});
+
 fn parse_properties(item: &mut Item, section: &[&str]) {
     static QUALITY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\+?(\d+)%").expect("valid regex"));
     static LEADING_NUMBER: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(\d+)").expect("valid regex"));
-    static STACK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^([\d,]+)\s*/\s*([\d,]+)").expect("valid regex"));
 
     for line in section {
         if let Some(skill) = parse_granted_skill(line) {
@@ -274,12 +377,7 @@ fn parse_properties(item: &mut Item, section: &[&str]) {
                     .and_then(|c| c[1].parse().ok());
             }
             "Stack Size" => {
-                item.stack_size = STACK.captures(&value).and_then(|c| {
-                    Some(StackSize {
-                        current: c[1].replace(',', "").parse().ok()?,
-                        max: c[2].replace(',', "").parse().ok()?,
-                    })
-                });
+                item.stack_size = parse_stack_size(&value);
             }
             _ => {}
         }
@@ -310,4 +408,68 @@ fn strip_annotations(s: &str) -> String {
     static ANNOTATION: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\s*\((augmented|unmet)\)").expect("valid regex"));
     ANNOTATION.replace_all(s, "").trim().to_string()
+}
+
+/// The effect text of an item that has no modifier lines: the description sections of the
+/// copied text (an omen's "while this item is active...", a rune's note), each section's
+/// wrapped lines joined into one. Sections that are `Key: value` properties (stack size,
+/// limits) or instructions are left out, and so is the header. For "what does this do" on
+/// items whose effect the parser keeps nowhere else; empty when there is none.
+pub fn effect_lines(text: &str) -> Vec<String> {
+    let mut sections: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in text.lines().map(str::trim) {
+        if line == "--------" {
+            sections.push(Vec::new());
+        } else if !line.is_empty()
+            && let Some(last) = sections.last_mut()
+        {
+            last.push(line);
+        }
+    }
+    sections
+        .into_iter()
+        .skip(1)
+        .filter(|s| {
+            !s.is_empty()
+                && !s.iter().any(|l| {
+                    let lower = l.to_lowercase();
+                    lower.starts_with("right click")
+                        || lower.starts_with("shift click")
+                        || lower.starts_with("place into")
+                        || lower.starts_with("note:")
+                })
+                && !s[0]
+                    .split_once(": ")
+                    .is_some_and(|(k, _)| k.chars().count() <= 30 && !k.contains(['.', ',', '%']))
+        })
+        .map(|s| s.join(" "))
+        .take(3)
+        .collect()
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::effect_lines;
+
+    #[test]
+    fn omens_give_their_description_joined() {
+        let text = "Item Class: Omen\nRarity: Currency\nOlroth's Saga\n--------\nStack Size: 3/10\n--------\nWhile this item is active in your inventory your next Logbook\nguarantees an Olroth encounter in the revealed Biome\n--------\nRight click to use.\n";
+        assert_eq!(
+            effect_lines(text),
+            [
+                "While this item is active in your inventory your next Logbook guarantees an Olroth encounter in the revealed Biome"
+            ]
+        );
+    }
+
+    #[test]
+    fn properties_and_plain_items_give_nothing() {
+        assert!(
+            effect_lines(
+                "Item Class: Rings\nRarity: Rare\nX\nGold Ring\n--------\nItem Level: 80\n"
+            )
+            .is_empty()
+        );
+        assert!(effect_lines("garbage").is_empty());
+    }
 }

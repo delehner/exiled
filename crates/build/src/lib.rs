@@ -9,13 +9,16 @@
 //! (pobb.in, poe.ninja...) are not fetched here.
 
 mod item_text;
+mod live_tree;
 mod model;
+mod overlay;
 mod profile;
 mod summary;
 mod xml;
 
+pub use live_tree::{Change, Kind, LiveStore, LiveTrees, LiveView, Recent, Signal};
 pub use model::*;
-pub use summary::{BuildSummary, EquippedItem, SkillGroupSummary};
+pub use summary::{BuildSummary, EquippedItem, GemUse, SkillGroupSummary};
 
 use std::io::Read;
 
@@ -56,6 +59,43 @@ pub enum DecodeError {
         attribute: &'static str,
         value: String,
     },
+}
+
+impl DecodeError {
+    /// The error as a code and its values for the overlay's language (`rust.<code>` in
+    /// `src/lib/i18n`); the English text stays in `Display`.
+    pub fn text(&self) -> domain::Text {
+        use domain::Text;
+        match self {
+            Self::Empty => Text::new("build_empty", &[]),
+            Self::CodeTooLong { len } => Text::new(
+                "build_too_long",
+                &[
+                    ("len", len.to_string()),
+                    ("limit", MAX_CODE_LEN.to_string()),
+                ],
+            ),
+            Self::Base64(_) => Text::new("build_base64", &[]),
+            Self::Inflate(_) => Text::new("build_inflate", &[]),
+            Self::TooLarge => Text::new("build_too_large", &[("limit", MAX_XML_LEN.to_string())]),
+            Self::Utf8(_) => Text::new("build_utf8", &[]),
+            Self::Xml(_) => Text::new("build_xml", &[]),
+            Self::WrongRoot(root) => Text::new("build_wrong_root", &[("root", root.clone())]),
+            Self::MissingBuild => Text::new("build_no_build", &[]),
+            Self::InvalidAttribute {
+                element,
+                attribute,
+                value,
+            } => Text::new(
+                "build_invalid_attribute",
+                &[
+                    ("element", element.clone()),
+                    ("attribute", (*attribute).to_string()),
+                    ("value", value.clone()),
+                ],
+            ),
+        }
+    }
 }
 
 /// Decodes a build code as PoB's "Import/Export Build" tab produces it.

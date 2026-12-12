@@ -1,22 +1,59 @@
 <script lang="ts">
+  import { applyTextSize, followTextSize } from "./lib/textSize";
+  import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
+  import IconAction from "./lib/ui/IconAction.svelte";
+  import { picker } from "./lib/pickerState.svelte";
+  import Hint from "./lib/Hint.svelte";
+  import Rich from "./lib/i18n/Rich.svelte";
+  import { loadGameNames } from "./lib/i18n/gameNames.svelte";
+  import { hotkeyActionName } from "./lib/i18n/names";
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
   import {
     DEFAULT_SETTINGS,
-    type BuildSummary,
     type CheckEvent,
     type HotkeyIssue,
+    type HudShown,
     type LogStatus,
     type Rarity,
     type Settings,
   } from "./lib/types";
-  import { back, canGoBack, nav, navigate, showPriceCheck, type ItemSource } from "./lib/nav.svelte";
-  import QuoteView from "./lib/QuoteView.svelte";
-  import { setCurrentHotkeys } from "./lib/hotkeys.svelte";
-  import SettingsPanel from "./lib/SettingsPanel.svelte";
-  import BuildPanel from "./lib/BuildPanel.svelte";
+  import {
+    activeTab,
+    back,
+    characterTab,
+    isSubScreen,
+    nav,
+    navigate,
+    openTab,
+    showPriceCheck,
+    telemetryView,
+    type Tab,
+  } from "./lib/nav.svelte";
+  import { checkArrived, hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
+  import { gear, listenGear } from "./lib/gear.svelte";
+  import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import UpdateBanner from "./lib/UpdateBanner.svelte";
-  import Placeholder from "./lib/Placeholder.svelte";
+  import FilterPanel from "./lib/FilterPanel.svelte";
+  import CraftPanel from "./lib/CraftPanel.svelte";
+  import CraftSources from "./lib/CraftSources.svelte";
+  import AgentPanel from "./lib/AgentPanel.svelte";
+  import TelemetryToggle from "./lib/TelemetryToggle.svelte";
+  import { trackView, trackVisible } from "./lib/telemetry";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { APP_ICON } from "./lib/appIcon";
+  import { summary as hudLine } from "./lib/hud";
+  import Icon from "./lib/Icon.svelte";
+  import LucideIcon from "./lib/ui/LucideIcon.svelte";
+  import type { LucideName } from "./lib/ui/lucide";
+  import UndoToast from "./lib/ui/UndoToast.svelte";
+  import { undoState } from "./lib/undo.svelte";
+  import CharacterStrip from "./lib/shell/CharacterStrip.svelte";
+  import CharacterTab from "./lib/tabs/CharacterTab.svelte";
+  import PriceTab from "./lib/tabs/PriceTab.svelte";
+  import GuideTab from "./lib/tabs/GuideTab.svelte";
+  import WealthTab from "./lib/tabs/WealthTab.svelte";
+  import SettingsTab from "./lib/tabs/SettingsTab.svelte";
 
   let check = $state<CheckEvent | null>(null);
   let clickThrough = $state(false);
@@ -30,15 +67,120 @@
   let logEventSeen = false;
 
   $effect(() => {
+    listenGear();
+  });
+
+  // Usage telemetry (only with the "Uso do app" toggle on, enforced in Rust): the view opened and
+  // the time in it; time while the overlay is hidden is not counted.
+  $effect(() => {
+    trackView(telemetryView(nav.route));
+  });
+  $effect(() => {
+    const onVisibility = () => trackVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  });
+
+  /** Personagem shows the running capture (Resumo, Build and Equip. show Equip. while one runs; not the switcher). */
+  const onBuildPanel = $derived(nav.route.view === "character" && characterTab(nav.route) !== "upgrades" && !picker.open);
+  // A guided gear capture belongs to the Build panel: leaving it ends the walk (the backend also ends it
+  // when the overlay hides or sits idle), and while one runs a banner says so on every view.
+  $effect(() => {
+    if (!onBuildPanel && gear.info?.session) invoke("capture_cancel").catch(() => {});
+  });
+  // F2 with the full overlay read nothing because the game was not in front, shown briefly.
+  // (Mini HUD mode and the vendor search hotkey show their toasts in the mini HUD.)
+  type F2Toast = "not_game";
+  const TOAST_KEYS: Record<F2Toast, MessageKey> = { not_game: "f2.notGame" };
+  let toast = $state<F2Toast | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // What the mini HUD showed last (src/Hud.svelte), for screen readers once the overlay opens.
+  let hudSummary = $state("");
+
+  // Hidden, the overlay keeps the line and says it once the player opens it (on the badge's
+  // click or the show/hide hotkey).
+  let hudPending: string | null = null;
+  function onHud(shown: HudShown) {
+    const line = hudLine(shown.view);
+    if (document.visibilityState === "visible") hudSummary = line;
+    else hudPending = line;
+  }
+  $effect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || hudPending === null) return;
+      hudSummary = hudPending;
+      hudPending = null;
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
+
+  function showToast(kind: F2Toast) {
+    toast = kind;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 4000);
+  }
+
+  /**
+   * A press (its first event) shows the item view, whatever view was open, and starts only
+   * the actions the player turned on in the settings: by default the press just selects
+   * the item. The price and the wealth count are run by the backend on the press; the
+   * listings and the craft view are opened here, once, when the press arrives.
+   */
+  function onCheck(event: CheckEvent) {
+    check = event;
+    const first = event.status === "parsed" || !("item" in event);
+    // An F2 press on an equipment slot saves the item as gear (change gear-equipped-only).
+    if (first) gear.press = event.status === "parsed" && !event.stored ? (event.gear ?? null) : null;
+    if (first && event.status === "parsed" && event.stored) {
+      // A remembered item's stored result (a click on its inventory icon): shown as it was,
+      // none of the press's actions run again, so nothing is searched.
+      showPriceCheck();
+      resetHub(event.pricing, false);
+      return;
+    }
+    if (first) {
+      showPriceCheck();
+      const pricing = event.status === "parsed" && event.pricing;
+      // Listings only exist for the rarities the trade search prices.
+      const wantsListings =
+        "item" in event && settings.hotkey_show_listings && CRAFTABLE.includes(event.item.rarity);
+      resetHub(pricing, wantsListings && pricing);
+      if (wantsListings && !pricing) loadListings("listings");
+      if ("item" in event && settings.hotkey_open_craft && CRAFTABLE.includes(event.item.rarity)) {
+        navigate({ view: "craft", target: { kind: "last_checked" } });
+      }
+      return;
+    }
+    if (event.status === "priced" || event.status === "no_price") {
+      checkArrived();
+      if (hub.autoListings) {
+        hub.autoListings = false;
+        loadListings("listings");
+      }
+    }
+  }
+
+  $effect(() => {
     const unlisten = [
-      listen<CheckEvent>("check", (e) => {
-        check = e.payload;
-        // A new check (its first event) shows the price view, whatever view was open.
-        if (e.payload.status === "parsed" || e.payload.status === "not_an_item") showPriceCheck();
-      }),
+      listen<CheckEvent>("check", (e) => onCheck(e.payload)),
+      // F2 read nothing because the game was not the foreground window (no Ctrl+C was sent).
+      listen<F2Toast>("f2-notice", (e) => showToast(e.payload)),
+      listen<HudShown>("hud", (e) => onHud(e.payload)),
       listen<boolean>("click-through", (e) => (clickThrough = e.payload)),
       // Tray menu → Settings.
       listen("open-settings", () => navigate({ view: "settings" })),
+      // The mini HUD's "see in the guide" (active guide).
+      listen("open-guide", () => navigate({ view: "guide" })),
+      // A click on an equipped slot's icon priced from the captured gear.
+      listen("open-build", () => navigate({ view: "character", tab: "gear" })),
+      // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
+      // On the Personagem tab with no character, its "which character?" block already asks.
+      // The switcher is a Personagem screen; with no character the chooser already asks there.
+      listen("open-character-picker", () => {
+        if (nav.route.view !== "character") navigate({ view: "character" });
+        picker.open = !!gear.info?.active;
+      }),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;
@@ -58,6 +200,8 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
+  $effect(followTextSize);
+
   // Registered at startup; later changes come with the `hotkey-issues` event.
   $effect(() => {
     invoke<HotkeyIssue[]>("get_hotkey_issues")
@@ -67,14 +211,59 @@
       .then((s) => {
         settings = s;
         setCurrentHotkeys(s.hotkeys);
+        setLocale(s.ui_language);
+        applyTextSize(s.text_size_pct);
         settingsLoaded = true;
       })
       .catch((e) => console.warn("could not read the settings", e));
   });
 
+  // Game names (currencies, bases) in the overlay's language when a dictionary has them.
+  $effect(() => {
+    loadGameNames(i18n.locale);
+  });
+
+  // The tray menu and tooltip in the overlay's language (English until this runs).
+  $effect(() => {
+    void i18n.locale;
+    invoke("set_tray_labels", {
+      labels: {
+        show: t("tray.show"),
+        guide: t("tray.guide"),
+        settings: t("tray.settings"),
+        check_updates: t("tray.checkUpdates"),
+        log_folder: t("tray.logFolder"),
+        quit: t("tray.quit"),
+        unavailable: t("tray.unavailable", { keys: "{keys}" }),
+        tooltip_unavailable: t("tray.tooltipUnavailable", { keys: "{keys}" }),
+        waiting: t("tray.waiting"),
+      },
+    }).catch((e) => console.warn("could not translate the tray menu", e));
+  });
+
   const priceKey = $derived(settings.hotkeys.price_check);
+  const toggleKey = $derived(settings.hotkeys.toggle_overlay);
+
+  /** The corner grip resizes the window (also possible from any edge). */
+  function startResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    getCurrentWindow()
+      .startResizeDragging("SouthEast")
+      .catch((err) => console.warn("could not resize the overlay", err));
+  }
   // Settings loaded from the backend (not the defaults placeholder) before showing the notice.
   let settingsLoaded = $state(false);
+
+  // A price shown is of the league selected when it was checked: another league in Settings
+  // drops it, and the next check prices again.
+  let shownLeague: string | null | undefined;
+  $effect(() => {
+    if (!settingsLoaded) return;
+    const league = (settings.league ?? "").toLowerCase();
+    if (shownLeague !== undefined && shownLeague !== league) check = null;
+    shownLeague = league;
+  });
 
   /** Hides the one-time "Copy the item for me is on" notice for good. */
   async function dismissCopyNotice() {
@@ -89,67 +278,25 @@
 
   const hide = () => invoke("hide_overlay");
 
-  /** Views reachable from the tab row; craft needs a target, so it opens only from links. */
-  const TABS: { view: "price" | "build" | "guide" | "upgrades" | "agent"; label: string }[] = [
-    { view: "price", label: "Price" },
-    { view: "build", label: "Build" },
-    { view: "guide", label: "Guide" },
-    { view: "upgrades", label: "Upgrades" },
-    { view: "agent", label: "Assistant" },
+  /** The five tabs (change overlay-ia-personagem-hub). */
+  const TAB_ITEMS: { tab: Tab; label: MessageKey; icon: LucideName }[] = [
+    { tab: "character", label: "shell.tab.character", icon: "user-round" },
+    { tab: "price", label: "shell.tab.price", icon: "coins" },
+    { tab: "guide", label: "shell.tab.guide", icon: "map" },
+    { tab: "wealth", label: "shell.tab.wealth", icon: "chart-pie" },
+    { tab: "settings", label: "shell.tab.settings", icon: "settings" },
   ];
+  const currentTab = $derived(activeTab(nav));
+  const subScreen = $derived(isSubScreen(nav.route.view));
 
-  function toggleSettings() {
-    if (nav.route.view === "settings") back();
-    else navigate({ view: "settings" });
+  /** The header's "IA": opens the assistant as a sub-screen; again (or "Voltar") goes back. */
+  function toggleAgent() {
+    if (nav.route.view === "agent") back();
+    else navigate({ view: "agent" });
   }
 
-  // Links from the checked item (docs/architecture.md, "UI navigation"). Local data only:
-  // the build from `get_build` and the slot list from `item_slots`; no trade search, no
-  // clipboard read.
+  // Links from the checked item open the craft view on the press when the player asked for it.
   const CRAFTABLE: Rarity[] = ["normal", "magic", "rare"];
-  /** Every slot name of the imported build (swaps included), or null without a build. */
-  let buildSlots = $state<string[] | null>(null);
-  /** Slots the checked item's class fits. */
-  let itemSlots = $state<string[]>([]);
-
-  // Read again each time the price view shows, so a build imported meanwhile counts.
-  $effect(() => {
-    if (nav.route.view !== "price") return;
-    let stale = false;
-    invoke<BuildSummary | null>("get_build")
-      .then((b) => {
-        if (!stale) buildSlots = b ? b.equipment.flatMap((eq) => eq.slots) : null;
-      })
-      .catch((e) => console.warn("could not read the build", e));
-    return () => (stale = true);
-  });
-
-  const checkedClass = $derived(check && check.status !== "not_an_item" ? check.item.item_class : null);
-  $effect(() => {
-    const itemClass = checkedClass;
-    itemSlots = [];
-    if (!itemClass) return;
-    let stale = false;
-    invoke<string[]>("item_slots", { itemClass })
-      .then((slots) => {
-        if (!stale) itemSlots = slots;
-      })
-      .catch((e) => console.warn("could not read the item's slots", e));
-    return () => (stale = true);
-  });
-
-  /** "Compare to my slot" choices: the item's slots the build has (all of them when it
-   * has none, e.g. no ring equipped); empty without a build. */
-  const compareSlots = $derived.by(() => {
-    if (!buildSlots || !itemSlots.length) return [];
-    const have = buildSlots;
-    const equipped = itemSlots.filter((s) => have.includes(s));
-    return equipped.length ? equipped : itemSlots;
-  });
-
-  function describe(source: ItemSource): string {
-    return source.kind === "slot" ? `For your ${source.slot}.` : "For the last checked item.";
-  }
 
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") hide();
@@ -160,305 +307,359 @@
 
 <main data-tauri-drag-region>
   <header data-tauri-drag-region>
-    <span class="brand">exiled</span>
-    {#if clickThrough}<span class="badge">click-through</span>{/if}
-    {#if canGoBack()}<button class="text" onclick={back}>← Back</button>{/if}
+    {#if subScreen}
+      <button class="icon-btn" onclick={back} aria-label={t("app.back")} title={t("app.back")} data-testid="back"
+        ><LucideIcon name="chevron-left" size={24} /></button
+      >
+    {:else}
+      <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
+    {/if}
+    <h1 class="brand" data-tauri-drag-region>exiled</h1>
+    {#if toggleKey}<span class="hint" data-tauri-drag-region><Rich text={t("app.toggleHint")}>{#snippet key()}<kbd>{toggleKey}</kbd>{/snippet}</Rich></span>{/if}
+    {#if clickThrough}<span class="badge"><Icon name="pointer" size={14} />{t("app.clickThrough")}</span>{/if}
     <button
-      onclick={toggleSettings}
-      aria-label="Settings"
-      aria-pressed={nav.route.view === "settings"}
-      class:active={nav.route.view === "settings"}>⚙︎</button
+      type="button"
+      class="x-chip ai"
+      onclick={toggleAgent}
+      aria-pressed={nav.route.view === "agent"}
+      aria-label={t("shell.ai.label")}
+      title={t("shell.ai.label")}
+      data-testid="open-agent"><LucideIcon name="bot" size={18} />{t("shell.ai")}</button
     >
-    <button onclick={hide} aria-label="Hide">×</button>
+    <button class="icon-btn" onclick={hide} aria-label={t("app.hide")} title={t("app.hide")}><LucideIcon name="x" size={24} /></button>
   </header>
 
-  <nav class="tabs" aria-label="Views">
-    {#each TABS as tab (tab.view)}
+  <CharacterStrip {logStatus} />
+
+  <nav class="tabs" aria-label={t("app.views")}>
+    {#each TAB_ITEMS as item (item.tab)}
       <button
-        onclick={() => navigate({ view: tab.view })}
-        aria-current={nav.route.view === tab.view ? "page" : undefined}
-        class:active={nav.route.view === tab.view}>{tab.label}</button
+        type="button"
+        onclick={() => openTab(item.tab)}
+        aria-current={currentTab === item.tab ? "page" : undefined}
+        class:active={currentTab === item.tab}
+        data-testid="tab-{item.tab}"><LucideIcon name={item.icon} size={24} stroke={1.75} /><span>{t(item.label)}</span></button
       >
     {/each}
   </nav>
 
-  {#if hotkeyIssues.length && !hotkeyWarningDismissed}
-    <div class="warning" role="alert">
-      <ul>
-        {#each hotkeyIssues as issue}
-          <li>
-            <kbd>{issue.keys}</kbd> ({issue.action}) is unavailable: another app uses it. Pick another key in the settings,
-            or close that app and restart exiled.
-          </li>
-        {/each}
-      </ul>
-      <button onclick={() => (hotkeyWarningDismissed = true)} aria-label="Dismiss hotkey warning">×</button>
-    </div>
-  {/if}
-
-  <UpdateBanner />
-
-  {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
-    <div class="notice" role="status">
-      <p>
-        New: with the mouse over an item in the game, {#if priceKey}<kbd>{priceKey}</kbd>{:else}the price-check hotkey{/if}
-        now copies it for you. exiled presses Ctrl+C once in the game, only when you press the hotkey and the game is in
-        front. Turn off "Copy the item for me" in the settings to copy items yourself.
-      </p>
-      <button onclick={dismissCopyNotice} aria-label="Dismiss the copy notice">×</button>
-    </div>
-  {/if}
-
-  {#if logStatus.kind === "not_found"}
-    <p class="log missing">Game log not found. Set the path to Client.txt in the settings.</p>
-  {:else if logStatus.kind === "watching"}
-    {@const p = logStatus.progress}
-    {#if logStatus.status.state === "file_missing"}
-      <p class="log missing" title={logStatus.path}>Waiting for the game log (Client.txt)…</p>
-    {:else if logStatus.status.state === "error"}
-      <p class="log missing" title={logStatus.path}>Cannot read the game log: {logStatus.status.message}</p>
-    {:else}
-      <p class="log" title={logStatus.path}>
-        {#if p.level}Level {p.level}{#if p.class} {p.class}{/if}{:else}Level ?{/if}
-        · {p.area ?? "zone ?"}{#if p.area_level} (area level {p.area_level}){/if}
-      </p>
-    {/if}
-  {/if}
-
-  {#if nav.route.view === "settings"}
-    <SettingsPanel
-      onchange={(s) => {
-        settings = s;
-        setCurrentHotkeys(s.hotkeys);
-      }}
-    />
-  {:else if nav.route.view === "build"}
-    <BuildPanel {clickThrough} onopensettings={() => navigate({ view: "settings" })} />
-  {:else if nav.route.view === "guide"}
-    <Placeholder title="Build guide" />
-  {:else if nav.route.view === "upgrades"}
-    {@const r = nav.route}
-    <Placeholder
-      title="Upgrades"
-      detail={r.compare ? `${describe(r.compare)} Compared with your ${r.slot ?? "slot"}.` : r.slot ? `For your ${r.slot}.` : null}
-    />
-  {:else if nav.route.view === "craft"}
-    <Placeholder title="Craft plan" detail={describe(nav.route.target)} />
-  {:else if nav.route.view === "agent"}
-    <Placeholder title="Assistant" />
-  {:else if !check}
-    {#if !priceKey}
-      <p class="muted">The price-check hotkey is off. Set one in the settings.</p>
-    {:else if settings.copy_item}
-      <p class="muted">Hover an item in game and press <kbd>{priceKey}</kbd>.</p>
-    {:else}
-      <p class="muted">Copy an item in game (Ctrl+C), then press <kbd>{priceKey}</kbd>.</p>
-    {/if}
-  {:else if check.status === "not_an_item"}
-    {#if settings.copy_item}
-      <p class="muted">
-        No Path of Exile item found. Hover an item in the game window and press the price-check hotkey again.
-      </p>
-    {:else}
-      <p class="muted">The clipboard does not hold a Path of Exile item. Copy one with Ctrl+C first.</p>
-    {/if}
-  {:else}
-    {@const item = check.item}
-    <section class="item {item.rarity}">
-      {#if item.name}<h1>{item.name}</h1>{/if}
-      <h2>{item.base_type}</h2>
-      <p class="meta">
-        {item.item_class ?? ""}
-        {#if item.item_level} · ilvl {item.item_level}{/if}
-        {#if item.stack_size} · stack {item.stack_size.current}/{item.stack_size.max}{/if}
-        {#if item.corrupted} · <span class="corrupted">corrupted</span>{/if}
-      </p>
-    </section>
-
-    <section class="price">
-      {#if check.status === "parsed"}
-        <p class="muted">Looking up price…</p>
-      {:else if check.status === "priced"}
-        {#key check}
-          <QuoteView
-            quote={check.quote}
-            filters={check.quote.filters}
-            skippedMods={check.quote.skipped_mods}
-            {clickThrough}
-          />
-        {/key}
-      {:else if check.reason === "trade_disabled"}
-        <p class="muted">Rare, magic and normal items are priced with the trade site, which is off.</p>
-        <button class="link" onclick={() => navigate({ view: "settings" })}>Open settings</button>
-      {:else if check.search}
-        <!-- A trade search was built but found no price: offer it for editing. -->
-        {#key check}
-          <QuoteView
-            filters={check.search.filters}
-            skippedMods={check.search.skipped_mods}
-            reason={check.reason}
-            {clickThrough}
-          />
-        {/key}
-      {:else}
-        <p class="muted">{check.reason}</p>
-      {/if}
-    </section>
-
-    {#if compareSlots.length || CRAFTABLE.includes(item.rarity)}
-      <nav class="links" aria-label="Item actions">
-        {#if compareSlots.length === 1}
-          <button
-            class="link"
-            onclick={() => navigate({ view: "upgrades", slot: compareSlots[0], compare: { kind: "last_checked" } })}
-            >Compare to my {compareSlots[0]}</button
-          >
-        {:else if compareSlots.length}
-          <span class="muted">Compare to my</span>
-          {#each compareSlots as slot (slot)}
-            <button class="link" onclick={() => navigate({ view: "upgrades", slot, compare: { kind: "last_checked" } })}
-              >{slot}</button
-            >
-          {/each}
-        {/if}
-        {#if CRAFTABLE.includes(item.rarity)}
-          <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "last_checked" } })}
-            >Craft this</button
-          >
-        {/if}
-      </nav>
-    {/if}
-
-    {#if item.modifiers.length}
-      <ul class="mods">
-        {#each item.modifiers as mod}
-          {#each mod.lines as line}
-            <li class={mod.kind}>
-              {line.text}
-              {#if mod.tier}<span class="tier">T{mod.tier}</span>{/if}
+  <div class="content" class:has-toast={undoState.current}>
+    {#if hotkeyIssues.length && !hotkeyWarningDismissed}
+      <div class="warning" role="alert">
+        <ul>
+          {#each hotkeyIssues as issue}
+            <li>
+              <Rich text={t("app.hotkeyTaken", { action: hotkeyActionName(issue.action) })}
+                >{#snippet keys()}<kbd>{issue.keys}</kbd>{/snippet}</Rich
+              >
             </li>
           {/each}
-        {/each}
-      </ul>
+        </ul>
+        <IconAction icon="close" label={t("app.dismissHotkeyWarning")} onclick={() => (hotkeyWarningDismissed = true)} />
+      </div>
     {/if}
-  {/if}
 
-  <footer>Not affiliated with or endorsed by Grinding Gear Games.</footer>
+    <UpdateBanner />
+
+    {#if toast}
+      <div class="toast bad" role="status">{t(TOAST_KEYS[toast])}</div>
+    {/if}
+    <p class="sr-live" aria-live="polite">{hudSummary}</p>
+
+    {#if settingsLoaded && settings.copy_item && !settings.copy_item_notice_seen}
+      <div class="notice" role="status">
+        <p>
+          <Rich text={t("app.copyNotice.short")}
+            >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
+          >
+          <Hint name={t("common.moreInfo")}
+            ><Rich text={t("app.copyNotice")}
+              >{#snippet key()}{#if priceKey}<kbd>{priceKey}</kbd>{:else}{t("app.priceCheckHotkey")}{/if}{/snippet}</Rich
+            ></Hint
+          >
+        </p>
+        <IconAction icon="close" label={t("app.dismissCopyNotice")} onclick={dismissCopyNotice} />
+      </div>
+    {/if}
+
+    {#if gear.info?.session && (!onBuildPanel || clickThrough)}
+      <div class="notice" role="status">
+        <p>
+          {t("gear.banner")}
+          {#if clickThrough}
+            {#if currentHotkeys.toggle_overlay}<Rich text={t("gear.bannerHide")}>{#snippet key()}<kbd>{currentHotkeys.toggle_overlay}</kbd>{/snippet}</Rich>{/if}
+          {/if}
+        </p>
+        {#if !clickThrough}<IconAction icon="close" tone="danger" label={t("gear.cancel")} onclick={() => invoke("capture_cancel")} />{/if}
+      </div>
+    {/if}
+
+    {#if nav.route.view === "character"}
+      <CharacterTab
+        {clickThrough}
+        progress={logStatus.kind === "watching" ? logStatus.progress : null}
+        onopensettings={() => navigate({ view: "settings" })}
+      />
+    {:else if nav.route.view === "guide"}
+      <GuideTab />
+    {:else if nav.route.view === "wealth"}
+      <WealthTab {clickThrough} />
+    {:else if nav.route.view === "settings"}
+      <SettingsTab
+        onchange={(s) => {
+          settings = s;
+          setCurrentHotkeys(s.hotkeys);
+        }}
+      />
+    {:else if nav.route.view === "filter"}
+      <FilterPanel />
+    {:else if nav.route.view === "craft" && !nav.route.target}
+      <CraftSources item={check && "item" in check ? check.item : null} {clickThrough} />
+    {:else if nav.route.view === "craft" && nav.route.target}
+      {#key nav.route}
+        <CraftPanel
+          source={nav.route.target}
+          {clickThrough}
+          tradeEnabled={settings.trade_enabled}
+          onopensettings={() => navigate({ view: "settings" })}
+        />
+      {/key}
+    {:else if nav.route.view === "agent"}
+      {#key nav.route}
+        <AgentPanel prompt={nav.route.prompt} onopensettings={() => navigate({ view: "settings" })} />
+      {/key}
+    {:else}
+      <PriceTab
+        {check}
+        {settings}
+        {clickThrough}
+        onsettings={(s) => (settings = s)}
+        onopensettings={() => navigate({ view: "settings" })}
+      />
+    {/if}
+
+    <!-- Telemetry left the footer: asked once, on the first run (Ajustes › Privacidade has the toggle). -->
+    {#if nav.route.view !== "settings"}<TelemetryToggle prompt />{/if}
+
+    <footer>{t("app.notAffiliated")}</footer>
+  </div>
+  <UndoToast />
 </main>
+<div class="grip" aria-hidden="true" title={t("app.dragToResize")} onpointerdown={startResize}></div>
 
 <style>
-  :global(html, body) {
-    margin: 0;
-    background: transparent;
-    font: 13px/1.4 system-ui, sans-serif;
-    color: #e8e2d6;
-    user-select: none;
-  }
+  /* The panel: site frame (double rule, gold corner marks); header and tabs stay, the content scrolls. */
   main {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 16px);
     margin: 8px;
-    padding: 10px 12px;
-    background: rgba(18, 16, 14, 0.94);
-    border: 1px solid #5c4a32;
-    border-radius: 8px;
-    max-height: calc(100vh - 16px);
-    overflow-y: auto;
+    background: radial-gradient(120% 50% at 50% 0%, var(--gold-haze), transparent 70%),
+      radial-gradient(90% 40% at 50% 105%, var(--ember-haze), transparent 70%),
+      var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame), var(--shadow), 0 0 40px -24px var(--glow);
+    overflow: hidden;
   }
-  header {
+  main::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    pointer-events: none;
+    --c: var(--primary);
+    background: linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 1px 14px no-repeat;
+  }
+  main > header {
+    container-type: inline-size;
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
+    gap: var(--gap-2);
+    min-height: var(--header-h);
+    padding: 4px var(--screen-pad);
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--line);
+    cursor: move;
+  }
+  main > header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    opacity: 0.5;
+  }
+  .logo {
+    flex: none;
   }
   .brand {
-    font-weight: 600;
-    color: #c8a46a;
-    flex: 1;
+    flex: 1 0 auto;
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-heading);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--primary-strong);
+  }
+  .hint {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  /* Too narrow for the hint at this text size (em of the header = the scaled base): drop it, keep the buttons. */
+  @container (max-width: 22em) {
+    .hint {
+      display: none;
+    }
   }
   .badge {
-    font-size: 11px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: #3b2f1f;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: var(--fs-secondary);
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--radius-sm);
   }
-  header button {
+  .ai {
+    flex: none;
+    min-height: 40px;
+  }
+  .ai[aria-pressed="true"] {
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+    border-color: var(--btn-border);
+  }
+  .icon-btn {
+    flex: none;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    color: var(--text-2);
     background: none;
-    border: none;
-    color: inherit;
-    font-size: 18px;
-    line-height: 1;
-    padding: 0 2px;
-    cursor: pointer;
+    border-color: transparent;
   }
-  header button.text {
-    font-size: 12px;
-    padding: 1px 6px;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-  }
-  header button.active {
-    color: #c8a46a;
+  .icon-btn:hover:not(:disabled) {
+    color: var(--primary-strong);
+    border-color: var(--line-strong);
+    box-shadow: none;
   }
   .tabs {
+    flex: none;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 0 0 8px;
+    padding: 0 4px;
+    background: linear-gradient(180deg, var(--tabs-bg), transparent);
+    border-bottom: 1px solid var(--line);
   }
   .tabs button {
-    padding: 1px 6px;
-    font: inherit;
-    font-size: 12px;
-    color: #9a9080;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+    min-height: var(--tabbar-h);
+    padding: 6px 0 4px;
+    font-family: var(--font-display);
+    font-size: var(--fs-secondary);
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--text-muted);
     background: none;
-    border: 1px solid #3b2f1f;
-    border-radius: 4px;
-    cursor: pointer;
+    border: none;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+  }
+  .tabs button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tabs button:hover:not(:disabled) {
+    color: var(--primary-strong);
+    box-shadow: none;
   }
   .tabs button.active {
-    color: #c8a46a;
-    border-color: #5c4a32;
-    background: #2a231a;
+    color: var(--primary-strong);
+    border-bottom-color: var(--primary);
+    background: radial-gradient(80% 90% at 50% 100%, var(--gold-glow), transparent);
   }
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin: 0 0 10px;
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--screen-pad);
   }
-  .links .muted {
-    margin: 0;
-    font-size: 12px;
+  .content.has-toast {
+    padding-bottom: calc(var(--screen-pad) + 72px);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
   }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
-  .notice {
+  .notice,
+  .warning {
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    color: #d8cfbf;
-    background: #2a2418;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
+    margin: 0 0 var(--space-2);
+    align-items: center;
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
+    border-radius: var(--ui-radius);
+  }
+  .notice {
+    color: var(--text);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+  }
+  .toast {
+    margin: 0 0 var(--space-2);
+    padding: var(--ui-pad-y) var(--ui-pad-x);
+    font-size: var(--ui-title-fs);
+    color: var(--text);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+  }
+  .sr-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .toast.bad {
+    color: var(--warn);
+    background: var(--warn-bg);
+    border-color: var(--warn-line);
   }
   .notice p {
     flex: 1;
     margin: 0;
   }
   .warning {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    color: #e8b36a;
-    background: #3b2a12;
-    border: 1px solid #7a5520;
-    border-radius: 4px;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
   }
   .warning ul {
     flex: 1;
@@ -466,79 +667,23 @@
     margin: 0;
     padding: 0;
   }
-  .warning button,
-  .notice button {
-    background: none;
-    border: none;
-    color: inherit;
-    font-size: 16px;
-    line-height: 1;
-    padding: 0 2px;
-    cursor: pointer;
-  }
-  .log {
-    margin: 0 0 8px;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .log.missing {
-    color: #c8a46a;
-  }
-  .link {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #c8a46a;
-    background: #3b2f1f;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  h1,
-  h2 {
-    margin: 0;
-    font-size: 15px;
-  }
-  h2 {
-    font-weight: 400;
-  }
-  .item.rare h1 { color: #e6d46a; }
-  .item.unique h1, .item.unique h2 { color: #c9783a; }
-  .item.magic h2 { color: #8888ff; }
-  .item.currency h2 { color: #bba77a; }
-  .meta,
-  .muted {
-    color: #9a9080;
-    margin: 4px 0;
-  }
-  .corrupted { color: #d24545; }
-  .price {
-    margin: 10px 0;
-    padding: 8px 0;
-    border-top: 1px solid #3b2f1f;
-    border-bottom: 1px solid #3b2f1f;
-  }
-  .mods {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    color: #8f8fff;
-  }
-  .mods li { margin: 2px 0; }
-  .mods .implicit, .mods .rune, .mods .enchant { color: #b0b0b0; }
-  .tier {
-    font-size: 10px;
-    color: #9a9080;
-    margin-left: 4px;
-  }
-  kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    padding: 0 4px;
-  }
+
   footer {
-    margin-top: 10px;
-    font-size: 10px;
-    color: #6f675b;
+    margin-top: var(--space-3);
+    padding-top: var(--space-2);
+    font-size: var(--fs-secondary);
+    font-style: italic;
+    color: var(--text-faint);
+    border-top: 1px solid var(--line);
+  }
+  .grip {
+    position: fixed;
+    right: 10px;
+    bottom: 10px;
+    z-index: 3;
+    width: 14px;
+    height: 14px;
+    cursor: se-resize;
+    background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 70%, var(--line-strong) 70%, var(--line-strong) 80%, transparent 80%);
   }
 </style>

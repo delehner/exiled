@@ -14,9 +14,45 @@
       {
         "label": "overlay",
         "title": "exiled",
-        "width": 380,
-        "height": 560,
+        "width": 480,
+        "height": 720,
+        "minWidth": 360,
+        "minHeight": 420,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false,
+        "focus": false
+      },
+      {
+        "label": "launcher",
+        "title": "exiled launcher",
+        "focusable": false,
+        "width": 44,
+        "height": 44,
         "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false,
+        "focus": false
+      },
+      {
+        "label": "hud",
+        "title": "exiled hud",
+        "focusable": false,
+        "width": 248,
+        "height": 56,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,
@@ -34,6 +70,11 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
+    "licenseFile": "../LICENSE",
+    "resources": {
+      "../data/synthetic/": "data/synthetic/",
+      "../NOTICE": "NOTICE"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -45,7 +86,10 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5QjYwMjgzOTQ3RDhEODcKUldTSGpYMlVnd0syMllOdkFFRXBvT3pleG1KZHFhV2dtTXR3S2VmSzU4eFZGNkZJemRKSHpnclEK",
-      "endpoints": ["https://exiled.denilsonlehner.com/updates/latest.json"],
+      "endpoints": [
+        "https://exiledoverlay.com/updates/latest.json",
+        "https://exiled.denilsonlehner.com/updates/latest.json"
+      ],
       "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"

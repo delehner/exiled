@@ -1,0 +1,15 @@
+Item Class: Crest Shields
+Rarity: Rare
+Grim Crest
+Sigil Crest Shield
+--------
+Block chance: 25%
+Armour: 141
+Energy Shield: 48
+--------
+Requires: Level 50, 41 Str, 41 Int
+--------
+Item Level: 68
+--------
++61 to maximum Life
++29% to Lightning Resistance

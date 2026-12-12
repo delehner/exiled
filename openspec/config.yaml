@@ -30,8 +30,10 @@ context: |
   - Só leitura. A única entrada enviada ao jogo é um Ctrl+C por aperto manual da hotkey de price check,
     com "Copy the item for me" ligado e o PoE 2 em primeiro plano (ADR 0007). Nunca outra tecla,
     repetição, timer, clique ou movimento de cursor.
-  - Clipboard lido uma vez por aperto manual; texto que não é item nunca é logado.
-  - Sem leitura de memória do jogo, sem alterar arquivos do cliente, sem informação que o jogo não mostra.
+  - Clipboard lido uma vez por aperto manual; texto que não é item nunca é logado. Escritas no clipboard só
+    nos cliques do jogador em Copy whisper e em Copiar código PoB (aba Build), nunca durante um aperto.
+  - Sem leitura de memória do jogo, sem alterar arquivos do cliente, sem informação que o jogo não mostra. Duas exceções (Denilson, 2026-11-30), ambas só no clique e só por um diálogo nativo de salvar confirmado pelo jogador: um arquivo .build novo na pasta do Build Planner do jogo (Save .build do guia e Exportar .build da aba Build, pelo mesmo escritor) e um arquivo .filter novo na pasta de filtros do jogador (Save filter); o .filter só cria arquivo novo e nunca substitui (nome começa com `exiled - `), o .build só substitui o arquivo sobre o qual o diálogo perguntou; nunca renomear, apagar ou editar arquivo existente, nunca criar pasta, nenhuma outra escrita em pasta do cliente.
+  - Pasta de filtros: só listada e lida (só leitura, acesso compartilhado, `*.filter` do primeiro nível, até 5 MiB) depois de o jogador confirmá-la; nada dos arquivos sai da máquina. O exiled nunca seleciona, recarrega ou ativa um filtro no jogo nem envia entrada a ele. Filtros de terceiros (NeverSink, MIT) vão só para o cache do app; FilterBlade só abre no navegador, sem scraping, sem endpoint privado, sem enviar nada.
   - `Client.txt` só com a configuração ligada (desligada por padrão), aberto só leitura com acesso
     compartilhado; nada dele sai da máquina, exceto nível, classe/ascendência e zona/nível de área para o
     provedor de IA escolhido, com uma segunda configuração própria (desligada por padrão), via

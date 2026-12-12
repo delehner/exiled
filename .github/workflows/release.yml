@@ -1,21 +1,43 @@
 # Builds a signed release of the overlay and publishes it to the auto-update
-# endpoint https://exiled.denilsonlehner.com/updates/latest.json (ADR 0003,
+# endpoint https://exiledoverlay.com/updates/latest.json (ADR 0003 and 0011,
 # docs/release.md):
 #   1. verify: the tag (vX.Y.Z) is on main and matches the version in
 #      tauri.conf.json, src-tauri/Cargo.toml, package.json and Cargo.lock,
 #      and the updater public key is a real key,
-#   2. build (Windows, environment `release`): builds the NSIS installer
-#      without any secret, then signs it (.sig) in a step that only runs the
-#      Tauri signer with TAURI_SIGNING_PRIVATE_KEY(_PASSWORD). No AWS access,
-#   3. publish (Linux, environment `release`): uploads installer and
-#      signature to updates/ in the site bucket, then latest.json last, and
-#      invalidates latest.json. No signing key here.
+#   2. build (Windows, no environment, no secrets): builds the unsigned NSIS
+#      installer and keeps it as an artifact,
+#   3. sign (Linux, environment `release`, no AWS): downloads the installer
+#      and only runs the Tauri signer with TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)
+#      (npm ci --ignore-scripts, nothing compiled),
+#   4. tree-data (Linux, no secrets): regenerates the build guide's passive
+#      tree data from GGG's pinned export and checks it against the hashes
+#      in data/passive-tree/manifest.json (compiled into the app),
+#   5. publish (Linux, environment `release`): uploads installer, signature
+#      and the tree data (content-addressed, under updates/data/) to the site
+#      bucket, then latest.json last, and invalidates latest.json. No signing
+#      key here,
+#   6. crafting-data-build (Linux, no secrets): builds the league crafting
+#      data bundles with `cargo run --locked -p xtask -- crafting-publish
+#      --essences fetch` (essences from GGG's patch CDN through the pinned
+#      pathofexile-dat; the game-derived data is never in git), the item
+#      text dictionaries with `xtask item-text` and the Build Planner export
+#      ids with `xtask build-export-data --check` (data/build-export/manifest.json),
+#      and keeps them as artifacts,
+#   7. crafting-data (Linux, environment `release`): downloads those bundles
+#      and uploads them under updates/crafting-data/ (content-addressed,
+#      immutable), the dictionaries under updates/data/item-text/ and the
+#      export ids under updates/data/build-export/, then
+#      each index.json last, and invalidates both.
+# Invariant: no job that holds a secret or an OIDC token (`id-token: write`)
+# compiles or runs project code (Cargo build scripts, proc-macros, npm install
+# scripts): building happens in jobs without an environment, and the jobs with
+# credentials only download artifacts and run the signer or the AWS CLI.
 # Secrets (including AWS_RELEASE_ROLE_ARN, a secret so the account ID stays
 # masked in logs) belong to the GitHub
 # Environment `release`, which only accepts tags v*. The site and its
 # infrastructure live in delehner/exiled-site; its release role (only
 # updates/* and the invalidation) trusts the OIDC subject
-# repo:delehner@39555258/exiled@1477145544:environment:release. Bucket and
+# repo:delehner@39555258/exiled@1478021704:environment:release. Bucket and
 # distribution are resolved by name and alias (no account IDs here).
 # Runs on push of a v* tag, and by hand (workflow_dispatch) for an existing
 # tag: pick that same tag in "Use workflow from", or the environment
@@ -35,7 +57,13 @@ on:
 
 env:
     TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-    SITE_HOSTNAME: exiled.denilsonlehner.com
+    # Public host (ADR 0011): the app's first updater endpoint.
+    SITE_HOSTNAME: exiledoverlay.com
+    # Legacy host: apps installed before ADR 0011 poll it (kept until at least 2027-06-11).
+    # latest.json points the installer at the public host, which 1.0 and later trust (test
+    # builds are throwaway). It names the deployment bucket (terraform-aws-website names it
+    # after the first alias) and has its own distribution.
+    LEGACY_SITE_HOSTNAME: exiled.denilsonlehner.com
     AWS_REGION: us-east-1
 
 permissions:
@@ -117,32 +145,24 @@ jobs:
                     exit 1
                   fi
                   ENDPOINT="https://${SITE_HOSTNAME}/updates/latest.json"
-                  jq -e --arg e "${ENDPOINT}" '.bundle.createUpdaterArtifacts == true and .plugins.updater.endpoints == [$e]' "${CONF}" > /dev/null || {
-                    echo "::error::${CONF} must have bundle.createUpdaterArtifacts = true and plugins.updater.endpoints = [\"${ENDPOINT}\"]."
+                  LEGACY_ENDPOINT="https://${LEGACY_SITE_HOSTNAME}/updates/latest.json"
+                  jq -e --arg e "${ENDPOINT}" --arg l "${LEGACY_ENDPOINT}" '.bundle.createUpdaterArtifacts == true and .plugins.updater.endpoints == [$e, $l]' "${CONF}" > /dev/null || {
+                    echo "::error::${CONF} must have bundle.createUpdaterArtifacts = true and plugins.updater.endpoints = [\"${ENDPOINT}\", \"${LEGACY_ENDPOINT}\"]."
                     exit 1
                   }
 
     build:
-        name: Build signed installer (Windows)
+        name: Build installer (Windows, unsigned)
         needs: verify
         runs-on: windows-latest
-        environment: release
+        permissions:
+            contents: read
         env:
             VERSION: ${{ needs.verify.outputs.version }}
         defaults:
             run:
                 shell: bash
         steps:
-            - name: Check signing secrets
-              env:
-                  HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-                  HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
-              run: |
-                  if [ "${HAS_KEY}" != "true" ] || [ "${HAS_PASSWORD}" != "true" ]; then
-                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set in the release environment (docs/release.md)."
-                    exit 1
-                  fi
-
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -160,14 +180,79 @@ jobs:
               with:
                   toolchain: stable
 
-            # The signing key never reaches npm install scripts, Cargo build
-            # scripts or the frontend build: everything is built unsigned
-            # first, and only the Tauri signer sees the key.
+            # No secret in this job: npm install scripts, Cargo build scripts
+            # and the frontend build never see the signing key or an OIDC
+            # token. The sign job signs the artifact.
             - name: Install dependencies
               run: npm ci
 
             - name: Build installer (unsigned)
               run: npm run tauri build -- --no-sign
+
+            - name: Collect installer
+              run: |
+                  INSTALLER="target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
+                  if [ ! -s "${INSTALLER}" ]; then
+                    echo "::error::${INSTALLER} was not produced. Files in the bundle folder:"
+                    ls -la target/release/bundle/nsis || true
+                    exit 1
+                  fi
+                  mkdir -p unsigned
+                  cp "${INSTALLER}" unsigned/
+                  ls -la unsigned
+
+            - name: Upload unsigned installer
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: unsigned-${{ env.TAG }}
+                  path: unsigned/
+                  if-no-files-found: error
+                  retention-days: 30
+
+    sign:
+        name: Sign installer
+        needs: [verify, build]
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            contents: read
+        env:
+            VERSION: ${{ needs.verify.outputs.version }}
+        steps:
+            - name: Check signing secrets
+              env:
+                  HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+                  HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+              run: |
+                  if [ "${HAS_KEY}" != "true" ] || [ "${HAS_PASSWORD}" != "true" ]; then
+                    echo "::error::Secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD must be set in the release environment (docs/release.md)."
+                    exit 1
+                  fi
+
+            # Only the lockfiles: the Tauri CLI (a prebuilt binary from the
+            # lockfile) is installed without running any install script.
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+                  sparse-checkout: |
+                      package.json
+                      package-lock.json
+                  sparse-checkout-cone-mode: false
+
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 22
+
+            - name: Install the Tauri CLI (no scripts)
+              run: npm ci --ignore-scripts
+
+            - name: Download unsigned installer
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: unsigned-${{ env.TAG }}
+                  path: release
 
             - name: Sign installer
               env:
@@ -177,20 +262,11 @@ jobs:
                   # --app-version puts the version in the signature's trusted
                   # comment (requireSignedVersion in the app).
                   npx --no-install tauri signer sign --app-version "${VERSION}" \
-                    "target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
-
-            - name: Collect installer and signature
-              run: |
-                  INSTALLER="target/release/bundle/nsis/exiled_${VERSION}_x64-setup.exe"
+                    "release/exiled_${VERSION}_x64-setup.exe"
+                  INSTALLER="release/exiled_${VERSION}_x64-setup.exe"
                   for f in "${INSTALLER}" "${INSTALLER}.sig"; do
-                    if [ ! -s "${f}" ]; then
-                      echo "::error::${f} was not produced. Files in the bundle folder:"
-                      ls -la target/release/bundle/nsis || true
-                      exit 1
-                    fi
+                    [ -s "${f}" ] || { echo "::error::${f} is missing."; exit 1; }
                   done
-                  mkdir -p release
-                  cp "${INSTALLER}" "${INSTALLER}.sig" release/
                   ls -la release
 
             - name: Upload release artifact
@@ -201,9 +277,52 @@ jobs:
                   if-no-files-found: error
                   retention-days: 30
 
+    tree-data:
+        name: Generate passive tree data
+        needs: verify
+        runs-on: ubuntu-latest
+        # No environment, no secrets, no OIDC token: it compiles and runs code.
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+              with:
+                  toolchain: stable
+
+            - name: Generate and verify
+              run: |
+                  # The app only uses a file whose SHA-256 matches the manifest
+                  # compiled into it; the generator refuses an export or an
+                  # output that does not match (crates/guide/src/bin/gen-passive-tree.rs).
+                  MANIFEST=data/passive-tree/manifest.json
+                  REPO=$(jq -r .source.repository "${MANIFEST}")
+                  COMMIT=$(jq -r .source.commit "${MANIFEST}")
+                  SOURCE_PATH=$(jq -r .source.path "${MANIFEST}")
+                  mkdir -p tree-input tree-data
+                  curl -sSfL --max-time 120 -o tree-input/data.json \
+                    "${REPO/github.com/raw.githubusercontent.com}/${COMMIT}/${SOURCE_PATH}"
+                  cargo run --locked --release -p guide --bin gen-passive-tree -- \
+                    --input tree-input/data.json --check --manifest "${MANIFEST}" --out-dir tree-data
+                  cp "${MANIFEST}" tree-data/
+                  ls -la tree-data
+
+            - name: Upload tree data artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: tree-data-${{ env.TAG }}
+                  path: tree-data/
+                  if-no-files-found: error
+                  retention-days: 30
+
     publish:
         name: Publish to the update endpoint
-        needs: [verify, build]
+        needs: [verify, sign, tree-data]
         runs-on: ubuntu-latest
         environment: release
         permissions:
@@ -222,6 +341,12 @@ jobs:
               with:
                   name: release-${{ env.TAG }}
                   path: release
+
+            - name: Download tree data artifact
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: tree-data-${{ env.TAG }}
+                  path: tree-data
 
             - name: Check artifact
               run: |
@@ -311,19 +436,25 @@ jobs:
 
             - name: Resolve targets
               run: |
-                  DEPLOYMENT_BUCKET="${AWS_REGION}-${SITE_HOSTNAME}"
-                  DISTRIBUTION_ID=$(aws cloudfront list-distributions \
-                    --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_HOSTNAME}')].Id | [0]" \
-                    --output text)
-                  if [ -z "${DISTRIBUTION_ID}" ] || [ "${DISTRIBUTION_ID}" = "None" ]; then
-                    echo "::error::No CloudFront distribution with alias ${SITE_HOSTNAME}. Deploy the site (delehner/exiled-site) first."
-                    exit 1
-                  fi
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${LEGACY_SITE_HOSTNAME}"
+                  # Two distributions serve the same bucket (ADR 0011): the legacy host's and the
+                  # public host's. Both need the invalidation.
+                  DISTRIBUTION_IDS=""
+                  for host in "${LEGACY_SITE_HOSTNAME}" "${SITE_HOSTNAME}"; do
+                    id=$(aws cloudfront list-distributions \
+                      --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${host}')].Id | [0]" \
+                      --output text)
+                    if [ -z "${id}" ] || [ "${id}" = "None" ]; then
+                      echo "::error::No CloudFront distribution with alias ${host}. Deploy the site (delehner/exiled-site) first."
+                      exit 1
+                    fi
+                    DISTRIBUTION_IDS="${DISTRIBUTION_IDS} ${id}"
+                  done
                   {
                     echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
-                    echo "DISTRIBUTION_ID=${DISTRIBUTION_ID}"
+                    echo "DISTRIBUTION_IDS=${DISTRIBUTION_IDS# }"
                   } >> "$GITHUB_ENV"
-                  echo "Target: bucket ${DEPLOYMENT_BUCKET}, distribution ${DISTRIBUTION_ID}"
+                  echo "Target: bucket ${DEPLOYMENT_BUCKET}, distributions ${DISTRIBUTION_IDS}"
 
             - name: Refuse to replace a different build
               run: |
@@ -354,6 +485,12 @@ jobs:
                   aws s3 cp "release/${INSTALLER_FILE}.sig" "s3://${DEPLOYMENT_BUCKET}/updates/${INSTALLER_FILE}.sig" \
                     --content-type "text/plain; charset=utf-8" \
                     --cache-control "public, max-age=31536000, immutable"
+                  # Build guide data: the name carries its hash, so a published
+                  # file never changes (no invalidation needed).
+                  TREE_FILE=$(jq -r .file tree-data/manifest.json)
+                  aws s3 cp "tree-data/${TREE_FILE}" "s3://${DEPLOYMENT_BUCKET}/updates/data/passive-tree/${TREE_FILE}" \
+                    --content-type "application/json" \
+                    --cache-control "public, max-age=31536000, immutable"
                   aws s3 cp release/latest.json "s3://${DEPLOYMENT_BUCKET}/updates/latest.json" \
                     --content-type "application/json" \
                     --cache-control "no-cache, max-age=0, must-revalidate"
@@ -361,11 +498,13 @@ jobs:
 
             - name: Invalidate latest.json
               run: |
-                  INVALIDATION_ID=$(aws cloudfront create-invalidation \
-                    --distribution-id "${DISTRIBUTION_ID}" \
-                    --paths "/updates/latest.json" \
-                    --query 'Invalidation.Id' --output text)
-                  echo "Invalidation ${INVALIDATION_ID} on ${DISTRIBUTION_ID}"
+                  for id in ${DISTRIBUTION_IDS}; do
+                    INVALIDATION_ID=$(aws cloudfront create-invalidation \
+                      --distribution-id "${id}" \
+                      --paths "/updates/latest.json" \
+                      --query 'Invalidation.Id' --output text)
+                    echo "Invalidation ${INVALIDATION_ID} on ${id}"
+                  done
 
             - name: Smoke test
               run: |
@@ -387,4 +526,226 @@ jobs:
                     echo "| Commit | \`$(git rev-parse HEAD)\` |"
                     echo "| Installer | https://${SITE_HOSTNAME}/updates/${INSTALLER_FILE} |"
                     echo "| Endpoint | https://${SITE_HOSTNAME}/updates/latest.json |"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+    crafting-data-build:
+        name: Build crafting league data
+        needs: [verify]
+        runs-on: ubuntu-latest
+        # No environment, no secrets, no OIDC token: it compiles and runs
+        # xtask (Cargo build scripts), downloads the pinned RePoE export and
+        # runs the pinned pathofexile-dat (npx) to export the essence tables
+        # from GGG's patch CDN (`--essences fetch`, into the xtask cache).
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: refs/tags/${{ env.TAG }}
+
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+              with:
+                  toolchain: stable
+
+            # xtask installs pathofexile-dat from xtask/dat/package-lock.json
+            # (npm ci --ignore-scripts) and runs it with npx --no-install.
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 22
+
+            # --essences fetch fails the build when the tables yield no essences.
+            - name: Build bundles
+              run: |
+                  cargo run --locked --package xtask -- crafting-publish --out crafting-data --essences fetch
+                  cat crafting-data/index.json
+
+            - name: Build item text dictionaries
+              # The trade sites may refuse a CI runner: the crafting data is
+              # published anyway, and the app keeps the dictionaries it has.
+              continue-on-error: true
+              run: |
+                  # From the official trade sites' public data lists and the
+                  # game's own ClientStrings/ItemClasses tables (GGG's patch CDN,
+                  # via npx pathofexile-dat; Node is on the runner image). Game
+                  # text, never in git; one file per client language. Without the
+                  # tables, the trade sites' labels alone.
+                  cargo run --locked --package xtask -- item-text --out item-text --dat fetch \
+                      || cargo run --locked --package xtask -- item-text --out item-text
+                  cat item-text/index.json
+
+            - name: Build the Build Planner export ids
+              run: |
+                  # Gem, ascendancy, inventory and unique ids of the patch pinned in
+                  # data/build-export/manifest.json (GGG's patch CDN through the
+                  # pinned pathofexile-dat). --check: only the exact file the
+                  # manifest compiled into the app names is kept. The app being
+                  # released downloads exactly that file: when it can't be rebuilt
+                  # here, the release fails unless the file is already published.
+                  if cargo run --locked --package xtask -- build-export-data --out build-export --check; then
+                    cp data/build-export/manifest.json build-export/
+                    ls -la build-export
+                  else
+                    rm -rf build-export
+                    FILE=$(jq -er .file data/build-export/manifest.json)
+                    if curl -sSfI --max-time 30 "https://${SITE_HOSTNAME}/updates/data/build-export/${FILE}" > /dev/null; then
+                      echo "::warning::Could not rebuild ${FILE}; it is already published, so the release goes on."
+                    else
+                      echo "::error::Could not rebuild ${FILE} and it is not published: the released app would have no export ids."
+                      exit 1
+                    fi
+                  fi
+
+            - name: Upload crafting data artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: crafting-data-${{ env.TAG }}
+                  path: crafting-data/
+                  if-no-files-found: error
+                  retention-days: 30
+
+            - name: Upload build export artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: build-export-${{ env.TAG }}
+                  path: build-export/
+                  if-no-files-found: warn
+                  retention-days: 30
+
+            - name: Upload item text artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: item-text-${{ env.TAG }}
+                  path: item-text/
+                  if-no-files-found: warn
+                  retention-days: 30
+
+    crafting-data:
+        name: Publish crafting league data
+        needs: [verify, crafting-data-build]
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            id-token: write
+            contents: read
+        # Downloads the bundles and runs the AWS CLI only; nothing is built here.
+        steps:
+            - name: Download crafting data artifact
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: crafting-data-${{ env.TAG }}
+                  path: release/crafting-data
+
+            - name: Download item text artifact
+              continue-on-error: true
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: item-text-${{ env.TAG }}
+                  path: release/item-text
+
+            - name: Download build export artifact
+              continue-on-error: true
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: build-export-${{ env.TAG }}
+                  path: release/build-export
+
+            - name: Check the bundle index
+              run: |
+                  jq -e '.leagues | type == "array"' release/crafting-data/index.json > /dev/null || {
+                    echo "::error::release/crafting-data/index.json is missing or has no leagues list."
+                    exit 1
+                  }
+
+            - name: Check release role
+              env:
+                  AWS_RELEASE_ROLE_ARN: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+              run: |
+                  if [ -z "${AWS_RELEASE_ROLE_ARN}" ]; then
+                    echo "::error::Secret AWS_RELEASE_ROLE_ARN of the release environment is not set (value: the release role ARN from delehner/exiled-site; docs/release.md)."
+                    exit 1
+                  fi
+
+            - name: Configure AWS credentials
+              uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+              with:
+                  role-to-assume: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+                  aws-region: ${{ env.AWS_REGION }}
+
+            - name: Resolve targets
+              run: |
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${LEGACY_SITE_HOSTNAME}"
+                  # Two distributions serve the same bucket (ADR 0011): the legacy host's and the
+                  # public host's. Both need the invalidation.
+                  DISTRIBUTION_IDS=""
+                  for host in "${LEGACY_SITE_HOSTNAME}" "${SITE_HOSTNAME}"; do
+                    id=$(aws cloudfront list-distributions \
+                      --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${host}')].Id | [0]" \
+                      --output text)
+                    if [ -z "${id}" ] || [ "${id}" = "None" ]; then
+                      echo "::error::No CloudFront distribution with alias ${host}. Deploy the site (delehner/exiled-site) first."
+                      exit 1
+                    fi
+                    DISTRIBUTION_IDS="${DISTRIBUTION_IDS} ${id}"
+                  done
+                  {
+                    echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
+                    echo "DISTRIBUTION_IDS=${DISTRIBUTION_IDS# }"
+                  } >> "$GITHUB_ENV"
+
+            - name: Upload to S3
+              run: |
+                  # Bundles are named by their SHA-256: uploading one again is
+                  # harmless, and cached copies never go stale. index.json last,
+                  # so it never names a bundle that is not there yet.
+                  aws s3 cp release/crafting-data "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data" \
+                    --recursive --exclude "index.json" \
+                    --content-type "application/json" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp release/crafting-data/index.json "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data/index.json" \
+                    --content-type "application/json" \
+                    --cache-control "no-cache, max-age=0, must-revalidate"
+                  # Item text dictionaries: same layout (files by hash, index last).
+                  if ! jq -e '.languages | type == "array"' release/item-text/index.json > /dev/null 2>&1; then
+                    echo "::warning::No item text dictionaries in this run (the trade sites were not reachable); the published ones stay."
+                  else
+                    aws s3 cp release/item-text "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text" \
+                      --recursive --exclude "index.json" \
+                      --content-type "application/json" \
+                      --cache-control "public, max-age=31536000, immutable"
+                    aws s3 cp release/item-text/index.json "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text/index.json" \
+                      --content-type "application/json" \
+                      --cache-control "no-cache, max-age=0, must-revalidate"
+                  fi
+                  # Build Planner export ids: one file named by its hash.
+                  EXPORT_FILE=$(jq -er .file release/build-export/manifest.json 2>/dev/null) || EXPORT_FILE=""
+                  if [ -n "${EXPORT_FILE}" ] && [ -s "release/build-export/${EXPORT_FILE}" ]; then
+                    aws s3 cp "release/build-export/${EXPORT_FILE}" "s3://${DEPLOYMENT_BUCKET}/updates/data/build-export/${EXPORT_FILE}" \
+                      --content-type "application/json" \
+                      --cache-control "public, max-age=31536000, immutable"
+                  else
+                    echo "::warning::No Build Planner export ids in this run; the published file stays."
+                  fi
+
+            - name: Invalidate index.json
+              run: |
+                  for id in ${DISTRIBUTION_IDS}; do
+                    aws cloudfront create-invalidation \
+                      --distribution-id "${id}" \
+                      --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
+                      --query 'Invalidation.Id' --output text
+                  done
+
+            - name: Summary
+              run: |
+                  {
+                    echo "### Crafting data for ${TAG}"
+                    echo ""
+                    echo "Index: https://${SITE_HOSTNAME}/updates/crafting-data/index.json"
+                    echo ""
+                    echo '```json'
+                    cat release/crafting-data/index.json
+                    echo '```'
                   } >> "$GITHUB_STEP_SUMMARY"

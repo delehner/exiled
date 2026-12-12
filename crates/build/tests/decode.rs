@@ -262,3 +262,15 @@ fn summary_without_skills_or_items_is_empty() {
     assert!(summary.skill_groups.is_empty());
     assert!(summary.equipment.is_empty());
 }
+
+#[test]
+fn decode_errors_have_codes_for_the_overlay() {
+    let empty = build::decode("").unwrap_err();
+    assert_eq!(empty.text().code, "build_empty");
+    let bad = build::decode("!!!not base64!!!").unwrap_err();
+    assert_eq!(bad.text().code, "build_base64");
+    let long = build::decode(&"A".repeat(build::MAX_CODE_LEN + 1)).unwrap_err();
+    let text = long.text();
+    assert_eq!(text.code, "build_too_long");
+    assert_eq!(text.params["limit"], build::MAX_CODE_LEN.to_string());
+}

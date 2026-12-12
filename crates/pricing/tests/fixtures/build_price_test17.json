@@ -1,0 +1,476 @@
+{
+ "version": 1,
+ "entries": [
+  {
+   "code_hash": "test17",
+   "league": "Conquerors of Wraeclast",
+   "cost": {
+    "league": "Conquerors of Wraeclast",
+    "unit": "Exalted Orb",
+    "divine_price": 407.0647264306905,
+    "slots": [
+     {
+      "slots": [
+       "Weapon 1",
+       "Weapon 1 Swap"
+      ],
+      "name": "Onslaught Core",
+      "rarity": "rare",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 142.243902,
+        "unit": "Exalted Orb",
+        "base": 142.243902,
+        "listings": 10,
+        "url": null,
+        "at": 1796143164
+       },
+       "recommended": {
+        "status": "failed",
+        "reason": "no listings found on trade for this item",
+        "transient": false
+       },
+       "ideal": {
+        "status": "failed",
+        "reason": "no listings found on trade for this item",
+        "transient": false
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Helmet"
+      ],
+      "name": "Constricting Command",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 3.0,
+        "unit": "Exalted Orb",
+        "base": 3.0,
+        "listings": 2621,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 3.0,
+        "unit": "Exalted Orb",
+        "base": 3.0,
+        "listings": 2621,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 3.0,
+        "unit": "Exalted Orb",
+        "base": 3.0,
+        "listings": 2621,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Body Armour"
+      ],
+      "name": "Hyrri's Ire",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 20.0,
+        "unit": "Exalted Orb",
+        "base": 20.0,
+        "listings": 3186,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 20.0,
+        "unit": "Exalted Orb",
+        "base": 20.0,
+        "listings": 3186,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 20.0,
+        "unit": "Exalted Orb",
+        "base": 20.0,
+        "listings": 3186,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Gloves"
+      ],
+      "name": "Blood Talons",
+      "rarity": "rare",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 22.5,
+        "unit": "Divine Orb",
+        "base": 9158.956344690536,
+        "listings": 10,
+        "url": null,
+        "at": 1796143165
+       },
+       "recommended": {
+        "status": "failed",
+        "reason": "no listings found on trade for this item",
+        "transient": false
+       },
+       "ideal": {
+        "status": "failed",
+        "reason": "no listings found on trade for this item",
+        "transient": false
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Boots"
+      ],
+      "name": "Dusk Dash",
+      "rarity": "rare",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 1.0,
+        "unit": "Exalted Orb",
+        "base": 1.0,
+        "listings": 10,
+        "url": null,
+        "at": 1796143176
+       },
+       "recommended": {
+        "status": "pending"
+       },
+       "ideal": {
+        "status": "pending"
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Amulet"
+      ],
+      "name": "Agony Idol",
+      "rarity": "rare",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "pending"
+       },
+       "recommended": {
+        "status": "pending"
+       },
+       "ideal": {
+        "status": "pending"
+       }
+      },
+      "skipped_mods": [
+       "Grants Skill: Level 18 Eternal Rage"
+      ]
+     },
+     {
+      "slots": [
+       "Ring 1"
+      ],
+      "name": "Behemoth Spiral",
+      "rarity": "rare",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "pending"
+       },
+       "recommended": {
+        "status": "pending"
+       },
+       "ideal": {
+        "status": "pending"
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Ring 2"
+      ],
+      "name": "Kalandra's Touch",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 5.565845988018446,
+        "unit": "Divine Orb",
+        "base": 2265.659574468085,
+        "listings": 507,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 5.565845988018446,
+        "unit": "Divine Orb",
+        "base": 2265.659574468085,
+        "listings": 507,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 5.565845988018446,
+        "unit": "Divine Orb",
+        "base": 2265.659574468085,
+        "listings": 507,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Belt"
+      ],
+      "name": "Headhunter",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 18.97978322030534,
+        "unit": "Divine Orb",
+        "base": 7726.000264287402,
+        "listings": 1353,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 18.97978322030534,
+        "unit": "Divine Orb",
+        "base": 7726.000264287402,
+        "listings": 1353,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 18.97978322030534,
+        "unit": "Divine Orb",
+        "base": 7726.000264287402,
+        "listings": 1353,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Flask 1"
+      ],
+      "name": "Bubbling Ultimate Life Flask of the Bottomless",
+      "rarity": "magic",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "pending"
+       },
+       "recommended": {
+        "status": "pending"
+       },
+       "ideal": {
+        "status": "pending"
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Flask 2"
+      ],
+      "name": "Lavianga's Spirits",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 140.0,
+        "unit": "Exalted Orb",
+        "base": 140.0,
+        "listings": 1472,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 140.0,
+        "unit": "Exalted Orb",
+        "base": 140.0,
+        "listings": 1472,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 140.0,
+        "unit": "Exalted Orb",
+        "base": 140.0,
+        "listings": 1472,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Charm 1"
+      ],
+      "name": "Rite of Passage",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 5.544706206461574,
+        "unit": "Divine Orb",
+        "base": 2257.054315071832,
+        "listings": 1483,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 5.544706206461574,
+        "unit": "Divine Orb",
+        "base": 2257.054315071832,
+        "listings": 1483,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 5.544706206461574,
+        "unit": "Divine Orb",
+        "base": 2257.054315071832,
+        "listings": 1483,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Charm 2"
+      ],
+      "name": "The Fall of the Axe",
+      "rarity": "unique",
+      "source": "poe2scout",
+      "tiers": {
+       "budget": {
+        "status": "priced",
+        "value": 1.1737286941390153,
+        "unit": "Divine Orb",
+        "base": 477.78354978354986,
+        "listings": 199,
+        "url": null,
+        "at": 1796143506
+       },
+       "recommended": {
+        "status": "priced",
+        "value": 1.1737286941390153,
+        "unit": "Divine Orb",
+        "base": 477.78354978354986,
+        "listings": 199,
+        "url": null,
+        "at": 1796143506
+       },
+       "ideal": {
+        "status": "priced",
+        "value": 1.1737286941390153,
+        "unit": "Divine Orb",
+        "base": 477.78354978354986,
+        "listings": 199,
+        "url": null,
+        "at": 1796143506
+       }
+      },
+      "skipped_mods": []
+     },
+     {
+      "slots": [
+       "Charm 3"
+      ],
+      "name": "Bright Thawing Charm of the Surgeon",
+      "rarity": "magic",
+      "source": "trade",
+      "tiers": {
+       "budget": {
+        "status": "pending"
+       },
+       "recommended": {
+        "status": "pending"
+       },
+       "ideal": {
+        "status": "pending"
+       }
+      },
+      "skipped_mods": []
+     }
+    ],
+    "totals": {
+     "budget": {
+      "value": 22191.697950301408,
+      "missing": 4
+     },
+     "recommended": {
+      "value": 12889.49770361087,
+      "missing": 7
+     },
+     "ideal": {
+      "value": 12889.49770361087,
+      "missing": 7
+     }
+    },
+    "trade_enabled": true,
+    "searches": 1,
+    "stopped": "trade rate limit reached; try again in 60s",
+    "stopped_text": {
+     "code": "error.rate_limited",
+     "params": {
+      "wait": "60"
+     }
+    },
+    "priced_at": 1796143506,
+    "reused": 7
+   }
+  }
+ ]
+}

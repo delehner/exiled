@@ -1,0 +1,606 @@
+{
+  "mods": [
+    {
+      "id": "SynArmour1",
+      "name": "Syn Armour",
+      "text": "+# to Armour",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "LocalPhysicalDamageReductionRating",
+      "groups": [
+        "LocalPhysicalDamageReductionRating"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "local_base_physical_damage_reduction_rating",
+          "min": 20,
+          "max": 60
+        }
+      ],
+      "weights": [
+        {
+          "tag": "str_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynColdRes1",
+      "name": "Syn Cold 1",
+      "text": "+#% to Cold Resistance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "ColdResistance",
+      "groups": [
+        "ColdResistance"
+      ],
+      "tier": 2,
+      "level": 1,
+      "stats": [
+        {
+          "id": "base_cold_damage_resistance_%",
+          "min": 6,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynColdRes2",
+      "name": "Syn Cold 2",
+      "text": "+#% to Cold Resistance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "ColdResistance",
+      "groups": [
+        "ColdResistance"
+      ],
+      "tier": 1,
+      "level": 30,
+      "stats": [
+        {
+          "id": "base_cold_damage_resistance_%",
+          "min": 16,
+          "max": 35
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynDesecratedLife",
+      "name": "Syn Ulaman",
+      "text": "#% increased maximum Life",
+      "affix": "prefix",
+      "domain": "desecrated",
+      "mod_type": "DesecratedLife",
+      "groups": [
+        "DesecratedLife"
+      ],
+      "tier": 1,
+      "level": 65,
+      "stats": [
+        {
+          "id": "maximum_life_+%",
+          "min": 4,
+          "max": 6
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        }
+      ],
+      "tags": [
+        "ulaman_mod",
+        "ulaman"
+      ]
+    },
+    {
+      "id": "SynDex1",
+      "name": "Syn Dex",
+      "text": "+# to Dexterity",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "Dexterity",
+      "groups": [
+        "Dexterity"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "additional_dexterity",
+          "min": 5,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynFireRes1",
+      "name": "Syn Fire 1",
+      "text": "+#% to Fire Resistance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "FireResistance",
+      "groups": [
+        "FireResistance"
+      ],
+      "tier": 2,
+      "level": 1,
+      "stats": [
+        {
+          "id": "base_fire_damage_resistance_%",
+          "min": 6,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynFireRes2",
+      "name": "Syn Fire 2",
+      "text": "+#% to Fire Resistance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "FireResistance",
+      "groups": [
+        "FireResistance"
+      ],
+      "tier": 1,
+      "level": 30,
+      "stats": [
+        {
+          "id": "base_fire_damage_resistance_%",
+          "min": 16,
+          "max": 35
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynJewelArmour",
+      "name": "Syn Jewel Armour",
+      "text": "#% increased Armour",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "JewelArmour",
+      "groups": [
+        "JewelArmour"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "physical_damage_reduction_rating_+%",
+          "min": 10,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "strjewel",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynJewelAtk",
+      "name": "Syn Jewel Attack",
+      "text": "#% increased Attack Speed",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "JewelAttackSpeed",
+      "groups": [
+        "JewelAttackSpeed"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "attack_speed_+%",
+          "min": 2,
+          "max": 4
+        }
+      ],
+      "weights": [
+        {
+          "tag": "strjewel",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynJewelCrit",
+      "name": "Syn Jewel Crit",
+      "text": "#% increased Critical Hit Chance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "JewelCrit",
+      "groups": [
+        "JewelCrit"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "critical_strike_chance_+%",
+          "min": 5,
+          "max": 8
+        }
+      ],
+      "weights": [
+        {
+          "tag": "strjewel",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynJewelLife",
+      "name": "Syn Jewel Life",
+      "text": "#% increased maximum Life",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "JewelLife",
+      "groups": [
+        "JewelLife"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "maximum_life_+%",
+          "min": 2,
+          "max": 3
+        }
+      ],
+      "weights": [
+        {
+          "tag": "strjewel",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynJewelStr",
+      "name": "Syn Jewel Str",
+      "text": "+# to Strength",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "JewelStrength",
+      "groups": [
+        "JewelStrength"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "additional_strength",
+          "min": 4,
+          "max": 8
+        }
+      ],
+      "weights": [
+        {
+          "tag": "strjewel",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLife1",
+      "name": "Syn Life 1",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "IncreasedLife",
+      "groups": [
+        "IncreasedLife"
+      ],
+      "tier": 5,
+      "level": 1,
+      "stats": [
+        {
+          "id": "base_maximum_life",
+          "min": 10,
+          "max": 19
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLife2",
+      "name": "Syn Life 2",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "IncreasedLife",
+      "groups": [
+        "IncreasedLife"
+      ],
+      "tier": 4,
+      "level": 16,
+      "stats": [
+        {
+          "id": "base_maximum_life",
+          "min": 20,
+          "max": 39
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLife3",
+      "name": "Syn Life 3",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "IncreasedLife",
+      "groups": [
+        "IncreasedLife"
+      ],
+      "tier": 3,
+      "level": 33,
+      "stats": [
+        {
+          "id": "base_maximum_life",
+          "min": 40,
+          "max": 59
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLife4",
+      "name": "Syn Life 4",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "IncreasedLife",
+      "groups": [
+        "IncreasedLife"
+      ],
+      "tier": 2,
+      "level": 46,
+      "stats": [
+        {
+          "id": "base_maximum_life",
+          "min": 60,
+          "max": 79
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLife5",
+      "name": "Syn Life 5",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "IncreasedLife",
+      "groups": [
+        "IncreasedLife"
+      ],
+      "tier": 1,
+      "level": 60,
+      "stats": [
+        {
+          "id": "base_maximum_life",
+          "min": 80,
+          "max": 99
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLightningRes1",
+      "name": "Syn Lightning 1",
+      "text": "+#% to Lightning Resistance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "LightningResistance",
+      "groups": [
+        "LightningResistance"
+      ],
+      "tier": 2,
+      "level": 1,
+      "stats": [
+        {
+          "id": "base_lightning_damage_resistance_%",
+          "min": 6,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynLightningRes2",
+      "name": "Syn Lightning 2",
+      "text": "+#% to Lightning Resistance",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "LightningResistance",
+      "groups": [
+        "LightningResistance"
+      ],
+      "tier": 1,
+      "level": 30,
+      "stats": [
+        {
+          "id": "base_lightning_damage_resistance_%",
+          "min": 16,
+          "max": 35
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynMana1",
+      "name": "Syn Mana",
+      "text": "+# to maximum Mana",
+      "affix": "prefix",
+      "domain": "item",
+      "mod_type": "IncreasedMana",
+      "groups": [
+        "IncreasedMana"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "base_maximum_mana",
+          "min": 20,
+          "max": 40
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "id": "SynStr1",
+      "name": "Syn Str",
+      "text": "+# to Strength",
+      "affix": "suffix",
+      "domain": "item",
+      "mod_type": "Strength",
+      "groups": [
+        "Strength"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "additional_strength",
+          "min": 5,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 1
+        },
+        {
+          "tag": "body_armour",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

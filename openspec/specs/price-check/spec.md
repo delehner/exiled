@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Checagem de preço do item sob o mouse: o atalho de price check (padrão F2) captura o texto do item (com no máximo um Ctrl+C enviado ao jogo, ADR 0007), o `item_parser` o lê e o overlay mostra o preço do poe2scout (moedas, únicos, gemas) ou, com a opção ligada, da API de trade (itens normais, mágicos e raros; ADRs 0002 e 0005). Política da GGG: só leitura, uma ação por tecla.
+Checagem de preço do item sob o mouse: o atalho de price check (padrão F2; na UI, **Selecionar item**) captura o texto do item (com no máximo um Ctrl+C enviado ao jogo, ADR 0007), o `item_parser` o lê e o overlay mostra o preço do poe2scout (moedas, únicos, gemas) ou, com a opção ligada, da API de trade (itens normais, mágicos e raros; ADRs 0002 e 0005). Política da GGG: só leitura, uma ação por tecla.
 
 ## Requirements
 

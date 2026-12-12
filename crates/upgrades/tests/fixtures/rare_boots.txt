@@ -1,0 +1,10 @@
+Item Class: Boots
+Rarity: Rare
+Storm Track
+Sandsworn Sandals
+--------
+Item Level: 80
+--------
++32% to Fire Resistance
+30% increased Movement Speed
++85 to maximum Life

@@ -1,0 +1,9 @@
+{
+  "name": "exiled-dat-export",
+  "private": true,
+  "description": "Pins the pathofexile-dat tool tree for cargo xtask --essences fetch (dev-only; never part of the app).",
+  "license": "MIT",
+  "dependencies": {
+    "pathofexile-dat": "16.0.1"
+  }
+}

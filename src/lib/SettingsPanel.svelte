@@ -1,18 +1,23 @@
 <script lang="ts">
+  // Ajustes (change overlay-ia-personagem-hub, chunk C): a labelled grid of six sections (Geral,
+  // Atalhos, No jogo, Privacidade, IA, Sobre) tied to the route's `section`, one section on
+  // screen at a time. This file holds the settings, loads them once and saves each change at
+  // once (`set_settings`); the sections (src/lib/settings/) only call `save` and `restore`.
+  import { t } from "./i18n/index.svelte";
+  import { setLocale } from "./i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import {
-    DEFAULT_HOTKEYS,
-    DEFAULT_SETTINGS,
-    HOTKEY_ACTIONS,
-    SETTINGS_EVENT,
-    TRADE_RANGE_MAX,
-    TRADE_RANGE_MIN,
-    type Hotkeys,
-    type LeagueInfo,
-    type Settings,
-  } from "./types";
-  import HotkeyField from "./HotkeyField.svelte";
-  import UpdateCheck from "./UpdateCheck.svelte";
+  import { DEFAULT_SETTINGS, SETTINGS_EVENT, type LeagueList, type Settings } from "./types";
+  import { trackSettingsChange } from "./telemetry";
+  import { nav, navigate } from "./nav.svelte";
+  import { offerUndo } from "./undo.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import { pick, sameAs, SECTIONS, sectionOf } from "./settings/sections";
+  import General from "./settings/General.svelte";
+  import Hotkeys from "./settings/Hotkeys.svelte";
+  import InGame from "./settings/InGame.svelte";
+  import Privacy from "./settings/Privacy.svelte";
+  import Assistant from "./settings/Assistant.svelte";
+  import About from "./settings/About.svelte";
 
   interface Props {
     /** Called with the settings once loaded and after each save. */
@@ -22,40 +27,31 @@
   let { onchange }: Props = $props();
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
-  let rangeInput = $state<number | null>(DEFAULT_SETTINGS.trade_range_pct);
-  let logPathInput = $state("");
-  let leagueInput = $state("");
-  let leagues = $state<LeagueInfo[]>([]);
   let loaded = $state(false);
   let error = $state<string | null>(null);
-  let toggle = $state<HTMLInputElement | null>(null);
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+  /** The league set here until the trade site stopped listing it (it ended): the backend
+   * moved the setting back to automatic, so no save may write it back (either reply first). */
+  let endedLeague: string | null = null;
+  const dropEnded = (s: Settings): Settings =>
+    endedLeague && s.league?.toLowerCase() === endedLeague.toLowerCase() ? { ...s, league: null } : s;
+
   $effect(() => {
+    invoke<LeagueList>("get_leagues")
+      .then((l) => {
+        endedLeague = l.ended;
+        settings = dropEnded(settings);
+      })
+      .catch(() => {});
     invoke<Settings>("get_settings")
       .then((s) => {
-        settings = s;
-        rangeInput = s.trade_range_pct;
-        logPathInput = s.log_path ?? "";
-        leagueInput = s.league ?? "";
-        onchange?.(s);
+        settings = dropEnded(s);
+        onchange?.(settings);
       })
-      .catch((e: unknown) => (error = `Could not load settings: ${errorText(e)}`))
+      .catch((e: unknown) => (error = t("settings.loadFailed", { reason: errorText(e) })))
       .finally(() => (loaded = true));
-  });
-
-  // Suggestions only: without them (poe2scout down) the field still takes any name.
-  $effect(() => {
-    invoke<LeagueInfo[]>("get_leagues")
-      .then((l) => (leagues = l))
-      .catch(() => (leagues = []));
-  });
-
-  const currentLeague = $derived(leagues.find((l) => l.current)?.name ?? null);
-
-  $effect(() => {
-    if (loaded) toggle?.focus();
   });
 
   /** Saves `next`; false (and the previous settings back) when the save failed. */
@@ -64,265 +60,137 @@
     settings = next;
     try {
       settings = await invoke<Settings>("set_settings", { settings: next });
+      trackSettingsChange(previous as unknown as Record<string, unknown>, settings as unknown as Record<string, unknown>);
       window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_EVENT, { detail: $state.snapshot(settings) }));
-      rangeInput = settings.trade_range_pct;
-      logPathInput = settings.log_path ?? "";
-      leagueInput = settings.league ?? "";
       error = null;
       onchange?.(settings);
       return true;
     } catch (e: unknown) {
       settings = previous;
-      rangeInput = previous.trade_range_pct;
-      logPathInput = previous.log_path ?? "";
-      leagueInput = previous.league ?? "";
-      error = `Could not save settings: ${errorText(e)}`;
+      error = t("settings.saveFailed", { reason: errorText(e) });
       return false;
     }
   }
 
-  const saveHotkeys = (hotkeys: Hotkeys) => save({ ...settings, hotkeys });
-
-  function onCopyToggle(e: Event & { currentTarget: HTMLInputElement }) {
-    save({ ...settings, copy_item: e.currentTarget.checked });
+  /** Puts the local copy right without saving (commands that save on their own). */
+  function patch(next: Settings) {
+    settings = next;
   }
 
-  function onToggle(e: Event & { currentTarget: HTMLInputElement }) {
-    save({ ...settings, trade_enabled: e.currentTarget.checked });
-  }
-
-  function onLogToggle(e: Event & { currentTarget: HTMLInputElement }) {
-    save({ ...settings, log_enabled: e.currentTarget.checked });
-  }
-
-  function onLogPath() {
-    const path = logPathInput.trim();
-    const next = path === "" ? null : path;
-    if (next !== settings.log_path) save({ ...settings, log_path: next });
-  }
-
-  function onLeague() {
-    const name = leagueInput.trim();
-    const next = name === "" ? null : name;
-    if (next !== settings.league) save({ ...settings, league: next });
-  }
-
-  function onRange() {
-    // bind:value on a number input yields number | null (null when empty).
-    const n = rangeInput === null ? NaN : Math.round(rangeInput);
-    if (!Number.isFinite(n)) {
-      rangeInput = settings.trade_range_pct;
+  /** "Restaurar padrões" of a section: saved at once, with "Desfazer". */
+  async function restore(keys: (keyof Settings)[]) {
+    if (sameAs(settings, DEFAULT_SETTINGS, keys)) return;
+    const before = pick($state.snapshot(settings) as Settings, keys);
+    if (keys.includes("ui_language")) setLocale(DEFAULT_SETTINGS.ui_language);
+    if (!(await save({ ...settings, ...pick(DEFAULT_SETTINGS, keys) }))) {
+      if (keys.includes("ui_language")) setLocale(settings.ui_language);
       return;
     }
-    const clamped = Math.min(TRADE_RANGE_MAX, Math.max(TRADE_RANGE_MIN, n));
-    rangeInput = clamped;
-    if (clamped !== settings.trade_range_pct) save({ ...settings, trade_range_pct: clamped });
+    offerUndo(
+      t("settings.restored"),
+      async () => {
+        if (keys.includes("ui_language")) setLocale(before.ui_language ?? null);
+        await save({ ...settings, ...before });
+      },
+      { icon: "undo-2" },
+    );
   }
+
+  const section = $derived(sectionOf(nav.route.view === "settings" ? nav.route.section : undefined));
+  const ctx = $derived({ settings, loaded, save, restore, patch });
 </script>
 
 <section id="settings" class="settings" aria-labelledby="settings-title">
-  <h2 id="settings-title">Settings</h2>
-
-  <label class="row">
-    <input
-      type="checkbox"
-      bind:this={toggle}
-      checked={settings.trade_enabled}
-      disabled={!loaded}
-      onchange={onToggle}
-      aria-describedby="trade-note"
-    />
-    Price rares with the trade site
-  </label>
-  <p id="trade-note" class="note">
-    The trade site API is unofficial and may be rate-limited. Item searches only happen when you press the
-    price-check hotkey{#if settings.hotkeys.price_check} (<kbd>{settings.hotkeys.price_check}</kbd>){/if} or click
-    Search again; the stat list is downloaded once when trade is turned on.
-  </p>
-
-  <label class="row">
-    Value range ±
-    <input
-      type="number"
-      min={TRADE_RANGE_MIN}
-      max={TRADE_RANGE_MAX}
-      step="1"
-      inputmode="numeric"
-      bind:value={rangeInput}
-      disabled={!loaded || !settings.trade_enabled}
-      onchange={onRange}
-    />
-    %
-  </label>
-
-  <label class="row path">
-    League
-    <input
-      type="text"
-      list="league-options"
-      bind:value={leagueInput}
-      disabled={!loaded}
-      onchange={onLeague}
-      placeholder={currentLeague ? `Current (${currentLeague})` : "Current league (from poe2scout)"}
-      spellcheck="false"
-      aria-describedby="league-note"
-    />
-  </label>
-  <datalist id="league-options">
-    {#each leagues as league (league.name)}<option value={league.name}></option>{/each}
-  </datalist>
-  <p id="league-note" class="note">
-    Leave empty to follow poe2scout's current league. On a league start, before poe2scout lists the new league,
-    type its name as the trade site shows it.
-  </p>
-
-  <label class="row">
-    <input
-      type="checkbox"
-      checked={settings.log_enabled}
-      disabled={!loaded}
-      onchange={onLogToggle}
-      aria-describedby="log-note"
-    />
-    Read game log (Client.txt)
-  </label>
-  <p id="log-note" class="note">
-    Off by default. When on, exiled reads the game's log file once a second, read-only, to show your
-    character's level and the current zone. Only those lines are used; the file is never changed and nothing
-    is sent anywhere.
-  </p>
-
-  <label class="row path">
-    Client.txt path
-    <input
-      type="text"
-      bind:value={logPathInput}
-      disabled={!loaded || !settings.log_enabled}
-      onchange={onLogPath}
-      placeholder="Auto (Steam or standalone)"
-      spellcheck="false"
-      aria-describedby="log-path-note"
-    />
-  </label>
-  <p id="log-path-note" class="note">
-    Leave empty to look in the default Steam and standalone folders, or paste the full path to
-    <code>logs\Client.txt</code> in the game folder.
-  </p>
-
-  <h3 id="hotkeys-title">Hotkeys</h3>
-  <div role="group" aria-labelledby="hotkeys-title">
-    {#each HOTKEY_ACTIONS as { action, label } (action)}
-      <HotkeyField {action} {label} hotkeys={settings.hotkeys} disabled={!loaded} onsave={saveHotkeys} />
+  <h2 id="settings-title" class="sr">{t("settings.title")}</h2>
+  <nav class="grid" aria-label={t("settings.jump")}>
+    {#each SECTIONS as s (s.id)}
+      <button
+        type="button"
+        class="tile"
+        aria-current={section === s.id ? "page" : undefined}
+        onclick={() => navigate({ view: "settings", section: s.id })}
+        data-testid="settings-{s.id}"
+      >
+        <LucideIcon name={s.icon} size={24} stroke={1.75} />
+        <span>{t(s.label)}</span>
+      </button>
     {/each}
-  </div>
-  <p class="note flush">
-    Click a hotkey and press the new keys. × turns a hotkey off.
-    <button class="link" disabled={!loaded} onclick={() => saveHotkeys({ ...DEFAULT_HOTKEYS })}>Reset to defaults</button>
-  </p>
+  </nav>
 
-  <label class="row">
-    <input
-      type="checkbox"
-      checked={settings.copy_item}
-      disabled={!loaded}
-      onchange={onCopyToggle}
-      aria-describedby="copy-note"
-    />
-    Copy the item for me
-  </label>
-  <p id="copy-note" class="note">
-    On: with the mouse over an item in Path of Exile 2, the price-check hotkey makes exiled press Ctrl+C once
-    in the game, then read the clipboard once. Only when the game window is in front, only on your key press,
-    and nothing else is sent. Off: copy the item with Ctrl+C yourself, then press the hotkey. Windows only.
-  </p>
+  <div class="body" role="region" aria-label={t(SECTIONS.find((s) => s.id === section)?.label ?? "settings.section.general")}>
+    {#if section === "general"}
+      <General {...ctx} />
+    {:else if section === "hotkeys"}
+      <Hotkeys {...ctx} />
+    {:else if section === "ingame"}
+      <InGame {...ctx} />
+    {:else if section === "privacy"}
+      <Privacy {...ctx} />
+    {:else if section === "assistant"}
+      <Assistant {...ctx} />
+    {:else}
+      <About />
+    {/if}
+  </div>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-
-  <UpdateCheck />
+  <p class="saves"><LucideIcon name="check" size={18} />{t("settings.savesNow")}</p>
 </section>
 
 <style>
   .settings {
-    margin-bottom: 8px;
-    padding: 8px;
-    border: 1px solid #3b2f1f;
-    border-radius: 6px;
-    background: rgba(40, 33, 24, 0.6);
+    margin-bottom: var(--gap-2);
+    font-size: var(--fs-body);
   }
-  h3 {
-    margin: 8px 0 2px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #c8a46a;
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
-  .note.flush {
-    margin-left: 0;
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-3);
   }
-  .link {
-    padding: 0;
-    font: inherit;
-    color: #c8a46a;
-    background: none;
-    border: none;
-    text-decoration: underline;
-    cursor: pointer;
-  }
-  .link:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #c8a46a;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 4px 0;
-  }
-  .note {
-    margin: 0 0 6px 22px;
-    font-size: 11px;
-    color: #9a9080;
-  }
-  .path input {
-    flex: 1;
+  .tile {
+    flex-direction: column;
+    gap: var(--gap-1);
+    min-height: 72px;
     min-width: 0;
-    padding: 1px 4px;
-    font: inherit;
-    font-size: 11px;
-    color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+    padding: var(--gap-2) var(--gap-1);
+    font-family: var(--font-ui);
+    font-size: var(--fs-body);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text-2);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
   }
-  input[type="number"] {
-    width: 3.5em;
-    padding: 1px 4px;
-    font: inherit;
-    color: inherit;
-    background: #12100e;
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
+  .tile span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  input:disabled {
-    opacity: 0.5;
-  }
-  input:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+  .tile[aria-current="page"] {
+    color: var(--primary-strong);
+    background: linear-gradient(180deg, var(--gold-glow), var(--surface));
+    border-color: var(--primary);
   }
   .error {
-    margin: 4px 0 0;
-    font-size: 11px;
-    color: #e07a6a;
+    font-size: var(--fs-body);
   }
-  kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    padding: 0 3px;
+  .saves {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: var(--gap-4) 0 0;
+    font-size: var(--fs-secondary);
+    color: var(--good);
   }
 </style>

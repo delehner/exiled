@@ -1,0 +1,106 @@
+{
+ "language": "ja",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "ムラカレチ": "currency",
+  "ロソセ": "gem",
+  "タリホネ": "normal",
+  "ロヘキト": "magic",
+  "コソレト": "unique",
+  "ムリ": "rare"
+ },
+ "labels": {
+  "item_level": [
+   "サナフモハハミ"
+  ],
+  "quality": [
+   "卯甲",
+   "セツクヒ卯甲"
+  ],
+  "stack_size": [
+   "マフフカ戌",
+   "ヘレカヒテフコ"
+  ],
+  "corrupted": [
+   "クルレリ壬午"
+  ],
+  "mirrored": [
+   "ナマフ壬午",
+   "ナマフ乙"
+  ],
+  "unidentified": [
+   "亥辰庚"
+  ],
+  "fractured_item": [
+   "コタツナロタニケミヒ"
+  ],
+  "implicit": [
+   "癸辰トサミ",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "キコクツ",
+   "(crafted)"
+  ],
+  "fractured": [
+   "カツスムフハ",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "辰癸",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "タメルテソメナスヒラ"
+  ],
+  "suffix": [
+   "クセタスクカフロサ"
+  ],
+  "unique": [
+   "コルルヘレテテ"
+  ]
+ },
+ "classes": {
+  "マフフカ午丁ムラカレチ": "Stackable Currency",
+  "丁": "Bows",
+  "子乙": "Rings"
+ },
+ "names": {
+  "マシメミチト子乙": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "マホコミモヌココニツリ": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "庚子レルニシ": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "卯乙トクサ #": "# to maximum Life",
+  "申申未 #%": "#% to Fire Resistance",
+  "酉午寅乙 #%": "#% to Cold Resistance",
+  "壬己子 #%": "#% to Lightning Resistance",
+  "戌酉サ #": "# to Dexterity",
+  "乙未タシミメツ#%卯丙レリ": "#% increased Physical Damage",
+  "申辰巳 #": "# to Accuracy Rating",
+  "#クキ#ヒ丑ミソホヒモ申癸レリ": "Adds # to # Fire Damage",
+  "スツハモヒヒホスソ#%卯丙レリ": "#% increased Attack Speed"
+ }
+}

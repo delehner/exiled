@@ -1,9 +1,9 @@
 //! Editable trade search filters.
 //!
 //! A rare price check returns the filters its search used ([`crate::Quote::filters`]); the
-//! player can include or exclude each one, change its bounds, add item level, quality and
-//! corrupted, and search again with [`crate::Pricer::search_rare`]. The filters carry the
-//! fixed part of the search (category, rarity, base type) too, so searching again needs no
+//! player can include or exclude each one, change its bounds and the rarity, add item
+//! level, quality and corrupted, and search again with [`crate::Pricer::search_rare`]. The filters carry the
+//! fixed part of the search (category, base type) too, so searching again needs no
 //! copy of the item. Everything that comes back from the UI is validated before it becomes
 //! a request body.
 
@@ -13,6 +13,8 @@ use crate::Error;
 
 /// At most this many stat filters in one search (items have far fewer mods).
 const MAX_STATS: usize = 64;
+/// At most this many `count` groups in one search.
+const MAX_GROUPS: usize = 8;
 const MAX_ID_LEN: usize = 64;
 const MAX_BASE_TYPE_LEN: usize = 128;
 /// Bounds beyond this are typos, not searches.
@@ -27,14 +29,40 @@ pub struct TradeFilters {
     pub item_level: RangeFilter,
     /// Off by default.
     pub quality: RangeFilter,
+    /// Character level requirement (the trade site's "Level" requirement filter). Off by
+    /// default; the guide's gear progression searches with a maximum (items the character
+    /// can wear now). Missing in filters from older UIs = off.
+    #[serde(default)]
+    pub required_level: RangeFilter,
     /// Off by default.
     pub corrupted: ToggleFilter,
     /// Trade category (e.g. "accessory.ring"), from the item class. Not editable.
     pub category: Option<String>,
-    /// Not editable.
+    /// The player can change it in the editor (normal, magic, any non-unique); a unique
+    /// stays a unique.
     pub rarity: TradeRarity,
-    /// Searched base type, only for items without mods. Not editable.
+    /// Searched base type: for items without mods, uniques (name and base), and normal or
+    /// magic jewels, flasks, charms and waystones. Not editable.
     pub base_type: Option<String>,
+    /// Searched unique name (uniques only). Not editable. Missing in filters from older UIs
+    /// = none.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// "At least N of these stats" (the trade API's `count` stat group): a broadened craft
+    /// target. Missing in filters from older UIs = none.
+    #[serde(default)]
+    pub groups: Vec<GroupFilter>,
+}
+
+/// A trade `count` group: the listing needs at least `min_count` of the `stats`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroupFilter {
+    /// What the player sees ("2 of any elemental resistance").
+    pub label: String,
+    pub enabled: bool,
+    /// At least this many of the enabled stats.
+    pub min_count: u32,
+    pub stats: Vec<StatFilter>,
 }
 
 /// One trade stat filter.
@@ -51,8 +79,8 @@ pub struct StatFilter {
     pub max: Option<f64>,
 }
 
-/// An optional min/max filter (item level, quality).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// An optional min/max filter (item level, quality, required level).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct RangeFilter {
     pub enabled: bool,
     pub min: Option<f64>,
@@ -71,14 +99,20 @@ pub struct ToggleFilter {
 #[serde(rename_all = "snake_case")]
 pub enum TradeRarity {
     Normal,
+    /// A magic item with its own few mods: rares with the same mods (and more) cost more.
+    Magic,
     Nonunique,
+    /// A unique, searched by name and base.
+    Unique,
 }
 
 impl TradeRarity {
     pub(crate) fn option(self) -> &'static str {
         match self {
             Self::Normal => "normal",
+            Self::Magic => "magic",
             Self::Nonunique => "nonunique",
+            Self::Unique => "unique",
         }
     }
 }
@@ -101,11 +135,36 @@ impl TradeFilters {
                 check_bounds(stat.min, stat.max)?;
             }
         }
+        if self.groups.len() > MAX_GROUPS {
+            return invalid(format!("more than {MAX_GROUPS} stat groups"));
+        }
+        for group in &self.groups {
+            if group.stats.len() > MAX_STATS {
+                return invalid(format!("more than {MAX_STATS} stats in a group"));
+            }
+            for stat in &group.stats {
+                if !valid_id(&stat.id) {
+                    return invalid("unknown stat id".into());
+                }
+                if stat.enabled {
+                    check_bounds(stat.min, stat.max)?;
+                }
+            }
+            let enabled = group.stats.iter().filter(|s| s.enabled).count();
+            if group.enabled && (group.min_count == 0 || group.min_count as usize > enabled) {
+                return invalid(
+                    "a group needs at least one and at most as many as its stats".into(),
+                );
+            }
+        }
         if self.item_level.enabled {
             check_bounds(self.item_level.min, self.item_level.max)?;
         }
         if self.quality.enabled {
             check_bounds(self.quality.min, self.quality.max)?;
+        }
+        if self.required_level.enabled {
+            check_bounds(self.required_level.min, self.required_level.max)?;
         }
         if let Some(c) = &self.category
             && !known_category(c)
@@ -119,7 +178,8 @@ impl TradeFilters {
         {
             return invalid("invalid base type".into());
         }
-        let any_stat = self.stats.iter().any(|s| s.enabled);
+        let any_stat =
+            self.stats.iter().any(|s| s.enabled) || self.groups.iter().any(|g| g.enabled);
         if !self.stats.is_empty() && self.base_type.is_none() && !any_stat {
             return invalid("select at least one mod".into());
         }
@@ -183,6 +243,7 @@ mod tests {
                 min: None,
                 max: None,
             },
+            required_level: crate::filters::RangeFilter::default(),
             corrupted: ToggleFilter {
                 enabled: false,
                 value: false,
@@ -190,6 +251,8 @@ mod tests {
             category: Some("accessory.ring".into()),
             rarity: TradeRarity::Nonunique,
             base_type: None,
+            name: None,
+            groups: Vec::new(),
         }
     }
 

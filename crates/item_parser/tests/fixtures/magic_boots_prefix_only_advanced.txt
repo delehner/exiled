@@ -1,0 +1,12 @@
+Item Class: Boots
+Rarity: Magic
+Runner's Runeforged Leather Shoes
+--------
+Evasion Rating: 30
+--------
+Requires: Level 16, 23 Dex
+--------
+Item Level: 33
+--------
+{ Prefix Modifier "Runner's" (Tier: 6) — Speed }
+15% increased Movement Speed

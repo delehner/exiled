@@ -1,0 +1,346 @@
+# Publishes only the game-derived data, without an app release (docs/release.md,
+# "Publishing data without a release"): the crafting league bundles and the
+# build guide's passive tree data, from main, by hand or once a week. Same
+# files, same paths and same checks as the data jobs of release.yml:
+#   1. verify: the run is on refs/heads/main,
+#   2. tree-data (Linux, no secrets): regenerates the passive tree data from
+#      GGG's export pinned in data/passive-tree/manifest.json and checks it
+#      against the manifest's hashes,
+#   3. crafting-data-build (Linux, no secrets): builds every league of
+#      xtask/rules/ with `cargo run --locked -p xtask -- crafting-publish
+#      --essences fetch` (essences from GGG's patch CDN through the pinned
+#      pathofexile-dat; the game-derived data is never in git) and checks each bundle the way
+#      the app does,
+#      It also builds the item text dictionaries (`xtask item-text`, from the
+#      official trade sites' public data lists) for item text copied from a
+#      game client in another language, and the Build Planner export ids
+#      (`xtask build-export-data --check`, data/build-export/manifest.json),
+#   4. publish (Linux, environment `data`, OIDC role AWS_DATA_ROLE_ARN,
+#      nothing compiled): uploads the tree data under updates/data/ and the
+#      bundles under updates/crafting-data/ and the dictionaries under
+#      updates/data/item-text/ and the export ids under updates/data/build-export/
+#      (content-addressed, immutable),
+#      then index.json last (no-cache), and invalidates index.json.
+# Invariant (as in release.yml): no job that holds a secret or an OIDC token
+# compiles or runs project code; building happens in jobs without an
+# environment and without `id-token`.
+# The GitHub Environment `data` accepts the main branch only and holds only
+# AWS_DATA_ROLE_ARN (no signing key). Its role, in delehner/exiled-site
+# (iac/production/us-east-1/site/data-role.tf), trusts the OIDC subject
+# repo:delehner@39555258/exiled@1478021704:environment:data and can only
+# write under updates/crafting-data/ and updates/data/: never latest.json nor
+# an installer, so this workflow cannot change what installed apps update to.
+# Same inputs give the same bytes and the same names: a run without data
+# changes uploads nothing new.
+name: "App: Data"
+
+on:
+    workflow_dispatch:
+    schedule:
+        # Mondays 06:17 UTC: picks up rules merged to main since the last run.
+        - cron: "17 6 * * 1"
+
+env:
+    # Public host (ADR 0011) and the legacy host: same bucket, one distribution each. The
+    # bucket is named after the legacy host.
+    SITE_HOSTNAME: exiledoverlay.com
+    LEGACY_SITE_HOSTNAME: exiled.denilsonlehner.com
+    AWS_REGION: us-east-1
+
+permissions:
+    contents: read
+
+# One data publication at a time; a newer run waits, never cancels.
+concurrency:
+    group: data
+    cancel-in-progress: false
+
+jobs:
+    verify:
+        name: Verify ref
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Only main
+              run: |
+                  # The `data` environment refuses other refs too; failing here
+                  # skips the builds.
+                  if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+                    echo "::error::Data is published from main only (this run is on ${GITHUB_REF})."
+                    exit 1
+                  fi
+
+    tree-data:
+        name: Generate passive tree data
+        needs: verify
+        runs-on: ubuntu-latest
+        # No environment, no secrets, no OIDC token: it compiles and runs code.
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+              with:
+                  toolchain: stable
+
+            - name: Generate and verify
+              run: |
+                  # The app only uses a file whose SHA-256 matches the manifest
+                  # compiled into it; the generator refuses an export or an
+                  # output that does not match (crates/guide/src/bin/gen-passive-tree.rs).
+                  MANIFEST=data/passive-tree/manifest.json
+                  REPO=$(jq -r .source.repository "${MANIFEST}")
+                  COMMIT=$(jq -r .source.commit "${MANIFEST}")
+                  SOURCE_PATH=$(jq -r .source.path "${MANIFEST}")
+                  mkdir -p tree-input tree-data
+                  curl -sSfL --max-time 120 -o tree-input/data.json \
+                    "${REPO/github.com/raw.githubusercontent.com}/${COMMIT}/${SOURCE_PATH}"
+                  cargo run --locked --release -p guide --bin gen-passive-tree -- \
+                    --input tree-input/data.json --check --manifest "${MANIFEST}" --out-dir tree-data
+                  cp "${MANIFEST}" tree-data/
+                  ls -la tree-data
+
+            - name: Upload tree data artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: tree-data
+                  path: tree-data/
+                  if-no-files-found: error
+                  retention-days: 7
+
+    crafting-data-build:
+        name: Build crafting league data
+        needs: verify
+        runs-on: ubuntu-latest
+        # No environment, no secrets, no OIDC token: it compiles and runs
+        # xtask (Cargo build scripts), downloads the pinned RePoE export and
+        # runs the pinned pathofexile-dat (npx) to export the essence tables
+        # from GGG's patch CDN (`--essences fetch`, into the xtask cache).
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+              with:
+                  toolchain: stable
+
+            # xtask installs pathofexile-dat from xtask/dat/package-lock.json
+            # (npm ci --ignore-scripts) and runs it with npx --no-install.
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 22
+
+            # --essences fetch fails the build when the tables yield no essences.
+            - name: Build bundles
+              run: |
+                  cargo run --locked --package xtask -- crafting-publish --out crafting-data --essences fetch
+                  cat crafting-data/index.json
+
+            - name: Build item text dictionaries
+              # The trade sites may refuse a CI runner: the crafting data is
+              # published anyway, and the app keeps the dictionaries it has.
+              continue-on-error: true
+              run: |
+                  # From the official trade sites' public data lists and the
+                  # game's own ClientStrings/ItemClasses tables (GGG's patch CDN,
+                  # via npx pathofexile-dat; Node is on the runner image). Game
+                  # text, never in git; one file per client language. Without the
+                  # tables, the trade sites' labels alone.
+                  cargo run --locked --package xtask -- item-text --out item-text --dat fetch \
+                      || cargo run --locked --package xtask -- item-text --out item-text
+                  cat item-text/index.json
+
+            - name: Build the Build Planner export ids
+              # GGG's patch CDN may stop serving the pinned patch: the rest is
+              # published anyway, and the app keeps the file it has.
+              continue-on-error: true
+              run: |
+                  # Gem, ascendancy, inventory and unique ids of the patch pinned in
+                  # data/build-export/manifest.json (GGG's patch CDN through the
+                  # pinned pathofexile-dat). --check: only the exact file the
+                  # manifest compiled into the app names is kept.
+                  cargo run --locked --package xtask -- build-export-data --out build-export --check
+                  cp data/build-export/manifest.json build-export/
+                  ls -la build-export
+
+            - name: Upload crafting data artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: crafting-data
+                  path: crafting-data/
+                  if-no-files-found: error
+                  retention-days: 7
+
+            - name: Upload build export artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: build-export
+                  path: build-export/
+                  if-no-files-found: warn
+                  retention-days: 7
+
+            - name: Upload item text artifact
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: item-text
+                  path: item-text/
+                  if-no-files-found: warn
+                  retention-days: 7
+
+    publish:
+        name: Publish data
+        needs: [tree-data, crafting-data-build]
+        runs-on: ubuntu-latest
+        environment: data
+        permissions:
+            id-token: write
+            contents: read
+        # Downloads the artifacts and runs the AWS CLI only; nothing is built
+        # or checked out here.
+        steps:
+            - name: Download tree data artifact
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: tree-data
+                  path: tree-data
+
+            - name: Download crafting data artifact
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: crafting-data
+                  path: crafting-data
+
+            - name: Download item text artifact
+              continue-on-error: true
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: item-text
+                  path: item-text
+
+            - name: Download build export artifact
+              continue-on-error: true
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: build-export
+                  path: build-export
+
+            - name: Check artifacts
+              run: |
+                  TREE_FILE=$(jq -er .file tree-data/manifest.json) || {
+                    echo "::error::tree-data/manifest.json is missing or names no file."
+                    exit 1
+                  }
+                  [ -s "tree-data/${TREE_FILE}" ] || {
+                    echo "::error::tree-data/${TREE_FILE} is missing."
+                    exit 1
+                  }
+                  jq -e '.leagues | type == "array"' crafting-data/index.json > /dev/null || {
+                    echo "::error::crafting-data/index.json is missing or has no leagues list."
+                    exit 1
+                  }
+                  echo "TREE_FILE=${TREE_FILE}" >> "$GITHUB_ENV"
+
+            - name: Check data role
+              env:
+                  AWS_DATA_ROLE_ARN: ${{ secrets.AWS_DATA_ROLE_ARN }}
+              run: |
+                  if [ -z "${AWS_DATA_ROLE_ARN}" ]; then
+                    echo "::error::Secret AWS_DATA_ROLE_ARN of the data environment is not set (value: the data role ARN from delehner/exiled-site; docs/release.md)."
+                    exit 1
+                  fi
+
+            - name: Configure AWS credentials
+              uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+              with:
+                  role-to-assume: ${{ secrets.AWS_DATA_ROLE_ARN }}
+                  aws-region: ${{ env.AWS_REGION }}
+
+            - name: Resolve targets
+              run: |
+                  DEPLOYMENT_BUCKET="${AWS_REGION}-${LEGACY_SITE_HOSTNAME}"
+                  # Two distributions serve the same bucket (ADR 0011): the legacy host's and the
+                  # public host's. Both need the invalidation.
+                  DISTRIBUTION_IDS=""
+                  for host in "${LEGACY_SITE_HOSTNAME}" "${SITE_HOSTNAME}"; do
+                    id=$(aws cloudfront list-distributions \
+                      --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${host}')].Id | [0]" \
+                      --output text)
+                    if [ -z "${id}" ] || [ "${id}" = "None" ]; then
+                      echo "::error::No CloudFront distribution with alias ${host}. Deploy the site (delehner/exiled-site) first."
+                      exit 1
+                    fi
+                    DISTRIBUTION_IDS="${DISTRIBUTION_IDS} ${id}"
+                  done
+                  {
+                    echo "DEPLOYMENT_BUCKET=${DEPLOYMENT_BUCKET}"
+                    echo "DISTRIBUTION_IDS=${DISTRIBUTION_IDS# }"
+                  } >> "$GITHUB_ENV"
+
+            - name: Upload to S3
+              run: |
+                  # Every file but index.json is named by its hash: uploading
+                  # one again is harmless, and cached copies never go stale.
+                  # index.json last, so it never names a bundle that is not
+                  # there yet.
+                  aws s3 cp "tree-data/${TREE_FILE}" "s3://${DEPLOYMENT_BUCKET}/updates/data/passive-tree/${TREE_FILE}" \
+                    --content-type "application/json" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp crafting-data "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data" \
+                    --recursive --exclude "index.json" \
+                    --content-type "application/json" \
+                    --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp crafting-data/index.json "s3://${DEPLOYMENT_BUCKET}/updates/crafting-data/index.json" \
+                    --content-type "application/json" \
+                    --cache-control "no-cache, max-age=0, must-revalidate"
+                  # Item text dictionaries: same layout (files by hash, index last).
+                  if ! jq -e '.languages | type == "array"' item-text/index.json > /dev/null 2>&1; then
+                    echo "::warning::No item text dictionaries in this run (the trade sites were not reachable); the published ones stay."
+                  else
+                    aws s3 cp item-text "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text" \
+                      --recursive --exclude "index.json" \
+                      --content-type "application/json" \
+                      --cache-control "public, max-age=31536000, immutable"
+                    aws s3 cp item-text/index.json "s3://${DEPLOYMENT_BUCKET}/updates/data/item-text/index.json" \
+                      --content-type "application/json" \
+                      --cache-control "no-cache, max-age=0, must-revalidate"
+                  fi
+                  # Build Planner export ids: one file named by its hash.
+                  EXPORT_FILE=$(jq -er .file build-export/manifest.json 2>/dev/null) || EXPORT_FILE=""
+                  if [ -n "${EXPORT_FILE}" ] && [ -s "build-export/${EXPORT_FILE}" ]; then
+                    aws s3 cp "build-export/${EXPORT_FILE}" "s3://${DEPLOYMENT_BUCKET}/updates/data/build-export/${EXPORT_FILE}" \
+                      --content-type "application/json" \
+                      --cache-control "public, max-age=31536000, immutable"
+                  else
+                    echo "::warning::No Build Planner export ids in this run; the published file stays."
+                  fi
+
+            - name: Invalidate index.json
+              run: |
+                  for id in ${DISTRIBUTION_IDS}; do
+                    aws cloudfront create-invalidation \
+                      --distribution-id "${id}" \
+                      --paths "/updates/crafting-data/index.json" "/updates/data/item-text/index.json" \
+                      --query 'Invalidation.Id' --output text
+                  done
+
+            - name: Summary
+              run: |
+                  {
+                    echo "### Data published from main (${GITHUB_SHA})"
+                    echo ""
+                    echo "Passive tree: https://${SITE_HOSTNAME}/updates/data/passive-tree/${TREE_FILE}"
+                    echo ""
+                    echo "Crafting index: https://${SITE_HOSTNAME}/updates/crafting-data/index.json"
+                    echo ""
+                    echo '```json'
+                    cat crafting-data/index.json
+                    echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"

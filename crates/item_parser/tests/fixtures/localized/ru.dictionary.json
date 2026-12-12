@@ -1,0 +1,108 @@
+{
+ "language": "ru",
+ "realm": "international",
+ "supported": true,
+ "rarities": {
+  "Зузуби": "currency",
+  "Весулипив": "magic",
+  "Симозу": "gem",
+  "Ланасал": "normal",
+  "Песиде": "rare",
+  "Ругуретезо": "unique"
+ },
+ "labels": {
+  "item_level": [
+   "Зигукег кузазуре"
+  ],
+  "quality": [
+   "Мигепуре",
+   "Мигепуре кузазуре"
+  ],
+  "stack_size": [
+   "Газоло кидаго"
+  ],
+  "corrupted": [
+   "Гопувонузе",
+   "Норенимегаба"
+  ],
+  "mirrored": [
+   "Тимараке",
+   "Сасанавунунаг"
+  ],
+  "unidentified": [
+   "Ликисугана"
+  ],
+  "fractured_item": [
+   "Голопемугу керутиб"
+  ],
+  "implicit": [
+   "Демидокемев дукузота",
+   "(implicit)"
+  ],
+  "rune": [
+   "(rune)"
+  ],
+  "enchant": [
+   "(enchant)"
+  ],
+  "crafted": [
+   "Деганоделал",
+   "(crafted)"
+  ],
+  "fractured": [
+   "Бовозубобу",
+   "(fractured)"
+  ],
+  "desecrated": [
+   "Радувиназе",
+   "(desecrated)"
+  ],
+  "augmented": [
+   "(augmented)"
+  ],
+  "unmet": [
+   "(unmet)"
+  ],
+  "prefix": [
+   "Доломог"
+  ],
+  "suffix": [
+   "Мукисар"
+  ],
+  "unique": [
+   "Сиказонупе дукузота"
+  ]
+ },
+ "classes": {
+  "зузуби": "Stackable Currency",
+  "вивазо": "Rings",
+  "касети": "Rings",
+  "леп": "Bows",
+  "кисо": "Bows"
+ },
+ "names": {
+  "Касети вев самесосе": {
+   "en": "Sapphire Ring",
+   "kind": "base"
+  },
+  "Гезумадев леп": {
+   "en": "Dualstring Bow",
+   "kind": "base"
+  },
+  "Судаг лисеперосе": {
+   "en": "Exalted Orb",
+   "kind": "currency"
+  }
+ },
+ "stats": {
+  "# зип розумоток таговени": "# to maximum Life",
+  "#% зип кузогирозунок сого": "#% to Fire Resistance",
+  "#% зип кузогирозунок тосипи": "#% to Cold Resistance",
+  "#% зип кузогирозунок кегаби": "#% to Lightning Resistance",
+  "# зип мотагасу": "# to Dexterity",
+  "#% заканапове ватабаренис латем": "#% increased Physical Damage",
+  "# зип никокосе": "# to Accuracy Rating",
+  "гибонокик сир # кев # латем сир зуру": "Adds # to # Fire Damage",
+  "#% дамосотуд гасегале ведоб": "#% increased Attack Speed"
+ }
+}

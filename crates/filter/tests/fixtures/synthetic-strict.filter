@@ -1,0 +1,42 @@
+#===============================================================================================================
+# SYNTHETIC TEST FILTER - written for exiled's tests, not a real filter and not derived from any author's work.
+#===============================================================================================================
+# VERSION:  0.0.1
+# TYPE:     2-SEMI-STRICT
+# STYLE:    DEFAULT
+# AUTHOR:   nobody
+#
+# [[0100]] CURRENCY
+#
+Show # %D7 $type->currency $tier->t1
+	Class == "Stackable Currency"
+	BaseType == "Fake Orb" "Other Fake Orb"
+	SetFontSize 45
+	SetTextColor 255 0 0 255
+	SetBorderColor 255 0 0
+	SetBackgroundColor 255 255 255 255
+	PlayAlertSound 6 300
+	MinimapIcon 0 Red Star
+	PlayEffect Red
+
+# [[0200]] DECORATORS
+Show
+    Rarity Rare
+    ItemLevel >= 82
+    Quality > 0
+    Sockets >= 3
+    Corrupted False
+    HasExplicitMod >=2 "Fake Mod" "Another"
+    Continue # keeps looking
+
+Hide # junk
+	Rarity <= Magic
+	AreaLevel >= 65
+	SetFontSize 18
+
+Import "extra.filter" Optional
+Minimal
+	Class == "Flasks"
+Show
+	Class "Unknown Class Syntax" ???
+	SomethingNewInTheNextPatch 1 2 3

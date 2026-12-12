@@ -58,7 +58,7 @@ The string `Client.txt` does not appear on the page. The community macro guide (
   - `GET /{realm}/Leagues/{leagueName}/Uniques/ByCategory`
   - `GET /{realm}/Leagues/{leagueName}/Items`, `/Items/{itemId}`, `/Items/Categories`, `/Items/{itemId}/History`, `/Items/PriceHistory`
   - `GET /{realm}/Leagues/{leagueName}/ExchangeSnapshot`, `/SnapshotPairs`, `/ReferenceCurrencies`
-- exiled already complies: `crates/pricing/src/lib.rs` sends `User-Agent: exiled/<version> (+https://exiled.denilsonlehner.com)` and caches per league. Remaining courtesy: show "Prices: poe2scout" in the UI.
+- exiled already complies: `crates/pricing/src/lib.rs` sends `User-Agent: exiled/<version> (+https://exiledoverlay.com)` and caches per league. Remaining courtesy: show "Prices: poe2scout" in the UI.
 
 ### poe.ninja
 
@@ -68,7 +68,7 @@ The string `Client.txt` does not appear on the page. The community macro guide (
   - no versioning and no SLA; breaking changes without notice.
 - PoE 2 paths seen in third-party docs (e.g. https://github.com/Davenads/poeninjaAPI-2025): `https://poe.ninja/poe2/api/economy/...` (leagues, exchange overview). One third-party repo claims a limit of 12 requests / 5 minutes (**Unconfirmed**).
 - No terms, attribution or User-Agent rule found (**Unconfirmed**).
-- Decision: poe2scout is the single price source; poe.ninja is not used. Revisit only after a human reads https://poe.ninja/docs/api in a browser.
+- Decision (superseded by ADR 0011): poe2scout was the single price source. Revisit only after a human reads https://poe.ninja/docs/api in a browser.
 
 ## 3. GGG OAuth app registration
 

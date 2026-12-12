@@ -1,26 +1,101 @@
 <script lang="ts">
+  import Hint from "./Hint.svelte";
+  import { textOf, type RustText } from "./i18n/text";
+  import { formatDate, t } from "./i18n/index.svelte";
+  import Rich from "./i18n/Rich.svelte";
+  import { slotName } from "./i18n/names";
   import { currentHotkeys } from "./hotkeys.svelte";
   // The imported Path of Building (PoE 2) build: paste the export code, see the class,
   // skills and items per slot, and price it (BuildCostPanel). The code is pasted by the
   // player (Ctrl+V in the text box); build site links are not opened.
   import { invoke } from "@tauri-apps/api/core";
+  import { track } from "./telemetry";
   import { SETTINGS_EVENT, type BuildSummary, type Settings } from "./types";
   import BuildCostPanel from "./BuildCostPanel.svelte";
+  import CapturePanel from "./CapturePanel.svelte";
+  import TreeLive from "./TreeLive.svelte";
+  import GearCompare from "./GearCompare.svelte";
+  import BuildEditsList from "./BuildEditsList.svelte";
+  import BuildExportActions from "./BuildExportActions.svelte";
+  import type { EquippedItem } from "./types";
+  import { gear, refreshGear } from "./gear.svelte";
+  import { buildForActive, sortSources, type BuildSource } from "./buildLink";
+  import { activeProfile } from "./logCharacter";
   import { navigate } from "./nav.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import IconAction from "./ui/IconAction.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
 
-  let { clickThrough, onopensettings }: { clickThrough: boolean; onopensettings: () => void } = $props();
+  // Personagem's sub-tabs (change overlay-ia-personagem-hub): `build` is Build (the code, the
+  // tree, the skills, the local edits, the exports), `gear` is Equip. (the paper doll with the
+  // prices, the comparison and the captured gear; a running capture shows here). `slot`: the slot
+  // to open in Equip. (a click on Resumo's doll). The neutral state is CharacterTab's chooser.
+  let {
+    clickThrough,
+    onopensettings,
+    part,
+    slot = null,
+  }: { clickThrough: boolean; onopensettings: () => void; part: "build" | "gear"; slot?: string | null } = $props();
 
-  let build = $state<BuildSummary | null>(null);
+  // What get_build returned; rendered only through `build` (its owner must be the active profile).
+  let received = $state<BuildSummary | null>(null);
+  // Never another character's build (change character-profiles): the payload's owner is checked.
+  const active = $derived(gear.info?.active ?? null);
+  const build = $derived(buildForActive(received, active));
   let loaded = $state(false);
   let importing = $state(false);
   let changing = $state(false);
   let code = $state("");
   let error = $state<string | null>(null);
   let tradeEnabled = $state(false);
+  // Each profile has its own build (change character-profiles). Another character's build is only
+  // reachable through the explicit "copy a build from another character" click, never offered.
+  let sources = $state<BuildSource[] | null>(null);
+  function loadSources() {
+    invoke<BuildSource[]>("list_builds")
+      .then((c) => (sources = sortSources(c)))
+      .catch((e: unknown) => (error = String(e)));
+  }
+  // A guided gear capture is running: the capture panel has the slot grid then.
+  const capturing = $derived(gear.info?.session != null);
+  // The build shown follows the gear in use: a capture or another character changes it.
+  const gearKey = $derived.by(() => {
+    const info = gear.info;
+    const a = info?.characters.find((c) => c.name === info.active);
+    return `${info?.active ?? ""}:${a?.updated_at ?? 0}`;
+  });
+  let gearSeen: string | null = null;
+  $effect(() => {
+    const key = gearKey;
+    if (gearSeen !== null && gearSeen !== key) {
+      sources = null;
+      invoke<BuildSummary | null>("get_build")
+        .then((b) => (received = b))
+        .catch((e: unknown) => (error = String(e)));
+    }
+    gearSeen = key;
+  });
+  // Gear captured without a Path of Building code: the passive tree and skills are still to import.
+  const hasCode = $derived(gear.info?.has_code ?? true);
+  // With an imported build and captured gear, both sets are kept side by side: the build's items,
+  // the character's current ones, and their comparison.
+  type Mode = "build" | "gear" | "compare";
+  let mode = $state<Mode>("build");
+  const hasGear = $derived(hasCode && !!gear.info?.active);
+  const shownMode = $derived<Mode>(hasGear ? mode : "build");
+  let current = $state<EquippedItem[]>([]);
+  $effect(() => {
+    void gearKey;
+    if (!hasGear) return;
+    invoke<EquippedItem[]>("get_current_equipment")
+      .then((e) => (current = e))
+      .catch((e) => console.warn("could not read the current gear", e));
+  });
 
   $effect(() => {
     invoke<BuildSummary | null>("get_build")
-      .then((b) => (build = b))
+      .then((b) => (received = b))
       .catch((e: unknown) => (error = String(e)))
       .finally(() => (loaded = true));
     invoke<Settings>("get_settings")
@@ -37,11 +112,17 @@
     importing = true;
     error = null;
     try {
-      build = await invoke<BuildSummary>("import_build", { code });
+      const kind = /^https?:\/\//i.test(code.trim()) ? "link" : "pob_code";
+      received = await invoke<BuildSummary>("import_build", { code });
+      track({ type: "build_imported", source: kind });
       code = "";
       changing = false;
+      sources = null;
+      void refreshGear();
     } catch (e: unknown) {
-      error = String(e);
+      track({ type: "error_shown", code: "build_import" });
+      const err = e as { message?: string; text?: RustText | null } | string;
+      error = typeof err === "object" && err?.message ? textOf(err.text, err.message) : String(e);
     } finally {
       importing = false;
     }
@@ -51,176 +132,237 @@
     error = null;
     try {
       await invoke("clear_build");
-      build = null;
+      received = null;
       changing = false;
+      sources = null;
+      void refreshGear();
     } catch (e: unknown) {
       error = String(e);
     }
   }
 
-  const header = $derived(
-    build ? [build.class_name, build.ascendancy, build.level ? `level ${build.level}` : null].filter(Boolean).join(" · ") : "",
-  );
+  // The player copies another character's build onto the active profile (explicit click only).
+  async function copyFrom(id: string) {
+    error = null;
+    try {
+      received = await invoke<BuildSummary | null>("choose_build", { id });
+      changing = false;
+      sources = null;
+      void refreshGear();
+    } catch (e: unknown) {
+      error = String(e);
+    }
+  }
+  const profile = $derived(activeProfile(gear.info));
 </script>
 
 <section class="build" aria-labelledby="build-title">
-  <h2 id="build-title">Build</h2>
+  <h2 id="build-title" class="sr-only">{part === "gear" ? t("shell.sub.gear") : t("app.tab.build")}</h2>
 
   {#if !loaded}
-    <p class="muted">Loading…</p>
-  {:else if !build || changing}
-    <label for="pob-code" class="muted">
-      Paste a Path of Building (PoE 2) export code (Import/Export Build → Copy). Links such as pobb.in or poe.ninja are not
-      opened: paste the code itself.
-    </label>
-    <textarea
-      id="pob-code"
-      bind:value={code}
-      rows="4"
-      spellcheck="false"
-      autocomplete="off"
-      placeholder="eNrtfVlz4ziS..."
-      disabled={clickThrough || importing}
-    ></textarea>
-    <div class="actions">
-      <button class="primary" onclick={importCode} disabled={clickThrough || importing || !code.trim()}>
-        {importing ? "Importing…" : "Import"}
-      </button>
-      {#if build}<button onclick={() => (changing = false)}>Back</button>{/if}
-    </div>
-    {#if clickThrough}
-      <p class="muted">Click-through is on: {#if currentHotkeys.click_through}press <kbd>{currentHotkeys.click_through}</kbd> (or open the overlay from the tray) to paste{:else}open the overlay from the tray to paste{/if}.</p>
+    <p class="muted">{t("common.loading")}</p>
+  {:else if !active}
+    <!-- The neutral state is the chooser's (CharacterTab): nothing from any profile here. -->
+  {:else if part === "build"}
+    {#if !capturing && !hasCode}
+      <p class="muted" role="status">{t("build.empty", { name: active })}</p>
     {/if}
-  {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if !build || changing || (capturing && !hasCode)}
+      <label for="pob-code" class="lbl-code">
+        {t("build.paste.short")} <Hint tip={t("build.paste")} />
+      </label>
+      <textarea
+        id="pob-code"
+        bind:value={code}
+        rows="4"
+        spellcheck="false"
+        autocomplete="off"
+        placeholder="eNrtfVlz4ziS..."
+        disabled={clickThrough || importing}
+      ></textarea>
+      <div class="actions">
+        <button class="x-btn" onclick={importCode} disabled={clickThrough || importing || !code.trim()}>
+          <LucideIcon name="arrow-down-to-line" size={20} />{importing ? t("build.importing") : t("build.import")}
+        </button>
+        {#if build}<IconAction icon="back" label={t("app.back")} onclick={() => (changing = false)} />{/if}
+      </div>
+      {#if !profile?.has_build}
+        {#if sources === null}
+          <button class="x-chip copy" onclick={loadSources} disabled={clickThrough}><LucideIcon name="copy" size={18} />{t("build.copy")}</button>
+        {:else}
+          <section class="saved" aria-label={t("build.copy")}>
+            <p class="muted">{t("build.copy")}</p>
+            {#if sources.length === 0}<p class="muted">{t("build.copy.empty")}</p>{/if}
+            <ul>
+              {#each sources as o (o.id)}
+                <li>
+                  <span class="lbl">{o.label ?? "?"}</span>
+                  <span class="tag">{o.archived && !o.owner ? t("build.copy.archived") : o.owner}{o.archived && o.owner ? ` · ${t("build.copy.archived")}` : ""} · {o.league ?? t("build.copy.noLeague")} · {formatDate(o.saved_at * 1000)}</span>
+                  <button class="x-chip" onclick={() => copyFrom(o.id)} disabled={clickThrough}>{t("build.copy.use")}</button>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+      {/if}
+      {#if clickThrough}
+        <p class="note"><Chip tone="info" glyph="◌">{t("common.clickThrough.short")}</Chip> <Hint name={t("common.moreInfo")}>{#if currentHotkeys.click_through}<Rich text={t("build.clickThroughKey")}>{#snippet key()}<kbd>{currentHotkeys.click_through}</kbd>{/snippet}</Rich>{:else}{t("build.clickThroughTray")}{/if}</Hint></p>
+      {/if}
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  {#if build && !changing}
-    <p class="head">{header || "Unknown class"}</p>
-    {#if build.main_skill}<p class="muted">Main skill: <span class="skill">{build.main_skill}</span></p>{/if}
-    <div class="actions">
-      <button onclick={() => (changing = true)}>Change build</button>
-      <button onclick={clear}>Remove</button>
-    </div>
+    {#if build && !changing}
+      <header class="x-card who">
+        <div class="id">
+          <p class="head">{[build.class_name, build.ascendancy].filter(Boolean).join(" · ") || t("build.unknownClass")}</p>
+          <p class="pills">
+            {#if build.level}<span class="x-badge">{t("build.level", { level: build.level })}</span>{/if}
+            {#if build.main_skill}<span class="x-badge gold" title={t("build.main")}><LucideIcon name="sparkles" size={16} />{build.main_skill}</span>{/if}
+          </p>
+        </div>
+        <span class="acts">
+          {#if hasCode}
+            <IconAction icon="swap" label={t("build.change")} onclick={() => (changing = true)} />
+            <ConfirmAction label={t("build.remove")} testid="remove-build" onconfirm={clear} />
+          {:else}
+            <IconAction icon="tree" label={t("gear.treeImport")} onclick={() => (changing = true)} />
+          {/if}
+        </span>
+      </header>
 
-    <details>
-      <summary>Skills ({build.skill_groups.length} groups)</summary>
-      <ul class="groups">
-        {#each build.skill_groups as group}
-          <li class:main={group.main} class:off={!group.enabled}>
-            <span class="skill">{group.skills.join(", ") || group.label || "—"}</span>
-            {#if group.main}<span class="tag">main</span>{/if}
-            {#if group.slot}<span class="tag">{group.slot}</span>{/if}
-            {#if group.supports.length}<span class="supports">{group.supports.join(", ")}</span>{/if}
-          </li>
-        {/each}
-      </ul>
-    </details>
+      {#if hasCode}{#key `${gearKey}:${build.class_name}:${build.main_skill}`}<BuildExportActions {clickThrough} />{/key}{/if}
+      {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
-    <details open>
-      <summary>Items ({build.equipment.length})</summary>
-      <ul class="items">
-        {#each build.equipment as eq (eq.item_id)}
-          <li>
-            <span class="slot">{eq.slots.join(" / ")}</span>
-            <span class="name {eq.item?.rarity ?? ''}">{eq.name}</span>
-            {#if eq.item?.name && eq.item.base_type}<span class="base">{eq.item.base_type}</span>{/if}
-            <span class="links">
-              <button class="link" onclick={() => navigate({ view: "upgrades", slot: eq.slots[0] })}>Upgrades</button>
-              {#if eq.item && eq.item.rarity !== "unique"}
-                <button class="link" onclick={() => navigate({ view: "craft", target: { kind: "slot", slot: eq.slots[0] } })}
-                  >Craft</button
-                >
-              {/if}
-            </span>
-          </li>
-        {/each}
-      </ul>
-    </details>
+      <details>
+        <summary>{t("build.skills", { count: build.skill_groups.length })}</summary>
+        <ul class="groups">
+          {#each build.skill_groups as group}
+            <li class:main={group.main} class:off={!group.enabled}>
+              <Chip tone={group.main ? "info" : "neutral"} glyph={group.main ? "★" : ""}>{group.skills.join(", ") || group.label || "—"}</Chip>
+              {#if group.slot}<span class="tag">{slotName(group.slot)}</span>{/if}
+              {#each group.supports as sup}<Chip tone="magic">{sup}</Chip>{/each}
+            </li>
+          {/each}
+        </ul>
+      </details>
 
-    <BuildCostPanel {clickThrough} {tradeEnabled} {onopensettings} />
+      <BuildEditsList {clickThrough} />
+    {/if}
+  {:else}
+    <!-- Equip.: a running capture first; else the doll with prices, then the captured gear. -->
+    {#if capturing && !changing}<CapturePanel {clickThrough} onimporttree={() => navigate({ view: "character", tab: "build" })} />{/if}
+    {#if !build && !capturing}
+      <p class="x-card none">
+        <span>{t("upgrades.noBuildShort")}</span>
+        <button type="button" class="x-chip" onclick={() => navigate({ view: "character", tab: "build" })}><LucideIcon name="file-text" size={18} />{t("upgrades.openBuild")}</button>
+      </p>
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if build && !capturing}
+      {#if hasGear}
+        <div class="x-seg modes" role="group" aria-label={t("cmp.modes")}>
+          {#each ["build", "gear", "compare"] as const as m}
+            <button type="button" aria-pressed={shownMode === m} onclick={() => (mode = m)}>{t(`cmp.mode.${m}`)}</button>
+          {/each}
+        </div>
+      {/if}
+      {#if shownMode === "compare"}
+        {#key gearKey}<GearCompare />{/key}
+      {:else}
+        {#key `${gearKey}:${shownMode}`}
+          <BuildCostPanel
+            equipment={shownMode === "gear" ? current : build.equipment}
+            set={shownMode === "gear" ? "gear" : "build"}
+            {clickThrough}
+            {tradeEnabled}
+            {onopensettings}
+            initialSlot={slot}
+          />
+        {/key}
+      {/if}
+    {/if}
+    {#if !capturing}
+      <CapturePanel {clickThrough} onimporttree={() => navigate({ view: "character", tab: "build" })} />
+    {/if}
   {/if}
 </section>
 
 <style>
+  #pob-code {
+    font: var(--fs-xs) / 1.35 var(--font-mono);
+  }
   .build {
     margin-bottom: 8px;
   }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 13px;
-    color: #c8a46a;
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
-  .muted {
+  .lbl-code {
     display: block;
-    margin: 4px 0;
-    font-size: 11px;
-    color: #9a9080;
+    margin: 0 0 var(--gap-2);
+    font-size: var(--fs-body);
+    color: var(--text-2);
+  }
+  .none {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-2);
+  }
+  .none .x-chip,
+  .copy {
+    min-height: var(--tap);
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: var(--space-2) 0;
+  }
+  .id {
+    flex: 1;
+    min-width: 0;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    align-self: flex-start;
+    gap: 2px;
   }
   .head {
-    margin: 2px 0;
-    font-size: 14px;
-    font-weight: 600;
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    font-weight: 700;
+    color: var(--heading-fg);
   }
-  textarea {
-    box-sizing: border-box;
-    width: 100%;
-    margin: 4px 0;
-    padding: 4px;
-    font: 11px/1.3 ui-monospace, monospace;
-    color: #e8e2d6;
-    background: #1f1b16;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    resize: vertical;
-    user-select: text;
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 0;
   }
-  textarea:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 0;
+  .groups li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
   }
   .actions {
     display: flex;
     gap: 6px;
     margin: 6px 0;
   }
-  button {
-    padding: 2px 8px;
-    font: inherit;
-    font-size: 12px;
-    color: #e8e2d6;
-    background: #2a231a;
-    border: 1px solid #5c4a32;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  button.primary {
-    color: #c8a46a;
-    background: #3b2f1f;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
-  }
-  .error {
-    margin: 4px 0;
-    font-size: 11px;
-    color: #e07a6a;
-  }
   details {
     margin: 6px 0;
-    font-size: 12px;
-  }
-  summary {
-    cursor: pointer;
-    color: #c8a46a;
-  }
-  summary:focus-visible {
-    outline: 2px solid #c8a46a;
-    outline-offset: 1px;
+    font-size: var(--fs-sm);
   }
   ul {
     list-style: none;
@@ -233,47 +375,23 @@
   .groups li.off {
     opacity: 0.5;
   }
-  .groups li.main .skill {
-    color: #c8a46a;
+  .copy {
+    margin: 4px 0;
   }
-  .skill {
-    font-weight: 600;
+  .saved li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
   }
-  .supports,
-  .base {
-    display: block;
-    font-size: 10px;
-    color: #7d7466;
+  .saved .lbl {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .tag {
-    font-size: 9px;
+    font-size: var(--ui-detail-fs);
     margin-left: 4px;
-    padding: 0 4px;
-    border-radius: 3px;
-    background: #3b2f1f;
-    color: #9a9080;
-  }
-  .slot {
-    display: block;
-    font-size: 9px;
-    color: #7d7466;
-  }
-  .links {
-    display: flex;
-    gap: 4px;
-    margin-top: 2px;
-  }
-  button.link {
-    padding: 0 6px;
-    font-size: 10px;
-    color: #c8a46a;
-  }
-  .name.rare { color: #e6d46a; }
-  .name.unique { color: #c9783a; }
-  .name.magic { color: #8888ff; }
-  kbd {
-    border: 1px solid #5c4a32;
-    border-radius: 3px;
-    padding: 0 3px;
+    color: var(--ui-detail);
   }
 </style>

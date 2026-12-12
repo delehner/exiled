@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="fire" cx="70%" cy="78%" r="40%"><stop offset="0" stop-color="#ffb347"/><stop offset=".35" stop-color="#8a3a12"/><stop offset="1" stop-color="#1a1d1a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sky" cx="20%" cy="10%" r="70%"><stop offset="0" stop-color="#7d8f8a"/><stop offset="1" stop-color="#1c2422"/></radialGradient>
+  </defs>
+  <rect width="480" height="720" fill="url(#sky)"/>
+  <path d="M0 520 L80 470 L160 500 L260 430 L340 480 L480 440 L480 720 L0 720Z" fill="#2a2620"/>
+  <rect width="480" height="720" fill="url(#fire)"/>
+  <circle cx="110" cy="610" r="40" fill="#e8e0c8" opacity=".35"/>
+</svg>

@@ -59,13 +59,89 @@ fn rare_bow_advanced() {
 }
 
 #[test]
-fn magic_item_keeps_full_name_as_base() {
+fn magic_item_advanced_splits_name_and_base() {
     let item = parse(&fixture("magic_mace_advanced")).unwrap();
     assert_eq!(item.rarity, Rarity::Magic);
-    assert_eq!(item.name, None);
-    assert_eq!(item.base_type, "Humming Forge Maul of the Bear");
+    assert_eq!(item.name.as_deref(), Some("Humming Forge Maul of the Bear"));
+    assert_eq!(item.base_type, "Forge Maul");
     assert_eq!(item.modifiers.len(), 2);
     assert_eq!(item.modifiers[1].lines[0].template, "+# to Strength");
+}
+
+/// The item of the bug report: a magic pair of gloves, prefix and suffix around the base.
+#[test]
+fn magic_gloves_advanced_have_their_base() {
+    let item = parse(&fixture("magic_gloves_advanced")).unwrap();
+    assert_eq!(item.rarity, Rarity::Magic);
+    assert_eq!(item.item_class.as_deref(), Some("Gloves"));
+    assert_eq!(item.name.as_deref(), Some("Glinting Gauze Wraps of Skill"));
+    assert_eq!(item.base_type, "Gauze Wraps");
+    assert_eq!(item.item_level, Some(5));
+    let templates: Vec<&str> = item
+        .modifiers
+        .iter()
+        .map(|m| m.lines[0].template.as_str())
+        .collect();
+    assert_eq!(
+        templates,
+        [
+            "Adds # to # Physical Damage to Attacks",
+            "#% increased Attack Speed"
+        ]
+    );
+    assert_eq!(item.modifiers[0].tier, Some(9));
+    assert_eq!(item.modifiers[1].tier, Some(4));
+}
+
+/// Simple text names no affixes: the line stays the base, nothing is guessed.
+#[test]
+fn magic_gloves_simple_keep_the_line() {
+    let item = parse(&fixture("magic_gloves_simple")).unwrap();
+    assert_eq!(item.rarity, Rarity::Magic);
+    assert_eq!(item.name, None);
+    assert_eq!(item.base_type, "Glinting Gauze Wraps of Skill");
+    assert_eq!(item.modifiers.len(), 2);
+}
+
+#[test]
+fn magic_items_with_one_affix() {
+    let boots = parse(&fixture("magic_boots_prefix_only_advanced")).unwrap();
+    assert_eq!(boots.base_type, "Runeforged Leather Shoes");
+    assert_eq!(
+        boots.name.as_deref(),
+        Some("Runner's Runeforged Leather Shoes")
+    );
+    let ring = parse(&fixture("magic_ring_suffix_only_advanced")).unwrap();
+    assert_eq!(ring.base_type, "Iron Ring");
+    assert_eq!(ring.name.as_deref(), Some("Iron Ring of the Lynx"));
+    // The implicit is not an affix: it never strips anything.
+    assert_eq!(ring.modifiers[0].kind, ModKind::Implicit);
+}
+
+/// An affix name that is not at the edge of the line (or empty) strips nothing.
+#[test]
+fn magic_affix_names_only_strip_at_the_edges() {
+    let text = "Item Class: Rings\nRarity: Magic\nIron Ring\n--------\nItem Level: 20\n--------\n{ Suffix Modifier \"of the Lynx\" (Tier: 7) — Attribute }\n+9(9-12) to Dexterity\n";
+    let item = parse(text).unwrap();
+    assert_eq!(item.base_type, "Iron Ring");
+    assert_eq!(item.name, None);
+    let tablet = parse(&fixture("magic_tablet_empty_affix_name")).unwrap();
+    assert_eq!(tablet.base_type, "Temple Tablet");
+    assert_eq!(tablet.name, None);
+    // "Ring" inside "Iron Ring" is no prefix: only a whole word at the start is.
+    let text = "Item Class: Rings\nRarity: Magic\nIronclad Ring\n--------\nItem Level: 20\n--------\n{ Prefix Modifier \"Iron\" (Tier: 7) — Defences }\n+9(9-12) to Armour\n";
+    let item = parse(text).unwrap();
+    assert_eq!(item.base_type, "Ironclad Ring");
+    assert_eq!(item.name, None);
+}
+
+#[test]
+fn normal_gloves_base_is_the_line() {
+    let item = parse(&fixture("normal_gloves")).unwrap();
+    assert_eq!(item.rarity, Rarity::Normal);
+    assert_eq!(item.name, None);
+    assert_eq!(item.base_type, "Gauze Wraps");
+    assert!(item.modifiers.is_empty());
 }
 
 #[test]
@@ -100,6 +176,42 @@ fn simple_text_splits_implicit_and_explicit() {
     assert_eq!(explicit.len(), 4);
     assert_eq!(explicit[0].lines[0].template, "+# to maximum Life");
     assert_eq!(explicit[0].lines[0].values[0].value, 68.0);
+}
+
+/// Denilson's Onslaught Core as simple text (Ctrl+C without Alt), the same lines his PoB
+/// export gives: markers instead of headers, no tiers. Written from the real capture
+/// `rare_crossbow_fractured_corrupted` (same item, same values).
+#[test]
+fn crossbow_simple_text_keeps_origins_and_both_values() {
+    let item = parse(&fixture("rare_crossbow_fractured_corrupted_simple")).unwrap();
+    assert!(!item.advanced);
+    assert_eq!(item.base_type, "Gemini Crossbow");
+    assert_eq!(item.item_level, Some(86));
+    assert!(item.corrupted);
+    assert!(item.fractured);
+    let find = |text: &str| {
+        item.modifiers
+            .iter()
+            .find(|m| m.lines[0].text.starts_with(text))
+            .unwrap_or_else(|| panic!("{text}"))
+    };
+    let elemental = find("135% increased Elemental Damage with Attacks");
+    assert!(elemental.fractured);
+    assert_eq!(elemental.tier, None);
+    let lightning = find("Adds 9 to 313 Lightning Damage");
+    assert!(lightning.desecrated);
+    assert_eq!(lightning.lines[0].template, "Adds # to # Lightning Damage");
+    let values: Vec<f64> = lightning.lines[0].values.iter().map(|r| r.value).collect();
+    assert_eq!(values, [9.0, 313.0]);
+    assert!(find("24% chance to gain Onslaught").crafted);
+    assert_eq!(
+        item.modifiers
+            .iter()
+            .filter(|m| m.kind == ModKind::Rune)
+            .count(),
+        2
+    );
+    assert_eq!(find("Loads an additional bolt").kind, ModKind::Implicit);
 }
 
 #[test]
@@ -457,8 +569,9 @@ fn real_captures() -> Vec<Case> {
             "magic_life_flask",
             "Life Flasks",
             Magic,
-            "Bubbling Ultimate Life Flask of the Bottomless",
+            "Ultimate Life Flask",
         )
+        .name("Bubbling Ultimate Life Flask of the Bottomless")
         .ilvl(80)
         .quality(20)
         .mods(&[(PREFIX, Some(1), 1), (SUFFIX, Some(3), 1)]),
@@ -477,10 +590,12 @@ fn real_captures() -> Vec<Case> {
             .ilvl(80)
             .mods(&[(IMPLICIT, None, 1), (UNIQUE, None, 1)]),
         // Jewels
-        Case::new("magic_jewel_sapphire", "Jewels", Magic, "Mystic Sapphire")
+        Case::new("magic_jewel_sapphire", "Jewels", Magic, "Sapphire")
+            .name("Mystic Sapphire")
             .ilvl(82)
             .mods(&[(PREFIX, Some(1), 1)]),
-        Case::new("magic_jewel_ruby", "Jewels", Magic, "Haemorrhaging Ruby")
+        Case::new("magic_jewel_ruby", "Jewels", Magic, "Ruby")
+            .name("Haemorrhaging Ruby")
             .ilvl(81)
             .mods(&[(PREFIX, Some(1), 1)]),
         Case::new("rare_jewel_corrupted", "Jewels", Rare, "Ruby")
@@ -527,14 +642,10 @@ fn real_captures() -> Vec<Case> {
             (SUFFIX, None, 1),
             (SUFFIX, None, 2),
         ]),
-        Case::new(
-            "magic_waystone",
-            "Waystones",
-            Magic,
-            "Waystone (Tier 6) of Erosion",
-        )
-        .ilvl(81)
-        .mods(&[(SUFFIX, Some(1), 1)]),
+        Case::new("magic_waystone", "Waystones", Magic, "Waystone (Tier 6)")
+            .name("Waystone (Tier 6) of Erosion")
+            .ilvl(81)
+            .mods(&[(SUFFIX, Some(1), 1)]),
         Case::new("normal_tablet", "Tablet", Normal, "Irradiated Tablet")
             .ilvl(79)
             .mods(&[(IMPLICIT, None, 2)]),
@@ -974,4 +1085,96 @@ fn granted_skill_in_property_section_and_without_level() {
     assert_eq!(names, ["Spirit"]);
     assert_eq!(item.modifiers.len(), 1);
     assert_eq!(item.modifiers[0].lines[0].text, "+30 to maximum Life");
+}
+
+/// The stack the Wealth update reads: essences, omens and overstacked stacks (current
+/// above the usual maximum, thousands separator) all give their current count.
+#[test]
+fn stack_counts_for_wealth() {
+    for (file, base, current) in [
+        (
+            "currency_greater_essence_resistance",
+            "Greater Essence of Insulation",
+            15,
+        ),
+        ("omen_liege", "Omen of the Liege", 22),
+        ("currency_overstacked", "Orb of Transmutation", 1041),
+        ("currency_stack", "Exalted Orb", 7),
+    ] {
+        let item = parse(&fixture(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(item.rarity, Rarity::Currency, "{file}");
+        assert_eq!(item.base_type, base, "{file}");
+        assert_eq!(item.stack_size.map(|s| s.current), Some(current), "{file}");
+    }
+}
+
+/// Gear has no `Stack Size` line: nothing for Wealth to read.
+#[test]
+fn equipment_has_no_stack() {
+    let item = parse(&fixture("rare_ring_simple")).unwrap();
+    assert!(item.stack_size.is_none());
+}
+
+#[test]
+fn simple_magic_base_is_the_longest_known_base_in_the_line() {
+    let known = [
+        "Gauze Wraps",
+        "Runeforged Gauze Wraps",
+        "Ruby",
+        "Ruby Charm",
+    ];
+    let is_base = |b: &str| known.contains(&b);
+
+    let mut gloves = parse(&fixture("magic_gloves_simple")).unwrap();
+    assert!(item_parser::resolve_magic_base(&mut gloves, is_base));
+    assert_eq!(gloves.base_type, "Gauze Wraps");
+    assert_eq!(
+        gloves.name.as_deref(),
+        Some("Glinting Gauze Wraps of Skill")
+    );
+
+    let text = "Item Class: Gloves\nRarity: Magic\nGlinting Runeforged Gauze Wraps\n--------\nItem Level: 5\n--------\nAdds 2 to 3 Physical Damage to Attacks\n";
+    let mut longer = parse(text).unwrap();
+    assert!(item_parser::resolve_magic_base(&mut longer, is_base));
+    assert_eq!(longer.base_type, "Runeforged Gauze Wraps");
+
+    // Unknown base, or a base already split from advanced text: nothing changes.
+    let text = "Item Class: Gloves\nRarity: Magic\nGlinting Made Up Wraps\n--------\nItem Level: 5\n--------\nAdds 2 to 3 Physical Damage to Attacks\n";
+    let mut unknown = parse(text).unwrap();
+    assert!(!item_parser::resolve_magic_base(&mut unknown, is_base));
+    assert_eq!(unknown.base_type, "Glinting Made Up Wraps");
+    assert_eq!(unknown.name, None);
+    let mut advanced = parse(&fixture("magic_gloves_advanced")).unwrap();
+    let before = advanced.clone();
+    assert!(!item_parser::resolve_magic_base(&mut advanced, |_| true));
+    assert_eq!(advanced, before);
+    // Only magic items.
+    let mut normal = parse(&fixture("normal_gloves")).unwrap();
+    assert!(!item_parser::resolve_magic_base(&mut normal, is_base));
+}
+
+/// PoE 2 1.0 split shields into three item classes (patch notes: "Tower Shields, Crest
+/// Shields, and Targes"). Synthetic captures: to confirm against real item text on launch
+/// day (`docs/launch-day.md`).
+#[test]
+fn the_three_shield_classes_of_1_0() {
+    for (file, class, base) in [
+        (
+            "rare_tower_shield_1_0",
+            "Tower Shields",
+            "Tawhoan Tower Shield",
+        ),
+        (
+            "rare_crest_shield_1_0",
+            "Crest Shields",
+            "Sigil Crest Shield",
+        ),
+        ("rare_targe_1_0", "Targes", "Painted Targe"),
+    ] {
+        let item = parse(&fixture(file)).unwrap();
+        assert_eq!(item.item_class.as_deref(), Some(class), "{file}");
+        assert_eq!(item.rarity, Rarity::Rare, "{file}");
+        assert_eq!(item.base_type, base, "{file}");
+        assert!(!item.modifiers.is_empty(), "{file}");
+    }
 }

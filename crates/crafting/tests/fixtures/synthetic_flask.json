@@ -1,0 +1,675 @@
+{
+  "schema_version": 1,
+  "source": "SYNTHETIC: hand-written flask fixture shaped like the real data (flask mods live on the life_flask / mana_flask / utility_flask tags); made-up weights. Not from the game.",
+  "league": "synthetic",
+  "rarities": {
+    "normal": {
+      "prefixes": 0,
+      "suffixes": 0
+    },
+    "magic": {
+      "prefixes": 1,
+      "suffixes": 1
+    },
+    "rare": {
+      "prefixes": 3,
+      "suffixes": 3
+    }
+  },
+  "classes": [
+    {
+      "id": "LifeFlask",
+      "name": "Life Flasks",
+      "tags": [],
+      "rarities": {
+        "normal": {
+          "prefixes": 0,
+          "suffixes": 0
+        },
+        "magic": {
+          "prefixes": 1,
+          "suffixes": 1
+        },
+        "rare": {
+          "prefixes": 0,
+          "suffixes": 0
+        }
+      }
+    },
+    {
+      "id": "ManaFlask",
+      "name": "Mana Flasks",
+      "tags": [],
+      "rarities": {
+        "normal": {
+          "prefixes": 0,
+          "suffixes": 0
+        },
+        "magic": {
+          "prefixes": 1,
+          "suffixes": 1
+        },
+        "rare": {
+          "prefixes": 0,
+          "suffixes": 0
+        }
+      }
+    },
+    {
+      "id": "UtilityFlask",
+      "name": "Charms",
+      "tags": [],
+      "rarities": {
+        "normal": {
+          "prefixes": 0,
+          "suffixes": 0
+        },
+        "magic": {
+          "prefixes": 1,
+          "suffixes": 1
+        },
+        "rare": {
+          "prefixes": 0,
+          "suffixes": 0
+        }
+      }
+    }
+  ],
+  "bases": [
+    {
+      "id": "f1",
+      "name": "Ultimate Life Flask",
+      "class": "LifeFlask",
+      "tags": [
+        "life_flask",
+        "flask",
+        "default"
+      ]
+    },
+    {
+      "id": "f2",
+      "name": "Ultimate Mana Flask",
+      "class": "ManaFlask",
+      "tags": [
+        "mana_flask",
+        "flask",
+        "default"
+      ]
+    },
+    {
+      "id": "c1",
+      "name": "Ruby Charm",
+      "class": "UtilityFlask",
+      "tags": [
+        "utility_flask",
+        "flask",
+        "default"
+      ]
+    }
+  ],
+  "mods": [
+    {
+      "id": "inst1",
+      "name": "Simmering",
+      "text": "#% of Recovery applied Instantly",
+      "affix": "prefix",
+      "groups": [
+        "FlaskRecoverySpeed"
+      ],
+      "tier": 3,
+      "level": 3,
+      "stats": [
+        {
+          "id": "flask_instant",
+          "min": 20,
+          "max": 23
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "inst2",
+      "name": "Effervescent",
+      "text": "#% of Recovery applied Instantly",
+      "affix": "prefix",
+      "groups": [
+        "FlaskRecoverySpeed"
+      ],
+      "tier": 2,
+      "level": 27,
+      "stats": [
+        {
+          "id": "flask_instant",
+          "min": 24,
+          "max": 27
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "inst3",
+      "name": "Bubbling",
+      "text": "#% of Recovery applied Instantly",
+      "affix": "prefix",
+      "groups": [
+        "FlaskRecoverySpeed"
+      ],
+      "tier": 1,
+      "level": 46,
+      "stats": [
+        {
+          "id": "flask_instant",
+          "min": 28,
+          "max": 30
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "minion1",
+      "name": "Novice's",
+      "text": "Grants #% of Life Recovery to Minions",
+      "affix": "prefix",
+      "groups": [
+        "FlaskHealsOthers"
+      ],
+      "tier": 1,
+      "level": 10,
+      "stats": [
+        {
+          "id": "flask_minions",
+          "min": 51,
+          "max": 56
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "chg1",
+      "name": "of the Constant",
+      "text": "#% increased Charges gained",
+      "affix": "suffix",
+      "groups": [
+        "FlaskRechargeRate"
+      ],
+      "tier": 4,
+      "level": 1,
+      "stats": [
+        {
+          "id": "flask_charges",
+          "min": 23,
+          "max": 30
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "utility_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "chg2",
+      "name": "of the Continuous",
+      "text": "#% increased Charges gained",
+      "affix": "suffix",
+      "groups": [
+        "FlaskRechargeRate"
+      ],
+      "tier": 3,
+      "level": 13,
+      "stats": [
+        {
+          "id": "flask_charges",
+          "min": 31,
+          "max": 38
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "utility_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "chg3",
+      "name": "of the Endless",
+      "text": "#% increased Charges gained",
+      "affix": "suffix",
+      "groups": [
+        "FlaskRechargeRate"
+      ],
+      "tier": 2,
+      "level": 33,
+      "stats": [
+        {
+          "id": "flask_charges",
+          "min": 39,
+          "max": 46
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "utility_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "chg4",
+      "name": "of the Bottomless",
+      "text": "#% increased Charges gained",
+      "affix": "suffix",
+      "groups": [
+        "FlaskRechargeRate"
+      ],
+      "tier": 1,
+      "level": 48,
+      "stats": [
+        {
+          "id": "flask_charges",
+          "min": 47,
+          "max": 54
+        }
+      ],
+      "weights": [
+        {
+          "tag": "life_flask",
+          "weight": 1
+        },
+        {
+          "tag": "mana_flask",
+          "weight": 1
+        },
+        {
+          "tag": "utility_flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "ess_flask",
+      "name": "of the Essence",
+      "text": "#% increased Flask Effect",
+      "affix": "prefix",
+      "groups": [
+        "FlaskEssence"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "flask_effect",
+          "min": 10,
+          "max": 15
+        }
+      ],
+      "weights": [
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "desec_flask",
+      "name": "Abyssal",
+      "text": "Abyssal flask mod #%",
+      "affix": "suffix",
+      "kind": "desecrated",
+      "groups": [
+        "FlaskAbyss"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "flask_abyss",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "flask",
+          "weight": 1
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    }
+  ],
+  "methods": [
+    {
+      "id": "transmute",
+      "name": "Orb of Transmutation",
+      "requires": {
+        "rarity": [
+          "normal"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "magic"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "augment",
+      "name": "Orb of Augmentation",
+      "requires": {
+        "rarity": [
+          "magic"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "regal",
+      "name": "Regal Orb",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "exalt",
+      "name": "Exalted Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "greater_exalt",
+      "name": "Greater Exalted Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "min_mod_level": 35
+        }
+      ]
+    },
+    {
+      "id": "alchemy",
+      "name": "Orb of Alchemy",
+      "requires": {
+        "rarity": [
+          "normal",
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_random",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "chaos",
+      "name": "Chaos Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "annul",
+      "name": "Orb of Annulment",
+      "requires": {
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        }
+      ]
+    },
+    {
+      "id": "divine",
+      "name": "Divine Orb",
+      "requires": {
+        "rarity": [
+          "magic",
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "reroll_values"
+        }
+      ]
+    },
+    {
+      "id": "essence_flask",
+      "name": "Essence of Flasks",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "flask"
+              ],
+              "mod": "ess_flask"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "perfect_essence_flask",
+      "name": "Perfect Essence of Flasks",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "flask"
+              ],
+              "mod": "ess_flask"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fracturing",
+      "name": "Fracturing Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_total_mods": 4,
+        "max_fractured": 0
+      },
+      "effects": [
+        {
+          "op": "fracture"
+        }
+      ]
+    },
+    {
+      "id": "desecrate_flask",
+      "name": "Flask Bone",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "any_tag": [
+          "flask"
+        ]
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "pool": "desecrated",
+          "choose_from": 3,
+          "make_room": true
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "crafted": 1,
+    "desecrated": 1
+  }
+}

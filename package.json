@@ -7,8 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
-    "tauri": "tauri"
+    "check": "node scripts/check-case-collisions.mjs && svelte-check --tsconfig ./tsconfig.json",
+    "tauri": "tauri",
+    "monkey": "node scripts/monkey.mjs",
+    "test": "node --test \"scripts/*.test.mjs\" \"src/**/*.test.mjs\""
   },
   "dependencies": {
     "@tauri-apps/api": "^2"
@@ -16,6 +18,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "@tauri-apps/cli": "^2",
+    "playwright": "1.65.1",
     "svelte": "^5.56.3",
     "svelte-check": "^4.6.0",
     "typescript": "~6.0.3",

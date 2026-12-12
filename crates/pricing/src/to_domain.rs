@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::{BuildCostSummary, Price, PriceOrigin, Rates, SlotCostSummary};
 
-use crate::{BuildCost, PriceSource, Pricer, Quote, Snapshot, TierOutcome};
+use crate::{BuildCost, PriceSource, Pricer, Quote, Snapshot};
 
 impl Pricer {
     /// The poe2scout snapshot, for features that need [`Rates`] (craft costs, upgrade
@@ -15,6 +15,12 @@ impl Pricer {
     /// unavailable.
     pub async fn rates_snapshot(&self) -> Option<Arc<Snapshot>> {
         self.rates().await
+    }
+
+    /// The poe2scout snapshot already in memory (of the target league), without any
+    /// request: for reads that must not refresh anything (opening Wealth).
+    pub fn cached_rates(&self) -> Option<Arc<Snapshot>> {
+        self.matching()
     }
 }
 
@@ -73,14 +79,23 @@ impl BuildCost {
                         PriceSource::Trade => Some(PriceOrigin::Trade),
                         PriceSource::None => None,
                     },
-                    budget: base(&slot.tiers.budget),
-                    recommended: base(&slot.tiers.recommended),
-                    ideal: base(&slot.tiers.ideal),
+                    // As shown: trusted prices only, a tier never above a higher one
+                    // (`BuildCost::settle`).
+                    budget: slot.price.budget,
+                    recommended: slot.price.recommended,
+                    ideal: slot.price.ideal,
                 })
                 .collect(),
+            // Each tier's own total over its trusted prices (`BuildCost::settle`); the
+            // slots it misses are in `*_missing`.
             budget: total(self.totals.budget.value),
             recommended: total(self.totals.recommended.value),
             ideal: total(self.totals.ideal.value),
+            compared_slots: self.compared_slots,
+            not_compared: self.slots.len().saturating_sub(self.compared_slots),
+            budget_own: total(self.totals.budget.value),
+            recommended_own: total(self.totals.recommended.value),
+            ideal_own: total(self.totals.ideal.value),
             budget_missing: self.totals.budget.missing,
             recommended_missing: self.totals.recommended.missing,
             ideal_missing: self.totals.ideal.missing,
@@ -104,7 +119,7 @@ enum QuoteSource {
 impl QuoteSource {
     fn of(quote: &Quote) -> Self {
         match quote.source.as_str() {
-            "poe2scout" => QuoteSource::Poe2scout,
+            "poe2scout" | "poe.ninja" | "pin" => QuoteSource::Poe2scout,
             _ => QuoteSource::RareSource,
         }
     }
@@ -117,19 +132,12 @@ impl QuoteSource {
     }
 }
 
-fn base(outcome: &TierOutcome) -> Option<f64> {
-    match outcome {
-        TierOutcome::Priced { base, .. } => *base,
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::{Entry, PerTier, SlotCost, TierTotal};
+    use crate::{Entry, PerTier, SlotCost, TierOutcome, TierTotal};
 
     fn snapshot() -> Snapshot {
         let mut currency = HashMap::new();
@@ -148,6 +156,7 @@ mod tests {
             divine_price: Some(200.0),
             currency,
             uniques: HashMap::new(),
+            icons: HashMap::new(),
         }
     }
 
@@ -162,6 +171,11 @@ mod tests {
     #[test]
     fn quote_becomes_a_price_in_base_units() {
         let quote = Quote {
+            icon: None,
+            fetched_at: None,
+            ninja_unreachable: false,
+            ninja_pair: None,
+            samples: Vec::new(),
             source: "trade".into(),
             source_url: Some("https://example.invalid/search".into()),
             league: "Standard".into(),
@@ -191,16 +205,24 @@ mod tests {
                 budget: TierTotal {
                     value: 10.0,
                     missing: 0,
+                    doubtful: 0,
                 },
                 recommended: TierTotal {
                     value: 10.0,
                     missing: 2,
+                    doubtful: 0,
                 },
                 ideal: TierTotal::default(),
             },
             trade_enabled: true,
             searches: 3,
             stopped: None,
+            stopped_text: None,
+            priced_at: 0,
+            reused: 0,
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
         };
         let summary = cost.summary();
         assert!(summary.partial);
@@ -210,6 +232,11 @@ mod tests {
     #[test]
     fn poe2scout_quotes_keep_their_origin() {
         let quote = Quote {
+            icon: None,
+            fetched_at: None,
+            ninja_unreachable: false,
+            ninja_pair: None,
+            samples: Vec::new(),
             source: "poe2scout".into(),
             source_url: None,
             league: "Standard".into(),
@@ -232,8 +259,10 @@ mod tests {
             base: Some(200.0),
             listings: Some(10),
             url: None,
+            at: None,
+            low: None,
         };
-        let cost = BuildCost {
+        let mut cost = BuildCost {
             league: Some("Standard".into()),
             unit: Some("Exalted Orb".into()),
             divine_price: Some(200.0),
@@ -248,22 +277,36 @@ mod tests {
                     ideal: TierOutcome::TradeDisabled,
                 },
                 skipped_mods: Vec::new(),
+                price: PerTier::default(),
+                level: None,
+                doubt: PerTier::default(),
             }],
             totals: PerTier {
                 budget: TierTotal {
                     value: 200.0,
                     missing: 0,
+                    doubtful: 0,
                 },
                 ..PerTier::default()
             },
             trade_enabled: true,
             searches: 1,
             stopped: Some("cancelled".into()),
+            stopped_text: None,
+            priced_at: 0,
+            reused: 0,
+            compared_slots: 0,
+            newest_price_at: None,
+            mixed_runs: false,
         };
+        cost.settle();
         let summary = cost.summary();
         assert!(summary.partial);
         assert_eq!(summary.budget_missing, 0);
+        assert_eq!(summary.budget_own, Some(200.0));
+        // Each tier's own total; the slot is not priced in every tier.
         assert_eq!(summary.budget, Some(200.0));
+        assert_eq!((summary.compared_slots, summary.not_compared), (0, 1));
         assert_eq!(summary.slots[0].budget, Some(200.0));
         assert_eq!(summary.slots[0].recommended, None);
         assert_eq!(summary.slots[0].origin, Some(PriceOrigin::Trade));

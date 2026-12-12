@@ -1,0 +1,9 @@
+Item Class: Boots
+Rarity: Normal
+Sandsworn Sandals
+--------
+Evasion Rating: 62
+--------
+Requires: Level 33
+--------
+Item Level: 45

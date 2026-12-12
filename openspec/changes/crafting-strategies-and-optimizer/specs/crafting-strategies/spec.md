@@ -16,6 +16,16 @@ Código: `crates/crafting/src/data.rs` (`Limits`, `OmenDef`, `OmenModifier`, `Ef
 - **WHEN** o item já tem um mod desecrated e o limite é 1
 - **THEN** um método que adiciona outro mod desecrated fica bloqueado
 
+#### Scenario: Caps de joia
+
+- **WHEN** a classe declara 2 prefixos e 2 sufixos para raros
+- **THEN** o pool de um raro dessa classe com 2 prefixos só oferece sufixos, e um item com 3 prefixos é recusado como inválido
+
+#### Scenario: Operação que o modelo lumped não segue
+
+- **WHEN** uma estratégia usa desecration, fracturing, foresight ou um omen além de lado e quantidade
+- **THEN** a avaliação exata usa itens concretos ou cai na simulação, nunca o modelo lumped
+
 ### Requirement: Biblioteca de estratégias montada pelo efeito
 
 A biblioteca SHALL montar estratégias para o alvo a partir dos métodos que os dados oferecem, achando-os pelo que fazem e não pelo nome, cada uma com regras de parada, guia e notas de modelagem; o que não se aplica SHALL ser listado como pulado, com o motivo.
@@ -26,6 +36,11 @@ Código: `crates/crafting/src/strategies/mod.rs`
 
 - **WHEN** os dados ganham uma essência que garante um mod pedido pelo alvo
 - **THEN** a biblioteca gera estratégias `essence_spam:<id>` com ela, sem código novo
+
+#### Scenario: Estratégia grande demais
+
+- **WHEN** `repeat`s aninhados passariam de `MAX_INSTRUCTIONS` instruções desenroladas
+- **THEN** a estratégia é recusada com `InvalidStrategy` antes de alocar a memória
 
 #### Scenario: Suposição incerta
 
@@ -42,6 +57,11 @@ Código: `crates/crafting/src/strategies/optimize.rs`
 
 - **WHEN** o otimizador roda duas vezes com a mesma entrada
 - **THEN** o ranking e os números são iguais (semente fixa)
+
+#### Scenario: Valor de salvamento inválido
+
+- **WHEN** o salvamento é negativo, não finito ou maior que o preço da base
+- **THEN** o otimizador recusa a requisição, porque recomeçar não pode dar lucro
 
 #### Scenario: Orçamento de tempo curto
 
@@ -74,3 +94,18 @@ Código: `crates/crafting/src/mdp.rs`, `crates/crafting/src/strategies/policy.rs
 
 - **WHEN** o problema passa de `max_states`
 - **THEN** o solver para com `Error::TooLarge`, sem travar quem chamou
+
+#### Scenario: Alvo inalcançável
+
+- **WHEN** nenhuma sequência de ações a partir da base leva ao alvo, mesmo podendo recomeçar
+- **THEN** o solver devolve custo esperado vazio, e a política não entra no ranking
+
+#### Scenario: Ações grátis em ciclo
+
+- **WHEN** uma ação de custo 0 leva de um estado a outro e volta
+- **THEN** o solver não trata o ciclo como craft terminado de graça e escolhe a ação que chega ao alvo
+
+#### Scenario: Pool grande
+
+- **WHEN** os itens concretos passam de `policy_max_states`
+- **THEN** o otimizador resolve a política no MDP lumped de `Engine::mdp`, com os métodos que esse modelo segue, e diz isso nas notas

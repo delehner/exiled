@@ -1,0 +1,14 @@
+2026/12/01 20:00:00 1200000000 cff94598 [INFO Client 4242] Synthetic Client.txt (login, then the player's own level-up while playing alone). Names are made up; the formats are the ones the game writes.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Async connecting to sao.login.pathofexile2.com:21271
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Connected to sao.login.pathofexile2.com in 47ms.
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(null)]
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] [SCENE] Set Source [(unknown)]
+2026/12/01 20:01:00 1200100000 1186a0e0 [DEBUG Client 4242] Got Instance Details from login server
+2026/12/01 20:01:00 1200100000 cff94598 [INFO Client 4242] Connecting to instance server at 192.0.2.10:21360 
+2026/12/01 20:01:05 1200105000 1186a0e0 [DEBUG Client 4242] Generating level 15 area "G1_town" with seed 1
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] [SCENE] Set Source [Clearfell Encampment]
+2026/12/01 20:01:05 1200105000 cff94598 [INFO Client 4242] : You have entered Clearfell Encampment.
+2026/12/01 20:03:00 1200300000 1186a0e0 [DEBUG Client 4242] Generating level 16 area "G1_5" with seed 1
+2026/12/01 20:03:00 1200300000 cff94598 [INFO Client 4242] [SCENE] Set Source [The Grelwood]
+2026/12/01 20:03:00 1200300000 cff94598 [INFO Client 4242] : You have entered The Grelwood.
+2026/12/01 20:09:00 1200900000 cff94598 [INFO Client 4242] : Solo_Monk (Monk) is now level 16

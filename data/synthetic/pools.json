@@ -1,0 +1,91 @@
+{
+  "Body Armour": {
+    "prefix": {
+      "LocalPhysicalDamageReductionRating": [
+        "SynArmour1"
+      ],
+      "IncreasedLife": [
+        "SynLife1",
+        "SynLife2",
+        "SynLife3",
+        "SynLife4",
+        "SynLife5"
+      ],
+      "IncreasedMana": [
+        "SynMana1"
+      ]
+    },
+    "suffix": {
+      "ColdResistance": [
+        "SynColdRes1",
+        "SynColdRes2"
+      ],
+      "FireResistance": [
+        "SynFireRes1",
+        "SynFireRes2"
+      ],
+      "LightningResistance": [
+        "SynLightningRes1",
+        "SynLightningRes2"
+      ],
+      "Strength": [
+        "SynStr1"
+      ]
+    }
+  },
+  "Jewel": {
+    "prefix": {
+      "JewelArmour": [
+        "SynJewelArmour"
+      ],
+      "JewelLife": [
+        "SynJewelLife"
+      ]
+    },
+    "suffix": {
+      "JewelAttackSpeed": [
+        "SynJewelAtk"
+      ],
+      "JewelCrit": [
+        "SynJewelCrit"
+      ],
+      "JewelStrength": [
+        "SynJewelStr"
+      ]
+    }
+  },
+  "Ring": {
+    "suffix": {
+      "ColdResistance": [
+        "SynColdRes1",
+        "SynColdRes2"
+      ],
+      "Dexterity": [
+        "SynDex1"
+      ],
+      "FireResistance": [
+        "SynFireRes1",
+        "SynFireRes2"
+      ],
+      "LightningResistance": [
+        "SynLightningRes1",
+        "SynLightningRes2"
+      ],
+      "Strength": [
+        "SynStr1"
+      ]
+    },
+    "prefix": {
+      "IncreasedLife": [
+        "SynLife1",
+        "SynLife2",
+        "SynLife3",
+        "SynLife4",
+        "SynLife5"
+      ],
+      "IncreasedMana": [
+        "SynMana1"
+      ]
+    }
+  }
+}

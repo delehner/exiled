@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Atalhos globais configuráveis do overlay (price check, mostrar/esconder overlay e click-through): interpretação e forma canônica do texto do atalho, recusas por segurança e função, avisos de teclas de jogo, padrões F2/F3/F4, migração dos padrões antigos e registro individual de cada atalho no sistema (ADRs 0007 e 0008).
+Atalhos globais configuráveis do overlay (price check, que a UI chama de **Selecionar item** porque o atalho seleciona o item e abre a visão do item, mostrar/esconder overlay e click-through): interpretação e forma canônica do texto do atalho, recusas por segurança e função, avisos de teclas de jogo, padrões F2/F3/F4, migração dos padrões antigos e registro individual de cada atalho no sistema (ADRs 0007 e 0008).
 
 ## Requirements
 
@@ -114,7 +114,7 @@ Código: `src-tauri/src/hotkeys.rs` (`Registry::apply`, `tooltip`), `src-tauri/s
 
 Os atalhos SHALL ser registrados de novo quando o jogador salva atalhos diferentes. Enquanto um campo de atalho grava uma combinação, todos os atalhos do exiled MUST ficar desregistrados (`pause_hotkeys`) e SHALL voltar (`resume_hotkeys`) ao fim, ao cancelar (Esc, perda de foco) ou ao fechar as configurações.
 
-Código: `src-tauri/src/lib.rs` (`set_settings`, `pause_hotkeys`, `resume_hotkeys`), `src-tauri/src/hotkeys.rs` (`Registry::pause`), `src/lib/HotkeyField.svelte`
+Código: `src-tauri/src/lib.rs` (`set_settings`, `pause_hotkeys`, `resume_hotkeys`), `src-tauri/src/hotkeys.rs` (`Registry::pause`, `Registry::resume`), `src/lib/HotkeyField.svelte`
 
 #### Scenario: Gravar o atalho atual
 

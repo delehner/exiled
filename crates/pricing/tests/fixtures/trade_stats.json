@@ -286,6 +286,21 @@
      "type": "explicit"
     },
     {
+     "id": "explicit.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2106365538",
+     "text": "#% increased Evasion Rating",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_124859000",
+     "text": "#% increased Evasion Rating (Local)",
+     "type": "explicit"
+    },
+    {
      "id": "explicit.stat_1573130764",
      "text": "Adds # to # Fire damage to Attacks",
      "type": "explicit"

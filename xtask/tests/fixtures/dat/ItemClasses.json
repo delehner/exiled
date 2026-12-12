@@ -1,0 +1,12 @@
+[
+ {
+  "_index": 0,
+  "Id": "Ring",
+  "Name": "Rings"
+ },
+ {
+  "_index": 1,
+  "Id": "Crossbow",
+  "Name": "Crossbows"
+ }
+]

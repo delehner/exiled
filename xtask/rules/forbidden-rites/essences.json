@@ -1,0 +1,4 @@
+{
+  "source": "Pending: the essence -> mod per item category tables (Essences, EssenceMods, EssenceTargetItemCategories) are not in the RePoE PoE 2 export and need the pathofexile-dat extraction described in docs/research/crafting-data.md (section 3.1). Until then no essence is modelled for this league.",
+  "essences": []
+}

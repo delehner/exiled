@@ -1,0 +1,15 @@
+Item Class: Tower Shields
+Rarity: Rare
+Doom Bulwark
+Tawhoan Tower Shield
+--------
+Block chance: 26%
+Armour: 312 (augmented)
+--------
+Requires: Level 54, 89 Str
+--------
+Item Level: 70
+--------
++82 to maximum Life
++31% to Fire Resistance
++24% to Cold Resistance

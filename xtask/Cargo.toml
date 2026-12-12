@@ -1,0 +1,16 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+description = "Dev-only tasks for exiled (crafting data import from the pinned RePoE export, item text dictionaries from the trade sites). Not shipped."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+build_export = { path = "../crates/build_export" }
+crafting = { path = "../crates/crafting" }
+item_parser = { path = "../crates/item_parser" }
+pricing = { path = "../crates/pricing" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

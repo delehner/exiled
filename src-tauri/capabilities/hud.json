@@ -1,0 +1,29 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "hud",
+  "description": "Mini HUD: listens to the hud and hud-fade events and calls only its own commands (the badge, the guide pill with its done and dismiss buttons, the calibration clicks, a click on an inventory icon and where the icons are drawn) and the currency icons and rates its prices are drawn with. It never moves, resizes or shows itself: it only reports the pill's drawn size (hud_fit, hud_guide_fit, hud_icons_fit) and asks for the guide pill's measured full height when the player opens its list (hud_guide_expand), and Rust sizes and places the window within a pill's bounds. The guide window's Move toggle, drag and layout (hud_guide_unlock, hud_guide_drag, hud_guide_layout) only report the pointer and the choice: Rust moves the window, inside the game, and only while unlocked. A click on a to-do row ticks it (active_guide_tick).",
+  "windows": ["hud"],
+  "permissions": [
+    "core:event:default",
+    "allow-get-hud",
+    "allow-hud-open",
+    "allow-hud-hold",
+    "allow-hud-fit",
+    "allow-hud-open-guide",
+    "allow-hud-guide-fit",
+    "allow-hud-guide-expand",
+    "allow-hud-guide-unlock",
+    "allow-hud-guide-drag",
+    "allow-hud-guide-layout",
+    "allow-active-guide-done",
+    "allow-active-guide-dismiss",
+    "allow-active-guide-tick",
+    "allow-inventory-calibrate-click",
+    "allow-inventory-calibrate-cancel",
+    "allow-inventory-open",
+    "allow-hud-icons-fit",
+    "allow-get-currency-rates",
+    "allow-get-unit-prefs",
+    "allow-get-icon"
+  ]
+}

@@ -50,6 +50,7 @@ fn backfill_recovers_state_and_ignores_chat() {
             level: Some(3),
             area: Some("The Grelwood".into()),
             area_level: Some(2),
+            ..Progress::default()
         }
     );
     assert_eq!(w.poll().unwrap().unwrap(), vec![]);
@@ -140,7 +141,8 @@ fn large_growth_is_capped() {
         },
     );
     w.poll().unwrap();
-    let filler = format!("{H} : filler line that carries no event\r\n").repeat(50);
+    // Not a system line (no ": "): carries no event.
+    let filler = format!("{H} filler line that carries no event\r\n").repeat(50);
     append(&path, &filler);
     append(&path, &format!("{H} : Test_Char (Monk) is now level 7\r\n"));
     assert_eq!(w.poll().unwrap().unwrap().len(), 1);
@@ -206,4 +208,215 @@ fn snapshot_json_shape() {
     );
     let status = serde_json::to_value(WatchStatus::Reading).unwrap();
     assert_eq!(status, serde_json::json!({"state": "reading"}));
+}
+
+const SWITCH: &str = include_str!("fixtures/character_switch.txt");
+
+#[test]
+fn backfill_after_a_character_switch_does_not_keep_the_old_character() {
+    let path = temp_file("switch-backfill");
+    fs::write(&path, SWITCH).unwrap();
+    let mut w = LogWatcher::new(&path, TailOptions::default());
+    w.poll().unwrap().unwrap();
+    // Nothing in the log names the new character: unknown, with the new zone.
+    assert_eq!(
+        w.progress(),
+        &Progress {
+            area: Some("Test Hideout".into()),
+            area_level: Some(65),
+            switches: 1,
+            login_at: Some("2026/11/30 21:19:07".into()),
+            ..Progress::default()
+        }
+    );
+}
+
+#[test]
+fn live_switch_forgets_the_old_character_until_the_next_level_up() {
+    let path = temp_file("switch-live");
+    fs::write(&path, "").unwrap();
+    let mut w = LogWatcher::new(&path, no_backfill());
+    w.poll().unwrap().unwrap();
+
+    append(
+        &path,
+        &format!("{H} : Old_Char (Mercenary) is now level 11\r\n"),
+    );
+    append(&path, &format!("{H} [SCENE] Set Source [Clearfell]\r\n"));
+    w.poll().unwrap().unwrap();
+    assert_eq!(w.progress().class.as_deref(), Some("Mercenary"));
+    assert_eq!(w.progress().switches, 0);
+
+    append(
+        &path,
+        &format!("{H} Async connecting to sao.login.pathofexile2.com:21271\r\n"),
+    );
+    let events = w.poll().unwrap().unwrap();
+    assert_eq!(events, vec![Event::CharacterSelect]);
+    assert_eq!(
+        w.progress(),
+        &Progress {
+            switches: 1,
+            login_at: Some("2026/11/29 18:30:00".into()),
+            ..Progress::default()
+        }
+    );
+
+    append(&path, &format!("{H} [SCENE] Set Source [Test Hideout]\r\n"));
+    w.poll().unwrap().unwrap();
+    assert_eq!(w.progress().character, None);
+    assert_eq!(w.progress().level, None);
+    assert_eq!(w.progress().area.as_deref(), Some("Test Hideout"));
+
+    append(
+        &path,
+        &format!("{H} : New_Char (Witch Hunter) is now level 97\r\n"),
+    );
+    w.poll().unwrap().unwrap();
+    assert_eq!(w.progress().character.as_deref(), Some("New_Char"));
+    assert_eq!(w.progress().class.as_deref(), Some("Witch Hunter"));
+    assert_eq!(w.progress().level, Some(97));
+    assert_eq!(w.progress().switches, 1);
+}
+
+#[test]
+fn passive_lines_are_events_and_chat_cannot_fake_them() {
+    let path = temp_file("passives");
+    fs::write(&path, include_str!("fixtures/passives.txt")).unwrap();
+    let mut w = LogWatcher::new(&path, TailOptions::default());
+    let events = w.poll().unwrap().unwrap();
+    let at = |s: &str| format!("2026/11/29 18:30:{s}");
+    // The points line is passed on as a system line (change `guide-window`).
+    assert_eq!(
+        events[1],
+        Event::SystemLine {
+            text: "You have received 2 Passive Skill Points.".into()
+        }
+    );
+    assert_eq!(
+        events[2..],
+        [
+            Event::PassiveAllocated {
+                id: "ranged31".into(),
+                name: "Careful Aim".into(),
+                at: at("02")
+            },
+            Event::PassiveAllocated {
+                id: "AtlasBiomeForestNotable4_".into(),
+                name: "Forest Mastery".into(),
+                at: at("02")
+            },
+            Event::PassiveUnallocated {
+                id: "ranged31".into(),
+                name: "Careful Aim".into(),
+                at: at("04")
+            },
+        ]
+    );
+    assert_eq!(events.len(), 5, "{events:?}");
+}
+
+#[test]
+fn spawned_watcher_hands_over_events_with_the_backfill_flag() {
+    let path = temp_file("spawn-events");
+    fs::write(&path, include_str!("fixtures/passives.txt")).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let handle = log_watcher::spawn_with_events(
+        path.clone(),
+        TailOptions::default(),
+        Duration::from_millis(20),
+        |_| {},
+        move |events, backfill| tx.send((events.len(), backfill)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (5, true));
+    append(
+        &path,
+        &format!("{H} Successfully allocated passive skill id: ranged3, name: Stun Buildup\n"),
+    );
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (1, false));
+    drop(handle);
+}
+
+/// Speed (change `character-profiles`): with plain polling at `FALLBACK_POLL`, a line
+/// appended to the log reaches the caller in well under a second.
+#[test]
+fn a_new_line_arrives_in_under_a_second_by_polling() {
+    let path = temp_file("speed-poll");
+    append(&path, &format!("{H} : You have entered Clearfell.\r\n"));
+    let (tx, rx) = mpsc::channel::<std::time::Instant>();
+    let _handle = log_watcher::spawn_with_events(
+        path.clone(),
+        no_backfill(),
+        log_watcher::FALLBACK_POLL,
+        |_| {},
+        move |events, _| {
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::LevelUp { level: 7, .. }))
+            {
+                let _ = tx.send(std::time::Instant::now());
+            }
+        },
+    )
+    .unwrap();
+    // Let the first poll take the file's end.
+    std::thread::sleep(Duration::from_millis(400));
+    let written = std::time::Instant::now();
+    append(&path, &format!("{H} : Speedy (Monk) is now level 7\r\n"));
+    let seen = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the line arrives");
+    let took = seen.duration_since(written);
+    assert!(took < Duration::from_millis(900), "took {took:?}");
+    let _ = fs::remove_file(&path);
+}
+
+/// With a change notice (the app's folder notification on Windows), the watcher reads at
+/// once instead of waiting for the poll: here the fallback is 10 s and the line still
+/// arrives within a fraction of a second.
+#[test]
+fn a_change_notice_wakes_the_watcher_at_once() {
+    struct Notice(mpsc::Receiver<()>);
+    impl log_watcher::Waiter for Notice {
+        fn wait(&mut self, max: Duration) {
+            let _ = self.0.recv_timeout(max);
+        }
+    }
+    let path = temp_file("speed-notice");
+    append(&path, &format!("{H} : You have entered Clearfell.\r\n"));
+    let (notify, notices) = mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel::<std::time::Instant>();
+    let (ready_tx, ready) = mpsc::channel::<()>();
+    let _handle = log_watcher::spawn_with_waiter(
+        path.clone(),
+        no_backfill(),
+        Duration::from_secs(10),
+        Box::new(Notice(notices)),
+        move |_| {
+            let _ = ready_tx.send(());
+        },
+        move |events, _| {
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::LevelUp { level: 8, .. }))
+            {
+                let _ = tx.send(std::time::Instant::now());
+            }
+        },
+    )
+    .unwrap();
+    ready
+        .recv_timeout(Duration::from_secs(5))
+        .expect("first poll");
+    let written = std::time::Instant::now();
+    append(&path, &format!("{H} : Speedy (Monk) is now level 8\r\n"));
+    notify.send(()).unwrap();
+    let seen = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the line arrives");
+    let took = seen.duration_since(written);
+    assert!(took < Duration::from_millis(500), "took {took:?}");
+    drop(notify);
+    let _ = fs::remove_file(&path);
 }

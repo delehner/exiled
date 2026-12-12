@@ -1,0 +1,12 @@
+{
+  "language": "ko",
+  "site": "https://poe.kakaogames.com",
+  "realm": "kakao",
+  "supported": true,
+  "dat_language": "Korean",
+  "labels": {},
+  "notes": [
+    "Kakao Games' trade site for the Korean client. Its leagues have the same ids as the international realm (checked 2026-11-30 at /api/trade2/data/leagues); searching it needs a Kakao login, so exiled searches the international site by stat id.",
+    "Generated labels: rarity words, item level, quality, stack size, corrupted, mirrored, unidentified, fractured item and the advanced { ... } header words come from the game's own ClientStrings table of this language (with --dat), by row id; item classes from its ItemClasses table. Without --dat they come from the trade site's filter labels. The simple-text markers ((implicit), (augmented)...) are not in the game's string tables and are kept in English."
+  ]
+}

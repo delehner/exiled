@@ -1,0 +1,1133 @@
+{
+  "schema_version": 1,
+  "source": "SYNTHETIC: hand-written test data for the crafting operations (omens, desecration, fracturing, foresight, limits, jewel caps). Not from the game; ids, numbers and weights are made up.",
+  "league": "synthetic-ops",
+  "rarities": {
+    "normal": {
+      "prefixes": 0,
+      "suffixes": 0
+    },
+    "magic": {
+      "prefixes": 1,
+      "suffixes": 1
+    },
+    "rare": {
+      "prefixes": 3,
+      "suffixes": 3
+    }
+  },
+  "classes": [
+    {
+      "id": "ring",
+      "name": "Ring",
+      "tags": [
+        "ring",
+        "jewellery"
+      ]
+    },
+    {
+      "id": "jewel",
+      "name": "Jewel",
+      "tags": [
+        "jewel"
+      ],
+      "rarities": {
+        "normal": {
+          "prefixes": 0,
+          "suffixes": 0
+        },
+        "magic": {
+          "prefixes": 1,
+          "suffixes": 1
+        },
+        "rare": {
+          "prefixes": 2,
+          "suffixes": 2
+        }
+      }
+    }
+  ],
+  "bases": [
+    {
+      "id": "iron_ring",
+      "name": "Iron Ring",
+      "class": "ring",
+      "tags": []
+    },
+    {
+      "id": "ruby",
+      "name": "Ruby",
+      "class": "jewel",
+      "tags": []
+    }
+  ],
+  "mods": [
+    {
+      "id": "life_t2",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "groups": [
+        "Life"
+      ],
+      "tier": 2,
+      "level": 1,
+      "stats": [
+        {
+          "id": "life",
+          "min": 10,
+          "max": 19
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "life_t1",
+      "text": "+# to maximum Life",
+      "affix": "prefix",
+      "groups": [
+        "Life"
+      ],
+      "tier": 1,
+      "level": 40,
+      "stats": [
+        {
+          "id": "life",
+          "min": 20,
+          "max": 29
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 50
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "mana",
+      "text": "+# to maximum Mana",
+      "affix": "prefix",
+      "groups": [
+        "Mana"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "mana",
+          "min": 30,
+          "max": 39
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "jewel",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "armour",
+      "text": "+# to Armour",
+      "affix": "prefix",
+      "groups": [
+        "Armour"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "armour",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "crit",
+      "text": "#% increased Critical Hit Chance",
+      "affix": "prefix",
+      "groups": [
+        "Crit"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "crit",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "jewel",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "fire",
+      "text": "+#% to Fire Resistance",
+      "affix": "suffix",
+      "groups": [
+        "FireRes"
+      ],
+      "tier": 2,
+      "level": 1,
+      "stats": [
+        {
+          "id": "fireres",
+          "min": 10,
+          "max": 20
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "jewel",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "cold",
+      "text": "+#% to Cold Resistance",
+      "affix": "suffix",
+      "groups": [
+        "ColdRes"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "coldres",
+          "min": 10,
+          "max": 20
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "light",
+      "text": "+#% to Lightning Resistance",
+      "affix": "suffix",
+      "groups": [
+        "LightRes"
+      ],
+      "tier": 1,
+      "level": 10,
+      "stats": [
+        {
+          "id": "lightres",
+          "min": 10,
+          "max": 20
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "speed",
+      "text": "#% increased Attack Speed",
+      "affix": "suffix",
+      "groups": [
+        "Speed"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "speed",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "jewel",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ]
+    },
+    {
+      "id": "ess_fire",
+      "text": "+#% to Fire Resistance",
+      "affix": "suffix",
+      "groups": [
+        "FireRes"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "fireres",
+          "min": 21,
+          "max": 25
+        }
+      ],
+      "weights": []
+    },
+    {
+      "id": "crafted_cold",
+      "text": "+#% to Cold Resistance",
+      "affix": "suffix",
+      "groups": [
+        "ColdRes"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "coldres",
+          "min": 15,
+          "max": 20
+        }
+      ],
+      "weights": [],
+      "kind": "crafted"
+    },
+    {
+      "id": "crafted_mana",
+      "text": "+# to maximum Mana",
+      "affix": "prefix",
+      "groups": [
+        "Mana"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "mana",
+          "min": 30,
+          "max": 35
+        }
+      ],
+      "weights": [],
+      "kind": "crafted"
+    },
+    {
+      "id": "des_leech",
+      "text": "#% of damage leeched as Life",
+      "affix": "suffix",
+      "groups": [
+        "Leech"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "leech",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ],
+      "kind": "desecrated",
+      "tags": [
+        "ulaman"
+      ]
+    },
+    {
+      "id": "des_ward",
+      "text": "+# to Ward",
+      "affix": "suffix",
+      "groups": [
+        "Ward"
+      ],
+      "tier": 1,
+      "level": 45,
+      "stats": [
+        {
+          "id": "ward",
+          "min": 10,
+          "max": 19
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ],
+      "kind": "desecrated",
+      "tags": [
+        "amanamu"
+      ]
+    },
+    {
+      "id": "des_regen",
+      "text": "# Life Regeneration per second",
+      "affix": "prefix",
+      "groups": [
+        "Regen"
+      ],
+      "tier": 1,
+      "level": 1,
+      "stats": [
+        {
+          "id": "regen",
+          "min": 5,
+          "max": 9
+        }
+      ],
+      "weights": [
+        {
+          "tag": "ring",
+          "weight": 100
+        },
+        {
+          "tag": "default",
+          "weight": 0
+        }
+      ],
+      "kind": "desecrated",
+      "tags": [
+        "kurgal"
+      ]
+    }
+  ],
+  "methods": [
+    {
+      "id": "transmute",
+      "name": "Orb of Transmutation",
+      "requires": {
+        "rarity": [
+          "normal"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "magic"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "augment",
+      "name": "Orb of Augmentation",
+      "requires": {
+        "rarity": [
+          "magic"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "regal",
+      "name": "Regal Orb",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "exalt",
+      "name": "Exalted Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "greater_exalt",
+      "name": "Greater Exalted Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "free_affix": true
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "min_mod_level": 35
+        }
+      ]
+    },
+    {
+      "id": "alchemy",
+      "name": "Orb of Alchemy",
+      "requires": {
+        "rarity": [
+          "normal",
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_random",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "chaos",
+      "name": "Chaos Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_random"
+        }
+      ]
+    },
+    {
+      "id": "annul",
+      "name": "Orb of Annulment",
+      "requires": {
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        }
+      ]
+    },
+    {
+      "id": "divine",
+      "name": "Divine Orb",
+      "requires": {
+        "rarity": [
+          "magic",
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "reroll_values"
+        }
+      ]
+    },
+    {
+      "id": "essence_fire",
+      "name": "Essence of Flames",
+      "requires": {
+        "rarity": [
+          "magic"
+        ]
+      },
+      "effects": [
+        {
+          "op": "set_rarity",
+          "rarity": "rare"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "ring"
+              ],
+              "mod": "ess_fire"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "perfect_essence_fire",
+      "name": "Perfect Essence of Flames",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "ring"
+              ],
+              "mod": "ess_fire"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "alloy_cold",
+      "name": "Frost Alloy",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "ring"
+              ],
+              "mod": "crafted_cold"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "alloy_mana",
+      "name": "Mind Alloy",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_mods": 1
+      },
+      "effects": [
+        {
+          "op": "remove_random"
+        },
+        {
+          "op": "add_guaranteed",
+          "mods": [
+            {
+              "tags": [
+                "ring"
+              ],
+              "mod": "crafted_mana"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fracturing",
+      "name": "Fracturing Orb",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "min_total_mods": 4,
+        "max_fractured": 0
+      },
+      "effects": [
+        {
+          "op": "fracture"
+        }
+      ]
+    },
+    {
+      "id": "hinekora",
+      "name": "Hinekora's Lock",
+      "requires": {},
+      "effects": [
+        {
+          "op": "foresee"
+        }
+      ]
+    },
+    {
+      "id": "gnawed_collarbone",
+      "name": "Gnawed Collarbone",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "any_tag": [
+          "ring",
+          "amulet",
+          "belt"
+        ],
+        "max_item_level": 64
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "pool": "desecrated",
+          "choose_from": 3,
+          "make_room": true
+        }
+      ]
+    },
+    {
+      "id": "ancient_collarbone",
+      "name": "Ancient Collarbone",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "any_tag": [
+          "ring",
+          "amulet",
+          "belt"
+        ]
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "pool": "desecrated",
+          "min_mod_level": 40,
+          "choose_from": 3,
+          "make_room": true
+        }
+      ]
+    },
+    {
+      "id": "preserved_jawbone",
+      "name": "Preserved Jawbone",
+      "requires": {
+        "rarity": [
+          "rare"
+        ],
+        "any_tag": [
+          "weapon",
+          "quiver"
+        ]
+      },
+      "effects": [
+        {
+          "op": "add_random",
+          "pool": "desecrated",
+          "choose_from": 3,
+          "make_room": true
+        }
+      ]
+    }
+  ],
+  "omens": [
+    {
+      "id": "sinistral_exaltation",
+      "name": "Omen of Sinistral Exaltation",
+      "applies_to": [
+        "exalt",
+        "greater_exalt"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "add",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_exaltation",
+      "name": "Omen of Dextral Exaltation",
+      "applies_to": [
+        "exalt",
+        "greater_exalt"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "add",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "greater_exaltation",
+      "name": "Omen of Greater Exaltation",
+      "applies_to": [
+        "exalt",
+        "greater_exalt"
+      ],
+      "modifiers": [
+        {
+          "op": "set_count",
+          "on": "add",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "sinistral_coronation",
+      "name": "Omen of Sinistral Coronation",
+      "applies_to": [
+        "regal"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "add",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_coronation",
+      "name": "Omen of Dextral Coronation",
+      "applies_to": [
+        "regal"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "add",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "sinistral_alchemy",
+      "name": "Omen of Sinistral Alchemy",
+      "applies_to": [
+        "alchemy"
+      ],
+      "modifiers": [
+        {
+          "op": "fill_first",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_alchemy",
+      "name": "Omen of Dextral Alchemy",
+      "applies_to": [
+        "alchemy"
+      ],
+      "modifiers": [
+        {
+          "op": "fill_first",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "whittling",
+      "name": "Omen of Whittling",
+      "applies_to": [
+        "chaos"
+      ],
+      "modifiers": [
+        {
+          "op": "remove_lowest_level"
+        }
+      ]
+    },
+    {
+      "id": "sinistral_erasure",
+      "name": "Omen of Sinistral Erasure",
+      "applies_to": [
+        "chaos"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "remove",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_erasure",
+      "name": "Omen of Dextral Erasure",
+      "applies_to": [
+        "chaos"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "remove",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "greater_annulment",
+      "name": "Omen of Greater Annulment",
+      "applies_to": [
+        "annul"
+      ],
+      "modifiers": [
+        {
+          "op": "set_count",
+          "on": "remove",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "sinistral_annulment",
+      "name": "Omen of Sinistral Annulment",
+      "applies_to": [
+        "annul"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "remove",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_annulment",
+      "name": "Omen of Dextral Annulment",
+      "applies_to": [
+        "annul"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "remove",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "light",
+      "name": "Omen of Light",
+      "applies_to": [
+        "annul"
+      ],
+      "modifiers": [
+        {
+          "op": "remove_only_kind",
+          "kind": "desecrated"
+        }
+      ]
+    },
+    {
+      "id": "sinistral_crystallisation",
+      "name": "Omen of Sinistral Crystallisation",
+      "applies_to": [
+        "perfect_essence_fire"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "remove",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_crystallisation",
+      "name": "Omen of Dextral Crystallisation",
+      "applies_to": [
+        "perfect_essence_fire"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "remove",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "sinistral_necromancy",
+      "name": "Omen of Sinistral Necromancy",
+      "applies_to": [
+        "gnawed_collarbone",
+        "ancient_collarbone",
+        "preserved_jawbone"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "add",
+          "affix": "prefix"
+        }
+      ]
+    },
+    {
+      "id": "dextral_necromancy",
+      "name": "Omen of Dextral Necromancy",
+      "applies_to": [
+        "gnawed_collarbone",
+        "ancient_collarbone",
+        "preserved_jawbone"
+      ],
+      "modifiers": [
+        {
+          "op": "only_affix",
+          "on": "add",
+          "affix": "suffix"
+        }
+      ]
+    },
+    {
+      "id": "sovereign",
+      "name": "Omen of the Sovereign",
+      "applies_to": [
+        "gnawed_collarbone",
+        "ancient_collarbone",
+        "preserved_jawbone"
+      ],
+      "modifiers": [
+        {
+          "op": "require_tag",
+          "tag": "ulaman"
+        }
+      ]
+    },
+    {
+      "id": "liege",
+      "name": "Omen of the Liege",
+      "applies_to": [
+        "gnawed_collarbone",
+        "ancient_collarbone",
+        "preserved_jawbone"
+      ],
+      "modifiers": [
+        {
+          "op": "require_tag",
+          "tag": "amanamu"
+        }
+      ]
+    },
+    {
+      "id": "blackblooded",
+      "name": "Omen of the Blackblooded",
+      "applies_to": [
+        "gnawed_collarbone",
+        "ancient_collarbone",
+        "preserved_jawbone"
+      ],
+      "modifiers": [
+        {
+          "op": "require_tag",
+          "tag": "kurgal"
+        }
+      ]
+    },
+    {
+      "id": "abyssal_echoes",
+      "name": "Omen of Abyssal Echoes",
+      "applies_to": [
+        "gnawed_collarbone",
+        "ancient_collarbone",
+        "preserved_jawbone"
+      ],
+      "modifiers": [
+        {
+          "op": "reroll_choices",
+          "times": 1
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "crafted": 1,
+    "desecrated": 1
+  }
+}

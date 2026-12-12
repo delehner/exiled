@@ -1,0 +1,27 @@
+[
+ {
+  "_index": 0,
+  "Id": "Metadata/Items/Currency/CurrencyEssenceLife2",
+  "Name": "Essence of the Body"
+ },
+ {
+  "_index": 1,
+  "Id": "Metadata/Items/Currency/CurrencyEssenceLife4",
+  "Name": "Perfect Essence of the Body"
+ },
+ {
+  "_index": 2,
+  "Id": "Metadata/Items/Currency/CurrencyEssenceHysteria",
+  "Name": "Essence of Hysteria"
+ },
+ {
+  "_index": 3,
+  "Id": "Metadata/Items/Currency/CurrencyVerisiumAlloy1",
+  "Name": "Runic Alloy"
+ },
+ {
+  "_index": 4,
+  "Id": "Metadata/Items/Currency/CurrencyCorruptedEssenceBreach",
+  "Name": "Essence of the Breach"
+ }
+]

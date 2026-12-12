@@ -1,0 +1,15 @@
+Item Class: Targes
+Rarity: Rare
+Storm Guard
+Painted Targe
+--------
+Block chance: 25%
+Armour: 120
+Evasion Rating: 118
+--------
+Requires: Level 45, 36 Str, 36 Dex
+--------
+Item Level: 66
+--------
++55 to maximum Life
++24% to Cold Resistance

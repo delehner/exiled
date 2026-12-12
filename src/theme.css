@@ -1,0 +1,668 @@
+/*
+ * Overlay visual identity: the same "gold & stone" look as the site
+ * (delehner/exiled-site, site/src/style.css). Components read only these tokens;
+ * generic controls (buttons, inputs, headings, notes) are styled once here.
+ */
+
+/* Cinzel (SIL Open Font License 1.1, see public/fonts/Cinzel-OFL.txt, shipped next to it): weights 600-700,
+   Basic Latin subset, about 15 kB, bundled with the app (no network). Headings only. */
+@font-face {
+  font-family: "Cinzel";
+  src: url("/fonts/cinzel-latin.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  --font-display: "Cinzel", "Trajan Pro", "Palatino Linotype", Georgia, serif;
+  --font-ui: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", Georgia, serif;
+  --font-num: var(--font-ui);
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Type scale in rem: the "Text size" setting scales the root font-size (src/lib/textSize.ts), so
+     everything that uses these tokens (or rem/em) grows with it. Floor for any text: 13px at 100%. */
+  --fs-2xs: 0.8125rem;
+  --fs-xs: 0.8125rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 0.9375rem;
+  --fs-lg: 1.0625rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+  --fs-price: 2.25rem;
+  --line-height: 1.45;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --pad-x: 14px;
+  --pad-y: 10px;
+
+  /* Nearly square corners, as on the site (change overlay-site-visual): cards 4 px, buttons 3 px. */
+  --radius-sm: 3px;
+  --radius: 4px;
+  --radius-lg: 4px;
+
+  /* Site palette */
+  --bg-solid: #0e0c0a;
+  --bg: rgb(14 12 10 / 0.96);
+  --bg-soft: rgb(14 12 10 / 0.9);
+  --bg-2: #13100d;
+  --surface: #1a1612;
+  --surface-2: #221c16;
+  --surface-sunken: #0b0908;
+  --surface-active: #2b2219;
+  --line: #3a3026;
+  --line-strong: #5c4a34;
+  /* Brighter secondary text (change overlay-ia-personagem-hub, mockups v2): same hues, more contrast. */
+  --text: #f3ead8;
+  --text-2: #e2d6bf;
+  --text-muted: #cfc2a8;
+  --text-faint: #b6a78d;
+  --primary: #c9a25a;
+  --primary-strong: #e6c886;
+  --primary-faint: rgb(201 162 90 / 0.14);
+  --secondary: #e07a5a;
+  --secondary-deep: #8e2a1c;
+  --title-grad: linear-gradient(180deg, #f4dfa8 10%, #e2bd72 55%, #c9a25a);
+  --btn-bg: linear-gradient(180deg, #e4c27c 0%, #b88d45 48%, #8a6329 100%);
+  --btn-ink: #1c1309;
+  --btn-edge: #f1d99c;
+  --btn-border: #5e4320;
+  --glow: rgb(226 110 50 / 0.55);
+  --focus: #f6dc8c;
+  --shadow: 0 18px 40px -18px rgb(0 0 0 / 0.85);
+  --frame-hairline: rgb(255 230 180 / 0.06);
+  --frame: inset 0 0 0 3px var(--surface), inset 0 0 0 4px var(--frame-hairline);
+  --frame-sm: inset 0 0 0 2px var(--surface), inset 0 0 0 3px var(--frame-hairline);
+  --gold-haze: rgb(201 162 90 / 0.08);
+  --ember-haze: rgb(150 50 24 / 0.18);
+  --header-bg: rgb(12 10 8 / 0.9);
+  --tabs-bg: rgb(12 10 8 / 0.6);
+  --line-soft: rgb(58 48 38 / 0.6);
+  --text-shadow-deep: drop-shadow(0 2px 10px rgb(0 0 0 / 0.6));
+
+  /* Roles used by the components */
+  --accent: var(--primary-strong);
+  --accent-2: var(--primary-strong);
+  --brand: var(--primary-strong);
+  --heading-fg: var(--primary-strong);
+  --link-fg: var(--primary-strong);
+  --on-accent: var(--btn-ink);
+  --chip-bg: linear-gradient(180deg, var(--surface-2), var(--surface));
+  --chip-line: var(--line-strong);
+  --hover-bg: var(--primary-faint);
+  --ember: #f07a2c;
+  --ember-glow: var(--glow);
+
+  --danger: #e57f7a;
+  --warn: #f0c070;
+  --warn-bg: rgb(142 42 28 / 0.22);
+  --warn-line: rgb(224 122 90 / 0.55);
+  --success: #92ae98;
+  --caution: #d58e55;
+  --info: #92a0b3;
+
+  /* Item rarities, readable on the panel (>= 4.5:1) */
+  --r-rare: #f0da70;
+  --r-unique: #ec9a5c;
+  --r-magic: #a9adff;
+  --r-currency: #dcc894;
+
+  --dur: 0.2s;
+
+  /* One visual language (change overlay-visual-consistency): the anatomy of the guide's map pill,
+     shared by the overlay's rows, cards, tiles, chips and icon actions (src/lib/ui/) and by the
+     mini HUD's pills (Hud.svelte, GuidePill.svelte). A dark surface, a thin border, round corners,
+     a leading icon, a bright title over a muted detail, icon-only actions on the right. */
+  --ui-surface: linear-gradient(180deg, var(--surface-2), var(--surface));
+  --ui-surface-flat: var(--surface);
+  --ui-surface-hot: var(--surface-active);
+  --ui-border: var(--line-strong);
+  --ui-border-soft: var(--line);
+  --ui-border-hot: var(--primary);
+  --ui-radius: var(--radius);
+  /* The site has no round pills: the HUD's pills, the icon actions and the chips take the card's corner. */
+  --ui-radius-pill: var(--radius);
+  --ui-radius-tag: 0;
+  --ui-pad-y: 6px;
+  --ui-pad-x: 10px;
+  --ui-gap: 8px;
+  --ui-stack: 6px;
+  --ui-title-fs: var(--fs-sm);
+  --ui-detail-fs: var(--fs-xs);
+  --ui-title: var(--text);
+  --ui-detail: var(--text-muted);
+  --ui-icon: 18px;
+  --ui-action: 24px;
+
+  /* The site's section divider (.section::before/::after): a gold rule that fades out, with a
+     diamond where it starts. Background layers only, so any heading can wear it. The diamond is an
+     SVG (fill --bg-solid, stroke --primary: data URIs cannot read tokens). */
+  --ui-rule-diamond: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M4.5 .7 8.3 4.5 4.5 8.3 .7 4.5z' fill='%230e0c0a' stroke='%23c9a25a'/%3E%3C/svg%3E")
+    left bottom / 9px 9px no-repeat;
+  --ui-rule-line: linear-gradient(90deg, var(--primary), var(--line-strong) 55%, transparent) left 4px bottom 4px / 100% 1px
+    no-repeat;
+  --ui-rule: var(--ui-rule-diamond), var(--ui-rule-line);
+  --ui-rule-pad: 11px;
+
+  /* The site's tag (.tag, .tag-launch): Cinzel caps with wide tracking, square corners. */
+  --ui-tag-font: var(--font-display);
+  --ui-tag-tracking: 0.08em;
+  --ui-tag-case: uppercase;
+  --ui-tag-weight: 700;
+
+  /* ── Redesign tokens (change overlay-ia-personagem-hub, design.md) ──────────────────────────
+     Shared contract of the 5-tab shell; the screens read only these (and the primitives `.x-*`
+     below). In rem, so the "Text size" setting scales them. Body ≥ 16 px, secondary ≥ 14 px
+     (rare), key numbers 28–56 px. */
+  --fs-body: 1rem; /* 16 px: every running text, labels, inputs */
+  --fs-secondary: 0.875rem; /* 14 px: the rare secondary line, tab labels, badges' small print */
+  --fs-label: 1.0625rem; /* 17 px: row labels, toast text */
+  --fs-heading: 1.25rem; /* 20 px: card titles, the character's name */
+  --fs-title: 1.375rem; /* 22 px: a screen's one title */
+  --fs-num-sm: 1.75rem; /* 28 px: a secondary key number */
+  --fs-num: 2.125rem; /* 34 px: the key number of a card */
+  --fs-num-lg: 2.5rem; /* 40 px: the screen's hero number */
+  --fs-num-xl: 3.5rem; /* 56 px: the one huge number (price result, wealth total) */
+
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --screen-pad: 14px; /* content padding of every tab */
+  --tap: 44px; /* minimum height of anything clickable that matters */
+  --btn-primary-h: 52px; /* the one primary button of a screen */
+  --chip-h: 36px;
+  --badge-h: 28px;
+  --header-h: 50px;
+  --tabbar-h: 62px;
+  --card-radius: 6px;
+
+  /* Status colours (icon, badge, bar); text on them stays --text. */
+  --good: #9fd0a6;
+  --amber: #f0c070;
+  --red: #ef8a7a;
+  --good-bg: rgb(159 208 166 / 0.12);
+  --amber-bg: rgb(240 192 112 / 0.12);
+  --red-bg: rgb(239 138 122 / 0.12);
+  --gold-bg: rgb(201 162 90 / 0.15);
+  --toast-bg: #2a2119;
+  --gold-glow: rgb(201 162 90 / 0.22); /* active tab, hot backgrounds */
+  --gold-wash: rgb(201 162 90 / 0.16); /* the character strip */
+  --ember-wash: rgb(224 122 90 / 0.22); /* the strip with no character */
+}
+
+/*
+ * Languages the bundled Cinzel subset cannot draw (Basic Latin only: no accents, Cyrillic or
+ * CJK). Headings switch to the UI serif as a whole instead of mixing Cinzel with fallback
+ * glyphs letter by letter; CJK uses the Windows UI fonts of each script first (Microsoft
+ * YaHei UI, Yu Gothic UI / Meiryo UI, Malgun Gothic), which every supported Windows has.
+ * `lang` is set on <html> by src/lib/i18n.
+ */
+:root:lang(pt-BR),
+:root:lang(es),
+:root:lang(ru) {
+  /* Palatino caps in bold read much heavier than Cinzel's: tags take the regular weight. */
+  --ui-tag-weight: 400;
+  --font-display: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-ui: "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", Georgia, serif;
+}
+:root:lang(zh-CN) {
+  --font-display: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+:root:lang(ja) {
+  --font-display: "Yu Gothic UI", "Meiryo UI", Meiryo, "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
+  --font-ui: "Yu Gothic UI", "Meiryo UI", Meiryo, "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
+}
+:root:lang(ko) {
+  --font-display: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
+  --font-ui: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
+}
+/* Wide letter spacing is a Latin small-caps look; CJK text reads better without it. */
+:root:lang(zh-CN) h1,
+:root:lang(zh-CN) h2,
+:root:lang(zh-CN) h3,
+:root:lang(ja) h1,
+:root:lang(ja) h2,
+:root:lang(ja) h3,
+:root:lang(ko) h1,
+:root:lang(ko) h2,
+:root:lang(ko) h3,
+:root:lang(zh-CN) button,
+:root:lang(ja) button,
+:root:lang(ko) button {
+  letter-spacing: 0;
+}
+/* The site turns caps and tracking off for CJK tags too. */
+:root:lang(zh-CN),
+:root:lang(ja),
+:root:lang(ko) {
+  --ui-tag-tracking: 0;
+  --ui-tag-case: none;
+}
+
+/* Global base in a layer: any component rule wins over it, whatever its specificity. */
+@layer base {
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--line-height);
+  color: var(--text);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Headings: Cinzel in gold, like the site. */
+:is(h2, h3, h4) {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  color: var(--heading-fg);
+}
+h2 {
+  font-size: var(--fs-lg);
+}
+h3 {
+  margin-top: var(--space-3);
+  padding-bottom: var(--ui-rule-pad);
+  font-size: var(--fs-md);
+  background: var(--ui-rule);
+}
+h4 {
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.muted,
+.note {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.error {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+/* Buttons: ghost by default, bronze plate for the main action (site .btn-ghost / .btn-primary). */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font: inherit;
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  color: var(--text);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--dur) ease, border-color var(--dur) ease, box-shadow var(--dur) ease, filter var(--dur) ease;
+}
+button:hover:not(:disabled) {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  box-shadow: 0 0 14px -4px var(--glow);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  padding: 4px 14px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--btn-ink);
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+button.primary:hover:not(:disabled) {
+  color: var(--btn-ink);
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6), 0 0 18px 1px var(--glow);
+}
+button.link,
+.link {
+  padding: 2px 8px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: var(--fs-xs);
+  color: var(--link-fg);
+}
+button.text {
+  padding: 0 2px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--link-fg);
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+button.text:hover:not(:disabled) {
+  color: var(--text);
+  box-shadow: none;
+  border-color: transparent;
+}
+button.active,
+button[aria-checked="true"] {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  background: linear-gradient(180deg, rgb(201 162 90 / 0.22), rgb(201 162 90 / 0.08));
+}
+
+/* Fields */
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+/* Short numeric fields set in px by components still grow with the text size. */
+input:not([type="checkbox"], [type="radio"]) {
+  min-width: 3em;
+}
+/* Long translated options must not push the panel wider than the window. */
+select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+}
+textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  resize: vertical;
+  user-select: text;
+}
+input[type="checkbox"] {
+  padding: 0;
+  accent-color: var(--primary);
+}
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+}
+
+details {
+  margin: 6px 0;
+  font-size: var(--fs-sm);
+}
+summary {
+  cursor: pointer;
+  color: var(--primary-strong);
+}
+summary::marker {
+  color: var(--primary);
+}
+
+/* Carved stone keycaps */
+kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  padding: 0 0.45em 0.06em;
+  font: 700 0.78em/1.45 var(--font-display);
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--text);
+  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.8);
+  background: linear-gradient(180deg, #4a4239 0%, #2f2924 55%, #231e1a 100%);
+  border: 1px solid #0b0908;
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 0 rgb(255 240 210 / 0.18), inset 0 -2px 0 rgb(0 0 0 / 0.45), 0 1px 0 #0b0908;
+}
+
+code {
+  font: 0.9em var(--font-mono);
+  color: #f0987a;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+}
+
+/*
+ * Redesign primitives (change overlay-ia-personagem-hub): the building blocks of the v2 screens,
+ * in a layer so a component's own rule always wins. Prefixed `x-` to stay clear of the older
+ * component classes. Shared contract: chunks use them, they do not edit them (see design.md).
+ */
+@layer base {
+  .x-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap-2);
+    width: 100%;
+    min-height: var(--btn-primary-h);
+    padding: 0 var(--gap-4);
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
+    border-radius: var(--radius);
+    box-shadow: inset 0 1px 0 var(--btn-edge), inset 0 -2px 0 rgb(0 0 0 / 0.3), 0 0 18px -4px var(--glow);
+  }
+  .x-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--chip-h);
+    padding: 0 12px;
+    font-family: var(--font-ui);
+    font-size: 0.9375rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: calc(var(--chip-h) / 2);
+  }
+  .x-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: var(--badge-h);
+    padding: 0 10px;
+    font-size: 0.9375rem;
+    white-space: nowrap;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: calc(var(--badge-h) / 2);
+  }
+  .x-badge.good {
+    color: var(--good);
+    border-color: rgb(159 208 166 / 0.6);
+    background: var(--good-bg);
+  }
+  .x-badge.amber {
+    color: var(--amber);
+    border-color: rgb(240 192 112 / 0.6);
+    background: var(--amber-bg);
+  }
+  .x-badge.red {
+    color: var(--red);
+    border-color: rgb(239 138 122 / 0.6);
+    background: var(--red-bg);
+  }
+  .x-badge.gold {
+    color: var(--primary-strong);
+    border-color: var(--primary);
+    background: var(--gold-bg);
+  }
+  .x-card {
+    margin: 0 0 var(--gap-3);
+    padding: var(--screen-pad);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    box-shadow: var(--frame-sm);
+  }
+  .x-card.hot {
+    border-color: var(--primary);
+    box-shadow: var(--frame-sm), 0 0 28px -10px var(--glow);
+  }
+  .x-cap {
+    font-family: var(--font-display);
+    font-size: var(--fs-secondary);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary);
+  }
+  .x-title {
+    margin: 0 0 var(--gap-3);
+    font-family: var(--font-display);
+    font-size: var(--fs-title);
+    color: var(--primary-strong);
+  }
+  .x-num {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: var(--fs-num);
+    line-height: 1;
+    color: var(--primary-strong);
+  }
+  .x-hero {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: var(--fs-num-lg);
+    line-height: 1;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .x-sec {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .x-good {
+    color: var(--good);
+  }
+  .x-amber {
+    color: var(--amber);
+  }
+  .x-red {
+    color: var(--red);
+  }
+  /* Segmented control (sub-tabs, units, scopes): `aria-pressed`/`aria-current` marks the one on. */
+  .x-seg {
+    display: flex;
+    margin: 0 0 var(--gap-4);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    overflow: hidden;
+  }
+  .x-seg > button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--tap);
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 0.9375rem;
+    color: var(--text-muted);
+    background: none;
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .x-seg > button:last-child {
+    border-right: 0;
+  }
+  .x-seg > button[aria-current="page"],
+  .x-seg > button[aria-pressed="true"] {
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+  }
+  .x-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: var(--text-2);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+  }
+  .x-tile.empty {
+    color: var(--text-faint);
+    background: transparent;
+    border-style: dashed;
+  }
+  .x-row {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+  }
+  .x-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3);
+  }
+}
