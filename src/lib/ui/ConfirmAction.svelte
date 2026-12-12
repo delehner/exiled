@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import Icon, { type IconName } from "../Icon.svelte";
+  import LucideIcon from "./LucideIcon.svelte";
+  import type { AnyIcon } from "./lucide";
   import { t } from "../i18n/index.svelte";
   import IconAction from "./IconAction.svelte";
 
@@ -15,12 +16,12 @@
     tip,
     prompt,
     disabled = false,
-    size = 16,
+    size = 18,
     onconfirm,
     class: cls = "",
     testid = "confirm",
   }: {
-    icon?: IconName;
+    icon?: AnyIcon;
     /** The action's name (tooltip and accessible name of the icon), e.g. "Remove build". */
     label: string;
     /** A longer tooltip for the icon. */
@@ -106,10 +107,10 @@
     <span class="ask" role="group" aria-label={label} data-testid="{testid}-row">
       <span class="q">{prompt ?? t("confirm.prompt")}</span>
       <button type="button" class="yes" data-testid="{testid}-yes" onclick={confirm}>
-        <Icon name="check" size={14} />{t("confirm.yes")}
+        <LucideIcon name="check" size={16} />{t("confirm.yes")}
       </button>
       <button type="button" class="no" data-testid="{testid}-no" onclick={() => cancel()}>
-        <Icon name="close" size={14} />{t("confirm.no")}
+        <LucideIcon name="x" size={16} />{t("confirm.no")}
       </button>
     </span>
   {:else}
@@ -131,7 +132,7 @@
     animation: in var(--dur, 120ms) ease-out;
   }
   .q {
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--danger);
     font-weight: 600;
     white-space: nowrap;
@@ -139,10 +140,11 @@
   .ask button {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    min-height: 26px;
-    padding: 0 var(--space-2);
-    font-size: var(--fs-xs);
+    gap: 4px;
+    min-height: var(--chip-h);
+    padding: 0 12px;
+    font-size: var(--fs-secondary);
+    border-radius: calc(var(--chip-h) / 2);
     white-space: nowrap;
   }
   .ask .yes {

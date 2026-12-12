@@ -1,30 +1,71 @@
 <script lang="ts" module>
-  export type ChipTone = "neutral" | "info" | "warn" | "error" | "ok" | "magic";
+  export type ChipTone = "neutral" | "info" | "warn" | "error" | "ok" | "magic" | "good" | "amber" | "red" | "gold";
 </script>
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import LucideIcon from "./LucideIcon.svelte";
+  import { lucideOf, type AnyIcon, type LucideName } from "./lucide";
 
-  // The one chip style, the site's tag (exiled-site .tag / .tag-launch): a state, a tag, a
-  // warning. Colour is always paired with a glyph or the text itself (`glyph` is decorative and
-  // small; put the meaning in the text or in `label`). Neutral is the site's dashed stone tag;
-  // the tones are its solid, tinted .tag-launch. `dashed` marks "not yet". `caps={false}` keeps
-  // sentence case for chips that hold a sentence or a mod line rather than a label. `compact`
-  // (dense rows such as the overlay's status line): tighter padding and tracking, one line, and
-  // the text ends in an ellipsis when the row runs out of room.
+  // The one chip style: the v2 badge (`.x-badge` in theme.css, change overlay-ia-personagem-hub):
+  // rounded, sentence case, a state or a tag. Colour is always paired with an icon or the text
+  // itself (put the meaning in the text or in `label`). Tones: good (ok), amber (warn), red
+  // (error), gold (info, magic); neutral is the plain badge. `icon` is a Lucide icon; the old
+  // text `glyph`s are drawn as their Lucide equivalent. `dashed` marks "not yet". `compact`
+  // (dense rows): one line, the text ends in an ellipsis when the row runs out of room. `caps`
+  // is kept for old callers and ignored: badges are always sentence case.
   let {
     tone = "neutral",
+    icon,
     glyph = "",
     dashed = false,
-    caps = true,
+    caps: _caps = true,
     compact = false,
     label,
     children,
-  }: { tone?: ChipTone; glyph?: string; dashed?: boolean; caps?: boolean; compact?: boolean; label?: string; children: Snippet } = $props();
+  }: {
+    tone?: ChipTone;
+    icon?: AnyIcon;
+    glyph?: string;
+    dashed?: boolean;
+    caps?: boolean;
+    compact?: boolean;
+    label?: string;
+    children: Snippet;
+  } = $props();
+
+  const TONE: Record<ChipTone, string> = {
+    neutral: "",
+    ok: "good",
+    good: "good",
+    warn: "amber",
+    amber: "amber",
+    error: "red",
+    red: "red",
+    info: "gold",
+    magic: "gold",
+    gold: "gold",
+  };
+  const GLYPH: Record<string, LucideName> = {
+    "!": "triangle-alert",
+    "▲": "triangle-alert",
+    "✓": "check",
+    "+": "plus",
+    "=": "equal",
+    "×": "x",
+    "◈": "diamond",
+    "◆": "diamond",
+    "◌": "circle-dashed",
+    "●": "circle",
+    "★": "star",
+    "⚒": "hammer",
+    $: "coins",
+  };
+  const drawn = $derived(icon ? lucideOf(icon) : glyph ? GLYPH[glyph] : undefined);
 </script>
 
-<span class="chip {tone}" class:dashed class:caps class:compact>
-  {#if glyph}<span class="g" aria-hidden="true">{glyph}</span>{/if}
+<span class="x-badge chip {TONE[tone]}" class:dashed class:compact>
+  {#if drawn}<LucideIcon name={drawn} size={16} />{:else if glyph}<span class="g" aria-hidden="true">{glyph}</span>{/if}
   <span class="t">{@render children()}</span>
   {#if label}<span class="sr">{label}</span>{/if}
 </span>
@@ -32,33 +73,20 @@
 <style>
   .chip {
     position: relative;
-    --c: var(--text-2);
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
     max-width: 100%;
-    min-height: 20px;
-    padding: 1px 7px;
-    border: 1px solid color-mix(in srgb, var(--c) 75%, transparent);
-    border-radius: var(--ui-radius-tag);
-    font-size: var(--ui-detail-fs);
-    line-height: 1.3;
-    color: var(--c);
-    background: color-mix(in srgb, var(--c) 12%, transparent);
+    font-family: var(--font-ui);
+    line-height: 1.25;
+    white-space: normal;
     vertical-align: middle;
   }
-  .chip.caps {
-    font-family: var(--ui-tag-font);
-    font-weight: var(--ui-tag-weight);
-    letter-spacing: var(--ui-tag-tracking);
-    text-transform: var(--ui-tag-case);
+  .chip.dashed {
+    border-style: dashed;
+    background: transparent;
   }
   .chip.compact {
     min-width: 0;
-    min-height: 18px;
-    padding: 0 5px;
-    gap: 3px;
-    letter-spacing: 0.03em;
+    gap: 4px;
+    padding: 0 8px;
   }
   .chip.compact .t {
     overflow: hidden;
@@ -66,46 +94,16 @@
     text-overflow: ellipsis;
     overflow-wrap: normal;
   }
-  .chip.neutral,
-  .chip.dashed {
-    border-style: dashed;
-    background: transparent;
-  }
-  .chip.neutral {
-    border-color: var(--line-strong);
-  }
-  .ok {
-    --c: var(--success);
-  }
-  .warn {
-    --c: var(--caution);
-  }
-  .error {
-    --c: var(--danger);
-  }
-  .info {
-    --c: var(--info);
-  }
-  .magic {
-    --c: var(--r-magic);
-  }
-  /* A small, light mark in the tone's colour, no badge (the filled round badge made ▲ and ● heavy). */
   .g {
     flex: none;
-    font-family: var(--font-ui);
-    font-size: 0.72em;
     font-weight: 700;
-    letter-spacing: 0;
     line-height: 1;
-    color: var(--c);
-    opacity: 0.85;
   }
   .t {
     min-width: 0;
     overflow-wrap: anywhere;
   }
   .sr {
-    text-transform: none;
     position: absolute;
     width: 1px;
     height: 1px;

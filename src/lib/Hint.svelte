@@ -79,12 +79,12 @@
     vertical-align: middle;
   }
   .i {
-    width: 1.25rem;
-    height: 1.25rem;
+    width: 1.5rem;
+    height: 1.5rem;
     padding: 0;
     border-radius: 50%;
     font-family: var(--font-display);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     font-weight: 700;
     line-height: 1;
     color: var(--info);
@@ -119,7 +119,7 @@
     background: var(--surface-sunken);
     box-shadow: var(--shadow);
     font-family: var(--font-ui);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-body);
     font-style: normal;
     font-weight: 400;
     letter-spacing: 0;
