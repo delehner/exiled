@@ -5,7 +5,7 @@
   import { i18n, t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
   import InfoTip from "./InfoTip.svelte";
-  import IconAction from "./ui/IconAction.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import { ageOf, modTemplate } from "./listingText";
   import { describeSearchError } from "./searchError";
   import type { ListingsPage } from "./types";
@@ -109,13 +109,36 @@
   }
 
   const age = (iso: string | null) => ageOf(iso, i18n.locale);
+
+  type Mod = ListingsPage["listings"][number]["mods"][number];
+  /** A line the search asked for (highlighted). */
+  const isHit = (m: Mod) =>
+    (m.kind === "explicit" || m.kind === "fractured" || m.kind === "crafted") && wanted.has(modTemplate(m.text));
+  /** Mods shown before "+N more": the lines the search asked for, else the first ones, up to two, in their order. */
+  const SHOWN_MODS = 2;
+  function shownMods(all: Mod[], expanded: boolean): { shown: Mod[]; hidden: number } {
+    if (expanded || all.length <= SHOWN_MODS) return { shown: all, hidden: 0 };
+    const keep = new Set<number>();
+    all.forEach((m, i) => {
+      if (keep.size < SHOWN_MODS && isHit(m)) keep.add(i);
+    });
+    for (let i = 0; i < all.length && keep.size < SHOWN_MODS; i++) keep.add(i);
+    return { shown: all.filter((_, i) => keep.has(i)), hidden: all.length - keep.size };
+  }
+  /** Listings whose every mod is shown. */
+  let open = $state(new Set<string>());
+  function toggleMods(id: string) {
+    const next = new Set(open);
+    if (!next.delete(id)) next.add(id);
+    open = next;
+  }
 </script>
 
 <section class="listings" aria-label={t("hub.listings.title")}>
   <header>
-    <h3>{buy ? t("hub.buy.title") : t("hub.listings.title")}</h3>
+    <h3 class="x-cap">{buy ? t("hub.buy.title") : t("hub.listings.title")}</h3>
     <span class="count" role="status">{t("hub.listings.shown", { shown: page.listings.length, total: page.total })}</span>
-    <button class="link" disabled={clickThrough} onclick={() => openSite()}>{t("hub.openSite")}</button>
+    <button type="button" class="x-chip" disabled={clickThrough} onclick={() => openSite()}><LucideIcon name="external-link" size={18} />{t("hub.openSite")}</button>
   </header>
 
   {#if buy}
@@ -123,63 +146,89 @@
   {/if}
 
   {#if page.listings.length === 0}
-    <p class="note" role="status">{t("hub.listings.noPrices")}</p>
+    <p class="note" role="status"><LucideIcon name="info" size={18} />{t("hub.listings.noPrices")}</p>
   {/if}
 
   <ol>
     {#each page.listings as l (l.id)}
+      {@const mods = shownMods(l.mods, open.has(l.id))}
       <li>
         <div class="top">
           <span class="price"><Money amount={l.amount} unit={l.currency_name ?? l.currency} /></span>
-          {#if l.seller_status}
-            <span class="chip {l.seller_status}">{t(l.seller_status === "online" ? "hub.seller.online" : "hub.seller.afk")}</span>
-          {/if}
-          {#if age(l.indexed)}<span class="age">{t("hub.listings.listed", { age: age(l.indexed) ?? "" })}</span>{/if}
-          {#if l.instant_buyout}
-            <span class="chip instant" title={t("hub.instant.tip")}>{t("hub.instant.tag")}</span>
-          {/if}
           <span class="acts">
             {#if l.instant_buyout}
-              <IconAction
-                icon="portal"
-                tone="accent"
-                label={t("hub.hideout.go")}
-                tip={t("hub.hideout.tip")}
+              <button
+                type="button"
+                class="x-chip act"
+                title={t("hub.hideout.tip")}
                 disabled={clickThrough}
                 data-testid="go-hideout"
-                onclick={() => openSite()}
-              />
-            {/if}
-            {#if l.can_whisper || !l.instant_buyout}
+                onclick={() => openSite()}><LucideIcon name="door-open" size={18} />{t("hub.hideout.go")}</button
+              >
+              {#if l.can_whisper}
+                <button
+                  type="button"
+                  class="icon"
+                  disabled={clickThrough}
+                  aria-label={copied === l.id ? t("hub.whisper.copied") : t("hub.whisper.copy")}
+                  title={copied === l.id ? t("hub.whisper.copied") : t("hub.whisper.copy")}
+                  onclick={() => copyWhisper(l.id)}><LucideIcon name={copied === l.id ? "check" : "copy"} size={18} /></button
+                >
+              {/if}
+            {:else}
               <button
-                class="whisper"
+                type="button"
+                class="x-chip act"
+                class:done={copied === l.id}
                 disabled={clickThrough || !l.can_whisper}
                 onclick={() => copyWhisper(l.id)}
                 title={l.can_whisper ? "" : t("hub.whisper.none")}
-                >{copied === l.id ? t("hub.whisper.copied") : t("hub.whisper.copy")}</button
+                ><LucideIcon name={copied === l.id ? "check" : "copy"} size={18} />{copied === l.id ? t("hub.whisper.copied") : t("hub.whisper.copy")}</button
               >
             {/if}
           </span>
         </div>
+        <div class="meta">
+          <span class="badges">
+            {#if l.seller_status}
+              <span class="x-badge {l.seller_status === 'online' ? 'good' : 'amber'}"
+                ><LucideIcon name={l.seller_status === "online" ? "signal" : "clock"} size={16} />{t(l.seller_status === "online" ? "hub.seller.online" : "hub.seller.afk")}</span
+              >
+            {/if}
+            {#if l.instant_buyout}
+              <span class="x-badge gold" title={t("hub.instant.tip")}><LucideIcon name="zap" size={16} />{t("hub.instant.tag")}</span>
+            {/if}
+          </span>
+          {#if age(l.indexed)}<span class="age">{t("hub.listings.listed", { age: age(l.indexed) ?? "" })}</span>{/if}
+        </div>
         {#if l.mods.length}
-          <ul class="mods">
-            {#each l.mods as m, i (i)}
-              <li class={m.kind} class:hit={m.kind === "explicit" || m.kind === "fractured" || m.kind === "crafted" ? wanted.has(modTemplate(m.text)) : false}>
-                {m.text}
+          <ul class="mods" id="mods-{l.id}">
+            {#each mods.shown as m, i (i)}
+              {@const hit = isHit(m)}
+              <li class={m.kind} class:hit>
+                {#if hit}<LucideIcon name="check" size={14} stroke={3} />{/if}<span>{m.text}</span>
               </li>
             {/each}
           </ul>
+        {/if}
+        {#if mods.hidden > 0 || open.has(l.id)}
+            <button type="button" class="more" aria-controls="mods-{l.id}" aria-expanded={open.has(l.id)} onclick={() => toggleMods(l.id)}
+              >{open.has(l.id) ? t("trade.listings.fewerMods") : t("trade.listings.moreMods", { count: mods.hidden })}<LucideIcon
+                name="chevron-down"
+                size={16}
+              /></button
+            >
         {/if}
       </li>
     {/each}
   </ol>
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<p class="error" role="alert"><LucideIcon name="triangle-alert" size={18} />{error}</p>{/if}
 
   <footer>
     {#if page.has_more}
-      <button class="text" disabled={clickThrough || loading || waitLeft > 0} onclick={more}>
-        {loading ? "…" : waitLeft > 0 ? t("hub.wait", { seconds: waitLeft }) : t("hub.listings.more")}
+      <button type="button" class="x-chip" disabled={clickThrough || loading || waitLeft > 0} onclick={more}>
+        <LucideIcon name="chevron-down" size={18} />{loading ? "…" : waitLeft > 0 ? t("hub.wait", { seconds: waitLeft }) : t("hub.listings.more")}
       </button>
     {/if}
     <InfoTip label={t("hub.listings.why")}><p>{t("hub.listings.explain")}</p></InfoTip>
@@ -189,120 +238,161 @@
 <style>
   .listings {
     display: grid;
-    gap: var(--space-2);
+    gap: var(--gap-2);
+    min-width: 0;
   }
   header {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+    align-items: center;
+    gap: var(--gap-2);
     flex-wrap: wrap;
   }
   h3 {
     margin: 0;
-    font-size: var(--fs-md);
+    padding: 0;
+    font-weight: 400;
+    background: none;
   }
   .count {
     flex: 1;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
-  .note {
+  header .x-chip,
+  footer .x-chip {
+    min-height: var(--tap);
+  }
+  .note,
+  .error {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
     margin: 0;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-body);
     color: var(--text-2);
-    background: var(--surface-sunken);
-    border-left: 3px solid var(--info);
+  }
+  .error {
+    color: var(--red);
   }
   ol {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: var(--space-2);
+    gap: var(--gap-2);
   }
+  /* One listing, the look of the Recentes rows (B.4): a framed card, the price big on the left. */
   ol > li {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-sunken);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    display: grid;
+    gap: var(--gap-1);
+    min-width: 0;
+    padding: var(--gap-2) var(--gap-3) var(--gap-2) var(--screen-pad);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-left: 4px solid var(--r-currency, var(--primary));
+    border-radius: var(--card-radius);
   }
   .top {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
     flex-wrap: wrap;
+    min-height: var(--tap);
   }
   .price {
     font-family: var(--font-display);
-    font-size: var(--fs-lg);
+    font-size: var(--fs-num-sm);
     font-weight: 700;
-    color: var(--r-currency, var(--text));
+    line-height: 1;
+    color: var(--primary-strong);
   }
-  .age {
-    flex: 1;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
-  }
-  .chip {
-    padding: 0 6px;
-    border: 1px solid var(--chip-line);
-    border-radius: var(--ui-radius-tag);
-    font-size: var(--fs-2xs);
-  }
-  .chip.online {
-    color: var(--success);
-    border-color: var(--success);
-  }
-  .chip.afk {
-    color: var(--caution);
-    border-color: var(--caution);
+  .badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--gap-1);
   }
   .acts {
     margin-left: auto;
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--gap-1);
   }
-  .chip.instant {
-    color: var(--primary-strong);
-    border-color: var(--primary);
+  .act {
+    min-height: var(--tap);
   }
-  .whisper {
-    min-height: 32px;
-    font-size: var(--fs-xs);
+  .act.done {
+    color: var(--good);
+    border-color: var(--good);
+  }
+  .icon {
+    display: inline-grid;
+    place-items: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    color: var(--text-2);
+    background: none;
+    border-color: transparent;
   }
   .mods {
     list-style: none;
-    margin: var(--space-1) 0 0;
+    margin: 0;
     padding: 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
+    font-size: var(--fs-secondary);
+    color: var(--text-2);
   }
   .mods li {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
     padding: 1px 0;
+    overflow-wrap: anywhere;
+  }
+  .mods li :global(.lucide) {
+    align-self: center;
+    color: var(--good);
   }
   .mods li.hit {
     color: var(--r-magic);
     font-weight: 600;
   }
-  .mods li.hit::before {
-    content: "✓ ";
-    color: var(--success);
-  }
   .mods li.implicit,
   .mods li.enchant,
   .mods li.rune {
-    color: var(--text-faint);
+    color: var(--text-muted);
   }
-  .error {
-    margin: 0;
-    font-size: var(--fs-sm);
-    color: var(--danger);
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  .age {
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .more {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: -8px;
+    min-height: 32px;
+    padding: 0 8px;
+    font-family: var(--font-ui);
+    font-size: var(--fs-secondary);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text-2);
+    background: none;
+    border-color: transparent;
+  }
+  .more[aria-expanded="true"] :global(.lucide) {
+    transform: rotate(180deg);
   }
   footer {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
   }
 </style>

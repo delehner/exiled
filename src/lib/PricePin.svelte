@@ -3,7 +3,7 @@
   import { t } from "./i18n/index.svelte";
   import { checkPrice } from "./itemHubStore.svelte";
   import Hint from "./Hint.svelte";
-  import Icon from "./Icon.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import type { Quote } from "./types";
   import NumberField from "./ui/NumberField.svelte";
 
@@ -50,7 +50,7 @@
     aria-label={t("pin.label")}
     title={t("pin.label")}
     aria-expanded={open}
-    onclick={() => (open = !open)}><Icon name="edit" size={14} /></button
+    onclick={() => (open = !open)}><LucideIcon name="pencil" size={16} /></button
   >
   {#if open}
     <form onsubmit={submit}>
@@ -66,18 +66,18 @@
       <select bind:value={unit} aria-label={t("pin.unit")}>
         {#each UNITS as u (u)}<option value={u}>{u}</option>{/each}
       </select>
-      <button type="submit">{t("pin.save")}</button>
-      {#if pinned}<button type="button" onclick={() => save(null)}>{t("pin.clear")}</button>{/if}
+      <button type="submit" class="x-chip tap"><LucideIcon name="save" size={18} />{t("pin.save")}</button>
+      {#if pinned}<button type="button" class="x-chip tap" onclick={() => save(null)}><LucideIcon name="undo-2" size={18} />{t("pin.clear")}</button>{/if}
       <Hint tip={t("pin.tip")} />
     </form>
   {/if}
 </div>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error}<p class="error" role="alert"><LucideIcon name="triangle-alert" size={18} />{error}</p>{/if}
 
 <style>
   .pin {
     display: contents;
-    font-size: var(--fs-sm);
+    font-size: var(--fs-body);
   }
   form {
     flex-basis: 100%;
@@ -85,15 +85,28 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
+    margin-top: var(--gap-2);
   }
+  /* Inline in the source line: a round icon button, a little larger than the text. */
   .edit {
     display: inline-grid;
     place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 32px;
+    height: 32px;
+    min-height: 0;
     padding: 0;
+    color: var(--text-2);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
     border-radius: 50%;
+  }
+  .tap {
+    min-height: var(--tap);
+  }
+  form select {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
   }
   .edit.on,
   .edit[aria-expanded="true"] {
@@ -101,13 +114,16 @@
     border-color: var(--primary);
   }
   form :global(input.num) {
-    width: 8rem;
+    width: 10rem;
   }
   .error {
     flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap-2);
     margin: 2px 0 0;
-    text-align: center;
-    font-size: var(--fs-xs);
-    color: var(--danger, var(--accent));
+    font-size: var(--fs-body);
+    color: var(--red);
   }
 </style>

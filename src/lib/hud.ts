@@ -7,6 +7,8 @@ import { fmtNum, short } from "./moneyStore.svelte";
 import type { GearTrend } from "./domain";
 import { promptLines } from "./activeGuide";
 import type { HudAmount, HudIcon, HudToast, HudView, QuoteSource } from "./types";
+import type { LucideName } from "./ui/lucide";
+import type { HighlightKind } from "./activeGuide";
 
 export const TOAST_KEYS: Record<HudToast, MessageKey> = {
   filled: "hud.toast.filled",
@@ -24,13 +26,13 @@ export const TOAST_KEYS: Record<HudToast, MessageKey> = {
   guide_nothing: "hud.toast.guideNothing",
 };
 
-/** The sign before a toast's words. */
-export function toastGlyph(toast: HudToast): string {
-  if (toast === "filled" || toast === "calibrated") return "✓";
-  if (toast === "open_inventory") return "→";
-  if (toast === "values_on") return "◉";
-  if (toast === "values_off") return "○";
-  return "!";
+/** The icon before a toast's words (Lucide, the v2 icons; change overlay-ia-personagem-hub). */
+export function toastIcon(toast: HudToast): LucideName {
+  if (toast === "filled" || toast === "calibrated") return "circle-check";
+  if (toast === "open_inventory") return "arrow-right";
+  if (toast === "values_on") return "eye";
+  if (toast === "values_off") return "eye-off";
+  return "triangle-alert";
 }
 
 export const TREND_KEYS: Record<GearTrend, MessageKey> = {
@@ -39,7 +41,26 @@ export const TREND_KEYS: Record<GearTrend, MessageKey> = {
   worse: "hud.trend.worse",
 };
 
-export const TREND_GLYPH: Record<GearTrend, string> = { upgrade: "↑", same: "=", worse: "↓" };
+/** The gear arrow of the pill and the inventory icons. */
+export const TREND_ICON: Record<GearTrend, LucideName> = { upgrade: "trending-up", same: "equal", worse: "trending-down" };
+
+/** The icon of each kind of zone highlight in the guide window (in place of the old text glyphs). */
+export const HIGHLIGHT_ICON: Record<HighlightKind, LucideName> = {
+  boss: "skull",
+  quest: "list-checks",
+  item: "package",
+  reward: "star",
+  trial: "flag",
+  waypoint: "diamond",
+  exit: "arrow-right",
+  side: "door-open",
+  npc: "message-square",
+  loot: "coins",
+  mechanic: "settings",
+  danger: "triangle-alert",
+  layout: "map",
+  content: "sparkles",
+};
 
 /** The price source's name, as the item view's chip says it. */
 export function sourceName(source: QuoteSource): string {

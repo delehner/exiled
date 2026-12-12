@@ -1019,7 +1019,6 @@ export const ko: Catalog = {
   "trade.maximumOf": "{name} 최댓값",
   "trade.min": "최소",
   "trade.minimumOf": "{name} 최솟값",
-  "trade.mod": "속성",
   "trade.off": "설정에서 거래 사이트가 꺼져 있습니다.",
   "trade.problem.minAboveMax": "최솟값이 최댓값보다 큽니다.",
   "trade.problem.nothing": "검색할 조건이 없습니다.",
@@ -1654,6 +1653,8 @@ export const ko: Catalog = {
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
+  "trade.listings.moreMods": "+{count}개 더",
+  "trade.listings.fewerMods": "접기",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
   // ── end sweep 3 ──

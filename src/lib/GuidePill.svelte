@@ -2,7 +2,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import { i18n, t } from "./i18n/index.svelte";
   import { APP_ICON } from "./appIcon";
-  import { HIGHLIGHT_GLYPH, HIGHLIGHT_KEYS, highlightText, pillRows, promptLines, type GuidePrompt } from "./activeGuide";
+  import { HIGHLIGHT_KEYS, highlightText, pillRows, promptLines, type GuidePrompt } from "./activeGuide";
+  import { HIGHLIGHT_ICON } from "./hud";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import type { GuideLayout } from "./types";
 
   // One prompt of the active guide (change `active-guide`) in the mini HUD, the same layout
@@ -171,7 +173,7 @@
       aria-pressed={h.done}
       tabindex={more && !expanded ? -1 : undefined}
     >
-      <span class="glyph {h.kind}" aria-label={t(HIGHLIGHT_KEYS[h.kind])}>{h.done ? "✓" : HIGHLIGHT_GLYPH[h.kind]}</span>
+      <span class="glyph {h.kind}" role="img" aria-label={t(HIGHLIGHT_KEYS[h.kind])}><LucideIcon name={h.done ? "check" : HIGHLIGHT_ICON[h.kind]} size={12} stroke={2.5} /></span>
       <span class="text">{highlightText(h)}</span>
     </button>
   </li>
@@ -230,20 +232,16 @@
   {/if}
   <span class="acts">
     <button class="act tool" onclick={switchLayout} title={vertical ? t("activeGuide.horizontal") : t("activeGuide.vertical")} aria-label={vertical ? t("activeGuide.horizontal") : t("activeGuide.vertical")}>
-      {#if vertical}
-        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="1.5" y="3.5" width="9" height="5" rx="1.5" /></svg>
-      {:else}
-        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="3.5" y="1.5" width="5" height="9" rx="1.5" /></svg>
-      {/if}
+      <LucideIcon name={vertical ? "arrow-left-right" : "list"} size={14} />
     </button>
     <button class="act tool" class:on={unlocked} onclick={toggleMove} aria-pressed={unlocked} title={unlocked ? t("activeGuide.lock") : `${t("activeGuide.move")}: ${t("activeGuide.moveHint")}`} aria-label={unlocked ? t("activeGuide.lock") : t("activeGuide.move")}>
-      <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M6 1v10M1 6h10M6 1 4.5 2.5M6 1l1.5 1.5M6 11l-1.5-1.5M6 11l1.5-1.5M1 6l1.5-1.5M1 6l1.5 1.5M11 6 9.5 4.5M11 6 9.5 7.5" /></svg>
+      <LucideIcon name={unlocked ? "unlock" : "move"} size={14} />
     </button>
     <button class="act ok" onclick={done} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>
-      <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.2 6.4 4.8 9 9.8 3.2" /></svg>
+      <LucideIcon name="check" size={15} stroke={2.5} />
     </button>
     <button class="act no" onclick={dismiss} title={t("activeGuide.dismissHint")} aria-label={t("activeGuide.dismiss")}>
-      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M3 3l6 6M9 3 3 9" /></svg>
+      <LucideIcon name="x" size={14} />
     </button>
   </span>
   {#if vertical && unlocked}
@@ -284,7 +282,7 @@
     padding: 3px 4px 3px 3px;
     color: var(--text);
     font-family: var(--font-ui);
-    font-size: var(--fs-sm);
+    font-size: var(--hud-fs, 0.875rem);
     font-weight: 400;
     letter-spacing: normal;
     line-height: 1.2;
@@ -348,7 +346,7 @@
     white-space: nowrap;
     height: 16px;
     line-height: 16px;
-    font-size: var(--fs-xs, var(--fs-sm));
+    font-size: var(--hud-fs-sm, 0.8125rem);
     color: var(--text);
   }
   /* The whole row is the tick button (change `guide-window`). */
@@ -402,21 +400,22 @@
   }
   .glyph {
     flex: none;
+    display: inline-grid;
+    place-items: center;
+    align-self: center;
     width: 12px;
-    text-align: center;
     color: var(--primary-strong, var(--text-muted));
-    font-size: 11px;
   }
   .glyph.reward,
   .glyph.trial {
-    color: var(--warning, var(--primary-strong));
+    color: var(--amber);
   }
   .glyph.danger,
   .glyph.boss {
-    color: var(--danger, var(--text));
+    color: var(--red);
   }
   .row.done .glyph {
-    color: var(--success);
+    color: var(--good);
   }
   .text {
     min-width: 0;
@@ -430,7 +429,7 @@
     padding: 0;
     min-height: 0;
     font: inherit;
-    font-size: var(--fs-xs, var(--fs-sm));
+    font-size: var(--hud-fs-sm, 0.8125rem);
     letter-spacing: inherit;
     color: var(--text-muted);
     background: none;
@@ -497,13 +496,14 @@
   }
   .sub {
     color: var(--text-muted);
-    font-size: var(--fs-xs, var(--fs-sm));
+    font-size: var(--hud-fs-sm, 0.8125rem);
   }
   .acts {
     flex: none;
     display: flex;
     gap: 2px;
   }
+  /* Compact controls (in-game windows stay small), each with its aria-label and tooltip. */
   .act {
     display: grid;
     place-items: center;
@@ -520,15 +520,8 @@
     border-radius: var(--ui-radius-pill);
     cursor: pointer;
   }
-  .act svg {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
   .act.ok:hover {
-    color: var(--success);
+    color: var(--good);
     border-color: currentColor;
   }
   .act.no:hover {
@@ -589,6 +582,10 @@
   }
   .vertical .head {
     font-family: var(--font-display, var(--font-ui));
+  }
+  .vertical .glyph {
+    align-self: flex-start;
+    margin-top: 3px;
   }
   .vertical .detail {
     margin-top: 1px;
