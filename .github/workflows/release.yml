@@ -577,17 +577,26 @@ jobs:
                   cat item-text/index.json
 
             - name: Build the Build Planner export ids
-              # GGG's patch CDN may stop serving the pinned patch: the rest is
-              # published anyway, and the app keeps the file it has.
-              continue-on-error: true
               run: |
                   # Gem, ascendancy, inventory and unique ids of the patch pinned in
                   # data/build-export/manifest.json (GGG's patch CDN through the
                   # pinned pathofexile-dat). --check: only the exact file the
-                  # manifest compiled into the app names is kept.
-                  cargo run --locked --package xtask -- build-export-data --out build-export --check
-                  cp data/build-export/manifest.json build-export/
-                  ls -la build-export
+                  # manifest compiled into the app names is kept. The app being
+                  # released downloads exactly that file: when it can't be rebuilt
+                  # here, the release fails unless the file is already published.
+                  if cargo run --locked --package xtask -- build-export-data --out build-export --check; then
+                    cp data/build-export/manifest.json build-export/
+                    ls -la build-export
+                  else
+                    rm -rf build-export
+                    FILE=$(jq -er .file data/build-export/manifest.json)
+                    if curl -sSfI --max-time 30 "https://${SITE_HOSTNAME}/updates/data/build-export/${FILE}" > /dev/null; then
+                      echo "::warning::Could not rebuild ${FILE}; it is already published, so the release goes on."
+                    else
+                      echo "::error::Could not rebuild ${FILE} and it is not published: the released app would have no export ids."
+                      exit 1
+                    fi
+                  fi
 
             - name: Upload crafting data artifact
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

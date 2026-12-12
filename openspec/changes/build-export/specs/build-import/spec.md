@@ -2,9 +2,9 @@
 
 ### Requirement: Sem rede e sem código do PoB
 
-O crate `build` MUST NOT fazer requisições: links de sites de build não são buscados, e a UI SHALL pedir o código de exportação. Código e dados do PoB MUST NOT ser copiados; a única exceção é o crate `build_export`, que porta a lógica do exportador do PoB (`BuildExportPoE2.lua`, MIT) com atribuição no código e no `NOTICE`, e escreve só ids dos dados da GGG.
+O crate `build` MUST NOT fazer requisições: links de sites de build (pobb.in, poe.ninja) não são buscados, e a UI SHALL pedir o código de exportação. Só o formato de exportação SHALL ser lido; código e dados do PoB MUST NOT ser copiados, exceto a lógica do exportador do PoB (MIT), portada com atribuição em `build_export`.
 
-Código: `crates/build/src/lib.rs`, `crates/build_export/src/lib.rs`, `NOTICE`, `src/lib/BuildPanel.svelte`
+Código: `crates/build/src/lib.rs`, `crates/build/Cargo.toml`, `crates/build_export/`, `NOTICE`, `docs/research/pob-poe2-format.md`
 
 #### Scenario: Link colado
 
@@ -42,7 +42,7 @@ Código: `crates/build_export/src/convert.rs`, `crates/build_export/tests/export
 
 ### Requirement: Só ids que existem no jogo
 
-Cada id do arquivo MUST existir nos dados do jogo: passiva pelo `PassiveSkills.Id` da árvore da GGG, gema pelo `BaseItemTypes.Id`, ascendência pela tabela `Ascendancy`, slot por `Inventories`, `unique_name` pelos nomes de únicos. Entrada sem id conhecido SHALL ficar de fora e ser contada na confirmação. Skill dada por item, pela árvore ou por configuração do PoB (sem gema) fica de fora.
+Cada id do arquivo MUST existir nos dados do jogo: passiva pelo `PassiveSkills.Id` da árvore da GGG, gema pelo `BaseItemTypes.Id`, ascendência pela tabela `Ascendancy`, slot por `Inventories`, `unique_name` pelos nomes de únicos. Entrada sem id conhecido SHALL ficar de fora e ser contada na confirmação. Skill com `source` no PoB (sem gema) fica de fora.
 
 Código: `crates/build_export/src/convert.rs`, `crates/build_export/src/data.rs` (`Index::gem_id`)
 

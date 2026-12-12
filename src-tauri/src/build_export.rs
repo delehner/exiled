@@ -173,18 +173,16 @@ fn short(e: &reqwest::Error) -> &'static str {
 pub fn copy_build_code(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
-    let code = state
-        .builds
-        .active_code()
-        .ok_or_else(|| "Import a build first".to_string())?;
+    let code = state.builds.active_code().ok_or_else(|| code("no_build"))?;
     // Never while a price-check press or the vendor press uses the clipboard.
     let Ok(_busy) = crate::capture::INPUT.try_acquire(std::time::Instant::now(), Duration::ZERO)
     else {
-        return Err("The clipboard is in use; try again".into());
+        return Err(code("clipboard_busy"));
     };
-    app.clipboard()
-        .write_text(code)
-        .map_err(|e| format!("could not copy the code: {e}"))?;
+    app.clipboard().write_text(code).map_err(|e| {
+        log::warn!("could not copy the build code: {e}");
+        code("copy_failed")
+    })?;
     log::info!("copied the build's PoB code");
     Ok(())
 }
@@ -210,18 +208,16 @@ pub async fn export_build_file(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Option<Exported>, String> {
     let state = state.inner().clone();
-    let code = state
-        .builds
-        .active_code()
-        .ok_or_else(|| "Import a build first".to_string())?;
+    let code = state.builds.active_code().ok_or_else(|| code("no_build"))?;
     let build = tauri::async_runtime::spawn_blocking(move || build::decode(&code))
         .await
-        .map_err(|e| format!("reading the build failed: {e}"))?
-        .map_err(|e| format!("could not read the build code: {e}"))?;
-    let tree = state.guide.tree_offline().await.ok_or_else(|| {
-        "The passive tree data is not on this computer yet: open the Guide once while online"
-            .to_string()
-    })?;
+        .map_err(|_| code("bad_code"))?
+        .map_err(|_| code("bad_code"))?;
+    let tree = state
+        .guide
+        .tree_offline()
+        .await
+        .ok_or_else(|| code("no_tree"))?;
     let data = state.build_export.data();
     let name = build_name(&build);
     let export = build_export::export(
@@ -236,12 +232,12 @@ pub async fn export_build_file(
         data.as_deref(),
     );
     if export.file.passives.is_empty() {
-        return Err("No passive of this build is in the passive tree data".into());
+        return Err(code("no_passives"));
     }
     let documents = app
         .path()
         .document_dir()
-        .map_err(|_| "Your Documents folder was not found".to_string())?;
+        .map_err(|_| code("no_documents"))?;
     let planner = planner_dir(&documents);
     let start = if planner.is_dir() {
         planner.clone()
@@ -295,7 +291,7 @@ pub fn open_build_export_folder(state: tauri::State<'_, Arc<State>>) -> Result<(
     let folder = lock(&state.build_export.last_folder)
         .clone()
         .filter(|f| f.is_dir())
-        .ok_or_else(|| "Export a build first".to_string())?;
+        .ok_or_else(|| code("no_folder"))?;
     #[cfg(windows)]
     let program = "explorer";
     #[cfg(not(windows))]
@@ -305,7 +301,10 @@ pub fn open_build_export_folder(state: tauri::State<'_, Arc<State>>) -> Result<(
         .arg(&folder)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("could not open the folder: {e}"))
+        .map_err(|e| {
+            log::warn!("could not open the export folder: {e}");
+            code("open_failed")
+        })
 }
 
 /// `<Documents>\My Games\Path of Exile 2\BuildPlanner`.
@@ -341,6 +340,12 @@ fn build_name(build: &build::Build) -> String {
     } else {
         parts.join(" ")
     }
+}
+
+/// An error for the view to translate: `build-export:<code>` (`build.export.error.<code>`);
+/// errors of the Save dialog (`fs_save`) pass through as they are.
+fn code(code: &str) -> String {
+    format!("build-export:{code}")
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

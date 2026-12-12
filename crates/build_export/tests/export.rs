@@ -471,3 +471,46 @@ fn real_code_ids_exist_in_the_1_0_data() {
     assert_eq!(out.report.gems_skipped, 0);
     assert!(out.report.gems >= 50 && out.report.slots >= 10);
 }
+
+#[test]
+fn flasks_and_charms_share_one_inventory_by_slot_x() {
+    let mut data = synthetic_data();
+    data.inventories.push("Flask1".into());
+    let build = real_build();
+    let out = export(&build, "x", synthetic_tree, Some(&data));
+    let set = build.active_item_set().unwrap();
+    let expected: Vec<u32> = [
+        ("Flask 1", 0),
+        ("Flask 2", 1),
+        ("Charm 1", 2),
+        ("Charm 2", 3),
+        ("Charm 3", 4),
+    ]
+    .into_iter()
+    .filter(|(slot, _)| build.items.in_slot(set, slot).is_some())
+    .map(|(_, x)| x)
+    .collect();
+    let got: Vec<u32> = out
+        .file
+        .inventory_slots
+        .iter()
+        .filter(|s| s.inventory_id == "Flask1")
+        .map(|s| s.slot_x)
+        .collect();
+    assert!(!expected.is_empty(), "the fixture has flasks or charms");
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn a_group_without_an_active_gem_counts_its_supports() {
+    let xml = r#"<PathOfBuilding2><Build level="10" className="Witch"/>
+        <Skills activeSkillSet="1"><SkillSet id="1">
+          <Skill enabled="true">
+            <Gem nameSpec="Fork" skillId="SupportForkPlayer" gemId="Metadata/Items/Gems/SupportGemFork" level="1"/>
+          </Skill>
+        </SkillSet></Skills></PathOfBuilding2>"#;
+    let build = build::parse_xml(xml).unwrap();
+    let out = export(&build, "x", synthetic_tree, Some(&synthetic_data()));
+    assert!(out.file.skills.is_empty());
+    assert_eq!(out.report.gems_skipped, 1);
+}

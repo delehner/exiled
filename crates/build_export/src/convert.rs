@@ -273,6 +273,8 @@ fn skills(build: &Build, index: Option<&Index<'_>>, report: &mut Report) -> Vec<
             continue;
         }
         let Some(active) = active_gem(group) else {
+            // Only supports (or a disabled active gem): nothing to write them on.
+            report.gems_skipped += count(group.gems.iter().filter(|g| g.enabled).count());
             continue;
         };
         let supports: Vec<&Gem> = group
@@ -282,7 +284,7 @@ fn skills(build: &Build, index: Option<&Index<'_>>, report: &mut Report) -> Vec<
             .collect();
         // A skill an item, the tree or a config grants has no gem to cut (PoB has no
         // `gameId` for it either): left out, counted apart.
-        if group.slot.is_some() || group.source.is_some() {
+        if group.source.is_some() {
             report.granted += 1;
             continue;
         }
