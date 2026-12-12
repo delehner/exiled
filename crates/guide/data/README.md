@@ -36,3 +36,10 @@ Facts were checked against these (read, never copied):
   [Maxroll](https://maxroll.gg/poe2/getting-started/permanent-stats-from-campaign),
   [Boostmatch 0.5 checklist](https://boostmatch.gg/blog/poe-2/articles/poe-2-0-5-campaign-checklist-all-rewards-skill-points).
 - The RePoE export of the game's area list (waypoints, connections), as for version 1.
+- Acts 5 and 6 of 1.0 (2026-12-11): the poe2db.tw area pages
+  ([Act 5](https://poe2db.tw/us/Act_5), [Act 6](https://poe2db.tw/us/Act_6) and each area's
+  page: id, waypoint, connections, boss, the Thrax weapon set points) and the 1.0 patch notes
+  (24 areas in Acts 5 and 6, interludes removed). Single source on launch day: every Act 5/6
+  highlight is `verify: true`. Not in the data yet: quest rewards whose zone the sources do
+  not name (Book of Specialisation from "Dear Veronica", level 14 uncut skill gem from
+  "The Blighted") and the Act 6 quest rewards; the Conquerors league areas of Act 5.

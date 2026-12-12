@@ -1077,3 +1077,17 @@ fn unticks_override_the_log_and_ticks_refresh_the_pill() {
         "no change, no update"
     );
 }
+
+/// PoE 2 1.0: Acts 5 and 6 are in the data, so their zones show their step.
+#[test]
+fn an_act_5_or_6_zone_shows_its_step() {
+    let mut r = Run::new();
+    r.live(&[": Test_Char (Duelist) is now level 54"]);
+    for (area, act) in [("Oriath Harbour", 5), ("Corrupted Expanse", 6)] {
+        let p = r.live(&[&format!(": You have entered {area}.")]);
+        assert_eq!(kinds(&p), ["zone"], "{area}");
+        let v = r.guide.view();
+        assert_eq!(v.act, Some(act), "{area}");
+        assert!(v.place.is_some(), "{area}");
+    }
+}

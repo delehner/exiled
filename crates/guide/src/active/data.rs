@@ -441,8 +441,8 @@ mod tests {
     }
 
     /// PoE 2 1.0 (change `poe2-1-0-compat`): the interludes are gone (Acts 5 and 6 replace
-    /// them), so their zones are never loaded, act 4 is the only free act, and nothing
-    /// mentions the interludes.
+    /// them), so their zones are never loaded, act 4 is the only free act, Acts 5 and 6 are
+    /// loaded, and nothing mentions the interludes.
     #[test]
     fn the_interludes_of_early_access_are_never_loaded() {
         let raw: serde_json::Value = serde_json::from_str(CAMPAIGN).unwrap();
@@ -458,7 +458,18 @@ mod tests {
         for area in &legacy {
             assert!(c.find(area).is_none(), "{area} is loaded");
         }
-        assert!(c.zones.iter().all(|z| !z.legacy && z.act <= 4));
+        assert!(c.zones.iter().all(|z| !z.legacy && z.act <= 6));
+        // Acts 5 and 6 of 1.0 are in the data (from poe2db.tw, 2026-12-11).
+        for area in [
+            "Oriath Harbour",
+            "The Hideaway",
+            "Square of the Saviour",
+            "All That Remains",
+            "Nexus of Nightmare",
+        ] {
+            let i = c.find(area).unwrap_or_else(|| panic!("{area}"));
+            assert!(c.zone(i).act >= 5, "{area}");
+        }
         assert_eq!(c.free_acts, [4]);
         assert!(!CAMPAIGN.contains("kingsmarch:reward"));
         for z in &c.zones {
