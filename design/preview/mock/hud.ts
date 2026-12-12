@@ -1,5 +1,5 @@
 // The mini HUD's states for the preview:
-// ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|values-on|values-off|inventory|inventory-values-on|calibrate
+// ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|values-on|values-off|inventory|inventory-values-on|calibrate|pick
 import type { HudIcon, HudShown, HudView } from "../../../src/lib/types";
 import { GUIDE_VIEWS } from "./activeGuide";
 
@@ -86,6 +86,18 @@ const VIEWS: Record<string, HudView> = {
   // F10 with the panel open: the icons drawn again at once, "Values: on" over them.
   "inventory-values-on": { kind: "inventory", icons: INVENTORY_ICONS, notice: "values_on" },
   calibrate: { kind: "calibrate", step: 0 },
+  // "Which character?" after a login the first zone did not recognize (change
+  // auto-reconfirm-character): the player's own saved characters, most recent first.
+  pick: {
+    kind: "pick",
+    id: 2,
+    choices: [
+      { name: "Fenrir", class: "Deadeye", level: 92, here: true },
+      { name: "Lyra_Stormweaver", class: "Stormweaver", level: 71, here: false },
+      { name: "Old_Mercenary", class: "Witch Hunter", level: 96, here: false },
+      { name: "Ashen_Kai", class: "Monk", level: null, here: false },
+    ],
+  },
   ...GUIDE_VIEWS,
 };
 

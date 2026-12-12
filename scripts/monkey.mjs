@@ -103,6 +103,11 @@ const VIEWS = [
   ["hud-toast", "view=hud&hud=toast-fail&locale=ja"],
   ["hud-inventory", "view=hud&hud=inventory&locale=pt-BR"],
   ["hud-calibrate", "view=hud&hud=calibrate&locale=ko"],
+  // "Which character?" in game after a login (change auto-reconfirm-character), and the strip
+  // saying the question is open.
+  ["hud-pick", "view=hud&hud=pick&locale=pt-BR"],
+  ["hud-pick-pseudo", "view=hud&hud=pick&locale=pseudo"],
+  ["character-ask", "view=character&gear=neutral&ask=1&locale=pt-BR"],
   // ── sweep 3: Personagem, Guia, Ajustes leftovers, IA (chunk 3) ──
   // Equip. with the build and the current gear (cost total, tiers, compare), the capture walk in
   // another language, the upgrades with Como/Vendedor, the terms rows, the IA screens, Guia levels.

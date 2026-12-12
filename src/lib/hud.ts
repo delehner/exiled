@@ -6,7 +6,7 @@ import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
 import { fmtNum, short } from "./moneyStore.svelte";
 import type { GearTrend } from "./domain";
 import { promptLines } from "./activeGuide";
-import type { HudAmount, HudIcon, HudToast, HudView, QuoteSource } from "./types";
+import type { HudAmount, HudIcon, HudPickChoice, HudToast, HudView, QuoteSource } from "./types";
 import type { LucideName } from "./ui/lucide";
 import type { HighlightKind } from "./activeGuide";
 
@@ -96,6 +96,14 @@ export function iconSummary(icon: HudIcon): string {
 
 /** One line for screen readers and the pill's tooltip: name, arrow, full price with its
  * source (or that it is loading, or that there is none) and a stack's total. */
+/** One choice of the in-game "which character?" question, as read out and in its tooltip. */
+export function pickChoiceLabel(c: HudPickChoice): string {
+  const parts = [c.name, c.class];
+  if (c.level) parts.push(t("hud.pick.level", { level: c.level }));
+  if (c.here) parts.push(t("hud.pick.here"));
+  return parts.filter(Boolean).join(" · ");
+}
+
 export function summary(view: HudView): string {
   if (view.kind === "toast") return t(TOAST_KEYS[view.toast]);
   if (view.kind === "inventory") {
@@ -104,6 +112,7 @@ export function summary(view: HudView): string {
   }
   if (view.kind === "guide") return promptLines(view.prompt).filter(Boolean).join(". ");
   if (view.kind === "calibrate") return t(view.step === 0 ? "hud.calibrate.first" : "hud.calibrate.last");
+  if (view.kind === "pick") return t("hud.pick.title");
   const parts = [view.name];
   if (view.verdict) parts.push(t(TREND_KEYS[view.verdict.trend]));
   if (view.loading) parts.push(t("hud.loading"));

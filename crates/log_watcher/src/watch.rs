@@ -45,6 +45,9 @@ pub struct Progress {
     /// A known character the login's first zone points at: the picker's first option only.
     pub suggestion: Option<String>,
     pub hint: Option<crate::identity::Hint>,
+    /// The login's first zone recognized nobody: the app asks in game which character plays
+    /// (change `auto-reconfirm-character`). Set through [`crate::Identity::apply_to`].
+    pub ask: bool,
     /// The time stamp (`YYYY/MM/DD HH:MM:SS`, the log's local time) of the last login or
     /// client start read, so the app can tell a login that came after the player's pick
     /// from one replayed by the backfill. Set by [`LogWatcher::poll`]; not sent to the UI.

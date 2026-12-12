@@ -70,6 +70,90 @@ pub struct HighlightMarks {
     pub zones: Vec<String>,
 }
 
+/// What changed in a character's marks since a baseline ([`HighlightMarks::since`]): the
+/// marks made while the character was only recognized by its zone (change
+/// `auto-reconfirm-character`), moved to the right character when the log shows another one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarksDelta {
+    /// Highlight id → its tick now (`None`: the tick was removed).
+    ticked: Vec<(String, Option<bool>)>,
+    /// Highlight id → completed by the log now (`false`: no longer).
+    logged: Vec<(String, bool)>,
+    /// Area → marked done now (`false`: unmarked).
+    zones: Vec<(String, bool)>,
+}
+
+impl MarksDelta {
+    pub fn is_empty(&self) -> bool {
+        self.ticked.is_empty() && self.logged.is_empty() && self.zones.is_empty()
+    }
+
+    /// Makes the same changes in `marks` (another character's).
+    pub fn apply(&self, marks: &mut HighlightMarks) {
+        for (id, now) in &self.ticked {
+            marks.ticked.retain(|(i, _)| i != id);
+            if let Some(done) = now {
+                marks.ticked.push((id.clone(), *done));
+            }
+        }
+        marks.ticked.sort();
+        apply_set(&mut marks.logged, &self.logged);
+        apply_set(&mut marks.zones, &self.zones);
+    }
+}
+
+fn apply_set(set: &mut Vec<String>, changes: &[(String, bool)]) {
+    for (item, present) in changes {
+        set.retain(|i| i != item);
+        if *present {
+            set.push(item.clone());
+        }
+    }
+    set.sort();
+}
+
+/// The items added (`true`) and removed (`false`) from `before` to `after`.
+fn set_changes(before: &[String], after: &[String]) -> Vec<(String, bool)> {
+    let added = after
+        .iter()
+        .filter(|i| !before.contains(i))
+        .map(|i| (i.clone(), true));
+    let removed = before
+        .iter()
+        .filter(|i| !after.contains(i))
+        .map(|i| (i.clone(), false));
+    added.chain(removed).collect()
+}
+
+impl HighlightMarks {
+    /// What changed from `baseline` to these marks.
+    pub fn since(&self, baseline: &HighlightMarks) -> MarksDelta {
+        let tick = |marks: &HighlightMarks, id: &str| {
+            marks.ticked.iter().find(|(i, _)| i == id).map(|(_, d)| *d)
+        };
+        let mut ids: Vec<&String> = self
+            .ticked
+            .iter()
+            .chain(&baseline.ticked)
+            .map(|(i, _)| i)
+            .collect();
+        ids.sort();
+        ids.dedup();
+        let ticked = ids
+            .into_iter()
+            .filter_map(|id| {
+                let now = tick(self, id);
+                (now != tick(baseline, id)).then(|| (id.clone(), now))
+            })
+            .collect();
+        MarksDelta {
+            ticked,
+            logged: set_changes(&baseline.logged, &self.logged),
+            zones: set_changes(&baseline.zones, &self.zones),
+        }
+    }
+}
+
 /// Where the highlight marks of each character are kept (the shell's file now; the
 /// character profiles can plug in their own). `character`: a stable id of the character
 /// playing (never sent anywhere).
