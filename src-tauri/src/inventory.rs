@@ -620,6 +620,15 @@ enum Drawn {
     NotNow,
 }
 
+impl Drawn {
+    /// The poll waits for the remembered items to change before trying again: only after a
+    /// try that found nothing to draw, never after one that could not run (the game's window
+    /// not readable for a moment), which would leave the icons off until the panel reopens.
+    fn waits_for_change(self) -> bool {
+        self == Drawn::Nothing
+    }
+}
+
 /// The icons of the current league and character over the panel of the game in front:
 /// every remembered place (even one without an arrow or a price yet: the HUD marks it, so
 /// the player sees it was remembered) and each equipped slot the Build view priced from the
@@ -862,7 +871,7 @@ fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_s
         (true, None | Some(hud::Showing::Guide)) if may_show && crate::lifecycle::shown(app) => {
             // Only "nothing to draw" waits for a change; a try the game's focus or
             // window blocked is tried again on the next tick.
-            shown = draw(app) != Drawn::Nothing;
+            shown = !draw(app).waits_for_change();
         }
         (false, Some(hud::Showing::Inventory)) => hud::hide(app),
         _ => {}
@@ -976,8 +985,10 @@ pub fn on_gear_values_hotkey(app: &AppHandle) {
         let Some(state) = app.try_state::<Arc<State>>().map(|s| s.inner().clone()) else {
             return;
         };
+        // Held until the screen says it, so two quick presses never show their words out
+        // of order.
+        let _guard = state.save_lock.lock().await;
         let shown = {
-            let _guard = state.save_lock.lock().await;
             let next = state.settings().with_gear_values_toggled();
             let shown = next.show_gear_values;
             if let Err(e) = write(&state, next).await {
@@ -1039,6 +1050,10 @@ fn clear_notice_after(app: &AppHandle, until: Instant) {
                 return;
             }
             *notice = None;
+        }
+        // The panel closed meanwhile: its own signal hides the icons, never drawn again here.
+        if !lock(&inv.panel).shows() {
+            return;
         }
         if hud::showing(&app) == Some(hud::Showing::Inventory) && !show(&app) {
             hud::hide(&app);
@@ -1299,6 +1314,15 @@ mod tests {
         assert_eq!(ids(true), vec![Some(1), Some(2)]);
         assert_eq!(ids(false), vec![Some(2)]);
         assert_eq!(ids(true), vec![Some(1), Some(2)]);
+    }
+
+    /// The regression: a draw that could not run (no client rect for a moment) after F10
+    /// turned the values back on must not stop the poll from trying again.
+    #[test]
+    fn only_nothing_to_draw_waits_for_a_change() {
+        assert!(Drawn::Nothing.waits_for_change());
+        assert!(!Drawn::NotNow.waits_for_change());
+        assert!(!Drawn::Icons.waits_for_change());
     }
 
     #[test]
