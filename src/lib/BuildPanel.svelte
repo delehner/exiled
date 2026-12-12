@@ -17,7 +17,8 @@
   import GearCompare from "./GearCompare.svelte";
   import BuildEditsList from "./BuildEditsList.svelte";
   import type { EquippedItem } from "./types";
-  import { gear } from "./gear.svelte";
+  import { gear, refreshGear } from "./gear.svelte";
+  import { sortOffers, type BuildChoices } from "./buildLink";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
   import ConfirmAction from "./ui/ConfirmAction.svelte";
@@ -31,6 +32,14 @@
   let code = $state("");
   let error = $state<string | null>(null);
   let tradeEnabled = $state(false);
+  // Each character has its own build (change build-per-character): the saved builds the active
+  // character can pick, and its name (the player's own, local only).
+  let choices = $state<BuildChoices | null>(null);
+  function loadChoices() {
+    invoke<BuildChoices>("list_builds")
+      .then((c) => (choices = c))
+      .catch((e) => console.warn("could not read the saved builds", e));
+  }
   // A guided gear capture is running: the capture panel has the slot grid then.
   const capturing = $derived(gear.info?.session != null);
   // The build shown follows the gear in use: a capture or another character changes it.
@@ -46,6 +55,7 @@
       invoke<BuildSummary | null>("get_build")
         .then((b) => (build = b))
         .catch((e: unknown) => (error = String(e)));
+      loadChoices();
     }
     gearSeen = key;
   });
@@ -71,6 +81,7 @@
       .then((b) => (build = b))
       .catch((e: unknown) => (error = String(e)))
       .finally(() => (loaded = true));
+    loadChoices();
     invoke<Settings>("get_settings")
       .then((s) => (tradeEnabled = s.trade_enabled))
       .catch((e) => console.warn("could not read settings", e));
@@ -90,6 +101,8 @@
       track({ type: "build_imported", source: kind });
       code = "";
       changing = false;
+      loadChoices();
+      void refreshGear();
     } catch (e: unknown) {
       track({ type: "error_shown", code: "build_import" });
       const err = e as { message?: string; text?: RustText | null } | string;
@@ -105,10 +118,27 @@
       await invoke("clear_build");
       build = null;
       changing = false;
+      loadChoices();
+      void refreshGear();
     } catch (e: unknown) {
       error = String(e);
     }
   }
+
+  // The player picks a saved build for the active character.
+  async function choose(id: number) {
+    error = null;
+    try {
+      build = await invoke<BuildSummary | null>("choose_build", { id });
+      changing = false;
+      loadChoices();
+      void refreshGear();
+    } catch (e: unknown) {
+      error = String(e);
+    }
+  }
+  const offers = $derived(sortOffers(choices?.offers ?? []));
+  const showOffers = $derived(loaded && !capturing && offers.length > 0 && (!build || changing || !hasCode));
 </script>
 
 <section class="build" aria-labelledby="build-title">
@@ -118,6 +148,23 @@
     <p class="muted">{t("common.loading")}</p>
   {:else if !changing}
     <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
+  {/if}
+  {#if loaded && !capturing && choices?.character && !hasCode}
+    <p class="muted" role="status">{t("build.none", { name: choices.character })}</p>
+  {/if}
+  {#if showOffers}
+    <section class="saved" aria-labelledby="saved-title">
+      <p id="saved-title" class="muted">{t("build.saved.title")}</p>
+      <ul>
+        {#each offers as o (o.id)}
+          <li>
+            <span class="lbl">{o.label ?? "?"}</span>
+            {#if o.unlinked}<Chip tone="info">{t("build.saved.unlinked")}</Chip>{:else if o.characters.length}<span class="tag">{t("build.saved.usedBy", { names: o.characters.join(", ") })}</span>{/if}
+            <button onclick={() => choose(o.id)} disabled={clickThrough}>{t("build.saved.use")}</button>
+          </li>
+        {/each}
+      </ul>
+    </section>
   {/if}
   {#if loaded && (!build || changing)}
     <label for="pob-code" class="muted">
@@ -154,6 +201,7 @@
       <div class="id">
         <p class="head">{[build.class_name, build.ascendancy].filter(Boolean).join(" · ") || t("build.unknownClass")}</p>
         <p class="pills">
+          {#if choices?.character && hasCode}<Chip>{t("build.for", { name: choices.character })}</Chip>{/if}
           {#if build.level}<Chip>{t("build.level", { level: build.level })}</Chip>{/if}
           {#if build.main_skill}<Chip tone="info" glyph="★" label={t("build.main")}>{build.main_skill}</Chip>{/if}
         </p>
@@ -291,6 +339,17 @@
   }
   .groups li.off {
     opacity: 0.5;
+  }
+  .saved li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .saved .lbl {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .tag {
     font-size: var(--ui-detail-fs);

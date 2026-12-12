@@ -178,8 +178,14 @@ pub fn node_number(state: &State, id: &str, name: &str) -> Option<u32> {
 }
 
 /// A new import (or its removal): the tree is the import again.
-pub fn on_import(state: &State) {
-    state.passives.store.lock().reset_after_import();
+/// A new import (or removal) of `character`'s build: its live tree starts over from the
+/// import; other characters keep theirs (each has its own build, change
+/// `build-per-character`). With no character known, every change goes.
+pub fn on_import(state: &State, character: Option<&str>) {
+    match character {
+        Some(name) => state.passives.store.lock().forget(name),
+        None => state.passives.store.lock().reset_after_import(),
+    }
     state.passives.save();
     state.builds.set_live_nodes(None);
     *lock(&state.passives.last) = LiveView::default();

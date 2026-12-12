@@ -1,8 +1,15 @@
 //! The imported Path of Building (PoE 2) build and its price.
 //!
 //! The player pastes a PoB export code in the Build view; it is decoded with the `build`
-//! crate and only the code is saved, in `build.json` in the app config dir. Build site
+//! crate and only the code is saved, in `builds.json` in the app config dir. Build site
 //! URLs are never fetched. The code is never logged.
+//!
+//! Each build belongs to a character (change `build-per-character`,
+//! `domain::build_link::BuildLibrary`): the active character is the one whose gear the
+//! build shows (`gear.rs`, from the game log or picked by hand), and an import or a pick
+//! links the build to it. A character without a link has no build: the Build view offers
+//! the saved ones, never shows another character's. The older `build.json` (one global
+//! build, saved without its character) becomes the unlinked build at the first start.
 //!
 //! Policy (ADR 0006): `price_build` runs only on the player's click on "Price this build".
 //! Its trade searches go one at a time through the pricer's rate limiter, with progress
@@ -24,9 +31,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, WebviewWindow};
 
+use domain::build_link::{BuildLibrary, BuildOffer};
+
 use crate::{BusyGuard, State};
 
-const FILE: &str = "build.json";
+const FILE: &str = "builds.json";
+/// The single global build of older versions, migrated to [`FILE`] once.
+const LEGACY_FILE: &str = "build.json";
+/// A `builds.json` bigger than this is not ours: ignored.
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const PRICE_FILE: &str = "build-price.json";
 /// Event with a `ProgressOut` payload (a `pricing::BuildProgress` and its set) while a build is priced.
 const PROGRESS_EVENT: &str = "build-price";
@@ -43,16 +56,27 @@ pub enum PriceSet {
     Gear,
 }
 
-/// What `build.json` holds: the export code only.
-#[derive(Serialize, Deserialize)]
+/// What the older `build.json` held: the export code only.
+#[derive(Deserialize)]
 struct Stored {
     code: String,
+}
+
+/// The saved builds and the character the build is shown for.
+struct Linked {
+    lib: BuildLibrary,
+    /// The active character (`gear.rs`); `None` while none is known.
+    character: Option<String>,
 }
 
 /// Build state kept by the app.
 pub struct Builds {
     file: PathBuf,
-    /// Code read from `build.json` at startup, decoded on first use.
+    /// Every saved build and whose it is. Locked before `stored_code` when both are.
+    linked: Mutex<Linked>,
+    /// One write of `builds.json` at a time, each with the latest library.
+    save_lock: Mutex<()>,
+    /// The active character's code, decoded on first use.
     stored_code: Mutex<Option<String>>,
     /// The decoded imported build (Path of Building), without the captured gear.
     current: Mutex<Option<Arc<build::Build>>>,
@@ -134,31 +158,20 @@ impl Builds {
     /// price.
     pub fn load(config_dir: &Path, league: Option<&str>) -> Self {
         let file = config_dir.join(FILE);
-        let stored_code = match std::fs::read_to_string(&file) {
-            Ok(text) => match serde_json::from_str::<Stored>(&text) {
-                Ok(s) => Some(s.code),
-                Err(e) => {
-                    // Only the position: serde's message can quote the file (the code).
-                    log::warn!(
-                        "build file is invalid (line {}, column {}), ignoring it",
-                        e.line(),
-                        e.column()
-                    );
-                    None
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                log::warn!("build file unreadable, ignoring it: {e}");
-                None
-            }
-        };
+        let lib = load_library(&file, &config_dir.join(LEGACY_FILE));
+        // No character is known before the gear is pushed (`Gear::push_to_builds`).
+        let stored_code = lib.code_of(None).map(str::to_owned);
         let price_file = config_dir.join(PRICE_FILE);
         let saved = load_prices(&price_file);
         let hash = stored_code.as_deref().map(pricing::code_hash);
         let cost = saved.current(None, hash.as_deref(), league);
         Self {
             file,
+            linked: Mutex::new(Linked {
+                lib,
+                character: None,
+            }),
+            save_lock: Mutex::new(()),
             stored_code: Mutex::new(stored_code),
             current: Mutex::new(None),
             overlay: Mutex::new(None),
@@ -318,6 +331,58 @@ impl Builds {
     /// Whether the imported build has a code (so "Remove" and "Change" mean something).
     pub(crate) fn has_code(&self) -> bool {
         lock(&self.stored_code).is_some()
+    }
+
+    /// The active character changed (`Gear::push_to_builds`): its own build becomes the
+    /// build, or none when it has no link. Returns whether the build changed; the caller
+    /// then runs [`after_switch`].
+    pub(crate) fn set_character(&self, character: Option<String>) -> bool {
+        let mut linked = lock(&self.linked);
+        if linked.character == character {
+            return false;
+        }
+        linked.character = character;
+        let code = linked
+            .lib
+            .code_of(linked.character.as_deref())
+            .map(str::to_owned);
+        self.put_code(code)
+    }
+
+    /// Makes `code` the build in memory (under the `linked` lock of the caller, so an
+    /// import and a switch never interleave). Returns whether it changed.
+    fn put_code(&self, code: Option<String>) -> bool {
+        let mut stored = lock(&self.stored_code);
+        if *stored == code {
+            return false;
+        }
+        *stored = code;
+        *lock(&self.current) = None;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *lock(&self.composed) = None;
+        *lock(&self.cost) = None;
+        true
+    }
+
+    /// The active character's name, when one is known.
+    pub(crate) fn character(&self) -> Option<String> {
+        lock(&self.linked).character.clone()
+    }
+
+    /// The player forgot a character's gear: its build link goes too.
+    pub(crate) fn forget_character(&self, name: &str) {
+        lock(&self.linked).lib.forget_character(name);
+        if let Err(e) = self.persist() {
+            log::warn!("could not save the builds: {e}");
+        }
+    }
+
+    /// Writes `builds.json` with the library as it is now (one write at a time, each with
+    /// the latest state, so an older one never wins).
+    fn persist(&self) -> std::io::Result<()> {
+        let _one = lock(&self.save_lock);
+        let text = serde_json::to_string(&lock(&self.linked).lib).map_err(std::io::Error::other)?;
+        write_atomic(&self.file, &text)
     }
 
     /// The imported build, decoding the saved code the first time.
@@ -535,20 +600,106 @@ async fn decode(code: String) -> Result<Arc<build::Build>, String> {
         .map_err(|e| format!("could not read the build code: {e}"))
 }
 
-/// Writes `build.json` atomically (temp file + rename).
-fn save(file: &Path, code: &str) -> std::io::Result<()> {
-    let json = serde_json::to_string(&Stored {
-        code: code.to_string(),
-    })
-    .map_err(std::io::Error::other)?;
-    write_atomic(file, &json)
+/// Reads `builds.json`; without it, migrates the older `build.json` (one global build,
+/// saved without its character): the build is kept linked to no character and offered to
+/// the next one, never shown for a character on its own. A missing or invalid file means
+/// no builds (logged without its content: the codes are never logged).
+fn load_library(file: &Path, legacy: &Path) -> BuildLibrary {
+    if std::fs::metadata(file).is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
+        log::warn!("builds file is too big, ignoring it");
+        return BuildLibrary::default();
+    }
+    match std::fs::read_to_string(file) {
+        Ok(text) => {
+            return match serde_json::from_str::<BuildLibrary>(&text) {
+                Ok(lib) => lib.sanitized(),
+                Err(e) => {
+                    // Only the position: serde's message can quote the file (a code).
+                    log::warn!(
+                        "builds file is invalid (line {}, column {}), ignoring it",
+                        e.line(),
+                        e.column()
+                    );
+                    BuildLibrary::default()
+                }
+            };
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            log::warn!("builds file unreadable, ignoring it: {e}");
+            return BuildLibrary::default();
+        }
+    }
+    let Some(code) = read_legacy(legacy) else {
+        return BuildLibrary::default();
+    };
+    let lib = BuildLibrary::migrated(code, now());
+    let text = match serde_json::to_string(&lib) {
+        Ok(text) => text,
+        Err(e) => {
+            log::warn!("could not encode the migrated build: {e}");
+            return lib;
+        }
+    };
+    match write_atomic(file, &text) {
+        Ok(()) => {
+            // The old file only goes once the new one holds its build.
+            if let Err(e) = std::fs::remove_file(legacy) {
+                log::warn!("could not remove the old build file: {e}");
+            }
+            log::info!("migrated the saved build: linked to no character, offered to the next");
+        }
+        Err(e) => log::warn!("could not save the migrated build, keeping the old file: {e}"),
+    }
+    lib
 }
 
-fn remove(file: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+/// The code of the older `build.json`, if there is a usable one.
+fn read_legacy(legacy: &Path) -> Option<String> {
+    match std::fs::read_to_string(legacy) {
+        Ok(text) => match serde_json::from_str::<Stored>(&text) {
+            Ok(s) => Some(s.code),
+            Err(e) => {
+                log::warn!(
+                    "old build file is invalid (line {}, column {}), ignoring it",
+                    e.line(),
+                    e.column()
+                );
+                None
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            log::warn!("old build file unreadable, ignoring it: {e}");
+            None
+        }
     }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// What follows a change of the build in memory (an import, a pick, a removal or another
+/// character): the price of the new build in the current league comes back, its local
+/// edits are put on it, and the features that read the build forget the old one. An
+/// import (`fresh`) also starts the live passive tree over for the character it is for.
+pub(crate) fn after_switch(state: &State, fresh: bool) {
+    let builds = &state.builds;
+    if fresh {
+        crate::passives::on_import(state, builds.character().as_deref());
+    } else {
+        // The live tree is recomputed for the character in use on the next read.
+        builds.set_live_nodes(None);
+    }
+    let league = state.pricer.current_league();
+    let restored =
+        lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
+    *lock(&builds.cost) = restored;
+    state.crafting.on_build_changed();
+    state.targets.push_to_builds(state);
 }
 
 /// The active build, or `None` when none was imported.
@@ -608,29 +759,124 @@ pub async fn import_build(
             message: format!("could not read the build code: {e}"),
             text: Some(e.text()),
         })?;
-    let file = builds.file.clone();
-    let to_save = code.clone();
-    tauri::async_runtime::spawn_blocking(move || save(&file, &to_save))
-        .await
-        .map_err(|e| format!("could not save the build: {e}"))?
-        .map_err(|e| format!("could not save the build: {e}"))?;
     let summary = decoded.summary();
+    {
+        // Linked to the character active now (none known: the unlinked build).
+        let mut linked = lock(&builds.linked);
+        let character = linked.character.clone();
+        if linked
+            .lib
+            .link(
+                character.as_deref(),
+                code.clone(),
+                Some(summary.label()),
+                now(),
+            )
+            .is_none()
+        {
+            return Err("could not save the build: the code is too big"
+                .to_string()
+                .into());
+        }
+        builds.put_code(Some(code));
+        *lock(&builds.current) = Some(decoded);
+        builds.generation.fetch_add(1, Ordering::SeqCst);
+    }
+    persist_off_thread(&state).await?;
     // The same build imported again gets its saved price of the current league back.
-    let league = state.pricer.current_league();
-    *lock(&builds.stored_code) = Some(code);
-    *lock(&builds.current) = Some(decoded);
-    builds.generation.fetch_add(1, Ordering::SeqCst);
-    *lock(&builds.composed) = None;
-    crate::passives::on_import(&state);
-    let restored =
-        lock(&builds.saved).current(None, builds.price_key().as_deref(), league.as_deref());
-    *lock(&builds.cost) = restored;
-    state.crafting.on_build_changed();
-    state.targets.push_to_builds(&state);
+    after_switch(&state, true);
     Ok(summary)
 }
 
-/// Forgets the active build and deletes `build.json`.
+/// Writes `builds.json` off the UI thread.
+async fn persist_off_thread(state: &Arc<State>) -> Result<(), String> {
+    let state = state.clone();
+    tauri::async_runtime::spawn_blocking(move || state.builds.persist())
+        .await
+        .map_err(|e| format!("could not save the build: {e}"))?
+        .map_err(|e| format!("could not save the build: {e}"))
+}
+
+/// What the Build view offers: the active character and the saved builds it can use.
+#[derive(Serialize)]
+pub struct BuildChoices {
+    /// The active character's name (local only), `None` while none is known.
+    character: Option<String>,
+    offers: Vec<BuildOffer>,
+}
+
+/// The saved builds the active character can pick (every one but its own), with a label;
+/// a build saved without one (the migrated build) is decoded once to make it.
+#[tauri::command]
+pub async fn list_builds(state: tauri::State<'_, Arc<State>>) -> Result<BuildChoices, String> {
+    let state = state.inner().clone();
+    let unlabelled: Vec<(u32, String)> = lock(&state.builds.linked)
+        .lib
+        .builds
+        .iter()
+        .filter(|b| b.label.is_none())
+        .map(|b| (b.id, b.code.clone()))
+        .collect();
+    if !unlabelled.is_empty() {
+        let labels = tauri::async_runtime::spawn_blocking(move || {
+            unlabelled
+                .into_iter()
+                .map(|(id, code)| {
+                    // A code that no longer decodes still gets a label, so it is tried once.
+                    let label = build::decode(&code)
+                        .map_or_else(|_| "?".to_string(), |b| b.summary().label());
+                    (id, label)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|e| format!("could not read the saved builds: {e}"))?;
+        {
+            let mut linked = lock(&state.builds.linked);
+            for (id, label) in labels {
+                linked.lib.set_label(id, label);
+            }
+        }
+        if let Err(e) = persist_off_thread(&state).await {
+            log::warn!("{e}");
+        }
+    }
+    let linked = lock(&state.builds.linked);
+    Ok(BuildChoices {
+        character: linked.character.clone(),
+        offers: linked.lib.offers(linked.character.as_deref()),
+    })
+}
+
+/// The player picked saved build `id` for the active character (none known: the unlinked
+/// build): it becomes that character's build.
+#[tauri::command]
+pub async fn choose_build(
+    state: tauri::State<'_, Arc<State>>,
+    id: u32,
+) -> Result<Option<build::BuildSummary>, String> {
+    let state = state.inner().clone();
+    let builds = &state.builds;
+    if builds.busy.swap(true, Ordering::SeqCst) {
+        return Err(busy_message(builds));
+    }
+    let _busy = BusyGuard(&builds.busy);
+    {
+        let mut linked = lock(&builds.linked);
+        let character = linked.character.clone();
+        if !linked.lib.choose(character.as_deref(), id) {
+            return Err("that build is no longer saved".into());
+        }
+        let code = linked.lib.code_of(character.as_deref()).map(str::to_owned);
+        builds.put_code(code);
+    }
+    persist_off_thread(&state).await?;
+    after_switch(&state, false);
+    Ok(builds.active().await?.map(|b| b.summary()))
+}
+
+/// The active character no longer has a build (its link goes; the code too when no other
+/// character uses it).
 #[tauri::command]
 pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
     let state = state.inner().clone();
@@ -639,19 +885,16 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
         return Err(busy_message(builds));
     }
     let _busy = BusyGuard(&builds.busy);
-    let file = builds.file.clone();
-    tauri::async_runtime::spawn_blocking(move || remove(&file))
+    {
+        let mut linked = lock(&builds.linked);
+        let character = linked.character.clone();
+        linked.lib.unlink(character.as_deref());
+        builds.put_code(None);
+    }
+    persist_off_thread(&state)
         .await
-        .map_err(|e| format!("could not remove the build: {e}"))?
-        .map_err(|e| format!("could not remove the build: {e}"))?;
-    *lock(&builds.stored_code) = None;
-    *lock(&builds.current) = None;
-    builds.generation.fetch_add(1, Ordering::SeqCst);
-    *lock(&builds.composed) = None;
-    *lock(&builds.cost) = None;
-    crate::passives::on_import(&state);
-    state.crafting.on_build_changed();
-    state.targets.push_to_builds(&state);
+        .map_err(|e| e.replace("save the build", "remove the build"))?;
+    after_switch(&state, true);
     Ok(())
 }
 
@@ -901,6 +1144,25 @@ pub fn cancel_build_price(state: tauri::State<'_, Arc<State>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_global_build_is_migrated_unlinked_and_the_old_file_goes() {
+        let dir = std::env::temp_dir().join(format!("exiled-build-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, legacy) = (dir.join(FILE), dir.join(LEGACY_FILE));
+        std::fs::write(&legacy, r#"{"code":"OLDCODE"}"#).unwrap();
+        let lib = load_library(&file, &legacy);
+        // Never shown for a character on its own; the build while none is known.
+        assert_eq!(lib.code_of(Some("New_Char")), None);
+        assert_eq!(lib.code_of(None), Some("OLDCODE"));
+        assert_eq!(lib.offers(Some("New_Char")).len(), 1);
+        assert!(!legacy.exists());
+        // Read back from builds.json the next time.
+        let again = load_library(&file, &legacy);
+        assert_eq!(again, lib);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn concurrent_atomic_writes_never_leave_a_torn_file_or_a_temp_file() {

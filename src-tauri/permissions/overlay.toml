@@ -80,6 +80,8 @@ permissions = [
   "allow-get-live-tree",
   "allow-import-build",
   "allow-clear-build",
+  "allow-list-builds",
+  "allow-choose-build",
   "allow-get-build-cost",
   "allow-get-build-price-state",
   "allow-price-build",

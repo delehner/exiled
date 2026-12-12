@@ -623,6 +623,15 @@ export const COMMANDS: Record<string, unknown> = {
     progress: { character: null, class: null, level: null, area: "Kingsmarch", area_level: 79 },
   },
   get_build: BUILD,
+  // Builds per character (change build-per-character): the saved ones the active character can pick.
+  list_builds: {
+    character: "Fenrir",
+    offers: [
+      { id: 1, label: "Witch Hunter · 96 · Explosive Grenade", saved_at: 1_789_000_000, characters: ["Old_Mercenary"], unlinked: false },
+      { id: 2, label: "Deadeye · 92 · Lightning Arrow", saved_at: 1_780_000_000, characters: [], unlinked: true },
+    ],
+  },
+  choose_build: BUILD,
   classify_item: (args: unknown) => {
     const cls = (args as { item: { item_class: string | null } }).item.item_class ?? "";
     const [kind, actions] = KIND_OF[cls] ?? ["gear", ["filters", "price", "listings", "craft", "buy", "use_as_current", "set_build_target"]];
