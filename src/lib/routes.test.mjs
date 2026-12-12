@@ -59,7 +59,8 @@ test("craft opened from the item view keeps Preço lit", () => {
 });
 
 test("the press handler opens no other view and no setting opens craft on the press", () => {
-  const app = readFileSync(new URL("../App.svelte", import.meta.url), "utf8");
+  // A Windows checkout may have CRLF line endings: normalize before slicing by "\n".
+  const app = readFileSync(new URL("../App.svelte", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const start = app.indexOf("function onCheck(");
   const body = app.slice(start, app.indexOf("\n  }\n", start));
   assert.ok(start > 0 && body.includes("showPriceCheck()"), "onCheck shows the item view");
