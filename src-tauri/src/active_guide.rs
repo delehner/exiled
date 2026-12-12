@@ -84,6 +84,9 @@ pub struct MarksFile {
 struct MarksOnDisk {
     version: u32,
     characters: std::collections::BTreeMap<String, HighlightMarks>,
+    /// The characters by last save, oldest first: the oldest go beyond the limit (a file
+    /// without it: in name order, then by use).
+    recent: Vec<String>,
 }
 
 /// Most characters kept (the oldest beyond go).
@@ -119,12 +122,7 @@ impl MarkStore for MarksFile {
         self.all
             .characters
             .insert(character.to_string(), marks.clone());
-        while self.all.characters.len() > MAX_CHARACTERS {
-            let Some(first) = self.all.characters.keys().next().cloned() else {
-                break;
-            };
-            self.all.characters.remove(&first);
-        }
+        evict(&mut self.all, character);
         let Some(file) = &self.file else {
             return;
         };
@@ -139,6 +137,25 @@ impl MarkStore for MarksFile {
             }
             Err(e) => log::warn!("active guide: could not write the highlight marks: {e}"),
         }
+    }
+}
+
+/// Puts `character` last in the recency list and drops the least recently saved
+/// characters beyond [`MAX_CHARACTERS`] (never `character` itself).
+fn evict(all: &mut MarksOnDisk, character: &str) {
+    let MarksOnDisk {
+        characters, recent, ..
+    } = all;
+    recent.retain(|c| c != character && characters.contains_key(c));
+    for c in characters.keys() {
+        if c != character && !recent.contains(c) {
+            recent.insert(0, c.clone());
+        }
+    }
+    recent.push(character.to_string());
+    while characters.len() > MAX_CHARACTERS && recent.len() > 1 {
+        let oldest = recent.remove(0);
+        characters.remove(&oldest);
     }
 }
 
@@ -325,16 +342,34 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
     let steps = build.as_deref().unwrap_or(&empty);
     let live = !backfill && settings.is_some() && crate::lifecycle::in_game(app);
     let character = character_id(app);
+    // The active character is already the one at the end of this batch (`game_log.rs`):
+    // the lines before a login belong to whoever played before, so the switch waits for
+    // the login line; without one, the batch is the active character's.
+    let login_at = events
+        .iter()
+        .position(|e| matches!(signal(e), Some(Signal::Login)));
     let mut changed = false;
     let (update, marks) = {
         let now = g.now();
         let mut inner = g.lock();
-        sync_character(&g, &mut inner, character.clone());
-        let before = inner.guide.marks();
-        for event in events {
+        if login_at.is_none() {
+            sync_character(&g, &mut inner, character.clone());
+        }
+        let mut before = inner.guide.marks();
+        for (i, event) in events.iter().enumerate() {
             let Some(signal) = signal(event) else {
                 continue;
             };
+            // The history read at start: whose lines they were is not known, so NPC and
+            // system lines check nothing off (the zones and levels still count).
+            if backfill && matches!(signal, Signal::Npc { .. } | Signal::System(_)) {
+                continue;
+            }
+            if Some(i) == login_at {
+                // Saves the previous character's marks, loads the new one's.
+                sync_character(&g, &mut inner, character.clone());
+                before = inner.guide.marks();
+            }
             changed |= matches!(
                 signal,
                 Signal::Zone(_) | Signal::Level { .. } | Signal::Login
@@ -545,19 +580,23 @@ pub fn active_guide_tick(app: AppHandle, id: String, done: bool) {
         return;
     };
     let character = character_id(&app);
-    let (update, marks) = {
+    let update = {
         let mut inner = g.lock();
         sync_character(&g, &mut inner, character.clone());
         let Inner { guide, pump, .. } = &mut *inner;
         guide.tick_highlight(&id, done);
-        (pump.refresh_current(guide), guide.marks())
+        pump.refresh_current(guide)
     };
-    // Kept for the character (change `guide-window`), off the main thread.
-    if let Some(character) = character {
+    // Kept for the character (change `guide-window`), off the main thread; the marks are
+    // read there, so a later save never writes older marks over newer ones.
+    if character.is_some() {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Some(g) = guide_state(&app) {
-                save_marks(&g, &character, &marks);
+                let inner = g.lock();
+                if let Some(c) = inner.character.as_deref() {
+                    save_marks(&g, c, &inner.guide.marks());
+                }
             }
         });
     }
@@ -731,5 +770,24 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn the_least_recently_saved_character_goes_never_the_one_saved() {
+        let mut all = MarksOnDisk::default();
+        for n in 0..MAX_CHARACTERS {
+            let name = format!("Char_{n:02}");
+            all.characters
+                .insert(name.clone(), HighlightMarks::default());
+            evict(&mut all, &name);
+        }
+        // A name first in order is kept: the oldest save goes.
+        all.characters
+            .insert("Aaron".into(), HighlightMarks::default());
+        evict(&mut all, "Aaron");
+        assert_eq!(all.characters.len(), MAX_CHARACTERS);
+        assert!(all.characters.contains_key("Aaron"));
+        assert!(!all.characters.contains_key("Char_00"));
+        assert_eq!(all.recent.last().map(String::as_str), Some("Aaron"));
     }
 }

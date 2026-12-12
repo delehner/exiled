@@ -102,7 +102,6 @@ The zone guide checks a to-do off by itself when the game log shows it done insi
 | `mausoleum-of-the-praetor:boss` | Mausoleum of the Praetor | `Draven, the Eternal Praetor` speaks |
 | `ogham-village:boss` | Ogham Village | `The Executioner` speaks |
 | `ogham-manor:boss` | Ogham Manor | `Count Geonor` speaks |
-| `vastiri-outskirts:boss` | Vastiri Outskirts | `Rathbreaker` speaks |
 | `mawdun-mine:boss` | Mawdun Mine | `Rudja, the Dread Engineer` speaks |
 | `traitor-s-passage:boss` | Traitor's Passage | `Balbala, the Traitor` speaks |
 | `halani-gates:boss` | The Halani Gates | `Jamanra, the Risen King` speaks |
@@ -110,7 +109,6 @@ The zone guide checks a to-do off by itself when the game log shows it done insi
 | `bone-pits:boss` | The Bone Pits | `Iktab, the Deathlord` speaks |
 | `titan-grotto:boss` | The Titan Grotto | `Zalmarath, the Colossus` speaks |
 | `spires-of-deshar:boss` | The Spires of Deshar | `Tor Gul, the Defiler` speaks |
-| `sandswept-marsh:boss` | Sandswept Marsh | `Rootdredge` speaks |
 | `chimeral-wetlands:boss` | Chimeral Wetlands | `Xyclucian, the Chimera` speaks |
 | `jiquani-s-machinarium:boss` | Jiquani's Machinarium | `Blackjaw, the Remnant` speaks |
 | `jiquani-s-sanctum:boss` | Jiquani's Sanctum | `Zicoatl, Warden of the Core` speaks |

@@ -976,6 +976,10 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     if !set_guide_view(app, view.clone(), place) {
         return false;
     }
+    // A drag of the previous pill ends with it.
+    if let Some(h) = hud_state(app) {
+        *lock(&h.drag) = None;
+    }
     // Hidden, click-through and placed at the first size BEFORE the page hears of the pill:
     // its size report (`hud_guide_fit`) can then only come after, and never be undone here.
     let _ = window.hide();
@@ -1622,8 +1626,21 @@ pub async fn hud_guide_drag(
                 if size != place.rect.1 {
                     let _ = window.set_size(PhysicalSize::new(size.0, size.1));
                 }
-                if let Some(p) = lock(&hud.guide).as_mut().filter(|p| p.id == id) {
-                    p.rect = (pos, size);
+                // A newer pill came between the check and the move: its rect goes back.
+                let redo = {
+                    let mut guide = lock(&hud.guide);
+                    match guide.as_mut() {
+                        Some(p) if p.id == id => {
+                            p.rect = (pos, size);
+                            None
+                        }
+                        other => stale_move(other.as_deref(), id),
+                    }
+                };
+                if let Some((pos, size)) = redo {
+                    move_window(&app, &window, pos, size);
+                    *lock(&hud.drag) = None;
+                    return false;
                 }
             }
             if phase == DragPhase::Move {
@@ -1640,7 +1657,8 @@ pub async fn hud_guide_drag(
                 }
             })
             .await;
-            if saved && let Some(p) = lock(&hud.guide).as_mut().filter(|p| p.id == id) {
+            // Kept for this pill even when the file could not be written (no snap back).
+            if let Some(p) = lock(&hud.guide).as_mut().filter(|p| p.id == id) {
                 if resize {
                     p.window.vertical_height = Some(height.round());
                 } else {

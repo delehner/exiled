@@ -599,6 +599,11 @@ mod tests {
         for z in &c.zones {
             for h in &z.highlights {
                 for d in &h.done_when {
+                    // The log reader only passes on speakers with a space or a comma
+                    // (a player's name has neither): a one-word name never matches.
+                    if let Some(npc) = &d.npc {
+                        assert!(npc.contains([' ', ',']), "{}: {npc} can never match", h.id);
+                    }
                     if d.verify {
                         verify += 1;
                         assert!(doc.contains(&h.id), "{} missing from launch-day.md", h.id);
