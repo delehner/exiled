@@ -188,13 +188,13 @@
         <p class="pills">
           {#if profile?.class}<Chip>{profile.class}</Chip>{/if}
           {#if profile?.level}<Chip>{t("build.level", { level: profile.level })}</Chip>{/if}
-          <Chip>{profile?.league ?? gear.info?.league ?? t("character.noLeague")}</Chip>
+          <Chip>{profile?.league ?? t("character.noLeague")}</Chip>
           {#if source === "log"}<Chip tone="ok" glyph="✓">{t("character.source.log")}</Chip>{:else}<Chip tone="info" glyph="•">{t("character.source.hand")}</Chip>{/if}
         </p>
       </div>
     </header>
     {#if capturing && !changing}<CapturePanel {clickThrough} onimporttree={() => (changing = true)} />{/if}
-    <h3 class="part">{t("build.title")}</h3>
+    {#if !capturing || !build || changing}<h3 class="part">{t("build.title")}</h3>{/if}
   {/if}
   {#if loaded && active && !capturing && !hasCode}
     <p class="muted" role="status">{t("build.empty", { name: active })}</p>
@@ -264,15 +264,6 @@
     </header>
 
     {#if hasCode}{#key `${gearKey}:${build.class_name}:${build.main_skill}`}<BuildExportActions {clickThrough} />{/key}{/if}
-  {/if}
-
-  <!-- The character's equipped gear, after its build section (a running capture is shown
-       right under the card instead). -->
-  {#if loaded && active && !capturing && !changing}
-    <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
-  {/if}
-
-  {#if build && active && !changing && !capturing}
     {#if hasCode}<TreeLive refreshKey={`${build.class_name}:${build.level}:${gearKey}`} {clickThrough} onreimport={() => (changing = true)} />{/if}
 
     <details>
@@ -309,6 +300,12 @@
         />
       {/key}
     {/if}
+  {/if}
+
+  <!-- The character's equipped gear, after its whole build section (a running capture is
+       shown right under the card instead). -->
+  {#if loaded && active && !capturing && !changing}
+    <CapturePanel {clickThrough} onimporttree={() => (changing = true)} />
   {/if}
 </section>
 

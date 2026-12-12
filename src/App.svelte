@@ -164,7 +164,10 @@
       // A click on an equipped slot's icon priced from the captured gear.
       listen("open-build", () => navigate({ view: "build" })),
       // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
-      listen("open-character-picker", () => (picker.open = true)),
+      // On the Character tab with no character, its "which character?" block already asks.
+      listen("open-character-picker", () => {
+        if (nav.route.view !== "build" || gear.info?.active) picker.open = true;
+      }),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
         hotkeyIssues = e.payload;

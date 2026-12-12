@@ -99,7 +99,6 @@ export const ko: Catalog = {
   "character.source.hand": "직접 선택",
   "character.lastSeen": "마지막 {date}",
   "character.noLeague": "리그 없음",
-  "character.gear": "착용 장비",
   "app.char.pointer": "캐릭터 탭에서 캐릭터를 선택하세요.",
   "build.empty": "{name}에게 아직 빌드가 없습니다. 가져오세요.",
   "build.copy": "다른 캐릭터의 빌드 복사",

@@ -99,7 +99,6 @@ export const es: Catalog = {
   "character.source.hand": "Elegido a mano",
   "character.lastSeen": "visto el {date}",
   "character.noLeague": "sin liga",
-  "character.gear": "Equipo",
   "app.char.pointer": "Selecciona el personaje en la pestaña Personaje.",
   "build.empty": "{name} aún no tiene build: importa una.",
   "build.copy": "Copiar build de otro personaje",

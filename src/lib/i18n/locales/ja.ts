@@ -99,7 +99,6 @@ export const ja: Catalog = {
   "character.source.hand": "手動で選択",
   "character.lastSeen": "最終 {date}",
   "character.noLeague": "リーグなし",
-  "character.gear": "装備",
   "app.char.pointer": "キャラクタータブでキャラクターを選んでください。",
   "build.empty": "{name} にはまだビルドがありません。インポートしてください。",
   "build.copy": "他のキャラクターのビルドをコピー",

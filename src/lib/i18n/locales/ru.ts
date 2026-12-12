@@ -99,7 +99,6 @@ export const ru: Catalog = {
   "character.source.hand": "Выбран вручную",
   "character.lastSeen": "был {date}",
   "character.noLeague": "без лиги",
-  "character.gear": "Надетая экипировка",
   "app.char.pointer": "Выберите персонажа на вкладке «Персонаж».",
   "build.empty": "У {name} ещё нет билда: импортируйте его.",
   "build.copy": "Скопировать билд другого персонажа",

@@ -99,7 +99,6 @@ export const ptBR: Catalog = {
   "character.source.hand": "Escolhido à mão",
   "character.lastSeen": "visto em {date}",
   "character.noLeague": "sem liga",
-  "character.gear": "Equipamento",
   "app.char.pointer": "Selecione o personagem na aba Personagem.",
   "build.empty": "{name} ainda não tem build: importe uma.",
   "build.copy": "Copiar build de outro personagem",

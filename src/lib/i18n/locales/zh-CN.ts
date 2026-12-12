@@ -99,7 +99,6 @@ export const zhCN: Catalog = {
   "character.source.hand": "手动选择",
   "character.lastSeen": "最后出现 {date}",
   "character.noLeague": "无赛季",
-  "character.gear": "身上装备",
   "app.char.pointer": "请在“角色”标签页选择角色。",
   "build.empty": "{name} 还没有构筑：请导入一个。",
   "build.copy": "从其他角色复制构筑",

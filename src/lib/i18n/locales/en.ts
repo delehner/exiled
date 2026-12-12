@@ -99,7 +99,6 @@ export const en = {
   "character.source.hand": "Picked by hand",
   "character.lastSeen": "last seen {date}",
   "character.noLeague": "no league",
-  "character.gear": "Equipped gear",
   "app.char.pointer": "Select your character in the Character tab.",
   "build.empty": "{name} has no build yet: import one.",
   "build.copy": "Copy build from another character",
