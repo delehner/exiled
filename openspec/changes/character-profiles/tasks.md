@@ -27,3 +27,9 @@
 - [x] 5.1 Valor do equipamento por personagem em cada registro e soma da liga (`league_gear`)
 - [x] 5.2 Troca "Liga" / "Personagem" lembrada; estado neutro sem dados de outro perfil
 - [x] 5.3 Testes: soma e valores por personagem (Rust), visão Personagem nunca mostra outro perfil (front-end)
+
+## 6. Aba Personagem
+
+- [x] 6.1 Aba Build renomeada para Personagem: cartão (nome, classe, nível, liga, origem), build, equipamento
+- [x] 6.2 Bloco "Qual personagem você está jogando?" no estado neutro, focado, com a lista de um clique e Shift+F3
+- [x] 6.3 Aviso nas abas Guia e Melhorias; monkey do estado neutro; teste de `activeSource`

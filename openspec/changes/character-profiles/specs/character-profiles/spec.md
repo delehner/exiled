@@ -114,3 +114,46 @@ Código: `crates/domain/src/capture.rs` (`CharacterSource`, `ProfileStore::sync_
 
 - **WHEN** uma fonte devolve um personagem que já tem perfil com build
 - **THEN** o perfil tem classe e nível atualizados e mantém a build
+
+### Requirement: Aba Personagem como centro do personagem
+
+A aba Build SHALL se chamar "Personagem" (Character nos outros idiomas) e mostrar, nesta ordem: o cartão do personagem ativo (nome, classe, nível, liga e a origem: confirmado pelo log ou escolhido à mão), a build dele (importar, copiar código PoB, exportar .build, copiar build de outro personagem) e o equipamento equipado.
+
+Código: `src/lib/BuildPanel.svelte`, `src/lib/logCharacter.ts` (`activeSource`)
+
+#### Scenario: Personagem confirmado pelo log
+
+- **WHEN** o log viu Fenrir subir de nível e Fenrir é o perfil ativo
+- **THEN** a aba Personagem mostra o cartão de Fenrir com classe, nível, liga e "Confirmado pelo log do jogo", depois a build e o equipamento
+
+#### Scenario: Personagem escolhido à mão
+
+- **WHEN** o jogador escolheu Lyra no seletor
+- **THEN** o cartão de Lyra diz "Escolhido à mão"
+
+### Requirement: Pergunta explícita sem personagem confirmado
+
+Sem personagem confirmado, a primeira e única coisa da aba Personagem SHALL ser um bloco destacado "Qual personagem você está jogando?" com a lista de um clique (nome, classe, nível, liga, visto por último), "Novo personagem" e o atalho Shift+F3. Nada de nenhum perfil SHALL aparecer até uma escolha ou confirmação do log. O bloco SHALL receber o foco quando a aba abre nesse estado.
+
+Código: `src/lib/BuildPanel.svelte`, `src/lib/CharacterChoices.svelte`
+
+#### Scenario: Login sem prova
+
+- **WHEN** o log viu um login e ninguém foi confirmado, e o jogador abre a aba Personagem
+- **THEN** a aba mostra só o bloco "Qual personagem você está jogando?", focado, com Fenrir e Lyra (classe, nível, liga, visto por último) e "Novo personagem", sem build nem equipamento
+
+#### Scenario: Escolha no bloco
+
+- **WHEN** o jogador clica em Lyra no bloco
+- **THEN** a aba mostra o cartão de Lyra, a build dela e o equipamento dela
+
+### Requirement: Aviso nas abas que precisam de personagem
+
+Sem personagem confirmado, as abas Guia e Melhorias SHALL mostrar no topo o aviso "Selecione o personagem na aba Personagem", que leva à aba Personagem.
+
+Código: `src/App.svelte`
+
+#### Scenario: Melhorias sem personagem
+
+- **WHEN** nenhum personagem está confirmado e o jogador abre Melhorias
+- **THEN** o topo da aba diz "Selecione o personagem na aba Personagem" e o clique abre a aba Personagem
