@@ -11,7 +11,8 @@
 //   node scripts/design-lint.mjs        prints each finding as file:line rule text, exits 1 on any
 //
 // ALLOWLIST below holds the legitimate exceptions of today, each with its reason. An entry
-// matches a finding of its rule in its file whose line contains `line`; an entry that no longer
+// matches a finding of its rule in its file whose trimmed line contains `line` (or matches it,
+// when `line` is a RegExp); an entry that no longer
 // matches anything is an error too, so the list only ever shrinks.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -19,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-/** @type {{ rule: string; file: string; line: string; why: string }[]} */
+/** @type {{ rule: string; file: string; line: string | RegExp; why: string }[]} */
 export const ALLOWLIST = [
   {
     rule: "legacy-font-size",
@@ -54,7 +55,7 @@ export const ALLOWLIST = [
   {
     rule: "glyph-icon",
     file: "src/lib/ui/Chip.svelte",
-    line: '": "',
+    line: /^"[^"]+": "[a-z0-9-]+",$/,
     why: "the map that turns the old text glyphs of `glyph` into Lucide icons (the glyph is never drawn)",
   },
   {
@@ -97,7 +98,7 @@ const EXEMPT = new Set(["src/theme.css"]);
 const GLYPHS =
   /[\u2190-\u21FF\u2300-\u23FF\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF\u{1F300}-\u{1FAFF}ⓘℹ⊘⊗⊕⋮⋯]|×(?![\d{])/gu;
 const LEGACY_FS = /--fs-(?:2xs|xs|sm)\b/g;
-const COLOR = /(?<![\w&/#-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|\b(?:rgba?|hsla?)\(/g;
+const COLOR = /(?<![\w&/#-])(?<!href=["'])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|\b(?:rgba?|hsla?)\(/g;
 const OLD_ICON = /(?:from\s+|import\s*\(\s*|import\s+)["'][^"']*(?<![\w-])Icon\.svelte["']/g;
 
 function walk(dir, out = []) {
@@ -156,7 +157,7 @@ export function lint(files = walk(join(root, "src"))) {
   }
   const used = new Set();
   const errors = findings.filter((f) => {
-    const i = ALLOWLIST.findIndex((a) => a.rule === f.rule && a.file === f.file && f.text.includes(a.line));
+    const i = ALLOWLIST.findIndex((a) => a.rule === f.rule && a.file === f.file && (a.line instanceof RegExp ? a.line.test(f.text) : f.text.includes(a.line)));
     if (i < 0) return true;
     used.add(i);
     return false;

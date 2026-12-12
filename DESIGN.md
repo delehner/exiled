@@ -1,6 +1,6 @@
 # exiled design rules
 
-The visual standard of the overlay (the "v2" look of change `overlay-ia-personagem-hub`, approved by Denilson after the v2 sweep). **Every new or changed screen follows this file.** The spec side is `openspec/specs/overlay-shell` ("Escala tipográfica e controles", "Ícones de interface", "Padrão visual documentado e verificado"); `scripts/design-lint.mjs` checks what a script can see (see [Enforcement](#enforcement)).
+The visual standard of the overlay (the "v2" look of change `overlay-ia-personagem-hub`, approved by Denilson after the v2 sweep). **Every new or changed screen follows this file.** The spec side is `overlay-shell`: "Escala tipográfica e controles" and "Ícones de interface" (change `overlay-ia-personagem-hub`), "Padrão visual documentado e verificado" (change `overlay-design-standard`), in `openspec/specs/overlay-shell` once archived; `scripts/design-lint.mjs` checks what a script can see (see [Enforcement](#enforcement)).
 
 The single source of the look is [`src/theme.css`](src/theme.css): tokens in `:root`, base controls in `@layer base`, the `x-*` primitives at the end. The site (`delehner/exiled-site`) shares these tokens: its `site/scripts/sync-design.mjs` generates them from this repo's `theme.css`, and it has its own `DESIGN.md` for site-only rules. Change a token here, and the site picks it up on its next sync.
 
@@ -13,7 +13,7 @@ The single source of the look is [`src/theme.css`](src/theme.css): tokens in `:r
 5. **Readable sizes.** Body ≥ 16 px (`--fs-body`), secondary 14 px (`--fs-secondary`, rare), key numbers 28–56 px (`--fs-num-sm` … `--fs-num-xl`). All in rem, so the "Text size" setting scales everything.
 6. **Tap targets.** Anything that matters to click is ≥ 44 px tall (`--tap`); chips 36 px (`--chip-h`) in dense lists; the primary 52 px (`--btn-primary-h`).
 7. **Dark and gold.** Only the palette tokens. No GGG art except the item and currency icons the backend serves (`GameIcon`).
-8. **Fits 520 px.** The overlay panel is 520 px wide: no horizontal scroll, no clipped text in any locale (try `&locale=pseudo`).
+8. **Fits 340–520 px.** The overlay panel is 480 px wide by default and the player can make it 340–520 px: no horizontal scroll, no clipped text at any of those widths or in any locale (try `&locale=pseudo`, and `SHOT_W=340` with `scripts/shoot.mjs`).
 
 ## Tokens
 
@@ -90,7 +90,7 @@ The reference screens are views of the design preview (`design/preview/main.ts` 
 - Every user-facing string goes through `t()`; keys in **all 7 catalogs** (`en`, `pt-BR`, `es`, `ru`, `zh-CN`, `ja`, `ko` in `src/lib/i18n/locales/`); `npm test` checks keys, placeholders and plurals.
 - No hard-coded text, and **no joining translated pieces with punctuation or word order in code** (`a + " · " + b`, `` `${x}: ${y}` ``): put the whole phrase in one message with placeholders. Markup inside a message goes through `Rich.svelte` snippets.
 - Numbers and dates via `formatNumber` / `formatDate`; plurals as `{ one, other, … }` with `{count}`.
-- Check long locales: `&locale=pseudo` (longer, accented English) and `&locale=ru` at 520 px; CJK headings drop the letter spacing on their own (`theme.css`).
+- Check long locales: `&locale=pseudo` (longer, accented English) and `&locale=ru` at 340 and 520 px; CJK headings drop the letter spacing on their own (`theme.css`).
 
 ## Accessibility
 
@@ -105,7 +105,7 @@ The reference screens are views of the design preview (`design/preview/main.ts` 
 
 1. Add or update a **preview mock** for the screen (`design/preview/mock/*.ts`, reached by a query in `design/preview/main.ts`).
 2. Add the view to **`scripts/monkey.mjs`** (`VIEWS`), in a long locale too, and run `npm run monkey`.
-3. **Screenshot** new or changed screens with `node scripts/shoot.mjs <outdir> <name>='<query>' ...` (520 px wide, full height; outdir under `~/.cache`) and show them to Denilson in an **artifact** (an HTML page with the images, before/after when something changed), never as loose files.
+3. **Screenshot** new or changed screens with `node scripts/shoot.mjs <outdir> <name>='<query>' ...` (520 px wide by default, `SHOT_W=340` for the narrowest panel, full height; outdir under `~/.cache`) and show them to Denilson in an **artifact** (an HTML page with the images, before/after when something changed), never as loose files.
 
 ## Enforcement
 
@@ -118,6 +118,8 @@ The reference screens are views of the design preview (`design/preview/main.ts` 
 | `hard-coded-color` | `#hex`, `rgb()`, `rgba()`, `hsl()`, `hsla()` | a token (add one to `theme.css` if missing) |
 | `glyph-icon` | Unicode glyphs as icons in components (✓ ✕ ▲ ▼ ★ ⚒ ◈ → ⚠, emoji…); typography (· › – — … ≈) and counts (×3) are fine | `LucideIcon` |
 
+Not caught (keep them out by review): glyphs written as entities or escapes (`&#10003;`), named colours (`white`) and `oklch()`/`hwb()`, and glyphs inside i18n messages (a catalog string such as `"→ {next}"` still draws an icon as text; prefer a `LucideIcon` next to the message).
+
 Today's legitimate exceptions are in `ALLOWLIST` at the top of the script, each with its reason. An entry that no longer matches fails too, so fix a listed file and remove its entry in the same change. Adding an entry needs a real reason in the PR, not convenience.
 
 ## Don't
@@ -127,7 +129,7 @@ Today's legitimate exceptions are in `ALLOWLIST` at the top of the script, each 
 - Put the gold section rule (`--ui-rule`, the old `h3` look) on new headings; use `ui/Section` / `.x-cap` / `.x-title`.
 - Use uppercase, square or dashed chips for status; badges are round and sentence case (`.x-badge`, `ui/Chip`).
 - Put more than one `.x-btn` (or old `button.primary`) on a screen.
-- Let anything scroll sideways or clip at 520 px, in any locale.
+- Let anything scroll sideways or clip between 340 and 520 px, in any locale.
 - Add a colour, size or radius outside the tokens, or a new icon set, font or UI dependency.
 - Hard-code text, or join translated pieces with punctuation in code.
 - Grow an in-game window, or use the overlay's 16 px / 52 px scale there.

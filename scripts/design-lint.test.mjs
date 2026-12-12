@@ -31,6 +31,8 @@ test("hard-coded colours are caught; tokens, entities and comments are not", () 
   assert.deepEqual(rules("src/lib/X.svelte", '<div style="color: hsl(40 50% 50%)"></div>'), ["hard-coded-color"]);
   assert.deepEqual(rules("src/lib/X.svelte", "<style>.a { color: var(--primary); }</style>"), []);
   assert.deepEqual(rules("src/lib/X.svelte", "{#each xs as x}<p>&#10003; <a href=\"#top\">x</a></p>{/each}"), []);
+  assert.deepEqual(rules("src/lib/X.svelte", '<a href="#add">x</a>'), []);
+  assert.deepEqual(rules("src/lib/x.ts", 'const c = "#fff";'), ["hard-coded-color"]);
   assert.deepEqual(rules("src/lib/X.svelte", "<style>/* was #fff */ .a { color: var(--text); }</style>"), []);
 });
 
