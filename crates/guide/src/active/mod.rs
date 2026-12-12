@@ -781,9 +781,10 @@ impl ActiveGuide {
     }
 
     /// A to-do is done only when the player ticked it or a live log line completed it
-    /// (`done_when`). Nothing is inferred from the zones behind the player, the zones
-    /// visited or the class: the history read at start (another run, another character, a
-    /// zone order that differs from the data) must never strike this run's to-dos.
+    /// (`done_when`, including a live entry into the next act for an act's last boss).
+    /// Nothing else is inferred from the zones behind the player, the zones visited or the
+    /// class: the history read at start (another run, another character, a zone order that
+    /// differs from the data) must never strike this run's to-dos.
     fn highlight_done(&self, h: &Highlight) -> bool {
         if let Some(&done) = self.ticked.get(&h.id) {
             return done;

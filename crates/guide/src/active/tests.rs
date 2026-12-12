@@ -1692,3 +1692,31 @@ fn a_silent_boss_that_does_not_bar_the_way_stays_for_the_player_to_tick() {
             .all(|h| !h.done)
     );
 }
+
+#[test]
+fn the_act_entry_rule_keeps_the_other_rules() {
+    let id = "ogham-manor:boss".to_string();
+    // (a) The history ends in Vastiri Outskirts; the same zone again live: nothing.
+    let mut r = Run::new();
+    r.backfill(&["[SCENE] Set Source [Vastiri Outskirts]"]);
+    r.live(&["[SCENE] Set Source [Vastiri Outskirts]"]);
+    assert!(r.guide.marks().logged.is_empty());
+    // (b) After a login, the first live zone of the next act counts.
+    r.live(&[
+        "Async connecting to sjc01.login.pathofexile2.com:20481",
+        "[SCENE] Set Source [Vastiri Outskirts]",
+    ]);
+    assert_eq!(r.guide.marks().logged, vec![id.clone()]);
+    // (c) The player's untick wins over a later entry.
+    r.guide.tick_highlight(&id, false);
+    r.live(&[
+        "[SCENE] Set Source [The Ardura Caravan]",
+        "[SCENE] Set Source [Vastiri Outskirts]",
+    ]);
+    assert!(
+        r.guide
+            .highlights_of("Ogham Manor")
+            .iter()
+            .any(|h| h.id == id && !h.done)
+    );
+}
