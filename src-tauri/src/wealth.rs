@@ -229,6 +229,8 @@ pub async fn add_wealth_snapshot(
     check_counts(&counts)?;
     let state = state.inner().clone();
     let league = selected_league(&state).await?;
+    // The profiles of the league just resolved (never the previous league's).
+    state.gear.resync(&state);
     adopt_saved_gear_run(&state, &league);
     let (characters, _) = state.gear.league_equipped();
     let snapshot = state

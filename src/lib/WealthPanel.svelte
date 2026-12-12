@@ -12,6 +12,7 @@
   // keeps the snapshots locally (wealth.json, capped). The chart is a small SVG, no library.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { untrack } from "svelte";
   import { fmtNum, iconOf, loadMoney, money, setUnit, short, unitOf, unitValue } from "./moneyStore.svelte";
   import GameIcon from "./GameIcon.svelte";
   import Money from "./Money.svelte";
@@ -63,22 +64,31 @@
     }
   }
 
+  /** Numbers the loads: only the latest one's answer is shown (never an older profile's). */
+  let loadSeq = 0;
   function load(prefill: boolean) {
+    const mine = ++loadSeq;
     invoke<WealthView>("get_wealth")
       .then((v) => {
+        if (mine !== loadSeq) return;
         data = v;
         noLeague = false;
         if (prefill) counts = Object.fromEntries(v.currencies.map((c) => [c, v.last_counts[c] || null]));
       })
-      .catch(fail);
+      .catch((e) => {
+        if (mine === loadSeq) fail(e);
+      });
   }
 
   $effect(() => {
-    loadMoney();
-    load(true);
-    // The active profile changed (picked, switched, neutral): the character view follows it
-    // (the typed counts stay as they are).
-    const off = listen("gear-changed", () => load(false));
+    // Once per mount: rates loading later must not prefill the counts again.
+    const off = untrack(() => {
+      loadMoney();
+      load(true);
+      // The active profile changed (picked, switched, neutral, league): the character view
+      // follows it (the typed counts stay as they are).
+      return listen("gear-changed", () => load(false));
+    });
     return () => {
       off.then((f) => f());
     };

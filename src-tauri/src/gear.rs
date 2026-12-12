@@ -61,6 +61,9 @@ pub struct Gear {
     /// Sequence number of the last snapshot written; one write at a time, and an older
     /// snapshot never overwrites a newer one.
     written: Mutex<u64>,
+    /// The app, set once at start (`set_app`): a league change found in the background
+    /// tells the overlay (`gear-changed`), so no view keeps a profile that is gone.
+    app: std::sync::OnceLock<AppHandle>,
 }
 
 #[derive(Default)]
@@ -121,7 +124,13 @@ impl Gear {
                 ..Inner::default()
             }),
             written: Mutex::new(0),
+            app: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Gives the store the app handle, for the events of [`Gear::resync`].
+    pub(crate) fn set_app(&self, app: AppHandle) {
+        let _ = self.app.set(app);
     }
 
     /// The press of the hotkey, with `read` the whole capture of it (called exactly once,
@@ -442,6 +451,11 @@ impl Gear {
         if self.sync_league(state) {
             self.commit();
             self.push_to_builds(state);
+            // Every view follows (Wealth's "Character", the Build view): none keeps a
+            // profile of the old league.
+            if let Some(app) = self.app.get() {
+                let _ = app.emit(GEAR_EVENT, self.info(state));
+            }
         }
     }
 
