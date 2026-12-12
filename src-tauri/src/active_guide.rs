@@ -15,9 +15,11 @@
 //! shows it done (`ActiveGuide::relevant`); a new zone's prompt replaces it (it stays in
 //! the Guide tab's list). The badge or a toast cover it for a moment, then it comes back;
 //! the game closing hides it, and it comes back on the next start while still relevant.
-//! The zones marked done are kept in memory for the app's run (the log's history rebuilds
-//! the rest). The highlights ticked or completed by a log line (change `guide-window`) are
-//! kept per character in `guide-marks.json` in the app config dir ([`MarksFile`], behind
+//! Where the player is comes from the log's history read at start; after a restart (an
+//! update, a reinstall) the place's window comes back once by itself (`ActiveGuide::resume`,
+//! change `guide-survives-restart`). The zones marked done ✓ and the highlights ticked or
+//! completed by a live log line (change `guide-window`) are kept per character in
+//! `guide-marks.json` in the app config dir ([`MarksFile`], behind
 //! `guide::active::MarkStore`, keyed by [`character_id`]): highlight ids only, never a log
 //! line.
 //!
@@ -402,6 +404,11 @@ pub fn on_events(app: &AppHandle, events: &[log_watcher::Event], backfill: bool)
                 inner.pump.queue.push(now, prompt);
             }
         }
+        // History read while the game is closed: yesterday's place, not where the player
+        // will be; its window must not come back when the game starts.
+        if backfill && !crate::lifecycle::in_game(app) {
+            inner.guide.cancel_resume();
+        }
         let after = inner.guide.marks();
         let marks = (after != before).then_some(after);
         changed |= marks.is_some();
@@ -480,7 +487,7 @@ fn pump(app: &AppHandle) {
     if !crate::lifecycle::in_game(app) {
         return;
     }
-    if settings(app).is_none() {
+    let Some(cfg) = settings(app).map(|s| s.config()) else {
         let closed = {
             let mut inner = g.lock();
             inner.pump.queue.clear();
@@ -490,13 +497,23 @@ fn pump(app: &AppHandle) {
             hud::hide_guide(app, id);
         }
         return;
-    }
+    };
     let on_screen = hud::guide_id(app);
     let free = hud::showing(app).is_none() && !overlay_open(app);
     let now = g.now();
     let next = {
         let mut inner = g.lock();
         let Inner { guide, pump, .. } = &mut *inner;
+        // After a restart (update, reinstall) with the player still in the place the
+        // history put them in: its window comes back once, with the character's marks
+        // (change `guide-survives-restart`).
+        if let Some(prompt) = guide.resume(&cfg) {
+            log::info!(
+                "active guide: {} prompt back after the restart",
+                body_kind(&prompt.body)
+            );
+            pump.reopen(now, prompt);
+        }
         pump.next(guide, on_screen, free, now)
     };
     match next {
@@ -672,6 +689,9 @@ pub fn on_character_picked(app: &AppHandle) {
     if let Some((pill, prompt)) = update {
         hud::update_guide(app, pill, prompt);
     }
+    // A pick after a restart: the place's window may come back now, with these marks (off
+    // the command's stack, like the HUD's other callers).
+    hud_free(app);
 }
 
 /// Saves the active character's marks off the main thread, reading them there, so a
@@ -797,7 +817,9 @@ fn body_kind(body: &Body) -> &'static str {
 pub fn exited(app: &AppHandle) {
     set_in_game(app, false);
     if let Some(g) = guide_state(app) {
-        g.lock().pump.queue.clear();
+        let mut inner = g.lock();
+        inner.pump.queue.clear();
+        inner.guide.cancel_resume();
     }
 }
 
@@ -869,6 +891,26 @@ mod tests {
         assert!(all.characters.contains_key("Aaron"));
         assert!(!all.characters.contains_key("Char_00"));
         assert_eq!(all.recent.last().map(String::as_str), Some("Aaron"));
+    }
+
+    #[test]
+    fn the_marks_file_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("exiled-guide-marks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("guide-marks.json");
+        let _ = std::fs::remove_file(&file);
+        let marks = HighlightMarks {
+            ticked: vec![("grelwood:quest".into(), true)],
+            logged: vec!["cemetery-of-the-eternals:boss".into()],
+            zones: vec!["Clearfell".into()],
+        };
+        let mut store = MarksFile::load(Some(file.clone()));
+        store.save("A_Char", &marks);
+        // The app starts again (an update, a reinstall): the same file, the same marks.
+        let again = MarksFile::load(Some(file.clone()));
+        assert_eq!(again.load("A_Char"), marks);
+        assert_eq!(again.load("B_Char"), HighlightMarks::default());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

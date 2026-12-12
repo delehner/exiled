@@ -1720,3 +1720,115 @@ fn the_act_entry_rule_keeps_the_other_rules() {
             .any(|h| h.id == id && !h.done)
     );
 }
+
+/// The session of a player in Act 1 (the history a restart reads back): a login, then the
+/// zones up to The Grelwood.
+const ACT_1_SESSION: [&str; 5] = [
+    "Async connecting to sao.login.pathofexile2.com:21271",
+    ": You have entered Clearfell Encampment.",
+    ": You have entered Clearfell.",
+    ": You have entered Mud Burrow.",
+    ": You have entered The Grelwood.",
+];
+
+#[test]
+fn a_restart_keeps_the_marks_and_the_place_and_brings_the_window_back() {
+    // Before the update: the player ticks to-dos and marks zones done ✓ in Act 1.
+    let mut store = MemoryMarks::default();
+    let mut before = Run::new();
+    before.live(&ACT_1_SESSION);
+    before.guide.tick_highlight("grelwood:quest", true);
+    before.guide.tick_highlight("clearfell:reward", true);
+    assert!(before.guide.set_zone_mark("Clearfell", true));
+    assert!(before.guide.set_zone_mark("Mud Burrow", true));
+    store.save("char-a", &before.guide.marks());
+    let was = before.guide.view();
+
+    // The update restarts the app while the player stays in The Grelwood: the shell loads
+    // the character's marks and reads the same lines back as history.
+    let mut after = Run::new();
+    after.guide.set_marks(&store.load("char-a"));
+    assert!(after.backfill(&ACT_1_SESSION).is_empty());
+    let now = after.guide.view();
+    assert_eq!(now.act, Some(1));
+    assert_eq!(now.act, was.act);
+    assert_eq!(now.area, was.area);
+    assert_eq!(
+        now.zones, was.zones,
+        "same zones, same ✓, same to-dos ticked"
+    );
+    assert_eq!(now.place, was.place);
+    assert_eq!(after.guide.marks(), store.load("char-a"));
+
+    // The window comes back once, where the player is, with the ticks.
+    let back = after.guide.resume(&after.cfg).expect("the place's window");
+    assert!(matches!(&back.body, Body::Zone { area, .. } if area == "The Grelwood"));
+    assert!(
+        back.highlights
+            .iter()
+            .any(|h| h.id == "grelwood:quest" && h.done)
+    );
+    assert!(after.guide.relevant(&back));
+    assert!(after.guide.resume(&after.cfg).is_none(), "only once");
+}
+
+#[test]
+fn the_window_comes_back_after_a_restart_only_as_entering_would_show_it() {
+    let restarted = |zone_done: bool, cfg: Config, owner: bool| {
+        let mut r = Run::new();
+        r.cfg = cfg;
+        r.guide.set_owner_known(owner);
+        if zone_done {
+            r.guide.set_marked(&["The Grelwood".to_string()]);
+        }
+        r.backfill(&ACT_1_SESSION);
+        r
+    };
+    // A zone marked done ✓ does not show on entry: nor after a restart.
+    let mut r = restarted(true, Config::default(), true);
+    assert!(r.guide.resume(&r.cfg).is_none());
+    // Zone prompts turned off.
+    let off = Config {
+        zone: false,
+        ..Config::default()
+    };
+    let mut r = restarted(false, off, true);
+    assert!(r.guide.resume(&r.cfg).is_none());
+    // No confirmed character: it waits for one (the window would show nobody's marks).
+    let mut r = restarted(false, Config::default(), false);
+    assert!(r.guide.resume(&r.cfg).is_none());
+    r.guide.set_owner_known(true);
+    assert!(r.guide.resume(&r.cfg).is_some());
+    // A town comes back too.
+    let mut r = Run::new();
+    r.backfill(&ACT_1_SESSION[..2]);
+    let back = r.guide.resume(&r.cfg).expect("the town's window");
+    assert!(matches!(back.body, Body::Town { .. }));
+    // A hideout has no window.
+    let mut r = Run::new();
+    r.backfill(&[": You have entered Felled Hideout."]);
+    assert!(r.guide.resume(&r.cfg).is_none());
+}
+
+#[test]
+fn a_live_zone_or_login_ends_the_wait_for_the_window() {
+    // The player moved on before the window could show: the new zone shows its own.
+    let mut r = Run::new();
+    r.backfill(&ACT_1_SESSION);
+    assert!(kinds(&r.live(&[": You have entered The Red Vale."])).contains(&"zone"));
+    assert!(r.guide.resume(&r.cfg).is_none());
+    // A login: the place of the history is gone.
+    let mut r = Run::new();
+    r.backfill(&ACT_1_SESSION);
+    r.live(&["Async connecting to sjc01.login.pathofexile2.com:20481"]);
+    assert!(r.guide.resume(&r.cfg).is_none());
+    // History read with the game closed (the shell cancels): nothing comes back.
+    let mut r = Run::new();
+    r.backfill(&ACT_1_SESSION);
+    r.guide.cancel_resume();
+    assert!(r.guide.resume(&r.cfg).is_none());
+    // A live session never waits: its prompts show on entry.
+    let mut r = Run::new();
+    r.live(&ACT_1_SESSION);
+    assert!(r.guide.resume(&r.cfg).is_none());
+}
