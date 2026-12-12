@@ -4,26 +4,49 @@ All notable changes to exiled are documented here. The format is based on [Keep 
 
 The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` heading) is the fallback for the update notes shown in the app when the release tag has no message ([`docs/release.md`](docs/release.md)). Keep it player-facing, and keep link reference definitions out of this file: they would end up in the notes of the last section.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-12
+
+exiled 1.0, for the Path of Exile 2 1.0 launch.
 
 ### Changed
 
-- Each build now belongs to a character: the overlay loads the build of the character you play (named by the game log or picked by you) and a new character starts without one, instead of showing another character's build. **Saved builds** in the Build tab lets a character use a build saved for another. The build saved by older versions is kept, not linked to any character, and offered first.
-- The overlay and the mini HUD take the look of the site: nearly square corners, tags in Cinzel caps, gold section rules with a diamond, and lighter marks inside the tags.
-- Wealth: the league's total wealth is the big number at the top, with an Exalted ⇄ Divine toggle (converted at the selected league's rate, remembered); the chart, tiles and history follow the same unit.
-- exiled moves to **exiledoverlay.com** (site, updates and data) and `api.exiledoverlay.com` (telemetry). The old addresses keep working, so versions already installed keep updating.
+- **New default hotkeys:** F2 selects the item under the mouse (exiled copies it for you with a single Ctrl+C, only when you press the key and Path of Exile 2 is in front), F3 shows or hides the overlay and F4 toggles click-through. They replace Alt+D and Alt+Shift+T. Every hotkey can be changed in Settings, which warns about keys the game uses.
+- **Redesigned overlay with five tabs:** Character (Summary, Build, Gear and Upgrades), Price, Guide, Wealth and Settings. A character strip under the header shows who you are playing, with level, ascendancy, league and a "Switch character" button. Craft opens from Gear, Upgrades and Price, and the assistant from the header. Larger text, one main button per screen, and the dark and gold look of the site.
+- **Everything belongs to a character:** build, gear, upgrades, guide progress and wealth are kept per character and only shown with a character picked; a new character starts empty instead of showing another one's build. **Saved builds** lets a character use a build saved for another. The build saved by older versions is kept, not linked to any character, and offered first.
+- exiled starts with Windows, quietly in the tray (can be turned off in Settings). The overlay, the launcher button and the hotkeys only appear while Path of Exile 2 is running, and hide while the game is minimized.
+- The overlay window can be resized and moved and remembers where you left it; a UI scale (90 to 150 %) is in Settings. A small launcher button on top of the game shows or hides the overlay.
+- Prices always come from the league selected in Settings (blank = the current league, which follows the trade site on launch day); an ended league goes back to the current one.
+- Currency, stackables and uniques: stackable items are priced from poe.ninja, with poe2scout as the labelled estimate; a thin "current" price no longer beats the week's traded price, and the price view labels per-unit and stack prices. Uniques are priced by their rolls on the trade site, with editable filters. You can pin your own price per league.
+- Build cost: each tier (budget, recommended, ideal) shows only its own trustworthy prices, with "≥" and "+N without price" when slots are missing; doubtful prices are marked "?" and left out of the total. The last result is saved and can be resumed with "Price missing only".
+- Wealth is kept per league and shows only the selected league; the league's total is the big number at the top, with an Exalted ⇄ Divine toggle; League and Character views.
+- exiled moves to **exiledoverlay.com** (site, updates and data). The old addresses keep working, so versions already installed keep updating.
 
 ### Added
 
-- The game log now names your character by itself: the level-ups of a character it knows (never a party member's), the zone you log back in to, or a one-time "Is this you?" for a new name. The character's record is saved on its own, and picking a known character or typing a name in the status line always saves it, even with an undo pending.
+- **F2 is the magic key:** the item view knows the kind of item (gear, flask, charm, jewel, currency, omen, rune, gem, waystone, tablet and more) and shows only its actions: compare with your slot, use as your current item, set as the build's target for a slot, add a gem to the build, or what a rune or omen does. By default F2 shows a small badge at the cursor (better, equal or worse than your slot, and the price) and the full overlay opens on click or F3; "F2 opens" in Settings switches to the full overlay.
+- **Mini HUD** over the game that never takes focus: the F2 badge, short toasts for the hotkeys, and icons on the inventory cells of items you checked.
+- **Game log (Client.txt)**, off by default: level and zone, your character named by itself (level-ups of a character it knows, the zone you log back in to, or a one-time "Is this you?"), the passive tree kept up to date from the allocated and refunded passives, and deaths of the playing character for telemetry, when allowed.
+- **Guide tab** with the 1.0 campaign (Acts 1 to 6) and maps: where you are, every highlight of each zone, to-dos you can check off (or that the log checks off, including the real 1.0 boss lines and act-end bosses), and per-character marks shared with the in-game guide pill. A zone guide pill over the game (F7 shows or hides it) can be moved and switched to a vertical panel. Build levelling steps: passives in a connected order, gems and "Gear for level N" with a one-click trade search.
+- **Capture gear:** a guided walk over the character's slots: open the character panel (C), hover each item and press F2. Only equipped items are saved, per character, and become the "current" gear next to the build: compare, price the current gear and see the gap to the build. F10 toggles the equipped values view.
+- **Upgrades:** compare an item with your slot and get every way to improve each slot ranked by gain per divine, plus a whole-build plan for a budget that mixes buying and crafting.
+- **Craft:** choose what to craft from the last checked item, a slot of your build or a custom item (class, base, item level, mods with tiers, fractured or desecrated mods, runes, or "at least N of a set of mods"); the planner searches every strategy in the league's data and shows the best policy as a diagram with p50, p90 and its cost, compared with buying. Flasks, charms, waystones and tablets can be crafted; impossible targets say why.
+- **Assistant** (bring your own Anthropic key, stored in the Windows Credential Manager): ask about the last checked item, upgrades, craft plans, build cost and the guide. Trade searches and sharing level and zone are opt-in.
+- **Loot filter:** builds exiled blocks from your build and prices and saves a new `.filter` file in your filter folder only through the save dialog, optionally on top of NeverSink's filter.
+- **Vendor search:** a search string for vendor windows from your build ("Upgrades for my build", "Good crafting bases"), with a copy button, and an opt-in F6 hotkey that types it into the vendor search box.
+- **Build:** copy the Path of Building code and export the build as a `.build` file for the in-game Build Planner, saved only through the save dialog.
+- Item text from game clients in Portuguese, Spanish, Russian, Japanese, Korean and Chinese is read; the overlay itself speaks English, Portuguese (Brazil), Spanish, Russian, Chinese (Simplified), Japanese and Korean.
+- Game icons for items and currencies in prices, Wealth, Build cost, Upgrades and Craft.
+- **Undo** after removing or editing something (build, Wealth snapshot, inventory memory, character, build changes): a toast with "Undo"; nothing is deleted until it goes away.
+- Opt-in telemetry, one switch per kind of data (crafting, app usage, gameplay from the game log), all off by default, with a local "View sent data" list and deletion by installation id.
+- App log file (tray: "Open log folder"), including the hotkey presses and bindings, to help with bug reports.
+- Support link, and the MIT license and third-party notices shipped with the installer.
 
-- **Undo** after removing the build, deleting a Wealth snapshot, clearing the inventory memory or forgetting a character: a toast with "Undo" for about 6 seconds; nothing is deleted until it goes away.
-- **Capture gear** (Build tab): a guided walk over the character's slots. Open the character panel (C), hover each item and press the price-check hotkey; the items are saved per character and become the gear the Build, Upgrades and Craft tabs use. Each slot shows how old its capture is and can be captured again. Exiled cannot see the character panel, so nothing updates until you capture again; the passive tree still comes from your Path of Building code.
-- A **Craft** tab: choose what to craft from the last price-checked item, a slot of your build, or a custom item you build by hand (class, base type, item level, mods with a tier each, optionally one fractured or desecrated), with the checks on what an item can hold. "Change item" goes back to the choice.
+### Fixed
 
-### Changed
-
-- Craft: the best policy now has a diagram (the route it most often takes to the target, with the branches at each step) and its p50, p90 and cost chart. Plans that cost over 20 times the best are hidden behind a button, the "no price" note is said once, and the older-data notice shows a date instead of a technical error.
+- Trade searches read the 1.0 trade site's answers (mods as objects), list the shield classes of 1.0 and never write "Shields" into a filter.
+- Magic items are searched by their base type and rarity, and an old search never overwrites a newer one.
+- A failed download that raced a league change is not remembered, and prices from another league are never shown.
+- Number fields accept a decimal point or comma in any language.
 
 ## [0.2.0] - 2026-11-29
 

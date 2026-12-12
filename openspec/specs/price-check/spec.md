@@ -204,13 +204,13 @@ Código: `src-tauri/src/lib.rs` (`search_was_built`), `crates/pricing/src/lib.rs
 
 ### Requirement: Liga atual seguida sem reiniciar
 
-Sem liga definida, o app SHALL usar a liga atual do poe2scout e reconsultar a lista de ligas a cada 10 minutos; ao mudar a liga atual, SHALL baixar os preços da nova e MUST NOT servir preços de outra liga. A configuração **League** SHALL fixar uma liga (em branco = atual), aplicada na próxima consulta sem reinício.
+Sem liga definida, o app SHALL usar a única liga softcore atual da lista de ligas, reconsultada a cada 10 minutos; ao mudar a liga atual, SHALL baixar os preços da nova e MUST NOT servir preços de outra; com duas atuais, MUST NOT precificar. **League** SHALL fixar uma liga (em branco = atual), sem reinício.
 
-Código: `crates/pricing/src/lib.rs` (`Pricer::set_league`, `refresh`, `league_check`), `src-tauri/src/league.rs` (`apply`, `get_leagues`), `src-tauri/src/settings.rs`
+Código: `crates/pricing/src/lib.rs` (`set_league`, `refresh`, `blank_league`), `src-tauri/src/league.rs`
 
 #### Scenario: Início de liga
 
-- **WHEN** o poe2scout marca uma nova liga como atual com o app aberto e sem liga definida
+- **WHEN** uma nova liga passa a ser a única atual com o app aberto e sem liga definida
 - **THEN** em até 10 minutos as checagens passam a usar a nova liga, sem reiniciar o app
 
 #### Scenario: Liga definida pelo jogador
@@ -239,3 +239,234 @@ Código: `src/lib/QuoteView.svelte`, `src/App.svelte`
 
 - **WHEN** chega uma cotação de trade baseada em 7 anúncios
 - **THEN** o overlay mostra o valor, "median of 7 listings", a faixa cheapest–7th, "trade site · <liga>" e o aviso de não afiliação
+
+### Requirement: Único é precificado pelos rolls
+
+O preço de um item único SHALL vir de uma busca no trade iniciada pelo jogador (clique, ou o aperto quando ele ligou a ação), com nome, base, um filtro por linha que rola (mínimo do roll menos a folga, sem máximo) e o estado corrompido do item (limpo exclui corrompidos). A busca MUST ser uma busca e uma busca de itens, pelo mesmo limitador de taxa dos raros.
+
+Código: `crates/pricing/src/trade/query.rs` (`StatIndex::filters`), `src-tauri/src/lib.rs` (`price_event`)
+
+#### Scenario: Único corrompido
+
+- **WHEN** o jogador pede o preço de um único corrompido
+- **THEN** a busca leva o nome, a base, o mínimo de cada linha que rola e corrompido ligado
+
+#### Scenario: Linha fixa
+
+- **WHEN** o único tem uma linha que não rola
+- **THEN** ela fica na lista de filtros, desligada
+
+#### Scenario: Cópia melhor rolada
+
+- **WHEN** existe uma cópia melhor rolada anunciada acima do preço do poe2scout
+- **THEN** o preço vem das listagens que atendem aos rolls, não do preço pelo nome
+
+### Requirement: Filtros editáveis para únicos
+
+O botão Filtros SHALL abrir, para um único, o mesmo editor dos raros: ligar e desligar cada linha, editar mínimos e máximos, e os filtros de corrompido e qualidade; anúncios e comprar valem para únicos.
+
+Código: `src/lib/ItemHub.svelte`, `src/lib/TradeFilterEditor.svelte`
+
+#### Scenario: Editar e buscar de novo
+
+- **WHEN** o jogador desliga uma linha de um único e busca de novo
+- **THEN** a nova busca usa os filtros editados
+
+### Requirement: Preço base rotulado
+
+O preço do poe2scout pelo nome de um único SHALL aparecer só como "Preço base do único", um piso com dica, e MUST NOT ser mostrado como o preço do item. "Por unidade" e a faixa x–y MUST valer só para empilháveis.
+
+Código: `src/lib/ItemHub.svelte`, `src/lib/PriceHero.svelte`
+
+#### Scenario: Único sem busca
+
+- **WHEN** o trade está desligado e o jogador confere um único
+- **THEN** a view mostra o preço base rotulado e nenhum preço do item
+
+### Requirement: Veredito compara os rolls com o alvo da build
+
+Quando a build usa o mesmo único num slot, o veredito "para a sua build" SHALL comparar os rolls do item com os do alvo: melhor é melhoria para o slot e pior nunca é melhoria.
+
+Código: `crates/upgrades/src/vendor.rs` (`verdict`)
+
+#### Scenario: Mesmo único pior rolado
+
+- **WHEN** o item é o único do alvo da build com rolls piores
+- **THEN** o veredito não é "melhoria" e cita o slot
+
+### Requirement: Empilháveis pelo poe.ninja
+
+Empilháveis (`Rarity: Currency`) SHALL ser precificados pelo poe.ninja (PoE2) para a liga selecionada, com uma requisição por categoria no máximo a cada 30 minutos e só ao precificar um empilhável; MUST NOT haver consulta em segundo plano nem preço de outra liga. A linha de fonte SHALL mostrar "poe.ninja", a liga e há quantos minutos o preço foi baixado.
+
+Código: `crates/pricing/src/ninja.rs`, `crates/pricing/src/lib.rs` (`Pricer::price`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Omen precificado pelo poe.ninja
+
+- **WHEN** o jogador precifica um Omen com a liga Runes of Aldur selecionada
+- **THEN** o preço vem do poe.ninja dessa liga e a fonte mostra "poe.ninja · Runes of Aldur · há N min"
+
+### Requirement: Falha parcial do poe.ninja
+
+Falha de uma categoria (429, 5xx, tempo esgotado) MUST manter o que já havia e repetir só essa categoria na próxima checagem. O download SHALL ser simultâneo, com teto de 8 s, sem segurar o cache do poe2scout; o volume mostrado é por hora.
+
+Código: `crates/pricing/src/ninja.rs`, `crates/pricing/src/lib.rs` (`Pricer::price`)
+
+#### Scenario: Categoria com 429
+
+- **WHEN** a categoria Ritual responde 429
+- **THEN** ela não é marcada como atualizada e só ela é pedida de novo na próxima checagem
+
+### Requirement: poe.ninja inacessível
+
+Quando a conexão com o poe.ninja falhar, o app SHALL deixá-lo de lado por 1 minuto (nada é gravado em disco) e usar o poe2scout rotulado "poe2scout (estimativa)", com uma dica de que o poe.ninja não respondeu e de que alguns provedores o bloqueiam (VPN ou Cloudflare WARP resolve). Liga sem dados no poe.ninja SHALL cair no poe2scout da mesma liga, nunca em outra liga.
+
+Código: `crates/pricing/src/ninja.rs` (`Answer::Unreachable`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Provedor bloqueia o poe.ninja
+
+- **WHEN** a conexão com o poe.ninja falha
+- **THEN** o preço mostrado é o do poe2scout, rotulado como estimativa, com a dica sobre o bloqueio
+
+### Requirement: Preço do jogador
+
+O jogador SHALL poder digitar o preço por unidade de um empilhável; ele SHALL valer só para a liga selecionada, ficar só no computador (`price-pins.json`) e prevalecer sobre qualquer fonte, marcado "seu preço", até ser limpo.
+
+Código: `crates/pricing/src/lib.rs` (`Pricer::set_pin`), `src-tauri/src/pins.rs`, `src/lib/PricePin.svelte`
+
+#### Scenario: Preço fixado
+
+- **WHEN** o jogador salva 19 Exalted Orb para um Omen na liga A e depois troca para a liga B
+- **THEN** na liga A o preço mostrado é "seu preço" e na liga B vale o poe.ninja
+
+### Requirement: Par Exalted Orb do item precificado
+
+Ao precificar um empilhável pelo poe.ninja, o app SHALL pedir direto ao poe.ninja os detalhes só desse item (uma requisição por checagem, cache de 30 min por item e liga) e SHALL usar a taxa do par Exalted Orb quando ao menos uma unidade foi negociada nele; senão, a visão geral em divine pela taxa da divine. A fonte SHALL dizer o par.
+
+Código: `crates/pricing/src/ninja.rs` (`Client::pair`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Omen pelo par Exalted
+
+- **WHEN** o jogador precifica Omen of Amelioration e o par Exalted Orb dele negociou 45,86 ex por unidade com volume de algumas unidades
+- **THEN** o preço mostrado é 45,86 Exalted Orb e a fonte diz "poe.ninja (Exalted pair)"
+
+#### Scenario: Par Exalted sem volume
+
+- **WHEN** o par Exalted Orb do item negociou menos que uma unidade, não tem taxa ou os detalhes falharam
+- **THEN** o preço é o da visão geral em divine convertido pela taxa da divine e a fonte diz "poe.ninja (via Divine)"
+
+### Requirement: Taxa e volume do par no poe.ninja
+
+Divine Orb e Exalted Orb SHALL ser precificados pela própria taxa da divine, sem par: a cotação MUST NOT citar par (`ninja_pair` nulo) e a fonte diz só "poe.ninja". O volume por hora do par Exalted Orb SHALL contar unidades pelo preço do próprio par em divine (taxa do par ÷ taxa da divine), não pelo preço da visão geral.
+
+Código: `crates/pricing/src/ninja.rs` (`Pair::parse`, `Loaded::quote`), `src/lib/PriceHero.svelte`
+
+#### Scenario: Divine Orb
+
+- **WHEN** o jogador precifica uma Divine Orb pelo poe.ninja
+- **THEN** o preço é 1 Divine Orb e a fonte diz "poe.ninja", sem "via Divine"
+
+#### Scenario: Volume do Omen pelo par
+
+- **WHEN** o par Exalted Orb do Omen of Amelioration negociou 0,8773 div a 45,86 ex por unidade com a divine a 489,8 ex
+- **THEN** o volume mostrado é 9 por hora (0,8773 ÷ (45,86 ÷ 489,8)), não 4
+
+### Requirement: Stats locais só onde são do item
+
+A busca padrão SHALL tentar primeiro a variante "(Local)" de um stat em armas e, em armaduras (menos aljavas), só para defesas (armadura, evasão, escudo de energia, bloqueio). Velocidade de ataque e precisão em luvas e elmos MUST ser buscadas pelo stat global.
+
+Código: `crates/pricing/src/trade/query.rs` (`Local`)
+
+#### Scenario: Luva com velocidade de ataque
+
+- **WHEN** uma luva mágica tem "6% increased Attack Speed"
+- **THEN** a busca usa o stat global "#% increased Attack Speed", nunca o "(Local)" das armas
+
+### Requirement: Um resultado de busca por vez na tela do item
+
+Preço, confiança e anúncios SHALL vir da mesma busca, a última feita, e "Listings" SHALL buscar com os filtros dela. Uma busca sem anúncios SHALL esconder o preço anterior e mostrar um único estado vazio com "Relax filters", que abre os filtros sem buscar.
+
+Código: `src/lib/searchResult.ts`, `src/lib/itemHubStore.svelte.ts`, `src/lib/ItemHub.svelte`
+
+#### Scenario: Anúncios vazios na busca padrão
+
+- **WHEN** o jogador clica "Listings" na busca padrão do item e ela não acha nenhum anúncio
+- **THEN** o preço some e a tela mostra o mesmo estado vazio, "No listings for this search." com "Relax filters"
+
+#### Scenario: Resultado de outro item
+
+- **WHEN** o jogador clica "Search again" no item A e aperta o atalho no item B antes da resposta
+- **THEN** a resposta da busca de A é descartada e nada dela aparece na tela de B
+
+#### Scenario: Busca de novo sem anúncios
+
+- **WHEN** "Search again" achou 10 anúncios, o jogador muda um filtro e a nova busca não acha nenhum
+- **THEN** o preço de 10 anúncios some e a tela mostra só "No listings for this search." com "Relax filters"
+
+### Requirement: Busca editada só com filtros alterados
+
+A cotação SHALL ser marcada "edited search" só quando os filtros buscados diferem da busca padrão do item; o app MUST NOT afrouxar filtros sozinho.
+
+Código: `src/lib/searchResult.ts` (`changedFrom`, `isEdited`), `src/lib/TradeFilterEditor.svelte`
+
+#### Scenario: Busca de novo sem editar
+
+- **WHEN** o jogador clica "Search again" sem mudar os filtros
+- **THEN** a cotação aparece sem o rótulo "edited search"
+
+### Requirement: Lista de bases do trade sob demanda
+
+A lista `data/items` do trade SHALL ser baixada só com o trade ligado, na primeira busca ou "Filters" de um item mágico de base não separada, no máximo uma vez por dia, com a política e o recuo da lista de stats; MUST NOT ser pedida por raro, por timer ou ao digitar. Sem ela, a busca SHALL seguir sem `type`. Com ela em memória, a tela SHALL mostrar a base do mágico de texto simples.
+
+Código: `crates/pricing/src/trade/mod.rs` (`base_list`, `with_base`, `resolve_base`), `src-tauri/src/lib.rs`
+
+#### Scenario: Primeira joia mágica
+
+- **WHEN** o jogador checa uma joia mágica de texto simples e a lista ainda não foi baixada
+- **THEN** a lista é baixada uma vez, a busca usa `type` "Ruby" e a próxima checagem não a pede de novo
+
+#### Scenario: Lista indisponível
+
+- **WHEN** o site de trade falha ao entregar a lista
+- **THEN** a busca segue pelos mods, sem `type`
+
+### Requirement: Tipo e raridade de itens normais e mágicos
+
+Joias, frascos, charms e waystones normais ou mágicos SHALL ser buscados com `type` = base conhecida; equipamento, por categoria e mods, sem `type`. Mágico com até 2 mods SHALL usar raridade `magic`; raros, `nonunique`. O editor SHALL mostrar a raridade e deixar trocá-la (normal, mágico, qualquer não único), menos a de um único.
+
+Código: `crates/pricing/src/trade/query.rs` (`typed_by_base`, `explicit_count`), `crates/pricing/src/filters.rs` (`TradeRarity`), `src/lib/TradeFilterEditor.svelte`
+
+#### Scenario: Luva mágica
+
+- **WHEN** o jogador checa "Glinting Gauze Wraps of Skill" com dois mods
+- **THEN** a busca usa a categoria de luvas, os dois mods e raridade `magic`, sem `type`
+
+#### Scenario: Waystone mágico
+
+- **WHEN** o jogador checa um waystone mágico de tier 6
+- **THEN** a busca usa `type` "Waystone (Tier 6)" e raridade `magic`
+
+### Requirement: Compra instantânea e ida ao hideout pelo site oficial
+
+Um anúncio com `hideout_token` no fetch SHALL ter a etiqueta "Compra instantânea" e "Ir ao hideout", que abre no navegador a busca no site oficial do trade, onde o jogador, logado, clica em "Travel to Hideout". O token MUST ser descartado na leitura. O overlay MUST NOT usar sessão ou credencial do jogador, nem fazer requisição além da busca e do fetch. "Copiar sussurro" SHALL continuar nos anúncios com sussurro.
+
+Código: `crates/pricing/src/trade/listings.rs`, `src/lib/ListingsList.svelte`
+
+#### Scenario: Anúncio de compra instantânea
+
+- **WHEN** o fetch traz um anúncio com `hideout_token` e sem sussurro
+- **THEN** a lista mostra a etiqueta "Compra instantânea" e "Ir ao hideout", sem "Copiar sussurro", e o token não aparece no que vai para a UI
+
+#### Scenario: Ir ao hideout
+
+- **WHEN** o jogador clica em "Ir ao hideout"
+- **THEN** o navegador padrão abre a página da busca no site oficial do trade (o site não tem endereço que destaque um anúncio), e nenhuma requisição a mais é feita pelo overlay
+
+#### Scenario: Viajar direto do overlay
+
+- **WHEN** o jogador quer viajar ao hideout sem passar pelo site, ou filtrar o trade dentro do jogo
+- **THEN** não há como ainda: viajar direto precisa do OAuth/API da GGG (planejado para depois da 1.0) e filtrar no jogo espera um recurso da GGG; o overlay nunca digita no jogo
+
+#### Scenario: Anúncio só com sussurro
+
+- **WHEN** o anúncio traz sussurro e não traz `hideout_token`
+- **THEN** ele mostra só "Copiar sussurro", como antes
