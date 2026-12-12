@@ -173,15 +173,15 @@ fn short(e: &reqwest::Error) -> &'static str {
 pub fn copy_build_code(app: AppHandle, state: tauri::State<'_, Arc<State>>) -> Result<(), String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
-    let code = state.builds.active_code().ok_or_else(|| code("no_build"))?;
+    let code = state.builds.active_code().ok_or_else(|| err("no_build"))?;
     // Never while a price-check press or the vendor press uses the clipboard.
     let Ok(_busy) = crate::capture::INPUT.try_acquire(std::time::Instant::now(), Duration::ZERO)
     else {
-        return Err(code("clipboard_busy"));
+        return Err(err("clipboard_busy"));
     };
     app.clipboard().write_text(code).map_err(|e| {
         log::warn!("could not copy the build code: {e}");
-        code("copy_failed")
+        err("copy_failed")
     })?;
     log::info!("copied the build's PoB code");
     Ok(())
@@ -208,16 +208,16 @@ pub async fn export_build_file(
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Option<Exported>, String> {
     let state = state.inner().clone();
-    let code = state.builds.active_code().ok_or_else(|| code("no_build"))?;
+    let code = state.builds.active_code().ok_or_else(|| err("no_build"))?;
     let build = tauri::async_runtime::spawn_blocking(move || build::decode(&code))
         .await
-        .map_err(|_| code("bad_code"))?
-        .map_err(|_| code("bad_code"))?;
+        .map_err(|_| err("bad_code"))?
+        .map_err(|_| err("bad_code"))?;
     let tree = state
         .guide
         .tree_offline()
         .await
-        .ok_or_else(|| code("no_tree"))?;
+        .ok_or_else(|| err("no_tree"))?;
     let data = state.build_export.data();
     let name = build_name(&build);
     let export = build_export::export(
@@ -232,12 +232,9 @@ pub async fn export_build_file(
         data.as_deref(),
     );
     if export.file.passives.is_empty() {
-        return Err(code("no_passives"));
+        return Err(err("no_passives"));
     }
-    let documents = app
-        .path()
-        .document_dir()
-        .map_err(|_| code("no_documents"))?;
+    let documents = app.path().document_dir().map_err(|_| err("no_documents"))?;
     let planner = planner_dir(&documents);
     let start = if planner.is_dir() {
         planner.clone()
@@ -291,7 +288,7 @@ pub fn open_build_export_folder(state: tauri::State<'_, Arc<State>>) -> Result<(
     let folder = lock(&state.build_export.last_folder)
         .clone()
         .filter(|f| f.is_dir())
-        .ok_or_else(|| code("no_folder"))?;
+        .ok_or_else(|| err("no_folder"))?;
     #[cfg(windows)]
     let program = "explorer";
     #[cfg(not(windows))]
@@ -303,7 +300,7 @@ pub fn open_build_export_folder(state: tauri::State<'_, Arc<State>>) -> Result<(
         .map(|_| ())
         .map_err(|e| {
             log::warn!("could not open the export folder: {e}");
-            code("open_failed")
+            err("open_failed")
         })
 }
 
@@ -344,7 +341,7 @@ fn build_name(build: &build::Build) -> String {
 
 /// An error for the view to translate: `build-export:<code>` (`build.export.error.<code>`);
 /// errors of the Save dialog (`fs_save`) pass through as they are.
-fn code(code: &str) -> String {
+fn err(code: &str) -> String {
     format!("build-export:{code}")
 }
 

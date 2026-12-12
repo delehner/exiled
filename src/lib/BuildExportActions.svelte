@@ -33,11 +33,12 @@
 
   // Errors of the backend come as `build-export:<code>` (translated here); the Save dialog's own
   // errors pass through as they are.
-  const CODES = ["no_build", "clipboard_busy", "copy_failed", "bad_code", "no_tree", "no_passives", "no_documents", "no_folder", "open_failed"];
+  const CODES = ["no_build", "clipboard_busy", "copy_failed", "bad_code", "no_tree", "no_passives", "no_documents", "no_folder", "open_failed"] as const;
+  type Code = (typeof CODES)[number];
   function errorText(e: unknown): string {
     const text = String(e);
     const code = text.startsWith("build-export:") ? text.slice("build-export:".length) : "";
-    return CODES.includes(code) ? t(`build.export.error.${code}`) : text;
+    return (CODES as readonly string[]).includes(code) ? t(`build.export.error.${code as Code}`) : text;
   }
 
   async function copyCode() {
