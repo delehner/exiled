@@ -1019,7 +1019,6 @@ export const en = {
   "trade.maximumOf": "{name} maximum",
   "trade.min": "min",
   "trade.minimumOf": "{name} minimum",
-  "trade.mod": "Mod",
   "trade.off": "The trade site is off in the settings.",
   "trade.problem.minAboveMax": "A min is above its max.",
   "trade.problem.nothing": "Nothing to search on.",
@@ -1654,6 +1653,8 @@ export const en = {
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
+  "trade.listings.moreMods": "+{count} more",
+  "trade.listings.fewerMods": "Show less",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
   // ── end sweep 3 ──

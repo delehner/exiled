@@ -6,7 +6,8 @@
   import { gameName } from "./lib/i18n/gameNames.svelte";
   import { iconOf, loadMoney, short } from "./lib/moneyStore.svelte";
   import { APP_ICON } from "./lib/appIcon";
-  import { iconSummary, shortAmount, summary, TOAST_KEYS, toastGlyph, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
+  import { iconSummary, shortAmount, summary, TOAST_KEYS, toastIcon, TREND_ICON } from "./lib/hud";
+  import LucideIcon from "./lib/ui/LucideIcon.svelte";
   import type { HudIcon, HudShown } from "./lib/types";
   import GuidePill from "./lib/GuidePill.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
@@ -136,7 +137,7 @@
   >
     <img class="eye" class:pulse={view.loading} src={APP_ICON} alt="" width="18" height="18" draggable="false" />
     {#if view.verdict}
-      <span class="trend {view.verdict.trend}" aria-hidden="true">{TREND_GLYPH[view.verdict.trend]}</span>
+      <span class="trend {view.verdict.trend}"><LucideIcon name={TREND_ICON[view.verdict.trend]} size={14} stroke={2.5} /></span>
     {/if}
     {#if !view.loading}
       {#if view.price}
@@ -148,7 +149,7 @@
   </button>
 {:else if view?.kind === "toast"}
   <div class="toast" class:fading class:good={view.toast === "filled" || view.toast === "calibrated" || view.toast === "open_inventory" || view.toast === "values_on" || view.toast === "values_off"}>
-    <span class="g" aria-hidden="true">{toastGlyph(view.toast)}</span>
+    <span class="g"><LucideIcon name={toastIcon(view.toast)} size={16} /></span>
     <span class="t">{t(TOAST_KEYS[view.toast])}</span>
   </div>
 {:else if view?.kind === "inventory"}
@@ -164,7 +165,7 @@
       >
         <button class="tag {icon.trend ?? ''}" title={iconLabel(icon)} aria-label={iconLabel(icon)} onclick={() => openIcon(icon)}>
           <img class="eye" src={APP_ICON} alt="" width="12" height="12" draggable="false" />
-          {#if icon.trend}<b aria-hidden="true">{TREND_GLYPH[icon.trend]}</b>{/if}
+          {#if icon.trend}<b class="ti"><LucideIcon name={TREND_ICON[icon.trend]} size={11} stroke={2.75} /></b>{/if}
           {#if icon.price}<span class="price">{@render amount(icon.price.amount, icon.price.unit)}</span>{/if}
           {#if !icon.trend && !icon.price}<b class="none" aria-hidden="true">·</b>{/if}
         </button>
@@ -173,7 +174,7 @@
     {#if view.notice}
       <!-- F10 with the panel open: the icons are drawn again at once, the words over them. -->
       <div class="notice" aria-hidden="true">
-        <span class="g">{toastGlyph(view.notice)}</span>
+        <span class="g"><LucideIcon name={toastIcon(view.notice)} size={15} /></span>
         <span class="t">{t(TOAST_KEYS[view.notice])}</span>
       </div>
     {/if}
@@ -193,6 +194,12 @@
 <p class="sr" role="status" aria-live="polite">{label}</p>
 
 <style>
+  /* In-game windows stay compact (Denilson's call for the v2 sweep): 13–14 px text, the v2
+     icons, colours and badges, and never a bigger window than before. */
+  :global(:root) {
+    --hud-fs: 0.875rem;
+    --hud-fs-sm: 0.8125rem;
+  }
   :global(html, body) {
     margin: 0;
     background: transparent;
@@ -230,7 +237,7 @@
     margin: 0;
     padding: 0 8px 0 2px;
     white-space: nowrap;
-    font-size: var(--fs-sm);
+    font-size: var(--hud-fs);
     /* The HUD keeps its own type (hud_fit measures it): not the site's button font of theme.css. */
     font-weight: 400;
     letter-spacing: normal;
@@ -261,14 +268,15 @@
   .fading {
     opacity: 0;
   }
-  .trend {
+  .trend,
+  .tag .ti {
     flex: none;
-    font-size: var(--fs-md);
-    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
   }
   .upgrade > b,
   .trend.upgrade {
-    color: var(--success);
+    color: var(--good);
   }
   .same > b,
   .trend.same {
@@ -276,7 +284,7 @@
   }
   .worse > b,
   .trend.worse {
-    color: var(--caution);
+    color: var(--amber);
   }
   .price {
     display: inline-flex;
@@ -293,19 +301,25 @@
   .none {
     color: var(--text-muted);
   }
+  /* The toast: the look of the overlay's undo toast (--toast-bg, a Lucide icon), compact. */
   .toast {
     padding: 0 var(--space-3);
-    font-size: var(--fs-sm);
-    color: var(--warn);
-    border-color: var(--warn-line);
+    font-size: var(--hud-fs);
+    color: var(--text);
+    background: var(--toast-bg);
+    border-color: var(--amber);
+    border-radius: var(--card-radius);
   }
   .toast.good {
-    color: var(--success);
-    border-color: var(--line-strong);
+    border-color: var(--primary);
   }
   .toast .g {
     flex: none;
-    font-weight: 700;
+    display: inline-grid;
+    color: var(--amber);
+  }
+  .toast.good .g {
+    color: var(--good);
   }
   .toast .t {
     overflow: hidden;
@@ -342,16 +356,17 @@
     white-space: nowrap;
     pointer-events: none;
     font-family: var(--font-ui);
-    font-size: var(--fs-sm);
-    color: var(--success);
-    background: var(--ui-surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--ui-radius);
+    font-size: var(--hud-fs);
+    color: var(--text);
+    background: var(--toast-bg);
+    border: 1px solid var(--primary);
+    border-radius: var(--card-radius);
     box-shadow: var(--frame-sm);
     animation: in var(--dur) ease-out;
   }
   .notice .g {
-    font-weight: 700;
+    display: inline-grid;
+    color: var(--good);
   }
   /* A grid cell or an equipment slot, placed by Rust in percent of the window. */
   .cell {
@@ -384,7 +399,7 @@
     padding: 0 4px 0 2px;
     overflow: hidden;
     white-space: nowrap;
-    font-size: var(--fs-2xs);
+    font-size: var(--hud-fs-sm);
     line-height: 1;
     background: var(--ui-surface);
     border: 1px solid var(--ui-border);
@@ -411,13 +426,13 @@
     font-weight: 700;
   }
   .tag.upgrade {
-    border-color: var(--success);
+    border-color: var(--good);
   }
   .tag b.none {
     color: var(--text-muted);
   }
   .tag.worse {
-    border-color: var(--caution);
+    border-color: var(--amber);
   }
   /* A 1080p cell (about 53 px) has room for the arrow and the price only. */
   @container (max-width: 66px) {
@@ -443,11 +458,11 @@
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3);
-    font-size: var(--fs-md);
+    font-size: var(--hud-fs);
     color: var(--text);
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius);
+    background: var(--toast-bg);
+    border: 1px solid var(--primary);
+    border-radius: var(--card-radius);
     box-shadow: var(--frame-sm);
     cursor: default;
   }

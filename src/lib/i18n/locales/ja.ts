@@ -1019,7 +1019,6 @@ export const ja: Catalog = {
   "trade.maximumOf": "{name} 最大",
   "trade.min": "最小",
   "trade.minimumOf": "{name} 最小",
-  "trade.mod": "モッド",
   "trade.off": "トレードサイトは設定でオフになっています。",
   "trade.problem.minAboveMax": "最小値が最大値を超えています。",
   "trade.problem.nothing": "検索する条件がありません。",
@@ -1654,6 +1653,8 @@ export const ja: Catalog = {
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
+  "trade.listings.moreMods": "他 {count} 件",
+  "trade.listings.fewerMods": "閉じる",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
   // ── end sweep 3 ──

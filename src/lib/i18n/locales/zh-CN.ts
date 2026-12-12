@@ -1019,7 +1019,6 @@ export const zhCN: Catalog = {
   "trade.maximumOf": "{name} 最大值",
   "trade.min": "最小",
   "trade.minimumOf": "{name} 最小值",
-  "trade.mod": "词缀",
   "trade.off": "交易网站已在设置中关闭。",
   "trade.problem.minAboveMax": "有最小值大于其最大值。",
   "trade.problem.nothing": "没有可搜索的内容。",
@@ -1654,6 +1653,8 @@ export const zhCN: Catalog = {
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
+  "trade.listings.moreMods": "还有 {count} 项",
+  "trade.listings.fewerMods": "收起",
   // ── end sweep 2 ──
   // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
   // ── end sweep 3 ──

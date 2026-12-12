@@ -126,15 +126,15 @@
       {#if gem}
         {#if gem.uses.length}
           <p role="status">
-            <Chip tone="ok" glyph="✓">{t("kind.inBuild")}</Chip>
+            <Chip tone="ok" icon="check">{t("kind.inBuild")}</Chip>
             {#each gem.uses as u}<span class="muted">{u.support ? t("kind.asSupport") : t("kind.asSkill")}: {u.skills.join(", ") || "—"}</span>{/each}
           </p>
         {:else if gem.local}
-          <p role="status"><Chip tone="info" glyph="+">{t("kind.addedLocal")}</Chip></p>
+          <p role="status"><Chip tone="info" icon="plus">{t("kind.addedLocal")}</Chip></p>
         {:else}
           <p role="status"><Chip tone="neutral" dashed>{t("kind.notInBuild")}</Chip></p>
           {#if has("add_gem_to_build")}
-            <button disabled={clickThrough} onclick={() => run("add_gem_to_build", {}, t("kind.gemAdded"))}>{t("kind.addGem")}</button>
+            <button type="button" class="x-chip tap" disabled={clickThrough} onclick={() => run("add_gem_to_build", {}, t("kind.gemAdded"))}><LucideIcon name="plus" size={18} />{t("kind.addGem")}</button>
           {/if}
         {/if}
       {/if}
@@ -144,7 +144,7 @@
 
 {#if has("what_it_does")}
   <details class="kind does">
-    <summary>{t("kind.doesTitle")}</summary>
+    <summary><LucideIcon name="chevron-right" size={18} />{t("kind.doesTitle")}</summary>
     {#each effectProps as p}<p>{p.name}: {p.value}</p>{/each}
     {#each info.effect as line}<p>{line}</p>{/each}
     {#if !effectProps.length && !info.effect.length}<p class="muted">{t("kind.doesNone")}</p>{/if}
@@ -159,7 +159,7 @@
 
 {#if has("not_copyable")}
   <section class="kind" role="status">
-    <p>{t("kind.notCopyable")}</p>
+    <p class="line"><LucideIcon name="info" size={18} />{t("kind.notCopyable")}</p>
   </section>
 {/if}
 
@@ -172,7 +172,7 @@
     {#if gear.info?.characters.length}
       <div class="row">
         {#each gear.info.characters as c (c.name)}
-          <button type="button" disabled={clickThrough} onclick={() => useAs({ name: c.name, class: c.class })}>{t("gear.character", { name: c.name, class: c.class })}</button>
+          <button type="button" class="x-chip tap" disabled={clickThrough} onclick={() => useAs({ name: c.name, class: c.class })}><LucideIcon name="user-round" size={18} />{t("gear.character", { name: c.name, class: c.class })}</button>
         {/each}
       </div>
     {/if}
@@ -180,12 +180,12 @@
       <input type="text" bind:value={newName} maxlength="40" placeholder={t("gear.who.name")} aria-label={t("gear.who.name")} autocomplete="off" spellcheck="false" />
       <input type="text" list="kind-classes" bind:value={newClass} maxlength="40" placeholder={t("gear.who.class")} aria-label={t("gear.who.class")} autocomplete="off" />
       <datalist id="kind-classes">{#each CLASS_SUGGESTIONS as c}<option value={c}></option>{/each}</datalist>
-      <button class="primary" type="submit" disabled={clickThrough || !newName.trim() || !newClass.trim()}>{t("gear.who.start")}</button>
+      <button class="x-chip tap" type="submit" disabled={clickThrough || !newName.trim() || !newClass.trim()}><LucideIcon name="check" size={18} />{t("gear.who.start")}</button>
     </div>
   </form>
 {/if}
-{#if message}<p class="row" role="status"><Chip tone="ok" glyph="✓" caps={false}>{message}</Chip></p>{/if}
-{#if error}<p class="row" role="alert"><Chip tone="error" glyph="!" caps={false}>{error}</Chip></p>{/if}
+{#if message}<p class="row" role="status"><Chip tone="ok" icon="circle-check">{message}</Chip></p>{/if}
+{#if error}<p class="row" role="alert"><Chip tone="error" icon="triangle-alert">{error}</Chip></p>{/if}
 
 <style>
   .use {
@@ -204,22 +204,58 @@
   }
   .kind {
     display: grid;
-    gap: var(--space-2);
-    padding: var(--space-2);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    gap: var(--gap-2);
+    padding: var(--gap-3);
+    font-size: var(--fs-body);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+  }
+  .tap {
+    min-height: var(--tap);
+    justify-self: start;
+  }
+  .kind input[type="text"] {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
+  .line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-2);
+    color: var(--text-2);
+  }
+  .line :global(.lucide) {
+    margin-top: 2px;
+    color: var(--primary);
   }
   p {
     margin: 0;
   }
   .does summary {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    min-height: 32px;
+    list-style: none;
     cursor: pointer;
-    font-family: var(--font-display);
-    color: var(--heading-fg);
+    color: var(--text);
+  }
+  .does summary::-webkit-details-marker {
+    display: none;
+  }
+  .does summary :global(.lucide) {
+    color: var(--primary);
+    transition: transform var(--dur) ease;
+  }
+  .does[open] summary :global(.lucide) {
+    transform: rotate(90deg);
   }
   .does[open] summary {
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--gap-1);
+  }
+  .does p {
+    color: var(--text-2);
   }
   .row {
     display: flex;
@@ -228,7 +264,7 @@
     align-items: center;
   }
   .muted {
-    font-size: var(--fs-sm);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
 </style>

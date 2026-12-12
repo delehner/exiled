@@ -87,6 +87,17 @@ const VIEWS = [
   ["settings-about", "view=settings&section=about&locale=zh-CN"],
   // ── sweep 1: Craft (chunk 1 of the v2 sweep adds its views here) ──
   // ── sweep 2: Preço internals, loot filter, in-game windows (chunk 2) ──
+  // The search filters at 520 px (no sideways scroll), listings in another locale, kind actions,
+  // the stack pin and the loot filter in long-text locales; the mini HUD's pill, toast and icons.
+  ["price-filters-pseudo", "view=price&panel=filters&locale=pseudo"],
+  ["listings-es", "view=price&panel=listings&locale=es"],
+  ["price-gem", "view=price&item=gem&locale=ru"],
+  ["price-omen", "view=price&item=omen&locale=pt-BR"],
+  ["filter-pseudo", "view=filter&locale=pseudo"],
+  ["hud-pill", "view=hud&hud=upgrade&locale=pt-BR"],
+  ["hud-toast", "view=hud&hud=toast-fail&locale=ja"],
+  ["hud-inventory", "view=hud&hud=inventory&locale=pt-BR"],
+  ["hud-calibrate", "view=hud&hud=calibrate&locale=ko"],
   // ── sweep 3: Personagem, Guia, Ajustes leftovers, IA (chunk 3) ──
   // ── outside the overlay window (unchanged by the redesign) ──
   ["launcher", "view=launcher&locale=pt-BR"],
