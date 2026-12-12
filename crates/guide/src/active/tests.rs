@@ -1463,3 +1463,158 @@ fn the_zone_check_without_a_known_character_marks_nothing() {
     assert!(r.guide.mark_done(&p[0].key));
     assert_eq!(r.guide.marks(), HighlightMarks::default());
 }
+
+// Feedback on test28 (change `guide-window`): the Guide tab and the in-game window share
+// the same marks through `click`, in both directions, for any zone.
+
+#[test]
+fn a_tick_in_the_guide_tab_redraws_the_in_game_window_and_is_kept() {
+    let mut store = MemoryMarks::default();
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    pump.queue.push(r.now, p[0].clone());
+    let Step::Show(first) = pump.next(&r.guide, None, true, r.now) else {
+        panic!("shown")
+    };
+    assert!(pump.shown(&mut r.guide, 7, first, r.now));
+    // The tab ticks a to-do of the zone on screen: the pill gets it in place.
+    let tab = Click::Highlight {
+        id: "clearfell:reward".into(),
+        done: true,
+    };
+    let (pill, now) = click(&mut r.guide, &mut pump, &tab).expect("redrawn");
+    assert_eq!(pill, 7);
+    assert!(done(&now, "clearfell:reward"));
+    store.save("char-a", &r.guide.marks());
+    assert_eq!(
+        store.load("char-a").ticked,
+        vec![("clearfell:reward".to_string(), true)]
+    );
+    // A to-do of another zone (not the one on screen): kept, the pill unchanged.
+    let other = Click::Highlight {
+        id: "riverbank:boss".into(),
+        done: true,
+    };
+    assert_eq!(click(&mut r.guide, &mut pump, &other), None);
+    let view = r.guide.view();
+    let riverbank = view
+        .zones
+        .iter()
+        .find(|z| z.area == "The Riverbank")
+        .unwrap();
+    assert!(
+        riverbank
+            .highlights
+            .iter()
+            .any(|h| h.id == "riverbank:boss" && h.done)
+    );
+}
+
+#[test]
+fn a_tick_in_the_in_game_window_shows_in_the_guide_tab() {
+    let mut r = Run::new();
+    r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    // The pill's row (same path as the tab): the tab's card and zone list show it.
+    click(
+        &mut r.guide,
+        &mut pump,
+        &Click::Highlight {
+            id: "clearfell:reward".into(),
+            done: true,
+        },
+    );
+    let view = r.guide.view();
+    assert!(
+        view.place
+            .unwrap()
+            .highlights
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && h.done)
+    );
+    let clearfell = view.zones.iter().find(|z| z.area == "Clearfell").unwrap();
+    assert!(
+        clearfell
+            .highlights
+            .iter()
+            .any(|h| h.id == "clearfell:reward" && h.done)
+    );
+    assert!(view.character_known);
+}
+
+#[test]
+fn the_guide_tab_checks_and_unchecks_any_zone() {
+    let mut r = Run::new();
+    r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    let mark = |done| Click::Zone {
+        area: "The Grelwood".into(),
+        done,
+    };
+    click(&mut r.guide, &mut pump, &mark(true));
+    let grelwood = |g: &ActiveGuide| {
+        g.view()
+            .zones
+            .into_iter()
+            .find(|z| z.area == "The Grelwood")
+            .unwrap()
+    };
+    let z = grelwood(&r.guide);
+    assert!(z.checked && z.tasks.iter().all(|t| t.done));
+    assert_eq!(r.guide.marks().zones, vec!["The Grelwood".to_string()]);
+    click(&mut r.guide, &mut pump, &mark(false));
+    let z = grelwood(&r.guide);
+    assert!(!z.checked && z.tasks.iter().all(|t| !t.done));
+    assert!(r.guide.marks().zones.is_empty());
+}
+
+#[test]
+fn without_a_confirmed_character_the_guide_tab_writes_nothing() {
+    let mut r = Run::new();
+    r.guide.set_owner_known(false);
+    r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    for c in [
+        Click::Highlight {
+            id: "clearfell:reward".into(),
+            done: true,
+        },
+        Click::Zone {
+            area: "Clearfell".into(),
+            done: true,
+        },
+    ] {
+        click(&mut r.guide, &mut pump, &c);
+    }
+    assert_eq!(r.guide.marks(), HighlightMarks::default());
+    assert!(!r.guide.view().character_known);
+}
+
+#[test]
+fn a_zone_check_in_the_guide_tab_closes_its_pill_even_one_brought_back() {
+    let mut r = Run::new();
+    let p = r.live(&[": You have entered Clearfell."]);
+    let mut pump = Pump::default();
+    // Closed with ✕, then brought back with "Show in game".
+    r.guide.dismiss(&p[0].key);
+    let again = r.guide.reopen().unwrap();
+    pump.reopen(r.now, again.clone());
+    let Step::Show(shown) = pump.next(&r.guide, None, true, r.now) else {
+        panic!("shown")
+    };
+    assert!(pump.shown(&mut r.guide, 3, shown, r.now));
+    assert!(r.guide.view().open.iter().any(|o| o.key == again.key));
+    // The tab checks Clearfell: the pill closes and the open list drops it.
+    click(
+        &mut r.guide,
+        &mut pump,
+        &Click::Zone {
+            area: "Clearfell".into(),
+            done: true,
+        },
+    );
+    assert!(!r.guide.relevant(&again));
+    assert_eq!(pump.next(&r.guide, Some(3), true, r.now), Step::Close(3));
+    assert!(r.guide.view().open.iter().all(|o| o.key != again.key));
+}

@@ -92,7 +92,9 @@ const zone = (area: string, done: boolean, extra: Partial<GuideState["campaign"]
   current: false,
   done,
   visited: done,
+  checked: false,
   tasks: [],
+  highlights: highlightsOf(area),
   ...extra,
 });
 
@@ -116,16 +118,17 @@ export const ACTIVE_GUIDE: GuideState = {
       { key: "idle", category: "reminder", guide: true, body: { kind: "passives", points: 1 }, highlights: [] },
     ],
     place: { area: "The Grim Tangle", kind: "zone", highlights: highlightsOf("The Grim Tangle", ["grim-tangle:waypoint"]) },
+    character_known: true,
     zones: [
-      zone("The Riverbank", true, { waypoint: false, tasks: [{ task: { kind: "boss", name: "The Bloated Miller" }, done: true }] }),
+      zone("The Riverbank", true, { waypoint: false, checked: true, tasks: [{ task: { kind: "boss", name: "The Bloated Miller" }, done: true }] }),
       zone("Clearfell Encampment", false, { town: true }),
-      zone("Clearfell", true, { tasks: [{ task: { kind: "boss", name: "Beira of the Rotten Pack" }, done: true }] }),
+      zone("Clearfell", true, { tasks: [{ task: { kind: "boss", name: "Beira of the Rotten Pack" }, done: false }] }),
       zone("Mud Burrow", true, {
         side: true,
         waypoint: false,
         tasks: [
-          { task: { kind: "boss", name: "The Devourer" }, done: true },
-          { task: { kind: "reward", npc: "Renly", gift: null }, done: true },
+          { task: { kind: "boss", name: "The Devourer" }, done: false },
+          { task: { kind: "reward", npc: "Renly", gift: null }, done: false },
         ],
       }),
       zone("The Grelwood", true, { tasks: [{ task: { kind: "boss", name: "The Brambleghast" }, done: true }] }),

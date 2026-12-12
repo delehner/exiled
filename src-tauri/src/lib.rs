@@ -488,6 +488,7 @@ pub fn run() {
             active_guide::active_guide_done,
             active_guide::active_guide_dismiss,
             active_guide::active_guide_tick,
+            active_guide::active_guide_mark_zone,
             active_guide::get_active_guide,
             inventory::inventory_calibrate_start,
             inventory::inventory_calibrate_click,

@@ -117,7 +117,11 @@ export interface ZoneView {
   current: boolean;
   done: boolean;
   visited: boolean;
+  /** The player's ✓ on the zone (change guide-window). */
+  checked: boolean;
   tasks: { task: GuideTask; done: boolean }[];
+  /** Its to-dos, tickable from the Guide tab. */
+  highlights: HighlightView[];
 }
 
 /** `active_guide::GuideState` (`get_active_guide`, `active-guide` event). */
@@ -135,6 +139,8 @@ export interface GuideState {
     open: GuidePrompt[];
     /** The zone, map or content area the player is in, with every highlight. */
     place: PlaceView | null;
+    /** A confirmed character owns the marks; without one the tab cannot check anything. */
+    character_known: boolean;
   };
 }
 

@@ -256,7 +256,11 @@ pub struct ZoneView {
     /// Went past it (the route says its objectives are behind).
     pub done: bool,
     pub visited: bool,
+    /// The player's ✓ on the zone (this character's; change `guide-window`).
+    pub checked: bool,
     pub tasks: Vec<TaskView>,
+    /// Its to-dos, each tickable from the Guide tab (change `guide-window`).
+    pub highlights: Vec<HighlightView>,
 }
 
 /// The campaign as the Guide tab shows it: the act the player is in.
@@ -277,6 +281,9 @@ pub struct CampaignView {
     pub open: Vec<Prompt>,
     /// The zone, map or content area the player is in, with all its highlights.
     pub place: Option<PlaceView>,
+    /// A confirmed character owns the marks: without one, the Guide tab shows the state
+    /// but cannot check anything (it offers the character picker).
+    pub character_known: bool,
 }
 
 /// Classes before ascending; the log writes the ascendancy instead once there is one.
@@ -359,6 +366,27 @@ pub struct ActiveGuide {
     /// The shell knows whose marks these are (a confirmed active character): without one,
     /// nothing is ticked, completed or marked ✓. Off until the shell (or a test) says.
     owner_known: bool,
+}
+
+/// A player's click on a to-do or a zone ✓, from the Guide tab or the in-game window
+/// (change `guide-window`): both go through [`click`], so both views show the same marks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Click {
+    Highlight { id: String, done: bool },
+    Zone { area: String, done: bool },
+}
+
+/// Applies `click` to the guide (a no-op without a confirmed character) and returns the
+/// pill on screen to redraw in place, if its to-dos changed. The caller saves
+/// [`ActiveGuide::marks`] for the character and tells the Guide tab.
+pub fn click(guide: &mut ActiveGuide, pump: &mut Pump, click: &Click) -> Option<(u64, Prompt)> {
+    match click {
+        Click::Highlight { id, done } => guide.tick_highlight(id, *done),
+        Click::Zone { area, done } => {
+            guide.set_zone_mark(area, *done);
+        }
+    }
+    pump.refresh_current(guide)
 }
 
 /// Most prompts kept open for the Guide tab.
@@ -675,6 +703,8 @@ impl ActiveGuide {
                         current: self.zone == Some(i),
                         done,
                         visited: self.visited.contains(&i),
+                        checked: self.marked.contains(&i),
+                        highlights: self.highlights_of(&z.area),
                         tasks: z
                             .tasks
                             .iter()
@@ -708,6 +738,7 @@ impl ActiveGuide {
                 })
                 .collect(),
             place: self.place(),
+            character_known: self.owner_known,
         }
     }
 
@@ -842,6 +873,35 @@ impl ActiveGuide {
         if self.owner_known {
             self.ticked.insert(id.to_string(), done);
         }
+    }
+
+    /// The player's ✓ on zone `area` from the Guide tab, set or cleared (any zone of the
+    /// campaign, not only the current one). `false` without a known character or for an
+    /// unknown area.
+    pub fn set_zone_mark(&mut self, area: &str, done: bool) -> bool {
+        let Some(z) = self.campaign.find(area).filter(|_| self.owner_known) else {
+            return false;
+        };
+        let changed = if done {
+            self.marked.insert(z)
+        } else {
+            self.marked.remove(&z)
+        };
+        if changed && done {
+            // Done: its prompt closes, also one brought back by hand, and leaves the
+            // Guide tab's open list.
+            let key = format!("zone:{}", normalize(&self.campaign.zone(z).area));
+            if self.reopened.as_deref() == Some(key.as_str()) {
+                self.reopened = None;
+            }
+            self.prune_open();
+        }
+        changed
+    }
+
+    /// Whether a click can mark anything (a confirmed character owns the marks).
+    pub fn owner_known(&self) -> bool {
+        self.owner_known
     }
 
     /// Whether the shell knows whose marks these are (a confirmed active character).

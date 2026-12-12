@@ -39,6 +39,8 @@ const VIEWS = [
   ["craft", "view=craft&locale=en"],
   ["craft-start", "view=craft-start&locale=pt-BR"],
   ["guide", "view=guide&locale=pt-BR"],
+  // The Guide tab with no confirmed character: the state, the picker, nothing checkable.
+  ["guide-neutral", "view=guide&who=none&locale=ja"],
   ["upgrades", "view=upgrades&locale=es"],
   ["filter", "view=filter&locale=pt-BR"],
   ["wealth", "view=wealth&gear=saved&locale=pt-BR"],
