@@ -850,6 +850,20 @@ impl ActiveGuide {
         changed
     }
 
+    /// The campaign to-dos a live entry into `area` completes (`done_when` `entered`).
+    fn complete_by_entry(&mut self, area: &str) -> bool {
+        let line = data::LogLine::Entered(area);
+        let mut changed = false;
+        for z in &self.campaign.zones {
+            for h in &z.highlights {
+                if h.done_when.iter().any(|d| d.matches(line)) {
+                    changed |= self.logged.insert(h.id.clone());
+                }
+            }
+        }
+        changed
+    }
+
     /// What is kept per character: the ticks and the log's completions.
     pub fn marks(&self) -> HighlightMarks {
         let mut logged: Vec<String> = self.logged.iter().cloned().collect();
@@ -956,6 +970,11 @@ impl ActiveGuide {
         if same {
             self.entered_live |= live;
             return;
+        }
+        // Entering a zone live may prove a silent boss killed (`done_when` `entered`: an
+        // act's last boss, as the next act opens only after it), whatever the way there.
+        if live && self.owner_known {
+            self.complete_by_entry(area);
         }
         self.entered_live = live;
         self.new_epoch();

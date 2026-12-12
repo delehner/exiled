@@ -1618,3 +1618,77 @@ fn a_zone_check_in_the_guide_tab_closes_its_pill_even_one_brought_back() {
     assert_eq!(pump.next(&r.guide, Some(3), true, r.now), Step::Close(3));
     assert!(r.guide.view().open.iter().all(|o| o.key != again.key));
 }
+
+// test29 (change `guide-window`): the shapes of real 1.0 `Client.txt` lines (the zone as
+// `[SCENE] Set Source [..]`, a boss's lines as `<Boss>: <text>`), anonymised.
+
+#[test]
+fn a_real_death_line_checks_the_boss_off_and_its_battle_cries_do_not() {
+    let mut r = Run::new();
+    r.live(&["[SCENE] Set Source [Cemetery of the Eternals]"]);
+    let boss = |g: &ActiveGuide| {
+        g.highlights_of("Cemetery of the Eternals")
+            .iter()
+            .any(|h| h.id == "cemetery-of-the-eternals:boss" && h.done)
+    };
+    r.live(&["Lachlann of Endless Lament: Feel the chill of the grave!"]);
+    assert!(!boss(&r.guide));
+    // Another character of the story with a similar name and words: nothing.
+    r.live(&["Lachlann the Lost: At last! It's open! Praise the First Ones!"]);
+    assert!(!boss(&r.guide));
+    r.live(&["Lachlann of Endless Lament: Together... at last..."]);
+    assert!(boss(&r.guide));
+}
+
+#[test]
+fn yamas_yield_line_checks_her_off() {
+    let mut r = Run::new();
+    r.live(&[
+        "[SCENE] Set Source [Halls of the Dead]",
+        "Yama The White: Ahhh! Okay, okay. Yama sees you. You are worthy.",
+    ]);
+    assert_eq!(
+        r.guide.marks().logged,
+        vec!["halls-of-the-dead:boss".to_string()]
+    );
+}
+
+#[test]
+fn an_acts_last_boss_is_checked_off_when_the_next_act_is_entered_live() {
+    let id = "ogham-manor:boss".to_string();
+    // From the history: nothing.
+    let mut r = Run::new();
+    r.backfill(&["[SCENE] Set Source [Vastiri Outskirts]"]);
+    assert!(r.guide.marks().logged.is_empty());
+    // Without a confirmed character: nothing.
+    let mut r = Run::new();
+    r.guide.set_owner_known(false);
+    r.live(&["[SCENE] Set Source [Vastiri Outskirts]"]);
+    assert!(r.guide.marks().logged.is_empty());
+    // Live, by whatever way (the town first): Count Geonor was killed.
+    let mut r = Run::new();
+    r.live(&[
+        "[SCENE] Set Source [Ogham Manor]",
+        "[SCENE] Set Source [Clearfell Encampment]",
+    ]);
+    assert!(r.guide.marks().logged.is_empty());
+    r.live(&["[SCENE] Set Source [Vastiri Outskirts]"]);
+    assert_eq!(r.guide.marks().logged, vec![id]);
+}
+
+#[test]
+fn a_silent_boss_that_does_not_bar_the_way_stays_for_the_player_to_tick() {
+    // The Rotten Druid writes nothing to the 1.0 log, and the guide does not know its
+    // kill to bar the way on: going on marks nothing (the player's click does).
+    let mut r = Run::new();
+    r.live(&[
+        "[SCENE] Set Source [The Grim Tangle]",
+        "[SCENE] Set Source [Cemetery of the Eternals]",
+    ]);
+    assert!(
+        r.guide
+            .highlights_of("The Grim Tangle")
+            .iter()
+            .all(|h| !h.done)
+    );
+}

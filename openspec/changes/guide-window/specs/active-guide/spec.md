@@ -71,7 +71,7 @@ Código: `src-tauri/src/active_guide.rs` (`on_events`, `Pump::refresh_current`, 
 
 ### Requirement: To-dos concluídos pelo log
 
-Um to-do SHALL ser concluído pelo log só quando feito de verdade (`done_when`): fala de morte do chefe, mensagem de recompensa ou nível. Fala de abertura e chat MUST NOT contar; só o lugar atual conta; a linha MUST NOT ser guardada nem enviada. Padrão não conferido MUST ter `verify: true` e constar em `docs/launch-day.md`.
+Um to-do SHALL ser concluído pelo log só quando feito (`done_when`): fala de morte do chefe, recompensa, nível ou, para o último chefe do ato, a entrada ao vivo no ato seguinte. Abertura e chat MUST NOT contar; a linha MUST NOT ser guardada. Padrão não conferido MUST ter `verify: true` (`docs/launch-day.md`).
 
 Código: `crates/guide/src/active/data.rs` (`DoneWhen`), `crates/guide/src/active/mod.rs` (`ActiveGuide::complete`), `crates/guide/data/campaign.json`
 
@@ -79,6 +79,16 @@ Código: `crates/guide/src/active/data.rs` (`DoneWhen`), `crates/guide/src/activ
 
 - **WHEN** o jogador entra na arena e The Bloated Miller diz a fala de abertura
 - **THEN** o highlight do chefe continua desmarcado até a fala de morte
+
+#### Scenario: Último chefe do ato
+
+- **WHEN** o jogador, com personagem confirmado, entra ao vivo em Vastiri Outskirts
+- **THEN** "Chefe: Count Geonor" de Ogham Manor fica marcado
+
+#### Scenario: Chefe calado no log
+
+- **WHEN** o jogador mata The Rotten Druid, que não escreve nada no `Client.txt` do 1.0
+- **THEN** o to-do fica para o clique do jogador
 
 #### Scenario: Chat com o nome do chefe
 

@@ -109,6 +109,11 @@ pub struct DoneWhen {
     pub system: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<u32>,
+    /// The player went on from this zone into `entered`, live: for a boss whose kill is
+    /// the only way there (an act's last boss: the next act opens only after it), when the
+    /// boss writes nothing to the log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entered: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub verify: bool,
 }
@@ -116,9 +121,14 @@ pub struct DoneWhen {
 /// A log line [`DoneWhen`] is checked against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogLine<'a> {
-    Npc { speaker: &'a str, text: &'a str },
+    Npc {
+        speaker: &'a str,
+        text: &'a str,
+    },
     System(&'a str),
     Level(u32),
+    /// The player entered this area (from the place the pattern belongs to).
+    Entered(&'a str),
 }
 
 impl DoneWhen {
@@ -127,13 +137,15 @@ impl DoneWhen {
         let filled = |o: &Option<String>| o.as_deref().is_some_and(|t| !t.trim().is_empty());
         let kinds = usize::from(self.npc.is_some())
             + usize::from(self.system.is_some())
-            + usize::from(self.level.is_some());
+            + usize::from(self.level.is_some())
+            + usize::from(self.entered.is_some());
         kinds == 1
             && (self.npc.is_none() || filled(&self.npc))
             && (self.system.is_none() || filled(&self.system))
             && (self.says.is_none() || self.npc.is_some())
             && (self.npc.is_none() || filled(&self.says))
             && self.level.is_none_or(|l| (1..=100).contains(&l))
+            && (self.entered.is_none() || filled(&self.entered))
     }
 
     /// Whether `line` completes it.
@@ -149,6 +161,10 @@ impl DoneWhen {
             }),
             LogLine::System(text) => self.system.as_deref().is_some_and(|s| has(text, s)),
             LogLine::Level(level) => self.level.is_some_and(|l| level >= l),
+            LogLine::Entered(area) => self
+                .entered
+                .as_deref()
+                .is_some_and(|e| normalize(e) == normalize(area)),
         }
     }
 }
