@@ -165,6 +165,18 @@ pub struct PressSpot {
     cursor: (f64, f64),
 }
 
+impl PressSpot {
+    /// The cursor at the press, physical pixels.
+    pub fn cursor(&self) -> (f64, f64) {
+        self.cursor
+    }
+
+    /// The game's client area at the press, physical pixels.
+    pub fn client(&self) -> ScreenRect {
+        self.client
+    }
+}
+
 /// The press's [`PressSpot`], when the game is in front: the cursor (`GetCursorPos`, read
 /// only) and the game's client area. Taken whether or not the icons are on: it also tells
 /// whether the item is equipped (change `gear-equipped-only`).
@@ -246,7 +258,7 @@ pub fn remember(
     let count = {
         let mut entries = lock(&inv.entries);
         let list = entries.entry(key(state)).or_default();
-        geo::remember(list, entry);
+        geo::remember_press(list, entry);
         list.len()
     };
     inv.entries_gen.fetch_add(1, Ordering::SeqCst);
@@ -306,6 +318,26 @@ pub fn set_result(app: &AppHandle, id: u64, event: &CheckEvent) {
     }
 }
 
+/// Forgets the bag's items, every league and character (change `gear-equipped-only`): a bag
+/// icon lives only for its own F2 result, so the next press, the result going away (the
+/// badge fading, the overlay hidden) and the panel closing drop it. The equipment slots'
+/// items stay.
+pub fn forget_bag(app: &AppHandle) {
+    let Some(inv) = inventory(app) else {
+        return;
+    };
+    let dropped = lock(&inv.entries)
+        .values_mut()
+        .fold(false, |any, list| geo::forget_bag(list) | any);
+    if dropped {
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        log::debug!("inventory: bag icons forgotten");
+        if hud::showing(app) == Some(hud::Showing::Inventory) && !show(app) {
+            hud::hide(app);
+        }
+    }
+}
+
 /// Forgets every remembered item (**Clear**, and when the game closes).
 pub fn forget_all(app: &AppHandle) {
     if let Some(inv) = inventory(app) {
@@ -352,6 +384,7 @@ pub fn apply(app: &AppHandle) {
         None => {
             game::unwatch();
             lock(&inv.panel).reset();
+            forget_bag(app);
             inv.poll.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -412,6 +445,10 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         // Escape closes the chat when one is typed, else the game's panels.
         let change = lock(&inv.panel).signal(Signal::Escape, now);
         log::debug!("inventory key event: close signal, icons {change:?}");
+        // The panel closed: the bag's icons go with it.
+        if !lock(&inv.panel).is_open() {
+            forget_bag(app);
+        }
         if showing == Some(hud::Showing::Calibrate) {
             *lock(&inv.calibrating) = None;
             *lock(&inv.first_click) = None;
@@ -455,6 +492,9 @@ fn on_key(app: &AppHandle, key: KeyDown) {
     log::debug!("inventory key event: icons {change:?}");
     match change {
         Change::Hide | Change::Keep => {
+            if !lock(&inv.panel).is_open() {
+                forget_bag(app);
+            }
             if showing == Some(hud::Showing::Inventory) && !lock(&inv.panel).shows() {
                 hud::hide(app);
             }
@@ -470,10 +510,14 @@ fn on_key(app: &AppHandle, key: KeyDown) {
 /// them, and keeps the mouse hook in step (on only while the panel is open).
 fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
     log::debug!("inventory: {what}, icons {change:?}");
-    let (shows, clicks) = {
+    let (shows, clicks, open) = {
         let panel = lock(&inv.panel);
-        (panel.shows(), panel.watches_clicks())
+        (panel.shows(), panel.watches_clicks(), panel.is_open())
     };
+    // The panel closed: the bag's icons go with it.
+    if !open {
+        forget_bag(app);
+    }
     if !shows && hud::showing(app) == Some(hud::Showing::Inventory) {
         hud::hide(app);
     }
@@ -808,6 +852,7 @@ pub fn inventory_calibrate_start(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(OVERLAY) {
         let _ = crate::overlay::hide(&window);
     }
+    forget_bag(&app);
     hud::toast(&app, hud::Toast::OpenInventory);
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {

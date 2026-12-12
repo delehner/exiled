@@ -73,10 +73,6 @@ const GUIDE_TOP: f64 = 0.20;
 /// Safety net: at most this many window moves or resizes of the HUD per second; past it
 /// they are skipped and a warning is logged (a resize loop would make the game stutter).
 const MAX_WINDOW_OPS_PER_SEC: u32 = 20;
-/// Gap between the cursor and the HUD, in logical pixels.
-const CURSOR_GAP: f64 = 22.0;
-/// Gap between the inventory grid's edge and the pill, in logical pixels.
-const GRID_GAP: f64 = 6.0;
 
 /// How long each view stays.
 const TOAST_FOR: Duration = Duration::from_millis(2500);
@@ -229,37 +225,20 @@ pub struct Shown {
 }
 
 /// Where the pill of the current press goes, kept so the window can be placed again when
-/// the page reports the pill's drawn size.
+/// the page reports the pill's drawn size: at the cursor read at the press, inside the game
+/// window on the cursor's monitor (`domain::placement`, change `gear-equipped-only`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Anchor {
-    monitor: Rect,
+    /// Physical pixels: the game's client area on the cursor's monitor, else the monitor.
+    bounds: ScreenRect,
     scale: f64,
-    at: Spot,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Spot {
-    /// Below and to the right of the cursor (physical pixels).
-    Cursor(i32, i32),
-    /// Just outside the inventory grid `grid`, under the pressed cell `cell`; next to the
-    /// cursor (physical pixels) when the grid leaves no room above or below.
-    Grid {
-        cell: ScreenRect,
-        grid: ScreenRect,
-        cursor: (i32, i32),
-    },
+    /// The cursor at the press, physical pixels.
+    cursor: (i32, i32),
 }
 
 impl Anchor {
     fn place(&self, size: (u32, u32)) -> (i32, i32) {
-        match self.at {
-            Spot::Cursor(x, y) => near_cursor(x, y, self.monitor, self.scale, size),
-            Spot::Grid { cell, grid, cursor } => {
-                outside_grid(cell, grid, self.monitor, self.scale, size).unwrap_or_else(|| {
-                    near_cursor(cursor.0, cursor.1, self.monitor, self.scale, size)
-                })
-            }
-        }
+        domain::placement::near_cursor(self.cursor, self.bounds, self.scale, size)
     }
 }
 
@@ -507,83 +486,18 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Where the HUD goes for a cursor at (`x`, `y`): below and to the right of it, flipped to
-/// the other side near the right or bottom edge, always inside `monitor`.
+/// Where the HUD goes for a cursor at (`x`, `y`) on `monitor` (`domain::placement`).
 pub fn near_cursor(x: i32, y: i32, monitor: Rect, scale: f64, size: (u32, u32)) -> (i32, i32) {
-    let gap = (CURSOR_GAP * scale).round() as i64;
-    let (x, y) = (i64::from(x), i64::from(y));
-    let (w, h) = (i64::from(size.0), i64::from(size.1));
-    let (left, top) = (i64::from(monitor.x), i64::from(monitor.y));
-    let right = left + i64::from(monitor.width);
-    let bottom = top + i64::from(monitor.height);
-    let mut px = x + gap;
-    if px + w > right {
-        px = x - gap - w;
-    }
-    let mut py = y + gap;
-    if py + h > bottom {
-        py = y - gap - h;
-    }
-    let px = px.min(right - w).max(left);
-    let py = py.min(bottom - h).max(top);
-    (px as i32, py as i32)
+    domain::placement::near_cursor((x, y), screen(monitor), scale, size)
 }
 
-/// Where the pill goes for a press on the inventory cell `cell` of the grid `grid` (both in
-/// physical pixels): just outside the grid, below it and centred under the cell's column,
-/// or above the grid when there is no room below. It never covers the pressed item (which
-/// may span several cells) nor the cells around it. Always inside `monitor`; `None` when
-/// there is room neither below nor above (the caller goes next to the cursor).
-pub fn outside_grid(
-    cell: ScreenRect,
-    grid: ScreenRect,
-    monitor: Rect,
-    scale: f64,
-    size: (u32, u32),
-) -> Option<(i32, i32)> {
-    let gap = (GRID_GAP * scale).round() as i64;
-    let (w, h) = (i64::from(size.0), i64::from(size.1));
-    let (left, top) = (i64::from(monitor.x), i64::from(monitor.y));
-    let right = left + i64::from(monitor.width);
-    let bottom = top + i64::from(monitor.height);
-    let centre = i64::from(cell.x) + i64::from(cell.width) / 2;
-    let px = (centre - w / 2).min(right - w).max(left);
-    let below = i64::from(grid.y) + i64::from(grid.height) + gap;
-    let above = i64::from(grid.y) - gap - h;
-    let py = if below + h <= bottom {
-        below
-    } else if above >= top {
-        above
-    } else {
-        return None;
-    };
-    Some((px as i32, py as i32))
-}
-
-/// The pressed inventory cell and the grid, when the inventory icons are on and the cursor
-/// is on the grid of the game window in front (`domain::inventory`, from the cursor and the
-/// client area only).
-fn grid_spot(state: &State, cursor: (f64, f64)) -> Option<Spot> {
-    let at = (cursor.0 as i32, cursor.1 as i32);
-    let settings = state.settings();
-    if !settings.inventory_icons {
-        return None;
+fn screen(r: Rect) -> ScreenRect {
+    ScreenRect {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
     }
-    let client = crate::inventory::game::client_rect()?;
-    let grid = domain::inventory::grid(client, &settings.inventory_calibration);
-    let cell = grid.cell_at(cursor.0, cursor.1)?;
-    let x = grid.left + grid.cell_width * f64::from(cell.column);
-    let y = grid.top + grid.cell_height * f64::from(cell.row);
-    Some(Spot::Grid {
-        cell: ScreenRect {
-            x: x.floor() as i32,
-            y: y.floor() as i32,
-            width: grid.cell_width.ceil() as u32,
-            height: grid.cell_height.ceil() as u32,
-        },
-        grid: grid.rect(),
-        cursor: at,
-    })
 }
 
 /// Registers the HUD's state; the window starts hidden and lets clicks through.
@@ -645,21 +559,30 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
     let _ = window.show();
 }
 
-/// Where the pill of a press goes: the cursor's spot on its monitor, or outside the
-/// inventory grid. `None` when the cursor or its monitor cannot be read.
-fn pill_anchor(app: &AppHandle, state: &State) -> Option<Anchor> {
-    let c = app.cursor_position().ok()?;
-    let monitor = app.monitor_from_point(c.x, c.y).ok().flatten()?;
-    let at = grid_spot(state, (c.x, c.y)).unwrap_or(Spot::Cursor(c.x as i32, c.y as i32));
+/// Where the pill of a press goes: at `cursor`, the position read at the press (physical
+/// pixels; read now when the press had none), inside the game window on its monitor. The
+/// cursor is not read again after the copy: the player may have moved it during the wait.
+/// `None` when the cursor or its monitor cannot be read.
+fn pill_anchor(app: &AppHandle, press: Option<((f64, f64), ScreenRect)>) -> Option<Anchor> {
+    let ((x, y), client) = match press {
+        Some((c, client)) => (c, Some(client)),
+        // The game was not in front at the press (no read then): the cursor now.
+        None => {
+            let c = app.cursor_position().ok()?;
+            ((c.x, c.y), None)
+        }
+    };
+    let monitor = app.monitor_from_point(x, y).ok().flatten()?;
+    let monitor_rect = ScreenRect {
+        x: monitor.position().x,
+        y: monitor.position().y,
+        width: monitor.size().width,
+        height: monitor.size().height,
+    };
     Some(Anchor {
-        monitor: Rect {
-            x: monitor.position().x,
-            y: monitor.position().y,
-            width: monitor.size().width,
-            height: monitor.size().height,
-        },
+        bounds: domain::placement::bounds(monitor_rect, client),
         scale: monitor.scale_factor(),
-        at,
+        cursor: (x.round() as i32, y.round() as i32),
     })
 }
 
@@ -674,10 +597,7 @@ fn place_pill(app: &AppHandle, placed: Placed) {
 }
 
 fn physical(logical: (f64, f64), scale: f64) -> (u32, u32) {
-    (
-        (logical.0 * scale).round() as u32,
-        (logical.1 * scale).round() as u32,
-    )
+    domain::placement::physical(logical, scale)
 }
 
 /// The pill's drawn size in logical pixels, kept within the sizes a pill can have.
@@ -712,7 +632,14 @@ fn set_view(app: &AppHandle, view: View) -> bool {
     let Some(hud) = hud_state(app) else {
         return false;
     };
-    *lock(&hud.current) = Some(view.clone());
+    let was_badge = matches!(
+        lock(&hud.current).replace(view.clone()),
+        Some(View::Item(_))
+    );
+    // Another view replaces an F2 badge: its result ends, and a bag icon with it.
+    if was_badge && !matches!(view, View::Item(_)) {
+        crate::inventory::forget_bag(app);
+    }
     *lock(&hud.pill) = PillFit::default();
     *lock(&hud.guide) = None;
     *lock(&hud.icons) = IconHits::default();
@@ -885,6 +812,12 @@ fn hide_after(app: &AppHandle, after: Duration) {
         let _ = app.emit_to(HUD, FADE_EVENT, ());
         sleep(FADE).await;
         if still(&app) {
+            // The badge fading ends its F2 result: a bag icon goes with it (change
+            // `gear-equipped-only`). Before the view is cleared, so the panel poll never
+            // draws the old bag icon in between.
+            if showing(&app) == Some(Showing::Item) {
+                crate::inventory::forget_bag(&app);
+            }
             hide(&app);
         }
     });
@@ -1073,7 +1006,16 @@ pub fn toast(app: &AppHandle, toast: Toast) {
 
 /// The badge of press `id` for `item`. `pricing`: the press looks up the price, which
 /// arrives later ([`price`]). The arrow is computed from memory right after.
-pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: bool) {
+/// `press`: the cursor and the game's client area read at the press (physical pixels), for
+/// the pill's place.
+pub fn item(
+    app: &AppHandle,
+    state: &Arc<State>,
+    item: &Item,
+    id: u64,
+    pricing: bool,
+    press: Option<((f64, f64), ScreenRect)>,
+) {
     let Some(hud) = hud_state(app) else {
         return;
     };
@@ -1090,7 +1032,7 @@ pub fn item(app: &AppHandle, state: &Arc<State>, item: &Item, id: u64, pricing: 
     // it; a size that still comes first is kept by `PillFit`.
     let in_game = crate::lifecycle::shown(app);
     let anchor = if in_game {
-        pill_anchor(app, state)
+        pill_anchor(app, press)
     } else {
         None
     };
@@ -1512,42 +1454,6 @@ mod tests {
     };
 
     #[test]
-    fn below_right_of_the_cursor() {
-        assert_eq!(near_cursor(800, 400, FHD, 1.0, (248, 56)), (822, 422));
-        // 150%: the gap scales too.
-        assert_eq!(near_cursor(800, 400, FHD, 1.5, (372, 84)), (833, 433));
-    }
-
-    #[test]
-    fn flips_at_the_right_and_bottom_edges() {
-        assert_eq!(
-            near_cursor(1900, 1070, FHD, 1.0, (248, 56)),
-            (1900 - 22 - 248, 1070 - 22 - 56)
-        );
-    }
-
-    #[test]
-    fn stays_on_the_cursor_monitor() {
-        let left = Rect {
-            x: -2560,
-            y: 0,
-            width: 2560,
-            height: 1440,
-        };
-        let (x, y) = near_cursor(-10, 5, left, 1.0, (248, 56));
-        assert!(x >= -2560 && x + 248 <= 0, "{x}");
-        assert_eq!(y, 27);
-        // Tiny monitor: clamped inside.
-        let tiny = Rect {
-            x: 0,
-            y: 0,
-            width: 200,
-            height: 50,
-        };
-        assert_eq!(near_cursor(100, 25, tiny, 1.0, (248, 56)), (0, 0));
-    }
-
-    #[test]
     fn only_the_drawn_icons_take_clicks() {
         // The icons window at (1000, 100), 600×700 physical pixels, at 150%.
         let window = ScreenRect {
@@ -1638,101 +1544,25 @@ mod tests {
         assert_eq!(pill_size(f64::NAN, -3.0), PILL_MIN);
     }
 
-    /// The 1920×1080 grid of `domain::inventory`: 12×5 cells of 52.6 px from (1273, 586).
-    const GRID: ScreenRect = ScreenRect {
-        x: 1273,
-        y: 586,
-        width: 632,
-        height: 264,
-    };
-
-    fn cell(column: i32, row: i32) -> ScreenRect {
-        ScreenRect {
-            x: 1273 + (52.6 * f64::from(column)) as i32,
-            y: 586 + (52.6 * f64::from(row)) as i32,
-            width: 53,
-            height: 53,
-        }
-    }
-
-    fn overlaps(a: (i32, i32, u32, u32), b: ScreenRect) -> bool {
-        a.0 < b.x + b.width as i32
-            && b.x < a.0 + a.2 as i32
-            && a.1 < b.y + b.height as i32
-            && b.y < a.1 + a.3 as i32
-    }
-
-    #[test]
-    fn a_grid_press_puts_the_pill_outside_the_grid_under_the_cell() {
-        let (w, h) = (90, 24);
-        for (column, row) in [(0, 0), (5, 2), (11, 4)] {
-            let c = cell(column, row);
-            let (x, y) = outside_grid(c, GRID, FHD, 1.0, (w, h)).unwrap();
-            assert!(
-                !overlaps((x, y, w, h), GRID),
-                "covers the grid at {column},{row}"
-            );
-            assert_eq!(y, 586 + 264 + 6);
-            // Centred under the cell's column, inside the monitor.
-            assert!(x + (w as i32) <= 1920);
-            if column < 11 {
-                assert_eq!(x + (w as i32) / 2, c.x + 26);
-            }
-        }
-    }
-
-    #[test]
-    fn a_grid_press_goes_above_without_room_below() {
-        // A grid that reaches the monitor's bottom edge: the pill flips above it.
-        let grid = ScreenRect {
-            y: 1080 - 264,
-            ..GRID
-        };
-        let c = ScreenRect {
-            y: grid.y,
-            ..cell(3, 0)
-        };
-        let (x, y) = outside_grid(c, grid, FHD, 1.0, (90, 24)).unwrap();
-        assert_eq!(y, grid.y - 6 - 24);
-        assert!(!overlaps((x, y, 90, 24), grid));
-        // 150%: the gap scales.
-        let (_, y) = outside_grid(c, grid, FHD, 1.5, (135, 36)).unwrap();
-        assert_eq!(y, grid.y - 9 - 36);
-    }
-
-    #[test]
-    fn no_room_around_the_grid_goes_next_to_the_cursor() {
-        // A grid as tall as the monitor: no room below or above.
-        let grid = ScreenRect {
-            y: 0,
-            height: 1080,
-            ..GRID
-        };
-        let c = ScreenRect {
-            y: 500,
-            ..cell(3, 0)
-        };
-        assert_eq!(outside_grid(c, grid, FHD, 1.0, (90, 24)), None);
-        let a = Anchor {
-            monitor: FHD,
-            scale: 1.0,
-            at: Spot::Grid {
-                cell: c,
-                grid,
-                cursor: (1450, 520),
-            },
-        };
-        assert_eq!(
-            a.place((90, 24)),
-            near_cursor(1450, 520, FHD, 1.0, (90, 24))
-        );
-    }
-
     const AT: Anchor = Anchor {
-        monitor: FHD,
+        bounds: ScreenRect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        },
         scale: 1.0,
-        at: Spot::Cursor(800, 400),
+        cursor: (800, 400),
     };
+
+    #[test]
+    fn the_pill_sits_at_the_press_cursor_without_covering_it() {
+        // Just below and to the right of the cursor read at the press.
+        let (x, y) = AT.place((90, 24));
+        assert!(x > 800 && y > 400);
+        assert_eq!((x, y), (816, 416));
+        assert_eq!(near_cursor(800, 400, FHD, 1.0, (90, 24)), (816, 416));
+    }
 
     #[test]
     fn the_anchor_first_then_the_size() {
@@ -1745,7 +1575,7 @@ mod tests {
         );
         let fitted = fit.size(7, (79.0, 24.0)).unwrap();
         assert_eq!(fitted.size, (79, 24));
-        assert_eq!(fitted.position, (822, 422));
+        assert_eq!(fitted.position, (816, 416));
         assert!(fitted.clickable);
     }
 
@@ -1780,18 +1610,6 @@ mod tests {
         let next = fit.anchor(8, Some(AT)).unwrap();
         assert_eq!(next.size, (96, 24));
         assert!(!next.clickable, "the old press's size is not reused");
-    }
-
-    #[test]
-    fn a_cursor_pill_does_not_cover_the_cursor() {
-        let a = Anchor {
-            monitor: FHD,
-            scale: 1.0,
-            at: Spot::Cursor(800, 400),
-        };
-        let (x, y) = a.place((90, 24));
-        assert!(x > 800 && y > 400);
-        assert_eq!((x, y), (822, 422));
     }
 
     #[test]

@@ -505,6 +505,22 @@ pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
     entries.push(new);
 }
 
+/// Forgets the bag's items (change `gear-equipped-only`): a bag icon lives only for its own
+/// F2 result, so the next press, the result going away or the panel closing drop it. The
+/// equipment slots' entries stay. `true` when one was dropped.
+pub fn forget_bag<T>(entries: &mut Vec<Remembered<T>>) -> bool {
+    let before = entries.len();
+    entries.retain(|e| !matches!(e.place, Place::Cell(_)));
+    entries.len() != before
+}
+
+/// Remembers the item of a new F2 press: the bag's earlier items go first ([`forget_bag`]),
+/// then [`remember`].
+pub fn remember_press<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
+    forget_bag(entries);
+    remember(entries, new);
+}
+
 /// The cursor has been away from the inventory panel this long: the icons hide until it
 /// comes back (the panel itself may still be open).
 pub const AWAY_FOR: Duration = Duration::from_secs(4);
@@ -1443,5 +1459,120 @@ mod tests {
         assert!(icon_shows(cell, true) && icon_shows(slot, true));
         assert!(icon_shows(cell, false));
         assert!(!icon_shows(slot, false));
+    }
+
+    fn entry(place: Place, identity: u64) -> Remembered<u64> {
+        Remembered {
+            place,
+            identity,
+            data: identity,
+        }
+    }
+
+    #[test]
+    fn a_bag_icon_lives_only_until_the_next_press() {
+        let helmet = Place::Slot {
+            slot: EquipSlot::Helmet,
+        };
+        let a = Place::Cell(Cell { column: 1, row: 1 });
+        let b = Place::Cell(Cell { column: 5, row: 2 });
+        let mut list = Vec::new();
+        remember_press(&mut list, entry(helmet, 1));
+        remember_press(&mut list, entry(a, 2));
+        assert_eq!(list.len(), 2);
+        // The next press on the bag: the earlier bag icon goes, the helmet stays.
+        remember_press(&mut list, entry(b, 3));
+        assert_eq!(list.iter().map(|e| e.data).collect::<Vec<_>>(), vec![1, 3]);
+        // The next press on a slot drops the bag icon too.
+        remember_press(
+            &mut list,
+            entry(
+                Place::Slot {
+                    slot: EquipSlot::Ring1,
+                },
+                4,
+            ),
+        );
+        assert_eq!(list.iter().map(|e| e.data).collect::<Vec<_>>(), vec![1, 4]);
+    }
+
+    #[test]
+    fn closing_or_dismissing_forgets_only_the_bag() {
+        let mut list = vec![
+            entry(
+                Place::Slot {
+                    slot: EquipSlot::Boots,
+                },
+                1,
+            ),
+            entry(Place::Cell(Cell { column: 0, row: 0 }), 2),
+        ];
+        assert!(forget_bag(&mut list));
+        assert_eq!(list.len(), 1);
+        assert!(matches!(list[0].place, Place::Slot { .. }));
+        // Nothing left to forget.
+        assert!(!forget_bag(&mut list));
+    }
+
+    #[test]
+    fn press_place_follows_the_game_window_at_any_resolution_and_offset() {
+        // Calibrated from the default layout of each client, wherever the window is: the
+        // same slot and cell come back for 1080p, 1440p, 4K, ultrawide, a window not at
+        // 0,0 and a game on a secondary monitor.
+        let clients = [
+            client(1920, 1080),
+            client(2560, 1440),
+            client(3840, 2160),
+            client(3440, 1440),
+            ScreenRect {
+                x: 320,
+                y: 180,
+                width: 1280,
+                height: 720,
+            },
+            ScreenRect {
+                x: 1920,
+                y: -200,
+                width: 2560,
+                height: 1440,
+            },
+        ];
+        for c in clients {
+            let g = default_grid(c);
+            let centre = |col: f64, row: f64| {
+                (
+                    (g.left + (col + 0.5) * g.cell_width).round() as i32 - c.x,
+                    (g.top + (row + 0.5) * g.cell_height).round() as i32 - c.y,
+                )
+            };
+            let cal =
+                vec![Calibration::from_clicks(c, centre(0.0, 0.0), centre(11.0, 4.0)).unwrap()];
+            let cal_grid = grid(c, &cal);
+            // The calibration lands within a pixel of the layout.
+            assert!((cal_grid.left - g.left).abs() <= 1.0, "{c:?}");
+            let helmet = centre_of(cal_grid.slot_area(EquipSlot::Helmet));
+            assert_eq!(
+                press_place(Some(c), Some(helmet), &cal),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Helmet
+                },
+                "{c:?}"
+            );
+            let cell = centre_of(cal_grid.cell_area(Cell { column: 6, row: 3 }));
+            assert_eq!(
+                press_place(Some(c), Some(cell), &cal),
+                PressPlace::Bag,
+                "{c:?}"
+            );
+            // The same window at another size: that calibration is not reused.
+            let other = ScreenRect {
+                width: c.width + 100,
+                ..c
+            };
+            assert_eq!(
+                press_place(Some(other), Some(helmet), &cal),
+                PressPlace::Unknown
+            );
+        }
     }
 }
