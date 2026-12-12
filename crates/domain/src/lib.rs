@@ -38,6 +38,7 @@
 //!   weights come from; nothing is sent without a current consent.
 
 pub mod build;
+pub mod build_link;
 pub mod capture;
 #[doc(hidden)]
 pub mod catalog;

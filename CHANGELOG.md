@@ -8,6 +8,7 @@ The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` headin
 
 ### Changed
 
+- Each build now belongs to a character: the overlay loads the build of the character you play (named by the game log or picked by you) and a new character starts without one, instead of showing another character's build. **Saved builds** in the Build tab lets a character use a build saved for another. The build saved by older versions is kept, not linked to any character, and offered first.
 - The overlay and the mini HUD take the look of the site: nearly square corners, tags in Cinzel caps, gold section rules with a diamond, and lighter marks inside the tags.
 - Wealth: the league's total wealth is the big number at the top, with an Exalted ⇄ Divine toggle (converted at the selected league's rate, remembered); the chart, tiles and history follow the same unit.
 - exiled moves to **exiledoverlay.com** (site, updates and data) and `api.exiledoverlay.com` (telemetry). The old addresses keep working, so versions already installed keep updating.

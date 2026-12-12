@@ -280,6 +280,10 @@ impl Gear {
     /// and once at start.
     pub fn push_to_builds(&self, state: &State) {
         let overlay = overlay_of(lock(&self.inner).store.active_gear());
+        // The build follows the character (change `build-per-character`): its own, or none.
+        if state.builds.set_character(self.active_name()) {
+            crate::builds::after_switch(state, None);
+        }
         state.builds.set_overlay(overlay);
         state.crafting.on_build_changed();
         state.upgrades.forget_needs();
@@ -819,6 +823,7 @@ pub fn set_active_character(
 #[tauri::command]
 pub fn forget_character(app: AppHandle, state: tauri::State<'_, Arc<State>>, name: String) {
     lock(&state.gear.inner).store.forget(&name);
+    state.builds.forget_character(&name);
     state.gear.commit();
     state.gear.push_to_builds(&state);
     let _ = app.emit(GEAR_EVENT, state.gear.info(&state));

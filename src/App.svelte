@@ -27,6 +27,7 @@
   import { checkArrived, hub, loadListings, resetHub } from "./lib/itemHubStore.svelte";
   import { CLASS_SUGGESTIONS } from "./lib/classes";
   import { gear, listenGear } from "./lib/gear.svelte";
+  import { characterSwitch } from "./lib/buildLink";
   import { currentHotkeys, setCurrentHotkeys } from "./lib/hotkeys.svelte";
   import SettingsPanel from "./lib/SettingsPanel.svelte";
   import BuildPanel from "./lib/BuildPanel.svelte";
@@ -149,9 +150,16 @@
     if (n <= switchesSeen) return;
     switchesSeen = n;
     picking = false;
-    invoke<BuildSummary | null>("get_build")
-      .then((b) => (switchPrompt = b !== null))
-      .catch((e) => console.warn("could not read the build", e));
+  });
+  // Each character has its own build (change build-per-character): when the active character
+  // changes to one without a build, the pill offers to import or pick one; never another's.
+  let activeSeen: string | null | undefined = undefined;
+  $effect(() => {
+    const info = gear.info;
+    if (!info) return;
+    const next = characterSwitch(activeSeen, info.active, info.has_code);
+    activeSeen = next.seen;
+    if (next.prompt !== null) switchPrompt = next.prompt;
   });
 
   // F2 with the full overlay read nothing because the game was not in front, shown briefly.

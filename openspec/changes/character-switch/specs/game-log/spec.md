@@ -44,13 +44,13 @@ Código: `src-tauri/src/game_log.rs` (`Manual`, `with_manual`, `validate_manual`
 
 ### Requirement: Aviso de build ao trocar de personagem
 
-A build salva NÃO é atrelada a personagem. Quando o contador `switches` aumenta com o app aberto e há uma build salva, o overlay SHALL perguntar "Personagem mudou: importar build?", com um botão que abre a aba Build e um botão para dispensar. O valor lido na primeira leitura (histórico) MUST NOT gerar o aviso.
+Cada personagem tem a sua build (change `build-per-character`). Quando o personagem ativo muda com o app aberto para um personagem sem build, o overlay SHALL perguntar "Personagem mudou: importar build?", com um botão que abre a aba Build e um botão para dispensar. A primeira leitura (histórico) MUST NOT gerar o aviso.
 
 Código: `src/App.svelte` (`switchPrompt`)
 
-#### Scenario: Troca com build salva
+#### Scenario: Troca para personagem sem build
 
-- **WHEN** o jogador volta à seleção de personagem com uma build salva
+- **WHEN** o jogador entra com um personagem sem build depois de jogar com outro que tem build
 - **THEN** o aviso aparece e "Open Build" abre a aba Build
 
 #### Scenario: App aberto depois da troca

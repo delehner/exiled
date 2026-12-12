@@ -517,6 +517,8 @@ pub fn run() {
             passives::get_live_tree,
             builds::import_build,
             builds::clear_build,
+            builds::list_builds,
+            builds::choose_build,
             builds::get_build_cost,
             builds::get_build_price_state,
             builds::price_build,
