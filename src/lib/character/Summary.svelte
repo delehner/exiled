@@ -17,7 +17,7 @@
   import { navigate } from "../nav.svelte";
   import { moneyIn, unitOf } from "../moneyStore.svelte";
   import { CORE_SLOTS, nextUpgrade, slotIcon, upgradeKind } from "./slots";
-  import { pending } from "./pending.svelte";
+  import { isPending } from "./pending.svelte";
   import type { BuildCost, BuildSummary } from "../types";
   import type { UpgradeReport } from "../domain";
 
@@ -42,12 +42,24 @@
     return `${info?.active ?? ""}:${a?.updated_at ?? 0}`;
   });
 
+  // Another character (or new gear) starts over: nothing of the previous one stays on screen, and a
+  // late reply of an older run is dropped.
+  let gen = 0;
   $effect(() => {
     void gearKey;
+    const run = ++gen;
+    const mine = () => run === gen;
+    received = null;
+    cost = null;
+    context = null;
+    report = null;
+    needs = {};
+    loaded = false;
     Promise.all([
-      invoke<BuildSummary | null>("get_build").then((b) => (received = b)),
-      invoke<BuildCost | null>("get_build_cost", { set: "build" }).then((c) => (cost = c)),
+      invoke<BuildSummary | null>("get_build").then((b) => mine() && (received = b)),
+      invoke<BuildCost | null>("get_build_cost", { set: "build" }).then((c) => mine() && (cost = c)),
       invoke<{ slot: string; score: number }[] | null>("get_upgrade_needs").then((r) => {
+        if (!mine()) return;
         const best = new Map((r ?? []).map((x) => [x.slot, x.score]));
         const top = Math.max(0, ...best.values());
         const out: Record<string, Need> = {};
@@ -55,17 +67,21 @@
         needs = out;
       }),
       invoke<UpgradeContext>("get_upgrade_context").then(async (c) => {
+        if (!mine()) return;
         context = c;
-        report = c.has_build ? await invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null }) : null;
+        const r = c.has_build ? await invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null }) : null;
+        if (mine()) report = r;
       }),
     ])
       .catch((e) => console.warn("could not read the character summary", e))
-      .finally(() => (loaded = true));
+      .finally(() => {
+        if (mine()) loaded = true;
+      });
   });
 
   const next = $derived(nextUpgrade(report));
   const plan = $derived(report?.expected ?? report?.conservative ?? null);
-  const equipment = $derived((build?.equipment ?? []).filter((e) => !pending.has(`slot:${e.slots[0]}`)));
+  const equipment = $derived((build?.equipment ?? []).filter((e) => !isPending("slot", e.slots[0])));
   const costOf = (slot: string) => cost?.slots.find((s) => s.slots.includes(slot)) ?? null;
   const priceOf = (slot: string) => costOf(slot)?.price.recommended ?? null;
   const cells = $derived<SlotCell[]>(

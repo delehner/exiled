@@ -12,7 +12,7 @@
   import { gear } from "../gear.svelte";
   import { currentHotkeys } from "../hotkeys.svelte";
   import { chooserModel, pickCharacter } from "../logCharacter";
-  import { archivedNames } from "./pending.svelte";
+  import { archivedNames, settleBeforeSwitch } from "./pending.svelte";
   import type { LogProgress } from "../types";
 
   let { progress }: { progress: LogProgress | null } = $props();
@@ -34,6 +34,7 @@
     busy = true;
     error = null;
     try {
+      await settleBeforeSwitch();
       await f();
     } catch (e) {
       error = t("app.log.picker.error", { message: String(e) });
@@ -118,12 +119,10 @@
 </section>
 
 <style>
-  .chooser:focus {
-    outline: none;
-  }
+  /* Focused on open for screen readers only: the container never shows a ring. */
+  .chooser:focus,
   .chooser:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 4px;
+    outline: none;
   }
   .hero {
     display: grid;

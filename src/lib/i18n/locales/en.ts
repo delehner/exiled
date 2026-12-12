@@ -1624,6 +1624,7 @@ export const en = {
   "char.craftSlot": "Craft the {slot}",
   "char.telemetry.ask": "Help improve the crafting odds with anonymous data?",
   "char.telemetry.notNow": "Not now",
+  "char.telemetry.terms": "See the terms",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

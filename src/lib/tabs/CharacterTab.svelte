@@ -30,8 +30,10 @@
   };
 
   const capturing = $derived(gear.info?.session != null);
-  // A running capture belongs to Equip.: Resumo and Build show it there.
-  const tab = $derived<CharacterTab>(capturing && characterTab(nav.route) !== "upgrades" ? "gear" : characterTab(nav.route));
+  // A running capture belongs to Equip.: Resumo and Build show it there (a finished one lets Build
+  // open, for "Importar árvore").
+  const walking = $derived(!!gear.info?.session && !gear.info.session.done);
+  const tab = $derived<CharacterTab>(walking && characterTab(nav.route) !== "upgrades" ? "gear" : characterTab(nav.route));
   const neutral = $derived(!!gear.info && !gear.info.active);
   const route = $derived(nav.route.view === "character" ? nav.route : null);
 </script>
@@ -41,7 +43,7 @@
 {:else if neutral}
   <Chooser {progress} />
 {:else if picker.open}
-  <Switcher />
+  <Switcher {progress} />
 {:else}
   <nav class="x-seg" aria-label={t("shell.sub.label")}>
     {#each CHARACTER_TABS as sub (sub)}

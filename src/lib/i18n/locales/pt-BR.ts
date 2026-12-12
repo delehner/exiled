@@ -1624,6 +1624,7 @@ export const ptBR: Catalog = {
   "char.craftSlot": "Craftar: {slot}",
   "char.telemetry.ask": "Ajudar a melhorar as chances de craft com dados anônimos?",
   "char.telemetry.notNow": "Agora não",
+  "char.telemetry.terms": "Ver os termos",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

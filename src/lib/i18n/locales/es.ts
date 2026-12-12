@@ -1624,6 +1624,7 @@ export const es: Catalog = {
   "char.craftSlot": "Craftear: {slot}",
   "char.telemetry.ask": "¿Ayudar a mejorar las probabilidades de crafteo con datos anónimos?",
   "char.telemetry.notNow": "Ahora no",
+  "char.telemetry.terms": "Ver los términos",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

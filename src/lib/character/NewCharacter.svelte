@@ -11,6 +11,7 @@
   import LucideIcon from "../ui/LucideIcon.svelte";
   import { CLASS_SUGGESTIONS } from "../classes";
   import { pickCharacter } from "../logCharacter";
+  import { settleBeforeSwitch } from "./pending.svelte";
 
   let { ondone, oncancel }: { ondone?: () => void; oncancel?: () => void } = $props();
 
@@ -28,6 +29,8 @@
     busy = true;
     error = null;
     try {
+      // A pending archive (even of this very name) finishes before the new profile is saved.
+      await settleBeforeSwitch();
       await pickCharacter({ name, class: cls, level }, { invoke: (cmd, args) => invoke(cmd, args) });
       ondone?.();
     } catch (err) {

@@ -10,7 +10,7 @@
   import type { BuildEdits } from "./types";
   import LucideIcon from "./ui/LucideIcon.svelte";
   import { slotIcon } from "./character/slots";
-  import { pending, removeLater } from "./character/pending.svelte";
+  import { isPending, removeLater } from "./character/pending.svelte";
 
   let { clickThrough }: { clickThrough: boolean } = $props();
   let edits = $state<BuildEdits>({ targets: [], gems: [] });
@@ -21,8 +21,8 @@
     return () => void un.then((f) => f());
   });
 
-  const targets = $derived(edits.targets.filter((e) => !pending.has(`target:${e.slot}`)));
-  const gems = $derived(edits.gems.filter((g) => !pending.has(`gem:${g.name}`)));
+  const targets = $derived(edits.targets.filter((e) => !isPending("target", e.slot)));
+  const gems = $derived(edits.gems.filter((g) => !isPending("gem", g.name)));
 </script>
 
 {#if targets.length || gems.length}
@@ -39,7 +39,7 @@
             disabled={clickThrough}
             aria-label={t("edits.restore")}
             title={t("edits.restore")}
-            onclick={() => removeLater(`target:${e.slot}`, t("char.targetRestored", { slot: slotName(e.slot) }), "restore_build_target", { slot: e.slot }, "undo-2")}
+            onclick={() => removeLater("target", e.slot, t("char.targetRestored", { slot: slotName(e.slot) }), "restore_build_target", { slot: e.slot }, "undo-2")}
             ><LucideIcon name="undo-2" size={20} /></button
           >
         </li>
@@ -54,7 +54,7 @@
             disabled={clickThrough}
             aria-label={t("edits.remove")}
             title={t("edits.remove")}
-            onclick={() => removeLater(`gem:${g.name}`, t("char.itemRemoved", { name: g.name }), "remove_local_gem", { name: g.name })}
+            onclick={() => removeLater("gem", g.name, t("char.itemRemoved", { name: g.name }), "remove_local_gem", { name: g.name })}
             ><LucideIcon name="trash-2" size={20} /></button
           >
         </li>

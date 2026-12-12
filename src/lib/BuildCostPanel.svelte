@@ -29,7 +29,7 @@
   import BigNumber from "./BigNumber.svelte";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
-  import { pending, removeLater } from "./character/pending.svelte";
+  import { isPending, removeLater } from "./character/pending.svelte";
   import Section from "./ui/Section.svelte";
   import Tile from "./ui/Tile.svelte";
   import InfoTip from "./InfoTip.svelte";
@@ -230,7 +230,8 @@
     return days === 0 ? t("gear.today") : t("gear.ago", { count: days });
   }
   // A captured item being taken off (its undo toast is up) is already gone from the doll.
-  const shown = $derived(equipment.filter((eq) => !pending.has(`slot:${eq.slots[0]}`)));
+  // Only the captured gear: the build's own item in that slot stays in Build mode.
+  const shown = $derived(set === "gear" || !gear.info?.has_code ? equipment.filter((eq) => !isPending("slot", eq.slots[0])) : equipment);
   const cells = $derived<SlotCell[]>(
     shown.map((eq) => ({
       slot: eq.slots[0],
@@ -252,7 +253,7 @@
   /** Takes the captured item off the slot (back to the build's, or empty), with "Desfazer". */
   function takeOff(slot: string, name: string) {
     selected = null;
-    removeLater(`slot:${slot}`, t("char.itemRemoved", { name }), "gear_restore", { slot });
+    removeLater("slot", slot, t("char.itemRemoved", { name }), "gear_restore", { slot });
   }
   const chosenCell = $derived(cells.find((c) => c.slot === selected) ?? null);
   const parts = $derived.by<BarPart[]>(() => {

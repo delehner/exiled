@@ -1624,6 +1624,7 @@ export const ru: Catalog = {
   "char.craftSlot": "Скрафтить: {slot}",
   "char.telemetry.ask": "Помочь улучшить шансы крафта анонимными данными?",
   "char.telemetry.notNow": "Не сейчас",
+  "char.telemetry.terms": "Условия",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

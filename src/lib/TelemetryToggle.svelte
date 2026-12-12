@@ -137,7 +137,7 @@
     <section class="x-card ask" aria-labelledby="telemetry-ask" data-testid="telemetry-question">
       <p id="telemetry-ask" class="q"><LucideIcon name="shield-check" size={22} /><span>{t("char.telemetry.ask")}</span></p>
       <p class="btns">
-        <button type="button" class="x-chip" disabled={busy} onclick={() => (termsOpen = true)}><LucideIcon name="file-text" size={18} />{t("telemetry.readTerms")}</button>
+        <button type="button" class="x-chip" disabled={busy} onclick={() => (termsOpen = true)}><LucideIcon name="file-text" size={18} />{t("char.telemetry.terms")}</button>
         <button type="button" class="x-chip" onclick={markAsked}>{t("char.telemetry.notNow")}</button>
       </p>
       {#if termsOpen}

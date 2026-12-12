@@ -1624,6 +1624,7 @@ export const ko: Catalog = {
   "char.craftSlot": "{slot} 제작",
   "char.telemetry.ask": "익명 데이터로 제작 확률 개선을 도울까요?",
   "char.telemetry.notNow": "나중에",
+  "char.telemetry.terms": "약관 보기",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

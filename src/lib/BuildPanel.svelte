@@ -167,7 +167,7 @@
     {#if !capturing && !hasCode}
       <p class="muted" role="status">{t("build.empty", { name: active })}</p>
     {/if}
-    {#if !build || changing}
+    {#if !build || changing || (capturing && !hasCode)}
       <label for="pob-code" class="lbl-code">
         {t("build.paste.short")} <Hint tip={t("build.paste")} />
       </label>

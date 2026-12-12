@@ -1624,6 +1624,7 @@ export const ja: Catalog = {
   "char.craftSlot": "{slot} をクラフト",
   "char.telemetry.ask": "匿名データでクラフト確率の改善に協力しますか？",
   "char.telemetry.notNow": "今はしない",
+  "char.telemetry.terms": "規約を見る",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──

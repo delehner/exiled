@@ -11,8 +11,12 @@
   import { gear } from "../gear.svelte";
   import { picker } from "../pickerState.svelte";
   import { pickCharacter } from "../logCharacter";
-  import { archivedNames, removeLater } from "./pending.svelte";
-  import type { GearCharacter } from "../types";
+  import { archiveLater, archivedNames, settleBeforeSwitch } from "./pending.svelte";
+  import type { GearCharacter, LogProgress } from "../types";
+
+  let { progress = null }: { progress?: LogProgress | null } = $props();
+  /** A level-up the log asks about ("Is X you?"): answered here too, with a character active. */
+  const ask = $derived(progress?.confirm && progress.confirm.name !== gear.info?.active ? progress.confirm : null);
 
   const hidden = $derived(archivedNames());
   const active = $derived(gear.info?.active ?? null);
@@ -44,6 +48,7 @@
     busy = true;
     error = null;
     try {
+      await settleBeforeSwitch();
       await f();
       close();
     } catch (e) {
@@ -56,7 +61,7 @@
     if (selected) void run(() => pickCharacter({ name: selected }, { invoke: (cmd, args) => invoke(cmd, args) }));
   };
   function archive(name: string) {
-    removeLater(`profile:${name}`, t("char.archived"), "forget_character", { name }, "archive");
+    archiveLater(name, t("char.archived"));
   }
 </script>
 
@@ -67,6 +72,22 @@
       ><LucideIcon name="x" size={22} /></button
     >
   </div>
+
+  {#if ask}
+    <div class="x-card hot row" data-testid="switch-ask">
+      <Emblem text={monogram(ask.class, ask.name)} level={ask.level} size={60} />
+      <span class="who">
+        <span class="nm" title={ask.name}>{ask.name}</span>
+        <span class="tags"><span class="x-badge good"><LucideIcon name="radio" size={16} />{t("char.inGame")}</span></span>
+      </span>
+      <button type="button" class="x-chip yes" disabled={busy} onclick={() => run(() => invoke("answer_log_character", { yes: true }))}
+        ><LucideIcon name="play" size={18} />{t("char.playAs", { name: ask.name })}</button
+      >
+      <button type="button" class="icon" disabled={busy} onclick={() => run(() => invoke("answer_log_character", { yes: false }))} aria-label={t("char.notMe")} title={t("char.notMe")}
+        ><LucideIcon name="x" size={22} /></button
+      >
+    </div>
+  {/if}
 
   <ul class="list">
     {#each rows as r (r.c.name)}
@@ -205,6 +226,10 @@
   .icon:hover:not(:disabled) {
     color: var(--primary-strong);
     border-color: var(--line-strong);
+  }
+  .yes {
+    flex: none;
+    min-height: var(--tap);
   }
   .more {
     display: flex;

@@ -1624,6 +1624,7 @@ export const zhCN: Catalog = {
   "char.craftSlot": "制作{slot}",
   "char.telemetry.ask": "愿意用匿名数据帮助改进制作概率吗？",
   "char.telemetry.notNow": "暂不",
+  "char.telemetry.terms": "查看条款",
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
   // ── end chunk B ──
