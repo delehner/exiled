@@ -4,9 +4,16 @@
 //
 // &guide=off   the active guide off (Guia › Campanha points to Ajustes › No jogo)
 // &guide=map   the player in a map: the campaign is behind, Guia opens on Níveis da build
+// &update=available   a newer version found at startup: the update banner ("Install and restart")
+// &update=uptodate    "Check for updates" answers that this is the latest version
 import type { GuideState } from "../../../src/lib/activeGuide";
 
 export function extend(commands: Record<string, unknown>, q: URLSearchParams): void {
+  const update = q.get("update");
+  if (update === "available") commands.pending_update = "1.0.1";
+  if (update === "available" || update === "uptodate") {
+    commands.check_update = update === "available" ? { status: "available", version: "1.0.1" } : { status: "up_to_date" };
+  }
   const guide = q.get("guide");
   const base = commands.get_active_guide as GuideState | undefined;
   if (!base) return;

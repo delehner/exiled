@@ -92,6 +92,10 @@ const VIEWS = [
   ["hud-guide", "view=hud&hud=guide-zone-full&locale=pt-BR"],
   ["hud-guide-vertical", "view=hud&hud=guide-zone-full&layout=vertical&locale=en"],
   ["hud-guide-unlocked", "view=hud&hud=guide-hub&layout=vertical&unlocked=1&locale=ru"],
+  // States the site's guides capture (delehner/exiled-site, content/shots.js).
+  ["hud-values", "view=hud&hud=values-on&locale=en"],
+  ["update-banner", "view=character&gear=saved&update=available&locale=pt-BR"],
+  ["settings-about-uptodate", "view=settings&section=about&update=uptodate&locale=en"],
 ].filter(([name]) => ONLY.length === 0 || ONLY.includes(name));
 
 // Junk for numeric fields and for text fields. Text fields never get "NaN" or "undefined":
