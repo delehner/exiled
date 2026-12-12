@@ -38,13 +38,13 @@ Arquivos do bloco B (só ele edita): `src/lib/tabs/PriceTab.svelte`, `src/lib/ta
 
 Arquivos do bloco C (só ele edita): `src/lib/tabs/GuideTab.svelte`, `src/lib/tabs/SettingsTab.svelte`, `src/lib/GuidePanel.svelte`, `CampaignStep.svelte`, `activeGuide.ts` (a janela do guia, `GuidePill`, também o usa: manter a API), `SettingsPanel.svelte` (dividido em `src/lib/settings/General.svelte`, `Hotkeys.svelte`, `InGame.svelte`, `Privacy.svelte`, `Assistant.svelte`, `About.svelte`), `HotkeyField.svelte`, `InventoryKeyField.svelte`, `inventoryKey.ts`, `AssistantSettings.svelte`, `TelemetryTerms.svelte`, `Setting.svelte`, `UpdateCheck.svelte`, `leagues.ts` (e os `*.test.mjs` deles), arquivos novos em `src/lib/guide/` e `src/lib/settings/`, `design/preview/mock/chunk-guideSettings.ts`, `design/preview/mock/activeGuide.ts`, o grupo C do `scripts/monkey.mjs`; nos catálogos, o bloco `guide.*, settings.*` e as chaves existentes `guide.*`, `activeGuide.*`, `settings.*`, `hotkey.*`, `assistant.*`, `terms.*`, `update.*`.
 
-- [ ] C.1 Guia: Campanha / Níveis da build (abre em Níveis quando a campanha acabou); atos com anel de progresso e "N feitas"
-- [ ] C.2 Cartão "Você está aqui" com linhas inteiras clicáveis (marcar e desmarcar), botão principal "Zona concluída", as 3 próximas zonas, concluídas recolhidas
-- [ ] C.3 "Recomeçar o guia" com `offerUndo(…, { commit })` (adiado); os (i) trocados por texto curto
-- [ ] C.4 Ajustes: navegação lateral rotulada (Geral, Atalhos, No jogo, Privacidade, IA, Sobre) ligada a `route.section`
-- [ ] C.5 Geral com Liga primeiro; Atalhos com o que cada um faz e a tecla, grupo "Com F2"; "Restaurar padrões" por seção
-- [ ] C.6 Privacidade junta a telemetria e os "envia dados"; "Tudo salva na hora"
-- [ ] C.7 Preview e monkey das telas novas; textos nos 7 catálogos
+- [x] C.1 Guia: Campanha / Níveis da build (abre em Níveis quando a campanha acabou); atos com anel de progresso e "N feitas"
+- [x] C.2 Cartão "Você está aqui" com linhas inteiras clicáveis (marcar e desmarcar), botão principal "Zona concluída", as 3 próximas zonas, concluídas recolhidas
+- [x] C.3 "Recomeçar o guia" com `offerUndo(…, { commit })` (adiado); os (i) trocados por texto curto
+- [x] C.4 Ajustes: navegação lateral rotulada (Geral, Atalhos, No jogo, Privacidade, IA, Sobre) ligada a `route.section`
+- [x] C.5 Geral com Liga primeiro; Atalhos com o que cada um faz e a tecla, grupo "Com F2"; "Restaurar padrões" por seção
+- [x] C.6 Privacidade junta a telemetria e os "envia dados"; "Tudo salva na hora"
+- [x] C.7 Preview e monkey das telas novas; textos nos 7 catálogos
 
 ## Fecho (depois de A, B e C)
 

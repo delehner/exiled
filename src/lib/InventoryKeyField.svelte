@@ -96,20 +96,38 @@
 </button>
 
 <style>
+  .label {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-body);
+  }
   .key {
-    min-width: 3.5em;
-    padding: 1px 6px;
-    font: inherit;
-    font-size: var(--fs-xs);
-    color: inherit;
+    flex: none;
+    min-width: 64px;
+    min-height: var(--tap);
+    padding: 0 var(--gap-3);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--fs-body);
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--text);
     text-align: center;
-    background: var(--surface-sunken);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface-sunken));
     border: 1px solid var(--line-strong);
+    border-bottom-width: 3px;
     border-radius: var(--radius-sm);
     cursor: pointer;
   }
+  .key kbd {
+    font: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+  }
   .key.recording {
-    border-color: var(--accent);
-    color: var(--accent);
+    font-family: var(--font-ui);
+    font-weight: 400;
+    border-color: var(--primary-strong);
+    color: var(--primary-strong);
   }
 </style>
