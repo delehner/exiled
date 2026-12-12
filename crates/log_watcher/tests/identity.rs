@@ -635,3 +635,21 @@ fn asking_ends_with_a_pick_a_proof_or_a_login() {
     assert!(!id.asking());
     assert!(id.unsure());
 }
+
+#[test]
+fn nobody_chosen_before_the_first_zone_is_not_overridden_by_it() {
+    let roster = [known("Relog_Lich", "Lich", 88, "Test Hideout", 65)];
+    let fixture = include_str!("fixtures/identity_relog.txt");
+    let login = last_login(fixture);
+    let zone = login.find("Generating level").unwrap();
+    let zone = login[..zone].rfind('\n').unwrap() + 1;
+    let (mut id, _) = run_on(
+        Identity::with_previous(Some("Relog_Lich".into())),
+        &login[..zone],
+        &roster,
+    );
+    id.clear();
+    let (id, _) = run_on(id, &login[zone..], &roster);
+    assert_eq!(who(&id), None);
+    assert!(!id.asking());
+}

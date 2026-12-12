@@ -476,7 +476,8 @@ fn sync_character(
     if inner.character == character {
         if !zone {
             inner.provisional = None;
-        } else if inner.provisional.is_none() && character.is_some() {
+        } else if (login || inner.provisional.is_none()) && character.is_some() {
+            // A new login starts a new baseline: the last login's marks stay put.
             inner.provisional = Some(inner.guide.marks());
         }
         return;
@@ -563,7 +564,9 @@ fn pump(app: &AppHandle) {
         return;
     };
     let on_screen = hud::guide_id(app);
-    let free = hud::showing(app).is_none() && !overlay_open(app);
+    // The "which character?" question goes first (change `auto-reconfirm-character`).
+    let free =
+        hud::showing(app).is_none() && !overlay_open(app) && !crate::character_prompt::pending(app);
     let now = g.now();
     let next = {
         let mut inner = g.lock();

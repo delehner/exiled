@@ -366,6 +366,8 @@ fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_w
     if let log_watcher::WatchStatus::Error(e) = &snapshot.status {
         log::warn!("game log unreadable: {e}");
     }
+    let new_login =
+        progress_of(&inner.status).is_none_or(|p| p.switches != snapshot.progress.switches);
     inner.status = LogStatus::Watching(snapshot);
     let status = merged(&inner);
     // Under the lock, so a restart's status is never overtaken by an older report.
@@ -377,6 +379,10 @@ fn report(log: &Weak<GameLog>, app: &AppHandle, generation: u64, snapshot: log_w
     // Not under the lock: they read the log status themselves.
     crate::gear::on_log_progress(app, progress);
     crate::telemetry::on_log_progress(app, progress);
+    if new_login {
+        // The in-game question is keyed by the login count this report brings.
+        crate::character_prompt::refresh(app);
+    }
 }
 
 #[cfg(test)]

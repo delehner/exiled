@@ -1166,6 +1166,10 @@ pub fn pick(app: &AppHandle, prompt: PickPrompt) -> bool {
     let view = View::Pick(prompt);
     {
         let mut current = lock(&hud.current);
+        // Already asking about this login (two pumps at once): keep it as it is placed.
+        if matches!(current.as_ref(), Some(View::Pick(p)) if p.id == id) {
+            return true;
+        }
         if matches!(
             current.as_ref(),
             Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. })

@@ -61,11 +61,23 @@ fn wanted(app: &AppHandle) -> Option<(u32, Option<String>)> {
     if !p.ask || !p.unsure {
         return None;
     }
+    // A profile still active (the same login read again after a restart keeps the player's
+    // character, `ProfileStore::follow_log`): nothing to ask, as the strip says.
+    if state.gear.active_name().is_some() {
+        return None;
+    }
     let prompt = app.try_state::<CharacterPrompt>()?;
     if prompt.lock().dismissed == Some(p.switches) {
         return None;
     }
     Some((p.switches, p.suggestion))
+}
+
+/// The log asks which character plays and the player did not dismiss it: the active
+/// guide's prompts wait (they would show the wrong character's marks, and the question
+/// would replace them a moment later).
+pub fn pending(app: &AppHandle) -> bool {
+    wanted(app).is_some()
 }
 
 /// The question's choices: the league's characters, most recently played first, at most
@@ -173,12 +185,11 @@ fn overlay_open(app: &AppHandle) -> bool {
         .is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
-/// ✕ on the question: it closes and stays away until the next login.
+/// ✕ on the question `id` (the login it asked about): it closes and stays away until the
+/// next login.
 #[tauri::command]
-pub fn hud_pick_dismiss(app: AppHandle) {
-    if let Some((login, _)) = wanted(&app)
-        && let Some(prompt) = app.try_state::<CharacterPrompt>()
-    {
+pub fn hud_pick_dismiss(app: AppHandle, id: u64) {
+    if let (Ok(login), Some(prompt)) = (u32::try_from(id), app.try_state::<CharacterPrompt>()) {
         prompt.lock().dismissed = Some(login);
     }
     hud::hide_pick(&app);
@@ -187,8 +198,8 @@ pub fn hud_pick_dismiss(app: AppHandle) {
 /// "Another / new character" on the question: the overlay opens on the character picker
 /// (without taking the focus from the game), and the question stays away for this login.
 #[tauri::command]
-pub fn hud_pick_other(app: AppHandle) {
-    hud_pick_dismiss(app.clone());
+pub fn hud_pick_other(app: AppHandle, id: u64) {
+    hud_pick_dismiss(app.clone(), id);
     crate::open_character_picker(&app);
 }
 

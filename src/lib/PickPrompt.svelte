@@ -55,7 +55,7 @@
   <header>
     <img class="eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
     <span class="title">{t("hud.pick.title")}</span>
-    <IconAction icon="close" size={16} label={t("hud.pick.dismiss")} disabled={busy} onclick={() => run("hud_pick_dismiss")} />
+    <IconAction icon="close" size={16} label={t("hud.pick.dismiss")} disabled={busy} onclick={() => run("hud_pick_dismiss", { id })} />
   </header>
   <ul>
     {#each choices as c (c.name)}
@@ -79,7 +79,7 @@
       </li>
     {/each}
   </ul>
-  <button type="button" class="other" disabled={busy} onclick={() => run("hud_pick_other")}>
+  <button type="button" class="other" disabled={busy} onclick={() => run("hud_pick_other", { id })}>
     <LucideIcon name="user-round-plus" size={16} /><span>{t("hud.pick.other")}</span>
   </button>
 </section>

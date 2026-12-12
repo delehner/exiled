@@ -352,6 +352,8 @@ impl Identity {
         }
         self.logged_in = true;
         self.asking = false;
+        // Chosen before the login's first zone: that zone re-confirms nobody.
+        self.just_logged_in = false;
     }
 
     /// `progress` with the character, class and level of this login's own character (or
