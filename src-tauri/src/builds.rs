@@ -364,11 +364,6 @@ impl Builds {
         true
     }
 
-    /// The active character's name, when one is known.
-    pub(crate) fn character(&self) -> Option<String> {
-        lock(&self.linked).character.clone()
-    }
-
     /// The player forgot a character's gear: its build link goes too.
     pub(crate) fn forget_character(&self, name: &str) {
         lock(&self.linked).lib.forget_character(name);
@@ -394,7 +389,14 @@ impl Builds {
         let Some(code) = lock(&self.stored_code).clone() else {
             return Ok(None);
         };
-        match decode(code).await {
+        let result = decode(code.clone()).await;
+        // Another character (or an import) may have replaced the code meanwhile: the
+        // result is kept only for the code still in use, never put on another character.
+        let mut stored = lock(&self.stored_code);
+        if stored.as_deref() != Some(code.as_str()) {
+            return Ok(None);
+        }
+        match result {
             Ok(build) => {
                 *lock(&self.current) = Some(build.clone());
                 Ok(Some(build))
@@ -402,7 +404,7 @@ impl Builds {
             Err(e) => {
                 // A saved code that no longer decodes (e.g. a format change) is dropped
                 // from memory; the player imports again.
-                *lock(&self.stored_code) = None;
+                *stored = None;
                 Err(e)
             }
         }
@@ -685,11 +687,12 @@ fn now() -> u64 {
 /// What follows a change of the build in memory (an import, a pick, a removal or another
 /// character): the price of the new build in the current league comes back, its local
 /// edits are put on it, and the features that read the build forget the old one. An
-/// import (`fresh`) also starts the live passive tree over for the character it is for.
-pub(crate) fn after_switch(state: &State, fresh: bool) {
+/// import or a removal (`fresh`, with the character it was for, read when the build was
+/// linked) also starts the live passive tree over for that character.
+pub(crate) fn after_switch(state: &State, fresh: Option<Option<&str>>) {
     let builds = &state.builds;
-    if fresh {
-        crate::passives::on_import(state, builds.character().as_deref());
+    if let Some(character) = fresh {
+        crate::passives::on_import(state, character);
     } else {
         // The live tree is recomputed for the character in use on the next read.
         builds.set_live_nodes(None);
@@ -760,10 +763,11 @@ pub async fn import_build(
             text: Some(e.text()),
         })?;
     let summary = decoded.summary();
+    let character;
     {
         // Linked to the character active now (none known: the unlinked build).
         let mut linked = lock(&builds.linked);
-        let character = linked.character.clone();
+        character = linked.character.clone();
         if linked
             .lib
             .link(
@@ -784,7 +788,7 @@ pub async fn import_build(
     }
     persist_off_thread(&state).await?;
     // The same build imported again gets its saved price of the current league back.
-    after_switch(&state, true);
+    after_switch(&state, Some(character.as_deref()));
     Ok(summary)
 }
 
@@ -871,7 +875,7 @@ pub async fn choose_build(
         builds.put_code(code);
     }
     persist_off_thread(&state).await?;
-    after_switch(&state, false);
+    after_switch(&state, None);
     Ok(builds.active().await?.map(|b| b.summary()))
 }
 
@@ -885,16 +889,17 @@ pub async fn clear_build(state: tauri::State<'_, Arc<State>>) -> Result<(), Stri
         return Err(busy_message(builds));
     }
     let _busy = BusyGuard(&builds.busy);
+    let character;
     {
         let mut linked = lock(&builds.linked);
-        let character = linked.character.clone();
+        character = linked.character.clone();
         linked.lib.unlink(character.as_deref());
         builds.put_code(None);
     }
     persist_off_thread(&state)
         .await
         .map_err(|e| e.replace("save the build", "remove the build"))?;
-    after_switch(&state, true);
+    after_switch(&state, Some(character.as_deref()));
     Ok(())
 }
 

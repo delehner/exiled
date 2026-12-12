@@ -282,7 +282,7 @@ impl Gear {
         let overlay = overlay_of(lock(&self.inner).store.active_gear());
         // The build follows the character (change `build-per-character`): its own, or none.
         if state.builds.set_character(self.active_name()) {
-            crate::builds::after_switch(state, false);
+            crate::builds::after_switch(state, None);
         }
         state.builds.set_overlay(overlay);
         state.crafting.on_build_changed();
