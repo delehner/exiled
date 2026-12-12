@@ -1,5 +1,5 @@
 // The mini HUD's states for the preview:
-// ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate
+// ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|values-on|values-off|inventory|calibrate
 import type { HudIcon, HudShown, HudView } from "../../../src/lib/types";
 import { GUIDE_VIEWS } from "./activeGuide";
 
@@ -79,6 +79,9 @@ const VIEWS: Record<string, HudView> = {
   noprice: { kind: "item", id: 4, name: "Grim Coil", rarity: "rare", verdict: { slot: "Ring 1", trend: "upgrade" }, price: null, loading: false },
   toast: { kind: "toast", toast: "filled" },
   "toast-fail": { kind: "toast", toast: "not_game" },
+  // The equipped-values hotkey's toasts (F10), for the site's guides.
+  "values-on": { kind: "toast", toast: "values_on" },
+  "values-off": { kind: "toast", toast: "values_off" },
   inventory: { kind: "inventory", icons: INVENTORY_ICONS },
   calibrate: { kind: "calibrate", step: 0 },
   ...GUIDE_VIEWS,
