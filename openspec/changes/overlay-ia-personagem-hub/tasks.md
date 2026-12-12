@@ -47,7 +47,25 @@ Arquivos do bloco C (só ele edita): `src/lib/tabs/GuideTab.svelte`, `src/lib/ta
 - [x] C.7 Preview e monkey das telas novas; textos nos 7 catálogos
 - [x] C.8 Desfazer do guia preso ao personagem da ação (`src/lib/guide/undoBinding.ts`); Níveis da build sem personagem mostra só a escolha
 
-## Fecho (depois de A, B e C)
+## G. Varredura v2: todas as telas
+
+A exigência "as telas redesenhadas" (spec delta `overlay-shell`, "Escala tipográfica e controles" e "Ícones de interface") passa a cobrir as telas que ficaram de fora de A, B e C: Craft, os filtros, anúncios e pinos do Preço, o filtro de loot, o resto de Personagem, Guia e Ajustes, a IA e as janelas do jogo. Auditoria e plano: 71 telas, 29 no padrão, 29 parciais, 13 fora. G.0 vem antes; G.1, G.2 e G.3 correm em paralelo sem dividir arquivo.
+
+Arquivos de cada bloco (só ele edita):
+
+- G.0: `src/lib/ui/Chip.svelte`, `IconAction.svelte`, `ConfirmAction.svelte`, `Row.svelte`, `EmptyState.svelte`, `Section.svelte`, `NumberField.svelte`, `lucide.ts`; `src/lib/Hint.svelte`, `InfoTip.svelte`, `InfoPanel.svelte`, `BigNumber.svelte`, `UnitSelect.svelte`, `Money.svelte`; os arquivos e marcadores de G.1–G.3 abaixo (vazios).
+- G.1 (Craft): `CraftPanel`, `CraftPlanView`, `CraftFlow`, `CraftCompare`, `CraftCostChart`, `CraftEffects`, `CraftGroupEditor`, `CraftCustom`, `CraftSources`, `CraftIcon`, `RangeBar` (`.svelte`), `craft*.ts` e testes, `design/preview/mock/sweep-craft.ts`, o grupo `sweep 1` do `scripts/monkey.mjs`, o bloco `sweep 1` dos catálogos e as chaves `craft.*`. Usa `ListingsList` sem mudar as props.
+- G.2 (Preço por dentro, filtro de loot, janelas do jogo): `TradeFilterEditor`, `ListingsList` (props mantidas), `ListingStrip`, `KindActions`, `PricePin`, `FilterPanel`, `Hud`, `GuidePill` (`.svelte`), `hud.ts` e testes, `design/preview/mock/sweep-price.ts`, o grupo `sweep 2`, o bloco `sweep 2` e as chaves `trade.*`, `quote.*`, `kind.*`, `pin.*`, `filter.*`, `hud.*`.
+- G.3 (Personagem, Guia, Ajustes e IA): `BuildCostPanel`, `CapturePanel`, `GearCompare`, `BuildPanel`, `TreeLive`, `UpgradesPanel`, `VendorSearch`, `SlotCompare`, `StatBullet`, `UpdateBanner`, `TelemetryToggle`, `TelemetryTerms`, `settings/Privacy`, `settings/Assistant`, `AssistantSettings`, `AgentPanel`, `GuidePanel`, `tabs/GuideTab` (`.svelte`) e testes, `design/preview/mock/sweep-rest.ts`, o grupo `sweep 3`, o bloco `sweep 3` e as chaves `cost.*`, `gear.*`, `compare.*`, `cmp.*`, `vendor.*`, `upgrades.*`, `telemetry.*`, `terms.*`, `update.*`, `assistant.*`, `agent.*`, `guide.*`.
+
+Ninguém de G mexe em Rust, `src-tauri/`, `crates/`, `theme.css` (só G.0), `App.svelte`, `ItemHub.svelte`, `nav.svelte.ts` ou `routes.ts`.
+
+- [x] G.0 Primitivas compartilhadas no padrão v2: `Chip` com o visual de `.x-badge` (arredondado, sem caixa alta, tons good/amber/red/gold, ícone Lucide no lugar do glifo); `IconAction`, `ConfirmAction`, `Row` e `EmptyState` com `LucideIcon` (os nomes antigos mapeados) e alvo de toque `--chip-h`; `Hint`, `InfoTip`, `InfoPanel`, `BigNumber`, `UnitSelect`, `NumberField` e `Section` nos tokens novos; ícones Lucide que G.1–G.3 vão usar; um mock, um grupo do monkey e um bloco por catálogo para cada bloco; as 29 telas já no padrão sem piora
+- [ ] G.1 Craft no padrão v2 (escolher, alvo e plano, item personalizado, espaço da build, moedas, grupo de mods)
+- [ ] G.2 Filtros e anúncios do Preço, gema e pilha, filtro de loot no padrão v2; janelas do jogo alinhadas nos ícones e tokens (tamanho conforme a decisão do Denilson)
+- [ ] G.3 Equip. (custo, captura, comparar), habilidades da build, Melhorias (Como, Vendedor), banner de atualização, telemetria e termos, IA (Ajustes e assistente), Guia (sem personagem, Níveis) no padrão v2
+
+## Fecho (depois de A, B, C e G)
 
 - [ ] F.1 Capturas do preview das cinco abas nos 7 idiomas e em `?locale=pseudo` a 480 px
 - [ ] F.2 Atualizar `CLAUDE.md` (Layout: faixa, abas, parâmetros do preview) e `docs/install.md` (abas e a pílula antiga)

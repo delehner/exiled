@@ -1651,4 +1651,10 @@ export const ja: Catalog = {
   "settings.hotkeyActions.sends": "送信：押すたびにトレード検索を1回",
   "guide.gear.noPrice": "価格なし",
   // ── end chunk C ──
+  // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
+  // ── end sweep 1 ──
+  // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
+  // ── end sweep 2 ──
+  // ── sweep 3 (cost.*, gear.*, compare.*, cmp.*, vendor.*, upgrades.*, telemetry.*, terms.*, update.*, assistant.*, agent.*, guide.*: chunk 3, Personagem, Guia, Ajustes, IA): new keys go here ──
+  // ── end sweep 3 ──
 };
