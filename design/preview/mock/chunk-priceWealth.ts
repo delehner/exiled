@@ -44,7 +44,9 @@ const RECENTS = [
 ] as unknown as PricedCheck[];
 
 export function extend(commands: Record<string, unknown>, q: URLSearchParams): void {
-  void commands;
+  // The guide's "price this gear" (a trade price, like the price check): unmocked it answered
+  // null, which the monkey reached from any tab. Kept if another chunk mocks it.
+  commands.price_guide_gear ??= { ...quote(18, "Exalted Orb", "trade"), low: 14, high: 25, volume: 9 };
   const view = q.get("view") ?? "price";
   if (view !== "price") return;
   if (q.get("recent") !== "0") {
