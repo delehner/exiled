@@ -560,7 +560,11 @@ const snap = (ago: number, currency: number, gear: number, counts: Record<string
   gear_missing: 0,
   gear_priced_at: NOW - ago * day,
   gear_source: "equipped" as const,
+  // Each character's own gear (change character-profiles): the active one and an alt.
+  characters: { Fenrir: Math.round(gear * 0.8), Lyra: gear - Math.round(gear * 0.8) },
 });
+// ?wealth=neutral: no active profile (the "Personagem" view shows its neutral state).
+const wealthNeutral = new URLSearchParams(location.search).get("wealth") === "neutral";
 const WEALTH: WealthView = {
   league: LEAGUE,
   snapshots: [
@@ -573,6 +577,8 @@ const WEALTH: WealthView = {
   last_counts: { "Divine Orb": 4, "Exalted Orb": 200 },
   held: { "Divine Orb": { count: 4, at: NOW - 3600 }, "Exalted Orb": { count: 200, at: NOW - 2 * 86400 } },
   gear: { value: 948, unit: "Exalted Orb", priced: 6, missing: 1 },
+  active: wealthNeutral ? null : "Fenrir",
+  active_gear: wealthNeutral ? null : { value: 758, unit: "Exalted Orb", priced: 5, missing: 1 },
 };
 
 const LISTING_PRICES: [number, string, string][] = [

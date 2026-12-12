@@ -58,6 +58,11 @@ pub struct WealthSnapshot {
     /// gear (before change `pricing-sanity`): their gear is dropped when read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gear_source: Option<GearSource>,
+    /// Each character's gear value at `at`: the league's profiles with a priced slot
+    /// (change `character-profiles`). The "Personagem" view reads only its own character
+    /// here; snapshots from before have none, and `gear` was the then-active character's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub characters: BTreeMap<String, f64>,
 }
 
 /// Where a snapshot's gear value comes from.
@@ -121,6 +126,25 @@ pub struct GearValue {
     pub priced: usize,
     pub missing: usize,
 }
+
+/// One character of the league and its equipped slots (`EquippedSlot`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CharacterSlots {
+    pub name: String,
+    pub slots: Vec<EquippedSlot>,
+}
+
+/// The gear of every character of a league: each one's value and their sum.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LeagueGear {
+    /// The sum of the characters' priced slots (`value` `None` when none has a price).
+    pub total: GearValue,
+    /// Each character's own value, by name.
+    pub characters: BTreeMap<String, GearValue>,
+}
+
+/// Most characters a snapshot keeps a value of (as many as the profile store keeps).
+const MAX_CHARACTERS: usize = 64;
 
 impl WealthSnapshot {
     /// Currency plus gear.
@@ -299,6 +323,13 @@ impl LeagueWealth {
                 s.gear = None;
                 s.gear_missing = 0;
                 s.gear_priced_at = None;
+            }
+            // Each character's value: a name and a finite, non-negative value only.
+            s.characters.retain(|name, v| {
+                !name.trim().is_empty() && name.len() <= 64 && v.is_finite() && *v >= 0.0
+            });
+            while s.characters.len() > MAX_CHARACTERS {
+                s.characters.pop_last();
             }
         }
         let held = match held {
@@ -520,16 +551,56 @@ impl Snapshot {
         out
     }
 
-    /// A snapshot of `counts` and the equipped gear's value `gear` (see
-    /// [`Snapshot::gear_value`]), at `at`.
+    /// What each character of the league wears is worth ([`Snapshot::gear_value`] per
+    /// character), and the sum: the league's gear. A name given twice counts once.
+    pub fn league_gear(&self, characters: &[CharacterSlots]) -> LeagueGear {
+        let mut total = GearValue {
+            value: None,
+            unit: self.unit.clone(),
+            priced: 0,
+            missing: 0,
+        };
+        let mut each = BTreeMap::new();
+        for c in characters {
+            if each.contains_key(&c.name) {
+                continue;
+            }
+            let value = self.gear_value(&c.slots);
+            if let Some(v) = value.value {
+                total.value = Some(total.value.unwrap_or(0.0) + v);
+            }
+            total.priced += value.priced;
+            total.missing += value.missing;
+            each.insert(c.name.clone(), value);
+        }
+        LeagueGear {
+            total,
+            characters: each,
+        }
+    }
+
+    /// A snapshot of `counts` and the league's gear `gear` (see [`Snapshot::league_gear`]:
+    /// the sum as `gear`, each character's value in `characters`), at `at`.
     pub fn wealth_snapshot(
         &self,
         counts: BTreeMap<String, u64>,
-        gear: Option<&GearValue>,
+        gear: Option<&LeagueGear>,
         at: u64,
     ) -> WealthSnapshot {
         let (currency, unpriced) = self.value_currency(&counts);
-        let gear = gear.filter(|g| g.unit == self.unit && g.value.is_some());
+        let characters = gear
+            .filter(|g| g.total.unit == self.unit)
+            .map(|g| {
+                g.characters
+                    .iter()
+                    .filter_map(|(name, v)| Some((name.clone(), v.value?)))
+                    .take(MAX_CHARACTERS)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let gear = gear
+            .map(|g| &g.total)
+            .filter(|g| g.unit == self.unit && g.value.is_some());
         WealthSnapshot {
             at,
             league: Some(self.league.clone()),
@@ -542,6 +613,7 @@ impl Snapshot {
             gear_missing: gear.map_or(0, |g| g.missing),
             gear_priced_at: None,
             gear_source: gear.map(|_| GearSource::Equipped),
+            characters,
         }
     }
 }
@@ -575,18 +647,18 @@ pub fn clean_counts(counts: BTreeMap<String, u64>) -> Result<BTreeMap<String, u6
 
 impl Pricer {
     /// A wealth snapshot now: `counts` at poe2scout's current prices (refreshed when
-    /// stale; no trade request) and the value of the `equipped` slots
-    /// ([`Snapshot::gear_value`]).
+    /// stale; no trade request) and the value of the league's `characters`' equipped slots
+    /// ([`Snapshot::league_gear`]).
     pub async fn wealth_snapshot(
         &self,
         counts: BTreeMap<String, u64>,
-        equipped: &[EquippedSlot],
+        characters: &[CharacterSlots],
     ) -> Result<WealthSnapshot, Error> {
         let counts = clean_counts(counts)?;
         let snap = self.rates().await.ok_or_else(|| {
             Error::ScoutUnavailable("no currency prices to value the snapshot with".into())
         })?;
-        let gear = snap.gear_value(equipped);
+        let gear = snap.league_gear(characters);
         Ok(snap.wealth_snapshot(counts, Some(&gear), crate::now_secs()))
     }
 }
@@ -716,7 +788,10 @@ mod tests {
                 ("Amulet", None),
             ],
         );
-        let value = snap().gear_value(&worn_now);
+        let value = snap().league_gear(&[CharacterSlots {
+            name: "Ana".into(),
+            slots: worn_now.clone(),
+        }]);
         let s = snap().wealth_snapshot(
             counts(&[
                 ("Divine Orb", 2),
@@ -735,6 +810,7 @@ mod tests {
         assert_eq!(s.gear_missing, 1);
         assert_eq!(s.gear_source, Some(GearSource::Equipped));
         assert_eq!(s.total(), 485.0 + 600.0);
+        assert_eq!(s.characters, BTreeMap::from([("Ana".to_string(), 600.0)]));
 
         // A run in another league: its prices are not used.
         let mut other_league = gear("Exalted Orb");
@@ -1093,5 +1169,75 @@ mod tests {
         assert!(ok);
         assert_eq!(log.unassigned.snapshots.len(), 1);
         assert!(log.unassigned.snapshots[0].unpriced.is_empty());
+    }
+
+    /// The league's gear is every character's equipped value summed; each character keeps
+    /// its own value, so the "Personagem" view reads only its own (change
+    /// `character-profiles`).
+    #[test]
+    fn league_gear_sums_each_character_and_keeps_each_apart() {
+        let ana = CharacterSlots {
+            name: "Ana".into(),
+            slots: equipped(&[
+                ("Boots", Some((1.0, "Divine Orb", "Standard"))),
+                ("Helmet", None),
+            ]),
+        };
+        let bia = CharacterSlots {
+            name: "Bia".into(),
+            slots: equipped(&[("Gloves", Some((50.0, "Exalted Orb", "Standard")))]),
+        };
+        let bare = CharacterSlots {
+            name: "Caio".into(),
+            slots: equipped(&[("Amulet", None)]),
+        };
+        // A second "Ana" (never expected) counts once.
+        let again = CharacterSlots {
+            name: "Ana".into(),
+            slots: equipped(&[("Ring", Some((9.0, "Divine Orb", "Standard")))]),
+        };
+        let gear = snap().league_gear(&[ana, bia, bare, again]);
+        assert_eq!(gear.total.value, Some(200.0 + 50.0));
+        assert_eq!((gear.total.priced, gear.total.missing), (2, 2));
+        assert_eq!(gear.characters["Ana"].value, Some(200.0));
+        assert_eq!(gear.characters["Bia"].value, Some(50.0));
+        assert_eq!(gear.characters["Caio"].value, None);
+
+        let s = snap().wealth_snapshot(counts(&[("Exalted Orb", 5)]), Some(&gear), 7);
+        assert_eq!(s.gear, Some(250.0));
+        assert_eq!(s.total(), 255.0);
+        // Only characters with a price; never another's value under a name.
+        assert_eq!(
+            s.characters,
+            BTreeMap::from([("Ana".to_string(), 200.0), ("Bia".to_string(), 50.0)])
+        );
+
+        // No character of the league: no gear, no character values.
+        let none = snap().league_gear(&[]);
+        assert_eq!(none.total.value, None);
+        let s = snap().wealth_snapshot(counts(&[("Exalted Orb", 5)]), Some(&none), 8);
+        assert_eq!((s.gear, s.characters.len()), (None, 0));
+    }
+
+    /// Character values are read back only when sane; an old snapshot has none.
+    #[test]
+    fn character_values_survive_the_file_and_bad_ones_are_dropped() {
+        let text = r#"{"version":2,"leagues":{"Standard":{"snapshots":[
+            {"at":1,"league":"Standard","unit":"Exalted Orb","divine_price":200,"counts":{},
+             "currency":0,"gear":10,"gear_source":"equipped"},
+            {"at":2,"league":"Standard","unit":"Exalted Orb","divine_price":200,"counts":{},
+             "currency":0,"gear":10,"gear_source":"equipped",
+             "characters":{"Ana":10,"":3,"Bia":-1}}
+        ]}}}"#;
+        let (log, ok) = WealthLog::from_json(text);
+        assert!(ok);
+        let part = log.view_of("Standard");
+        assert!(part.snapshots[0].characters.is_empty());
+        assert_eq!(
+            part.snapshots[1].characters,
+            BTreeMap::from([("Ana".to_string(), 10.0)])
+        );
+        let again = WealthLog::from_json(&log.to_json()).0;
+        assert_eq!(again.view_of("Standard").snapshots[1].characters.len(), 1);
     }
 }

@@ -392,6 +392,7 @@ pub fn run() {
             });
             state.pricer.load_pins(pins::load(&config_dir));
             state.pricer.seed_leagues(league::load_saved(&config_dir));
+            state.gear.set_app(app.handle().clone());
             state.gear.push_to_builds(&state);
             state.targets.push_to_builds(&state);
             app.manage(state.clone());

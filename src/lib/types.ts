@@ -713,6 +713,9 @@ export interface WealthSnapshot {
   gear_priced_at: number | null;
   /** "equipped" when `gear` is the equipped items' value. */
   gear_source?: "equipped";
+  /** Each character's own gear value (change character-profiles); absent in older snapshots,
+   * whose `gear` was the then-active character's. */
+  characters?: Record<string, number>;
 }
 
 /** `wealth::WealthView`. */
@@ -724,9 +727,21 @@ export interface WealthView {
   last_counts: Record<string, number>;
   /** When each count was last set (typed or from a copied stack). */
   held: Record<string, HeldCount>;
-  /** The gear value of the next snapshot: what the equipped items are worth (automatic);
-   * `value` null when no equipped slot has a price. */
-  gear: { value: number | null; unit: string; priced: number; missing: number } | null;
+  /** The gear value of the next snapshot: what every character of the league wears is worth
+   * (automatic); `value` null when no equipped slot has a price. */
+  gear: GearValue | null;
+  /** The active profile; null in the neutral state (the "Personagem" view shows nothing). */
+  active: string | null;
+  /** The active profile's own gear value now. */
+  active_gear: GearValue | null;
+}
+
+/** `pricing::GearValue`. */
+export interface GearValue {
+  value: number | null;
+  unit: string;
+  priced: number;
+  missing: number;
 }
 
 /** Payload of the `build-price` event. */
