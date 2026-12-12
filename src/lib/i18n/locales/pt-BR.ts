@@ -287,7 +287,7 @@ export const ptBR: Catalog = {
   "craft.flow.targetOdds": "{chance} das tentativas dão certo; espere cerca de {tries} tentativas.",
   "craft.flow.branch.then": "Se sim",
   "craft.flow.branch.otherwise": "Senão",
-  "craft.flow.kind.currency": "Currency",
+  "craft.flow.kind.currency": "Moeda",
   "craft.flow.kind.essence": "Essência",
   "craft.flow.kind.omen": "Presságio",
   "craft.flow.kind.bones": "Profanação",
@@ -1651,6 +1651,12 @@ export const ptBR: Catalog = {
   "guide.gear.noPrice": "sem preço",
   // ── end chunk C ──
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
+  "craft.target": "Mods do alvo",
+  "craft.planSettings": "Ajustes do plano",
+  "craft.loosenRow": "Tiers",
+  "craft.ownedCount": "Marcadas: {count}",
+  "craft.ownedAll": "Todas",
+  "craft.planInCraft": "Craftar (planeje no Craft).",
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   "trade.listings.moreMods": "+{count} mais",

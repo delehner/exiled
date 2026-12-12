@@ -2,6 +2,8 @@
   import IconAction from "./ui/IconAction.svelte";
   import { t } from "./i18n/index.svelte";
   import InfoTip from "./InfoTip.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import Toggle from "./settings/Toggle.svelte";
   import { PRESET_NAME, fromPreset, groupTier, maxCount, presetOf, setTier, toggleMember } from "./craftGroups";
   import type { CraftGroup, CraftPreset, PoolMod } from "./domain";
   // The editor of one broadened target ("at least N of these mods"): a preset or mods ticked
@@ -28,6 +30,7 @@
 
   const presetName = (id: string) => (PRESET_NAME[id] ? t(PRESET_NAME[id]) : id);
 
+  const uid = $props.id();
   let query = $state("");
   const current = $derived(presetOf(group, presets));
   /** Mods to tick: the preset's own when one is chosen, else the whole pool (searchable). */
@@ -65,57 +68,54 @@
 </script>
 
 <div class="editor" role="group" aria-label={t("craft.group.editor")}>
-  <div class="row">
-    <label>
-      {t("craft.group.preset")}
-      <select value={current?.id ?? ""} onchange={(e) => choosePreset(e.currentTarget.value)} {disabled}>
-        <option value="">{t("craft.group.presetNone")}</option>
-        {#each presets as p (p.id)}<option value={p.id}>{presetName(p.id)} ({p.members.length})</option>{/each}
-      </select>
-    </label>
-    <label>
-      {t("craft.group.atLeast")}
-      <select value={group.count} onchange={(e) => onchange({ ...group, count: Number(e.currentTarget.value) })} {disabled} aria-describedby="group-count-note">
-        {#each Array.from({ length: Math.max(limit, group.count) }, (_, i) => i + 1) as n}<option value={n}>{n}</option>{/each}
-      </select>
-    </label>
-    <label>
-      {t("craft.group.tier")}
-      <select value={tier} onchange={(e) => onchange(setTier(group, e.currentTarget.value === "" ? null : Number(e.currentTarget.value)))} {disabled}>
-        <option value={null}>{t("craft.anyTier")}</option>
-        {#each Array.from({ length: top }, (_, i) => i + 1) as n}<option value={n}>T{n}+</option>{/each}
-      </select>
-    </label>
+  <label class="line">
+    <span class="lbl">{t("craft.group.preset")}</span>
+    <select value={current?.id ?? ""} onchange={(e) => choosePreset(e.currentTarget.value)} {disabled}>
+      <option value="">{t("craft.group.presetNone")}</option>
+      {#each presets as p (p.id)}<option value={p.id}>{presetName(p.id)} ({p.members.length})</option>{/each}
+    </select>
+  </label>
+  <label class="line">
+    <span class="lbl">{t("craft.group.atLeast")}</span>
+    <select value={group.count} onchange={(e) => onchange({ ...group, count: Number(e.currentTarget.value) })} {disabled} aria-describedby="group-count-note">
+      {#each Array.from({ length: Math.max(limit, group.count) }, (_, i) => i + 1) as n}<option value={n}>{n}</option>{/each}
+    </select>
+  </label>
+  <div class="line">
+    <label class="lbl" for="{uid}-tier">{t("craft.group.tier")}</label>
     <InfoTip label={t("craft.group.noteLabel")}>
       <p>{t("craft.group.note")}</p>
     </InfoTip>
+    <select id="{uid}-tier" value={tier} onchange={(e) => onchange(setTier(group, e.currentTarget.value === "" ? null : Number(e.currentTarget.value)))} {disabled}>
+      <option value={null}>{t("craft.anyTier")}</option>
+      {#each Array.from({ length: top }, (_, i) => i + 1) as n}<option value={n}>T{n}+</option>{/each}
+    </select>
   </div>
-  {#if tooFew}<p id="group-count-note" class="warn" role="alert">{t("craft.group.tooFew", { count: group.count, available: limit })}</p>{/if}
+  {#if tooFew}<p id="group-count-note" class="warn" role="alert"><LucideIcon name="triangle-alert" size={18} />{t("craft.group.tooFew", { count: group.count, available: limit })}</p>{/if}
 
   {#if !group.preset || showAll}
     <label class="search">
       <span class="sr">{t("craft.group.search")}</span>
+      <LucideIcon name="search" size={18} />
       <input type="search" bind:value={query} placeholder={t("craft.group.search")} {disabled} />
     </label>
-  {:else}
-    <button class="text" onclick={() => (showAll = true)} {disabled}>{t("craft.group.more")}</button>
   {/if}
   <ul class="members" aria-label={t("craft.group.members")}>
-    {#each candidates.slice(0, 40) as m (m.group + m.template)}
-      <li>
-        <label>
-          <input type="checkbox" checked={ticked(m)} {disabled} onchange={(e) => onchange(toggleMember(group, m, e.currentTarget.checked, pool, presets))} />
-          <span class="m">{m.template}</span>
-        </label>
+    {#each candidates.slice(0, 40) as m, i (m.group + m.template)}
+      {@const id = `${uid}-m${i}`}
+      <li class:on={ticked(m)}>
+        <label class="m" for={id}>{m.template}</label>
+        <Toggle {id} checked={ticked(m)} {disabled} onchange={(on) => onchange(toggleMember(group, m, on, pool, presets))} />
       </li>
     {/each}
   </ul>
-  {#if candidates.length > 40}<p class="note">{t("craft.custom.more", { count: candidates.length - 40 })}</p>{/if}
-  {#if !pool.length}<p class="note">{t("craft.group.noPool")}</p>{/if}
+  {#if candidates.length > 40}<p class="x-sec">{t("craft.custom.more", { count: candidates.length - 40 })}</p>{/if}
+  {#if !pool.length}<p class="x-sec">{t("craft.group.noPool")}</p>{/if}
 
   <div class="actions">
-    {#if ontoone}<button class="text" onclick={ontoone} {disabled}>{t("craft.group.toOne")}</button>{/if}
-    <IconAction icon="trash" tone="danger" label={t("craft.group.remove")} onclick={onremove} {disabled} />
+    {#if group.preset && !showAll}<button class="x-chip" onclick={() => (showAll = true)} {disabled}><LucideIcon name="list" size={18} />{t("craft.group.more")}</button>{/if}
+    {#if ontoone}<button class="x-chip" onclick={ontoone} {disabled}><LucideIcon name="undo-2" size={18} />{t("craft.group.toOne")}</button>{/if}
+    <IconAction class="rm" icon="trash-2" tone="danger" label={t("craft.group.remove")} onclick={onremove} {disabled} />
   </div>
 </div>
 
@@ -123,47 +123,75 @@
   .editor {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface-2);
-    font-size: var(--fs-xs);
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-3);
+    padding: var(--gap-2) var(--gap-3) var(--gap-3);
+    border: 1px solid var(--line-strong);
+    border-left: 3px solid var(--primary);
+    border-radius: var(--card-radius);
+    background: var(--surface);
+    font-size: var(--fs-body);
   }
-  .row {
+  .line {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 6px 10px;
+    align-items: center;
+    gap: var(--gap-2);
+    min-height: var(--tap);
   }
-  .row label {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    color: var(--text-muted);
+  .lbl {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+  }
+  .line select {
+    flex: none;
+    max-width: 60%;
+    min-height: var(--tap);
+    font-size: var(--fs-body);
   }
   .members {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    max-height: 180px;
+    max-height: 300px;
     margin: 0;
     padding: 0;
     overflow-y: auto;
     list-style: none;
   }
-  .members label {
+  .members li {
     display: flex;
-    gap: 6px;
-    align-items: baseline;
-    color: var(--r-magic);
+    align-items: center;
+    gap: var(--gap-3);
+    min-height: var(--tap);
+    padding: 2px 0;
+    border-bottom: 1px solid var(--line-soft);
   }
   .m {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-2);
     overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .members li.on .m {
+    color: var(--r-magic);
+  }
+  .search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    color: var(--text-muted);
+  }
+  .search :global(svg) {
+    position: absolute;
+    left: 12px;
+    pointer-events: none;
   }
   .search input {
-    width: 100%;
+    flex: 1;
+    min-height: var(--tap);
+    padding-left: 38px;
+    font-size: var(--fs-body);
   }
   .sr {
     position: absolute;
@@ -174,19 +202,25 @@
   }
   .actions {
     display: flex;
-    gap: 8px;
     flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
   }
-  .note {
-    margin: 0;
-    color: var(--text-muted);
+  .actions .x-chip {
+    min-height: var(--tap);
+  }
+  .actions :global(.rm) {
+    margin-left: auto;
   }
   .warn {
+    display: flex;
+    gap: var(--gap-2);
+    align-items: flex-start;
     margin: 0;
-    padding: 2px 6px;
-    color: var(--warn);
-    background: var(--warn-bg);
+    padding: var(--gap-2) var(--gap-3);
+    color: var(--amber);
+    background: var(--amber-bg);
     border: 1px solid var(--warn-line);
-    border-radius: var(--radius);
+    border-radius: var(--card-radius);
   }
 </style>

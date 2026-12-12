@@ -7,6 +7,7 @@
   import Chip from "./ui/Chip.svelte";
   import InfoTip from "./InfoTip.svelte";
   import Hint from "./Hint.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import { iconOf } from "./moneyStore.svelte";
   import type { CraftPlanSummary, CraftTarget, FlowStep } from "./domain";
   // The plan as a vertical diagram: the base, every step (a node you can focus and open), and
@@ -150,7 +151,7 @@
       {/if}
     </p>{/if}
   <div class="end base">
-    <strong>{t("craft.flow.start")}</strong>
+    <span class="x-cap">{t("craft.flow.start")}</span>
     <span>{baseName}</span>
     {#if fractured.length}<span class="sub">{t("craft.flow.startFractured", { mods: fractured.join("; ") })}</span>{/if}
   </div>
@@ -184,15 +185,16 @@
             {#if r.number}<span class="num">{r.number}.</span>{/if}
             {#if s.method}{method(s)}{:else}{kindLabel(s)}{#if condition(s)}: <span class="cond">{condition(s)}</span>{/if}{/if}
           </span>
-          {#if s.method}<span class="tag">{kindLabel(s)}</span>{/if}
+          {#if s.method}<span class="x-badge tag">{kindLabel(s)}</span>{/if}
+          <span class="chev" aria-hidden="true"><LucideIcon name={selected === s.id ? "chevron-down" : "chevron-right"} size={18} /></span>
         </span>
         {#if s.method || s.kind === "restart" || s.kind === "stop"}
           <span class="chips">
-            {#if s.progress !== null && s.method && canAdd(s)}<span class="chip">{t("craft.flow.chip.progress", { chance: pct(s.progress) })}</span>{/if}
-            {#if s.uses !== null && s.method}<span class="chip">{t("craft.flow.chip.uses", { count: num(s.uses) })}</span>{/if}
-            {#if s.cost !== null}<span class="chip">{t("craft.flow.chip.cost", { cost: money(s.cost) })}</span>{/if}
-            {#if s.kind === "restart" && s.ends_miss}<span class="chip bad">{t("craft.flow.chip.ends", { chance: pct(s.ends_miss) })}</span>{/if}
-            {#if s.kind === "stop" && s.ends_hit}<span class="chip good">{t("craft.flow.chip.ends", { chance: pct(s.ends_hit) })}</span>{/if}
+            {#if s.progress !== null && s.method && canAdd(s)}<span class="x-badge">{t("craft.flow.chip.progress", { chance: pct(s.progress) })}</span>{/if}
+            {#if s.uses !== null && s.method}<span class="x-badge">{t("craft.flow.chip.uses", { count: num(s.uses) })}</span>{/if}
+            {#if s.cost !== null}<span class="x-badge gold">{t("craft.flow.chip.cost", { cost: money(s.cost) })}</span>{/if}
+            {#if s.kind === "restart" && s.ends_miss}<span class="x-badge red">{t("craft.flow.chip.ends", { chance: pct(s.ends_miss) })}</span>{/if}
+            {#if s.kind === "stop" && s.ends_hit}<span class="x-badge good">{t("craft.flow.chip.ends", { chance: pct(s.ends_hit) })}</span>{/if}
           </span>
         {/if}
         {#if s.kind === "use_until" || s.kind === "foresee"}
@@ -250,7 +252,7 @@
   {/each}
 
   <div class="end goal">
-    <strong>{t("craft.flow.target")}</strong>
+    <span class="x-cap">{t("craft.flow.target")}</span>
     <ul>
       {#each target.stats as m}<li>{m.template}</li>{/each}
     </ul>
@@ -270,60 +272,61 @@
     --rail: var(--primary);
     display: flex;
     flex-direction: column;
-    margin: 6px 0;
-    font-size: var(--fs-xs);
+    margin: 0;
+    font-size: var(--fs-body);
   }
   .approx {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
-    margin: 0 0 6px;
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-2);
   }
   .others {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--gap-2);
     margin: 0;
-    padding: 4px 8px;
+    padding: var(--gap-2) var(--gap-3);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
     border: 1px dashed var(--line-strong);
-    border-radius: var(--radius);
+    border-radius: var(--card-radius);
   }
   .end {
-    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--gap-2) var(--gap-3);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    border-radius: var(--card-radius);
     background: var(--surface-2);
     color: var(--text);
   }
   .end.goal {
-    border-color: var(--success);
-  }
-  .end strong {
-    margin-right: 6px;
-    color: var(--heading-fg);
+    border-color: color-mix(in srgb, var(--good) 60%, transparent);
   }
   .end ul {
     margin: 2px 0 0;
-    padding-left: 16px;
+    padding-left: 18px;
     color: var(--r-magic);
   }
   .sub {
     display: block;
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
   .edge {
     align-self: flex-start;
     width: 0;
     height: 12px;
-    margin-left: 14px;
+    margin-left: 18px;
     border-left: 2px solid var(--rail);
   }
   .row {
     display: flex;
     flex-direction: column;
-    padding-left: calc(var(--depth, 0) * 14px);
+    padding-left: calc(var(--depth, 0) * 12px);
   }
   .row.miss {
     --rail: var(--line-strong);
@@ -336,10 +339,8 @@
     background: var(--surface);
   }
   .branch {
-    margin: 0 0 2px 4px;
-    font-size: var(--fs-2xs);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    margin: 0 0 4px 4px;
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
   .node {
@@ -347,14 +348,19 @@
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    gap: 4px;
+    gap: var(--gap-2);
     width: 100%;
-    padding: 6px 8px;
+    min-height: var(--tap);
+    padding: var(--gap-2) var(--gap-3);
+    font-family: var(--font-ui);
+    font-size: var(--fs-body);
+    font-weight: 400;
+    letter-spacing: 0;
     text-align: left;
     color: var(--text);
-    background: var(--chip-bg);
-    border: 1px solid var(--chip-line);
-    border-radius: var(--radius);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
     border-left: 3px solid var(--rail);
   }
   .node:hover,
@@ -367,23 +373,29 @@
     outline-offset: 2px;
   }
   .node.restart {
-    border-left-color: var(--danger);
+    border-left-color: var(--red);
+    background: var(--red-bg);
+  }
+  .node.restart .name {
+    color: var(--red);
   }
   .node.stop {
-    border-left-color: var(--success);
+    border-left-color: var(--good);
+  }
+  .node.stop .name {
+    color: var(--good);
   }
   .head {
     display: flex;
-    flex-wrap: wrap;
     justify-content: flex-start;
     align-items: center;
-    gap: 4px 6px;
+    gap: var(--gap-2);
   }
   .name {
     flex: 1 1 8em;
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: var(--fs-sm);
+    font-size: var(--fs-body);
   }
   .num {
     margin-right: 2px;
@@ -393,61 +405,57 @@
     color: var(--r-rare);
   }
   .tag {
-    padding: 0 4px;
-    font-size: var(--fs-2xs);
+    flex: none;
+    min-height: 24px;
+    font-size: var(--fs-secondary);
+  }
+  .chev {
+    flex: none;
+    display: inline-grid;
     color: var(--text-muted);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+  }
+  .chips .x-badge {
+    white-space: normal;
   }
   .chips {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 4px;
-  }
-  .chip {
-    padding: 0 5px;
-    color: var(--text-2);
-    background: var(--surface-sunken);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-  }
-  .chip.bad {
-    color: var(--danger);
-    border-color: var(--warn-line);
-  }
-  .chip.good {
-    color: var(--success);
+    gap: var(--gap-1) var(--gap-2);
   }
   .loop {
+    font-size: var(--fs-secondary);
     color: var(--r-rare);
   }
   .detail {
-    margin: 2px 0 0 8px;
-    padding: 6px 8px;
+    margin: var(--gap-1) 0 0 var(--gap-2);
+    padding: var(--gap-2) var(--gap-3);
+    font-size: var(--fs-secondary);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    border-radius: var(--card-radius);
     background: var(--surface-sunken);
-    box-shadow: var(--frame-sm);
   }
   .detail p {
-    margin: 0 0 4px;
+    margin: 0 0 var(--gap-1);
     color: var(--text);
   }
   .detail .aside {
     color: var(--text-muted);
-    font-size: var(--fs-2xs);
   }
   .detail h5 {
-    margin: 6px 0 2px;
-    font-size: var(--fs-xs);
-    color: var(--heading-fg);
+    margin: var(--gap-2) 0 2px;
+    font-family: var(--font-display);
+    font-size: var(--fs-secondary);
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary);
   }
   dl {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 1px 10px;
-    margin: 4px 0;
+    gap: 2px 10px;
+    margin: var(--gap-1) 0;
     color: var(--text-2);
   }
   dt {
@@ -465,10 +473,10 @@
   }
   .pool li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 56px 44px;
+    grid-template-columns: minmax(0, 1fr) 56px 48px;
     align-items: center;
-    gap: 6px;
-    padding: 1px 0;
+    gap: var(--gap-2);
+    padding: 2px 0;
     color: var(--r-magic);
   }
   .pool li:not(.wanted) {

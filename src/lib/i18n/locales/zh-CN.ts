@@ -1651,6 +1651,12 @@ export const zhCN: Catalog = {
   "guide.gear.noPrice": "无价格",
   // ── end chunk C ──
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
+  "craft.target": "目标词缀",
+  "craft.planSettings": "方案设置",
+  "craft.loosenRow": "阶级",
+  "craft.ownedCount": "已勾选：{count}",
+  "craft.ownedAll": "全部",
+  "craft.planInCraft": "制作（在 Craft 中规划）。",
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   "trade.listings.moreMods": "还有 {count} 项",

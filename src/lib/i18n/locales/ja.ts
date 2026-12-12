@@ -1651,6 +1651,12 @@ export const ja: Catalog = {
   "guide.gear.noPrice": "価格なし",
   // ── end chunk C ──
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
+  "craft.target": "目標のMod",
+  "craft.planSettings": "プランの設定",
+  "craft.loosenRow": "ティア",
+  "craft.ownedCount": "選択中：{count}",
+  "craft.ownedAll": "すべて",
+  "craft.planInCraft": "クラフトする（Craftで計画）。",
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   "trade.listings.moreMods": "他 {count} 件",
