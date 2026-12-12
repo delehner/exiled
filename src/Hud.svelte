@@ -6,7 +6,7 @@
   import { gameName } from "./lib/i18n/gameNames.svelte";
   import { iconOf, loadMoney, short } from "./lib/moneyStore.svelte";
   import { APP_ICON } from "./lib/appIcon";
-  import { iconSummary, shortAmount, summary, TOAST_KEYS, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
+  import { iconSummary, shortAmount, summary, TOAST_KEYS, toastGlyph, TREND_GLYPH, TREND_KEYS } from "./lib/hud";
   import type { HudIcon, HudShown } from "./lib/types";
   import GuidePill from "./lib/GuidePill.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
@@ -148,7 +148,7 @@
   </button>
 {:else if view?.kind === "toast"}
   <div class="toast" class:fading class:good={view.toast === "filled" || view.toast === "calibrated" || view.toast === "open_inventory" || view.toast === "values_on" || view.toast === "values_off"}>
-    <span class="g" aria-hidden="true">{view.toast === "filled" || view.toast === "calibrated" ? "✓" : view.toast === "open_inventory" ? "→" : view.toast === "values_on" ? "◉" : view.toast === "values_off" ? "○" : "!"}</span>
+    <span class="g" aria-hidden="true">{toastGlyph(view.toast)}</span>
     <span class="t">{t(TOAST_KEYS[view.toast])}</span>
   </div>
 {:else if view?.kind === "inventory"}
@@ -170,6 +170,13 @@
         </button>
       </span>
     {/each}
+    {#if view.notice}
+      <!-- F10 with the panel open: the icons are drawn again at once, the words over them. -->
+      <div class="notice" aria-hidden="true">
+        <span class="g">{toastGlyph(view.notice)}</span>
+        <span class="t">{t(TOAST_KEYS[view.notice])}</span>
+      </div>
+    {/if}
   </div>
 {:else if view?.kind === "guide"}
   {#key view.id}<GuidePill id={view.id} prompt={view.prompt} {fading} layout={view.layout ?? "horizontal"} unlocked={view.unlocked ?? false} />{/key}
@@ -319,6 +326,32 @@
     height: 100vh;
     transition: opacity 0.25s ease-in;
     animation: in var(--dur) ease-out;
+  }
+  /* F10's "Values: on/off" over the icons (the toast's look), at the top of the equipment;
+     never takes clicks (Rust hit-tests the icons only). */
+  .notice {
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 24px;
+    padding: 0 var(--space-3);
+    white-space: nowrap;
+    pointer-events: none;
+    font-family: var(--font-ui);
+    font-size: var(--fs-sm);
+    color: var(--success);
+    background: var(--ui-surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--ui-radius);
+    box-shadow: var(--frame-sm);
+    animation: in var(--dur) ease-out;
+  }
+  .notice .g {
+    font-weight: 700;
   }
   /* A grid cell or an equipment slot, placed by Rust in percent of the window. */
   .cell {

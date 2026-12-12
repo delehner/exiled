@@ -76,7 +76,7 @@ const MAX_WINDOW_OPS_PER_SEC: u32 = 20;
 const MAX_DRAG_OPS_PER_SEC: u32 = 60;
 
 /// How long each view stays.
-const TOAST_FOR: Duration = Duration::from_millis(2500);
+pub(crate) const TOAST_FOR: Duration = Duration::from_millis(2500);
 const BADGE_FOR: Duration = Duration::from_secs(4);
 /// A price that takes longer (a trade search behind the rate limiter) stops waiting here.
 const LOADING_FOR: Duration = Duration::from_secs(15);
@@ -191,6 +191,9 @@ pub enum View {
     /// only the icons take clicks).
     Inventory {
         icons: Vec<Icon>,
+        /// A hotkey's word drawn over the icons for a moment (the equipped values hotkey's
+        /// "Values: on/off" while the panel is open), so the icons never wait behind a toast.
+        notice: Option<Toast>,
     },
     /// The calibration targets over the game's client area (the window covers it):
     /// `step` 0 asks for the top-left cell, 1 for the bottom-right one.
@@ -700,11 +703,11 @@ pub fn showing(app: &AppHandle) -> Option<Showing> {
 /// grid). No timer: `inventory.rs` hides them when the panel closes. The window lets clicks
 /// through until the page reports where its icons are (`hud_icons_fit`); then only a cursor
 /// on an icon makes it take clicks ([`set_icons_clickable`]).
-pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>) {
+pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>, notice: Option<Toast>) {
     if !crate::lifecycle::shown(app) {
         return;
     }
-    if !set_view(app, View::Inventory { icons }) {
+    if !set_view(app, View::Inventory { icons, notice }) {
         return;
     }
     if let Some(hud) = hud_state(app) {
@@ -1803,9 +1806,11 @@ mod tests {
                 trend: Some(GearTrend::Upgrade),
                 price: None,
             }],
+            notice: Some(Toast::ValuesOn),
         };
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["kind"], "inventory");
+        assert_eq!(json["notice"], "values_on");
         assert_eq!(json["icons"][0]["id"], 7);
         assert_eq!(json["icons"][0]["slot"], serde_json::Value::Null);
         assert_eq!(json["icons"][0]["area"][3], 4.0);

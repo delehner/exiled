@@ -5,7 +5,7 @@
 // &step=<id> (view=guide) &undo=1 (shows the "Desfazer" toast)
 // &picker=1 (view=character: the "Trocar personagem" switcher) &seen=1|new (with &gear=neutral: the
 //   character the log sees) &telemetry=ask (the first-run telemetry question; off otherwise)
-// &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate (view=hud: the mini
+// &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|inventory-values-on|calibrate (view=hud: the mini
 //   HUD at its real size; the pill is drawn in the top-left corner at its own size, as in the app)
 // &layout=vertical &unlocked=1 (a guide pill: the vertical panel, unlocked to move)
 // &state=selected (the hotkey only selected the item) &panel=filters|listings|buy (item view)
@@ -68,7 +68,7 @@ if (view === "hud" && COMMANDS.get_hud && (COMMANDS.get_hud as { view: { kind: s
 // The inventory icons over a stand-in of the game's grid (preview only: the real window is transparent).
 // The window is 12 × 14.65 cells: the equipment (9.65 cells) above the 5 rows of the grid.
 // `&backdrop=<url>` puts a local capture of the panel behind it instead (never committed).
-if (view === "hud" && q.get("hud") === "inventory")
+if (view === "hud" && q.get("hud")?.startsWith("inventory"))
   document.documentElement.style.background = q.get("backdrop")
     ? `url(${JSON.stringify(q.get("backdrop"))}) 0 0 / 100% 100% no-repeat, #13100d`
     : "repeating-linear-gradient(90deg, #3a3026 0 1px, transparent 1px calc(100% / 12)) 0 100% / 100% calc(100% * 5 / 14.65) no-repeat, repeating-linear-gradient(0deg, #3a3026 0 1px, transparent 1px calc(100% / 5)) 0 100% / 100% calc(100% * 5 / 14.65) no-repeat, #13100d";

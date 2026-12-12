@@ -1,5 +1,5 @@
 // The mini HUD's states for the preview:
-// ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|values-on|values-off|inventory|calibrate
+// ?view=hud&hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|values-on|values-off|inventory|inventory-values-on|calibrate
 import type { HudIcon, HudShown, HudView } from "../../../src/lib/types";
 import { GUIDE_VIEWS } from "./activeGuide";
 
@@ -83,6 +83,8 @@ const VIEWS: Record<string, HudView> = {
   "values-on": { kind: "toast", toast: "values_on" },
   "values-off": { kind: "toast", toast: "values_off" },
   inventory: { kind: "inventory", icons: INVENTORY_ICONS },
+  // F10 with the panel open: the icons drawn again at once, "Values: on" over them.
+  "inventory-values-on": { kind: "inventory", icons: INVENTORY_ICONS, notice: "values_on" },
   calibrate: { kind: "calibrate", step: 0 },
   ...GUIDE_VIEWS,
 };
