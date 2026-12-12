@@ -8,6 +8,8 @@
   import Hint from "./Hint.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import type { BuildSummary, Item } from "./types";
+  import { buildForActive } from "./buildLink";
+  import { gear, refreshGear } from "./gear.svelte";
   // The start screen of the Craft tab: what to craft. The last price-checked item (the default
   // when one was just checked), a slot of the imported build, or a custom item built by hand.
   // Choosing only navigates: the plan runs in the Craft view, on its own.
@@ -24,8 +26,9 @@
   const slots = $derived((build?.equipment ?? []).filter((e) => e.item?.rarity !== "unique"));
 
   onMount(() => {
-    invoke<BuildSummary | null>("get_build")
-      .then((b) => (build = b))
+    // Only the active profile's build (change character-profiles).
+    Promise.all([invoke<BuildSummary | null>("get_build"), gear.info ? null : refreshGear()])
+      .then(([b]) => (build = buildForActive(b, gear.info?.active)))
       .catch((e) => console.warn("could not read the build", e))
       .finally(() => (buildRead = true));
   });

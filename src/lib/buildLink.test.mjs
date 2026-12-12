@@ -1,27 +1,39 @@
-// `npm test`: the overlay side of builds per character (change build-per-character).
+// `npm test`: the overlay side of builds per character profile (change character-profiles).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { characterSwitch, sortOffers } from "./buildLink.ts";
+import { buildForActive, sortSources } from "./buildLink.ts";
 
-test("the first reading never prompts", () => {
-  assert.deepEqual(characterSwitch(undefined, "Old_Char", true), { seen: "Old_Char", prompt: false });
-  assert.deepEqual(characterSwitch(undefined, "New_Char", false), { seen: "New_Char", prompt: null });
+const build = (owner) => ({ owner, class_name: "Ranger", level: 90 });
+
+test("the active profile's own build is rendered", () => {
+  const b = build("Fenrir");
+  assert.equal(buildForActive(b, "Fenrir"), b);
 });
 
-test("a new character without a build prompts to import or pick one", () => {
-  assert.deepEqual(characterSwitch("Old_Char", "New_Char", false), { seen: "New_Char", prompt: true });
+test("another profile's build is never rendered", () => {
+  assert.equal(buildForActive(build("Old_Char"), "New_Char"), null);
+  // No active profile (neutral state): nothing, whoever owns the payload.
+  assert.equal(buildForActive(build("Old_Char"), null), null);
+  assert.equal(buildForActive(build("Old_Char"), undefined), null);
+  // A payload without an owner (legacy or global): never shown.
+  assert.equal(buildForActive(build(null), "New_Char"), null);
+  assert.equal(buildForActive({ class_name: "Ranger" }, "New_Char"), null);
+  assert.equal(buildForActive(null, "New_Char"), null);
 });
 
-test("switching back to a character with a build hides the prompt", () => {
-  assert.deepEqual(characterSwitch("New_Char", "Old_Char", true), { seen: "Old_Char", prompt: false });
+test("a switch A → B with a stale A payload still in flight renders nothing", () => {
+  let active = "A";
+  const stale = build("A");
+  assert.equal(buildForActive(stale, active), stale);
+  active = "B";
+  assert.equal(buildForActive(stale, active), null);
+  assert.equal(buildForActive(build("B"), active)?.owner, "B");
 });
 
-test("the same character, or none, leaves the prompt alone", () => {
-  assert.deepEqual(characterSwitch("New_Char", "New_Char", false), { seen: "New_Char", prompt: null });
-  assert.deepEqual(characterSwitch("New_Char", null, false), { seen: null, prompt: null });
-});
-
-test("the migrated (unlinked) build is offered first, then the newest", () => {
-  const o = (id, saved_at, unlinked) => ({ id, label: null, saved_at, characters: [], unlinked });
-  assert.deepEqual(sortOffers([o(1, 10, false), o(2, 1, true), o(3, 20, false)]).map((x) => x.id), [2, 3, 1]);
+test("copy sources: other characters newest first, archived last", () => {
+  const s = (id, saved_at, archived) => ({ id, owner: archived ? null : id, league: null, label: null, saved_at, archived });
+  assert.deepEqual(
+    sortSources([s("a1", 50, true), s("p1", 10, false), s("p2", 20, false), s("a2", 60, true)]).map((x) => x.id),
+    ["p2", "p1", "a2", "a1"],
+  );
 });

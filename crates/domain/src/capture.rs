@@ -43,7 +43,7 @@ pub const CAPTURE_SLOTS: &[&str] = &[
 ];
 
 /// Most characters kept; the oldest capture is dropped past this.
-pub const MAX_CHARACTERS: usize = 24;
+pub const MAX_CHARACTERS: usize = 64;
 
 /// Seconds without a press, a click or a command after which a running capture is
 /// cancelled (the player walked away, or forgot it).
@@ -61,7 +61,7 @@ pub fn panel_alive(beat: u64, now: u64) -> bool {
 }
 
 /// Biggest `gear.json` read; a bigger file is ignored.
-pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Whether a capture last touched at `last` (seconds) is idle at `now`.
 pub fn idle_expired(last: u64, now: u64) -> bool {
@@ -155,7 +155,7 @@ pub struct CapturedItem {
 
 /// The gear captured for one character.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CharacterGear {
+pub struct Profile {
     pub name: String,
     pub class: String,
     pub level: Option<u32>,
@@ -176,9 +176,81 @@ pub struct CharacterGear {
     pub last_area: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_area_level: Option<u32>,
+    /// The league the character plays in (change `character-profiles`): the app's league
+    /// when the profile was made. `None`: unknown (a profile migrated from before profiles),
+    /// adopted by the current league only when the player picks it or the log names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
+    /// The character's own Path of Building build. A new profile has none: never another
+    /// character's (only the explicit "copy a build" action puts one here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<ProfileBuild>,
 }
 
-impl CharacterGear {
+/// A profile's build: the export code (never logged) and a short label for lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileBuild {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Seconds since the Unix epoch when it was imported (or copied).
+    #[serde(default)]
+    pub saved_at: u64,
+}
+
+/// A build kept from before profiles whose owner is not known (or has no profile): on disk,
+/// never shown on its own, reachable only through "copy a build from another character".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchivedBuild {
+    pub id: u32,
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub saved_at: u64,
+    /// The name it was linked to, when it was linked to a character with no record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+/// Which profile: the character's name and its league (`None`: unknown).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ProfileKey {
+    pub name: String,
+    pub league: Option<String>,
+}
+
+impl Profile {
+    pub fn key(&self) -> ProfileKey {
+        ProfileKey {
+            name: self.name.clone(),
+            league: self.league.clone(),
+        }
+    }
+
+    /// Nothing of the player's is on it (no gear, no empty marks, no build): a record the log
+    /// made, which may make room for another.
+    fn is_bare(&self) -> bool {
+        self.slots.is_empty() && self.empty.is_empty() && self.build.is_none()
+    }
+
+    fn new(name: &str, class: &str, level: Option<u32>, league: Option<String>, now: u64) -> Self {
+        Self {
+            name: name.to_owned(),
+            class: class.to_owned(),
+            level,
+            slots: BTreeMap::new(),
+            empty: BTreeSet::new(),
+            updated_at: now,
+            last_area: None,
+            last_area_level: None,
+            league,
+            build: None,
+        }
+    }
+}
+
+impl Profile {
     pub fn id(&self) -> CharacterId {
         CharacterId {
             name: self.name.clone(),
@@ -204,21 +276,41 @@ impl CharacterGear {
     }
 }
 
-/// What `gear.json` holds: every character's capture and the one the Build, Upgrades and
-/// Craft views use.
+/// What `profiles.json` holds (change `character-profiles`): every character profile of the
+/// player (its build and gear), the active one and the archive of builds without an owner.
+/// The one source of truth of "whose data is shown"; there is no global build or gear.
+///
+/// Lookups by name only see the profiles of [`league`](Self::league), the app's current
+/// league (set by the app with [`set_league`](Self::set_league)); `active` is a profile of
+/// that league or none.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct GearStore {
-    /// Name of the active character (the one whose gear is on the build).
+pub struct ProfileStore {
+    /// Format version (1).
+    #[serde(default)]
+    pub version: u32,
+    /// The league the lookups and `active` refer to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
+    /// Name of the active profile in `league` (the one whose build and gear are shown).
     #[serde(default)]
     pub active: Option<String>,
     #[serde(default)]
-    pub characters: Vec<CharacterGear>,
+    pub characters: Vec<Profile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archive: Vec<ArchivedBuild>,
 }
 
-impl GearStore {
+/// The format of `profiles.json` written by this version.
+pub const PROFILES_VERSION: u32 = 1;
+/// Most archived builds kept.
+pub const MAX_ARCHIVE: usize = 32;
+
+impl ProfileStore {
     /// A store read from disk made safe: names and classes as `CharacterId::new` accepts,
-    /// only slots of the walk, no duplicate names, and at most [`MAX_CHARACTERS`] records
-    /// (the least recently updated go first); the active name must have a capture.
+    /// only slots of the walk, no duplicate (name, league), build codes within
+    /// [`crate::build_link::MAX_CODE_BYTES`], at most [`MAX_CHARACTERS`] records (the least
+    /// recently updated go first) and [`MAX_ARCHIVE`] archived builds; the active name must
+    /// be a profile of the store's league.
     pub fn sanitized(mut self) -> Self {
         let mut seen = BTreeSet::new();
         self.characters.retain_mut(|c| {
@@ -231,56 +323,135 @@ impl GearStore {
                 .retain(|slot, _| CAPTURE_SLOTS.contains(&slot.as_str()));
             c.empty
                 .retain(|slot| CAPTURE_SLOTS.contains(&slot.as_str()));
-            seen.insert(c.name.clone())
+            c.league = c.league.take().filter(|l| valid_league(l));
+            if c.build.as_ref().is_some_and(|b| !valid_code(&b.code)) {
+                c.build = None;
+            }
+            seen.insert((c.name.clone(), c.league.clone()))
         });
         self.characters
             .sort_by_key(|c| std::cmp::Reverse(c.updated_at));
         self.characters.truncate(MAX_CHARACTERS);
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|a| !self.characters.iter().any(|c| &c.name == a))
-        {
+        self.league = self.league.take().filter(|l| valid_league(l));
+        if self.active.as_ref().is_some_and(|a| self.pos(a).is_none()) {
             self.active = None;
         }
+        self.archive.retain(|b| valid_code(&b.code));
+        self.archive.truncate(MAX_ARCHIVE);
+        self.version = PROFILES_VERSION;
         self
+    }
+
+    /// Index of `name`'s profile in the store's league.
+    fn pos(&self, name: &str) -> Option<usize> {
+        self.characters
+            .iter()
+            .position(|c| c.name == name && c.league == self.league)
+    }
+
+    fn get_mut(&mut self, name: &str) -> Option<&mut Profile> {
+        let i = self.pos(name)?;
+        self.characters.get_mut(i)
+    }
+
+    /// The app's league changed (or became known): lookups follow it, and an active profile
+    /// of another league is no longer active (a new league means new characters).
+    /// Returns whether the active profile went.
+    pub fn set_league(&mut self, league: Option<&str>) -> bool {
+        let league = league.map(str::to_owned).filter(|l| valid_league(l));
+        if self.league == league {
+            return false;
+        }
+        self.league = league;
+        let gone = self.active.as_ref().is_some_and(|a| self.pos(a).is_none());
+        if gone {
+            self.active = None;
+        }
+        gone
+    }
+
+    /// The profiles of the current league (what the picker and the log's detection know).
+    pub fn roster(&self) -> impl Iterator<Item = &Profile> {
+        self.characters.iter().filter(|c| c.league == self.league)
+    }
+
+    /// The names the log's detection knows as the player's: the league's profiles and the
+    /// league-less ones (a level-up of one of those names adopts it).
+    pub fn known(&self) -> impl Iterator<Item = &Profile> {
+        self.roster().chain(self.unplaced())
+    }
+
+    /// Profiles without a league (migrated from before profiles) while the league is known:
+    /// the picker lists them apart; picking one adopts it.
+    pub fn unplaced(&self) -> impl Iterator<Item = &Profile> {
+        let known = self.league.is_some();
+        self.characters
+            .iter()
+            .filter(move |c| known && c.league.is_none())
+    }
+
+    /// Brings the league-less profile named `name` into the current league, when the current
+    /// league has none of that name. The name is the character's on the realm, so it is the
+    /// same character; a profile of a known league is never moved. `true` when adopted.
+    pub fn adopt(&mut self, name: &str) -> bool {
+        if self.league.is_none() || self.pos(name).is_some() {
+            return false;
+        }
+        let league = self.league.clone();
+        match self
+            .characters
+            .iter_mut()
+            .find(|c| c.name == name && c.league.is_none())
+        {
+            Some(c) => {
+                c.league = league;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Takes `slot` back to what the imported build has: the capture (or the "empty"
     /// mark) is dropped.
     pub fn restore(&mut self, name: &str, slot: &str) {
-        if let Some(c) = self.characters.iter_mut().find(|c| c.name == name) {
+        if let Some(c) = self.get_mut(name) {
             c.slots.remove(slot);
             c.empty.remove(slot);
         }
     }
 
-    pub fn character(&self, name: &str) -> Option<&CharacterGear> {
-        self.characters.iter().find(|c| c.name == name)
+    /// `name`'s profile in the current league.
+    pub fn character(&self, name: &str) -> Option<&Profile> {
+        self.characters.get(self.pos(name)?)
     }
 
-    pub fn active_gear(&self) -> Option<&CharacterGear> {
+    pub fn active_gear(&self) -> Option<&Profile> {
         self.character(self.active.as_deref()?)
     }
 
-    /// The saved character the game log's name and class point at: the exact pair, else
-    /// the same name with another class (the character ascended, so the log now writes the
-    /// ascendancy).
-    pub fn for_log(&self, name: &str, class: &str) -> Option<&CharacterGear> {
-        self.characters
-            .iter()
-            .find(|c| c.name == name && c.class == class)
-            .or_else(|| self.characters.iter().find(|c| c.name == name))
+    /// The key of the active profile.
+    pub fn active_key(&self) -> Option<ProfileKey> {
+        self.active_gear().map(Profile::key)
     }
 
-    /// Makes `name` the active character; `false` when it has no capture.
+    /// The saved character the game log's name and class point at, in the current league:
+    /// the exact pair, else the same name with another class (the character ascended, so the
+    /// log now writes the ascendancy).
+    pub fn for_log(&self, name: &str, class: &str) -> Option<&Profile> {
+        self.roster()
+            .find(|c| c.name == name && c.class == class)
+            .or_else(|| self.roster().find(|c| c.name == name))
+    }
+
+    /// Makes `name` the active profile (`None`: none, the neutral state); `false` when the
+    /// current league has no profile of that name.
     pub fn activate(&mut self, name: Option<&str>) -> bool {
         match name {
             None => {
                 self.active = None;
                 true
             }
-            Some(n) if self.character(n).is_some() => {
+            Some(n) if self.pos(n).is_some() => {
                 self.active = Some(n.to_string());
                 true
             }
@@ -288,11 +459,12 @@ impl GearStore {
         }
     }
 
-    /// The game log named `id` as the player's own character (change `character-from-log`):
-    /// creates its record when there is none (no gear yet), and keeps its class, level and
-    /// last zone current. A record created here never pushes out one with captured gear:
-    /// at [`MAX_CHARACTERS`] the oldest record without gear makes room, else nothing is
-    /// created. `true` when something changed (the caller saves).
+    /// The player's own character `id` was named (by the log's confirmation or the player's
+    /// pick): its profile in the current league is created EMPTY when there is none (or a
+    /// league-less one of that name is adopted), and its class, level and last zone kept
+    /// current. A profile created here never pushes out one with gear or a build: at
+    /// [`MAX_CHARACTERS`] the oldest bare one makes room, else nothing is created. `true`
+    /// when something changed (the caller saves).
     pub fn remember(
         &mut self,
         id: &CharacterId,
@@ -301,8 +473,9 @@ impl GearStore {
         area_level: Option<u32>,
         now: u64,
     ) -> bool {
-        if let Some(c) = self.characters.iter_mut().find(|c| c.name == id.name) {
-            let mut changed = false;
+        let adopted = self.adopt(&id.name);
+        if let Some(c) = self.get_mut(&id.name) {
+            let mut changed = adopted;
             if c.class != id.class {
                 c.class.clone_from(&id.class);
                 changed = true;
@@ -320,61 +493,215 @@ impl GearStore {
             }
             return changed;
         }
-        if self.characters.len() >= MAX_CHARACTERS {
-            let victim = self
-                .characters
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.slots.is_empty() && c.empty.is_empty())
-                .filter(|(_, c)| Some(&c.name) != self.active.as_ref())
-                .min_by_key(|(_, c)| c.updated_at)
-                .map(|(i, _)| i);
-            match victim {
-                Some(i) => {
-                    self.characters.remove(i);
-                }
-                None => return false,
-            }
+        if !self.make_room() {
+            return false;
         }
-        self.characters.push(CharacterGear {
-            name: id.name.clone(),
-            class: id.class.clone(),
-            level,
-            slots: BTreeMap::new(),
-            empty: BTreeSet::new(),
-            updated_at: now,
-            last_area: area.map(str::to_owned),
-            last_area_level: area.and(area_level),
-        });
+        let mut profile = Profile::new(&id.name, &id.class, level, self.league.clone(), now);
+        profile.last_area = area.map(str::to_owned);
+        profile.last_area_level = area.and(area_level);
+        self.characters.push(profile);
         true
     }
 
+    /// What the game log says about who plays, applied to the active profile (the one
+    /// decider of `gear.rs::follow_log`, change `character-profiles`). `true` when the store
+    /// changed (the caller saves).
+    ///
+    /// - [`LogSeen::Proven`]: the log proved the player's own character (a known name's
+    ///   level-up or death, the player's "yes" or pick): its profile is remembered (EMPTY
+    ///   when new) and made active; with no room for it, none is active.
+    /// - [`LogSeen::Unsure`]: a login (or client start) with no proof since: none is active,
+    ///   never the previous character.
+    /// - [`LogSeen::Nothing`]: the player's own pick stays.
+    pub fn follow_log(&mut self, seen: LogSeen<'_>, now: u64) -> bool {
+        match seen {
+            LogSeen::Proven {
+                id,
+                level,
+                area,
+                area_level,
+            } => {
+                let mut changed = self.remember(id, level, area, area_level, now);
+                if self.active.as_deref() != Some(id.name.as_str()) {
+                    if !self.activate(Some(&id.name)) {
+                        self.active = None;
+                    }
+                    changed = true;
+                }
+                changed
+            }
+            LogSeen::Unsure => self.active.take().is_some(),
+            LogSeen::Nothing => false,
+        }
+    }
+
+    /// Frees a place for a new profile when the store is full: the oldest bare one that is
+    /// not active goes. `false` when none can go.
+    fn make_room(&mut self) -> bool {
+        if self.characters.len() < MAX_CHARACTERS {
+            return true;
+        }
+        let active = self.active_key();
+        let victim = self
+            .characters
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.is_bare() && Some(c.key()) != active)
+            .min_by_key(|(_, c)| c.updated_at)
+            .map(|(i, _)| i);
+        match victim {
+            Some(i) => {
+                self.characters.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn forget(&mut self, name: &str) {
-        self.characters.retain(|c| c.name != name);
+        if let Some(i) = self.pos(name) {
+            self.characters.remove(i);
+        }
         if self.active.as_deref() == Some(name) {
             self.active = None;
         }
+    }
+
+    /// The active profile's build (`None`: no active profile, or it has none).
+    pub fn active_build(&self) -> Option<&ProfileBuild> {
+        self.active_gear()?.build.as_ref()
+    }
+
+    /// Sets (or, with `None`, removes) the ACTIVE profile's build. `false` without an
+    /// active profile or with a code that is not acceptable: never another profile's.
+    pub fn set_active_build(&mut self, build: Option<ProfileBuild>) -> bool {
+        if build.as_ref().is_some_and(|b| !valid_code(&b.code)) {
+            return false;
+        }
+        let Some(name) = self.active.clone() else {
+            return false;
+        };
+        match self.get_mut(&name) {
+            Some(c) => {
+                c.build = build;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Sets the label of `key`'s build (decoded later than it was saved).
+    pub fn set_build_label(&mut self, key: &ProfileKey, label: String) {
+        if let Some(b) = self
+            .characters
+            .iter_mut()
+            .find(|c| c.key() == *key)
+            .and_then(|c| c.build.as_mut())
+        {
+            b.label = Some(label);
+        }
+    }
+
+    /// Sets the label of the build behind a [`copy_sources`](Self::copy_sources) id (or the
+    /// same id shape for the active profile), decoded later than it was saved.
+    pub fn set_source_label(&mut self, id: &str, label: String) {
+        match BuildSourceId::decode(id) {
+            Some(BuildSourceId::Profile(key)) => self.set_build_label(&key, label),
+            Some(BuildSourceId::Archive(n)) => {
+                if let Some(b) = self.archive.iter_mut().find(|b| b.id == n) {
+                    b.label = Some(label);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// The builds "Copy a build from another character" lists: every other profile's (any
+    /// league), then the archived ones, newest first. Only on the player's click.
+    pub fn copy_sources(&self) -> Vec<BuildSource> {
+        let active = self.active_key();
+        let mut out: Vec<BuildSource> = self
+            .characters
+            .iter()
+            .filter(|c| Some(c.key()) != active)
+            .filter_map(|c| {
+                let b = c.build.as_ref()?;
+                Some(BuildSource {
+                    id: BuildSourceId::Profile(c.key()).encode(),
+                    owner: Some(c.name.clone()),
+                    league: c.league.clone(),
+                    label: b.label.clone(),
+                    saved_at: b.saved_at,
+                    archived: false,
+                })
+            })
+            .collect();
+        out.sort_by_key(|s| std::cmp::Reverse(s.saved_at));
+        let mut archived: Vec<BuildSource> = self
+            .archive
+            .iter()
+            .map(|b| BuildSource {
+                id: BuildSourceId::Archive(b.id).encode(),
+                owner: b.owner.clone(),
+                league: None,
+                label: b.label.clone(),
+                saved_at: b.saved_at,
+                archived: true,
+            })
+            .collect();
+        archived.sort_by_key(|s| std::cmp::Reverse(s.saved_at));
+        out.extend(archived);
+        out
+    }
+
+    /// The code and label of a [`copy_sources`](Self::copy_sources) entry.
+    pub fn source_build(&self, id: &str) -> Option<ProfileBuild> {
+        match BuildSourceId::decode(id)? {
+            BuildSourceId::Profile(key) => self
+                .characters
+                .iter()
+                .find(|c| c.key() == key)?
+                .build
+                .clone(),
+            BuildSourceId::Archive(n) => {
+                self.archive
+                    .iter()
+                    .find(|b| b.id == n)
+                    .map(|b| ProfileBuild {
+                        code: b.code.clone(),
+                        label: b.label.clone(),
+                        saved_at: b.saved_at,
+                    })
+            }
+        }
+    }
+
+    /// The player's explicit "copy this build to my character": the source's build becomes
+    /// a copy on the ACTIVE profile (dated now). `false` without an active profile or source.
+    pub fn copy_build(&mut self, id: &str, now: u64) -> bool {
+        let Some(mut build) = self.source_build(id) else {
+            return false;
+        };
+        build.saved_at = now;
+        self.set_active_build(Some(build))
     }
 
     /// Applies a finished session: the captured slots replace the character's, the ones
     /// marked empty become empty, and the character becomes the active one. Skipped
     /// slots and a single slot recapture leave everything else as it was.
     pub fn apply(&mut self, done: &SessionResult, level: Option<u32>, now: u64) {
-        let existing = self
-            .characters
-            .iter()
-            .position(|c| c.name == done.character.name);
-        let mut gear = existing
+        self.adopt(&done.character.name);
+        let mut gear = self
+            .pos(&done.character.name)
             .map(|i| self.characters.remove(i))
-            .unwrap_or_else(|| CharacterGear {
-                name: done.character.name.clone(),
-                class: done.character.class.clone(),
-                level,
-                slots: BTreeMap::new(),
-                empty: BTreeSet::new(),
-                updated_at: now,
-                last_area: None,
-                last_area_level: None,
+            .unwrap_or_else(|| {
+                Profile::new(
+                    &done.character.name,
+                    &done.character.class,
+                    level,
+                    self.league.clone(),
+                    now,
+                )
             });
         gear.class.clone_from(&done.character.class);
         if level.is_some() {
@@ -405,15 +732,18 @@ impl GearStore {
         self.active = Some(gear.name.clone());
         self.characters.push(gear);
         while self.characters.len() > MAX_CHARACTERS {
-            // The least recently updated one that is not the active character.
-            let victim = self
-                .characters
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| Some(&c.name) != self.active.as_ref())
-                .min_by_key(|(_, c)| c.updated_at)
-                .map(|(i, _)| i);
-            match victim {
+            // The least recently updated bare one that is not the active character, else
+            // the least recently updated one that is not active.
+            let active = self.active_key();
+            let pick = |bare_only: bool| {
+                self.characters
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| Some(c.key()) != active && (!bare_only || c.is_bare()))
+                    .min_by_key(|(_, c)| c.updated_at)
+                    .map(|(i, _)| i)
+            };
+            match pick(true).or_else(|| pick(false)) {
                 Some(i) => {
                     self.characters.remove(i);
                 }
@@ -421,6 +751,195 @@ impl GearStore {
             }
         }
     }
+
+    /// The characters a [`CharacterSource`] lists (a future GGG account API): each one's
+    /// profile is created (empty) or has its class and level brought up to date, in the
+    /// character's own league. Builds and captured gear are never touched. Returns how many
+    /// profiles changed.
+    pub fn sync_from_source(&mut self, listed: &[SourceCharacter], now: u64) -> usize {
+        let mut changed = 0;
+        for s in listed {
+            let Some(id) = CharacterId::new(&s.name, &s.class) else {
+                continue;
+            };
+            let league = s.league.clone().filter(|l| valid_league(l));
+            if let Some(c) = self
+                .characters
+                .iter_mut()
+                .find(|c| c.name == id.name && c.league == league)
+            {
+                if c.class != id.class || (s.level.is_some() && c.level != s.level) {
+                    c.class.clone_from(&id.class);
+                    if s.level.is_some() {
+                        c.level = s.level;
+                    }
+                    changed += 1;
+                }
+                continue;
+            }
+            if !self.make_room() {
+                break;
+            }
+            self.characters
+                .push(Profile::new(&id.name, &id.class, s.level, league, now));
+            changed += 1;
+        }
+        changed
+    }
+
+    /// The one-time move from the files of before profiles (change `character-profiles`):
+    /// `gear` is the old `gear.json` (its records become league-less profiles), `lib` the
+    /// old `builds.json` and `legacy` the code of the older `build.json`. A build linked to
+    /// a character with a record goes on that profile; the unlinked build, a build linked to
+    /// a name with no record and the old `build.json` go to the archive (kept, never shown
+    /// on their own). No profile is active afterwards: the player or the log says who plays.
+    pub fn migrate(
+        gear: Option<ProfileStore>,
+        lib: Option<&crate::build_link::BuildLibrary>,
+        legacy: Option<String>,
+        now: u64,
+    ) -> Self {
+        let mut store = gear.unwrap_or_default();
+        // The old file had no leagues: every record is league-less.
+        store.league = None;
+        store.active = None;
+        for c in &mut store.characters {
+            c.league = None;
+            c.build = None;
+        }
+        store.archive.clear();
+        let mut store = store.sanitized();
+        let mut archive =
+            |code: String, label: Option<String>, saved_at: u64, owner: Option<String>| {
+                if !valid_code(&code)
+                    || store.archive.iter().any(|b| b.code == code)
+                    || store.archive.len() >= MAX_ARCHIVE
+                {
+                    return;
+                }
+                let id = store.archive.len() as u32;
+                store.archive.push(ArchivedBuild {
+                    id,
+                    code,
+                    label,
+                    saved_at,
+                    owner,
+                });
+            };
+        let mut linked_ids = BTreeSet::new();
+        if let Some(lib) = lib {
+            for (name, id) in &lib.links {
+                let Some(b) = lib.builds.iter().find(|b| b.id == *id) else {
+                    continue;
+                };
+                linked_ids.insert(*id);
+                let build = ProfileBuild {
+                    code: b.code.clone(),
+                    label: b.label.clone(),
+                    saved_at: b.saved_at,
+                };
+                match store.characters.iter_mut().find(|c| c.name == *name) {
+                    Some(c) if valid_code(&build.code) => c.build = Some(build),
+                    Some(_) => {}
+                    None => archive(build.code, build.label, build.saved_at, Some(name.clone())),
+                }
+            }
+            for b in &lib.builds {
+                if !linked_ids.contains(&b.id) {
+                    archive(b.code.clone(), b.label.clone(), b.saved_at, None);
+                }
+            }
+        }
+        if let Some(code) = legacy {
+            archive(code, None, now, None);
+        }
+        store.version = PROFILES_VERSION;
+        store
+    }
+}
+
+/// What the game log says about who plays ([`ProfileStore::follow_log`]).
+#[derive(Debug, Clone, Copy)]
+pub enum LogSeen<'a> {
+    Proven {
+        id: &'a CharacterId,
+        level: Option<u32>,
+        area: Option<&'a str>,
+        area_level: Option<u32>,
+    },
+    Unsure,
+    Nothing,
+}
+
+/// One entry of "Copy a build from another character": who it belongs to (or archived),
+/// the league, the label and when it was saved. `id` is opaque to the overlay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BuildSource {
+    pub id: String,
+    pub owner: Option<String>,
+    pub league: Option<String>,
+    pub label: Option<String>,
+    pub saved_at: u64,
+    pub archived: bool,
+}
+
+enum BuildSourceId {
+    Profile(ProfileKey),
+    Archive(u32),
+}
+
+impl BuildSourceId {
+    /// `p:<league>:<name>` (names have no `:`) or `a:<id>`.
+    fn encode(&self) -> String {
+        match self {
+            Self::Profile(k) => format!("p:{}:{}", k.league.as_deref().unwrap_or(""), k.name),
+            Self::Archive(n) => format!("a:{n}"),
+        }
+    }
+
+    fn decode(id: &str) -> Option<Self> {
+        if let Some(n) = id.strip_prefix("a:") {
+            return n.parse().ok().map(Self::Archive);
+        }
+        let (league, name) = id.strip_prefix("p:")?.rsplit_once(':')?;
+        Some(Self::Profile(ProfileKey {
+            name: name.to_owned(),
+            league: (!league.is_empty()).then(|| league.to_owned()),
+        }))
+    }
+}
+
+/// A character as a source lists it (the shape of GGG's `GET /character/poe2` entries).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceCharacter {
+    pub name: String,
+    pub class: String,
+    pub level: Option<u32>,
+    pub league: Option<String>,
+}
+
+/// Where the player's characters can come from besides the game log and the player's own
+/// pick: GGG's account API (`GET /character/poe2` for the list, the per-character endpoint
+/// for equipment, skills and passives), behind the player's OAuth consent, once GGG opens
+/// app registration again. Not implemented yet; the profile store takes its list through
+/// [`ProfileStore::sync_from_source`].
+pub trait CharacterSource {
+    type Error;
+    /// The account's characters with their league, class and level.
+    fn characters(&self) -> Result<Vec<SourceCharacter>, Self::Error>;
+    /// One character's equipped items by Path of Building slot name.
+    fn equipment(&self, name: &str) -> Result<Vec<(String, Item)>, Self::Error>;
+}
+
+/// A league name as the app keeps it: non-empty, at most 64 chars, no control characters.
+fn valid_league(league: &str) -> bool {
+    !league.trim().is_empty()
+        && league.chars().count() <= 64
+        && !league.chars().any(char::is_control)
+}
+
+fn valid_code(code: &str) -> bool {
+    !code.trim().is_empty() && code.len() <= crate::build_link::MAX_CODE_BYTES
 }
 
 /// Why a press does not count as an item equipped in a slot (change `gear-equipped-only`).
@@ -474,14 +993,14 @@ pub enum UseError {
     Misfit,
 }
 
-impl GearStore {
+impl ProfileStore {
     /// "Use as my current item": puts `item` in `slot` of the active character's gear,
     /// as a one-slot capture does (same record, same date rule). Reads nothing: the item
     /// is the one the last F2 press already copied.
     pub fn use_item(&mut self, slot: &str, item: Item, now: u64) -> Result<(), UseError> {
         let id = self
             .active_gear()
-            .map(CharacterGear::id)
+            .map(Profile::id)
             .ok_or(UseError::NoCharacter)?;
         self.use_item_for(&id, slot, item, now)
     }
@@ -499,14 +1018,14 @@ impl GearStore {
         let slot = capture_slot(at.equipped().ok_or(SaveSkip::NotEquipped)?);
         let id = self
             .active_gear()
-            .map(CharacterGear::id)
+            .map(Profile::id)
             .ok_or(SaveSkip::NoCharacter)?;
         self.use_item_for(&id, slot, item.clone(), now)
             .map_err(|_| SaveSkip::Misfit)?;
         Ok((id.name, slot))
     }
 
-    /// The price of a press that [`GearStore::save_pressed`] saved: goes on `slot` of
+    /// The price of a press that [`ProfileStore::save_pressed`] saved: goes on `slot` of
     /// `name`'s gear only while that slot still holds `item`. `true` when it was set.
     pub fn set_price_of(
         &mut self,
@@ -515,12 +1034,7 @@ impl GearStore {
         item: &Item,
         price: crate::Price,
     ) -> bool {
-        match self
-            .characters
-            .iter_mut()
-            .find(|c| c.name == name)
-            .and_then(|g| g.slots.get_mut(slot))
-        {
+        match self.get_mut(name).and_then(|g| g.slots.get_mut(slot)) {
             Some(c) if c.item == *item => {
                 c.price = Some(price);
                 true
@@ -530,14 +1044,9 @@ impl GearStore {
     }
 
     /// Records the F2 price of the item now in `slot` of `name`'s gear (after
-    /// [`GearStore::use_item_for`] put it there); nothing when the slot is empty.
+    /// [`ProfileStore::use_item_for`] put it there); nothing when the slot is empty.
     pub fn set_price(&mut self, name: &str, slot: &str, price: Option<crate::Price>) {
-        if let Some(c) = self
-            .characters
-            .iter_mut()
-            .find(|c| c.name == name)
-            .and_then(|g| g.slots.get_mut(slot))
-        {
+        if let Some(c) = self.get_mut(name).and_then(|g| g.slots.get_mut(slot)) {
             c.price = price;
         }
     }
@@ -555,7 +1064,7 @@ impl GearStore {
         prices: &[(String, String, item_parser::Rarity, crate::Price)],
         only_missing: bool,
     ) -> usize {
-        let Some(gear) = self.characters.iter_mut().find(|c| c.name == character) else {
+        let Some(gear) = self.get_mut(character) else {
             return 0;
         };
         let mut n = 0;
@@ -638,7 +1147,7 @@ impl BuildTargets {
     }
 }
 
-/// What a finished session hands to [`GearStore::apply`].
+/// What a finished session hands to [`ProfileStore::apply`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionResult {
     pub character: CharacterId,
@@ -1204,7 +1713,7 @@ mod tests {
 
     #[test]
     fn a_finished_walk_is_saved_per_character() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), Some(96), 1_000_000);
         let other = CharacterId::new("Other", "Monk").unwrap();
         store.apply(&walk(other).result().unwrap(), Some(10), 2_000_000);
@@ -1226,7 +1735,7 @@ mod tests {
 
     #[test]
     fn recapturing_one_slot_keeps_the_others() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), Some(96), 1_000_000);
         let mut one = CaptureSession::single(me(), "Helmet");
         one.offer(item("Helmets", "New Hat"));
@@ -1241,7 +1750,7 @@ mod tests {
 
     #[test]
     fn the_log_finds_the_character_even_after_it_ascends() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), None, 1);
         assert!(store.for_log("Testchar", "Witch Hunter").is_some());
         assert!(store.for_log("Testchar", "Mercenary").is_some());
@@ -1250,14 +1759,14 @@ mod tests {
 
     #[test]
     fn the_store_round_trips_and_a_stale_active_name_is_dropped() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), Some(5), 7);
-        let back: GearStore =
+        let back: ProfileStore =
             serde_json::from_str(&serde_json::to_string(&store).unwrap()).unwrap();
         assert_eq!(back, store);
-        let empty: GearStore = serde_json::from_str("{}").unwrap();
+        let empty: ProfileStore = serde_json::from_str("{}").unwrap();
         assert!(empty.characters.is_empty());
-        let ghost: GearStore =
+        let ghost: ProfileStore =
             serde_json::from_str(r#"{"active":"Ghost","characters":[]}"#).unwrap();
         assert_eq!(ghost.sanitized().active, None);
     }
@@ -1266,7 +1775,7 @@ mod tests {
     fn a_record_without_the_newer_fields_still_loads() {
         let old = r#"{"characters":[{"name":"Old","class":"Monk","level":null,
             "slots":{},"updated_at":1}]}"#;
-        let store: GearStore = serde_json::from_str(old).unwrap();
+        let store: ProfileStore = serde_json::from_str(old).unwrap();
         assert_eq!(store.characters.len(), 1);
         assert!(store.characters[0].empty.is_empty());
         assert_eq!(store.active, None);
@@ -1283,7 +1792,7 @@ mod tests {
 
     #[test]
     fn forgetting_the_active_character_clears_it() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), None, 1);
         store.forget("Testchar");
         assert!(store.characters.is_empty());
@@ -1292,7 +1801,7 @@ mod tests {
 
     #[test]
     fn skipping_leaves_the_slot_as_it_is_and_empty_is_explicit() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), None, 1);
         // A second walk that only skips changes nothing.
         let mut s = CaptureSession::full(me());
@@ -1354,7 +1863,7 @@ mod tests {
             {"name":"Bad<name>","class":"Monk","level":5,"slots":{},"updated_at":9},
             {"name":"Good","class":"Witch","slots":{},"updated_at":1},
             {"name":"Noclass","class":"","slots":{},"updated_at":1}]}"#;
-        let store: GearStore = serde_json::from_str(text).unwrap();
+        let store: ProfileStore = serde_json::from_str(text).unwrap();
         let store = store.sanitized();
         assert_eq!(store.characters.len(), 1);
         assert_eq!(store.characters[0].empty.len(), 1);
@@ -1363,7 +1872,7 @@ mod tests {
 
     #[test]
     fn too_many_records_drop_the_oldest_first() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         for i in 0..(MAX_CHARACTERS as u64 + 5) {
             let id = CharacterId::new(&format!("Char{i}"), "Monk").unwrap();
             let mut s = CaptureSession::single(id, "Helmet");
@@ -1375,8 +1884,7 @@ mod tests {
         assert!(store.character("Char4").is_none());
         assert!(store.character("Char5").is_some());
         assert!(store.for_log("Char0", "Monk").is_none());
-        let shuffled = GearStore {
-            active: None,
+        let shuffled = ProfileStore {
             characters: store
                 .characters
                 .iter()
@@ -1388,6 +1896,7 @@ mod tests {
                     c
                 }))
                 .collect(),
+            ..ProfileStore::default()
         };
         let clean = shuffled.sanitized();
         assert_eq!(clean.characters.len(), MAX_CHARACTERS);
@@ -1397,7 +1906,7 @@ mod tests {
     #[test]
     fn using_an_item_writes_the_active_character_and_slot_without_reading() {
         let reads = Cell::new(0);
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         let other = CharacterId::new("Other", "Monk").unwrap();
         store.apply(&walk(me()).result().unwrap(), None, 1);
         store.apply(&walk(other).result().unwrap(), None, 2);
@@ -1434,11 +1943,11 @@ mod tests {
             Err(UseError::Misfit)
         );
         assert_eq!(
-            GearStore::default().use_item("Ring 1", ring.clone(), 1),
+            ProfileStore::default().use_item("Ring 1", ring.clone(), 1),
             Err(UseError::NoCharacter)
         );
         // With no capture at all, naming the character creates its record.
-        let mut fresh = GearStore::default();
+        let mut fresh = ProfileStore::default();
         fresh.use_item_for(&me(), "Ring 1", ring, 9).unwrap();
         assert_eq!(fresh.active.as_deref(), Some("Testchar"));
         assert!(
@@ -1495,7 +2004,7 @@ mod tests {
             listings: None,
             url: None,
         };
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store
             .use_item_for(&me(), "Ring 1", item("Rings", "Storm Loop"), 1)
             .unwrap();
@@ -1551,7 +2060,7 @@ mod tests {
             listings: None,
             url: None,
         };
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store
             .use_item_for(&me(), "Helmet", item("Helmets", "Corpse Visor"), 1)
             .unwrap();
@@ -1655,7 +2164,7 @@ mod tests {
 
     #[test]
     fn a_press_on_an_equipment_slot_saves_to_the_active_character() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), None, 1);
         let ring = item("Rings", "Doom Loop");
         let at = PressPlace::Equipped {
@@ -1691,7 +2200,7 @@ mod tests {
 
     #[test]
     fn a_bag_press_or_an_unknown_place_never_saves() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         store.apply(&walk(me()).result().unwrap(), None, 1);
         let before = store.clone();
         let ring = item("Rings", "Doom Loop");
@@ -1703,7 +2212,7 @@ mod tests {
 
     #[test]
     fn an_equipped_press_without_an_active_character_saves_nothing() {
-        let mut store = GearStore::default();
+        let mut store = ProfileStore::default();
         let at = PressPlace::Equipped {
             slot: EquipSlot::Helmet,
         };

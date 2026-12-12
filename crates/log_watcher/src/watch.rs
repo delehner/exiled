@@ -1,7 +1,7 @@
 //! Tailer + parser + current state, and a background polling thread.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
@@ -38,6 +38,13 @@ pub struct Progress {
     pub source: Option<crate::identity::Source>,
     /// A level-up that may be the player's or a party member's: the overlay asks once.
     pub confirm: Option<crate::identity::Candidate>,
+    /// A login or client start was seen and no character was proven or picked since: the
+    /// app shows the neutral "which character?" state (change `character-profiles`). Set
+    /// through [`crate::Identity::apply_to`].
+    pub unsure: bool,
+    /// A known character the login's first zone points at: the picker's first option only.
+    pub suggestion: Option<String>,
+    pub hint: Option<crate::identity::Hint>,
 }
 
 impl Progress {
@@ -59,7 +66,7 @@ impl Progress {
             | Event::PassiveUnallocated { .. }
             | Event::Death { .. }
             | Event::OtherPlayer { .. } => {}
-            Event::CharacterSelect => {
+            Event::CharacterSelect | Event::ClientOpened => {
                 *self = Progress {
                     switches: self.switches.saturating_add(1),
                     ..Progress::default()
@@ -122,6 +129,29 @@ pub struct Snapshot {
     pub progress: Progress,
 }
 
+/// The longest a watcher waits between two reads of the file (change `character-profiles`:
+/// a new line reaches the app in well under a second even when no change notice comes).
+pub const FALLBACK_POLL: Duration = Duration::from_millis(200);
+
+/// How a [`spawn`]ed watcher waits for the file to change between reads. The default
+/// ([`Sleep`]) just waits; the app plugs in an OS change notice (on Windows, a directory
+/// change notification on the log's folder) that returns as soon as the folder changes.
+/// Either way each read only reads what was appended since the last one.
+pub trait Waiter: Send {
+    /// Returns when the file may have changed, or after `max` at the latest.
+    fn wait(&mut self, max: Duration);
+}
+
+/// Waits the whole `max`: plain polling.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sleep;
+
+impl Waiter for Sleep {
+    fn wait(&mut self, max: Duration) {
+        thread::sleep(max);
+    }
+}
+
 /// Stops the watcher thread when dropped (at the latest one poll interval later; it does
 /// not wait for the thread).
 #[derive(Debug)]
@@ -151,6 +181,29 @@ pub fn spawn_with_events<F, G>(
     path: PathBuf,
     options: TailOptions,
     interval: Duration,
+    on_change: F,
+    on_events: G,
+) -> std::io::Result<WatchHandle>
+where
+    F: FnMut(Snapshot) + Send + 'static,
+    G: FnMut(&[Event], bool) + Send + 'static,
+{
+    spawn_with_waiter(
+        path,
+        options,
+        interval,
+        Box::new(Sleep),
+        on_change,
+        on_events,
+    )
+}
+
+/// Like [`spawn_with_events`], waiting between reads with `waiter` (at most `interval`).
+pub fn spawn_with_waiter<F, G>(
+    path: PathBuf,
+    options: TailOptions,
+    interval: Duration,
+    mut waiter: Box<dyn Waiter>,
     mut on_change: F,
     mut on_events: G,
 ) -> std::io::Result<WatchHandle>
@@ -186,8 +239,9 @@ where
                     on_change(snapshot.clone());
                     last = Some(snapshot);
                 }
-                match stopped.recv_timeout(interval) {
-                    Err(RecvTimeoutError::Timeout) => {}
+                waiter.wait(interval);
+                match stopped.try_recv() {
+                    Err(TryRecvError::Empty) => {}
                     // Handle dropped.
                     _ => break,
                 }

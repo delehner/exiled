@@ -1,3 +1,5 @@
+> **Substituída em parte pela change `character-profiles`** (perfil por personagem e liga em `profiles.json`, sem build "sem personagem", sem oferta automática de builds salvas, estado neutro sem perfil confirmado). Onde esta change contradiz aquela, vale aquela.
+
 ## Why
 
 Bug do Denilson no dia do lançamento do 1.0 (2026-12-11): ele criou outro personagem para o 1.0 e o overlay continuou carregando a build do personagem antigo. A build não ficava atrelada ao personagem: o app guardava um único código em `build.json`, global, e trocar de personagem (pelo log ou à mão) só trocava o equipamento capturado. Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do handbook).

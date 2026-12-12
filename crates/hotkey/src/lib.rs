@@ -36,16 +36,20 @@ pub enum Action {
     /// Show or hide the values of the equipped items (the icons over the inventory's
     /// equipment slots; change `gear-equipped-only`). Nothing is sent to the game.
     GearValues,
+    /// Show the overlay with the character picker open (change `character-profiles`).
+    /// Nothing is sent to the game.
+    PickCharacter,
 }
 
 impl Action {
     /// In the order the settings show them; earlier ones win a duplicate.
-    pub const ALL: [Action; 5] = [
+    pub const ALL: [Action; 6] = [
         Action::PriceCheck,
         Action::ToggleOverlay,
         Action::ClickThrough,
         Action::VendorSearch,
         Action::GearValues,
+        Action::PickCharacter,
     ];
 
     /// Shown to the player (tray, overlay warning, settings).
@@ -56,6 +60,7 @@ impl Action {
             Action::ClickThrough => "click-through",
             Action::VendorSearch => "vendor search",
             Action::GearValues => "show/hide equipped values",
+            Action::PickCharacter => "pick character",
         }
     }
 
@@ -65,7 +70,9 @@ impl Action {
     /// and Exiled Exchange 2 use them for chat commands. The vendor search takes F6 (free in
     /// both, and next to F2-F4); it only registers while its own setting is on. The equipped
     /// values toggle takes F10 (no game binding, not used by those tools, and outside the
-    /// vendor search's first fallback F7).
+    /// vendor search's first fallback F7). The character picker (change
+    /// `character-profiles`) takes Shift+F3, next to show/hide overlay: every free single
+    /// F-row key is already a default or a fallback.
     pub fn default_keys(self) -> &'static str {
         match self {
             Action::PriceCheck => "F2",
@@ -73,6 +80,7 @@ impl Action {
             Action::ClickThrough => "F4",
             Action::VendorSearch => "F6",
             Action::GearValues => "F10",
+            Action::PickCharacter => "Shift+F3",
         }
     }
 
@@ -82,6 +90,7 @@ impl Action {
         match self {
             Action::VendorSearch => &["F7", "F10", "F11"],
             Action::GearValues => &["F11", "F7"],
+            Action::PickCharacter => &["Shift+F4"],
             _ => &[],
         }
     }
@@ -93,7 +102,7 @@ impl Action {
             Action::PriceCheck => Some("Ctrl+D"),
             Action::ToggleOverlay => Some("Ctrl+Shift+D"),
             Action::ClickThrough => Some("Ctrl+Shift+Y"),
-            Action::VendorSearch | Action::GearValues => None,
+            Action::VendorSearch | Action::GearValues | Action::PickCharacter => None,
         }
     }
 }
@@ -116,6 +125,9 @@ pub struct Hotkeys {
     /// Shows or hides the equipped items' values (change `gear-equipped-only`). A file from
     /// before it has no field: the default.
     pub gear_values: Option<String>,
+    /// Opens the character picker (change `character-profiles`). A file from before it has
+    /// no field: the default.
+    pub pick_character: Option<String>,
 }
 
 impl Default for Hotkeys {
@@ -126,6 +138,7 @@ impl Default for Hotkeys {
             click_through: Some(Action::ClickThrough.default_keys().into()),
             vendor_search: Some(Action::VendorSearch.default_keys().into()),
             gear_values: Some(Action::GearValues.default_keys().into()),
+            pick_character: Some(Action::PickCharacter.default_keys().into()),
         }
     }
 }
@@ -171,6 +184,7 @@ impl Hotkeys {
             Action::ClickThrough => self.click_through.as_deref(),
             Action::VendorSearch => self.vendor_search.as_deref(),
             Action::GearValues => self.gear_values.as_deref(),
+            Action::PickCharacter => self.pick_character.as_deref(),
         }
     }
 
@@ -181,6 +195,7 @@ impl Hotkeys {
             Action::ClickThrough => &mut self.click_through,
             Action::VendorSearch => &mut self.vendor_search,
             Action::GearValues => &mut self.gear_values,
+            Action::PickCharacter => &mut self.pick_character,
         };
         *slot = keys;
     }
@@ -368,6 +383,7 @@ mod tests {
             click_through: opt(c),
             vendor_search: Some("F6".into()),
             gear_values: Some("F10".into()),
+            pick_character: Some("Shift+F3".into()),
         }
     }
 
@@ -384,8 +400,20 @@ mod tests {
                 (Action::ClickThrough, "F4".parse().unwrap()),
                 (Action::VendorSearch, "F6".parse().unwrap()),
                 (Action::GearValues, "F10".parse().unwrap()),
+                (Action::PickCharacter, "Shift+F3".parse().unwrap()),
             ]
         );
+    }
+
+    #[test]
+    fn the_pick_character_default_is_free_of_warnings() {
+        for text in std::iter::once(Action::PickCharacter.default_keys())
+            .chain(Action::PickCharacter.fallback_keys().iter().copied())
+        {
+            let shortcut: Shortcut = text.parse().unwrap();
+            assert_eq!(shortcut.rejection(), None, "{text}");
+            assert_eq!(shortcut.warning(), None, "{text}");
+        }
     }
 
     #[test]
@@ -394,7 +422,7 @@ mod tests {
         assert_eq!(hotkeys.registered(true), hotkeys);
         let off = hotkeys.registered(false);
         assert_eq!(off.vendor_search, None);
-        assert_eq!(off.bindings().len(), 4);
+        assert_eq!(off.bindings().len(), 5);
         assert!(
             off.bindings()
                 .iter()
@@ -437,7 +465,8 @@ mod tests {
                 "toggle_overlay": "F3",
                 "click_through": "F4",
                 "vendor_search": "F6",
-                "gear_values": "F10"
+                "gear_values": "F10",
+                "pick_character": "Shift+F3"
             })
         );
         // Missing = default; null = off.
@@ -559,6 +588,7 @@ mod tests {
                 (Action::ClickThrough, "F7".parse().unwrap()),
                 (Action::VendorSearch, "F6".parse().unwrap()),
                 (Action::GearValues, "F10".parse().unwrap()),
+                (Action::PickCharacter, "Shift+F3".parse().unwrap()),
             ]
         );
     }

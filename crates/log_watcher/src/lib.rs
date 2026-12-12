@@ -26,11 +26,12 @@ mod watch;
 
 pub use discover::{candidates, discover, steam_library_paths};
 pub use identity::{
-    Candidate, HELD_MAX, Identity, KnownCharacter, OwnCharacter, Source, Verdict, base_class,
+    Candidate, HELD_MAX, Hint, Identity, KnownCharacter, OwnCharacter, Source, Verdict, base_class,
     pick_class, player_tag, same_base_class, surely_same_base_class,
 };
 pub use parse::{Event, parse_line};
 pub use tail::{TailOptions, Tailer};
 pub use watch::{
-    LogWatcher, Progress, Snapshot, WatchHandle, WatchStatus, spawn, spawn_with_events,
+    FALLBACK_POLL, LogWatcher, Progress, Sleep, Snapshot, Waiter, WatchHandle, WatchStatus, spawn,
+    spawn_with_events, spawn_with_waiter,
 };

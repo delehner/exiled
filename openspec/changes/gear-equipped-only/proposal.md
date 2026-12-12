@@ -1,3 +1,5 @@
+> **Substituída em parte pela change `character-profiles`** (perfil por personagem e liga em `profiles.json`, sem build "sem personagem", sem oferta automática de builds salvas, estado neutro sem perfil confirmado). Onde esta change contradiz aquela, vale aquela.
+
 ## Why
 
 No teste 25 o Denilson relatou: "continua salvando os preços dos itens no inventário, mas a ideia é salvar só os itens equipados!". O equipamento capturado (`gear.json`, Wealth, slots do Build) aceitava qualquer item copiado: a captura guiada guardava o item de qualquer aperto do F2 no slot esperado, só checando a classe, e "Usar como meu item atual" guardava o último item verificado, com o preço dele, viesse da bolsa, do baú ou do vendedor. Nada sabia onde o cursor estava.

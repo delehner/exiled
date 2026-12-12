@@ -13,17 +13,23 @@
 //! (`domain::inventory::press_place`); bag items are priced, never saved. Outside a
 //! capture, a press on an equipment slot saves the item in the active character's slot.
 //!
-//! Saved per character (name and class from the game log, or typed by the player when the
-//! log does not know them) in `gear.json` in the app config dir, local only. The active
-//! character's items are put on the build (`builds::Overlay`), so the Build, Upgrades and
-//! Craft views see them.
+//! Saved per character profile (change `character-profiles`): `profiles.json` in the app
+//! config dir, local only, holds every profile of the player (name and league, class, level,
+//! last zone, captured gear and its own build) and the active one. This file is the ONE
+//! place that decides the active profile: the player's pick (picker, hotkey, Build view),
+//! the game log's confirmation (`log_watcher::Identity`) and a login seen in the log (the
+//! neutral state, no profile). Everything else reads the active profile from here: its items
+//! go on the build (`builds::Overlay`) and its code is the build (`Builds::set_profile`), so
+//! the Build, Upgrades, Craft, Wealth and guide views never see another character's data.
+//! The files of before profiles (`gear.json`, `builds.json`, `build.json`) are migrated
+//! once and kept on disk as `*.migrated`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::capture::{
-    CaptureSession, CharacterGear, CharacterId, GearStore, MAX_FILE_BYTES, Offer, SaveSkip,
+    CaptureSession, CharacterId, LogSeen, MAX_FILE_BYTES, Offer, Profile, ProfileStore, SaveSkip,
     SessionView, commit_press, idle_expired, panel_alive, route_press,
 };
 use domain::inventory::PressPlace;
@@ -33,7 +39,11 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::State;
 use crate::builds::{Overlay, write_atomic};
 
-const FILE: &str = "gear.json";
+const FILE: &str = "profiles.json";
+/// The files of before profiles, migrated once (`ProfileStore::migrate`).
+const OLD_GEAR: &str = "gear.json";
+const OLD_BUILDS: &str = "builds.json";
+const OLD_BUILD: &str = "build.json";
 /// Event with the session's [`SessionView`] (`null` when it ended).
 const SESSION_EVENT: &str = "capture-state";
 /// Event with a short code when a press changed nothing: no item read (`not_item`), the
@@ -55,7 +65,7 @@ pub struct Gear {
 
 #[derive(Default)]
 struct Inner {
-    store: GearStore,
+    store: ProfileStore,
     session: Option<CaptureSession>,
     /// Numbers the snapshots of `store` handed to [`Gear::save`].
     seq: u64,
@@ -67,9 +77,6 @@ struct Inner {
     beat: u64,
     /// Numbers the sessions, so an idle watcher serves only the one it was started for.
     session_id: u64,
-    /// The character the game log named at the last report; the saved gear follows the log
-    /// only when this changes, so a pick by hand survives the reports in between.
-    last_log: Option<(String, String)>,
     /// The recent presses saved from an equipment slot (check id, character, slot), for
     /// their prices when they arrive; the newest last, at most [`PRESSED_KEPT`].
     pressed: Vec<(u64, String, String)>,
@@ -98,35 +105,14 @@ pub enum PressError {
 }
 
 impl Gear {
-    /// Reads `gear.json`; a missing or invalid file is an empty store (logged without its
-    /// content).
+    /// Reads `profiles.json`; without it, migrates the files of before profiles once. A
+    /// missing or invalid file is an empty store (logged without its content).
     pub fn load(config_dir: &Path) -> Self {
         let file = config_dir.join(FILE);
-        let too_big = std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX_FILE_BYTES);
-        let read = if too_big {
-            log::warn!("gear file is too big, ignoring it");
-            Ok(String::new())
-        } else {
-            std::fs::read_to_string(&file)
-        };
-        let store = match read {
-            Ok(text) if too_big || text.is_empty() => GearStore::default(),
-            Ok(text) => match serde_json::from_str::<GearStore>(&text) {
-                Ok(store) => store.sanitized(),
-                Err(e) => {
-                    log::warn!(
-                        "gear file is invalid (line {}, column {}), ignoring it",
-                        e.line(),
-                        e.column()
-                    );
-                    GearStore::default()
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => GearStore::default(),
-            Err(e) => {
-                log::warn!("gear file unreadable, ignoring it: {e}");
-                GearStore::default()
-            }
+        let store = match read_json::<ProfileStore>(&file, "profiles") {
+            Some(store) => store.sanitized(),
+            None if file.exists() => ProfileStore::default(),
+            None => migrate(config_dir, &file),
         };
         Self {
             file,
@@ -253,7 +239,7 @@ impl Gear {
             let id = inner
                 .store
                 .active_gear()
-                .map(CharacterGear::id)
+                .map(Profile::id)
                 .or(who)
                 .or_else(|| log_character(state).map(|(id, _)| id))
                 .ok_or(domain::capture::UseError::NoCharacter)?;
@@ -362,7 +348,7 @@ impl Gear {
     }
 
     /// Puts the trusted prices of a price run of `character`'s captured gear on the items
-    /// it priced (`GearStore::set_run_prices`: per slot and item, so an item changed later
+    /// it priced (`ProfileStore::set_run_prices`: per slot and item, so an item changed later
     /// drops only its own price), and saves when any changed. `only_missing`: only items
     /// without a price (copying a run saved before prices were kept on the items).
     pub(crate) fn record_run_prices(
@@ -391,9 +377,22 @@ impl Gear {
     /// Puts the active character's gear on the build; call after a change of the store
     /// and once at start.
     pub fn push_to_builds(&self, state: &State) {
-        let overlay = overlay_of(lock(&self.inner).store.active_gear());
-        // The build follows the character (change `build-per-character`): its own, or none.
-        if state.builds.set_character(self.active_name()) {
+        if self.sync_league(state) {
+            self.commit();
+        }
+        let (overlay, name, code) = {
+            let inner = lock(&self.inner);
+            let active = inner.store.active_gear();
+            (
+                overlay_of(active),
+                active.map(|c| c.name.clone()),
+                active
+                    .and_then(|c| c.build.as_ref())
+                    .map(|b| b.code.clone()),
+            )
+        };
+        // The build is the active profile's own (change `character-profiles`), or none.
+        if state.builds.set_profile(name, code) {
             crate::builds::after_switch(state, None);
         }
         state.builds.set_overlay(overlay);
@@ -413,7 +412,7 @@ impl Gear {
 
     /// Writes snapshot `seq`, one write at a time; a snapshot older than the last one
     /// written is dropped.
-    fn save(&self, seq: u64, store: &GearStore) {
+    fn save(&self, seq: u64, store: &ProfileStore) {
         let mut written = lock(&self.written);
         if seq <= *written {
             return;
@@ -431,41 +430,43 @@ impl Gear {
         }
     }
 
+    /// The store follows the app's league (`Pricer::current_league`): `true` when anything
+    /// changed (the caller saves). A league without the active profile leaves none active.
+    fn sync_league(&self, state: &State) -> bool {
+        let league = state.pricer.current_league();
+        let mut inner = lock(&self.inner);
+        if inner.store.league == league {
+            return false;
+        }
+        inner.store.set_league(league.as_deref());
+        true
+    }
+
     /// The game log's progress (with the player's own character worked out by
-    /// `log_watcher::Identity`, change `character-from-log`): the named character's record
-    /// is created when missing and kept current (class, level, last zone), and when the
-    /// character is not the one named at the last report, its record becomes the active
-    /// one. Between changes the active character is left alone, so a pick by hand stays.
+    /// `log_watcher::Identity`, changes `character-from-log` and `character-profiles`):
+    /// a character the log proves (a known name's level-up or death, the player's "yes" or
+    /// pick) is remembered (an EMPTY profile when new) and made active; a login or client
+    /// start not followed by a proof leaves NO profile active (the neutral state), so the
+    /// previous character's data is never shown as the current one. With neither (no login
+    /// in what was read), the player's own pick stays.
     pub fn follow_log(&self, app: &AppHandle, progress: &log_watcher::Progress) {
         let state = self.state(app);
-        let named = match (&progress.character, &progress.class) {
-            (Some(name), Some(class)) if !progress.manual => CharacterId::new(name, class),
+        let mut changed = self.sync_league(&state);
+        let proven = match (&progress.character, &progress.class, progress.source) {
+            (Some(name), Some(class), Some(_)) if !progress.manual => CharacterId::new(name, class),
             _ => None,
         };
-        let changed = {
-            let mut inner = lock(&self.inner);
-            let mut changed = named.as_ref().is_some_and(|id| {
-                inner.store.remember(
-                    id,
-                    progress.level,
-                    progress.area.as_deref(),
-                    progress.area_level,
-                    now(),
-                )
-            });
-            let now_named = named.map(|id| (id.name, id.class));
-            if inner.last_log != now_named {
-                inner.last_log.clone_from(&now_named);
-                if let Some((name, class)) = now_named {
-                    let found = inner.store.for_log(&name, &class).map(|c| c.name.clone());
-                    if found.as_deref() != inner.store.active.as_deref() {
-                        inner.store.activate(found.as_deref());
-                        changed = true;
-                    }
-                }
-            }
-            changed
+        let seen = match &proven {
+            Some(id) => LogSeen::Proven {
+                id,
+                level: progress.level,
+                area: progress.area.as_deref(),
+                area_level: progress.area_level,
+            },
+            None if progress.unsure => LogSeen::Unsure,
+            None => LogSeen::Nothing,
         };
+        changed |= lock(&self.inner).store.follow_log(seen, now());
         if changed {
             self.commit();
             self.push_to_builds(&state);
@@ -473,12 +474,134 @@ impl Gear {
         }
     }
 
+    /// Who a pick names: a profile of the league (a league-less one of that name is
+    /// adopted first) with its saved class, else a new character with `class`. Call it
+    /// before telling the log's detection, then [`Gear::pick`].
+    pub fn resolve(
+        &self,
+        app: &AppHandle,
+        name: &str,
+        class: Option<&str>,
+    ) -> Result<CharacterId, String> {
+        let state = self.state(app);
+        if self.sync_league(&state) {
+            self.commit();
+        }
+        let mut inner = lock(&self.inner);
+        let name = name.trim();
+        if inner.store.adopt(name) {
+            drop(inner);
+            self.commit();
+            inner = lock(&self.inner);
+        }
+        let saved = inner.store.character(name).map(|c| c.class.clone());
+        let class = log_watcher::pick_class(saved.as_deref(), class)?;
+        CharacterId::new(name, &class).ok_or_else(|| "invalid character".to_string())
+    }
+
+    /// The player picked character `id` ([`Gear::resolve`]; picker, hotkey, Build view;
+    /// change `character-profiles`): its profile (created EMPTY when new) becomes the
+    /// active one.
+    pub fn pick(
+        &self,
+        app: &AppHandle,
+        id: &CharacterId,
+        level: Option<u32>,
+    ) -> Result<(), String> {
+        let state = self.state(app);
+        {
+            let mut inner = lock(&self.inner);
+            inner.store.remember(id, level, None, None, now());
+            if !inner.store.activate(Some(&id.name)) {
+                return Err("too many characters saved: forget one first".into());
+            }
+        }
+        self.commit();
+        self.push_to_builds(&state);
+        let _ = app.emit(GEAR_EVENT, self.info(&state));
+        Ok(())
+    }
+
+    /// The active profile's build changes (import, copy, removal): `false` without an active
+    /// profile (nothing is saved for nobody). Saves and puts it on the build.
+    pub(crate) fn set_build(
+        &self,
+        state: &State,
+        build: Option<domain::capture::ProfileBuild>,
+    ) -> bool {
+        if !lock(&self.inner).store.set_active_build(build) {
+            return false;
+        }
+        self.commit();
+        self.push_to_builds(state);
+        true
+    }
+
+    /// "Copy a build from another character": the source's build becomes the active
+    /// profile's own copy. `false` without an active profile or that source.
+    pub(crate) fn copy_build(&self, state: &State, id: &str) -> bool {
+        if !lock(&self.inner).store.copy_build(id, now()) {
+            return false;
+        }
+        self.commit();
+        self.push_to_builds(state);
+        true
+    }
+
+    /// What "Copy a build from another character" lists, and the codes of those without a
+    /// label yet (to decode once).
+    pub(crate) fn copy_sources(&self) -> Vec<domain::capture::BuildSource> {
+        lock(&self.inner).store.copy_sources()
+    }
+
+    /// Builds of profiles (and archived ones) without a label: their source id and code.
+    pub(crate) fn unlabelled(&self) -> Vec<(String, String)> {
+        let inner = lock(&self.inner);
+        inner
+            .store
+            .copy_sources()
+            .into_iter()
+            .chain(
+                inner
+                    .store
+                    .active_gear()
+                    .filter(|c| c.build.is_some())
+                    .map(|c| domain::capture::BuildSource {
+                        id: format!("p:{}:{}", c.league.as_deref().unwrap_or(""), c.name),
+                        owner: Some(c.name.clone()),
+                        league: c.league.clone(),
+                        label: c.build.as_ref().and_then(|b| b.label.clone()),
+                        saved_at: 0,
+                        archived: false,
+                    }),
+            )
+            .filter(|s| s.label.is_none())
+            .filter_map(|s| {
+                let code = inner.store.source_build(&s.id)?.code;
+                Some((s.id, code))
+            })
+            .collect()
+    }
+
+    /// Sets the labels decoded for [`Gear::unlabelled`].
+    pub(crate) fn set_labels(&self, labels: Vec<(String, String)>) {
+        if labels.is_empty() {
+            return;
+        }
+        {
+            let mut inner = lock(&self.inner);
+            for (id, label) in labels {
+                inner.store.set_source_label(&id, label);
+            }
+        }
+        self.commit();
+    }
+
     /// The player's known characters, for the log's character detection.
     pub fn roster(&self) -> Vec<log_watcher::KnownCharacter> {
         lock(&self.inner)
             .store
-            .characters
-            .iter()
+            .known()
             .map(|c| log_watcher::KnownCharacter {
                 name: c.name.clone(),
                 class: c.class.clone(),
@@ -502,12 +625,10 @@ impl Gear {
         let log = log_character(state);
         GearInfo {
             active: inner.store.active.clone(),
-            characters: inner
-                .store
-                .characters
-                .iter()
-                .map(CharacterInfo::from)
-                .collect(),
+            league: inner.store.league.clone(),
+            characters: inner.store.roster().map(CharacterInfo::from).collect(),
+            unplaced: inner.store.unplaced().map(CharacterInfo::from).collect(),
+            unsure: log_unsure(state),
             session: inner.session.as_ref().map(CaptureSession::view),
             log_character: log.as_ref().map(|(id, _)| id.clone()),
             log_class: log_class(state),
@@ -517,8 +638,80 @@ impl Gear {
     }
 }
 
+/// Reads a JSON file of ours; `None` when missing, too big or invalid (logged with the
+/// position only: the content may hold build codes).
+fn read_json<T: serde::de::DeserializeOwned>(file: &Path, what: &str) -> Option<T> {
+    if std::fs::metadata(file).is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
+        log::warn!("{what} file is too big, ignoring it");
+        return None;
+    }
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            log::warn!("{what} file unreadable, ignoring it: {e}");
+            return None;
+        }
+    };
+    match serde_json::from_str::<T>(&text) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            log::warn!(
+                "{what} file is invalid (line {}, column {}), ignoring it",
+                e.line(),
+                e.column()
+            );
+            None
+        }
+    }
+}
+
+/// The one-time move to `profiles.json` (change `character-profiles`): the old gear records
+/// become league-less profiles with their linked builds; builds without an owner go to the
+/// archive. The old files are renamed to `*.migrated` (kept) once the new file is written.
+fn migrate(config_dir: &Path, file: &Path) -> ProfileStore {
+    #[derive(serde::Deserialize)]
+    struct OldBuild {
+        code: String,
+    }
+    let old = [OLD_GEAR, OLD_BUILDS, OLD_BUILD].map(|n| config_dir.join(n));
+    if !old.iter().any(|f| f.exists()) {
+        return ProfileStore::default();
+    }
+    let gear = read_json::<ProfileStore>(&old[0], "old gear");
+    let lib = read_json::<domain::build_link::BuildLibrary>(&old[1], "old builds")
+        .map(domain::build_link::BuildLibrary::sanitized);
+    let legacy = read_json::<OldBuild>(&old[2], "old build").map(|b| b.code);
+    let store = ProfileStore::migrate(gear, lib.as_ref(), legacy, now());
+    let text = match serde_json::to_string(&store) {
+        Ok(text) => text,
+        Err(e) => {
+            log::warn!("could not encode the migrated profiles: {e}");
+            return store;
+        }
+    };
+    match write_atomic(file, &text) {
+        Ok(()) => {
+            for f in old.iter().filter(|f| f.exists()) {
+                let mut kept = f.clone().into_os_string();
+                kept.push(".migrated");
+                if let Err(e) = std::fs::rename(f, &kept) {
+                    log::warn!("could not keep the old file aside: {e}");
+                }
+            }
+            log::info!(
+                "migrated to profiles: {} profiles, {} archived builds",
+                store.characters.len(),
+                store.archive.len()
+            );
+        }
+        Err(e) => log::warn!("could not save the migrated profiles, keeping the old files: {e}"),
+    }
+    store
+}
+
 /// The overlay for the active character's gear; `None` without one.
-fn overlay_of(gear: Option<&CharacterGear>) -> Option<Overlay> {
+fn overlay_of(gear: Option<&Profile>) -> Option<Overlay> {
     let g = gear?;
     let items = g.items();
     let empty: Vec<String> = g.empty.iter().cloned().collect();
@@ -539,8 +732,15 @@ fn overlay_of(gear: Option<&CharacterGear>) -> Option<Overlay> {
 /// What the Build view shows about the saved gear and the running capture.
 #[derive(Clone, Serialize)]
 pub struct GearInfo {
+    /// The active profile in `league` (`None`: the neutral "which character?" state).
     active: Option<String>,
+    /// The app's league: the profiles listed are this league's.
+    league: Option<String>,
     characters: Vec<CharacterInfo>,
+    /// Profiles migrated from before profiles, league unknown: picking one adopts it.
+    unplaced: Vec<CharacterInfo>,
+    /// The game log showed a login and nobody was proven or picked since.
+    unsure: bool,
     session: Option<SessionView>,
     /// The character the game log names now, when it does.
     log_character: Option<CharacterId>,
@@ -557,6 +757,8 @@ struct CharacterInfo {
     name: String,
     class: String,
     level: Option<u32>,
+    league: Option<String>,
+    has_build: bool,
     updated_at: u64,
     /// Captured slots and when.
     slots: Vec<SlotInfo>,
@@ -569,12 +771,14 @@ struct SlotInfo {
     captured_at: u64,
 }
 
-impl From<&CharacterGear> for CharacterInfo {
-    fn from(g: &CharacterGear) -> Self {
+impl From<&Profile> for CharacterInfo {
+    fn from(g: &Profile) -> Self {
         Self {
             name: g.name.clone(),
             class: g.class.clone(),
             level: g.level,
+            league: g.league.clone(),
+            has_build: g.build.is_some(),
             updated_at: g.updated_at,
             slots: g
                 .slots
@@ -608,6 +812,14 @@ fn log_character(state: &State) -> Option<(CharacterId, Option<u32>)> {
         CharacterId::new(p.character.as_deref()?, p.class.as_deref()?)?,
         p.level,
     ))
+}
+
+/// The log showed a login and nobody was proven or picked since.
+fn log_unsure(state: &State) -> bool {
+    match state.game_log.status() {
+        crate::game_log::LogStatus::Watching(s) => s.progress.unsure,
+        _ => false,
+    }
 }
 
 /// The class the log or the picker shows while no character is named.
@@ -704,6 +916,10 @@ pub fn get_current_equipment(state: tauri::State<'_, Arc<State>>) -> Vec<build::
 
 #[tauri::command]
 pub fn get_gear(state: tauri::State<'_, Arc<State>>) -> GearInfo {
+    if state.gear.sync_league(&state) {
+        state.gear.commit();
+        state.gear.push_to_builds(&state);
+    }
     state.gear.info(&state)
 }
 
@@ -728,7 +944,7 @@ pub fn capture_start(
             inner
                 .store
                 .active_gear()
-                .map(CharacterGear::id)
+                .map(Profile::id)
                 .ok_or_else(|| "no_character".to_string())?
         }
         _ => log_character(&state)
@@ -912,30 +1128,37 @@ pub fn capture_finish(
     Ok(())
 }
 
-/// Chooses whose gear the build shows (`None`: no captured gear).
+/// The player chooses the active profile (`None`: nobody, the neutral state). The choice is
+/// the source of truth (change `character-profiles`): the game log's detection takes it as
+/// the current character until the next login it sees.
 #[tauri::command]
 pub fn set_active_character(
     app: AppHandle,
     state: tauri::State<'_, Arc<State>>,
     name: Option<String>,
 ) -> Result<(), String> {
-    {
-        let mut inner = lock(&state.gear.inner);
-        if !inner.store.activate(name.as_deref()) {
-            return Err("that character has no captured gear".into());
-        }
+    let Some(name) = name else {
+        lock(&state.gear.inner).store.activate(None);
+        state.game_log.clear_character(&app);
+        state.gear.commit();
+        state.gear.push_to_builds(&state);
+        let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
+        return Ok(());
+    };
+    let id = state.gear.resolve(&app, &name, None)?;
+    if state.gear.record(&id.name).is_none() {
+        return Err("that character has no profile".into());
     }
-    state.gear.commit();
-    state.gear.push_to_builds(&state);
-    let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
-    Ok(())
+    let level = state.gear.record(&id.name).and_then(|(_, l)| l);
+    // The detection first, so a log report in between never undoes the pick.
+    state.game_log.picked(&app, &id.name, &id.class, level);
+    state.gear.pick(&app, &id, level)
 }
 
 /// Deletes a character's captured gear.
 #[tauri::command]
 pub fn forget_character(app: AppHandle, state: tauri::State<'_, Arc<State>>, name: String) {
     lock(&state.gear.inner).store.forget(&name);
-    state.builds.forget_character(&name);
     state.gear.commit();
     state.gear.push_to_builds(&state);
     let _ = app.emit(GEAR_EVENT, state.gear.info(&state));
