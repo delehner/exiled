@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use item_parser::Item;
 use serde::{Deserialize, Serialize};
 
+use crate::inventory::{EquipSlot, PressPlace};
 use crate::slot;
 
 /// Slots the guided flow walks, in order. Flasks and charms come last and are optional
@@ -422,6 +423,48 @@ impl GearStore {
     }
 }
 
+/// Why a press does not count as an item equipped in a slot (change `gear-equipped-only`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotEquipped {
+    /// exiled cannot tell where the cursor was: no calibration for this client size, or
+    /// the game was not in front.
+    Unknown,
+    /// The press was on the bag, off the inventory, or on another equipment slot.
+    Elsewhere,
+}
+
+/// The capture slot an item pressed on equipment slot `slot` goes to: its Path of Building
+/// name. The weapons shown are the active set (I or II: exiled cannot see which), saved as
+/// the main set.
+pub fn capture_slot(slot: EquipSlot) -> &'static str {
+    slot.pob_name()
+}
+
+/// Whether a press at `at` was on capture slot `slot` of the equipment. A weapon swap slot
+/// ("Weapon 1 Swap") takes a press on its weapon's place, which shows the active set.
+pub fn equipped_in(at: PressPlace, slot: &str) -> Result<(), NotEquipped> {
+    match at {
+        PressPlace::Unknown => Err(NotEquipped::Unknown),
+        PressPlace::Equipped { slot: pressed }
+            if pressed.pob_name() == slot.trim_end_matches(" Swap") =>
+        {
+            Ok(())
+        }
+        _ => Err(NotEquipped::Elsewhere),
+    }
+}
+
+/// Why a price-check press did not save its item as gear (change `gear-equipped-only`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveSkip {
+    /// Not pressed on an equipment slot, or exiled cannot tell: nothing said.
+    NotEquipped,
+    /// No active character: the overlay says to pick one.
+    NoCharacter,
+    /// The item's class does not go in the slot it was pressed on.
+    Misfit,
+}
+
 /// Why an item could not be put in a slot of the current gear or as a build target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UseError {
@@ -441,6 +484,49 @@ impl GearStore {
             .map(CharacterGear::id)
             .ok_or(UseError::NoCharacter)?;
         self.use_item_for(&id, slot, item, now)
+    }
+
+    /// A price-check press on an equipment slot (change `gear-equipped-only`): the item
+    /// replaces that slot's item in the ACTIVE character's gear, with no click. Returns the
+    /// character's name and the slot. Never creates a character, and never saves an item
+    /// pressed on the bag, off the inventory, or where exiled cannot tell.
+    pub fn save_pressed(
+        &mut self,
+        at: PressPlace,
+        item: &Item,
+        now: u64,
+    ) -> Result<(String, &'static str), SaveSkip> {
+        let slot = capture_slot(at.equipped().ok_or(SaveSkip::NotEquipped)?);
+        let id = self
+            .active_gear()
+            .map(CharacterGear::id)
+            .ok_or(SaveSkip::NoCharacter)?;
+        self.use_item_for(&id, slot, item.clone(), now)
+            .map_err(|_| SaveSkip::Misfit)?;
+        Ok((id.name, slot))
+    }
+
+    /// The price of a press that [`GearStore::save_pressed`] saved: goes on `slot` of
+    /// `name`'s gear only while that slot still holds `item`. `true` when it was set.
+    pub fn set_price_of(
+        &mut self,
+        name: &str,
+        slot: &str,
+        item: &Item,
+        price: crate::Price,
+    ) -> bool {
+        match self
+            .characters
+            .iter_mut()
+            .find(|c| c.name == name)
+            .and_then(|g| g.slots.get_mut(slot))
+        {
+            Some(c) if c.item == *item => {
+                c.price = Some(price);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Records the F2 price of the item now in `slot` of `name`'s gear (after
@@ -614,6 +700,11 @@ pub enum Offer {
     Mismatch { slot: String },
     /// The press produced no item (not an item, or an unsupported client): same slot.
     NotAnItem,
+    /// The item was not pressed on `slot` of the equipment (the bag, elsewhere, another
+    /// slot), or exiled cannot tell (`uncalibrated`: no calibration for this client size,
+    /// or the game was not in front): nothing stored, same slot (change
+    /// `gear-equipped-only`).
+    NotEquipped { slot: String, uncalibrated: bool },
     /// The session was already finished or cancelled.
     Inactive,
     /// The press failed in a way that says nothing to the player (no text copied at all):
@@ -864,8 +955,12 @@ pub enum Routed<T, E> {
 /// or not a capture is active: the flow never sends or reads anything extra. During a
 /// capture, a read error for which `silent` is true (nothing was copied at all) changes
 /// nothing and says nothing, as outside a capture.
+///
+/// `at` is where the cursor was at the press: a session stores only an item pressed on the
+/// equipment slot it waits for ([`equipped_in`], change `gear-equipped-only`).
 pub fn route_press<E>(
     session: Option<&mut CaptureSession>,
+    at: PressPlace,
     read: impl FnOnce() -> Result<Item, E>,
     silent: impl Fn(&E) -> bool,
 ) -> Routed<Item, E> {
@@ -873,7 +968,16 @@ pub fn route_press<E>(
     match session {
         None => Routed::Hub(parsed),
         Some(session) => Routed::Capture(match parsed {
-            Ok(item) => session.offer(item),
+            Ok(item) => match session.current().map(str::to_string) {
+                Some(slot) => match equipped_in(at, &slot) {
+                    Ok(()) => session.offer(item),
+                    Err(e) => Offer::NotEquipped {
+                        slot,
+                        uncalibrated: e == NotEquipped::Unknown,
+                    },
+                },
+                None => Offer::Inactive,
+            },
             Err(e) if silent(&e) => Offer::Ignored,
             Err(_) if session.is_done() => Offer::Inactive,
             Err(_) => Offer::NotAnItem,
@@ -902,6 +1006,11 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::inventory::{EquipSlot, PressPlace};
+
+    const WEAPON1: PressPlace = PressPlace::Equipped {
+        slot: EquipSlot::Weapon1,
+    };
 
     fn item(class: &str, name: &str) -> Item {
         let text = format!(
@@ -1024,6 +1133,7 @@ mod tests {
         let mut s = CaptureSession::full(me());
         let routed = route_press(
             Some(&mut s),
+            WEAPON1,
             || {
                 reads.set(reads.get() + 1);
                 Ok::<_, ()>(item("Crossbows", "A"))
@@ -1040,6 +1150,7 @@ mod tests {
 
         let routed = route_press::<()>(
             None,
+            PressPlace::Unknown,
             || {
                 reads.set(reads.get() + 1);
                 Ok(item("Crossbows", "A"))
@@ -1053,16 +1164,27 @@ mod tests {
     #[test]
     fn a_press_without_an_item_keeps_the_slot() {
         let mut s = CaptureSession::full(me());
-        let routed = route_press(Some(&mut s), || Err::<Item, _>("not an item"), |_| false);
+        let routed = route_press(
+            Some(&mut s),
+            WEAPON1,
+            || Err::<Item, _>("not an item"),
+            |_| false,
+        );
         assert_eq!(routed, Routed::Capture(Offer::NotAnItem));
         let routed = route_press(
             Some(&mut s),
+            WEAPON1,
             || Err::<Item, _>("no text"),
             |e| *e == "no text",
         );
         assert_eq!(routed, Routed::Capture(Offer::Ignored));
         assert_eq!(s.current(), Some("Weapon 1"));
-        let routed = route_press(None, || Err::<Item, _>("not an item"), |_| false);
+        let routed = route_press(
+            None,
+            PressPlace::Unknown,
+            || Err::<Item, _>("not an item"),
+            |_| false,
+        );
         assert_eq!(routed, Routed::Hub(Err("not an item")));
     }
 
@@ -1284,6 +1406,7 @@ mod tests {
         let mut none = None;
         let routed = route_press(
             none.as_mut(),
+            PressPlace::Unknown,
             || {
                 reads.set(reads.get() + 1);
                 Ok::<_, ()>(item("Rings", "Doom Loop"))
@@ -1472,5 +1595,130 @@ mod tests {
         assert_eq!(gear.slots["Ring 1"].price, Some(price(7.0)));
         // Another character's run never lands here.
         assert_eq!(store.set_run_prices("Someone", &run(1.0), false), 0);
+    }
+
+    #[test]
+    fn a_capture_press_stores_only_an_item_on_the_slot_it_waits_for() {
+        let mut s = CaptureSession::full(me());
+        let read = || Ok::<_, ()>(item("Crossbows", "A"));
+        // On the bag: not stored, the walk waits on the same slot.
+        let routed = route_press(Some(&mut s), PressPlace::Bag, read, |_| false);
+        assert_eq!(
+            routed,
+            Routed::Capture(Offer::NotEquipped {
+                slot: "Weapon 1".into(),
+                uncalibrated: false
+            })
+        );
+        // On another slot, or off the inventory: the same.
+        let helmet = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        for at in [helmet, PressPlace::Elsewhere] {
+            let routed = route_press(Some(&mut s), at, read, |_| false);
+            assert!(matches!(
+                routed,
+                Routed::Capture(Offer::NotEquipped {
+                    uncalibrated: false,
+                    ..
+                })
+            ));
+        }
+        // No calibration (or the game not in front): not stored, and said so.
+        let routed = route_press(Some(&mut s), PressPlace::Unknown, read, |_| false);
+        assert!(matches!(
+            routed,
+            Routed::Capture(Offer::NotEquipped {
+                uncalibrated: true,
+                ..
+            })
+        ));
+        assert_eq!(s.current(), Some("Weapon 1"));
+        assert!(s.partial_result().captured.is_empty());
+        // On its slot: stored.
+        let routed = route_press(Some(&mut s), WEAPON1, read, |_| false);
+        assert!(matches!(routed, Routed::Capture(Offer::Stored { .. })));
+    }
+
+    #[test]
+    fn a_swap_slot_takes_a_press_on_its_weapon() {
+        assert_eq!(equipped_in(WEAPON1, "Weapon 1 Swap"), Ok(()));
+        assert_eq!(
+            equipped_in(WEAPON1, "Weapon 2"),
+            Err(NotEquipped::Elsewhere)
+        );
+        assert_eq!(
+            equipped_in(PressPlace::Unknown, "Weapon 1"),
+            Err(NotEquipped::Unknown)
+        );
+    }
+
+    #[test]
+    fn a_press_on_an_equipment_slot_saves_to_the_active_character() {
+        let mut store = GearStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        let ring = item("Rings", "Doom Loop");
+        let at = PressPlace::Equipped {
+            slot: EquipSlot::Ring2,
+        };
+        assert_eq!(
+            store.save_pressed(at, &ring, 9),
+            Ok(("Testchar".to_string(), "Ring 2"))
+        );
+        let gear = store.active_gear().unwrap();
+        assert_eq!(gear.slots["Ring 2"].item, ring);
+        assert_eq!(gear.slots["Ring 2"].captured_at, 9);
+        // Its price arrives later and goes on that item only.
+        let price = crate::Price {
+            origin: crate::PriceOrigin::Trade,
+            league: Some("Standard".into()),
+            value: 12.0,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            base_value: Some(12.0),
+            listings: None,
+            url: None,
+        };
+        assert!(store.set_price_of("Testchar", "Ring 2", &ring, price.clone()));
+        assert_eq!(
+            store.active_gear().unwrap().slots["Ring 2"].price,
+            Some(price.clone())
+        );
+        let other = item("Rings", "Grim Coil");
+        assert!(!store.set_price_of("Testchar", "Ring 2", &other, price));
+    }
+
+    #[test]
+    fn a_bag_press_or_an_unknown_place_never_saves() {
+        let mut store = GearStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        let before = store.clone();
+        let ring = item("Rings", "Doom Loop");
+        for at in [PressPlace::Bag, PressPlace::Elsewhere, PressPlace::Unknown] {
+            assert_eq!(store.save_pressed(at, &ring, 9), Err(SaveSkip::NotEquipped));
+        }
+        assert_eq!(store, before);
+    }
+
+    #[test]
+    fn an_equipped_press_without_an_active_character_saves_nothing() {
+        let mut store = GearStore::default();
+        let at = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        assert_eq!(
+            store.save_pressed(at, &item("Helmets", "Visor"), 9),
+            Err(SaveSkip::NoCharacter)
+        );
+        assert!(store.characters.is_empty());
+        // A misfit (a ring pressed on the helmet's place) is not saved either.
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        let before = store.clone();
+        assert_eq!(
+            store.save_pressed(at, &item("Rings", "Doom Loop"), 9),
+            Err(SaveSkip::Misfit)
+        );
+        assert_eq!(store, before);
     }
 }

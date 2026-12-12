@@ -18,6 +18,8 @@ export const TOAST_KEYS: Record<HudToast, MessageKey> = {
   not_an_item: "app.price.notAnItem.short",
   calibrated: "hud.toast.calibrated",
   open_inventory: "settings.inventoryCalibrate.waiting",
+  values_on: "hud.toast.valuesOn",
+  values_off: "hud.toast.valuesOff",
 };
 
 export const TREND_KEYS: Record<GearTrend, MessageKey> = {

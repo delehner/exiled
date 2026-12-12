@@ -147,8 +147,8 @@
     {/if}
   </button>
 {:else if view?.kind === "toast"}
-  <div class="toast" class:fading class:good={view.toast === "filled" || view.toast === "calibrated" || view.toast === "open_inventory"}>
-    <span class="g" aria-hidden="true">{view.toast === "filled" || view.toast === "calibrated" ? "✓" : view.toast === "open_inventory" ? "→" : "!"}</span>
+  <div class="toast" class:fading class:good={view.toast === "filled" || view.toast === "calibrated" || view.toast === "open_inventory" || view.toast === "values_on" || view.toast === "values_off"}>
+    <span class="g" aria-hidden="true">{view.toast === "filled" || view.toast === "calibrated" ? "✓" : view.toast === "open_inventory" ? "→" : view.toast === "values_on" ? "◉" : view.toast === "values_off" ? "○" : "!"}</span>
     <span class="t">{t(TOAST_KEYS[view.toast])}</span>
   </div>
 {:else if view?.kind === "inventory"}

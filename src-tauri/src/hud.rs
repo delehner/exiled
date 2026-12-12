@@ -106,6 +106,9 @@ pub enum Toast {
     Calibrated,
     /// A calibration waits for the inventory key.
     OpenInventory,
+    /// The equipped values hotkey turned the values on, or off.
+    ValuesOn,
+    ValuesOff,
 }
 
 /// An amount in a currency unit.

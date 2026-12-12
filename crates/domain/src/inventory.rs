@@ -427,6 +427,66 @@ pub enum ClickSpot {
     Outside,
 }
 
+/// Where the cursor was at a price-check press, for saving gear (change
+/// `gear-equipped-only`): only an item pressed on an equipment slot is equipped.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PressPlace {
+    /// On this equipment slot of a calibrated panel: the item is equipped there.
+    Equipped { slot: EquipSlot },
+    /// On a cell of the bag grid: priced, never saved as gear.
+    Bag,
+    /// Off the inventory (the stash, a vendor, the ground, another window's area).
+    Elsewhere,
+    /// Not known: the game was not in front, no cursor, or no calibration for this client
+    /// size (the default layout is an estimate, so it never decides that an item is
+    /// equipped). Nothing is saved.
+    #[default]
+    Unknown,
+}
+
+impl PressPlace {
+    /// The equipment slot of an equipped press.
+    pub fn equipped(self) -> Option<EquipSlot> {
+        match self {
+            PressPlace::Equipped { slot } => Some(slot),
+            _ => None,
+        }
+    }
+}
+
+/// Where a press at `cursor` was, in the game's client area `client` (both `None` when not
+/// known: the game not in front), with the player's `calibrations`. Only a calibration of
+/// this exact client size counts; without one the place is [`PressPlace::Unknown`].
+pub fn press_place(
+    client: Option<ScreenRect>,
+    cursor: Option<(f64, f64)>,
+    calibrations: &[Calibration],
+) -> PressPlace {
+    let (Some(client), Some((x, y))) = (client, cursor) else {
+        return PressPlace::Unknown;
+    };
+    if !calibrations
+        .iter()
+        .any(|c| c.client_width == client.width && c.client_height == client.height)
+    {
+        return PressPlace::Unknown;
+    }
+    let grid = grid(client, calibrations);
+    match grid.place_at(x, y) {
+        Some(Place::Slot { slot }) => PressPlace::Equipped { slot },
+        Some(Place::Cell(_)) => PressPlace::Bag,
+        None => PressPlace::Elsewhere,
+    }
+}
+
+/// Whether an icon at `place` shows, with the equipped values on or off (the equipped
+/// values hotkey, change `gear-equipped-only`): the bag's icons always show; the equipment
+/// slots' only while the values are on.
+pub fn icon_shows(place: Place, gear_values: bool) -> bool {
+    gear_values || matches!(place, Place::Cell(_))
+}
+
 /// A remembered item at a place (a cell or an equipment slot).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Remembered<T> {
@@ -1307,5 +1367,81 @@ mod tests {
         p.signal(Signal::Enter { alt: false }, t);
         p.reset();
         assert!(!p.is_open() && !p.in_chat(t));
+    }
+
+    /// A calibration of 1920x1080 that matches the default layout's first and last cells.
+    fn calibrated() -> Vec<Calibration> {
+        let c = client(1920, 1080);
+        let g = default_grid(c);
+        let centre = |col: f64, row: f64| {
+            (
+                (g.left + (col + 0.5) * g.cell_width).round() as i32,
+                (g.top + (row + 0.5) * g.cell_height).round() as i32,
+            )
+        };
+        vec![Calibration::from_clicks(c, centre(0.0, 0.0), centre(11.0, 4.0)).unwrap()]
+    }
+
+    fn centre_of(area: Area) -> (f64, f64) {
+        (area.left + area.width / 2.0, area.top + area.height / 2.0)
+    }
+
+    #[test]
+    fn a_press_on_an_equipment_slot_is_equipped_there() {
+        let cal = calibrated();
+        let c = client(1920, 1080);
+        let g = grid(c, &cal);
+        for slot in EquipSlot::ALL {
+            let at = centre_of(g.slot_area(slot));
+            assert_eq!(
+                press_place(Some(c), Some(at), &cal),
+                PressPlace::Equipped { slot },
+                "{slot:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_bag_or_off_the_panel_is_not_equipped() {
+        let cal = calibrated();
+        let c = client(1920, 1080);
+        let g = grid(c, &cal);
+        let cell = centre_of(g.cell_area(Cell { column: 3, row: 2 }));
+        assert_eq!(press_place(Some(c), Some(cell), &cal), PressPlace::Bag);
+        // The stash side of the screen.
+        assert_eq!(
+            press_place(Some(c), Some((300.0, 500.0)), &cal),
+            PressPlace::Elsewhere
+        );
+        assert_eq!(PressPlace::Bag.equipped(), None);
+    }
+
+    #[test]
+    fn without_a_calibration_or_the_game_nothing_is_known() {
+        let c = client(1920, 1080);
+        let g = default_grid(c);
+        let helmet = centre_of(g.slot_area(EquipSlot::Helmet));
+        // The default layout is an estimate: never trusted for gear.
+        assert_eq!(press_place(Some(c), Some(helmet), &[]), PressPlace::Unknown);
+        // A calibration of another client size does not count.
+        let other = calibrated();
+        assert_eq!(
+            press_place(Some(client(2560, 1440)), Some(helmet), &other),
+            PressPlace::Unknown
+        );
+        // The game not in front, or no cursor.
+        assert_eq!(press_place(None, Some(helmet), &other), PressPlace::Unknown);
+        assert_eq!(press_place(Some(c), None, &other), PressPlace::Unknown);
+    }
+
+    #[test]
+    fn the_equipped_values_toggle_hides_only_the_equipment_icons() {
+        let cell = Place::Cell(Cell { column: 0, row: 0 });
+        let slot = Place::Slot {
+            slot: EquipSlot::Helmet,
+        };
+        assert!(icon_shows(cell, true) && icon_shows(slot, true));
+        assert!(icon_shows(cell, false));
+        assert!(!icon_shows(slot, false));
     }
 }

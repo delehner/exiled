@@ -204,6 +204,8 @@
   function onCheck(event: CheckEvent) {
     check = event;
     const first = event.status === "parsed" || !("item" in event);
+    // An F2 press on an equipment slot saves the item as gear (change gear-equipped-only).
+    if (first) gear.press = event.status === "parsed" && !event.stored ? (event.gear ?? null) : null;
     if (first && event.status === "parsed" && event.stored) {
       // A remembered item's stored result (a click on its inventory icon): shown as it was,
       // none of the press's actions run again, so nothing is searched.

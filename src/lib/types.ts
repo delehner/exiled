@@ -205,6 +205,8 @@ export interface Hotkeys {
   click_through: string | null;
   /** Only registered while `Settings.vendor_hotkey` is on. */
   vendor_search: string | null;
+  /** Shows or hides the equipped items' values (change gear-equipped-only). */
+  gear_values: string | null;
 }
 
 export type HotkeyAction = keyof Hotkeys;
@@ -213,6 +215,7 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: MessageKey }[] = [
   { action: "price_check", label: "hotkey.label.priceCheck" },
   { action: "toggle_overlay", label: "hotkey.label.toggleOverlay" },
   { action: "click_through", label: "hotkey.label.clickThrough" },
+  { action: "gear_values", label: "hotkey.label.gearValues" },
 ];
 
 export const DEFAULT_HOTKEYS: Hotkeys = {
@@ -220,6 +223,7 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   toggle_overlay: "F3",
   click_through: "F4",
   vendor_search: "F6",
+  gear_values: "F10",
 };
 
 /** Mirrors hotkey::Problem. */
@@ -270,6 +274,8 @@ export interface Settings {
   f2_opens: F2Opens;
   /** "Inventory icons": arrows and prices on the remembered inventory cells (on by default). */
   inventory_icons: boolean;
+  /** The equipped items' values show; only their hotkey changes it. */
+  show_gear_values: boolean;
   /** "Active guide": short prompts in the mini HUD from the game log (on by default, each category too). */
   active_guide: ActiveGuideSettings;
   /** The game's inventory key, observed only (default `I`). */
@@ -350,6 +356,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vendor_hotkey: false,
   f2_opens: "mini",
   inventory_icons: true,
+  show_gear_values: true,
   active_guide: { enabled: true, zone: true, level: true, reminders: true, maps: true, cooldown_secs: 90 },
   inventory_key: "I",
   inventory_calibration: [],
@@ -457,7 +464,7 @@ export type NoPriceReason = "trade_disabled" | (string & {});
 
 export type CheckEvent =
   /** Copied and parsed. `pricing`: "Check price" ran with the press (automatic); else the item waits for the player's choice. */
-  | { status: "parsed"; item: Item; pricing: boolean; stored?: boolean }
+  | { status: "parsed"; item: Item; pricing: boolean; stored?: boolean; gear?: GearNote }
   | { status: "priced"; item: Item; quote: Quote; base_price?: Quote }
   | { status: "no_price"; item: Item; reason: NoPriceReason; code: ErrorCode | null; search: ItemSearch | null; base_price?: Quote }
   | { status: "not_an_item" }
@@ -793,7 +800,10 @@ export interface HudPrice {
 }
 
 /** `hud::Toast`. */
-export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory";
+export type HudToast = "filled" | "no_build" | "empty" | "failed" | "busy" | "not_game" | "not_an_item" | "calibrated" | "open_inventory" | "values_on" | "values_off";
+
+/** `gear::GearNote`: an F2 press on an equipment slot saved in the active character's gear, or not (no character). */
+export type GearNote = { status: "saved"; slot: string } | { status: "no_character" };
 
 /** `hud::IconCell`: one remembered inventory cell. */
 /** `hud::Icon`: one icon over the inventory panel (a grid cell or an equipment slot). */

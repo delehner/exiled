@@ -8,6 +8,11 @@
 //! asked for instead of the item view. Nothing here sends input, reads the screen or
 //! notices the panel opening: the app says so in the UI, and shows how old each slot is.
 //!
+//! Only an equipped item is saved (change `gear-equipped-only`): a press counts only when
+//! the cursor was on that equipment slot of a calibrated inventory
+//! (`domain::inventory::press_place`); bag items are priced, never saved. Outside a
+//! capture, a press on an equipment slot saves the item in the active character's slot.
+//!
 //! Saved per character (name and class from the game log, or typed by the player when the
 //! log does not know them) in `gear.json` in the app config dir, local only. The active
 //! character's items are put on the build (`builds::Overlay`), so the Build, Upgrades and
@@ -18,9 +23,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::capture::{
-    CaptureSession, CharacterGear, CharacterId, GearStore, MAX_FILE_BYTES, Offer, SessionView,
-    commit_press, idle_expired, panel_alive, route_press,
+    CaptureSession, CharacterGear, CharacterId, GearStore, MAX_FILE_BYTES, Offer, SaveSkip,
+    SessionView, commit_press, idle_expired, panel_alive, route_press,
 };
+use domain::inventory::PressPlace;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -64,6 +70,18 @@ struct Inner {
     /// The character the game log named at the last report; the saved gear follows the log
     /// only when this changes, so a pick by hand survives the reports in between.
     last_log: Option<(String, String)>,
+    /// The last press saved from an equipment slot (check id, character, slot), for its
+    /// price when it arrives.
+    pressed: Option<(u64, String, String)>,
+}
+
+/// What the item view says about a press on an equipment slot (change
+/// `gear-equipped-only`): saved in `slot`, or not saved because no character is active.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum GearNote {
+    Saved { slot: String },
+    NoCharacter,
 }
 
 /// What a press made of: the error of a press that read no item.
@@ -123,6 +141,7 @@ impl Gear {
     pub fn route(
         &self,
         app: &AppHandle,
+        at: PressPlace,
         read: impl FnOnce() -> Result<item_parser::Item, PressError>,
     ) -> domain::capture::Routed<item_parser::Item, PressError> {
         // The read can take a while (the clipboard wait): not under the lock. The session
@@ -133,6 +152,7 @@ impl Gear {
         let not_game = std::cell::Cell::new(false);
         let routed = route_press(
             working.as_mut(),
+            at,
             || {
                 let r = read();
                 not_game.set(matches!(r, Err(PressError::GameNotInFront)));
@@ -170,6 +190,18 @@ impl Gear {
                 }
                 Offer::Inactive => {
                     let _ = app.emit(NOTICE_EVENT, "finished");
+                }
+                // Not pressed on the slot's place in the equipment: nothing stored (change
+                // `gear-equipped-only`).
+                Offer::NotEquipped { uncalibrated, .. } => {
+                    let _ = app.emit(
+                        NOTICE_EVENT,
+                        if *uncalibrated {
+                            "uncalibrated"
+                        } else {
+                            "not_equipped"
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -229,6 +261,65 @@ impl Gear {
         self.push_to_builds(state);
         let _ = app.emit(GEAR_EVENT, self.info(state));
         Ok(())
+    }
+
+    /// A price-check press that went to the item view (change `gear-equipped-only`): an item
+    /// pressed on an equipment slot replaces that slot's item in the active character's gear,
+    /// with no click; anything else saves nothing. The press's price, when it comes, goes
+    /// on the item with [`Gear::price_pressed`]. What the item view says about it.
+    pub fn save_pressed(
+        &self,
+        app: &AppHandle,
+        state: &Arc<State>,
+        at: PressPlace,
+        item: &item_parser::Item,
+        check_id: u64,
+    ) -> Option<GearNote> {
+        let saved = {
+            let mut inner = lock(&self.inner);
+            let saved = inner.store.save_pressed(at, item, now());
+            if let Ok((name, slot)) = &saved {
+                inner.pressed = Some((check_id, name.clone(), (*slot).to_owned()));
+            }
+            saved
+        };
+        match saved {
+            Ok((_, slot)) => {
+                log::info!("gear: the item pressed on {slot} saved to the active character");
+                self.commit();
+                self.push_to_builds(state);
+                let _ = app.emit(GEAR_EVENT, self.info(state));
+                Some(GearNote::Saved {
+                    slot: slot.to_owned(),
+                })
+            }
+            Err(SaveSkip::NoCharacter) => {
+                log::info!("gear: equipped item not saved: no active character");
+                Some(GearNote::NoCharacter)
+            }
+            Err(SaveSkip::Misfit) => {
+                log::info!("gear: equipped item not saved: its class does not fit the slot");
+                None
+            }
+            Err(SaveSkip::NotEquipped) => None,
+        }
+    }
+
+    /// The price of press `check_id` arrived: it goes on the item that press saved, while the
+    /// slot still holds it.
+    pub fn price_pressed(&self, check_id: u64, item: &item_parser::Item, price: domain::Price) {
+        let changed = {
+            let mut inner = lock(&self.inner);
+            match inner.pressed.clone() {
+                Some((id, name, slot)) if id == check_id => {
+                    inner.store.set_price_of(&name, &slot, item, price)
+                }
+                _ => false,
+            }
+        };
+        if changed {
+            self.commit();
+        }
     }
 
     /// The active character's equipped slots, each with the F2 price the item put in it

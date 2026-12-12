@@ -51,6 +51,8 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   "click-through": "hotkey.action.clickThrough",
   vendor_search: "hotkey.action.vendorSearch",
   "vendor search": "hotkey.action.vendorSearch",
+  gear_values: "hotkey.action.gearValues",
+  "show/hide equipped values": "hotkey.action.gearValues",
 };
 
 /** A hotkey action, by id (`price_check`) or by the label Rust sends (`"price check"`). */

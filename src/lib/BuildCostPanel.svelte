@@ -29,6 +29,7 @@
   import BigNumber from "./BigNumber.svelte";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
+  import ConfirmAction from "./ui/ConfirmAction.svelte";
   import Section from "./ui/Section.svelte";
   import Tile from "./ui/Tile.svelte";
   import InfoTip from "./InfoTip.svelte";
@@ -443,6 +444,9 @@
           <IconAction icon="refresh" label={t("gear.recapture")} onclick={() => recapture(chosen.slots[0])} disabled={clickThrough} />
           {#if gear.info?.has_code}
             <IconAction icon="undo" label={t("gear.restore")} onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough} />
+          {:else}
+            <!-- An item saved by mistake (a bag item from before change gear-equipped-only): removed after "Remove?" ✓. -->
+            <ConfirmAction label={t("gear.removeCaptured")} testid="remove-captured" disabled={clickThrough} onconfirm={() => invoke("gear_restore", { slot: chosen.slots[0] })} />
           {/if}
         {/if}
         <IconAction icon="upgrades" label={t("app.tab.upgrades")} onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })} />

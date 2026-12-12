@@ -20,6 +20,7 @@
   import ListingsList from "./ListingsList.svelte";
   import TradeFilterEditor from "./TradeFilterEditor.svelte";
   import WealthStack from "./WealthStack.svelte";
+  import { gear } from "./gear.svelte";
 
   // The item view: what the price-check hotkey copied, and what to do with it. The hotkey
   // only selects the item; each action below is a click (or, when the player turned it on in
@@ -131,6 +132,7 @@
     {#if quote?.icon}<GameIcon url={quote.icon} alt={t("icon.item")} size="40px" />{/if}
     <h2 class="name">{item.name ?? item.base_type}</h2>
     {#if info}<p class="kindchip"><Chip tone="neutral" glyph={info.kind === "unknown" ? "?" : "◆"}>{t(KIND_KEY[info.kind] as never)}</Chip></p>{/if}
+    {#if gear.press}<p class="kindchip" data-testid="gear-saved"><Chip tone={gear.press.status === "saved" ? "ok" : "warn"} glyph={gear.press.status === "saved" ? "✓" : "!"} caps={false}>{gear.press.status === "saved" ? t("hub.gearSaved", { slot: slotName(gear.press.slot) }) : t("hub.gearNoCharacter")}</Chip></p>{/if}
     <p class="meta">
       {#if item.name}<span>{item.base_type}</span>{/if}
       {#if item.item_class}<span>{item.item_class}</span>{/if}
