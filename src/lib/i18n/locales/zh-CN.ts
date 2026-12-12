@@ -1600,6 +1600,34 @@ export const zhCN: Catalog = {
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  "price.median": "中位数",
+  "price.verdict.better": "优于{slot}",
+  "price.ilvl": "物品等级 {level}",
+  "price.stored.hint": "已保存的结果。再次对该物品按 {key} 才能操作。",
+  "price.stored.off": "再次对该物品按 {key}",
+  "price.skipped": "未纳入搜索：{count}",
+  "price.include": "加入",
+  "price.listings": "查看挂单",
+  "price.listingsCount": "查看挂单 · {count}",
+  "price.check": "查询价格",
+  "price.recheck": "重新查询",
+  "price.craft": "制作",
+  "price.compare": "与{slot}比较",
+  "price.ask": "问 AI",
+  "price.use": "用于{slot}",
+  "price.target": "设为构筑目标",
+  "price.empty": "鼠标指向物品 + {key}",
+  "price.recent": "最近",
+  "wealth.count": "清点通货",
+  "wealth.save": "保存数量",
+  "wealth.addCurrency": "添加通货",
+  "wealth.removeCurrency": "移除{name}",
+  "wealth.removed": "已移除{name}",
+  "wealth.deleted": "已删除记录",
+  "wealth.change7d": "{value} · 7天",
+  "wealth.totalOf": "总计 · {scope}",
+  "wealth.equip": "装备",
+  "wealth.byCurrency": "按通货的财富",
   // ── end chunk B ──
   // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
   // ── end chunk C ──

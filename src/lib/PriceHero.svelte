@@ -2,14 +2,13 @@
   import type { Snippet } from "svelte";
   import { t } from "./i18n/index.svelte";
   import Money from "./Money.svelte";
-  import Chip from "./ui/Chip.svelte";
   import Hint from "./Hint.svelte";
   import ListingStrip from "./ListingStrip.svelte";
   import ConfidenceBar from "./ConfidenceBar.svelte";
   import type { Quote } from "./types";
 
-  // The price, big: the median, the strip of the cheapest listings and how much to trust it.
-  // Its own component so the look can be adjusted without touching the item view's logic.
+  // The price card of the Preço tab (change overlay-ia-personagem-hub, B.1): the one big number,
+  // the min–median–max bar and the confidence (trade), and the source with the league on one line.
   let {
     quote,
     points = [],
@@ -56,8 +55,8 @@
   );
 </script>
 
-<div class="hero">
-  <p class="big"><Money amount={quote.value} unit={quote.unit} /></p>
+<div class="x-card hot price">
+  <p class="big" data-testid="price-value"><Money amount={quote.value} unit={quote.unit} /></p>
   {#if trade || (stackable && !pinned) || (!trade && stack > 1)}
     <p class="sub">
       {#if trade}
@@ -70,63 +69,69 @@
       {/if}
     </p>
   {/if}
+
+  {#if trade && quote.low !== null && quote.high !== null}
+    <ListingStrip
+      low={quote.low}
+      high={quote.high}
+      median={quote.value}
+      {points}
+      label={t("quote.spread", { count, low: quote.low.toFixed(1), high: quote.high.toFixed(1), unit: quote.unit })}
+    />
+    <ConfidenceBar {count} />
+  {/if}
 </div>
 
-{#if trade && quote.low !== null && quote.high !== null}
-  <ListingStrip
-    low={quote.low}
-    high={quote.high}
-    median={quote.value}
-    {points}
-    label={t("quote.spread", { count, low: quote.low.toFixed(1), high: quote.high.toFixed(1), unit: quote.unit })}
-  />
-  <ConfidenceBar {count} />
-{/if}
-
 <div class="source">
-  <Chip tone="neutral">{sourceName}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</Chip>
+  <span class="x-sec">{sourceName}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</span>
   <Hint name={t("hub.price.why")}>
     {#if estimate && quote.low !== null && quote.high !== null}<p>{t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}</p>{/if}
     <p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p>
+    {#if trade}<p>{t("hub.confidence.explain")}</p>{/if}
     {#if estimate && quote.ninja_unreachable}<p>{t("quote.ninjaUnreachable")}</p>{/if}
   </Hint>
   {@render extra?.()}
 </div>
 
 <style>
-  .hero {
-    text-align: center;
-    padding: var(--space-2) 0 0;
-    background: radial-gradient(60% 90% at 50% 40%, var(--gold-haze), transparent);
+  .price {
+    display: grid;
+    gap: var(--gap-3);
+    margin: 0;
+    background: radial-gradient(60% 70% at 50% 20%, var(--gold-haze), transparent), linear-gradient(180deg, var(--surface-2), var(--surface));
   }
   .big {
     margin: 0;
+    text-align: center;
     font-family: var(--font-display);
-    font-size: var(--fs-price);
+    font-size: var(--fs-num-xl);
     font-weight: 700;
-    line-height: 1.1;
+    line-height: 1.05;
     font-variant-numeric: lining-nums tabular-nums;
-    letter-spacing: 0.02em;
-    color: var(--r-currency, var(--text));
+    color: var(--primary-strong);
     filter: var(--text-shadow-deep);
   }
   .sub {
-    margin: 2px 0 0;
-    font-size: var(--fs-sm);
+    margin: calc(-1 * var(--gap-2)) 0 0;
+    text-align: center;
+    font-size: var(--fs-body);
     color: var(--text-muted);
   }
   .stack {
     color: var(--text);
   }
   .edited {
-    color: var(--accent);
+    color: var(--amber);
   }
   .source {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
     margin: 0;
+  }
+  .source .x-sec {
+    font-size: var(--fs-body);
   }
 </style>

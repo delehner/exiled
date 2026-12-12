@@ -1600,6 +1600,34 @@ export const es: Catalog = {
   // ── char.* (chunk A: Personagem): new keys of the redesign go here ──
   // ── end chunk A ──
   // ── price.*, wealth.* (chunk B: Preço, Riqueza): new keys of the redesign go here ──
+  "price.median": "mediana",
+  "price.verdict.better": "Mejor que {slot}",
+  "price.ilvl": "iLvl {level}",
+  "price.stored.hint": "Resultado guardado. Pulsa {key} de nuevo sobre el objeto para actuar.",
+  "price.stored.off": "Pulsa {key} de nuevo sobre el objeto",
+  "price.skipped": "Fuera de la búsqueda: {count}",
+  "price.include": "Incluir",
+  "price.listings": "Ver anuncios",
+  "price.listingsCount": "Ver anuncios · {count}",
+  "price.check": "Ver precio",
+  "price.recheck": "Buscar de nuevo",
+  "price.craft": "Craftear",
+  "price.compare": "Comparar con {slot}",
+  "price.ask": "Preguntar a la IA",
+  "price.use": "Usar en {slot}",
+  "price.target": "Objetivo de la build",
+  "price.empty": "Ratón en el objeto + {key}",
+  "price.recent": "Recientes",
+  "wealth.count": "Contar orbes",
+  "wealth.save": "Guardar conteo",
+  "wealth.addCurrency": "Añadir moneda",
+  "wealth.removeCurrency": "Quitar {name}",
+  "wealth.removed": "{name} quitada",
+  "wealth.deleted": "Registro borrado",
+  "wealth.change7d": "{value} · 7d",
+  "wealth.totalOf": "Total · {scope}",
+  "wealth.equip": "Equipo",
+  "wealth.byCurrency": "Riqueza por moneda",
   // ── end chunk B ──
   // ── guide.*, settings.* (chunk C: Guia, Ajustes): new keys of the redesign go here ──
   // ── end chunk C ──

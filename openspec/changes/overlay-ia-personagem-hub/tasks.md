@@ -26,13 +26,13 @@ Arquivos do bloco A (só ele edita): `src/App.svelte`, `src/lib/shell/**`, `src/
 
 Arquivos do bloco B (só ele edita): `src/lib/tabs/PriceTab.svelte`, `src/lib/tabs/WealthTab.svelte`, `src/lib/ItemHub.svelte`, `KindActions.svelte`, `PriceHero.svelte`, `PricePin.svelte`, `ConfidenceBar.svelte`, `ListingStrip.svelte`, `ListingsList.svelte` (o `CraftPanel` também o usa: manter as props), `TradeFilterEditor.svelte`, `WealthStack.svelte`, `WealthPanel.svelte`, `itemHubStore.svelte.ts`, `listingText.ts`, `searchResult.ts`, `searchError.ts`, `wealthScope.ts` (e os `*.test.mjs` deles), arquivos novos em `src/lib/price/` e `src/lib/wealth/`, `design/preview/mock/chunk-priceWealth.ts`, o grupo B do `scripts/monkey.mjs`; nos catálogos, o bloco `price.*, wealth.*` e as chaves existentes `hub.*`, `quote.*`, `trade.*`, `kind.*`, `pin.*`, `verdict.*`, `wealth.*`, `money.*`, `range.*`, `bar.*`, e as chaves do Preço que ainda moram em `app.*` (`app.price.*`, `app.item.*`, `app.askPrompt`, `app.askAssistant`, `app.compareTo`, `app.compareToMy`, `app.itemActions`).
 
-- [ ] B.1 Resultado: nome, base, iLvl; preço em destaque (56 px) com faixa e confiança; liga numa linha
-- [ ] B.2 Veredito "Melhor que <slot> +ganho" (ou pior/igual) para a build ativa, com o porquê
-- [ ] B.3 Botão principal "Ver anúncios · N"; ações rotuladas Filtros, Craftar, "Usar no <slot>"; mod fora da busca com "incluir"
-- [ ] B.4 Preço vazio: "Mouse no item + F2" e os itens recentes, que reabrem o resultado guardado sem nova busca; num resultado reaberto, as ações que leem `last_check` ficam desabilitadas (ver design.md)
-- [ ] B.5 Riqueza: escopo rotulado (Liga / <personagem>, sem personagem só Liga), unidade rotulada, total com variação de 7 dias, gráfico, só as moedas que ele tem + "Adicionar moeda", tudo numa unidade, botão principal "Contar moedas"
-- [ ] B.6 `offerUndo` ao remover moeda ou contagem
-- [ ] B.7 Preview e monkey das telas novas; textos nos 7 catálogos
+- [x] B.1 Resultado: nome, base, iLvl; preço em destaque (56 px) com faixa e confiança; liga numa linha
+- [x] B.2 Veredito "Melhor que <slot> +ganho" (ou pior/igual) para a build ativa, com o porquê
+- [x] B.3 Botão principal "Ver anúncios · N"; ações rotuladas Filtros, Craftar, "Usar no <slot>"; mod fora da busca com "incluir"
+- [x] B.4 Preço vazio: "Mouse no item + F2" e os itens recentes, que reabrem o resultado guardado sem nova busca; num resultado reaberto, as ações que leem `last_check` ficam desabilitadas (ver design.md)
+- [x] B.5 Riqueza: escopo rotulado (Liga / <personagem>, sem personagem só Liga), unidade rotulada, total com variação de 7 dias, gráfico, só as moedas que ele tem + "Adicionar moeda", tudo numa unidade, botão principal "Contar moedas"
+- [x] B.6 `offerUndo` ao remover moeda ou contagem
+- [x] B.7 Preview e monkey das telas novas; textos nos 7 catálogos
 
 ## C. Guia + Ajustes
 

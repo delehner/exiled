@@ -7,7 +7,7 @@
   import { t } from "./i18n/index.svelte";
   import { slotName } from "./i18n/names";
   import Chip from "./ui/Chip.svelte";
-  import IconAction from "./ui/IconAction.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import Hint from "./Hint.svelte";
   import { CLASS_SUGGESTIONS } from "./classes";
   import { gear, activeCharacter } from "./gear.svelte";
@@ -90,23 +90,27 @@
 </script>
 
 {#if has("use_as_current") || has("set_build_target")}
-  <section class="kind row" aria-label={t("kind.useTitle")}>
-    <select id="kind-slot" bind:value={slot} aria-label={t("kind.slot")}>
-      {#each info.slots as s (s)}<option value={s}>{slotName(s)}</option>{/each}
-    </select>
+  <section class="use" aria-label={t("kind.useTitle")}>
+    {#if info.slots.length > 1}
+      <select id="kind-slot" bind:value={slot} aria-label={t("kind.slot")}>
+        {#each info.slots as s (s)}<option value={s}>{slotName(s)}</option>{/each}
+      </select>
+    {/if}
     {#if has("use_as_current")}
-      {@const label = t("kind.useAsCurrent")}
-      <IconAction icon="check" {label} disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))} />
+      <button class="x-chip" type="button" title={t("kind.useAsCurrent")} disabled={clickThrough || !slot} onclick={() => run("use_as_current", { slot, name: null, class: null }, t("kind.usedAsCurrent", { slot: slotName(slot) }))}
+        ><LucideIcon name="arrow-down-to-line" size={18} />{t("price.use", { slot: slotName(slot) })}</button
+      >
     {/if}
     {#if has("set_build_target")}
-      {@const label = t("kind.setTarget")}
-      <IconAction icon="build" {label} disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))} />
+      <button class="x-chip" type="button" title={t("kind.setTarget")} disabled={clickThrough || !slot} onclick={() => run("set_build_target", { slot }, t("kind.targetSet", { slot: slotName(slot) }))}
+        ><LucideIcon name="flag" size={18} />{t("price.target")}</button
+      >
     {/if}
     {#if overridden.includes(slot)}
-      {@const label = t("kind.restoreTarget")}
-      <IconAction icon="undo" {label} disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))} />
+      <button class="x-chip" type="button" disabled={clickThrough} onclick={() => run("restore_build_target", { slot }, t("kind.targetRestored", { slot: slotName(slot) }))}
+        ><LucideIcon name="undo-2" size={18} />{t("kind.restoreTarget")}</button
+      >
     {/if}
-    <Hint name={t("kind.useTitle")}><p>{t("kind.useAsCurrent")}</p><p>{t("kind.setTarget")}</p></Hint>
   </section>
 {/if}
 
@@ -184,6 +188,20 @@
 {#if error}<p class="row" role="alert"><Chip tone="error" glyph="!" caps={false}>{error}</Chip></p>{/if}
 
 <style>
+  .use {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  .use .x-chip {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
+  .use select {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
   .kind {
     display: grid;
     gap: var(--space-2);
