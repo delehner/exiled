@@ -60,11 +60,12 @@
   $effect(() => {
     invoke<Settings>("get_settings")
       .then((s) => {
-        settings = s;
+        // The backend moved an ended league back to automatic (either reply may come first).
+        settings = endedLeague && s.league?.toLowerCase() === endedLeague.toLowerCase() ? { ...s, league: null } : s;
         rangeInput = s.trade_range_pct;
         logPathInput = s.log_path ?? "";
-        leagueInput = s.league ?? "";
-        onchange?.(s);
+        leagueInput = settings.league ?? "";
+        onchange?.(settings);
       })
       .catch((e: unknown) => (error = t("settings.loadFailed", { reason: errorText(e) })))
       .finally(() => (loaded = true));

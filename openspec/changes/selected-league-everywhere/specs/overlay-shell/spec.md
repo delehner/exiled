@@ -106,6 +106,11 @@ Código: `crates/pricing/src/lib.rs` (`retire_ended_league`), `src-tauri/src/lea
 - **WHEN** o jogador escolhe HC Conquerors of Wraeclast ou Standard
 - **THEN** essa liga continua sendo usada
 
+#### Scenario: Liga nova depois da lista guardada
+
+- **WHEN** a lista do trade guardada é de antes de uma liga começar e o jogador escolhe essa liga
+- **THEN** o app busca a lista de novo antes de achar que a liga terminou, e a liga escolhida continua valendo
+
 #### Scenario: Liga termina com o app aberto
 
 - **WHEN** a liga escolhida sai da lista do site de trade e uma busca volta 400 "Invalid query"

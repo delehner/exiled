@@ -599,6 +599,12 @@ impl Pricer {
         }
         *current = league;
         drop(current);
+        self.league_changed();
+        true
+    }
+
+    /// What a league change resets: the next lookup uses only the new league.
+    fn league_changed(&self) {
         *lock(&self.ended) = None;
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -606,7 +612,6 @@ impl Pricer {
         *lock(&self.scout_failed_at) = None;
         *lock(&self.league_next_check) = None;
         *lock(&self.detected) = None;
-        true
     }
 
     /// The league the player had set until the trade site stopped listing it: the setting
@@ -623,14 +628,34 @@ impl Pricer {
     /// not answer yet) nothing changes. No request.
     fn retire_ended_league(&self) -> Option<String> {
         let set = self.league_setting()?;
-        let trade = lock(&self.leagues).trade.clone()?;
-        if trade.is_empty() || trade.iter().any(|l| l.eq_ignore_ascii_case(&set)) {
+        if !self.trade_lacks(&set) {
             return None;
         }
+        // Compared and cleared under the lock: a league the player sets meanwhile stays.
+        let mut current = self
+            .league
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if current.as_deref() != Some(set.as_str()) {
+            return None;
+        }
+        *current = None;
+        drop(current);
+        self.league_changed();
         log::info!("league {set} is not on the trade site's list: back to the current league");
-        self.set_league(None);
         *lock(&self.ended) = Some(set.clone());
         Some(set)
+    }
+
+    /// The trade site's last list is known, has leagues, and lacks `league`. A private
+    /// league (`(PL…)`, never in the picker's list) is never taken as ended.
+    fn trade_lacks(&self, league: &str) -> bool {
+        if leagues::is_excluded(league) {
+            return false;
+        }
+        lock(&self.leagues).trade.as_ref().is_some_and(|list| {
+            !list.is_empty() && !list.iter().any(|l| l.eq_ignore_ascii_case(league))
+        })
     }
 
     /// Test helper: the trade site's league list as if it had been fetched.
@@ -643,12 +668,22 @@ impl Pricer {
     /// once when there is none yet (one request under its own policy), then
     /// [`Pricer::retire_ended_league`]. The automatic league comes from running leagues
     /// only, so it needs no check.
-    async fn check_trade_league(&self) {
-        if self.league_setting().is_some()
-            && lock(&self.leagues).trade.is_none()
-            && let Ok(list) = self.rare.leagues().await
-        {
-            lock(&self.leagues).trade = Some(Arc::new(list));
+    ///
+    /// A list fetched before the league was set may predate it (a league that just
+    /// started), so a league missing from it is only taken as ended after a fresh fetch;
+    /// when that fails nothing changes. `fetch_missing`: fetch a list when there is none
+    /// (only where a trade search follows).
+    async fn check_trade_league(&self, fetch_missing: bool) {
+        let Some(set) = self.league_setting() else {
+            return;
+        };
+        let known = lock(&self.leagues).trade.is_some();
+        if (known && !self.trade_lacks(&set)) || (!known && !fetch_missing) {
+            return;
+        }
+        match self.rare.leagues().await {
+            Ok(list) => lock(&self.leagues).trade = Some(Arc::new(list)),
+            Err(_) => return,
         }
         self.retire_ended_league();
     }
@@ -1045,7 +1080,7 @@ impl Pricer {
         search: RareSearch<'_>,
         options: RareOptions,
     ) -> Result<ListingsPage, Error> {
-        self.check_trade_league().await;
+        self.check_trade_league(true).await;
         let snapshot = self.rates().await;
         let league = self.league(snapshot.as_deref()).ok_or(Error::NoLeague)?;
         let page = self
@@ -1096,7 +1131,7 @@ impl Pricer {
         search: RareSearch<'_>,
         options: RareOptions,
     ) -> Result<Quote, Error> {
-        self.check_trade_league().await;
+        self.check_trade_league(true).await;
         let snapshot = self.rates().await;
         let league = self.league(snapshot.as_deref()).ok_or(Error::NoLeague)?;
         let quote = self
@@ -2311,6 +2346,32 @@ mod tests {
         assert_eq!(trade.count("/api/trade2/search/poe2/Forbidden%20Rites"), 0);
         assert_eq!(pricer.league_setting(), None);
         assert_eq!(pricer.ended_league().as_deref(), Some("Forbidden Rites"));
+    }
+
+    /// A league that started after the cached trade list (launch day) is not taken as
+    /// ended: the list is fetched again first, and the league the player set stays.
+    #[tokio::test]
+    async fn a_league_newer_than_the_cached_list_is_kept() {
+        let trade = trade_refusing(std::sync::Arc::default());
+        let pricer = trade_pricer(&trade);
+        pricer.seed_trade_leagues(&["Standard", "Hardcore"]);
+        pricer.set_league(Some("Conquerors of Wraeclast".into()));
+        let _ = pricer.price_rare(&item(RING), RareOptions::default()).await;
+        assert_eq!(
+            pricer.league_setting().as_deref(),
+            Some("Conquerors of Wraeclast")
+        );
+        assert_eq!(pricer.ended_league(), None);
+        // Once before the search, once to explain the fake site's refusal.
+        assert_eq!(trade.count(TRADE_PATH), 2);
+
+        // A private league typed by hand is never taken as ended.
+        pricer.set_league(Some("My Race (PL12345)".into()));
+        let _ = pricer.price_rare(&item(RING), RareOptions::default()).await;
+        assert_eq!(
+            pricer.league_setting().as_deref(),
+            Some("My Race (PL12345)")
+        );
     }
 
     /// A league that ends while the app runs: the site's bare "Invalid query" is told as
