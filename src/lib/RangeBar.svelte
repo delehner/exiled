@@ -52,7 +52,7 @@
 <style>
   .rng {
     position: relative;
-    height: 22px;
+    height: 24px;
   }
   .rng span {
     position: absolute;
@@ -96,7 +96,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     margin: 0;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }

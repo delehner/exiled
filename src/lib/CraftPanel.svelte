@@ -23,15 +23,16 @@
   import { customTarget } from "./craftCustomStore.svelte";
   import CraftGroupEditor from "./CraftGroupEditor.svelte";
   import { PRESET_NAME, broaden, maxCount, presetOf, toOne } from "./craftGroups";
-  import { fmtIn, money as units, moneyIn, unitOf } from "./moneyStore.svelte";
+  import { fmtIn, loadMoney, money as units, moneyIn, unitOf } from "./moneyStore.svelte";
   import Money from "./Money.svelte";
   import ListingsList from "./ListingsList.svelte";
   import { describeSearchError } from "./searchError";
   import UnitSelect from "./UnitSelect.svelte";
   import CraftPlanView from "./CraftPlanView.svelte";
-  import BigNumber from "./BigNumber.svelte";
   import Chip from "./ui/Chip.svelte";
-  import Icon from "./Icon.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import Toggle from "./settings/Toggle.svelte";
+  import GameIcon from "./GameIcon.svelte";
   import InfoTip from "./InfoTip.svelte";
   import RangeBar from "./RangeBar.svelte";
   import CraftIcon from "./CraftIcon.svelte";
@@ -155,6 +156,10 @@
   let currencies = $state<CurrencyOption[]>([]);
   let owned = $state<string[]>([]);
   let ownedOpen = $state(false);
+  /** The "Ajustes do plano" panel (tier, fractured base, budget, currencies): folded by default. */
+  let settingsOpen = $state(false);
+  /** Every buy price found, under the two tiles. */
+  let pricesOpen = $state(false);
 
   let view = $state<CraftView | null>(null);
   let failure = $state<string | null>(null);
@@ -358,14 +363,16 @@
       if (seq !== requestSeq) return;
       view = v;
       adoptTiers(v.plans.target.stats);
-      open = v.plans.options[0]?.id ?? null;
+      // v2 (G.1): the plan cards open folded; the best one is still what telemetry reports.
+      const best = v.plans.options[0]?.id ?? null;
+      open = null;
       // Usage telemetry: the class is mapped to a category in Rust; no stat, base or name goes.
       trackCraft({
         itemClass: target.item_class,
         targetSize: target.stats.length,
         groups: target.groups?.length ?? 0,
-        methodId: open,
-        result: v.plans.timed_out ? "timed_out" : open ? "planned" : "infeasible",
+        methodId: best,
+        result: v.plans.timed_out ? "timed_out" : best ? "planned" : "infeasible",
       });
     } catch (e) {
       if (seq !== requestSeq) return;
@@ -484,6 +491,12 @@
   }
 
   $effect(() => () => clearWatchdog());
+
+  // The unit picker now sits in the folded "Ajustes do plano": read the rates here, so amounts
+  // show in the view's unit with their icon from the start (as before the fold).
+  $effect(() => {
+    loadMoney();
+  });
 
   /** "See listings" on the Buy side: the trade search for the target item, ten at a time. */
   let listingsPage = $state<ListingsPage | null>(null);
@@ -679,7 +692,18 @@
   const MAX_ICONS = 7;
 
   const RISK_TONE: Record<string, "ok" | "warn" | "error"> = { low: "ok", medium: "warn", high: "error" };
-  const RISK_GLYPH: Record<string, string> = { low: "●", medium: "◆", high: "▲" };
+  const RISK_ICON: Record<string, "circle-check" | "triangle-alert"> = { low: "circle-check", medium: "triangle-alert", high: "triangle-alert" };
+
+  /** Buy vs craft as two tiles: the number, where it comes from, the cheaper one marked. */
+  const sides = $derived([
+    { side: "buy" as const, value: bestBuy?.base_value ?? null, note: bestBuy ? buyLabel(bestBuy.label) : t("craft.noBuyPrice"), icon: "shopping-cart" as const },
+    { side: "craft" as const, value: bestCraft?.expected_cost ?? null, note: bestCraft ? t("craft.vs.craftNote") : "", icon: "hammer" as const },
+  ]);
+
+  /** How many plan settings differ from the defaults, shown on the folded "Ajustes do plano" chip. */
+  const settingsCount = $derived(
+    (budget !== null && budget > 0 ? 1 : 0) + (owned.length ? 1 : 0) + (hasFractured && fracturedPrice !== null ? 1 : 0),
+  );
 
   const dataWarn = $derived(
     view ? (view.data_origin.kind === "bundled" ? "bundled" : view.data_origin.kind === "stale" ? "stale" : view.plans.timed_out ? "partial" : null) : null,
@@ -692,157 +716,213 @@
 {#snippet amount(v: number | null | undefined)}{#if units.rates}<Money {...moneyIn(v, unitOf("craft"), view?.plans.base_unit ?? "Exalted Orb")} />{:else}{money(v)}{/if}{/snippet}
 
 <section class="craft">
-  <h3>
-    {#if start}{t("craft.titleOf", { name: start.name })}{:else}{t("craft.title")}{/if}
-    {#if slotName}<span class="slot">{slotLabel(slotName)}</span>{/if}
-    <IconAction class="change" icon="swap" label={t("craft.changeItem")} onclick={() => navigate({ view: "craft" })} />
-  </h3>
+  <header class="head">
+    <div class="who">
+      <h2 class="x-title name">{#if start}{start.name}{:else}{t("craft.title")}{/if}</h2>
+      {#if start?.target || slotName}
+        <div class="tags">
+          {#if start?.target}<span class="x-badge">{start.target.base_type ?? t("craft.unknownBase")}</span>{/if}
+          {#if slotName}<span class="x-badge">{slotLabel(slotName)}</span>{/if}
+          {#if start?.target}
+            <label class="ilvl"
+              ><span>{t("craft.ilvl")}</span>
+              <NumberField min={1} max={100} size={3} bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
+            >
+          {/if}
+        </div>
+      {/if}
+    </div>
+    <IconAction class="change" icon="arrow-left-right" label={t("craft.changeItem")} onclick={() => navigate({ view: "craft" })} />
+  </header>
 
   {#if startError}
     <p class="error">{startError}</p>
   {:else if start && !start.target}
-    <p class="note">{start.reason ? textOf(start.reason_text, start.reason) : t("craft.notCrafted")}</p>
+    <p class="x-sec">{start.reason ? textOf(start.reason_text, start.reason) : t("craft.notCrafted")}</p>
   {:else if start?.target}
-    <p class="base">
-      {start.target.base_type ?? t("craft.unknownBase")}
-      <label class="ilvl"
-        >{t("craft.ilvl")} <NumberField min={1} max={100} size={3} bind:value={itemLevel} placeholder={t("craft.auto")} disabled={clickThrough} /></label
-      >
-    </p>
     <CraftEffects effects={start.target.effects ?? []} />
+    <h3 class="x-cap cap">
+      {t("craft.target")}
+      {#if start.target.notes.length}
+        <InfoTip label={t("craft.notesLabel")}>
+          {#each textsOf(start.note_texts, start.target.notes) as n}<p>{n}</p>{/each}
+        </InfoTip>
+      {/if}
+    </h3>
     <ul class="stats">
       {#each stats as s, row}
-        <li class:off={!s.on} class:bad={s.on && badRows.has(row)} title={s.on && badRows.has(row) ? t("craft.issue.row") : undefined}>
-          <label>
-            <input type="checkbox" bind:checked={s.on} disabled={clickThrough} />
-            <span class="lines">
+        {@const bad = s.on && badRows.has(row)}
+        <li class="mod" class:off={!s.on} class:bad title={bad ? t("craft.issue.row") : undefined}>
+          <span class="lines">
+            {#if bad}<LucideIcon name="triangle-alert" size={18} />{/if}
+            <span class="tx">
               <span>{s.stat.template}</span>
               {#each s.extra as e}<span>{e.template}</span>{/each}
             </span>
-            {#if ORIGIN_LABEL[s.stat.origin]}{@const o = ORIGIN_LABEL[s.stat.origin]!}<span class="origin" title={t(o[1])}>{t(o[0])}</span>{/if}
-          </label>
-          {#if s.stat.max_tier !== null}
-            <select bind:value={s.stat.max_tier} disabled={clickThrough || !s.on} aria-label={t("craft.worstTier", { stat: s.stat.template })}>
-              {#each Array.from({ length: Math.max(12, s.stat.max_tier) }, (_, i) => i + 1) as tier}<option value={tier}>T{tier}+</option>{/each}
-            </select>
-          {:else}
-            <span class="tier">{tierLabel(s.stat)}</span>
-          {/if}
-          {#if s.stat.origin === "rolled" && !s.extra.length && pool.length}
-            <button class="broaden" onclick={() => broadenStat(s)} disabled={clickThrough} title={t("craft.group.broadenTitle", { mod: s.stat.template })} aria-label={t("craft.group.broadenTitle", { mod: s.stat.template })}>⇆</button>
-          {/if}
+          </span>
+          <span class="ctl">
+            {#if ORIGIN_LABEL[s.stat.origin]}{@const o = ORIGIN_LABEL[s.stat.origin]!}<span class="x-badge gold" title={t(o[1])}>{t(o[0])}</span>{/if}
+            {#if s.stat.max_tier !== null}
+              <select class="tier" bind:value={s.stat.max_tier} disabled={clickThrough || !s.on} aria-label={t("craft.worstTier", { stat: s.stat.template })}>
+                {#each Array.from({ length: Math.max(12, s.stat.max_tier) }, (_, i) => i + 1) as tier}<option value={tier}>T{tier}+</option>{/each}
+              </select>
+            {:else}
+              <span class="x-badge">{tierLabel(s.stat)}</span>
+            {/if}
+            {#if s.stat.origin === "rolled" && !s.extra.length && pool.length}
+              <IconAction icon="arrow-left-right" label={t("craft.group.broadenTitle", { mod: s.stat.template })} onclick={() => broadenStat(s)} disabled={clickThrough} />
+            {/if}
+            <Toggle checked={s.on} disabled={clickThrough} label={s.stat.template} onchange={(on) => (s.on = on)} />
+          </span>
         </li>
       {/each}
       {#each groups as g (g.id)}
         {@const name = groupName(g.group)}
-        <li class="group" class:off={!g.on} class:bad={g.on && badGroups.has(g.id)} title={g.on && badGroups.has(g.id) ? t("craft.issue.row") : undefined}>
-          <label>
-            <input type="checkbox" bind:checked={g.on} disabled={clickThrough} />
-            {t("craft.group.chip", { count: g.group.count, name })}
-          </label>
-          <button
-            class="broaden"
-            onclick={() => (editing = editing === g.id ? null : g.id)}
-            aria-expanded={editing === g.id}
-            aria-label={t("craft.group.edit", { name })}
-            title={t("craft.group.edit", { name })}>{editing === g.id ? "▴" : "▾"}</button
-          >
+        {@const bad = g.on && badGroups.has(g.id)}
+        <li class="mod group" class:off={!g.on} class:bad title={bad ? t("craft.issue.row") : undefined}>
+          <span class="lines">
+            <LucideIcon name={bad ? "triangle-alert" : "layers"} size={18} />
+            <span class="tx">{t("craft.group.chip", { count: g.group.count, name })}</span>
+          </span>
+          <span class="ctl">
+            <IconAction
+              icon={editing === g.id ? "chevron-down" : "pencil"}
+              pressed={editing === g.id}
+              aria-expanded={editing === g.id}
+              label={t("craft.group.edit", { name })}
+              onclick={() => (editing = editing === g.id ? null : g.id)}
+            />
+            <Toggle checked={g.on} disabled={clickThrough} label={name} onchange={(on) => (g.on = on)} />
+          </span>
         </li>
+        {#if editing === g.id}
+          <li class="editing">
+            <CraftGroupEditor
+              group={g.group}
+              {pool}
+              {presets}
+              disabled={clickThrough}
+              onchange={(next) => {
+                g.group = next;
+              }}
+              ontoone={() => groupToOne(g)}
+              onremove={() => removeGroup(g)}
+            />
+          </li>
+        {/if}
       {/each}
     </ul>
-    {#each groups as g (g.id)}
-      {#if editing === g.id}
-        <CraftGroupEditor
-          group={g.group}
-          {pool}
-          {presets}
-          disabled={clickThrough}
-          onchange={(next) => {
-            g.group = next;
-          }}
-          ontoone={() => groupToOne(g)}
-          onremove={() => removeGroup(g)}
-        />
+
+    <div class="chips">
+      {#if pool.length && presets.length}
+        <button class="x-chip" onclick={addGroup} disabled={clickThrough}><LucideIcon name="plus" size={18} />{t("craft.group.add")}</button>
       {/if}
-    {/each}
-    {#if pool.length && presets.length}
-      <button class="text add-group" onclick={addGroup} disabled={clickThrough}>+ {t("craft.group.add")}</button>
-    {/if}
-    {#if start.target.notes.length}
-      <InfoTip label={t("craft.notesLabel")}>
-        {#each textsOf(start.note_texts, start.target.notes) as n}<p>{n}</p>{/each}
-      </InfoTip>
-    {/if}
-    <div class="controls">
-      <button class="text" onclick={loosenAll} disabled={clickThrough || !stats.some((s) => s.on && s.stat.max_tier !== null)}
-        >{t("craft.loosen")}</button
+      <button class="x-chip" class:on={settingsOpen} onclick={() => (settingsOpen = !settingsOpen)} aria-expanded={settingsOpen}
+        ><LucideIcon name="sliders-horizontal" size={18} />{t("craft.planSettings")}{#if settingsCount}<span class="count">{settingsCount}</span>{/if}</button
       >
-      {#if hasFractured}
-        <label title={t("craft.fracturedBase.title")}
-          >{t("craft.fracturedBase")} <NumberField min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
-          {short(view?.plans.base_unit ?? "Exalted Orb")}</label
+      {#if isSlot && slotName}
+        <button class="x-chip" title={t("craft.upgradesForSlot")} onclick={() => navigate({ view: "upgrades", slot: slotName })}
+          ><LucideIcon name="trending-up" size={18} />{t("upgrades.title")}</button
         >
-        {#if tradeEnabled}
-          <button class="text" onclick={searchFracturedBase} disabled={searchingFractured || clickThrough}
-            >{searchingFractured ? t("craft.searching") : t("craft.searchPrice")}</button
-          >
-        {/if}
       {/if}
     </div>
-    {#if fracturedError}<p class="error">{fracturedError}</p>{/if}
-    <div class="controls">
-      <label>{t("upgrades.budget")} <NumberField min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} /></label>
-      <UnitSelect view="craft" label="" disabled={clickThrough} />
-      <button class="text" onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
-        >{t("craft.currencies")}{#if owned.length}{" "}({owned.length}){/if}</button
-      >
-    </div>
-    {#if ownedOpen}
-      <div class="owned">
-        <Hint tip={t("craft.currencies.note")} />
-        {#each currencies as c}
-          <label class="cur">
-            <input type="checkbox" checked={owned.includes(c.name)} onchange={() => toggleOwned(c.name)} disabled={clickThrough} />
-            {c.name}
-            <span class="muted">{c.base_value !== null ? money(c.base_value) : t("upgrades.noPrice")}</span>
-          </label>
-        {/each}
+
+    {#if settingsOpen}
+      <div class="settings" role="group" aria-label={t("craft.planSettings")}>
+        <div class="set">
+          <span class="lbl">{t("craft.loosenRow")}</span>
+          <button class="x-chip" onclick={loosenAll} disabled={clickThrough || !stats.some((s) => s.on && s.stat.max_tier !== null)}
+            ><LucideIcon name="arrow-down" size={18} />{t("craft.loosen")}</button
+          >
+        </div>
+        {#if hasFractured}
+          <div class="set" title={t("craft.fracturedBase.title")}>
+            <label class="lbl" for="craft-fractured">{t("craft.fracturedBase")}</label>
+            <span class="field">
+              <NumberField id="craft-fractured" min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={fracturedPrice} placeholder="?" disabled={clickThrough} />
+              <span class="unit">{short(view?.plans.base_unit ?? "Exalted Orb")}</span>
+            </span>
+          </div>
+          {#if tradeEnabled}
+            <div class="set sub">
+              <button class="x-chip" onclick={searchFracturedBase} disabled={searchingFractured || clickThrough}
+                ><LucideIcon name="search" size={18} />{searchingFractured ? t("craft.searching") : t("craft.searchPrice")}</button
+              >
+            </div>
+          {/if}
+          {#if fracturedError}<p class="error">{fracturedError}</p>{/if}
+        {/if}
+        <div class="set">
+          <label class="lbl" for="craft-budget">{t("upgrades.budget")}</label>
+          <span class="field">
+            <NumberField id="craft-budget" min={0} max={BUDGET_MAX} decimals={2} size={6} bind:value={budget} placeholder={t("craft.none")} disabled={clickThrough} />
+          </span>
+        </div>
+        <div class="set sub unitrow">
+          <UnitSelect view="craft" label="" disabled={clickThrough} />
+        </div>
+        <div class="set">
+          <span class="lbl">{t("craft.currencies")} <Hint tip={t("craft.currencies.note")} /></span>
+          <button class="x-chip" class:on={ownedOpen} onclick={() => (ownedOpen = !ownedOpen)} aria-expanded={ownedOpen}
+            >{owned.length ? t("craft.ownedCount", { count: owned.length }) : t("craft.ownedAll")}<LucideIcon name={ownedOpen ? "chevron-down" : "chevron-right"} size={18} /></button
+          >
+        </div>
+        {#if ownedOpen}
+          <ul class="owned">
+            {#each currencies as c (c.name)}
+              {@const id = `craft-cur-${currencies.indexOf(c)}`}
+              <li>
+                <GameIcon url={iconOf(c.name)} alt="" size="28px" />
+                <label class="cur" for={id}>
+                  <span>{gameName(c.name)}</span>
+                  <span class="x-sec">{c.base_value !== null ? money(c.base_value) : t("upgrades.noPrice")}</span>
+                </label>
+                <Toggle {id} checked={owned.includes(c.name)} disabled={clickThrough} onchange={() => toggleOwned(c.name)} />
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </div>
     {/if}
-    <div class="actions">
-      <button class="primary" onclick={plan} disabled={running || clickThrough || tooFewNow}>{running ? t("craft.planning") : t("craft.plan")}</button>
-      {#if running}<IconAction icon="stop" tone="danger" label={t("craft.cancel")} onclick={cancel} />{/if}
-      {#if isSlot && slotName}
-        <IconAction icon="upgrades" label={t("upgrades.title")} tip={t("craft.upgradesForSlot")} onclick={() => navigate({ view: "upgrades", slot: slotName })} />
-      {/if}
-    </div>
+
+    <button class="x-btn go" onclick={plan} disabled={running || clickThrough || tooFewNow}
+      ><LucideIcon name="hammer" size={20} />{running ? t("craft.planning") : t("craft.plan")}</button
+    >
+    {#if running}
+      <div class="chips center">
+        <button class="x-chip" onclick={cancel}><LucideIcon name="square" size={16} />{t("craft.cancel")}</button>
+      </div>
+    {/if}
   {:else}
-    <p class="note">{t("common.loading")}</p>
+    <p class="x-sec">{t("common.loading")}</p>
   {/if}
 
   {#if issues.length}
-    <div class="error" role="alert">
-      <p>{t("craft.noPlan", { reason: t("craft.issue.intro") })}</p>
+    <div class="x-card problem" role="alert">
+      <p class="ptitle"><LucideIcon name="triangle-alert" size={20} />{t("craft.noPlan", { reason: t("craft.issue.intro") })}</p>
       <ul class="issues">
         {#each issues as i}{@const m = issueMessage(i)}<li>{t(m.key, m.values)}</li>{/each}
       </ul>
-      {#each issueGroups(issues) as k}
-        {@const to = reduceTo(issues, k)}
-        {#if to !== null && sentGroups[k]}
-          <button class="text" onclick={() => reduceGroup(k)} disabled={running || clickThrough}>{t("craft.issue.reduceGroup", { name: groupName(sentGroups[k].group), count: to })}</button>
+      <div class="chips">
+        {#each issueGroups(issues) as k}
+          {@const to = reduceTo(issues, k)}
+          {#if to !== null && sentGroups[k]}
+            <button class="x-chip" onclick={() => reduceGroup(k)} disabled={running || clickThrough}>{t("craft.issue.reduceGroup", { name: groupName(sentGroups[k].group), count: to })}</button>
+          {/if}
+        {/each}
+        {#if droppable}
+          <button class="x-chip" onclick={planWithoutImpossible} disabled={running || clickThrough}>{t("craft.issue.planWithout")}</button>
         {/if}
-      {/each}
-      {#if droppable}
-        <button class="text" onclick={planWithoutImpossible} disabled={running || clickThrough}>{t("craft.issue.planWithout")}</button>
-      {/if}
+      </div>
     </div>
   {:else if failure}
-    <p class="error">{t("craft.noPlan", { reason: failure })}</p>
+    <p class="x-card problem" role="alert"><LucideIcon name="triangle-alert" size={20} />{t("craft.noPlan", { reason: failure })}</p>
   {/if}
 
   {#if view}
     {@const plans = view.plans}
     <div class="meta">
+      <h3 class="x-cap">{t("craft.buyVsCraft")}</h3>
       {#if dataWarn === "bundled"}<span role="alert"><Chip tone="error" glyph="!">{t("craft.chip.bundled")}</Chip></span>
       {:else if dataWarn === "stale"}<Chip tone="warn" glyph="!">{t("craft.chip.stale")}</Chip>
       {:else if dataWarn === "partial"}<Chip tone="warn" glyph="!">{t("craft.chip.partial")}</Chip>{/if}
@@ -864,57 +944,51 @@
     </div>
 
     <div class="buy">
-      <h4>{t("craft.buyVsCraft")}</h4>
       <div class="vs" role="group" aria-label={t("craft.buyVsCraft")}>
-        <BigNumber
-          label={t("craft.vs.buy")}
-          win={versus.winner === "buy"}
-          ribbon={versus.winner === "buy" ? t("craft.vs.cheaper") : ""}
-          note={bestBuy ? buyLabel(bestBuy.label) : t("craft.noBuyPrice")}
-        >
-          {@render amount(bestBuy?.base_value ?? null)}
-        </BigNumber>
-        <span class="versus" aria-hidden="true">{t("craft.vs.versus")}</span>
-        <BigNumber
-          label={t("craft.vs.craft")}
-          win={versus.winner === "craft"}
-          ribbon={versus.winner === "craft" ? t("craft.vs.cheaper") : ""}
-          note={bestCraft ? t("craft.vs.craftNote") : ""}
-        >
-          {@render amount(bestCraft?.expected_cost ?? null)}
-        </BigNumber>
+        {#each sides as v (v.side)}
+          <div class="x-tile side" class:win={versus.winner === v.side}>
+            <span class="x-cap sidecap"><LucideIcon name={v.icon} size={16} />{t(v.side === "buy" ? "craft.vs.buy" : "craft.vs.craft")}</span>
+            <span class="x-num big">{@render amount(v.value)}</span>
+            {#if v.note}<span class="x-sec">{v.note}</span>{/if}
+            {#if versus.winner === v.side}<span class="x-badge good"><LucideIcon name="check" size={16} />{t("craft.vs.cheaper")}</span>{/if}
+          </div>
+        {/each}
       </div>
       {#if (versus.winner && versus.percent > 0) || verdict()}
         <p class="save">
           {#if isUnrealistic}<Chip tone="warn" glyph="!">{t("craft.verdict.unrealisticShort")}</Chip>
-          {:else if versus.winner && versus.percent > 0}<span aria-hidden="true">▼</span> {t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}{/if}
+          {:else if versus.winner && versus.percent > 0}<span class="x-badge good"><LucideIcon name="trending-down" size={16} />{t("craft.vs.saves", { percent: versus.percent, side: t(versus.winner === "craft" ? "craft.vs.craft" : "craft.vs.buy") })}</span>{/if}
           {#if verdict()}<Hint tip={verdict() ?? ""} />{/if}
         </p>
       {/if}
-      {#if view.buy.length > 1}
-        <details>
-          <summary>{t("craft.vs.otherPrices", { count: view.buy.length })}</summary>
-          <ul>
-            {#each view.buy as b}
-              <li>
-                {buyLabel(b.label)}: <strong>{@render amount(b.base_value)}</strong>
-                {#if b.origin}<span class="origin">{ORIGIN[b.origin]()}</span>{/if}
-              </li>
-            {/each}
-          </ul>
-        </details>
+      <div class="chips">
+        {#if view.buy.length > 1}
+          <button class="x-chip" onclick={() => (pricesOpen = !pricesOpen)} aria-expanded={pricesOpen}
+            ><LucideIcon name={pricesOpen ? "chevron-down" : "chevron-right"} size={18} />{t("craft.vs.otherPrices", { count: view.buy.length })}</button
+          >
+        {/if}
+        {#if tradeEnabled}
+          <button class="x-chip" onclick={searchBuyPrice} disabled={searching || clickThrough}
+            ><LucideIcon name="search" size={18} />{searching ? t("craft.searching") : t("craft.searchBuy")}</button
+          >
+          <button class="x-chip" onclick={seeListings} disabled={loadingListings || clickThrough}
+            ><LucideIcon name="list" size={18} />{loadingListings ? t("craft.searching") : t("hub.act.listings")}</button
+          >
+        {/if}
+      </div>
+      {#if pricesOpen && view.buy.length > 1}
+        <ul class="prices">
+          {#each view.buy as b}
+            <li>
+              <span class="pl">{buyLabel(b.label)}</span>
+              {#if b.origin}<span class="x-badge">{ORIGIN[b.origin]()}</span>{/if}
+              <strong>{@render amount(b.base_value)}</strong>
+            </li>
+          {/each}
+        </ul>
       {/if}
-      {#if tradeEnabled}
-        <div class="actions">
-          <button onclick={searchBuyPrice} disabled={searching || clickThrough}
-            ><Icon name="price" size={16} />{searching ? t("craft.searching") : t("craft.searchBuy")}</button
-          >
-          <button onclick={seeListings} disabled={loadingListings || clickThrough}
-            ><Icon name="listings" size={16} />{loadingListings ? t("craft.searching") : t("hub.act.listings")}</button
-          >
-        </div>
-      {:else}
-        <p class="note actions">
+      {#if !tradeEnabled}
+        <p class="x-sec tradeoff">
           {t("craft.tradeOff")}
           <IconAction icon="settings" label={t("craft.openSettings")} onclick={onopensettings} />
         </p>
@@ -927,14 +1001,14 @@
     {#snippet planItem(o: CraftPlanOption, rank: number)}
       {@const p = o.plan}
       {@const icons = stepIcons(p)}
-      <li class="plan" class:best={o.policy}>
+      <li class="x-card plan" class:hot={rank === 1}>
         <div class="top">
           <span class="rank" aria-hidden="true">{rank}</span>
           <span class="name">{textOf(p.method_text, p.method)}</span>
-          {#if o.policy}<span class="badge">{t("craft.bestPolicy")}</span>{/if}
+          {#if o.policy}<span class="x-badge gold">{t("craft.bestPolicy")}</span>{/if}
         </div>
         <div class="row">
-          <span class="cost">{@render amount(p.expected_cost)}</span>
+          <span class="x-num cost">{@render amount(p.expected_cost)}</span>
           {#if icons.length}
             <ul class="icons" aria-label={t("craft.steps.label", { names: icons.map((i) => i.name).join(", ") })}>
               {#each icons.slice(0, MAX_ICONS) as ic (ic.id)}
@@ -942,9 +1016,6 @@
               {/each}
               {#if icons.length > MAX_ICONS}<li class="more-icons" aria-hidden="true">+{icons.length - MAX_ICONS}</li>{/if}
             </ul>
-          {/if}
-          {#if RISK[o.risk]}
-            <span class="risk"><Chip tone={RISK_TONE[o.risk] ?? "neutral"} glyph={RISK_GLYPH[o.risk] ?? ""}>{t("craft.risk", { risk: t(RISK[o.risk]) })}</Chip></span>
           {/if}
         </div>
         {#if p.p10 !== null || p.p50 !== null || p.p90 !== null}
@@ -961,18 +1032,21 @@
           />
         {/if}
         <div class="chances">
-          <Chip tone="neutral">{t(p.figures === "exact" ? "rust.up_figures_exact" : "rust.up_figures_simulated")}</Chip>
-          {#if p.success_chance !== null}<Chip tone="info">{t("craft.perAttempt", { chance: pct(p.success_chance) })}</Chip>{/if}
-          {#if o.chance_within_budget !== null}<Chip tone="info">{t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}</Chip>{/if}
+          {#if RISK[o.risk]}
+            <Chip tone={RISK_TONE[o.risk] ?? "neutral"} icon={RISK_ICON[o.risk]}>{t("craft.risk", { risk: t(RISK[o.risk]) })}</Chip>
+          {/if}
+          <Chip tone="neutral" icon={p.figures === "exact" ? "check" : "dices"}>{t(p.figures === "exact" ? "rust.up_figures_exact" : "rust.up_figures_simulated")}</Chip>
+          {#if p.success_chance !== null}<Chip tone="neutral" icon="percent">{t("craft.perAttempt", { chance: pct(p.success_chance) })}</Chip>{/if}
+          {#if o.chance_within_budget !== null}<Chip tone="gold" icon="wallet">{t("craft.withinBudget", { chance: pct(o.chance_within_budget) })}</Chip>{/if}
         </div>
-        {#if ownUnpriced(o).length}<p class="note">{t("craft.unpriced", { names: ownUnpriced(o).join(", ") })}</p>{/if}
-        <button class="text more" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}
-          >{open === o.id ? t("craft.hideSteps") : t("craft.showSteps")}</button
+        {#if ownUnpriced(o).length}<p class="x-sec">{t("craft.unpriced", { names: ownUnpriced(o).join(", ") })}</p>{/if}
+        <button class="x-chip more" onclick={() => (open = open === o.id ? null : o.id)} aria-expanded={open === o.id}
+          ><LucideIcon name={open === o.id ? "chevron-down" : "chevron-right"} size={18} />{open === o.id ? t("craft.hideSteps") : t("craft.showSteps")}</button
         >
         {#if open === o.id}
-          <div class="tabs" role="group" aria-label={t("craft.flow.show")}>
-            <button class="text" aria-pressed={!writtenSteps} onclick={() => (writtenSteps = false)}>{t("craft.flow.tab.diagram")}</button>
-            <button class="text" aria-pressed={writtenSteps} onclick={() => (writtenSteps = true)}>{t("craft.flow.tab.text")}</button>
+          <div class="x-seg tabs" role="group" aria-label={t("craft.flow.show")}>
+            <button aria-pressed={!writtenSteps} onclick={() => (writtenSteps = false)}><LucideIcon name="network" size={18} />{t("craft.flow.tab.diagram")}</button>
+            <button aria-pressed={writtenSteps} onclick={() => (writtenSteps = true)}><LucideIcon name="list-checks" size={18} />{t("craft.flow.tab.text")}</button>
           </div>
           {#if writtenSteps}
             <ol class="steps">
@@ -992,22 +1066,27 @@
       </li>
     {/snippet}
     {#if plans.options.length}
-      <h4 class="plans-title">{t("craft.plans")} <span class="sc">{t("craft.scale")}</span></h4>
-      <ul class="legend" aria-hidden="true">
-        <li><i class="lg band"></i>p10 – p90</li>
-        <li><i class="lg med"></i>{t("range.median")}</li>
-        <li><i class="lg avg"></i>{t("craft.legend.avg")}</li>
-        {#if versus.buy !== null}<li><i class="lg buy"></i>{t("craft.legend.buy")}</li>{/if}
-      </ul>
+      <div class="plans-head">
+        <h3 class="x-cap">{t("craft.plans")}</h3>
+        <ul class="legend" aria-hidden="true">
+          <li><i class="lg band"></i>p10–p90</li>
+          <li><i class="lg med"></i>{t("range.median")}</li>
+          <li><i class="lg avg"></i>{t("craft.legend.avg")}</li>
+          {#if versus.buy !== null}<li><i class="lg buy"></i>{t("craft.legend.buy")}</li>{/if}
+          <li class="sc">{t("craft.scale")}</li>
+        </ul>
+      </div>
       <ol class="plans">
         {#each split.shown as o, i (o.id)}{@render planItem(o, i + 1)}{/each}
       </ol>
       {#if split.costly.length}
-        <button class="text" onclick={() => (costlyOpen = !costlyOpen)} aria-expanded={costlyOpen}
-          >{t(costlyOpen ? "craft.hideCostly" : "craft.showCostly", { count: split.costly.length })}</button
-        >
+        <div class="chips">
+          <button class="x-chip" onclick={() => (costlyOpen = !costlyOpen)} aria-expanded={costlyOpen}
+            ><LucideIcon name={costlyOpen ? "chevron-down" : "chevron-right"} size={18} />{t(costlyOpen ? "craft.hideCostly" : "craft.showCostly", { count: split.costly.length })}</button
+          >
+          {#if costlyOpen}<Hint tip={t("craft.costlyNote", { factor: COSTLY_FACTOR })} />{/if}
+        </div>
         {#if costlyOpen}
-          <Hint tip={t("craft.costlyNote", { factor: COSTLY_FACTOR })} />
           <ol class="plans">
             {#each split.costly as o, i (o.id)}{@render planItem(o, split.shown.length + i + 1)}{/each}
           </ol>
@@ -1017,9 +1096,11 @@
       <p class="error">{t("craft.noStrategy")}</p>
     {/if}
     {#if plans.skipped.length}
-      <button class="text" onclick={() => (skippedOpen = !skippedOpen)} aria-expanded={skippedOpen}
-        >{t(skippedOpen ? "craft.hideSkipped" : "craft.showSkipped", { count: plans.skipped.length })}</button
-      >
+      <div class="chips">
+        <button class="x-chip" onclick={() => (skippedOpen = !skippedOpen)} aria-expanded={skippedOpen}
+          ><LucideIcon name={skippedOpen ? "chevron-down" : "chevron-right"} size={18} />{t(skippedOpen ? "craft.hideSkipped" : "craft.showSkipped", { count: plans.skipped.length })}</button
+        >
+      </div>
       {#if skippedOpen}
         <ul class="skipped">
           {#each plans.skipped as s}<li><code>{s.id}</code>: {textOf(s.reason_text, s.reason)}</li>{/each}
@@ -1031,187 +1112,337 @@
 
 <style>
   .craft {
-    margin-top: 8px;
-    font-size: var(--fs-sm);
+    margin-top: var(--gap-3);
+    font-size: var(--fs-body);
   }
-  .slot {
-    margin-left: 6px;
-    font-size: var(--fs-2xs);
-    color: var(--text-faint);
-  }
-  .base {
+  .head {
     display: flex;
-    justify-content: space-between;
-    margin: 2px 0 4px;
-    color: var(--r-rare);
+    align-items: flex-start;
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-3);
   }
-  .ilvl :global(input.num) {
-    width: 44px;
+  .who {
+    flex: 1;
+    min-width: 0;
   }
-  .stats {
+  .name {
+    margin: 0 0 var(--gap-2);
+    overflow-wrap: anywhere;
+  }
+  .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin: 0 0 6px;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  .ilvl {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2);
+    font-size: var(--fs-secondary);
+    color: var(--text-muted);
+  }
+  .ilvl :global(input.num) {
+    width: 64px;
+    text-align: center;
+  }
+  .x-cap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: var(--gap-4) 0 var(--gap-2);
+    padding: 0;
+    font-weight: 400;
+    background: none;
+  }
+  .stats {
+    margin: 0 0 var(--gap-3);
     padding: 0;
     list-style: none;
   }
-  .stats li {
+  .mod {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    padding: 2px 8px;
-    border: 1px solid var(--r-magic);
-    border-radius: var(--ui-radius-tag);
-    font-size: var(--fs-xs);
-    color: var(--r-magic);
-    background: color-mix(in srgb, var(--r-magic) 9%, transparent);
-  }
-  .stats li.group {
-    border-style: solid;
-    border-color: var(--info);
-    color: var(--info);
-    background: color-mix(in srgb, var(--info) 9%, transparent);
-  }
-  .broaden {
-    padding: 0 4px;
-    min-width: 1.6em;
-    font-size: var(--fs-xs);
-    line-height: 1.3;
-  }
-  .add-group {
-    margin: 0 0 6px;
-  }
-  .stats li.group.bad,
-  .stats li.bad {
-    border-color: var(--danger);
-    color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    justify-content: space-between;
+    gap: var(--gap-2) var(--gap-3);
+    min-height: 56px;
+    padding: var(--gap-2) 0;
+    border-bottom: 1px solid var(--line-soft);
   }
   .lines {
     display: flex;
-    flex-direction: column;
-  }
-  .issues {
-    margin: 2px 0 4px;
-    padding-left: 18px;
-  }
-  .stats li.off {
-    border-style: dashed;
-    background: transparent;
-    opacity: 0.6;
-  }
-  .stats select {
-    min-width: 4.6em;
-  }
-  .stats label {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 6px;
     align-items: center;
+    gap: var(--gap-2);
+    flex: 1 1 14em;
     min-width: 0;
+    color: var(--r-magic);
+  }
+  .lines :global(svg) {
+    flex: none;
+  }
+  .tx {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: var(--fs-body);
+    line-height: 1.3;
     overflow-wrap: anywhere;
   }
-  .tier {
+  .group .lines {
+    color: var(--primary-strong);
+  }
+  .mod.off .lines {
     color: var(--text-muted);
-    font-size: var(--fs-xs);
   }
-  .controls,
-  .actions {
+  .mod.bad .lines {
+    color: var(--red);
+  }
+  .mod.bad {
+    border-bottom-color: color-mix(in srgb, var(--red) 60%, transparent);
+  }
+  .ctl {
     display: flex;
-    gap: 6px;
     align-items: center;
-    margin: 6px 0;
+    gap: var(--gap-2);
+    margin-left: auto;
   }
-  .controls :global(input.num) {
-    width: 60px;
+  select.tier {
+    min-height: var(--chip-h);
+    padding: 0 6px 0 12px;
+    font-size: var(--fs-body);
+    border-radius: calc(var(--chip-h) / 2);
+    background: var(--surface-2);
+  }
+  .editing {
+    list-style: none;
+    padding-top: var(--gap-2);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-3);
+  }
+  .chips.center {
+    justify-content: center;
+    margin-top: var(--gap-2);
+  }
+  .chips .x-chip {
+    min-height: var(--tap);
+  }
+  .x-chip.on {
+    color: var(--primary-strong);
+    border-color: var(--primary);
+    background: var(--gold-bg);
+  }
+  .count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    font-size: var(--fs-secondary);
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+    border-radius: 11px;
+  }
+  .settings {
+    margin: 0 0 var(--gap-3);
+    padding: var(--gap-1) var(--gap-3);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+  }
+  .set {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2) var(--gap-3);
+    min-height: 56px;
+    padding: var(--gap-1) 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .set.sub {
+    justify-content: flex-end;
+    min-height: 0;
+    padding-top: 0;
+  }
+  .settings > .set:last-child,
+  .settings > .owned:last-child {
+    border-bottom: 0;
+  }
+  .lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2);
+    flex: 1 1 8em;
+    min-width: 0;
+    font-size: var(--fs-label);
+    color: var(--text);
+  }
+  .field {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2);
+  }
+  .field :global(input.num) {
+    width: 112px;
+  }
+  .unit {
+    color: var(--text-muted);
+  }
+  .unitrow :global(select) {
+    min-height: var(--tap);
+    font-size: var(--fs-body);
+  }
+  .unitrow :global(.unit) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2);
   }
   .owned {
-    max-height: 140px;
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
     overflow-y: auto;
-    padding: 4px;
-    border: 1px solid var(--line);
+    list-style: none;
+  }
+  .owned li {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    min-height: 52px;
+    border-bottom: 1px solid var(--line-soft);
   }
   .cur {
     display: flex;
-    gap: 4px;
-    font-size: var(--fs-xs);
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
   }
-
-  .note {
-    margin: 4px 0;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
+  .go {
+    margin: var(--gap-2) 0 var(--gap-3);
   }
-  .buy {
-    display: grid;
-    gap: var(--space-2);
-    margin: var(--space-2) 0;
+  .problem {
+    color: var(--red);
+    border-color: color-mix(in srgb, var(--red) 60%, transparent);
+    background: var(--red-bg);
   }
-  .buy h4 {
-    margin: 0;
+  p.problem,
+  .ptitle {
+    display: flex;
+    gap: var(--gap-2);
+    align-items: flex-start;
+    margin: 0 0 var(--gap-2);
   }
-  .buy ul {
-    margin: 0 0 4px;
-    padding-left: 16px;
+  .problem :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
-  .buy p {
-    margin: 0;
+  .issues {
+    margin: 0 0 var(--gap-2);
+    padding-left: 30px;
+    color: var(--text);
   }
   .meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
-    margin: var(--space-2) 0 0;
+    gap: var(--gap-2);
+    margin: var(--gap-4) 0 var(--gap-2);
+  }
+  .meta .x-cap {
+    flex: 1;
+    margin: 0;
+  }
+  .buy {
+    display: grid;
+    gap: var(--gap-3);
+    margin: 0 0 var(--gap-3);
+  }
+  .buy .chips {
+    margin: 0;
   }
   .vs {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: stretch;
-    gap: var(--space-2);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--gap-3);
   }
-  .versus {
-    align-self: center;
-    font-family: var(--font-display);
-    font-size: var(--fs-sm);
-    color: var(--text-muted);
+  .side {
+    gap: var(--gap-1);
+    min-height: 150px;
+    padding: var(--gap-3) var(--gap-2);
+    text-align: center;
+  }
+  .side.win {
+    border-color: var(--primary);
+    background: var(--gold-bg);
+    box-shadow: 0 0 28px -10px var(--glow);
+  }
+  .sidecap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .big {
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .save {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: var(--space-2);
-    font-weight: 700;
-    color: var(--success);
+    gap: var(--gap-2);
+    margin: 0;
   }
-  .origin {
-    margin-left: 4px;
-    padding: 0 4px;
-    font-size: var(--fs-2xs);
-    color: var(--text-muted);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+  .prices {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .plans-title {
-    margin: var(--space-3) 0 0;
+  .prices li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+    min-height: var(--tap);
+    border-bottom: 1px solid var(--line-soft);
   }
-  .sc {
-    font-family: var(--font-ui);
-    font-weight: 400;
-    font-size: var(--fs-xs);
-    color: var(--text-muted);
+  .pl {
+    flex: 1;
+    min-width: 0;
+  }
+  .tradeoff {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin: 0;
+  }
+  .plans-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-2);
+    margin: var(--gap-4) 0 var(--gap-2);
+  }
+  .plans-head .x-cap {
+    margin: 0;
   }
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-3);
-    margin: 4px 0;
+    align-items: center;
+    gap: var(--gap-1) var(--gap-3);
+    margin: 0;
     padding: 0;
     list-style: none;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
   .lg {
@@ -1241,75 +1472,74 @@
     height: 14px;
     border-left: 2px dashed var(--info);
   }
+  .sc {
+    font-style: italic;
+  }
   .plans {
     display: grid;
-    gap: var(--space-2);
-    margin: 6px 0;
+    gap: 0;
+    margin: 0 0 var(--gap-2);
     padding: 0;
     list-style: none;
   }
   .plan {
     display: grid;
-    gap: 6px;
+    gap: var(--gap-2);
     min-width: 0;
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-  }
-  .plan.best {
-    border-color: var(--primary);
-    box-shadow: inset 3px 0 0 var(--primary);
   }
   .top {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
   }
   .rank {
     display: grid;
     place-items: center;
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     border: 1px solid var(--line-strong);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-2);
   }
-  .name {
+  .plan.hot .rank {
+    color: var(--btn-ink);
+    background: var(--btn-bg);
+    border-color: var(--primary);
+  }
+  .top .name {
     flex: 1;
     min-width: 0;
+    font-size: var(--fs-body);
+    line-height: 1.3;
     color: var(--text);
+    overflow-wrap: anywhere;
   }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-3);
+    gap: var(--gap-2) var(--gap-3);
   }
   .cost {
     display: inline-flex;
     align-items: center;
-    font-family: var(--font-display);
-    font-size: var(--fs-xl);
-    font-weight: 700;
     font-variant-numeric: lining-nums tabular-nums;
-    color: var(--text);
   }
   .icons {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin: 0;
+    gap: var(--gap-1);
+    margin: 0 0 0 auto;
     padding: 0;
     list-style: none;
   }
   .icons li {
     display: grid;
     place-items: center;
-    min-width: 28px;
-    height: 28px;
+    min-width: 32px;
+    height: 32px;
     color: var(--primary-strong);
     background: var(--surface-sunken);
     border: 1px solid var(--line-strong);
@@ -1317,56 +1547,39 @@
   }
   .more-icons {
     padding: 0 4px;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
-  }
-  .risk {
-    margin-left: auto;
   }
   .chances {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--gap-1) var(--gap-2);
   }
   .more {
     justify-self: start;
-    font-size: var(--fs-xs);
-  }
-  .badge {
-    flex: none;
-    padding: 0 8px;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    color: var(--on-accent);
-    background: var(--accent);
-    border-radius: var(--ui-radius-tag);
+    min-height: var(--tap);
   }
   .tabs {
-    display: flex;
-    gap: 6px;
-    margin: 4px 0;
-  }
-  .tabs button[aria-pressed="true"] {
-    color: var(--accent);
-    border-bottom: 2px solid var(--accent);
+    margin: 0;
   }
   .steps {
-    margin: 4px 0;
-    padding-left: 16px;
-    font-size: var(--fs-xs);
+    margin: 0;
+    padding-left: 4px;
+    font-size: var(--fs-body);
     white-space: pre-wrap;
   }
   .steps li {
     list-style: none;
+    padding: 2px 0;
   }
   .steps li.decision {
     color: var(--r-rare);
   }
   .notes,
   .skipped {
-    margin: 4px 0;
-    padding-left: 16px;
-    font-size: var(--fs-2xs);
+    margin: 0 0 var(--gap-2);
+    padding-left: 18px;
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
 </style>

@@ -1652,6 +1652,12 @@ export const en = {
   "guide.gear.noPrice": "no price",
   // ── end chunk C ──
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
+  "craft.target": "Target mods",
+  "craft.planSettings": "Plan settings",
+  "craft.loosenRow": "Tiers",
+  "craft.ownedCount": "Ticked: {count}",
+  "craft.ownedAll": "All",
+  "craft.planInCraft": "Craft it (plan in Craft).",
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──

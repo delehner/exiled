@@ -1652,6 +1652,12 @@ export const ko: Catalog = {
   "guide.gear.noPrice": "가격 없음",
   // ── end chunk C ──
   // ── sweep 1 (craft.*: chunk 1 of the v2 sweep, Craft): new keys go here ──
+  "craft.target": "목표 모드",
+  "craft.planSettings": "계획 설정",
+  "craft.loosenRow": "티어",
+  "craft.ownedCount": "선택됨: {count}",
+  "craft.ownedAll": "전체",
+  "craft.planInCraft": "제작하기 (Craft에서 계획).",
   // ── end sweep 1 ──
   // ── sweep 2 (trade.*, quote.*, kind.*, pin.*, filter.*, hud.*: chunk 2, Preço internals, loot filter, in-game): new keys go here ──
   // ── end sweep 2 ──

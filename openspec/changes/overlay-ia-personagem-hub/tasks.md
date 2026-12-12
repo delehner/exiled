@@ -61,7 +61,7 @@ Arquivos de cada bloco (só ele edita):
 Ninguém de G mexe em Rust, `src-tauri/`, `crates/`, `theme.css` (só G.0), `App.svelte`, `ItemHub.svelte`, `nav.svelte.ts` ou `routes.ts`.
 
 - [x] G.0 Primitivas compartilhadas no padrão v2: `Chip` com o visual de `.x-badge` (arredondado, sem caixa alta, tons good/amber/red/gold, ícone Lucide no lugar do glifo); `IconAction`, `ConfirmAction`, `Row` e `EmptyState` com `LucideIcon` (os nomes antigos mapeados) e alvo de toque `--chip-h`; `Hint`, `InfoTip`, `InfoPanel`, `BigNumber`, `UnitSelect`, `NumberField` e `Section` nos tokens novos; ícones Lucide que G.1–G.3 vão usar; um mock, um grupo do monkey e um bloco por catálogo para cada bloco; as 29 telas já no padrão sem piora
-- [ ] G.1 Craft no padrão v2 (escolher, alvo e plano, item personalizado, espaço da build, moedas, grupo de mods)
+- [x] G.1 Craft no padrão v2 (escolher, alvo e plano, item personalizado, espaço da build, moedas, grupo de mods): origens e espaços da build em tiles, cabeçalho com nome e badges, mods do alvo em linhas com toggle, "Ajustes do plano" recolhido com um único "Planejar" de 52 px, comprar ou craftar em dois tiles com número grande, planos em cards recolhidos e passos do fluxo fechados até o clique; textos em inglês que sobravam traduzidos
 - [ ] G.2 Filtros e anúncios do Preço, gema e pilha, filtro de loot no padrão v2; janelas do jogo alinhadas nos ícones e tokens (tamanho conforme a decisão do Denilson)
 - [ ] G.3 Equip. (custo, captura, comparar), habilidades da build, Melhorias (Como, Vendedor), banner de atualização, telemetria e termos, IA (Ajustes e assistente), Guia (sem personagem, Níveis) no padrão v2
 

@@ -86,6 +86,11 @@ const VIEWS = [
   ["settings-assistant", "view=settings&section=assistant&locale=ko"],
   ["settings-about", "view=settings&section=about&locale=zh-CN"],
   // ── sweep 1: Craft (chunk 1 of the v2 sweep adds its views here) ──
+  // Craft in the v2 standard: the target as toggle rows, "Ajustes do plano" folded, the plans
+  // as cards with the steps folded; the start tiles (last checked, build slot, custom).
+  ["craft-v2", "view=craft&locale=pt-BR"],
+  ["craft-v2-pseudo", "view=craft&locale=pseudo"],
+  ["craft-start-v2", "view=craft-start&locale=ko"],
   // ── sweep 2: Preço internals, loot filter, in-game windows (chunk 2) ──
   // ── sweep 3: Personagem, Guia, Ajustes leftovers, IA (chunk 3) ──
   // ── outside the overlay window (unchanged by the redesign) ──

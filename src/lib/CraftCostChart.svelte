@@ -44,7 +44,7 @@
 
 {#if s}
   <figure class="chart">
-    <figcaption>{t("craft.chart.title")}</figcaption>
+    <figcaption class="x-cap">{t("craft.chart.title")}</figcaption>
     <div class="plot" role="img" aria-label={summary}>
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
         <line class="base" x1="0" y1="39.5" x2="100" y2="39.5" />
@@ -67,15 +67,14 @@
 
 <style>
   .chart {
-    margin: 6px 0;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    margin: 0;
+    padding: var(--gap-2) var(--gap-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
     background: var(--surface-sunken);
   }
   figcaption {
-    font-size: var(--fs-xs);
-    color: var(--heading-fg);
+    display: block;
   }
   .plot {
     height: 64px;
@@ -123,7 +122,7 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     color: var(--text-2);
   }
   .key {
@@ -148,7 +147,7 @@
   }
   .hint {
     margin: 4px 0 0;
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-secondary);
     color: var(--text-muted);
   }
 </style>
