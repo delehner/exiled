@@ -3,7 +3,7 @@
  * 2013-present Cole Bemis. Full texts in NOTICE. */
 // Inlined: the inner markup of each 24×24 icon, drawn by
 // src/lib/ui/LucideIcon.svelte. Only the icons the overlay uses; no npm dependency.
-// To add one, copy the children of its <svg> from lucide-static (same version) into this map.
+// To add one: `node scripts/add-lucide.mjs <name>` (DESIGN.md, "Icons"); never edit the map by hand.
 import type { IconName } from "../Icon.svelte";
 
 export const LUCIDE = {
