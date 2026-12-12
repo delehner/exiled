@@ -1,14 +1,18 @@
 <script lang="ts">
-  // Tab Personagem (change overlay-ia-personagem-hub; chunk A). Step 0 stub: the sub-tabs Resumo,
-  // Build, Equip. and Melhorias over the CURRENT panels (BuildPanel for the first three, one
-  // instance kept across them; UpgradesPanel for Melhorias). Craft is an action of Equip., not a
-  // tab. With no active character only the chooser shows (BuildPanel's neutral state): never
-  // another character's data.
+  // Tab Personagem (change overlay-ia-personagem-hub; chunk A). With no active character only the
+  // chooser shows ("Quem é você?", no sub-tabs, nothing of any profile). The strip's "Trocar" opens
+  // the switcher here. Otherwise the sub-tabs: Resumo (next upgrade, the doll), Build (the code,
+  // tree, skills, edits), Equip. (the doll with prices, compare, captured gear; "Craftar" is an
+  // action) and Melhorias (the plan by gain per divine). A running gear capture shows in Equip.
   import { t, type MessageKey } from "../i18n/index.svelte";
   import BuildPanel from "../BuildPanel.svelte";
   import UpgradesPanel from "../UpgradesPanel.svelte";
   import LucideIcon from "../ui/LucideIcon.svelte";
+  import Chooser from "../character/Chooser.svelte";
+  import Switcher from "../character/Switcher.svelte";
+  import Summary from "../character/Summary.svelte";
   import { gear } from "../gear.svelte";
+  import { picker } from "../pickerState.svelte";
   import { CHARACTER_TABS, characterTab, nav, navigate, type CharacterTab } from "../nav.svelte";
   import type { LogProgress } from "../types";
 
@@ -25,13 +29,21 @@
     upgrades: "shell.sub.upgrades",
   };
 
-  const tab = $derived(characterTab(nav.route));
+  const capturing = $derived(gear.info?.session != null);
+  // A running capture belongs to Equip.: Resumo and Build show it there (a finished one lets Build
+  // open, for "Importar árvore").
+  const walking = $derived(!!gear.info?.session && !gear.info.session.done);
+  const tab = $derived<CharacterTab>(walking && characterTab(nav.route) !== "upgrades" ? "gear" : characterTab(nav.route));
   const neutral = $derived(!!gear.info && !gear.info.active);
   const route = $derived(nav.route.view === "character" ? nav.route : null);
 </script>
 
-{#if neutral}
-  <BuildPanel {clickThrough} {onopensettings} {progress} />
+{#if !gear.info}
+  <p class="x-sec">{t("common.loading")}</p>
+{:else if neutral}
+  <Chooser {progress} />
+{:else if picker.open}
+  <Switcher {progress} />
 {:else}
   <nav class="x-seg" aria-label={t("shell.sub.label")}>
     {#each CHARACTER_TABS as sub (sub)}
@@ -47,15 +59,19 @@
     {#key route}
       <UpgradesPanel slot={route?.slot} compare={route?.compare} onopenbuild={() => navigate({ view: "character", tab: "build" })} />
     {/key}
+  {:else if tab === "summary"}
+    <Summary />
+  {:else if tab === "build"}
+    <BuildPanel part="build" {clickThrough} {onopensettings} />
   {:else}
-    {#if tab === "gear"}
+    {#if !capturing}
       <p class="actions">
         <button type="button" class="x-chip" data-testid="open-craft" onclick={() => navigate({ view: "craft" })}
           ><LucideIcon name="hammer" size={18} />{t("shell.craft")}</button
         >
       </p>
     {/if}
-    <BuildPanel {clickThrough} {onopensettings} {progress} />
+    {#key route?.slot}<BuildPanel part="gear" slot={route?.slot ?? null} {clickThrough} {onopensettings} />{/key}
   {/if}
 {/if}
 
@@ -64,5 +80,8 @@
     display: flex;
     justify-content: flex-end;
     margin: 0 0 var(--gap-3);
+  }
+  .actions .x-chip {
+    min-height: var(--tap);
   }
 </style>

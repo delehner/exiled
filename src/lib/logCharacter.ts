@@ -126,3 +126,60 @@ export function activeSource(p: LogProgress | null | undefined, info: GearInfo |
   const proven = p?.source === "level_up" || p?.source === "death" || p?.source === "confirmed";
   return proven && p?.character === active && !p?.unsure ? "log" : "hand";
 }
+
+/** The character the "Quem é você?" screen puts first (change overlay-ia-personagem-hub). */
+export type ChooserHero =
+  /** A level-up that may be a party member's: "Jogar com X" answers yes. */
+  | { kind: "ask"; name: string; class: string; level: number }
+  /** A known profile the log sees now (or the login's first zone points at). */
+  | { kind: "known"; character: GearCharacter; inGame: boolean }
+  /** A character the log names that has no profile yet: "Jogar com X" creates it. */
+  | { kind: "new"; name: string; class: string; level: number | null };
+
+export interface ChooserModel {
+  hero: ChooserHero | null;
+  /** The other profiles of the league, then the league-less ones; never the hero, never a hidden one. */
+  others: { character: GearCharacter; unplaced: boolean }[];
+  /** The log hints at a brand-new character: "Novo" is highlighted. */
+  fresh: boolean;
+}
+
+/**
+ * The neutral state's chooser: the character the log sees first (the pending question, the one it
+ * names, else its suggestion), then the other profiles. `hidden`: names being archived (their
+ * undo toast is still up), never shown.
+ */
+export function chooserModel(
+  p: LogProgress | null | undefined,
+  info: GearInfo | null | undefined,
+  hidden: ReadonlySet<string> = new Set(),
+): ChooserModel {
+  const characters = (info?.characters ?? []).filter((c) => !hidden.has(c.name));
+  const unplaced = (info?.unplaced ?? []).filter((c) => !hidden.has(c.name));
+  const find = (name: string | null | undefined) =>
+    name ? (characters.find((c) => c.name === name) ?? unplaced.find((c) => c.name === name) ?? null) : null;
+  let hero: ChooserHero | null = null;
+  if (p?.confirm) {
+    hero = { kind: "ask", ...p.confirm };
+  } else {
+    const seen = info?.log_character ?? (p?.character && !p.unsure ? { name: p.character, class: p.class ?? "" } : null);
+    const known = find(seen?.name);
+    if (known) hero = { kind: "known", character: known, inGame: true };
+    else if (seen?.name && seen.class) {
+      const level = p?.character === seen.name ? (p.level ?? null) : null;
+      hero = { kind: "new", name: seen.name, class: seen.class, level };
+    } else {
+      const suggested = find(p?.suggestion);
+      if (suggested) hero = { kind: "known", character: suggested, inGame: false };
+    }
+  }
+  const heroName = hero ? (hero.kind === "known" ? hero.character.name : hero.name) : null;
+  const others = [
+    ...characters.filter((c) => c.name !== heroName).map((character) => ({ character, unplaced: false })),
+    ...unplaced
+      .filter((c) => c.name !== heroName && !characters.some((k) => k.name === c.name))
+      .map((character) => ({ character, unplaced: true })),
+  ];
+  const fresh = !!p && !p.character && p.hint === "fresh_start";
+  return { hero, others, fresh };
+}

@@ -81,8 +81,8 @@
     return () => document.removeEventListener("visibilitychange", onVisibility);
   });
 
-  /** The Personagem tab's BuildPanel is on screen (Resumo, Build or Equip., or the chooser). */
-  const onBuildPanel = $derived(nav.route.view === "character" && characterTab(nav.route) !== "upgrades");
+  /** Personagem shows the running capture (Resumo, Build and Equip. show Equip. while one runs; not the switcher). */
+  const onBuildPanel = $derived(nav.route.view === "character" && characterTab(nav.route) !== "upgrades" && !picker.open);
   // A guided gear capture belongs to the Build panel: leaving it ends the walk (the backend also ends it
   // when the overlay hides or sits idle), and while one runs a banner says so on every view.
   $effect(() => {
@@ -176,8 +176,10 @@
       listen("open-build", () => navigate({ view: "character", tab: "gear" })),
       // The pick_character hotkey (change character-profiles): the overlay shows with the picker open.
       // On the Personagem tab with no character, its "which character?" block already asks.
+      // The switcher is a Personagem screen; with no character the chooser already asks there.
       listen("open-character-picker", () => {
-        if (nav.route.view !== "character" || gear.info?.active) picker.open = true;
+        if (nav.route.view !== "character") navigate({ view: "character" });
+        picker.open = !!gear.info?.active;
       }),
       // The hotkeys were registered again (settings saved or recording finished).
       listen<HotkeyIssue[]>("hotkey-issues", (e) => {
@@ -436,7 +438,8 @@
       />
     {/if}
 
-    {#if nav.route.view !== "settings"}<TelemetryToggle />{/if}
+    <!-- Telemetry left the footer: asked once, on the first run (Ajustes › Privacidade has the toggle). -->
+    {#if nav.route.view !== "settings"}<TelemetryToggle prompt />{/if}
 
     <footer>{t("app.notAffiliated")}</footer>
   </div>

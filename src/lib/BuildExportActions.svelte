@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LucideIcon from "./ui/LucideIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { t } from "./i18n/index.svelte";
   import Hint from "./Hint.svelte";
@@ -86,10 +87,10 @@
 </script>
 
 <div class="export" role="group" aria-label={t("build.export.group")}>
-  <button type="button" onclick={copyCode} disabled={clickThrough} title={t("build.export.copyTip")}>{t("build.export.copy")}</button>
+  <button type="button" class="x-chip" onclick={copyCode} disabled={clickThrough} title={t("build.export.copyTip")}><LucideIcon name="copy" size={18} />{t("build.export.copy")}</button>
   {#if copied}<span class="ok" role="status">{t("build.export.copied")}</span>{/if}
-  <button type="button" onclick={exportFile} disabled={clickThrough || exporting} title={t("build.export.fileTip")}
-    >{exporting ? t("build.export.exporting") : t("build.export.file")}</button
+  <button type="button" class="x-chip" onclick={exportFile} disabled={clickThrough || exporting} title={t("build.export.fileTip")}
+    ><LucideIcon name="arrow-down-to-line" size={18} />{exporting ? t("build.export.exporting") : t("build.export.file")}</button
   >
 </div>
 {#if exported}
@@ -117,9 +118,12 @@
     gap: var(--space-2);
     margin-block: var(--space-2);
   }
+  .export .x-chip {
+    min-height: var(--tap);
+  }
   .ok {
-    color: var(--success);
-    font-size: var(--fs-xs);
+    color: var(--good);
+    font-size: var(--fs-body);
   }
   .note p {
     margin: 0 0 var(--space-1);

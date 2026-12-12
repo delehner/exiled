@@ -10,13 +10,39 @@
   import type { TelemetryAuditView, TelemetryStatus } from "./types";
   import type { TelemetryDataType } from "./domain";
   import TelemetryTerms from "./TelemetryTerms.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
 
   interface Props {
     /** Settings view: status, last upload, where crafting odds come from, deletion. */
     detailed?: boolean;
+    /**
+     * The first-run question (change overlay-ia-personagem-hub): telemetry is no longer in every
+     * screen's footer. Shown once, while it is off, until the player reads the terms or says "not
+     * now" (remembered on this machine); turning it on still goes through the terms.
+     */
+    prompt?: boolean;
   }
 
-  let { detailed = false }: Props = $props();
+  let { detailed = false, prompt = false }: Props = $props();
+
+  const ASKED_KEY = "exiled.telemetry.asked";
+  // svelte-ignore state_referenced_locally
+  let asked = $state(prompt ? readAsked() : true);
+  function readAsked(): boolean {
+    try {
+      return globalThis.localStorage?.getItem(ASKED_KEY) === "1";
+    } catch {
+      return true;
+    }
+  }
+  function markAsked() {
+    asked = true;
+    try {
+      globalThis.localStorage?.setItem(ASKED_KEY, "1");
+    } catch {
+      // Private storage off: the question just comes back next run.
+    }
+  }
 
   let status = $state<TelemetryStatus | null>(null);
   let termsOpen = $state(false);
@@ -68,7 +94,10 @@
 
   async function accept(dataTypes: TelemetryDataType[]) {
     if (!status) return;
-    if (await run("accept_telemetry_terms", { version: status.terms_version, dataTypes })) termsOpen = false;
+    if (await run("accept_telemetry_terms", { version: status.terms_version, dataTypes })) {
+      termsOpen = false;
+      if (prompt) markAsked();
+    }
   }
 
   async function loadLines() {
@@ -103,6 +132,34 @@
   });
 </script>
 
+{#if prompt}
+  {#if status && !asked && !on}
+    <section class="x-card ask" aria-labelledby="telemetry-ask" data-testid="telemetry-question">
+      <p id="telemetry-ask" class="q"><LucideIcon name="shield-check" size={22} /><span>{t("char.telemetry.ask")}</span></p>
+      <p class="btns">
+        <button type="button" class="x-chip" disabled={busy} onclick={() => (termsOpen = true)}><LucideIcon name="file-text" size={18} />{t("char.telemetry.terms")}</button>
+        <button type="button" class="x-chip" onclick={markAsked}>{t("char.telemetry.notNow")}</button>
+      </p>
+      {#if termsOpen}
+        <TelemetryTerms
+          version={status.terms_version}
+          offered={status.offered_data_types}
+          granted={[]}
+          installId={status.install_id}
+          canDelete={status.has_install_id}
+          {busy}
+          onaccept={accept}
+          ondecline={() => {
+            termsOpen = false;
+            markAsked();
+          }}
+          ondelete={requestDeletion}
+        />
+      {/if}
+      {#if error}<p class="warn" role="alert">{error}</p>{/if}
+    </section>
+  {/if}
+{:else}
 <div class="telemetry" class:detailed>
   <label class="toggle">
     <input type="checkbox" checked={on} disabled={busy || !status} onchange={onToggle} />
@@ -181,8 +238,33 @@
   {/if}
   {#if error}<p class="hint warn" role="alert">{error}</p>{/if}
 </div>
+{/if}
 
 <style>
+  .ask {
+    margin: var(--gap-4) 0 0;
+  }
+  .q {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-2);
+    margin: 0 0 var(--gap-3);
+    font-size: var(--fs-body);
+    color: var(--text);
+  }
+  .q :global(svg) {
+    flex: none;
+    color: var(--primary-strong);
+  }
+  .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-2);
+    margin: 0;
+  }
+  .btns .x-chip {
+    min-height: var(--tap);
+  }
   .telemetry {
     margin: 8px 0 0;
     font-size: var(--fs-xs);

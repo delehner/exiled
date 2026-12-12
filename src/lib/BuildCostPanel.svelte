@@ -29,7 +29,7 @@
   import BigNumber from "./BigNumber.svelte";
   import Chip from "./ui/Chip.svelte";
   import IconAction from "./ui/IconAction.svelte";
-  import ConfirmAction from "./ui/ConfirmAction.svelte";
+  import { isPending, removeLater } from "./character/pending.svelte";
   import Section from "./ui/Section.svelte";
   import Tile from "./ui/Tile.svelte";
   import InfoTip from "./InfoTip.svelte";
@@ -55,7 +55,16 @@
     tradeEnabled,
     onopensettings,
     set = "build",
-  }: { equipment: EquippedItem[]; clickThrough: boolean; tradeEnabled: boolean; onopensettings: () => void; set?: "build" | "gear" } = $props();
+    initialSlot = null,
+  }: {
+    equipment: EquippedItem[];
+    clickThrough: boolean;
+    tradeEnabled: boolean;
+    onopensettings: () => void;
+    set?: "build" | "gear";
+    /** The slot to open (a click on Personagem › Resumo's doll). */
+    initialSlot?: string | null;
+  } = $props();
 
   /** With the gear set: the build's own price, for the gap ("X missing for the build"). */
   let buildCost = $state<BuildCost | null>(null);
@@ -166,7 +175,8 @@
 
   /** Which of the three prices the doll, the total and the bar show. */
   let tier = $state<Tier>("recommended");
-  let selected = $state<string | null>(null);
+  // svelte-ignore state_referenced_locally
+  let selected = $state<string | null>(initialSlot);
   let detail = $state<HTMLElement | null>(null);
   async function choose(slot: string) {
     selected = selected === slot ? null : slot;
@@ -219,8 +229,11 @@
     const days = ageDays(gear.info.now, at);
     return days === 0 ? t("gear.today") : t("gear.ago", { count: days });
   }
+  // A captured item being taken off (its undo toast is up) is already gone from the doll.
+  // Only the captured gear: the build's own item in that slot stays in Build mode.
+  const shown = $derived(set === "gear" || !gear.info?.has_code ? equipment.filter((eq) => !isPending("slot", eq.slots[0])) : equipment);
   const cells = $derived<SlotCell[]>(
-    equipment.map((eq) => ({
+    shown.map((eq) => ({
       slot: eq.slots[0],
       item: eq.name,
       icon: null,
@@ -236,7 +249,12 @@
       error = t("gear.error", { message: String(e) });
     }
   }
-  const chosen = $derived(selected ? (equipment.find((e) => e.slots[0] === selected) ?? null) : null);
+  const chosen = $derived(selected ? (shown.find((e) => e.slots[0] === selected) ?? null) : null);
+  /** Takes the captured item off the slot (back to the build's, or empty), with "Desfazer". */
+  function takeOff(slot: string, name: string) {
+    selected = null;
+    removeLater("slot", slot, t("char.itemRemoved", { name }), "gear_restore", { slot });
+  }
   const chosenCell = $derived(cells.find((c) => c.slot === selected) ?? null);
   const parts = $derived.by<BarPart[]>(() => {
     const k = cost;
@@ -443,13 +461,13 @@
         {#if capturedAt.has(chosen.slots[0])}
           <IconAction icon="refresh" label={t("gear.recapture")} onclick={() => recapture(chosen.slots[0])} disabled={clickThrough} />
           {#if gear.info?.has_code}
-            <IconAction icon="undo" label={t("gear.restore")} onclick={() => invoke("gear_restore", { slot: chosen.slots[0] })} disabled={clickThrough} />
+            <IconAction icon="undo" label={t("gear.restore")} onclick={() => takeOff(chosen.slots[0], chosen.name)} disabled={clickThrough} />
           {:else}
-            <!-- An item saved by mistake (a bag item from before change gear-equipped-only): removed after "Remove?" ✓. -->
-            <ConfirmAction label={t("gear.removeCaptured")} testid="remove-captured" disabled={clickThrough} onconfirm={() => invoke("gear_restore", { slot: chosen.slots[0] })} />
+            <!-- An item saved by mistake (a bag item from before change gear-equipped-only): removed with "Desfazer". -->
+            <IconAction icon="trash" tone="danger" label={t("gear.removeCaptured")} data-testid="remove-captured" disabled={clickThrough} onclick={() => takeOff(chosen.slots[0], chosen.name)} />
           {/if}
         {/if}
-        <IconAction icon="upgrades" label={t("app.tab.upgrades")} onclick={() => navigate({ view: "upgrades", slot: chosen.slots[0] })} />
+        <IconAction icon="upgrades" label={t("app.tab.upgrades")} onclick={() => navigate({ view: "character", tab: "upgrades", slot: chosen.slots[0] })} />
         {#if chosen.item && chosen.item.rarity !== "unique"}
           <IconAction
             icon="craft"

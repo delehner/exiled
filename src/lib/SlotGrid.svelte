@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import GameIcon from "./GameIcon.svelte";
-  import Tile from "./ui/Tile.svelte";
+  import LucideIcon from "./ui/LucideIcon.svelte";
+  import { slotIcon } from "./character/slots";
   import { slotName } from "./i18n/names";
   import { t } from "./i18n/index.svelte";
 
@@ -19,10 +20,12 @@
     note?: string;
   }
 
-  // The equipment as a paper doll: one button per slot, with the item's icon, the slot name,
-  // a price line from `price`, and a coloured bottom edge plus 1-3 arrows for how much the slot
-  // needs an upgrade (colour is never alone: the arrows and the cell's text say it too).
-  // During a guided gear capture the cells carry its progress (`capture`, `note`). Empty core slots are drawn dashed; other equipped slots (swaps, flasks, charms) follow.
+  // The equipment as a paper doll in the inventory's layout (change overlay-ia-personagem-hub,
+  // mockup 03): one button per slot with the slot's Lucide icon (or the item's icon when given), its
+  // price in a chip and a coloured bar along the bottom for how much the slot needs an upgrade. The
+  // colour is never alone: the arrows and the button's accessible name say it too. Empty core slots
+  // are dashed with "+". During a guided gear capture the cells carry its progress (`capture`,
+  // `note`) and show the slot name. Other equipped slots (swaps, flasks, charms) follow the ten.
   let {
     cells,
     selected = null,
@@ -43,26 +46,13 @@
     Helmet: "hm",
     "Weapon 2": "w2",
     "Body Armour": "bd",
-    Gloves: "gl",
-    Amulet: "am",
-    Boots: "bt",
     "Ring 1": "r1",
-    Belt: "bl",
+    Amulet: "am",
     "Ring 2": "r2",
+    Gloves: "gl",
+    Belt: "bl",
+    Boots: "bt",
   };
-  const GLYPH: Record<string, string> = {
-    "Weapon 1": "M7 3c9 3 9 15 0 18 M7 3v18 M7 12h13 M17 9l3 3-3 3",
-    "Weapon 2": "M7 3c9 3 9 15 0 18 M7 3v18 M7 12h13 M17 9l3 3-3 3",
-    Helmet: "M5 18V11a7 7 0 0114 0v7h-4v-4H9v4z",
-    "Body Armour": "M8 4l-4 3 2 4 2-1v10h8V10l2 1 2-4-4-3-4 2z",
-    Gloves: "M7 20v-9l-2-3 2-1 2 3V5h2v6V4h2v7V5h2v8l3-2 1 2-4 7z",
-    Boots: "M8 4h6v9l5 3v4H6v-4h2z",
-    Amulet: "M6 4c0 8 12 8 12 0 M12 12l4 4-4 5-4-5z",
-    "Ring 1": "M12 9a6 6 0 100 12 6 6 0 000-12z M9 7l3-3 3 3-3 2z",
-    "Ring 2": "M12 9a6 6 0 100 12 6 6 0 000-12z M9 7l3-3 3 3-3 2z",
-    Belt: "M3 9h18v6H3z M10 8h4v8h-4z",
-  };
-  const OTHER = "M6 12h12 M12 6v12";
   const ARROWS: Record<Need, string> = { high: "▲▲▲", mid: "▲▲", ok: "▲", unknown: "" };
 
   const all = $derived<SlotCell[]>([
@@ -75,35 +65,32 @@
 <div class="doll" role="group" aria-label={t("slotGrid.label")}>
   {#each all as c (c.slot)}
     {@const empty = c.item === null}
-    <Tile
-      tone={empty || c.need === "unknown" ? "none" : c.need}
-      dashed={empty}
-      selected={selected === c.slot}
-      class={["slot", c.capture === "current" && "cur", (c.capture === "skipped" || c.capture === "empty") && "skip", !(c.slot in CORE) && "extra", !empty && c.need].filter(Boolean).join(" ")}
-      style="grid-area: {CORE[c.slot] ?? 'auto'}"
+    <button
+      type="button"
+      class={["slot", empty && "empty", !empty && c.need, c.capture === "current" && "cur", (c.capture === "skipped" || c.capture === "empty") && "skip", !(c.slot in CORE) && "extra"].filter(Boolean).join(" ")}
+      class:selected={selected === c.slot}
+      style:grid-area={CORE[c.slot] ?? "auto"}
       aria-pressed={selected === c.slot}
       aria-label={empty ? [`${slotName(c.slot)}: ${t("slotGrid.empty")}`, c.note].filter(Boolean).join(", ") : [`${slotName(c.slot)}: ${c.item}`, c.capture ? null : needText(c.need), c.note, priceText?.(c)].filter(Boolean).join(", ")}
+      title={empty ? slotName(c.slot) : `${slotName(c.slot)}: ${c.item}`}
       onclick={() => onselect(c.slot)}
     >
       <span class="ico {c.rarity ?? ''}">
-        {#if c.icon}<GameIcon url={c.icon} alt="" size="100%">{#snippet fallback()}{@render glyph(c.slot)}{/snippet}</GameIcon>{:else}{@render glyph(c.slot)}{/if}
+        {#if c.icon}<GameIcon url={c.icon} alt="" size="100%">{#snippet fallback()}<LucideIcon name={slotIcon(c.slot)} size={30} stroke={1.6} />{/snippet}</GameIcon>{:else}<LucideIcon name={slotIcon(c.slot)} size={30} stroke={1.6} />{/if}
       </span>
-      <span class="sn">{slotName(c.slot)}</span>
-      {#if c.note}<span class="nt">{c.note}</span>{/if}
-      {#if !empty}
+      {#if c.capture || !(c.slot in CORE)}<span class="sn">{slotName(c.slot)}</span>{/if}
+      {#if c.note && c.capture}<span class="nt">{c.note}</span>{/if}
+      {#if empty}
+        {#if !c.capture}<span class="plus" aria-hidden="true"><LucideIcon name="plus" size={20} /></span>{/if}
+      {:else if price || c.need !== "unknown"}
         <span class="pr"
           >{#if c.need !== "unknown"}<span class="arrows" aria-hidden="true">{ARROWS[c.need]}</span>{/if}{#if price}{@render price(c)}{/if}</span
         >
       {/if}
-    </Tile>
+      <span class="bar" aria-hidden="true"></span>
+    </button>
   {/each}
 </div>
-
-{#snippet glyph(slot: string)}
-  <svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" focusable="false"
-    ><path d={GLYPH[slot] ?? OTHER} /></svg
-  >
-{/snippet}
 
 <style>
   .doll {
@@ -112,35 +99,82 @@
     grid-template-areas:
       "w1 hm w2"
       "w1 bd w2"
-      "gl am bt"
-      "r1 bl r2";
-    gap: var(--space-2);
+      "r1 am r2"
+      "gl bl bt";
+    gap: var(--gap-2);
     width: 100%;
-    max-width: 380px;
-    margin: 0 auto;
   }
-  .doll > :global(.slot) {
-    min-height: 96px;
-    padding: 8px 4px 6px;
+  .slot {
+    --c: transparent;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 58px;
+    padding: var(--gap-2) var(--gap-1) var(--gap-3);
+    font-family: var(--font-ui);
+    font-size: var(--fs-body);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text-2);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    box-shadow: none;
+    overflow: hidden;
   }
-  .doll > :global(.slot.cur) {
+  .slot:hover:not(:disabled) {
+    border-color: var(--primary);
+  }
+  .slot.selected {
+    border-color: var(--primary);
+    box-shadow: 0 0 16px -6px var(--glow);
+  }
+  .slot.empty {
+    color: var(--text-faint);
+    background: transparent;
+    border-style: dashed;
+    flex-direction: row;
+  }
+  .slot.high {
+    --c: var(--red);
+  }
+  .slot.mid {
+    --c: var(--amber);
+  }
+  .slot.ok {
+    --c: var(--good);
+  }
+  .slot.cur {
+    color: var(--text);
     border-color: var(--focus);
-    border-bottom-color: var(--focus);
     border-style: solid;
     background: var(--ui-surface-hot);
-    color: var(--text);
   }
-  .doll > :global(.slot.skip) {
+  .slot.skip {
     opacity: 0.6;
   }
+  .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: var(--c);
+  }
   .ico {
-    --rc: var(--text-muted);
+    --rc: var(--primary-strong);
     display: grid;
     place-items: center;
-    width: 100%;
-    max-width: 52px;
-    aspect-ratio: 1;
+    width: 36px;
+    height: 36px;
     color: var(--rc);
+  }
+  .empty .ico {
+    --rc: var(--text-faint);
   }
   .ico.rare {
     --rc: var(--r-rare);
@@ -151,32 +185,41 @@
   .ico.magic {
     --rc: var(--r-magic);
   }
+  .plus {
+    display: grid;
+    place-items: center;
+  }
   .sn {
     max-width: 100%;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-secondary);
     line-height: 1.2;
     text-align: center;
     overflow-wrap: anywhere;
   }
   .nt {
     max-width: 100%;
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-secondary);
     line-height: 1.2;
     text-align: center;
     color: var(--text-muted);
     overflow-wrap: anywhere;
   }
   .pr {
-    font-size: var(--fs-sm);
+    max-width: 100%;
+    overflow: hidden;
+    font-family: var(--font-display);
+    font-size: var(--fs-label);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: var(--text);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--primary-strong);
   }
   .arrows {
     margin-right: 4px;
     font-size: 0.6rem;
     letter-spacing: -1px;
     color: var(--c);
-    vertical-align: 1px;
+    vertical-align: 2px;
   }
 </style>

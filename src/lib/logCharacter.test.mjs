@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { statusLine, pickCharacter, pickerOptions, activeProfile, activeSource } from "./logCharacter.ts";
+import { statusLine, pickCharacter, pickerOptions, activeProfile, activeSource, chooserModel } from "./logCharacter.ts";
 
 const detected = JSON.parse(readFileSync(new URL("./fixtures/log-progress-detected.json", import.meta.url), "utf8"));
 
@@ -113,4 +113,35 @@ test("the Character tab says whether the log proved the active character or the 
   assert.equal(activeSource(null, info), "hand");
   // Neutral state: no card at all.
   assert.equal(activeSource(p({}), { active: null, characters: [] }), null);
+});
+
+test("the chooser puts the character the log names first, as a known profile", () => {
+  const fen = record("Fenrir", "Deadeye", 87);
+  const lyra = record("Lyra", "Invoker", 64);
+  const m = chooserModel(null, { ...info(null, [lyra, fen]), log_character: { name: "Fenrir", class: "Deadeye" } });
+  assert.equal(m.hero?.kind, "known");
+  assert.equal(m.hero.character.name, "Fenrir");
+  assert.equal(m.hero.inGame, true);
+  assert.deepEqual(m.others.map((o) => o.character.name), ["Lyra"]);
+});
+
+test("the chooser offers a character the log names without a profile", () => {
+  const m = chooserModel({ ...unknown, character: "Nova", class: "Monk", level: 3 }, info(null, []));
+  assert.deepEqual(m.hero, { kind: "new", name: "Nova", class: "Monk", level: 3 });
+});
+
+test("the chooser's pending question wins and archived profiles are hidden", () => {
+  const fen = record("Fenrir", "Deadeye", 87);
+  const old = record("Old", "Witch", 90);
+  const m = chooserModel({ ...unknown, confirm: { name: "Kai", class: "Monk", level: 9 } }, info(null, [fen], [old]), new Set(["Fenrir"]));
+  assert.equal(m.hero?.kind, "ask");
+  assert.deepEqual(m.others.map((o) => [o.character.name, o.unplaced]), [["Old", true]]);
+});
+
+test("the chooser falls back to the suggestion, not in game, and nothing while unsure", () => {
+  const fen = record("Fenrir", "Deadeye", 87);
+  const m = chooserModel({ ...unknown, unsure: true, character: "Ghost", suggestion: "Fenrir" }, info(null, [fen]));
+  assert.equal(m.hero?.kind, "known");
+  assert.equal(m.hero.inGame, false);
+  assert.equal(chooserModel(null, info(null, [fen])).hero, null);
 });

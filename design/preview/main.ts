@@ -3,6 +3,8 @@
 //   |craft|craft-start|agent|filter (sub-screens) |launcher|hud; the old build|upgrades still work
 // &sub=summary|build|gear|upgrades (view=character) &section=general|hotkeys|… (view=settings)
 // &step=<id> (view=guide) &undo=1 (shows the "Desfazer" toast)
+// &picker=1 (view=character: the "Trocar personagem" switcher) &seen=1|new (with &gear=neutral: the
+//   character the log sees) &telemetry=ask (the first-run telemetry question; off otherwise)
 // &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|calibrate (view=hud: the mini
 //   HUD at its real size; the pill is drawn in the top-left corner at its own size, as in the app)
 // &layout=vertical &unlocked=1 (a guide pill: the vertical panel, unlocked to move)
@@ -23,9 +25,13 @@ import { navigate, CHARACTER_TABS, type CharacterTab, type SettingsSection } fro
 import { offerUndo } from "../../src/lib/undo.svelte";
 import { hub, loadListings } from "../../src/lib/itemHubStore.svelte";
 import { setLocale } from "../../src/lib/i18n/index.svelte";
+import { picker } from "../../src/lib/pickerState.svelte";
 
 const q = new URLSearchParams(location.search);
 localStorage.setItem("exiled.preview", "1");
+// The first-run telemetry question shows only when asked for, so the other screens stay as they are.
+if (q.get("telemetry") === "ask") localStorage.removeItem("exiled.telemetry.asked");
+else localStorage.setItem("exiled.telemetry.asked", "1");
 
 const view = q.get("view") ?? "price";
 // Each redesign chunk's own mocks (change overlay-ia-personagem-hub): mock/chunk-*.ts.
@@ -75,6 +81,7 @@ else if (view === "filter") navigate({ view: "filter" });
 else if (view === "character") {
   const sub = q.get("sub") as CharacterTab | null;
   navigate({ view: "character", ...(sub && CHARACTER_TABS.includes(sub) ? { tab: sub } : {}) });
+  if (q.get("picker") === "1") picker.open = true;
 } else if (view === "settings") {
   const section = q.get("section") as SettingsSection | null;
   navigate({ view: "settings", ...(section ? { section } : {}) });
