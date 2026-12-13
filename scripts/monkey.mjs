@@ -38,6 +38,12 @@ const VIEWS = [
   ["character-build", "view=character&sub=build&gear=saved&locale=en"],
   ["character-gear", "view=character&sub=gear&gear=saved&undo=1&locale=pt-BR"],
   ["character-upgrades", "view=character&sub=upgrades&locale=es"],
+  // Bounded waits (bounded.ts): the upgrades report still running, failed, or no context.
+  ["character-planning", "view=character&gear=saved&upgrades=slow&locale=en"],
+  ["character-plan-failed", "view=character&gear=saved&upgrades=fail&locale=pt-BR"],
+  ["character-context-failed", "view=character&gear=saved&upgrades=ctxfail&locale=es"],
+  ["character-upgrades-planning", "view=character&sub=upgrades&upgrades=slow&locale=en"],
+  ["character-upgrades-failed", "view=character&sub=upgrades&upgrades=ctxfail&locale=pt-BR"],
   // Personagem with no character confirmed (change character-profiles): only the
   // "which character?" block, the picker's choices and the "new character" form.
   ["character-neutral", "view=character&gear=neutral&locale=pt-BR"],

@@ -1,7 +1,7 @@
-// `npm test`: Personagem › Resumo never waits forever (summaryLoad.ts).
+// `npm test`: the views never wait forever for the backend (bounded.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NEXT_UPGRADE_TIMEOUT_MS, SUMMARY_TIMEOUT_MS, settleWithin } from "./summaryLoad.ts";
+import { READ_TIMEOUT_MS, UPGRADES_TIMEOUT_MS, settleWithin } from "./bounded.ts";
 
 test("an answer in time is the value", async () => {
   assert.deepEqual(await settleWithin(Promise.resolve(42), 50), { ok: true, value: 42 });
@@ -28,7 +28,7 @@ test("a late answer after the timeout is dropped", async () => {
   assert.deepEqual(r, { ok: false, reason: "timeout" });
 });
 
-test("the limits leave the screen and the upgrades report a bounded wait", () => {
-  assert.ok(SUMMARY_TIMEOUT_MS > 0 && SUMMARY_TIMEOUT_MS <= 30_000);
-  assert.ok(NEXT_UPGRADE_TIMEOUT_MS >= SUMMARY_TIMEOUT_MS && NEXT_UPGRADE_TIMEOUT_MS <= 120_000);
+test("the limits leave the reads and the upgrades report a bounded wait", () => {
+  assert.ok(READ_TIMEOUT_MS > 0 && READ_TIMEOUT_MS <= 30_000);
+  assert.ok(UPGRADES_TIMEOUT_MS >= READ_TIMEOUT_MS && UPGRADES_TIMEOUT_MS <= 120_000);
 });

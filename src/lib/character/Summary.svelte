@@ -9,6 +9,7 @@
   import { formatNumber, t } from "../i18n/index.svelte";
   import { slotName } from "../i18n/names";
   import LucideIcon from "../ui/LucideIcon.svelte";
+  import IconAction from "../ui/IconAction.svelte";
   import InfoTip from "../InfoTip.svelte";
   import Money from "../Money.svelte";
   import SlotGrid, { type Need, type SlotCell } from "../SlotGrid.svelte";
@@ -18,7 +19,7 @@
   import { moneyIn, unitOf } from "../moneyStore.svelte";
   import { CORE_SLOTS, nextUpgrade, slotIcon, upgradeKind } from "./slots";
   import { isPending } from "./pending.svelte";
-  import { NEXT_UPGRADE_TIMEOUT_MS, SUMMARY_TIMEOUT_MS, settleWithin } from "./summaryLoad";
+  import { READ_TIMEOUT_MS, UPGRADES_TIMEOUT_MS, settleWithin } from "../bounded";
   import type { BuildCost, BuildSummary } from "../types";
   import type { UpgradeReport } from "../domain";
 
@@ -37,8 +38,8 @@
   let failed = $state(false);
   /** The upgrades report behind the next-upgrade card is running (it plans crafts: it can take a while). */
   let planning = $state(false);
-  /** That report failed or did not answer in time. */
-  let planFailed = $state(false);
+  /** That report did not answer in time ("timeout") or failed ("error"); null when neither. */
+  let planFailed = $state<"timeout" | "error" | null>(null);
   /** Bumped by "Try again" to load everything once more. */
   let attempt = $state(0);
 
@@ -60,7 +61,7 @@
   }
 
   // Another character (or new gear) starts over: nothing of the previous one stays on screen, and a
-  // late reply of an older run is dropped. Every call has a time limit (summaryLoad.ts): the memory
+  // late reply of an older run is dropped. Every call has a time limit (bounded.ts): the memory
   // reads decide whether the screen shows, the upgrades report only fills the next-upgrade card.
   let gen = 0;
   $effect(() => {
@@ -76,8 +77,8 @@
     loaded = false;
     failed = false;
     planning = false;
-    planFailed = false;
-    const within = <T,>(p: Promise<T>) => settleWithin(p, SUMMARY_TIMEOUT_MS);
+    planFailed = null;
+    const within = <T,>(p: Promise<T>) => settleWithin(p, READ_TIMEOUT_MS);
     void Promise.all([
       within(invoke<BuildSummary | null>("get_build")),
       within(invoke<BuildCost | null>("get_build_cost", { set: "build" })),
@@ -97,29 +98,36 @@
       if (n.ok) needs = toNeeds(n.value);
       if (ctx.ok) context = ctx.value;
       loaded = true;
-      if (ctx.ok && ctx.value.has_build) planNext(mine);
+      // Without the context the next upgrade is unknown: say so, with a retry, never a blank.
+      if (!ctx.ok) planFailed = "error";
+      else if (ctx.value.has_build) planNext(mine);
     });
   });
 
   /** The next upgrade: the build-wide report, in its own card, with its own time limit. */
   function planNext(mine: () => boolean) {
     planning = true;
-    planFailed = false;
+    planFailed = null;
     void settleWithin(
       invoke<UpgradeReport>("suggest_upgrades", { budgetDivines: null, budget: null, budgetUnit: null, slot: null }),
-      NEXT_UPGRADE_TIMEOUT_MS,
+      UPGRADES_TIMEOUT_MS,
     ).then((r) => {
       if (!mine()) return;
       planning = false;
       if (r.ok) report = r.value;
       else {
         console.warn("could not plan the next upgrade", r.reason, r.error);
-        planFailed = true;
+        planFailed = r.reason;
       }
     });
   }
 
+  /** "Try again" on the next-upgrade card: the whole summary when the context failed, else the report. */
   function retryPlan() {
+    if (!context) {
+      attempt++;
+      return;
+    }
     const run = gen;
     planNext(() => run === gen);
   }
@@ -146,7 +154,7 @@
 {#if failed}
   <section class="x-card empty" role="alert" data-testid="summary-failed">
     <p>{t("char.loadFailed")}</p>
-    <button type="button" class="x-chip" onclick={() => attempt++}><LucideIcon name="refresh-cw" size={18} />{t("char.retry")}</button>
+    <IconAction icon="refresh-cw" label={t("common.retry")} onclick={() => attempt++} data-testid="summary-retry" />
   </section>
 {:else if !loaded}
   <p class="x-sec">{t("common.loading")}</p>
@@ -155,8 +163,8 @@
     <p class="x-sec" role="status" data-testid="next-upgrade-planning">{t("char.planning")}</p>
   {:else if planFailed}
     <section class="x-card empty" role="alert" data-testid="next-upgrade-failed">
-      <p>{t("char.planFailed")}</p>
-      <button type="button" class="x-chip" onclick={retryPlan}><LucideIcon name="refresh-cw" size={18} />{t("char.retry")}</button>
+      <p>{t(planFailed === "timeout" ? "char.planFailed" : "char.planError")}</p>
+      <IconAction icon="refresh-cw" label={t("common.retry")} onclick={retryPlan} data-testid="next-upgrade-retry" />
     </section>
   {:else if next && plan}
     {@const s = next.suggestion}
