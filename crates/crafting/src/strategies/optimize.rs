@@ -164,6 +164,9 @@ pub struct Optimized {
 /// whole budget.
 const POLICY_SHARE: f64 = 0.6;
 
+/// Why a candidate was left out when the search's time budget ran out before it was priced.
+const TIME_RAN_OUT: &str = "time budget ran out";
+
 /// Time each policy's simulation may take after it is solved (for the flow and the spread of
 /// its cost), inside the whole search's budget.
 const POLICY_SIM_TIME: Duration = Duration::from_millis(1_000);
@@ -338,7 +341,7 @@ impl Engine {
                 out.timed_out = true;
                 out.skipped.push(Skipped {
                     id: c.id,
-                    reason: "time budget ran out".into(),
+                    reason: TIME_RAN_OUT.into(),
                 });
                 continue;
             }
@@ -384,7 +387,10 @@ impl Engine {
         }
         match self.price_candidate(&c, request, prices, deadline)? {
             Ok(r) => out.ranked.push(r),
-            Err(reason) => out.skipped.push(Skipped { id: c.id, reason }),
+            Err(reason) => {
+                out.timed_out |= reason == TIME_RAN_OUT;
+                out.skipped.push(Skipped { id: c.id, reason });
+            }
         }
         Ok(())
     }
@@ -448,20 +454,17 @@ impl Engine {
         prices: &dyn Prices,
         deadline: Option<Instant>,
     ) -> Result<Result<Ranked, String>, Error> {
-        let mut sim_opts = request.sim.clone();
-        if let Some(d) = deadline {
-            let left = d.saturating_duration_since(Instant::now());
-            sim_opts.time_budget = Some(sim_opts.time_budget.map_or(left, |t| t.min(left)));
-        }
-        let (ev, within) = self.evaluate_budget(
+        let budgeted = self.evaluate_budget(
             &c.start,
             &c.strategy,
             &request.target,
             prices,
             Some(c.base_price),
-            &sim_opts,
+            &request.sim,
             request.budget,
+            deadline,
         )?;
+        let (ev, within) = (budgeted.evaluation, budgeted.within);
         if !ev.unreachable.is_empty() {
             return Ok(Err(format!("can't roll {}", ev.unreachable.join(", "))));
         }
@@ -476,6 +479,9 @@ impl Engine {
             }
             // Wald's mean is unbiased even when some crafts were cut off.
             None if sim.hits > 0 => (sim.mean_cost, sim.cost_std_dev, false, Some(sim.p_hit)),
+            // The deadline stopped the exact walk and left the simulation nothing usable: the
+            // candidate is left out as out of time, the plans ranked so far stand.
+            None if budgeted.exact_cut => return Ok(Err(TIME_RAN_OUT.into())),
             None if sim.attempts > 0 => {
                 return Ok(Err(
                     "no hit in the simulation (too unlikely to estimate)".into()
@@ -730,5 +736,76 @@ mod quantile_tests {
             .map(|i| geometric_quantile(0.1, 3.0, f64::from(i) * 0.05).unwrap())
             .collect();
         assert!(q.windows(2).all(|w| w[0] <= w[1]));
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::TIME_RAN_OUT;
+    use crate::strategies::candidates;
+    use crate::{Engine, OptimizeRequest, Requirement, Target};
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    fn engine() -> Engine {
+        Engine::from_json(include_str!("../../tests/fixtures/synthetic_ops.json")).expect("valid")
+    }
+
+    fn prices() -> HashMap<String, f64> {
+        [
+            ("Orb of Transmutation", 1.0),
+            ("Orb of Augmentation", 1.0),
+            ("Regal Orb", 3.0),
+            ("Exalted Orb", 8.0),
+            ("Orb of Alchemy", 2.0),
+            ("Chaos Orb", 4.0),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
+    }
+
+    fn target() -> Target {
+        Target {
+            base: "iron_ring".into(),
+            requirements: vec![
+                Requirement::group("Life").max_tier(1),
+                Requirement::group("FireRes"),
+            ],
+        }
+    }
+
+    /// A candidate whose evaluation starts past the deadline is left out as out of time (the
+    /// exact walk cut and the simulation given nothing), never priced past the budget; with
+    /// time, the same candidate is priced.
+    #[test]
+    fn a_candidate_past_the_deadline_is_skipped_as_out_of_time() {
+        let e = engine();
+        let (cands, _) = candidates(&e, &target(), 50, 2.0, &[]).unwrap();
+        let c = cands
+            .iter()
+            .find(|c| c.id.starts_with("chaos_spam"))
+            .expect("a chaos spam candidate");
+        let req = OptimizeRequest::new(target(), 50, 2.0);
+        let started = Instant::now();
+        let late = e
+            .price_candidate(c, &req, &prices(), Some(Instant::now()))
+            .unwrap();
+        assert_eq!(late.err().as_deref(), Some(TIME_RAN_OUT));
+        assert!(started.elapsed() < Duration::from_millis(500));
+        let in_time = e
+            .price_candidate(
+                c,
+                &req,
+                &prices(),
+                Some(Instant::now() + Duration::from_secs(30)),
+            )
+            .unwrap()
+            .expect("priced with time");
+        assert!(
+            in_time
+                .expected_cost
+                .is_some_and(|x| x.is_finite() && x > 0.0)
+        );
     }
 }

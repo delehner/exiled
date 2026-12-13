@@ -207,9 +207,18 @@ struct Plan<'a> {
     used: Vec<usize>,
     base_price: f64,
     missing_prices: Vec<String>,
+    /// When the exact walk must give up (the optimizer's deadline): past it the walk stops
+    /// and sets `exact_cut`, so a search never overruns its time budget in one evaluation.
+    deadline: Option<Instant>,
+    /// The exact walk stopped at `deadline` (not because the strategy is too large).
+    exact_cut: std::cell::Cell<bool>,
 }
 
 impl<'a> Plan<'a> {
+    fn past_deadline(&self) -> bool {
+        self.deadline.is_some_and(|d| Instant::now() >= d)
+    }
+
     fn new(
         engine: &'a Engine,
         start: &Item,
@@ -293,6 +302,8 @@ impl<'a> Plan<'a> {
             used,
             base_price,
             missing_prices: missing,
+            deadline: None,
+            exact_cut: std::cell::Cell::new(false),
         })
     }
 
@@ -416,12 +427,27 @@ impl Moments {
     }
 }
 
+/// [`Engine::evaluate_budget`]'s answer.
+pub(crate) struct Budgeted {
+    pub evaluation: Evaluation,
+    /// Chance of finishing within the spending budget, when one was given.
+    pub within: Option<f64>,
+    /// The exact walk stopped at the deadline (the evaluation has no exact figures because
+    /// time ran out, not because the strategy is too large).
+    pub exact_cut: bool,
+}
+
 struct Exact<'p, 'a, M: Model> {
     plan: &'p Plan<'a>,
     model: &'p M,
     target: u64,
     memo: HashMap<(usize, u32, M::S), Moments>,
+    /// Calls of `eval`, so the clock is read only every [`DEADLINE_CHECK_EVERY`] of them.
+    calls: u32,
 }
+
+/// How many `eval` calls the exact walk makes between two reads of the clock.
+const DEADLINE_CHECK_EVERY: u32 = 16;
 
 impl<M: Model> Exact<'_, '_, M> {
     fn hit(&self, s: &M::S) -> bool {
@@ -452,6 +478,12 @@ impl<M: Model> Exact<'_, '_, M> {
 
     fn eval(&mut self, pc: usize, k: u32, s: &M::S) -> Result<Moments, Error> {
         let plan = self.plan;
+        self.calls = self.calls.wrapping_add(1);
+        // The first call and every DEADLINE_CHECK_EVERY-th one read the clock.
+        if self.calls % DEADLINE_CHECK_EVERY == 1 && plan.past_deadline() {
+            plan.exact_cut.set(true);
+            return Err(Error::TooLarge);
+        }
         let n = plan.used.len();
         if plan.stop_on_hit && self.hit(s) {
             return Ok(Moments::leaf(true, n));
@@ -856,8 +888,11 @@ impl Engine {
         Ok(simulate(&plan, options))
     }
 
-    /// For the optimizer: [`Engine::evaluate`] plus the share of simulated crafts within
-    /// `budget`.
+    /// For the optimizer: [`Engine::evaluate`] plus the share of simulated crafts within the
+    /// spending `budget`, inside a `deadline` the whole evaluation keeps. The exact walk may
+    /// use half of the time left: past that it stops (`exact_cut` in the result) and the
+    /// simulation prices the candidate with the other half, so a walk too long for the budget
+    /// still gives an estimate and one candidate never overruns the search's budget.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn evaluate_budget(
         &self,
@@ -868,23 +903,35 @@ impl Engine {
         base_price: Option<f64>,
         options: &SimOptions,
         budget: Option<f64>,
-    ) -> Result<(Evaluation, Option<f64>), Error> {
-        let plan = Plan::new(self, start, strategy, target, prices, base_price)?;
+        deadline: Option<Instant>,
+    ) -> Result<Budgeted, Error> {
+        let mut plan = Plan::new(self, start, strategy, target, prices, base_price)?;
+        // Half of the time left for the exact walk; the rest stays for the simulation.
+        plan.deadline = deadline.map(|d| {
+            let now = Instant::now();
+            now + d.saturating_duration_since(now) / 2
+        });
         let exact = match exact(&plan) {
             Ok(e) => Some(e),
             Err(Error::TooLarge) => None,
             Err(e) => return Err(e),
         };
+        let exact_cut = plan.exact_cut.get();
         let unreachable = self
             .unreachable(&plan.ctx, &plan.reqs[..plan.n_target])
             .into_iter()
             .map(|i| self.label(&target.requirements[i]))
             .collect::<Result<_, _>>()?;
+        let mut options = options.clone();
+        if let Some(d) = deadline {
+            let left = d.saturating_duration_since(Instant::now());
+            options.time_budget = Some(options.time_budget.map_or(left, |t| t.min(left)));
+        }
         let mut trace = Trace::new(crate::strategy::node_count(&strategy.steps));
-        let (simulated, within) = simulate_budget(&plan, options, budget, Some(&mut trace));
+        let (simulated, within) = simulate_budget(&plan, &options, budget, Some(&mut trace));
         trace.approximate = approximate(&simulated, &trace);
-        Ok((
-            Evaluation {
+        Ok(Budgeted {
+            evaluation: Evaluation {
                 strategy: strategy.name.clone(),
                 source: self.data().source.clone(),
                 league: self.data().league.clone(),
@@ -897,7 +944,8 @@ impl Engine {
                 trace: Some(trace),
             },
             within,
-        ))
+            exact_cut,
+        })
     }
 
     /// Exact figures when the strategy is small enough, plus the simulation (percentiles).
@@ -990,9 +1038,15 @@ fn exact(plan: &Plan<'_>) -> Result<Estimate, Error> {
             n_target: plan.n_target,
         };
         match exact_with(plan, &model, ExactModel::Concrete) {
+            // Out of time: the lumped walk would overrun the deadline too.
+            Err(Error::TooLarge) if plan.exact_cut.get() => return Err(Error::TooLarge),
             Err(Error::TooLarge) => {}
             other => return other,
         }
+    }
+    if plan.past_deadline() {
+        plan.exact_cut.set(true);
+        return Err(Error::TooLarge);
     }
     let model = Lumped::new(
         plan.engine,
@@ -1016,6 +1070,7 @@ fn exact_with<M: Model>(plan: &Plan<'_>, model: &M, kind: ExactModel) -> Result<
         model,
         target,
         memo: HashMap::new(),
+        calls: 0,
     };
     let m = ex.eval(0, 0, &model.start())?;
     let b = plan.base_price;
@@ -1217,6 +1272,160 @@ fn percentile(sorted: &[f64], q: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::percentile;
+    use crate::{Engine, Item, Requirement, SimOptions, Strategy, Target};
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    fn engine() -> Engine {
+        Engine::from_json(include_str!("../tests/fixtures/synthetic.json")).expect("valid")
+    }
+
+    fn prices() -> HashMap<String, f64> {
+        [
+            ("Orb of Transmutation", 1.0),
+            ("Orb of Augmentation", 2.0),
+            ("Regal Orb", 5.0),
+            ("Exalted Orb", 10.0),
+            ("Orb of Alchemy", 3.0),
+            ("Chaos Orb", 4.0),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
+    }
+
+    fn target() -> Target {
+        Target {
+            base: "iron_ring".into(),
+            requirements: vec![
+                Requirement::group("Life").max_tier(1),
+                Requirement::group("FireRes"),
+            ],
+        }
+    }
+
+    /// Evaluates `strategy` for the optimizer with `deadline`; returns the answer and how
+    /// long it took.
+    fn timed(strategy: &Strategy, deadline: Option<Instant>) -> (super::Budgeted, Duration) {
+        let e = engine();
+        let started = Instant::now();
+        let b = e
+            .evaluate_budget(
+                &Item::normal("iron_ring", 50),
+                strategy,
+                &target(),
+                &prices(),
+                Some(1.0),
+                &SimOptions {
+                    runs: 2_000,
+                    time_budget: Some(Duration::from_secs(5)),
+                    ..SimOptions::default()
+                },
+                None,
+                deadline,
+            )
+            .unwrap();
+        (b, started.elapsed())
+    }
+
+    #[test]
+    fn without_deadline_the_exact_walk_finishes() {
+        let (b, _) = timed(&Strategy::chaos_spam(10), None);
+        assert!(!b.exact_cut);
+        assert!(b.evaluation.exact.is_some());
+    }
+
+    #[test]
+    fn a_deadline_already_past_stops_the_exact_walk_and_the_simulation() {
+        let (b, took) = timed(&Strategy::chaos_spam(10), Some(Instant::now()));
+        assert!(b.exact_cut, "the walk must say time ran out");
+        assert!(b.evaluation.exact.is_none());
+        assert_eq!(b.evaluation.simulated.hits, 0);
+        assert!(took < Duration::from_millis(500), "{took:?}");
+    }
+
+    /// The exact walk on a model whose every step is slow (5 ms): the full walk takes far
+    /// longer than the deadline, the cut one gives up at it (plus at most one clock check,
+    /// `DEADLINE_CHECK_EVERY` steps).
+    struct Slow<'a>(super::Concrete<'a>);
+
+    impl super::Model for Slow<'_> {
+        type S = <super::Concrete<'static> as super::Model>::S;
+        fn start(&self) -> Self::S {
+            self.0.start()
+        }
+        fn apply(
+            &self,
+            s: &Self::S,
+            method: usize,
+        ) -> Result<Vec<(Self::S, f64)>, crate::engine::ApplyError> {
+            std::thread::sleep(Duration::from_millis(5));
+            self.0.apply(s, method)
+        }
+        fn sat(&self, s: &Self::S) -> u64 {
+            self.0.sat(s)
+        }
+        fn has_free(&self, s: &Self::S, affix: crate::data::Affix) -> bool {
+            self.0.has_free(s, affix)
+        }
+        fn unwanted(&self, s: &Self::S, affix: Option<crate::data::Affix>, target: u64) -> u32 {
+            self.0.unwanted(s, affix, target)
+        }
+        fn fractured_sat(&self, s: &Self::S) -> u64 {
+            self.0.fractured_sat(s)
+        }
+        fn has_desecrated(&self, s: &Self::S) -> bool {
+            self.0.has_desecrated(s)
+        }
+        fn approximate(&self) -> bool {
+            self.0.approximate()
+        }
+    }
+
+    fn slow_walk(deadline: Option<Instant>) -> (bool, bool, Duration) {
+        let e = engine();
+        let prices = prices();
+        let mut plan = super::Plan::new(
+            &e,
+            &Item::normal("iron_ring", 50),
+            &Strategy::chaos_spam(10),
+            &target(),
+            &prices,
+            Some(1.0),
+        )
+        .unwrap();
+        plan.deadline = deadline;
+        let model = Slow(super::Concrete {
+            engine: plan.engine,
+            ctx: &plan.ctx,
+            start: &plan.start,
+            reqs: &plan.reqs,
+            split: &plan.split,
+            n_target: plan.n_target,
+        });
+        let started = Instant::now();
+        let done = super::exact_with(&plan, &model, super::ExactModel::Concrete).is_ok();
+        (done, plan.exact_cut.get(), started.elapsed())
+    }
+
+    #[test]
+    fn a_slow_exact_walk_keeps_the_deadline() {
+        let (done, cut, full) = slow_walk(None);
+        assert!(done && !cut);
+        let limit = Duration::from_millis(30);
+        assert!(
+            full > limit * 4,
+            "the slow walk must outlast the deadline: {full:?}"
+        );
+        let (done, cut, took) = slow_walk(Some(Instant::now() + limit));
+        assert!(!done && cut, "the walk must stop at the deadline");
+        // One clock check every DEADLINE_CHECK_EVERY steps of 5 ms, plus slack.
+        let check = Duration::from_millis(5 * u64::from(super::DEADLINE_CHECK_EVERY));
+        assert!(
+            took < limit + check + Duration::from_millis(100),
+            "{took:?}"
+        );
+    }
 
     #[test]
     fn nearest_rank() {
