@@ -951,6 +951,9 @@ pub async fn inventory_calibrate_click(
         log::warn!("could not save the inventory calibration: {e}");
         return Err(e);
     }
+    // The calibration view leaves the game (the toast has its own window now): the panel
+    // poll draws the icons again with the new calibration.
+    hud::hide(&app, Surface::Icons);
     hud::toast(&app, hud::Toast::Calibrated);
     Ok(true)
 }
@@ -1141,10 +1144,8 @@ pub fn inventory_open(
     } else {
         return Err("nothing to open".into());
     }
-    // The overlay's show hid the HUD; the icons come back while the panel is open.
-    if inventory(&app).is_some_and(|inv| lock(&inv.panel).shows()) {
-        show(&app);
-    }
+    // The icons stay: the overlay's show hides no HUD window (change
+    // `independent-overlay-windows`).
     Ok(())
 }
 

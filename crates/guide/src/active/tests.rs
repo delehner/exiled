@@ -887,7 +887,7 @@ fn a_zone_change_while_the_hud_draws_never_leaves_the_old_pill() {
     let mut sh = Shell::new();
     sh.enter("Clearfell");
     sh.run.now += 200;
-    // The F2 badge covers the pill (the HUD shows the badge, not the pill).
+    // The pill is held back (the game off screen, the character question).
     sh.hud.on_screen = None;
     sh.hud.busy = true;
     sh.observe("The Grelwood");
@@ -1193,7 +1193,7 @@ fn the_pump_shows_a_reopened_prompt_once_the_hud_is_free() {
     r.guide.dismiss(&first.key);
     assert_eq!(pump.close(&first.key), Some(1));
     assert_eq!(pump.next(&r.guide, None, true, r.now), Step::Idle);
-    // The hotkey: back, as soon as the HUD is free (it waits behind an F2 badge).
+    // The hotkey: back, as soon as it may show (it waits only for the character question).
     let again = r.guide.reopen().unwrap();
     pump.reopen(r.now, again.clone());
     assert_eq!(pump.next(&r.guide, None, false, r.now), Step::Wait);
