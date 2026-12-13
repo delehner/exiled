@@ -4,6 +4,20 @@ All notable changes to exiled are documented here. The format is based on [Keep 
 
 The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` heading) is the fallback for the update notes shown in the app when the release tag has no message ([`docs/release.md`](docs/release.md)). Keep it player-facing, and keep link reference definitions out of this file: they would end up in the notes of the last section.
 
+## [1.0.2] - 2026-12-13
+
+Faster upgrades and a character summary that no longer gets stuck.
+
+### Changed
+
+- The README and the install and architecture guides describe what 1.0.2 ships, with the 1.0.2 installer link.
+
+### Fixed
+
+- **The character summary no longer stays on "Loading…":** it shows right away, and the next-upgrade card loads on its own, with its own "Planning the next upgrade…" line.
+- **Faster crafting plans for upgrades:** the crafting planner's time budget now also covers the exact evaluation of a plan, so each slot takes about 1.5 s; the full upgrades report of a real character went from 33 s to 13 s, with the same best plans.
+- **Summary and Upgrades never wait forever:** both have a time limit on loading and a "Try again" button when something fails or takes too long.
+
 ## [1.0.1] - 2026-12-12
 
 Fixes and polish for the Path of Exile 2 1.0 league.
