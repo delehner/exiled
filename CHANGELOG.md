@@ -17,6 +17,7 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **The character summary no longer stays on "Loading…":** it shows right away, and the next-upgrade card loads on its own, with its own "Planning the next upgrade…" line.
 - **Faster crafting plans for upgrades:** the crafting planner's time budget now also covers the exact evaluation of a plan, so each slot takes about 1.5 s; the full upgrades report of a real character went from 33 s to 13 s, with the same best plans.
 - **Summary and Upgrades never wait forever:** both have a time limit on loading and a "Try again" button when something fails or takes too long.
+- **Every in-game window is independent:** the guide window (the map guide too), the inventory price icons, the F2 badge, the toasts, the "Which character?" question and the overlay each open and close on their own and can all be on screen together; opening one no longer hides or blocks another.
 
 ## [1.0.1] - 2026-12-12
 

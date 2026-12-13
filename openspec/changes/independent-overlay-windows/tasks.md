@@ -1,0 +1,14 @@
+## 1. App
+
+- [x] 1.1 `hud::Surface` (uma janela por vista) e `hud::Views` (uma vista por janela); temporizador, orçamento de movimentos e estado por janela; testes de que cada janela abre e fecha sozinha
+- [x] 1.2 Guia e pergunta sem recusa por outra vista; ícones sem esperar o HUD livre; overlay sem esconder o HUD; clique no selo esconde só o selo
+- [x] 1.3 Minimizar, restaurar e fechar o jogo valem para todas as janelas do HUD
+- [x] 1.4 `tauri.conf.json` e `capabilities/hud.json` com as janelas `hud-toast`, `hud-icons`, `hud-guide` e `hud-pick`
+
+## 2. Página
+
+- [x] 2.1 `main.ts` monta o HUD em toda janela `hud*`; `Hud.svelte` desenha só os eventos `hud` e `hud-fade` da própria janela
+
+## 3. Docs
+
+- [x] 3.1 CHANGELOG (1.0.2, Fixed)

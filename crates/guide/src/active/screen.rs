@@ -51,9 +51,10 @@ impl Pump {
         }
     }
 
-    /// The next step for the HUD. `on_screen`: the guide pill the HUD shows; `free`: the
-    /// HUD shows nothing and the overlay is closed. A prompt to show has its highlights
-    /// refreshed (what is done may have changed since it was made).
+    /// The next step for the HUD. `on_screen`: the guide pill the HUD shows; `free`: a prompt
+    /// may show now (the guide has its own window, so only the shell's "which character?"
+    /// question holds it back). A prompt to show has its highlights refreshed (what is done
+    /// may have changed since it was made).
     pub fn next(
         &mut self,
         guide: &ActiveGuide,
@@ -141,7 +142,7 @@ impl Pump {
 pub enum Step {
     /// Nothing to show, or the prompt is already on screen.
     Idle,
-    /// The HUD is busy (badge, toast, icons, calibration, the overlay): look again soon.
+    /// A prompt may not show yet (the shell said it is not `free`): look again soon.
     Wait,
     /// Close the pill `id` (its prompt is done); the HUD's hide brings the next one.
     Close(u64),
@@ -150,8 +151,8 @@ pub enum Step {
 }
 
 /// The next step for the prompt on screen `current`, the queue's head and the HUD.
-/// `on_screen`: the pill id the HUD shows; `free`: the HUD shows nothing and the overlay is
-/// closed; `relevant`: the current prompt still asks for something.
+/// `on_screen`: the pill id the HUD shows; `free`: a prompt may show now; `relevant`: the
+/// current prompt still asks for something.
 pub fn step(
     current: Option<&(u64, Prompt)>,
     relevant: bool,
@@ -252,11 +253,11 @@ mod tests {
     }
 
     #[test]
-    fn a_covered_prompt_comes_back_when_the_hud_is_free() {
+    fn a_held_back_prompt_comes_back_when_it_may_show() {
         let cur = (7, prompt("zone:a", true));
-        // The F2 badge is up: wait.
+        // The character question is up: wait.
         assert_eq!(step(Some(&cur), true, None, false, None, false), Step::Wait);
-        // The badge went (or the game started again): the same prompt shows again.
+        // It was answered (or the game started again): the same prompt shows again.
         assert_eq!(
             step(Some(&cur), true, None, false, None, true),
             Step::Show(cur.1.clone())

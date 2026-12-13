@@ -904,6 +904,8 @@ export interface HudPickChoice {
 
 /** `hud::Shown`: the `hud` event and `get_hud`. */
 export interface HudShown {
+  /** The HUD window the view is for (`hud::Surface::label`); every window hears every event. */
+  window?: string;
   view: HudView;
   locale: string | null;
 }

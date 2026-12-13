@@ -8,13 +8,15 @@
 //! name of a level-up line is dropped in [`signal`]), sends nothing anywhere and never
 //! sends input to the game. The HUD never takes the focus and shows only while Path of
 //! Exile 2 runs (`lifecycle`); one prompt is visible at a time, a few wait
-//! (`guide::active::Queue`), and a prompt never covers a price badge, the inventory icons
-//! or the calibration: it waits, and is dropped when it gets old.
+//! (`guide::active::Queue`). The guide has a window of its own (change
+//! `independent-overlay-windows`): the price badge, the inventory icons, a toast, the
+//! calibration and the overlay neither hide it nor keep it from showing. Only the
+//! "which character?" question makes a prompt wait (it would show the wrong character's
+//! marks); a place's prompt that waits too long is dropped.
 //!
 //! A prompt stays until the player marks it done (✓) or dismisses it (✕), or the log
 //! shows it done (`ActiveGuide::relevant`); a new zone's prompt replaces it (it stays in
-//! the Guide tab's list). The badge or a toast cover it for a moment, then it comes back;
-//! the game closing hides it, and it comes back on the next start while still relevant.
+//! the Guide tab's list). The game closing hides it, and it comes back on the next start while still relevant.
 //! Where the player is comes from the log's history read at start; after a restart (an
 //! update, a reinstall) the place's window comes back once by itself (`ActiveGuide::resume`,
 //! change `guide-survives-restart`). The zones marked done ✓ and the highlights ticked or
@@ -48,7 +50,8 @@ use crate::hud;
 /// Event with the [`GuideState`] when the campaign view changed (zone, level, login).
 pub const EVENT: &str = "active-guide";
 
-/// While the HUD is busy with something else, look again this often.
+/// While a prompt waits (the game not on screen, the character question), look again this
+/// often.
 const RETRY: Duration = Duration::from_millis(1500);
 /// The idle-in-town check.
 const TICK: Duration = Duration::from_secs(10);
@@ -328,8 +331,9 @@ pub fn set_in_game(app: &AppHandle, playing: bool) {
     }
 }
 
-/// The HUD hid (a timer, a click, the game closing): the prompt that stays, or the next
-/// one, may show. Run off the caller's stack (the HUD may hold its locks).
+/// The guide's or the question's window hid (a click, the prompt done, the game closing), or
+/// the game came back: the prompt that stays, or the next one, may show. Run off the
+/// caller's stack (the HUD may hold its locks).
 pub fn hud_free(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -542,9 +546,9 @@ fn tick(app: &AppHandle) {
 }
 
 /// Shows, keeps, replaces or closes the guide's prompt. A prompt stays until it is done or
-/// dismissed; it leaves the queue only once the HUD showed it (`hud::guide` refuses while
-/// the F2 badge, the inventory icons or the calibration are up), and a refused one is tried
-/// again shortly. Its cooldown starts when it is first shown.
+/// dismissed; it leaves the queue only once the HUD showed it (`hud::guide` refuses only
+/// while the game is not on screen), and a refused one is tried again shortly. Its cooldown
+/// starts when it is first shown.
 fn pump(app: &AppHandle) {
     let Some(g) = guide_state(app) else {
         return;
@@ -564,9 +568,10 @@ fn pump(app: &AppHandle) {
         return;
     };
     let on_screen = hud::guide_id(app);
-    // The "which character?" question goes first (change `auto-reconfirm-character`).
-    let free =
-        hud::showing(app).is_none() && !overlay_open(app) && !crate::character_prompt::pending(app);
+    // The guide's window is its own: only the "which character?" question makes it wait
+    // (change `auto-reconfirm-character`: the marks would be the wrong character's), never
+    // another HUD window or the overlay (change `independent-overlay-windows`).
+    let free = !crate::character_prompt::pending(app);
     let now = g.now();
     let next = {
         let mut inner = g.lock();
@@ -641,11 +646,6 @@ fn retry(app: &AppHandle) {
         }
         pump(&app);
     });
-}
-
-fn overlay_open(app: &AppHandle) -> bool {
-    app.get_webview_window(crate::OVERLAY)
-        .is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
 /// ✓ on the prompt `key` (the pill or the Guide tab): the zone, trial or level step is
@@ -797,9 +797,9 @@ pub fn on_hotkey(app: &AppHandle) {
 }
 
 /// Brings back the prompt of the place the player is in (the hotkey, the tray's **Zone
-/// guide**, the Guide tab's button), even after ✕ or ✓; it shows as soon as the HUD is free
-/// (not over the F2 badge, the icons, the calibration or the open overlay). A toast says
-/// so when the guide is off or has nothing for this place.
+/// guide**, the Guide tab's button), even after ✕ or ✓; it shows at once in its own window,
+/// whatever else is open (the F2 badge, the icons, a toast, the overlay). A toast says so
+/// when the guide is off or has nothing for this place.
 pub fn reopen(app: &AppHandle) {
     let Some(g) = guide_state(app) else {
         return;

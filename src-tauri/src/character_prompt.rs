@@ -7,9 +7,11 @@
 //! the league (saved profiles; never another player's name), most recently played first,
 //! "another / new character" (the overlay's picker) and ✕.
 //!
-//! The question shows only while the game is on screen and the overlay is closed, never
-//! over the F2 badge, the inventory icons or the calibration (it waits and comes back when
-//! they leave), and a guide prompt waits for it. It closes when the log proves a character,
+//! The question has a window of its own (change `independent-overlay-windows`): it shows
+//! while the game is on screen, whatever else is open (the overlay, the F2 badge, the
+//! inventory icons, a toast, the guide window), and opening or closing those never hides it.
+//! The guide's prompts wait for its answer only because they would show the wrong
+//! character's marks, never for room on the screen. It closes when the log proves a character,
 //! when the player picks anywhere, chooses nobody or dismisses it (✕: not again until the
 //! next login), and on a new login. The HUD is not focusable: a click never takes the focus
 //! from the game. Nothing is sent to the game; no name is logged.
@@ -24,8 +26,8 @@ use crate::hud::{self, PickChoice, PickPrompt};
 
 /// Most characters listed.
 const MAX_CHOICES: usize = 6;
-/// While the question is wanted but blocked (the overlay open, the F2 badge), look again
-/// this often.
+/// While the question is wanted but its window could not show (the HUD not ready yet), look
+/// again this often.
 const RETRY: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
@@ -114,10 +116,10 @@ pub fn refresh(app: &AppHandle) {
     });
 }
 
-/// Shows or hides the question as the log and the screen allow. `true` while it is on the
-/// HUD (the active guide's prompts wait).
+/// Shows or hides the question as the log and the game allow. `true` while it is on the
+/// HUD (the active guide's prompts wait for the answer).
 pub fn pump(app: &AppHandle) -> bool {
-    let showing = hud::showing(app) == Some(hud::Showing::Pick);
+    let showing = hud::shows(app, hud::Showing::Pick);
     let Some((login, here)) = wanted(app) else {
         if showing {
             hud::hide_pick(app);
@@ -126,7 +128,7 @@ pub fn pump(app: &AppHandle) -> bool {
     };
     let on_screen = crate::lifecycle::shown(app);
     if showing {
-        if !on_screen || overlay_open(app) {
+        if !on_screen {
             hud::hide_pick(app);
             retry(app);
             return false;
@@ -135,11 +137,6 @@ pub fn pump(app: &AppHandle) -> bool {
     }
     if !on_screen {
         // The game's start or restore brings it back (`lifecycle` frees the HUD).
-        return false;
-    }
-    if overlay_open(app) {
-        // The overlay's own picker is there; the question waits for it to close.
-        retry(app);
         return false;
     }
     let Some(state) = app.try_state::<Arc<State>>() else {
@@ -178,11 +175,6 @@ fn retry(app: &AppHandle) {
         }
         pump(&app);
     });
-}
-
-fn overlay_open(app: &AppHandle) -> bool {
-    app.get_webview_window(crate::OVERLAY)
-        .is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
 /// ✕ on the question `id` (the login it asked about): it closes and stays away until the

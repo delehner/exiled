@@ -15,8 +15,15 @@
 //!   one-line pill (two for a map's notes) at the top center of the game, with "see in the
 //!   guide" when the prompt has one; it fades on its own and never takes the focus.
 //!
-//! The window (`hud` in `tauri.conf.json`) is transparent, always on top, not focusable
-//! (a click on it never takes the focus from the game) and sized to what it shows: the
+//! Each of these has a window of its own ([`Surface`], change `independent-overlay-windows`):
+//! the F2 badge (`hud`), the toasts (`hud-toast`), the inventory icons and their calibration
+//! (`hud-icons`), the guide window (`hud-guide`) and the "which character?" question
+//! (`hud-pick`). Each one opens and closes on its own: showing one never hides, replaces or
+//! waits for another, and the overlay opening hides none of them. They all run the same
+//! page (`Hud.svelte`), which draws only the views addressed to its own window.
+//!
+//! The windows (`tauri.conf.json`) are transparent, always on top, not focusable
+//! (a click on one never takes the focus from the game) and sized to what they show: the
 //! pill's page reports its drawn size (`hud_fit`) and the window takes exactly that, so
 //! nothing invisible blocks a click. A toast lets clicks through, the pill takes them.
 //! The pill goes below and to the right of the cursor, or, for a press on the inventory
@@ -41,8 +48,50 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 use crate::overlay::{self, Rect};
 use crate::{OVERLAY, State};
 
-/// The HUD window (`tauri.conf.json`).
-pub const HUD: &str = "hud";
+/// The HUD's windows, one per kind of view (`tauri.conf.json`, change
+/// `independent-overlay-windows`): each shows, moves and hides on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// The F2 badge near the cursor.
+    Badge,
+    /// A hotkey's toast near the cursor.
+    Toast,
+    /// The inventory icons over the panel, or the calibration over the game.
+    Icons,
+    /// The active guide's pill or panel.
+    Guide,
+    /// The "which character?" question.
+    Pick,
+}
+
+impl Surface {
+    pub const ALL: [Self; 5] = [
+        Self::Badge,
+        Self::Toast,
+        Self::Icons,
+        Self::Guide,
+        Self::Pick,
+    ];
+
+    /// The window's label in `tauri.conf.json` (and `capabilities/hud.json`).
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Badge => "hud",
+            Self::Toast => "hud-toast",
+            Self::Icons => "hud-icons",
+            Self::Guide => "hud-guide",
+            Self::Pick => "hud-pick",
+        }
+    }
+
+    pub fn of_label(label: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.label() == label)
+    }
+
+    const fn index(self) -> usize {
+        self as usize
+    }
+}
 /// What the HUD shows, for the HUD window and the overlay's live region.
 const EVENT: &str = "hud";
 /// The HUD is about to hide: the window fades out.
@@ -247,7 +296,7 @@ pub struct GuidePill {
     pub unlocked: bool,
 }
 
-/// What the HUD shows, without the details.
+/// What a HUD window shows, without the details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Showing {
     Item,
@@ -258,10 +307,74 @@ pub enum Showing {
     Pick,
 }
 
-/// The event's payload: the view and the overlay's language (the HUD has no settings of
-/// its own).
+impl Showing {
+    /// The window this kind of view is drawn in.
+    pub const fn surface(self) -> Surface {
+        match self {
+            Self::Item => Surface::Badge,
+            Self::Toast => Surface::Toast,
+            Self::Inventory | Self::Calibrate => Surface::Icons,
+            Self::Guide => Surface::Guide,
+            Self::Pick => Surface::Pick,
+        }
+    }
+}
+
+impl View {
+    pub const fn showing(&self) -> Showing {
+        match self {
+            View::Item(_) => Showing::Item,
+            View::Toast { .. } => Showing::Toast,
+            View::Inventory { .. } => Showing::Inventory,
+            View::Calibrate { .. } => Showing::Calibrate,
+            View::Guide(_) => Showing::Guide,
+            View::Pick(_) => Showing::Pick,
+        }
+    }
+
+    /// The window the view is drawn in.
+    pub const fn surface(&self) -> Surface {
+        self.showing().surface()
+    }
+}
+
+/// What each HUD window shows: one view per window, so a view only ever replaces an older
+/// view of its own window (a badge the last badge, the icons the calibration), never
+/// another window's.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Views([Option<View>; Surface::ALL.len()]);
+
+impl Views {
+    fn get(&self, surface: Surface) -> Option<&View> {
+        self.0[surface.index()].as_ref()
+    }
+
+    fn get_mut(&mut self, surface: Surface) -> Option<&mut View> {
+        self.0[surface.index()].as_mut()
+    }
+
+    /// Puts `view` in its own window: the older view of that window, if any.
+    fn set(&mut self, view: View) -> Option<View> {
+        self.0[view.surface().index()].replace(view)
+    }
+
+    fn clear(&mut self, surface: Surface) -> Option<View> {
+        self.0[surface.index()].take()
+    }
+
+    /// Whether the window of `what` shows that kind of view now.
+    fn shows(&self, what: Showing) -> bool {
+        self.get(what.surface())
+            .is_some_and(|v| v.showing() == what)
+    }
+}
+
+/// The event's payload: the window it is for, the view and the overlay's language (the HUD
+/// has no settings of its own). Every window hears every `hud` event (the overlay keeps
+/// them in its live region); a HUD page draws only those of its own `window`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Shown {
+    pub window: &'static str,
     pub view: View,
     pub locale: Option<String>,
 }
@@ -479,19 +592,20 @@ struct Drag {
 /// The HUD's state.
 #[derive(Default)]
 pub struct Hud {
-    current: Mutex<Option<View>>,
-    /// Where the current pill goes and its drawn size (reset for the other views).
+    /// What each window shows.
+    views: Mutex<Views>,
+    /// Where the badge goes and its drawn size.
     pill: Mutex<PillFit>,
-    /// Bumped by every new hide timer, so only the latest one hides.
-    timer: AtomicU64,
+    /// Per window: bumped by every new hide timer, so only the latest one hides it.
+    timers: [AtomicU64; Surface::ALL.len()],
     /// The pointer is over the badge: it stays until the pointer leaves.
     held: AtomicBool,
-    /// The guide pill's place (reset by any other view).
+    /// The guide pill's place.
     guide: Mutex<Option<GuidePlace>>,
-    /// The "which character?" question's place (reset by any other view).
+    /// The "which character?" question's place.
     pick: Mutex<Option<PickPlace>>,
-    /// Window moves and resizes this second.
-    ops: Mutex<OpBudget>,
+    /// Per window: its moves and resizes this second.
+    ops: [Mutex<OpBudget>; Surface::ALL.len()],
     /// The same for the player's drag of the guide window.
     drag_ops: Mutex<OpBudget>,
     /// The guide window is unlocked to be moved (change `guide-window`); locked again
@@ -502,9 +616,35 @@ pub struct Hud {
     /// The icons view's window (physical pixels) and the drawn icons in it, for the hit test
     /// that lets only the icons take clicks (`hud_icons_fit`, [`icon_hit`]).
     icons: Mutex<IconHits>,
-    /// The window takes clicks now (only tracked for the icons view, to call the window
-    /// once per change).
+    /// The icons window takes clicks now (tracked to call the window once per change).
     clickable: AtomicBool,
+}
+
+impl Hud {
+    fn timer(&self, surface: Surface) -> &AtomicU64 {
+        &self.timers[surface.index()]
+    }
+
+    /// Forgets what belongs to `surface`'s view (its place, size, hit test, drag), and
+    /// nothing of the other windows'.
+    fn reset(&self, surface: Surface) {
+        match surface {
+            Surface::Badge => {
+                *lock(&self.pill) = PillFit::default();
+                self.held.store(false, Ordering::SeqCst);
+            }
+            Surface::Toast => {}
+            Surface::Icons => {
+                *lock(&self.icons) = IconHits::default();
+                self.clickable.store(false, Ordering::SeqCst);
+            }
+            Surface::Guide => {
+                *lock(&self.guide) = None;
+                *lock(&self.drag) = None;
+            }
+            Surface::Pick => *lock(&self.pick) = None,
+        }
+    }
 }
 
 /// The icons window's place and its icons' rectangles, in physical pixels.
@@ -550,11 +690,13 @@ fn icon_areas(window: ScreenRect, scale: f64, rects: &[[f64; 4]]) -> Vec<Area> {
         .collect()
 }
 
-/// Moves and sizes the HUD window, skipping what is already so (a no-op move or resize of a
-/// topmost window still makes the compositor redraw over the game) and what goes over the
-/// per-second budget. `false` when the budget dropped it (the window is not there).
+/// Moves and sizes the `surface` HUD window, skipping what is already so (a no-op move or
+/// resize of a topmost window still makes the compositor redraw over the game) and what goes
+/// over that window's per-second budget. `false` when the budget dropped it (the window is
+/// not there).
 fn move_window(
     app: &AppHandle,
+    surface: Surface,
     window: &tauri::WebviewWindow,
     pos: (i32, i32),
     size: (u32, u32),
@@ -567,13 +709,14 @@ fn move_window(
         return true;
     }
     if let Some(hud) = hud_state(app) {
-        match lock(&hud.ops).take(Instant::now(), MAX_WINDOW_OPS_PER_SEC) {
+        match lock(&hud.ops[surface.index()]).take(Instant::now(), MAX_WINDOW_OPS_PER_SEC) {
             Ok(true) => {}
             Ok(false) => return false,
             Err(count) => {
                 log::warn!(
-                    "mini HUD: {count} window moves in one second, skipping the rest of it \
-                     (limit {MAX_WINDOW_OPS_PER_SEC})"
+                    "mini HUD: {count} {} window moves in one second, skipping the rest of \
+                     it (limit {MAX_WINDOW_OPS_PER_SEC})",
+                    surface.label()
                 );
                 return false;
             }
@@ -608,16 +751,22 @@ fn screen(r: Rect) -> ScreenRect {
     }
 }
 
-/// Registers the HUD's state; the window starts hidden and lets clicks through.
+/// Registers the HUD's state; the windows start hidden and let clicks through.
 pub fn init(app: &AppHandle) {
     app.manage(Hud::default());
-    if let Some(w) = app.get_webview_window(HUD) {
-        let _ = w.set_ignore_cursor_events(true);
+    for surface in Surface::ALL {
+        if let Some(w) = window(app, surface) {
+            let _ = w.set_ignore_cursor_events(true);
+        }
     }
 }
 
 fn hud_state(app: &AppHandle) -> Option<tauri::State<'_, Hud>> {
     app.try_state::<Hud>()
+}
+
+fn window(app: &AppHandle, surface: Surface) -> Option<tauri::WebviewWindow> {
+    app.get_webview_window(surface.label())
 }
 
 fn locale(app: &AppHandle) -> Option<String> {
@@ -627,22 +776,24 @@ fn locale(app: &AppHandle) -> Option<String> {
 
 fn emit(app: &AppHandle, view: &View) {
     let shown = Shown {
+        window: view.surface().label(),
         view: view.clone(),
         locale: locale(app),
     };
-    // To every window: the HUD draws it, the overlay keeps it in its live region.
+    // To every window: the view's own HUD window draws it, the overlay keeps it in its live
+    // region, the other HUD windows ignore it.
     let _ = app.emit(EVENT, shown);
 }
 
-/// Places the window near the cursor, on the cursor's monitor (the game's: the player is
-/// pointing at it), sized for `logical`, and shows it without taking the focus; clicks go
-/// through (toasts).
+/// Places the toast window near the cursor, on the cursor's monitor (the game's: the player
+/// is pointing at it), sized for `logical`, and shows it without taking the focus; clicks go
+/// through.
 fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
     // Only while Path of Exile 2 runs (`lifecycle`).
     if !crate::lifecycle::shown(app) {
         return;
     }
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(app, Surface::Toast) else {
         return;
     };
     let placed = app.cursor_position().ok().and_then(|c| {
@@ -661,7 +812,7 @@ fn show_at_cursor(app: &AppHandle, logical: (f64, f64)) {
         Some((near_cursor(c.x as i32, c.y as i32, rect, scale, size), size))
     });
     if let Some(((x, y), (w, h))) = placed {
-        move_window(app, &window, (x, y), (w, h));
+        move_window(app, Surface::Toast, &window, (x, y), (w, h));
     }
     let _ = window.set_ignore_cursor_events(true);
     let _ = window.show();
@@ -694,13 +845,13 @@ fn pill_anchor(app: &AppHandle, press: Option<((f64, f64), ScreenRect)>) -> Opti
     })
 }
 
-/// Moves and sizes the pill's window (never under a lock: window calls wait for the main
+/// Moves and sizes the badge's window (never under a lock: window calls wait for the main
 /// thread, which runs the commands).
 fn place_pill(app: &AppHandle, placed: Placed) {
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(app, Surface::Badge) else {
         return;
     };
-    move_window(app, &window, placed.position, placed.size);
+    move_window(app, Surface::Badge, &window, placed.position, placed.size);
     let _ = window.set_ignore_cursor_events(!placed.clickable);
 }
 
@@ -723,52 +874,42 @@ fn pill_size(width: f64, height: f64) -> (f64, f64) {
     )
 }
 
-/// Places the window over `rect` (physical pixels) and shows it without taking the focus.
+/// Places the icons window over `rect` (physical pixels) and shows it without taking the
+/// focus.
 fn show_over(app: &AppHandle, rect: ScreenRect, clickable: bool) {
     if !crate::lifecycle::shown(app) {
         return;
     }
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(app, Surface::Icons) else {
         return;
     };
-    move_window(app, &window, (rect.x, rect.y), (rect.width, rect.height));
+    move_window(
+        app,
+        Surface::Icons,
+        &window,
+        (rect.x, rect.y),
+        (rect.width, rect.height),
+    );
     let _ = window.set_ignore_cursor_events(!clickable);
     let _ = window.show();
 }
 
+/// Puts `view` in its own window, replacing only that window's older view (the other
+/// windows keep theirs), and tells the page.
 fn set_view(app: &AppHandle, view: View) -> bool {
     let Some(hud) = hud_state(app) else {
         return false;
     };
-    let was_badge = matches!(
-        lock(&hud.current).replace(view.clone()),
-        Some(View::Item(_))
-    );
-    // Another view replaces an F2 badge: its result ends, and a bag icon with it.
-    if was_badge && !matches!(view, View::Item(_)) {
-        crate::inventory::forget_bag(app);
-    }
-    *lock(&hud.pill) = PillFit::default();
-    *lock(&hud.guide) = None;
-    *lock(&hud.pick) = None;
-    *lock(&hud.icons) = IconHits::default();
-    hud.held.store(false, Ordering::SeqCst);
+    let surface = view.surface();
+    lock(&hud.views).set(view.clone());
+    hud.reset(surface);
     emit(app, &view);
     true
 }
 
-/// What the HUD shows now.
-pub fn showing(app: &AppHandle) -> Option<Showing> {
-    let hud = hud_state(app)?;
-    let current = lock(&hud.current);
-    Some(match current.as_ref()? {
-        View::Item(_) => Showing::Item,
-        View::Toast { .. } => Showing::Toast,
-        View::Inventory { .. } => Showing::Inventory,
-        View::Calibrate { .. } => Showing::Calibrate,
-        View::Guide(_) => Showing::Guide,
-        View::Pick(_) => Showing::Pick,
-    })
+/// Whether the HUD shows `what` now (in its own window).
+pub fn shows(app: &AppHandle, what: Showing) -> bool {
+    hud_state(app).is_some_and(|h| lock(&h.views).shows(what))
 }
 
 /// The icons over the inventory panel, the window over `area` (the equipment and the
@@ -784,7 +925,7 @@ pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>, notice: O
     }
     if let Some(hud) = hud_state(app) {
         // No older view's timer hides the icons.
-        hud.timer.fetch_add(1, Ordering::SeqCst);
+        hud.timer(Surface::Icons).fetch_add(1, Ordering::SeqCst);
         lock(&hud.icons).window = Some(area);
         hud.clickable.store(false, Ordering::SeqCst);
     }
@@ -793,10 +934,8 @@ pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>, notice: O
 
 /// Whether the screen point (`x`, `y`, physical pixels) is on one of the icons shown.
 pub fn icon_hit(app: &AppHandle, x: f64, y: f64) -> bool {
-    hud_state(app).is_some_and(|h| {
-        matches!(lock(&h.current).as_ref(), Some(View::Inventory { .. }))
-            && lock(&h.icons).hit(x, y)
-    })
+    hud_state(app)
+        .is_some_and(|h| lock(&h.views).shows(Showing::Inventory) && lock(&h.icons).hit(x, y))
 }
 
 /// The icons window takes clicks (`true`: the cursor is on an icon) or lets them through to
@@ -806,26 +945,27 @@ pub fn set_icons_clickable(app: &AppHandle, clickable: bool) {
     let Some(hud) = hud_state(app) else {
         return;
     };
-    if !matches!(lock(&hud.current).as_ref(), Some(View::Inventory { .. })) {
+    if !lock(&hud.views).shows(Showing::Inventory) {
         return;
     }
     if hud.clickable.swap(clickable, Ordering::SeqCst) == clickable {
         return;
     }
-    if let Some(w) = app.get_webview_window(HUD) {
+    if let Some(w) = window(app, Surface::Icons) {
         let _ = w.set_ignore_cursor_events(!clickable);
     }
 }
 
 /// The calibration view over the game's client area, asking for cell `step`; it takes the
-/// clicks (they never reach the game).
+/// clicks (they never reach the game). It uses the icons' window: the inventory icons are
+/// not drawn while the player calibrates where they go.
 pub fn show_calibration(app: &AppHandle, client: ScreenRect, step: u8) {
     if !set_view(app, View::Calibrate { step, client }) {
         return;
     }
     if let Some(hud) = hud_state(app) {
         // Stays until the clicks, the cancel button, Escape or the calibration's timeout.
-        hud.timer.fetch_add(1, Ordering::SeqCst);
+        hud.timer(Surface::Icons).fetch_add(1, Ordering::SeqCst);
     }
     show_over(app, client, true);
 }
@@ -833,60 +973,72 @@ pub fn show_calibration(app: &AppHandle, client: ScreenRect, step: u8) {
 /// The client area of the running calibration view.
 pub fn calibration_client(app: &AppHandle) -> Option<ScreenRect> {
     let hud = hud_state(app)?;
-    match lock(&hud.current).as_ref()? {
+    match lock(&hud.views).get(Surface::Icons)? {
         View::Calibrate { client, .. } => Some(*client),
         _ => None,
     }
 }
 
-/// Hides the HUD (a timer ran out, the overlay opened).
-pub fn hide(app: &AppHandle) {
-    if let Some(hud) = hud_state(app) {
-        hud.timer.fetch_add(1, Ordering::SeqCst);
-        hud.held.store(false, Ordering::SeqCst);
-        *lock(&hud.current) = None;
-        *lock(&hud.pill) = PillFit::default();
-        *lock(&hud.guide) = None;
-        *lock(&hud.pick) = None;
-        *lock(&hud.icons) = IconHits::default();
-        hud.clickable.store(false, Ordering::SeqCst);
-        // The guide window locks again: it never stays movable once gone.
-        hud.guide_unlocked.store(false, Ordering::SeqCst);
-        *lock(&hud.drag) = None;
+/// Hides the `surface` window and forgets its view (a timer ran out, a click, the panel
+/// closed); the other windows stay as they are.
+pub fn hide(app: &AppHandle, surface: Surface) {
+    hide_window(app, surface);
+    if matches!(surface, Surface::Guide | Surface::Pick) {
+        // The next guide prompt, or the guide waiting for the question's answer, may show.
+        crate::active_guide::hud_free(app);
     }
-    if let Some(w) = app.get_webview_window(HUD) {
+}
+
+fn hide_window(app: &AppHandle, surface: Surface) {
+    if let Some(hud) = hud_state(app) {
+        hud.timer(surface).fetch_add(1, Ordering::SeqCst);
+        lock(&hud.views).clear(surface);
+        hud.reset(surface);
+        if surface == Surface::Guide {
+            // The guide window locks again: it never stays movable once gone.
+            hud.guide_unlocked.store(false, Ordering::SeqCst);
+        }
+    }
+    if let Some(w) = window(app, surface) {
         let _ = w.set_ignore_cursor_events(true);
         let _ = w.hide();
     }
-    // A persistent guide prompt the badge or a toast covered comes back.
+}
+
+/// Hides every HUD window (the game closed).
+pub fn hide_all(app: &AppHandle) {
+    for surface in Surface::ALL {
+        hide_window(app, surface);
+    }
     crate::active_guide::hud_free(app);
 }
 
-/// The game was minimized (`lifecycle`, change `overlay-follows-minimize`): the window
-/// hides and the view stays, so the restore brings it back as it was ([`resume`]); the
-/// view's own timers keep running. `true` when the HUD was on screen or about to show (a
-/// guide pill waiting for its size).
+/// The game was minimized (`lifecycle`, change `overlay-follows-minimize`): every HUD
+/// window hides and keeps its view, so the restore brings each back as it was ([`resume`]);
+/// the views' own timers keep running. `true` when a HUD window was on screen or about to
+/// show (a guide pill waiting for its size).
 pub fn suspend(app: &AppHandle) -> bool {
-    let has_view = hud_state(app).is_some_and(|h| lock(&h.current).is_some());
-    let Some(w) = app.get_webview_window(HUD) else {
-        return false;
-    };
-    let visible = w.is_visible().unwrap_or(false);
-    if visible {
-        let _ = w.hide();
+    let mut any = false;
+    for surface in Surface::ALL {
+        let has_view = hud_state(app).is_some_and(|h| lock(&h.views).get(surface).is_some());
+        let Some(w) = window(app, surface) else {
+            continue;
+        };
+        let visible = w.is_visible().unwrap_or(false);
+        if visible {
+            let _ = w.hide();
+        }
+        any |= visible || has_view;
     }
-    visible || has_view
+    any
 }
 
-/// The HUD still has something to show after a minimize: its view did not time out (a
-/// badge, the icons) or is a guide pill that was already shown. A toast never comes back
-/// (its place, at the cursor of its press, is stale); its timer clears it.
-pub fn resumable(app: &AppHandle) -> bool {
-    let Some(hud) = hud_state(app) else {
-        return false;
-    };
-    let current = lock(&hud.current);
-    match current.as_ref() {
+/// Whether the `surface` window has something to show after a minimize: its view did not
+/// time out (a badge, the icons) or is a guide pill or question that was already shown. A
+/// toast never comes back (its place, at the cursor of its press, is stale); its timer
+/// clears it.
+fn resumable_surface(hud: &Hud, surface: Surface) -> bool {
+    match lock(&hud.views).get(surface) {
         None => false,
         Some(View::Guide(_)) => lock(&hud.guide).is_some_and(|p| p.shown),
         Some(View::Pick(_)) => lock(&hud.pick).is_some_and(|p| p.shown),
@@ -896,44 +1048,57 @@ pub fn resumable(app: &AppHandle) -> bool {
     }
 }
 
-/// The game is back: the window shows again where it was, with its view (the HUD is not
-/// focusable, so it never takes the focus). No move or resize: the op budget is untouched.
-pub fn resume(app: &AppHandle) {
-    if resumable(app)
-        && let Some(w) = app.get_webview_window(HUD)
-    {
-        let _ = w.show();
-    }
+/// Some HUD window has something to show after a minimize ([`resumable_surface`]).
+pub fn resumable(app: &AppHandle) -> bool {
+    hud_state(app).is_some_and(|h| Surface::ALL.into_iter().any(|s| resumable_surface(&h, s)))
 }
 
-/// Hides the HUD `after` from now, with a short fade, unless something newer was shown,
-/// another timer started or the pointer is over the badge.
-fn hide_after(app: &AppHandle, after: Duration) {
+/// The game is back: each HUD window with something to show shows again where it was (the
+/// HUD is not focusable, so it never takes the focus). No move or resize: the op budget is
+/// untouched.
+pub fn resume(app: &AppHandle) {
     let Some(hud) = hud_state(app) else {
         return;
     };
-    let id = hud.timer.fetch_add(1, Ordering::SeqCst) + 1;
+    for surface in Surface::ALL {
+        if resumable_surface(&hud, surface)
+            && let Some(w) = window(app, surface)
+        {
+            let _ = w.show();
+        }
+    }
+}
+
+/// Hides the `surface` window `after` from now, with a short fade, unless something newer
+/// was shown in it, another of its timers started or (the badge) the pointer is over it.
+fn hide_after(app: &AppHandle, surface: Surface, after: Duration) {
+    let Some(hud) = hud_state(app) else {
+        return;
+    };
+    let id = hud.timer(surface).fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         sleep(after).await;
         let still = |app: &AppHandle| {
             hud_state(app).is_some_and(|h| {
-                h.timer.load(Ordering::SeqCst) == id && !h.held.load(Ordering::SeqCst)
+                h.timer(surface).load(Ordering::SeqCst) == id
+                    && !(surface == Surface::Badge && h.held.load(Ordering::SeqCst))
             })
         };
         if !still(&app) {
             return;
         }
-        let _ = app.emit_to(HUD, FADE_EVENT, ());
+        // The page of that window fades; the others ignore it.
+        let _ = app.emit(FADE_EVENT, surface.label());
         sleep(FADE).await;
         if still(&app) {
             // The badge fading ends its F2 result: a bag icon goes with it (change
             // `gear-equipped-only`). Before the view is cleared, so the panel poll never
             // draws the old bag icon in between.
-            if showing(&app) == Some(Showing::Item) {
+            if surface == Surface::Badge && shows(&app, Showing::Item) {
                 crate::inventory::forget_bag(&app);
             }
-            hide(&app);
+            hide(&app, surface);
         }
     });
 }
@@ -971,29 +1136,19 @@ fn guide_window(app: &AppHandle) -> GuideWindow {
         .unwrap_or_default()
 }
 
-/// Sets the guide's view (without telling the page: the caller places the window first,
-/// then [`emit`]s) unless the HUD shows something the player asked for (the F2
-/// badge, the inventory icons, the calibration): the check and the change happen under one
-/// lock, so a press never loses its badge to a prompt.
+/// Sets the guide's view and place (without telling the page: the caller places the window
+/// first, then [`emit`]s), in one lock. The guide has a window of its own: the badge, the
+/// icons, a toast or the question never keep it from showing.
 fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
     let Some(hud) = hud_state(app) else {
         return false;
     };
     {
-        let mut current = lock(&hud.current);
-        // The "which character?" question too: the guide's marks wait for the answer.
-        if matches!(
-            current.as_ref(),
-            Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. } | View::Pick(_))
-        ) {
-            return false;
-        }
-        *current = Some(view.clone());
-        *lock(&hud.pill) = PillFit::default();
+        let mut views = lock(&hud.views);
+        views.set(view);
         *lock(&hud.guide) = Some(place);
-        hud.held.store(false, Ordering::SeqCst);
-        // An older view's hide timer must not hide a prompt that stays.
-        hud.timer.fetch_add(1, Ordering::SeqCst);
+        // An older pill's hide timer must not hide a prompt that stays.
+        hud.timer(Surface::Guide).fetch_add(1, Ordering::SeqCst);
     }
     true
 }
@@ -1003,13 +1158,13 @@ fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
 /// hidden and shown once the page reports the pill's drawn size (`hud_guide_fit`, once per
 /// pill), or after [`GUIDE_SHOW_ANYWAY`]: the player never sees it resize. It takes clicks
 /// (✓, ✕, "see in the guide") on the pill only: the window is exactly the pill. `false`
-/// (nothing shown) when the HUD is not ready, the game is not running or the HUD shows the
-/// F2 badge, the inventory icons or the calibration.
+/// (nothing shown) when the HUD is not ready or the game is not on screen; whatever else the
+/// HUD or the overlay shows does not matter (the guide has its own window).
 pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     if !crate::lifecycle::shown(app) {
         return false;
     }
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(app, Surface::Guide) else {
         return false;
     };
     let Some((x, y, width, height, scale)) = guide_area(app) else {
@@ -1062,7 +1217,7 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     // its size report (`hud_guide_fit`) can then only come after, and never be undone here.
     let _ = window.hide();
     let _ = window.set_ignore_cursor_events(true);
-    move_window(app, &window, (px, py), size);
+    move_window(app, Surface::Guide, &window, (px, py), size);
     log::debug!("active guide: prompt {id} placed, waiting for its size");
     emit(app, &view);
     let app = app.clone();
@@ -1073,10 +1228,10 @@ pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
     true
 }
 
-/// The id of the guide pill on screen (`None`: the HUD shows something else or nothing).
+/// The id of the guide pill on screen (`None`: the guide window shows nothing).
 pub fn guide_id(app: &AppHandle) -> Option<u64> {
     let hud = hud_state(app)?;
-    match lock(&hud.current).as_ref()? {
+    match lock(&hud.views).get(Surface::Guide)? {
         View::Guide(g) => Some(g.id),
         _ => None,
     }
@@ -1089,8 +1244,8 @@ pub fn update_guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) {
         return;
     };
     let view = {
-        let mut current = lock(&hud.current);
-        match current.as_mut() {
+        let mut views = lock(&hud.views);
+        match views.get_mut(Surface::Guide) {
             Some(View::Guide(g)) if g.id == id => {
                 g.prompt = prompt;
                 View::Guide(g.clone())
@@ -1101,10 +1256,10 @@ pub fn update_guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) {
     emit(app, &view);
 }
 
-/// Closes the guide pill `id` with its fade (no-op when the HUD shows something else).
+/// Closes the guide pill `id` with its fade (no-op when it is not the one on screen).
 pub fn hide_guide(app: &AppHandle, id: u64) {
     if guide_id(app) == Some(id) {
-        hide_after(app, Duration::ZERO);
+        hide_after(app, Surface::Guide, Duration::ZERO);
     }
 }
 
@@ -1124,7 +1279,7 @@ fn show_guide_window(app: &AppHandle, id: u64) {
         }
     };
     if crate::lifecycle::shown(app)
-        && let Some(window) = app.get_webview_window(HUD)
+        && let Some(window) = window(app, Surface::Guide)
     {
         // Shown by the fallback too: ✓ and ✕ must be reachable (the prompt has no timer).
         let _ = window.set_ignore_cursor_events(!clickable);
@@ -1137,14 +1292,13 @@ fn show_guide_window(app: &AppHandle, id: u64) {
 /// Like the guide pill, it is placed at its first size while hidden and shown once the page
 /// reports its drawn size (`hud_pick_fit`) or after [`GUIDE_SHOW_ANYWAY`]; the window is
 /// exactly the question and takes its clicks, never the focus (the HUD is not focusable).
-/// `false` when the game is not on screen or the HUD shows the F2 badge, the inventory icons
-/// or the calibration (they go first; the question comes back when they leave). A guide pill
-/// gives way to it.
+/// `false` when the game is not on screen or the HUD is not ready; the question has its own
+/// window, so the badge, the icons, a toast or the guide never keep it away.
 pub fn pick(app: &AppHandle, prompt: PickPrompt) -> bool {
     if !crate::lifecycle::shown(app) {
         return false;
     }
-    let (Some(hud), Some(window)) = (hud_state(app), app.get_webview_window(HUD)) else {
+    let (Some(hud), Some(window)) = (hud_state(app), window(app, Surface::Pick)) else {
         return false;
     };
     let Some((x, y, width, height, scale)) = guide_area(app) else {
@@ -1165,30 +1319,20 @@ pub fn pick(app: &AppHandle, prompt: PickPrompt) -> bool {
     };
     let view = View::Pick(prompt);
     {
-        let mut current = lock(&hud.current);
+        let mut views = lock(&hud.views);
         // Already asking about this login (two pumps at once): keep it as it is placed.
-        if matches!(current.as_ref(), Some(View::Pick(p)) if p.id == id) {
+        if matches!(views.get(Surface::Pick), Some(View::Pick(p)) if p.id == id) {
             return true;
         }
-        if matches!(
-            current.as_ref(),
-            Some(View::Item(_) | View::Inventory { .. } | View::Calibrate { .. })
-        ) {
-            return false;
-        }
-        *current = Some(view.clone());
-        *lock(&hud.pill) = PillFit::default();
-        *lock(&hud.guide) = None;
+        views.set(view.clone());
         *lock(&hud.pick) = Some(place);
-        hud.held.store(false, Ordering::SeqCst);
-        // An older view's hide timer must not hide the question.
-        hud.timer.fetch_add(1, Ordering::SeqCst);
-        *lock(&hud.drag) = None;
+        // An older question's hide timer must not hide this one.
+        hud.timer(Surface::Pick).fetch_add(1, Ordering::SeqCst);
     }
     let (pos, size) = place.fit(PICK_SIZE.0, PICK_SIZE.1);
     let _ = window.hide();
     let _ = window.set_ignore_cursor_events(true);
-    move_window(app, &window, pos, size);
+    move_window(app, Surface::Pick, &window, pos, size);
     emit(app, &view);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1198,11 +1342,10 @@ pub fn pick(app: &AppHandle, prompt: PickPrompt) -> bool {
     true
 }
 
-/// Closes the "which character?" question at once (no-op when the HUD shows something
-/// else).
+/// Closes the "which character?" question at once (no-op when it is not on screen).
 pub fn hide_pick(app: &AppHandle) {
-    if showing(app) == Some(Showing::Pick) {
-        hide(app);
+    if shows(app, Showing::Pick) {
+        hide(app, Surface::Pick);
     }
 }
 
@@ -1219,7 +1362,7 @@ fn show_pick_window(app: &AppHandle, id: u64) {
         }
     }
     if crate::lifecycle::shown(app)
-        && let Some(window) = app.get_webview_window(HUD)
+        && let Some(window) = window(app, Surface::Pick)
     {
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.show();
@@ -1247,8 +1390,8 @@ pub fn hud_pick_fit(app: AppHandle, id: u64, width: f64, height: f64) {
             _ => return,
         }
     };
-    if let Some(window) = app.get_webview_window(HUD) {
-        move_window(&app, &window, rect.0, rect.1);
+    if let Some(window) = window(&app, Surface::Pick) {
+        move_window(&app, Surface::Pick, &window, rect.0, rect.1);
     }
     show_pick_window(&app, id);
 }
@@ -1259,7 +1402,7 @@ pub fn toast(app: &AppHandle, toast: Toast) {
         return;
     }
     show_at_cursor(app, TOAST_SIZE);
-    hide_after(app, TOAST_FOR);
+    hide_after(app, Surface::Toast, TOAST_FOR);
 }
 
 /// The badge of press `id` for `item`. `pricing`: the press looks up the price, which
@@ -1294,8 +1437,9 @@ pub fn item(
     } else {
         None
     };
-    *lock(&hud.current) = Some(view.clone());
-    *lock(&hud.guide) = None;
+    // Only the badge's own window changes: the icons, the guide, a toast and the question
+    // stay as they are.
+    lock(&hud.views).set(view.clone());
     let placed = lock(&hud.pill).anchor(id, anchor);
     hud.held.store(false, Ordering::SeqCst);
     if let Some(placed) = placed {
@@ -1303,13 +1447,17 @@ pub fn item(
     }
     emit(app, &view);
     // Only while Path of Exile 2 runs (`lifecycle`).
-    if in_game && let Some(window) = app.get_webview_window(HUD) {
+    if in_game && let Some(window) = window(app, Surface::Badge) {
         if placed.is_none() {
             let _ = window.set_ignore_cursor_events(true);
         }
         let _ = window.show();
     }
-    hide_after(app, if pricing { LOADING_FOR } else { BADGE_FOR });
+    hide_after(
+        app,
+        Surface::Badge,
+        if pricing { LOADING_FOR } else { BADGE_FOR },
+    );
 
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
     tauri::async_runtime::spawn(async move {
@@ -1346,8 +1494,8 @@ fn update(app: &AppHandle, id: u64, change: impl FnOnce(&mut Badge)) -> bool {
         return false;
     };
     let view = {
-        let mut current = lock(&hud.current);
-        let Some(View::Item(badge)) = current.as_mut() else {
+        let mut views = lock(&hud.views);
+        let Some(View::Item(badge)) = views.get_mut(Surface::Badge) else {
             return false;
         };
         if badge.id != id {
@@ -1396,7 +1544,7 @@ pub fn price(
             b.price = price;
             b.loading = false;
         }) {
-            hide_after(&app, BADGE_FOR);
+            hide_after(&app, Surface::Badge, BADGE_FOR);
         }
     });
 }
@@ -1440,21 +1588,23 @@ pub fn wanted(state: &State, overlay_visible: bool) -> bool {
     state.settings().f2_opens == crate::settings::F2Opens::Mini && !overlay_visible
 }
 
-/// What the HUD shows now, for a HUD page that loaded after the event.
+/// What the calling HUD window shows now, for a page that loaded after the event.
 #[tauri::command]
-pub fn get_hud(app: AppHandle) -> Option<Shown> {
-    let view = lock(&hud_state(&app)?.current).clone()?;
+pub fn get_hud(app: AppHandle, window: tauri::WebviewWindow) -> Option<Shown> {
+    let surface = Surface::of_label(window.label())?;
+    let view = lock(&hud_state(&app)?.views).get(surface).cloned()?;
     Some(Shown {
+        window: surface.label(),
         view,
         locale: locale(&app),
     })
 }
 
 /// A click on the badge: the overlay opens on the badge's item (it already holds it), never
-/// taking the focus from the game; the HUD hides.
+/// taking the focus from the game; the badge hides (the other HUD windows stay).
 #[tauri::command]
 pub fn hud_open(app: AppHandle) {
-    hide(&app);
+    hide(&app, Surface::Badge);
     if let (Some(window), Some(state)) = (
         app.get_webview_window(OVERLAY),
         app.try_state::<Arc<State>>(),
@@ -1472,7 +1622,7 @@ pub fn hud_fit(app: AppHandle, id: u64, width: f64, height: f64) {
     let Some(hud) = hud_state(&app) else {
         return;
     };
-    if !matches!(lock(&hud.current).as_ref(), Some(View::Item(b)) if b.id == id) {
+    if !matches!(lock(&hud.views).get(Surface::Badge), Some(View::Item(b)) if b.id == id) {
         return;
     }
     // Without the anchor yet, the size is kept and the anchor places the window with it.
@@ -1490,24 +1640,23 @@ pub fn hud_icons_fit(app: AppHandle, rects: Vec<[f64; 4]>) {
     let Some(hud) = hud_state(&app) else {
         return;
     };
-    if !matches!(lock(&hud.current).as_ref(), Some(View::Inventory { .. })) {
+    if !lock(&hud.views).shows(Showing::Inventory) {
         return;
     }
-    let Some(window) = lock(&hud.icons).window else {
+    let Some(icons_window) = lock(&hud.icons).window else {
         return;
     };
-    let scale = app
-        .get_webview_window(HUD)
+    let scale = window(&app, Surface::Icons)
         .and_then(|w| w.scale_factor().ok())
         .unwrap_or(1.0);
-    lock(&hud.icons).hits = icon_areas(window, scale, &rects);
+    lock(&hud.icons).hits = icon_areas(icons_window, scale, &rects);
 }
 
 /// A click on the guide pill's "see in the guide": the overlay opens on the Guide tab
-/// (`open-guide` event), never taking the focus from the game; the HUD hides.
+/// (`open-guide` event), never taking the focus from the game; the guide window stays (it
+/// is independent of the overlay).
 #[tauri::command]
 pub fn hud_open_guide(app: AppHandle) {
-    hide(&app);
     if let (Some(window), Some(state)) = (
         app.get_webview_window(OVERLAY),
         app.try_state::<Arc<State>>(),
@@ -1565,8 +1714,8 @@ fn expand_guide(app: &AppHandle, id: u64, expanded: bool) -> bool {
         return false;
     };
     let place = {
-        let current = lock(&hud.current);
-        if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
+        let views = lock(&hud.views);
+        if !matches!(views.get(Surface::Guide), Some(View::Guide(g)) if g.id == id) {
             return false;
         }
         let mut guide = lock(&hud.guide);
@@ -1586,14 +1735,14 @@ fn expand_guide(app: &AppHandle, id: u64, expanded: bool) -> bool {
     let Some((width, short, long)) = place.measured else {
         return false;
     };
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(&app, Surface::Guide) else {
         return false;
     };
     let (pos, size) = place.fit(width, if expanded { long } else { short });
     if (pos, size) == place.rect {
         return true;
     }
-    if !move_window(&app, &window, pos, size) {
+    if !move_window(&app, Surface::Guide, &window, pos, size) {
         if !expanded {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -1620,7 +1769,7 @@ fn expand_guide(app: &AppHandle, id: u64, expanded: bool) -> bool {
         }
     };
     if let Some((pos, size)) = redo {
-        move_window(&app, &window, pos, size);
+        move_window(&app, Surface::Guide, &window, pos, size);
         return false;
     }
     true
@@ -1631,8 +1780,8 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64, expanded: f64) {
         return;
     };
     let place = {
-        let current = lock(&hud.current);
-        if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
+        let views = lock(&hud.views);
+        if !matches!(views.get(Surface::Guide), Some(View::Guide(g)) if g.id == id) {
             return;
         }
         match *lock(&hud.guide) {
@@ -1640,11 +1789,11 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64, expanded: f64) {
             _ => return,
         }
     };
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(app, Surface::Guide) else {
         return;
     };
     let (pos, size) = place.fit(width, height);
-    if !move_window(app, &window, pos, size) {
+    if !move_window(app, Surface::Guide, &window, pos, size) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             sleep(Duration::from_secs(1)).await;
@@ -1667,7 +1816,7 @@ fn fit_guide(app: &AppHandle, id: u64, width: f64, height: f64, expanded: f64) {
         }
     };
     if let Some((pos, size)) = redo {
-        move_window(app, &window, pos, size);
+        move_window(app, Surface::Guide, &window, pos, size);
         return;
     }
     if guide_id(app) != Some(id) {
@@ -1716,8 +1865,8 @@ pub fn hud_guide_unlock(app: AppHandle, id: u64, unlocked: bool) -> bool {
         return false;
     };
     let view = {
-        let mut current = lock(&hud.current);
-        match current.as_mut() {
+        let mut views = lock(&hud.views);
+        match views.get_mut(Surface::Guide) {
             Some(View::Guide(g)) if g.id == id => {
                 g.unlocked = unlocked;
                 View::Guide(g.clone())
@@ -1764,8 +1913,8 @@ pub async fn hud_guide_drag(
         return false;
     }
     let place = {
-        let current = lock(&hud.current);
-        if !matches!(current.as_ref(), Some(View::Guide(g)) if g.id == id) {
+        let views = lock(&hud.views);
+        if !matches!(views.get(Surface::Guide), Some(View::Guide(g)) if g.id == id) {
             return false;
         }
         match *lock(&hud.guide) {
@@ -1776,7 +1925,7 @@ pub async fn hud_guide_drag(
     if resize && place.window.layout != GuideLayout::Vertical {
         return false;
     }
-    let Some(window) = app.get_webview_window(HUD) else {
+    let Some(window) = window(&app, Surface::Guide) else {
         return false;
     };
     match phase {
@@ -1837,7 +1986,7 @@ pub async fn hud_guide_drag(
                     }
                 };
                 if let Some((pos, size)) = redo {
-                    move_window(&app, &window, pos, size);
+                    move_window(&app, Surface::Guide, &window, pos, size);
                     *lock(&hud.drag) = None;
                     return false;
                 }
@@ -1901,21 +2050,16 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
     let Some(hud) = hud_state(&app) else {
         return;
     };
-    if lock(&hud.current).is_none() {
-        return;
-    }
-    // The guide's prompt and the question stay until the player acts: no timer.
-    if matches!(
-        lock(&hud.current).as_ref(),
-        Some(View::Guide(_) | View::Pick(_))
-    ) {
+    // Only the badge has the pointer's hold (the guide's prompt and the question stay until
+    // the player acts; they have no timer).
+    if !lock(&hud.views).shows(Showing::Item) {
         return;
     }
     hud.held.store(hold, Ordering::SeqCst);
     if hold {
-        hud.timer.fetch_add(1, Ordering::SeqCst);
+        hud.timer(Surface::Badge).fetch_add(1, Ordering::SeqCst);
     } else {
-        hide_after(&app, BADGE_FOR);
+        hide_after(&app, Surface::Badge, BADGE_FOR);
     }
 }
 
@@ -1923,6 +2067,166 @@ pub fn hud_hold(app: AppHandle, hold: bool) {
 mod tests {
     use super::*;
     use domain::guide_window::GuideAnchor;
+
+    fn badge(id: u64) -> View {
+        View::Item(Badge {
+            id,
+            name: "Exalted Orb".into(),
+            rarity: Rarity::Currency,
+            verdict: None,
+            price: None,
+            loading: true,
+        })
+    }
+
+    fn icons() -> View {
+        View::Inventory {
+            icons: Vec::new(),
+            notice: None,
+        }
+    }
+
+    fn guide_pill(id: u64) -> View {
+        View::Guide(GuidePill {
+            id,
+            prompt: guide::active::Prompt {
+                key: "zone:clearfell".into(),
+                category: guide::active::Category::Zone,
+                guide: true,
+                body: guide::active::Body::Passives { points: 1 },
+                highlights: Vec::new(),
+            },
+            layout: GuideLayout::Horizontal,
+            unlocked: false,
+        })
+    }
+
+    fn question(id: u64) -> View {
+        View::Pick(PickPrompt {
+            id,
+            choices: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn every_view_has_its_own_window() {
+        let labels: Vec<&str> = Surface::ALL.iter().map(|s| s.label()).collect();
+        assert_eq!(
+            labels,
+            ["hud", "hud-toast", "hud-icons", "hud-guide", "hud-pick"]
+        );
+        for s in Surface::ALL {
+            assert_eq!(Surface::of_label(s.label()), Some(s));
+        }
+        assert_eq!(Surface::of_label("overlay"), None);
+        assert_eq!(badge(1).surface(), Surface::Badge);
+        assert_eq!(
+            View::Toast {
+                toast: Toast::NotGame
+            }
+            .surface(),
+            Surface::Toast
+        );
+        assert_eq!(icons().surface(), Surface::Icons);
+        assert_eq!(
+            View::Calibrate {
+                step: 0,
+                client: ScreenRect {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+            }
+            .surface(),
+            Surface::Icons
+        );
+        assert_eq!(guide_pill(1).surface(), Surface::Guide);
+        assert_eq!(question(1).surface(), Surface::Pick);
+    }
+
+    #[test]
+    fn the_guide_shows_with_the_inventory_icons() {
+        // Denilson's report: the map guide could not open while the price icons were up.
+        let mut views = Views::default();
+        views.set(icons());
+        assert_eq!(views.set(guide_pill(4)), None);
+        assert!(views.shows(Showing::Inventory));
+        assert!(views.shows(Showing::Guide));
+        // And the other way round: the icons coming back keep the guide.
+        views.clear(Surface::Icons);
+        views.set(icons());
+        assert!(views.shows(Showing::Guide));
+    }
+
+    #[test]
+    fn every_window_opens_and_closes_on_its_own() {
+        let mut views = Views::default();
+        views.set(icons());
+        views.set(guide_pill(4));
+        views.set(question(9));
+        views.set(badge(1));
+        views.set(View::Toast {
+            toast: Toast::ValuesOn,
+        });
+        for what in [
+            Showing::Item,
+            Showing::Toast,
+            Showing::Inventory,
+            Showing::Guide,
+            Showing::Pick,
+        ] {
+            assert!(views.shows(what), "{what:?}");
+        }
+        // Closing one window leaves the others as they are.
+        views.clear(Surface::Badge);
+        assert!(!views.shows(Showing::Item));
+        assert!(views.shows(Showing::Inventory));
+        assert!(views.shows(Showing::Guide));
+        assert!(views.shows(Showing::Pick));
+        assert!(views.shows(Showing::Toast));
+        views.clear(Surface::Pick);
+        assert!(views.shows(Showing::Guide));
+        assert!(views.shows(Showing::Inventory));
+    }
+
+    #[test]
+    fn a_view_only_replaces_its_own_window() {
+        let mut views = Views::default();
+        views.set(guide_pill(4));
+        // A newer badge replaces the older badge, nothing else.
+        assert_eq!(views.set(badge(1)), None);
+        assert_eq!(views.set(badge(2)), Some(badge(1)));
+        assert_eq!(views.get(Surface::Guide), Some(&guide_pill(4)));
+        // The calibration and the icons share the icons' window.
+        views.set(icons());
+        let calibrate = View::Calibrate {
+            step: 1,
+            client: ScreenRect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+        };
+        assert_eq!(views.set(calibrate), Some(icons()));
+        assert!(views.shows(Showing::Calibrate));
+        assert!(!views.shows(Showing::Inventory));
+        assert!(views.shows(Showing::Item));
+        assert!(views.shows(Showing::Guide));
+    }
+
+    #[test]
+    fn the_event_names_its_window() {
+        let shown = Shown {
+            window: Surface::Guide.label(),
+            view: guide_pill(4),
+            locale: None,
+        };
+        let json = serde_json::to_value(&shown).unwrap();
+        assert_eq!(json["window"], "hud-guide");
+        assert_eq!(json["view"]["kind"], "guide");
+    }
 
     #[test]
     fn the_character_question_is_centered_below_the_zone_name_and_bounded() {

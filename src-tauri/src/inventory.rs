@@ -63,7 +63,7 @@ use domain::inventory::{
 use item_parser::Item;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::hud::{self, Amount};
+use crate::hud::{self, Amount, Surface};
 use crate::{CheckEvent, OVERLAY, State, settings};
 
 /// How long a calibration waits for the inventory key and then for the two clicks.
@@ -300,7 +300,7 @@ fn update(app: &AppHandle, id: u64, change: impl FnOnce(&mut Entry)) {
         inv.entries_gen.fetch_add(1, Ordering::SeqCst);
     }
     // Icons on the screen show the new arrow or price.
-    if found && hud::showing(app) == Some(hud::Showing::Inventory) {
+    if found && hud::shows(app, hud::Showing::Inventory) {
         show(app);
     }
 }
@@ -334,8 +334,8 @@ pub fn forget_bag(app: &AppHandle) {
     if dropped {
         inv.entries_gen.fetch_add(1, Ordering::SeqCst);
         log::debug!("inventory: bag icons forgotten");
-        if hud::showing(app) == Some(hud::Showing::Inventory) && !show(app) {
-            hud::hide(app);
+        if hud::shows(app, hud::Showing::Inventory) && !show(app) {
+            hud::hide(app, Surface::Icons);
         }
     }
 }
@@ -428,7 +428,9 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         log::debug!("inventory key event: ignored, the game is not in front");
         return;
     }
-    let showing = hud::showing(app);
+    // The icons' window shows the icons or the calibration (never another window's view).
+    let icons_shown = hud::shows(app, hud::Showing::Inventory);
+    let calibration_shown = hud::shows(app, hud::Showing::Calibrate);
     let now = Instant::now();
     if key.vk == hotkey::watch::VK_RETURN {
         // Enter opens or sends the chat line: no panel change, only whether the keys that
@@ -451,13 +453,13 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         if !lock(&inv.panel).is_open() {
             forget_bag(app);
         }
-        if showing == Some(hud::Showing::Calibrate) {
+        if calibration_shown {
             *lock(&inv.calibrating) = None;
             *lock(&inv.first_click) = None;
-            hud::hide(app);
+            hud::hide(app, Surface::Icons);
         }
-        if showing == Some(hud::Showing::Inventory) && !lock(&inv.panel).shows() {
-            hud::hide(app);
+        if icons_shown && !lock(&inv.panel).shows() {
+            hud::hide(app, Surface::Icons);
         }
         return;
     }
@@ -484,7 +486,7 @@ fn on_key(app: &AppHandle, key: KeyDown) {
             panel.signal(Signal::InventoryKey, now);
         }
         drop(panel);
-        if showing != Some(hud::Showing::Calibrate) {
+        if !calibration_shown {
             *lock(&inv.first_click) = None;
             hud::show_calibration(app, client, 0);
         }
@@ -497,8 +499,8 @@ fn on_key(app: &AppHandle, key: KeyDown) {
             if !lock(&inv.panel).is_open() {
                 forget_bag(app);
             }
-            if showing == Some(hud::Showing::Inventory) && !lock(&inv.panel).shows() {
-                hud::hide(app);
+            if icons_shown && !lock(&inv.panel).shows() {
+                hud::hide(app, Surface::Icons);
             }
         }
         Change::Show => {
@@ -520,8 +522,8 @@ fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
     if !open {
         forget_bag(app);
     }
-    if !shows && hud::showing(app) == Some(hud::Showing::Inventory) {
-        hud::hide(app);
+    if !shows && hud::shows(app, hud::Showing::Inventory) {
+        hud::hide(app, Surface::Icons);
     }
     game::watch_clicks(clicks);
 }
@@ -540,7 +542,7 @@ fn on_click(app: &AppHandle, x: f64, y: f64) {
         return;
     }
     // The calibration view takes its own clicks.
-    if lock(&inv.calibrating).is_some() || hud::showing(app) == Some(hud::Showing::Calibrate) {
+    if lock(&inv.calibrating).is_some() || hud::shows(app, hud::Showing::Calibrate) {
         return;
     }
     if !crate::capture::game_is_foreground() {
@@ -859,24 +861,25 @@ fn watch_panel(app: &AppHandle) {
     }
 }
 
-/// Puts the screen in step with the panel: the icons show while the panel shows them and
-/// the HUD is free (a badge or a toast keeps its place until it fades; a guide prompt or the
-/// "which character?" question waits behind the icons), hide when it does not, and take
-/// clicks only under the cursor. A show is tried only when `may_show`; `false` when one was
-/// tried and showed nothing.
+/// Puts the screen in step with the panel: the icons show in their own window while the
+/// panel shows them (whatever the other windows show: the F2 badge, a toast, the guide, the
+/// question or the overlay; change `independent-overlay-windows`), except during the
+/// calibration, which uses that window; they hide when the panel does not show them, and
+/// take clicks only under the cursor. A show is tried only when `may_show`; `false` when one
+/// was tried and showed nothing.
 fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_show: bool) -> bool {
     let shows = lock(&inv.panel).shows();
+    let icons_shown = hud::shows(app, hud::Showing::Inventory);
+    let calibration_shown = hud::shows(app, hud::Showing::Calibrate);
     let mut shown = true;
-    match (shows, hud::showing(app)) {
-        // Nothing to show leaves the HUD free (the panel stays open).
-        (true, None | Some(hud::Showing::Guide | hud::Showing::Pick))
-            if may_show && crate::lifecycle::shown(app) =>
-        {
+    match (shows, icons_shown || calibration_shown) {
+        // Nothing to show leaves the window hidden (the panel stays open).
+        (true, false) if may_show && crate::lifecycle::shown(app) => {
             // Only "nothing to draw" waits for a change; a try the game's focus or
             // window blocked is tried again on the next tick.
             shown = !draw(app).waits_for_change();
         }
-        (false, Some(hud::Showing::Inventory)) => hud::hide(app),
+        (false, true) if icons_shown => hud::hide(app, Surface::Icons),
         _ => {}
     }
     let over_icon = shows && cursor.is_some_and(|(x, y)| hud::icon_hit(app, x, y));
@@ -910,8 +913,8 @@ pub fn inventory_calibrate_start(app: AppHandle) -> Result<(), String> {
         {
             *lock(&inv.calibrating) = None;
             *lock(&inv.first_click) = None;
-            if hud::showing(&app2) == Some(hud::Showing::Calibrate) {
-                hud::hide(&app2);
+            if hud::shows(&app2, hud::Showing::Calibrate) {
+                hud::hide(&app2, Surface::Icons);
             }
         }
     });
@@ -944,7 +947,7 @@ pub async fn inventory_calibrate_click(
     *lock(&inv.calibrating) = None;
     if let Err(e) = save_calibration(state.inner(), Some(calibration), client).await {
         // The view must not stay over the game waiting for clicks that do nothing.
-        hud::hide(&app);
+        hud::hide(&app, Surface::Icons);
         log::warn!("could not save the inventory calibration: {e}");
         return Err(e);
     }
@@ -959,8 +962,8 @@ pub fn inventory_calibrate_cancel(app: AppHandle) {
         *lock(&inv.calibrating) = None;
         *lock(&inv.first_click) = None;
     }
-    if hud::showing(&app) == Some(hud::Showing::Calibrate) {
-        hud::hide(&app);
+    if hud::shows(&app, hud::Showing::Calibrate) {
+        hud::hide(&app, Surface::Icons);
     }
 }
 
@@ -1027,15 +1030,12 @@ pub fn on_gear_values_hotkey(app: &AppHandle) {
 }
 
 /// The equipped values hotkey draws the icons again in place (the panel shows them and the
-/// HUD is free or already shows them) rather than a toast.
+/// icons' window is not calibrating) rather than a toast.
 fn values_redraw(inv: &Inventory, app: &AppHandle) -> bool {
     inv.watching.load(Ordering::SeqCst)
         && crate::lifecycle::shown(app)
         && lock(&inv.panel).shows()
-        && matches!(
-            hud::showing(app),
-            None | Some(hud::Showing::Inventory | hud::Showing::Toast | hud::Showing::Guide)
-        )
+        && !hud::shows(app, hud::Showing::Calibrate)
 }
 
 /// Draws the icons again without the notice once it ends (`until`), unless a newer press
@@ -1058,8 +1058,8 @@ fn clear_notice_after(app: &AppHandle, until: Instant) {
         if !lock(&inv.panel).shows() {
             return;
         }
-        if hud::showing(&app) == Some(hud::Showing::Inventory) && !show(&app) {
-            hud::hide(&app);
+        if hud::shows(&app, hud::Showing::Inventory) && !show(&app) {
+            hud::hide(&app, Surface::Icons);
         }
     });
 }
@@ -1068,8 +1068,8 @@ fn clear_notice_after(app: &AppHandle, until: Instant) {
 #[tauri::command]
 pub fn inventory_clear(app: AppHandle) {
     forget_all(&app);
-    if hud::showing(&app) == Some(hud::Showing::Inventory) {
-        hud::hide(&app);
+    if hud::shows(&app, hud::Showing::Inventory) {
+        hud::hide(&app, Surface::Icons);
     }
 }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { i18n, setLocale, t } from "./lib/i18n/index.svelte";
   import GameIcon from "./lib/GameIcon.svelte";
   import { gameName } from "./lib/i18n/gameNames.svelte";
@@ -15,15 +16,22 @@
 
   // The mini HUD (src-tauri/src/hud.rs): the pill of an F2 press near the cursor (exiled's
   // eye, the gear arrow and the short price; the rest in its tooltip), the inventory icons,
-  // or a toast of a hotkey press. Rust places, sizes, shows and hides the window; this page
-  // draws what the `hud` event says and reports the pill's drawn size (`hud_fit`), so the
-  // window is exactly the pill. A click on the pill opens the overlay on that item
-  // (`hud_open`). The window never takes the focus, and nothing here is sent to the game.
+  // a toast of a hotkey press, the guide window or the "which character?" question. Each has
+  // a window of its own running this page (change independent-overlay-windows), so they
+  // open and close on their own; this page draws only the `hud` events addressed to its
+  // window. Rust places, sizes, shows and hides the windows; this page reports the pill's
+  // drawn size (`hud_fit`), so the window is exactly the pill. A click on the pill opens the
+  // overlay on that item (`hud_open`). No window takes the focus, and nothing here is sent
+  // to the game.
   let shown = $state<HudShown | null>(null);
   let fading = $state(false);
   let lastLocale: string | null | undefined;
+  const me = getCurrentWindow().label;
+  // An event for another HUD window (the design preview's fixtures name none).
+  const mine = (target: string | null | undefined) => !target || target === me;
 
   function apply(next: HudShown | null) {
+    if (next && !mine(next.window)) return;
     fading = false;
     shown = next;
     if (next && next.locale !== lastLocale) {
@@ -35,7 +43,9 @@
   $effect(() => {
     const unlisten = [
       listen<HudShown>("hud", (e) => apply(e.payload)),
-      listen("hud-fade", () => (fading = true)),
+      listen<string | null>("hud-fade", (e) => {
+        if (mine(e.payload)) fading = true;
+      }),
     ];
     invoke<HudShown | null>("get_hud")
       .then((s) => {
