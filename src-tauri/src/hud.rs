@@ -110,7 +110,11 @@ const EVENT: &str = "hud";
 const FADE_EVENT: &str = "hud-fade";
 
 /// Sizes in logical pixels (times the monitor's scale factor).
-const TOAST_SIZE: (f64, f64) = (248.0, 40.0);
+/// The toast's window: room for the longest toast of every language, wrapped on up to three
+/// lines (QA B12: 248 × 40 cut 22 of the 104 toasts). The toast is drawn at its own size in
+/// the window's top-left corner (`src/Hud.svelte`); the rest is transparent and lets clicks
+/// through. Checked by `scripts/hud-toast-fit.test.mjs` with the widest locale strings.
+const TOAST_BOX: (f64, f64) = (340.0, 84.0);
 /// The pill's size until its page reports the drawn one (`hud_fit`); the window lets clicks
 /// through until then.
 const PILL_START: (f64, f64) = (96.0, 24.0);
@@ -1492,7 +1496,7 @@ pub fn toast(app: &AppHandle, toast: Toast) {
     if !set_view(app, View::Toast { toast }) {
         return;
     }
-    show_at_cursor(app, TOAST_SIZE);
+    show_at_cursor(app, TOAST_BOX);
     hide_after(app, Surface::Toast, TOAST_FOR);
 }
 

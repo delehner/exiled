@@ -357,6 +357,15 @@ impl Grid {
             .find(|s| self.slot_area(*s).contains(x, y))
     }
 
+    /// Whether a press at the screen point (`x`, `y`) that copied an item proves the panel
+    /// open ([`Signal::PressOnPanel`]): only on a grid cell or an equipment slot itself,
+    /// never in a gap the press was snapped across ([`Grid::place_for`]) nor anywhere else
+    /// in the panel's area (QA S1: with the panel closed, something copyable in the game
+    /// world where the panel would be must not open it).
+    pub fn proves_open(&self, x: f64, y: f64) -> bool {
+        self.cell_at(x, y).is_some() || self.slot_at(x, y).is_some()
+    }
+
     /// The cell or the equipment slot under the screen point (`x`, `y`): see
     /// [`Grid::place_for`], with any slot.
     pub fn place_at(&self, x: f64, y: f64) -> Option<Place> {
@@ -1594,6 +1603,28 @@ mod tests {
                 assert!(!overlap, "{a:?} {b:?}");
             }
         }
+    }
+
+    #[test]
+    fn only_a_press_on_a_cell_or_a_slot_proves_the_panel_open() {
+        let c = client(2560, 1440);
+        let g = default_grid(c);
+        // On a cell and on a slot: the item was on the panel.
+        let cell = (g.left + 0.5 * g.cell_width, g.top + 0.5 * g.cell_height);
+        assert!(g.proves_open(cell.0, cell.1));
+        let helmet = g.slot_area(EquipSlot::Helmet);
+        assert!(g.proves_open(
+            helmet.left + helmet.width / 2.0,
+            helmet.top + helmet.height / 2.0
+        ));
+        // In a gap between slots (saved as the slot next to it, but no proof), on the
+        // panel's frame and in the game world: no.
+        for (x, y) in [(2016.0, 421.0), (1982.0, 434.0), (2137.0, 593.0)] {
+            assert!(g.place_at(x, y).is_some(), "{x}, {y} is still saved");
+            assert!(!g.proves_open(x, y), "{x}, {y}");
+        }
+        assert!(!g.proves_open(g.left - 0.6 * g.cell_width, g.top - 5.0 * g.cell_height));
+        assert!(!g.proves_open(300.0, 500.0));
     }
 
     #[test]

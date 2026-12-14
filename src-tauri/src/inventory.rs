@@ -324,8 +324,10 @@ pub fn remember(
     // key or a zone line closed it after the open (change `independent-overlay-windows`).
     // Only a press whose Ctrl+C changed the clipboard counts: text left over from an earlier
     // copy says nothing about what is under the cursor.
+    // Only a press on a cell or a slot itself proves it (`Grid::proves_open`, QA S1).
     let opened = inv.watching.load(Ordering::SeqCst)
         && copied
+        && grid.proves_open(spot.cursor.0, spot.cursor.1)
         && lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now()) == Change::Show;
     if opened {
         log::info!("inventory: panel open (an item was pressed on it)");
