@@ -140,6 +140,21 @@ fn key(state: &State) -> Key {
     (state.pricer.current_league(), character)
 }
 
+/// The remembered items of `key`. Once the character is known, the items remembered while it
+/// was not (the log unsure, before "Which character?" was answered) are moved to it
+/// (`domain::inventory::adopt`), so answering never drops the icons pressed meanwhile.
+fn list_for(
+    entries: &mut HashMap<Key, Vec<Remembered<Entry>>>,
+    key: Key,
+) -> &mut Vec<Remembered<Entry>> {
+    if key.1.is_some()
+        && let Some(unsure) = entries.remove(&(key.0.clone(), None))
+    {
+        geo::adopt(unsure, entries.entry(key.clone()).or_default());
+    }
+    entries.entry(key).or_default()
+}
+
 /// Same value for the same item. Stackables also by place: two stacks of the same currency
 /// are two entries.
 fn identity(item: &Item, place: Place) -> u64 {
@@ -290,7 +305,7 @@ pub fn remember(
     };
     let count = {
         let mut entries = lock(&inv.entries);
-        let list = entries.entry(key(state)).or_default();
+        let list = list_for(&mut entries, key(state));
         geo::remember_press(list, entry);
         list.len()
     };
@@ -743,10 +758,13 @@ fn draw(app: &AppHandle) -> Drawn {
     let values = settings.show_gear_values;
     // The item of the F2 badge on the screen is drawn by the badge alone (one pill per item).
     let badge = hud::badge_id(app);
-    let (mut icons, pressed) = lock(&inv.entries)
-        .get(&key(&state))
-        .map(|entries| remembered_icons(entries, values, badge, &grid, area))
-        .unwrap_or_default();
+    let (mut icons, pressed) = remembered_icons(
+        list_for(&mut lock(&inv.entries), key(&state)),
+        values,
+        badge,
+        &grid,
+        area,
+    );
     if values {
         icons.extend(gear_icons(&state, &grid, area, &pressed));
     }
@@ -1180,10 +1198,10 @@ pub fn inventory_open(
     if let Some(id) = id {
         let inv = inventory(&app).ok_or("not ready")?;
         let (item, result) = {
-            let entries = lock(&inv.entries);
-            let entry = entries
-                .get(&key(&state))
-                .and_then(|list| list.iter().find(|e| e.data.id == id))
+            let mut entries = lock(&inv.entries);
+            let entry = list_for(&mut entries, key(&state))
+                .iter()
+                .find(|e| e.data.id == id)
                 .ok_or("this item is no longer remembered")?;
             (entry.data.item.clone(), entry.data.result.clone())
         };

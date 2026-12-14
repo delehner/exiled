@@ -575,6 +575,15 @@ pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
     entries.push(new);
 }
 
+/// The character became known (the log's proof or the player's answer to "Which
+/// character?"): the items remembered while it was not (`unsure`) are that character's, so
+/// they join its list, newer than what it had at the same place or of the same item.
+pub fn adopt<T>(unsure: Vec<Remembered<T>>, into: &mut Vec<Remembered<T>>) {
+    for entry in unsure {
+        remember(into, entry);
+    }
+}
+
 /// Forgets the bag's items (change `gear-equipped-only`): a bag icon lives only for its own
 /// F2 result, so the next press, the result going away or the panel closing drop it. The
 /// equipment slots' entries stay. `true` when one was dropped.
@@ -1736,6 +1745,27 @@ mod tests {
             "the bag item under the badge is drawn by the badge alone"
         );
         assert_eq!(drawn(&list, false, None, |id| *id).0.len(), 1);
+    }
+
+    #[test]
+    fn answering_which_character_keeps_the_items_pressed_while_unsure() {
+        let helmet = Place::Slot {
+            slot: EquipSlot::Helmet,
+        };
+        let boots = Place::Slot {
+            slot: EquipSlot::Boots,
+        };
+        let ring = Place::Slot {
+            slot: EquipSlot::Ring1,
+        };
+        // Known before: helmet 1 and boots 2. Pressed while unsure: a new helmet (3) and
+        // the ring (4).
+        let mut known = vec![entry(helmet, 1), entry(boots, 2)];
+        let unsure = vec![entry(helmet, 3), entry(ring, 4)];
+        adopt(unsure, &mut known);
+        let mut ids: Vec<_> = known.iter().map(|e| e.data).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![2, 3, 4], "the newer helmet wins, nothing is lost");
     }
 
     #[test]
