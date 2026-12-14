@@ -31,3 +31,9 @@ Código: `src-tauri/src/lib.rs` (`price_check`), `src-tauri/src/hud.rs` (`wanted
 
 - **WHEN** o texto é um item válido, "F2 abre" = selo mini e o overlay está oculto
 - **THEN** o overlay continua oculto, recebe o evento `check` e abre nesse item no clique do selo ou no F3
+
+#### Scenario: Item lido com preço automático
+
+- **WHEN** o texto é um item válido e o preço automático está ligado
+- **THEN** o overlay mostra "Looking up price…" até chegar o preço ou o motivo da falta dele
+

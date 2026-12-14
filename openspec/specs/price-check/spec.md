@@ -57,25 +57,40 @@ Código: `src-tauri/src/capture.rs` (`COPY_TIMEOUT`, `COPY_POLL`, `clipboard_seq
 
 ### Requirement: Texto que não é item
 
-Quando o texto lido não for um item de Path of Exile (erro do `item_parser`), o overlay SHALL mostrar a mensagem "not an item" e o texto MUST NOT ser registrado em log nem exibido.
+Quando o texto lido não for um item de Path of Exile (erro do `item_parser`), o app SHALL dizer "not an item": no mini HUD como toast curto (com "F2 abre" = selo mini, o padrão, e o overlay oculto), senão no overlay. O texto MUST NOT ser registrado em log nem exibido.
 
-Código: `src-tauri/src/lib.rs` (`price_check`, `CheckEvent::NotAnItem`), `src/App.svelte`
+Código: `src-tauri/src/lib.rs` (`price_check`, `CheckEvent::NotAnItem`), `src-tauri/src/hud.rs` (`Toast::NotAnItem`), `src/App.svelte`
 
 #### Scenario: Área de transferência com texto comum
 
-- **WHEN** a área de transferência contém uma frase do chat e o jogador aperta F2
+- **WHEN** a área de transferência contém uma frase do chat e o jogador aperta F2 com o overlay aberto ou "F2 abre" = Overlay completo
 - **THEN** o overlay mostra "No Path of Exile item found..." (ou o aviso de copiar com Ctrl+C, com a opção desligada) e o log não contém a frase
+
+#### Scenario: Selo mini
+
+- **WHEN** a mesma frase é lida com "F2 abre" = selo mini e o overlay oculto
+- **THEN** o mini HUD mostra o toast "Nenhum item", o overlay continua oculto e o log não contém a frase
 
 ### Requirement: Overlay aparece sem roubar o foco
 
-Numa checagem, o overlay SHALL aparecer perto da borda direita do monitor sem tirar o foco do jogo, e SHALL emitir o evento `check` com `parsed` (item lido, preço em busca) seguido de `priced` ou `no_price`.
+Numa checagem, o app SHALL emitir o evento `check` (`parsed`, depois `priced` ou `no_price` quando há busca). Com "F2 abre" = Overlay completo, ou o overlay já aberto, o overlay SHALL aparecer sem tirar o foco do jogo; com o selo mini (padrão) e o overlay oculto, ele MUST continuar oculto e o mini HUD mostra o selo.
 
-Código: `src-tauri/src/lib.rs` (`show_near_right_edge`, `CheckEvent`), `src-tauri/tauri.conf.json` (`focus: false`)
+Código: `src-tauri/src/lib.rs` (`price_check`), `src-tauri/src/hud.rs` (`wanted`)
 
 #### Scenario: Item lido
 
-- **WHEN** o texto é um item válido
-- **THEN** o overlay mostra nome, base, classe, ilvl e mods com "Looking up price…" até chegar o preço ou o motivo da falta dele
+- **WHEN** o texto é um item válido e "F2 abre" = Overlay completo
+- **THEN** o overlay aparece sem tirar o foco do jogo e mostra o item
+
+#### Scenario: Item lido com o selo mini
+
+- **WHEN** o texto é um item válido, "F2 abre" = selo mini e o overlay está oculto
+- **THEN** o overlay continua oculto, recebe o evento `check` e abre nesse item no clique do selo ou no F3
+
+#### Scenario: Item lido com preço automático
+
+- **WHEN** o texto é um item válido e o preço automático está ligado
+- **THEN** o overlay mostra "Looking up price…" até chegar o preço ou o motivo da falta dele
 
 ### Requirement: Moedas, únicos e gemas pelo poe2scout
 
@@ -99,16 +114,26 @@ Código: `crates/pricing/src/lib.rs` (`SCOUT_RETRY`, `Pricer::price`, `http_reas
 - **WHEN** o poe2scout não responde e o jogador aperta F2 duas vezes em 10 s num único
 - **THEN** só uma requisição é feita e as duas checagens mostram "poe2scout is unavailable right now (can't be reached)..." sem URL
 
-### Requirement: Trade API opcional e desligada por padrão
+### Requirement: Trade API opcional e ligada por padrão
 
-Itens normais, mágicos e raros SHALL ser precificados pela API de trade só com `trade_enabled` ligado (padrão `false`). Desligado, a checagem SHALL responder `trade_disabled`, o overlay SHALL oferecer abrir as configurações e nada MUST ser enviado ao trade. A lista de stats SHALL ser baixada só ao ligar (ou na partida, se já ligado).
+Itens normais, mágicos, raros e únicos de equipamento SHALL ser precificados pela API de trade enquanto `trade_enabled` está ligado. O padrão é `true` desde o 1.0.2 (ADR 0016). Desligado em Ajustes › Privacidade, a checagem SHALL responder `trade_disabled` e nada MUST ser enviado ao trade.
 
-Código: `src-tauri/src/lib.rs` (`price_event`, `TRADE_DISABLED`, `warm_up_trade`), `src-tauri/src/settings.rs`, `src/App.svelte`
+Código: `src-tauri/src/lib.rs` (`price_event`, `TRADE_DISABLED`, `warm_up_trade`), `src-tauri/src/settings.rs` (`trade_enabled`), `src/App.svelte`
+
+#### Scenario: Instalação nova
+
+- **WHEN** o jogador aperta F2 sobre um anel raro numa instalação nova
+- **THEN** o app faz uma busca e um fetch no trade, na liga selecionada, e mostra o preço
+
+#### Scenario: Lista de stats
+
+- **WHEN** o app inicia com o trade ligado, ou o jogador o liga
+- **THEN** a lista de stats é baixada uma vez
 
 #### Scenario: Raro com trade desligado
 
-- **WHEN** o jogador checa um anel raro com a opção de trade desligada
-- **THEN** o overlay diz que itens raros, mágicos e normais usam o site de trade, que está desligado, e nenhuma requisição vai ao trade
+- **WHEN** o jogador desligou a opção de trade e checa um anel raro
+- **THEN** o overlay oferece abrir as configurações, diz que itens raros, mágicos e normais usam o site de trade, que está desligado, e nenhuma requisição vai ao trade
 
 ### Requirement: Uma busca e um fetch por ação, sem credenciais
 

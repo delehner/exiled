@@ -25,6 +25,8 @@ O `settings.json` grava todos os campos, então um arquivo de antes do 1.0.2 nã
 - `game-log`: leitura ligada por padrão.
 - `item-hub` (da change `f2-item-overview`, ainda aberta): o F2 vê o preço por padrão.
 - `overlay-shell`: migração única dos padrões do 1.0.2.
+- `build-cost`: o trade vem ligado, e "só únicos" vale quando o jogador o desliga (delta acrescentado no arquivamento, 2026-12-13).
+- `item-kinds`: ver o preço no aperto vem ligado para qualquer tipo (delta acrescentado no arquivamento, 2026-12-13).
 
 ## Impact
 

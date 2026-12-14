@@ -26,13 +26,29 @@ Código: `hud.rs` (`overlay_opened`), `domain::hud_windows`
 - **WHEN** o selo do F2, um toast, os ícones, a janela do guia e a pergunta estão na tela e o selo some no tempo dele
 - **THEN** só o selo some; o toast, os ícones, o guia e a pergunta continuam
 
+### Requirement: Ícones em janela própria, uma pílula por item
+
+Os ícones têm janela própria: o selo do F2 (salvo o ícone do próprio item), um toast, o aviso do guia ativo, a pergunta "Qual personagem?" e o overlay MUST NOT escondê-los nem atrasá-los, nem eles a esses; a calibração usa a mesma janela. Um item SHALL ter uma pílula só: o item do selo do F2 na tela MUST NOT ter também seu ícone, que SHALL voltar quando o selo some; o preço do equipamento capturado MUST NOT ocupar o slot nesse meio tempo.
+
+Código: `src-tauri/src/hud.rs` (`show_icons`)
+
+#### Scenario: F2 com os ícones na tela
+
+- **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre um item da grade
+- **THEN** o selo aparece perto do cursor e os outros ícones continuam na tela; o da célula apertada volta quando o selo some
+
+#### Scenario: F2 num item equipado com os ícones na tela
+
+- **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre o elmo equipado
+- **THEN** o selo aparece perto do cursor, sobre o elmo, e o slot do elmo fica sem ícone enquanto o selo está na tela; os outros ícones continuam, e quando o selo some o elmo volta a ter um ícone, um só
+
 ## MODIFIED Requirements
 
 ### Requirement: Janela do mini HUD
 
-O app SHALL ter uma janela do mini HUD por vista, no processo do overlay: `hud` (selo do F2), `hud-toast` (toasts), `hud-icons` (ícones do inventário e calibração), `hud-guide` (janela do guia) e `hud-pick` (pergunta "Qual personagem?"). Cada uma SHALL ser transparente, sempre no topo, não focável e oculta ao iniciar, e SHALL desenhar só as vistas endereçadas a ela. Elas MUST NOT tirar o foco do jogo e SHALL aparecer só enquanto o Path of Exile 2 roda. A capability delas MUST ter só `core:event:default` e os comandos do HUD.
+O app SHALL ter uma janela do mini HUD por vista: `hud` (selo do F2), `hud-toast` (toasts), `hud-icons` (ícones e calibração), `hud-guide` (guia) e `hud-pick` ("Qual personagem?"). Cada uma SHALL ser transparente, no topo, não focável, oculta ao iniciar e desenhar só as suas vistas; MUST NOT tirar o foco do jogo e SHALL aparecer só com o jogo rodando. A capability MUST ter só `core:event:default` e os comandos do HUD.
 
-Código: `src-tauri/tauri.conf.json`, `src-tauri/capabilities/hud.json`, `src-tauri/src/hud.rs` (`Surface`), `src-tauri/src/lifecycle.rs`, `src/main.ts`, `src/Hud.svelte`
+Código: `src-tauri/src/hud.rs` (`Surface`), `src-tauri/tauri.conf.json`
 
 #### Scenario: O jogo mantém o foco
 
@@ -73,95 +89,45 @@ Código: `src-tauri/src/hud.rs` (`hud_open`), `src-tauri/src/overlay.rs` (`show`
 
 ### Requirement: Ícones ao abrir o inventário
 
-Os ícones SHALL seguir o painel que o exiled acredita estar aberto (`domain::inventory::Panel`), com o jogo em primeiro plano. Com ele aberto, o mini HUD SHALL mostrar cada célula e slot lembrados da liga e personagem (seta e preço quando os tem, senão um ponto) e os slots equipados com preço do equipamento capturado. As regras, em ordem:
+Os ícones SHALL seguir o painel que o exiled acredita estar aberto (`Panel`), com o jogo em primeiro plano. Com ele aberto, o mini HUD SHALL mostrar cada célula e slot lembrados da liga e personagem (seta e preço, ou um ponto). A tecla sozinha SHALL abrir um painel fechado e fechar um aberto; com Ctrl, Alt, Shift ou Windows MUST NOT mudar nada.
 
-- A tecla do inventário apertada sozinha SHALL abrir um painel fechado e fechar um aberto; com Ctrl, Alt, Shift ou Windows MUST NOT mudar nada.
-- Enter SHALL abrir o chat, e Enter ou Esc SHALL fechá-lo; enquanto uma linha do chat é digitada, a tecla do inventário e o Espaço são letras e MUST NOT mudar o painel, e o Esc fecha só o chat. Alt+Enter (tela cheia) MUST NOT mudar o chat. Um chat sem Enter nem Esc por 20 s SHALL ser tido como fechado.
-- Esc e Espaço, fora do chat, SHALL sempre fechar o painel e esconder os ícones.
-- Um clique esquerdo no botão de fechar (X) do painel SHALL fechar o painel e esconder os ícones; um clique esquerdo fora do painel (mundo do jogo, baú, vendedor, outro painel) SHALL fazer o mesmo; um clique em outro lugar do painel (itens, slots, moldura, cabeçalho) MUST NOT fechá-lo. Um clique fora da área cliente do jogo ou sobre uma janela do exiled MUST NOT mudar nada.
-- Uma troca de zona no log do jogo (entrar numa área, voltar à seleção de personagem) SHALL fechar o painel; as linhas antigas lidas na partida MUST NOT.
-- O jogo sair do primeiro plano (alt-tab, clique em outra janela, minimizar) SHALL esconder os ícones na hora; a volta do jogo SHALL mostrá-los de novo se o painel estava aberto (o jogo o mantém aberto).
-- O cursor fora da área do painel (cabeçalho, equipamento, grade e moldura) por 4 s SHALL esconder os ícones até ele voltar à área; o painel continua aberto, e a tecla o fecha.
-- Um F2 que copiou um item do equipamento ou da grade do painel SHALL ter o painel como aberto (o item estava sob o cursor nele), corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário nas configurações SHALL recomeçar o painel como fechado (o que se sabia vinha da tecla antiga). Os ícones têm janela própria: o selo do F2 (salvo o ícone do próprio item dele, abaixo), um toast, o aviso do guia ativo, a pergunta "Qual personagem?" e o overlay MUST NOT escondê-los nem atrasá-los, e eles MUST NOT esconder nem atrasar nenhum desses; só a calibração usa a mesma janela. Um item SHALL ter uma pílula só: o item do selo do F2 na tela (o selo fica perto do cursor, sobre ele) MUST NOT ter também o seu ícone; o ícone dele SHALL voltar quando o selo some (tempo, clique, próximo F2), e o preço do equipamento capturado MUST NOT ocupar o slot dele nesse meio tempo. Os outros ícones continuam.
+Código: `crates/domain/src/inventory.rs` (`Panel`), `src-tauri/src/inventory.rs`, `src/Hud.svelte`
 
-Outros painéis (mapa, social, opções) abrem com teclas que o exiled não conhece e MUST NOT ser adivinhados: um fechamento que o exiled não vê deixa os ícones só enquanto o cursor está sobre onde o painel estava, até o próximo clique fora do painel, Esc ou Espaço. Nada MUST ser enviado ao jogo e nada lido da tela.
+#### Scenario: Abrir e fechar
 
-Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSpot`, `Grid::click_at`, `Grid::close_button_area`, `AWAY_FOR`, testes), `src-tauri/src/inventory.rs` (`on_key`, `on_click`, `on_log_events`, `watch_panel`, `reconcile`, `show`), `src-tauri/src/hud.rs` (`Surface::Icons`, `show_icons`), `src-tauri/src/inventory.rs` (`remember`, `apply`), `Signal::PressOnPanel`, `src-tauri/src/game_log.rs` (`pass_on`), `src/Hud.svelte`
+- **WHEN** o jogador aperta B (sua tecla do inventário) com três itens lembrados e depois aperta B de novo
+- **THEN** os três ícones aparecem e depois somem
+
+#### Scenario: Célula sem seta nem preço
+
+- **WHEN** o item lembrado não tem preço (busca falhou ou desligada) nem seta (sem build)
+- **THEN** a célula mostra um ponto neutro, para o jogador ver que o item foi lembrado
+
+#### Scenario: Esquiva com Espaço
+
+- **WHEN** o jogador aperta Espaço (a esquiva) com o inventário aberto e fora do chat
+- **THEN** o jogo fecha todos os painéis, o exiled considera o inventário fechado e os ícones somem (ADR 0015)
+
+#### Scenario: Estado fora de passo
+
+- **WHEN** o jogador fechou o inventário de um jeito que o exiled não vê (a tecla de outro painel) com os ícones visíveis
+- **THEN** os ícones só aparecem enquanto o cursor está sobre onde o painel estava, até o próximo clique ou tecla de fechar; Esc volta o estado para fechado
 
 #### Scenario: Abrir e fechar com a tecla
 
 - **WHEN** o jogador aperta B (sua tecla do inventário) com três itens lembrados e depois aperta B de novo
 - **THEN** os três ícones aparecem e depois somem
 
-#### Scenario: Fechar com Esc
+### Requirement: O F2 e o painel
 
-- **WHEN** o jogador abre o inventário com B e fecha com Esc
-- **THEN** os ícones somem, e o próximo B os mostra de novo
+Um F2 que copiou um item do equipamento ou da grade do painel SHALL ter o painel como aberto (o item estava sob o cursor nele), corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário nas configurações SHALL recomeçar o painel como fechado (o que se sabia vinha da tecla antiga).
 
-#### Scenario: Fechar pelo X do painel
+Código: `src-tauri/src/inventory.rs` (`remember`, `apply`), `Signal::PressOnPanel`
 
-- **WHEN** o jogador abre o inventário com I e fecha clicando no X do painel (teste 24)
-- **THEN** os ícones somem na hora, e o próximo I os mostra de novo
+#### Scenario: F2 com o inventário aberto
 
-#### Scenario: Fechar com Espaço
-
-- **WHEN** o jogador abre o inventário com I e aperta Espaço
-- **THEN** os ícones somem, e o próximo I os mostra de novo
-
-#### Scenario: Clique em itens do painel
-
-- **WHEN** o inventário está aberto e o jogador clica em itens da grade e nos slots de equipamento
-- **THEN** os ícones continuam
-
-#### Scenario: Clique no mundo do jogo
-
-- **WHEN** o inventário está aberto e o jogador clica no mundo do jogo, fora do painel
-- **THEN** os ícones somem
-
-#### Scenario: Clique no overlay do exiled
-
-- **WHEN** o inventário está aberto e o jogador clica dentro do overlay do exiled aberto por um ícone
-- **THEN** os ícones continuam
-
-#### Scenario: Troca de zona
-
-- **WHEN** o inventário está aberto e o jogador entra numa área nova (o log mostra a troca de zona)
-- **THEN** os ícones somem, e o próximo I os mostra de novo
-
-#### Scenario: Esc com o inventário fechado
-
-- **WHEN** o jogador aperta Esc sem o inventário aberto
-- **THEN** nada muda, e o próximo B mostra os ícones
-
-#### Scenario: Digitar no chat com o inventário aberto
-
-- **WHEN** o jogador abre o inventário com B, aperta Enter, digita "trade bob", aperta Enter e depois B
-- **THEN** os "b" e o espaço digitados não mudam nada, e o último B fecha o inventário e esconde os ícones
-
-#### Scenario: Esc no chat
-
-- **WHEN** o inventário está aberto, o jogador abre o chat com Enter e o fecha com Esc
-- **THEN** só o chat fecha: os ícones continuam, e o próximo B os esconde
-
-#### Scenario: Alt-tab
-
-- **WHEN** o jogador está com o inventário aberto e troca de janela com alt-tab
-- **THEN** os ícones somem; quando ele volta ao jogo, eles reaparecem, e o B seguinte os esconde (fecha o inventário)
-
-#### Scenario: Minimizar
-
-- **WHEN** o jogo é minimizado com o inventário aberto e restaurado depois
-- **THEN** os ícones somem ao minimizar e voltam ao restaurar
-
-#### Scenario: Cursor longe do painel
-
-- **WHEN** o inventário está aberto e o cursor fica 4 s no mundo do jogo, longe do painel
-- **THEN** os ícones somem e voltam quando o cursor volta ao painel
-
-#### Scenario: Célula sem seta nem preço
-
-- **WHEN** o item lembrado não tem preço (busca falhou ou desligada) nem seta (sem build)
-- **THEN** a célula mostra um ponto neutro, para o jogador ver que o item foi lembrado
+- **WHEN** o jogador aperta F2 sobre um item com o inventário aberto
+- **THEN** o painel continua aberto e os ícones continuam seguindo o painel
 
 #### Scenario: F2 num inventário que o exiled tinha como fechado
 
@@ -172,16 +138,6 @@ Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSp
 
 - **WHEN** o jogador troca a tecla do inventário de I para B com o inventário aberto e depois aperta F2 sobre um item do painel e B
 - **THEN** a troca deixa o painel como fechado, o F2 o abre de novo com os ícones e o B o fecha, sem inverter
-
-#### Scenario: F2 com os ícones na tela
-
-- **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre um item da grade
-- **THEN** o selo aparece perto do cursor e os outros ícones continuam na tela; o da célula apertada volta quando o selo some
-
-#### Scenario: F2 num item equipado com os ícones na tela
-
-- **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre o elmo equipado
-- **THEN** o selo aparece perto do cursor, sobre o elmo, e o slot do elmo fica sem ícone enquanto o selo está na tela; os outros ícones continuam, e quando o selo some o elmo volta a ter um ícone, um só
 
 ### Requirement: Pergunta de personagem no jogo
 

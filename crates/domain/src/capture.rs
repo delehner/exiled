@@ -2562,4 +2562,30 @@ mod tests {
             Some("Testchar")
         );
     }
+
+    /// RULES.md R-INV-010: the domain half of "F2 on an equipped item adds it". The 1.0.2
+    /// regression is not reproduced here (this passes); its pending test is in
+    /// `scripts/rules-pending.test.mjs`.
+    #[test]
+    fn rule_f2_on_an_equipped_item_adds_it_to_the_equipped_items() {
+        let mut store = ProfileStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        for (slot, class, base) in [
+            (EquipSlot::Helmet, "Helmets", "Visor"),
+            (EquipSlot::Ring1, "Rings", "Doom Loop"),
+            (EquipSlot::Boots, "Boots", "Stride"),
+        ] {
+            let item = item(class, base);
+            let at = PressPlace::Equipped { slot };
+            let (name, saved) = store
+                .save_pressed(at, &item, 9)
+                .expect("an equipped press saves");
+            assert_eq!(name, "Testchar");
+            assert_eq!(
+                store.active_gear().unwrap().slots[saved].item,
+                item,
+                "{slot:?}"
+            );
+        }
+    }
 }

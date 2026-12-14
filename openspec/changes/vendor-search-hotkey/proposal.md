@@ -14,7 +14,7 @@ No 1.0, o Denilson decidiu (2026-11-30, pergunta estruturada) que, com a janela 
 
 ### Modified Capabilities
 
-- `vendor-helper`: "Cópia só no clique, nada digitado no jogo" ganha a exceção do atalho opcional.
+- `vendor-helper`: "Cópia só no clique, nada digitado no jogo" ganha a exceção do atalho opcional (já na spec principal desde o arquivamento de `vendor-helper` em 2026-12-13, com os requisitos "Atalho opcional da busca no vendedor" e "Limites do atalho da busca no vendedor").
 - `hotkeys`: o quarto atalho, opcional.
 - `overlay-shell`: a configuração `vendor_hotkey` e o painel.
 
