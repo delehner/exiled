@@ -202,3 +202,32 @@ test("a merge commit is checked for what it rewrote, not for what it merged", ()
     s.done();
   }
 });
+
+test("commits that exactly cancel each other on a listed test's file need no trailer", () => {
+  const s = sandbox();
+  try {
+    const base = s.commit({ "RULES.md": RULES, "t.rs": SRC }, "init");
+    // A pair: a listed test changed, then put back byte for byte.
+    s.commit({ "t.rs": SRC.replace("1, 1", "1, 2") }, "test: change it");
+    const pair = s.commit({ "t.rs": SRC }, "test: put it back");
+    assert.deepEqual(changeProblems(base, pair, s.dir), []);
+    // A span: changed, partly restored, then byte for byte; the file is back, nothing is flagged.
+    s.commit({ "t.rs": `${SRC.replace("1, 1", "1, 2")}// note\n` }, "test: change it again");
+    s.commit({ "t.rs": `${SRC}// note\n` }, "test: restore the test");
+    const span = s.commit({ "t.rs": SRC }, "chore: drop the note");
+    assert.deepEqual(changeProblems(pair, span, s.dir), []);
+    // Not put back byte for byte within the range: still flagged, and only the change.
+    const change = s.commit({ "t.rs": SRC.replace("1, 1", "1, 3") }, "test: change it for good");
+    const other = s.commit({ "t.rs": `${SRC.replace("1, 1", "1, 3")}// more\n` }, "chore: unrelated");
+    const bad = changeProblems(span, other, s.dir);
+    assert.deepEqual(bad.map((b) => b.subject), ["test: change it for good"]);
+    assert.ok(change);
+    // A rule weakened and put back by the same pair passes too.
+    const weak = s.commit({ "RULES.md": RULES.replace("One.", "Weaker.") }, "docs: weaken");
+    const back = s.commit({ "RULES.md": RULES }, "docs: back");
+    assert.deepEqual(changeProblems(other, back, s.dir), []);
+    assert.ok(weak);
+  } finally {
+    s.done();
+  }
+});

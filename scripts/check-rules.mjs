@@ -183,12 +183,14 @@ function protectedLines(text) {
  */
 function weakenings(parent, c, cwd, at) {
   const what = [];
+  // Each weakening is a message tagged with the file it is about (see `cancelled`).
+  const push = (msg, file) => what.push(Object.assign(new String(msg), { file }));
   const before = at(parent, REGISTRY);
   if (before === null) return what;
   const after = at(c, REGISTRY) ?? "";
   const now = protectedLines(after);
   for (const [line, n] of protectedLines(before)) {
-    if ((now.get(line) ?? 0) < n) what.push(`${REGISTRY}: line changed or removed: ${line.slice(0, 100)}`);
+    if ((now.get(line) ?? 0) < n) push(`${REGISTRY}: line changed or removed: ${line.slice(0, 100)}`, REGISTRY);
   }
   const afterRules = new Map(parseRules(after).map((r) => [r.id, r]));
   const enforced = (rev, id) => {
@@ -200,22 +202,22 @@ function weakenings(parent, c, cwd, at) {
   for (const r of parseRules(before)) {
     const later = afterRules.get(r.id);
     if (!later) {
-      what.push(`${r.id}: rule removed`);
+      push(`${r.id}: rule removed`, REGISTRY);
       continue;
     }
     for (const id of r.tests) {
       const was = enforced(parent, id);
       if (!was) continue;
       if (!later.tests.includes(id)) {
-        what.push(`${r.id}: test dropped from the rule: ${id}`);
+        push(`${r.id}: test dropped from the rule: ${id}`, REGISTRY);
         continue;
       }
       const t = parseTestId(id);
       const src = at(c, t.file);
       const is = src === null ? null : findTest(src, t.kind, t.name);
-      if (!is) what.push(`${r.id}: test removed or renamed: ${id}`);
-      else if (is.pending) what.push(`${r.id}: test turned off: ${id}`);
-      else if (is.text !== was.text) what.push(`${r.id}: test changed: ${id}`);
+      if (!is) push(`${r.id}: test removed or renamed: ${id}`, t.file);
+      else if (is.pending) push(`${r.id}: test turned off: ${id}`, t.file);
+      else if (is.text !== was.text) push(`${r.id}: test changed: ${id}`, t.file);
     }
   }
   for (const f of parseProtected(before)) {
@@ -224,7 +226,7 @@ function weakenings(parent, c, cwd, at) {
     const kept = protectedLines(at(c, f) ?? "");
     for (const [line, n] of protectedLines(old)) {
       if ((kept.get(line) ?? 0) < n) {
-        what.push(`${f}: protected harness line changed or removed: ${line.slice(0, 100)}`);
+        push(`${f}: protected harness line changed or removed: ${line.slice(0, 100)}`, f);
         break;
       }
     }
@@ -245,7 +247,7 @@ export function changeProblems(base, head, cwd = ROOT) {
     if (!cache.has(k)) cache.set(k, showAt(rev, file, cwd));
     return cache.get(k);
   };
-  const out = [];
+  const flagged = [];
   for (const c of commits) {
     const parents = git(["rev-list", "--parents", "-n", "1", c], cwd).trim().split(/\s+/).slice(1);
     let what = parents.length ? weakenings(parents[0], c, cwd, at) : [];
@@ -253,15 +255,45 @@ export function changeProblems(base, head, cwd = ROOT) {
     // own commits) is explained; anything else is the merge's own rewrite.
     for (const p of parents.slice(1)) {
       const mb = git(["merge-base", parents[0], p], cwd).trim();
-      const merged = new Set(weakenings(mb, p, cwd, at));
-      what = what.filter((w) => !merged.has(w));
+      const merged = new Set(weakenings(mb, p, cwd, at).map(String));
+      what = what.filter((w) => !merged.has(String(w)));
     }
+    if (what.length) flagged.push({ c, parent: parents[0], what });
+  }
+  cancelled(flagged, at, commits);
+  const out = [];
+  for (const { c, what } of flagged) {
     if (what.length === 0) continue;
     const message = git(["log", "-1", "--format=%B", c], cwd);
     if (TRAILER.test(message)) continue;
-    out.push({ commit: c.slice(0, 12), subject: message.split("\n")[0], what });
+    out.push({ commit: c.slice(0, 12), subject: message.split("\n")[0], what: what.map(String) });
   }
   return out;
+}
+
+/**
+ * Drops, in place, the weakenings of commits in the range that exactly cancel each other on a
+ * file (Denilson 2026-12-14, "Ajustar a checagem"): commit A changed a protected or listed-test
+ * file and a later commit B in the range put it back byte for byte (the file at B equals the
+ * file before A). Nothing about that file changed across A..B, so the weakenings on that file
+ * of A, B and any commit between them are dropped. Anything else they did stays.
+ */
+export function cancelled(flagged, at, order) {
+  const index = new Map(order.map((c, i) => [c, i]));
+  for (const A of flagged) {
+    if (!A.parent) continue;
+    for (const file of new Set(A.what.map((w) => w.file))) {
+      const before = at(A.parent, file);
+      if (before === null) continue;
+      const from = index.get(A.c);
+      const to = order.findIndex((c, i) => i > from && at(c, file) === before);
+      if (to < 0) continue;
+      for (const F of flagged) {
+        const i = index.get(F.c);
+        if (i >= from && i <= to) F.what = F.what.filter((w) => w.file !== file);
+      }
+    }
+  }
 }
 
 function main(argv) {
