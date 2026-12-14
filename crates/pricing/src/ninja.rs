@@ -54,7 +54,7 @@ const DETAILS_CAP: Duration = Duration::from_secs(4);
 /// The league list request never waits longer than this.
 const LEAGUES_CAP: Duration = Duration::from_secs(4);
 /// The longest pause after repeated league list failures (see [`leagues_pause`]).
-const LEAGUES_MAX_PAUSE: Duration = Duration::from_secs(6 * 60 * 60);
+const LEAGUES_MAX_PAUSE: Duration = Duration::from_secs(30 * 60);
 
 /// How long the league list is left alone after `failures` failed requests in a row:
 /// `retry_pause`, doubled per failure, at most [`LEAGUES_MAX_PAUSE`]. A poe.ninja that never

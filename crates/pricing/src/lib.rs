@@ -674,7 +674,7 @@ impl Pricer {
         &'a self,
         run: BoxFuture<'a, Result<Quote, Error>>,
     ) -> Result<Quote, Error> {
-        let _turn = self.trade_queue.lock().await;
+        // The caller holds its turn (`trade_queue`).
         let started = Instant::now();
         let mut waited = false;
         loop {
@@ -1124,6 +1124,12 @@ impl Pricer {
         // The parsed item stands for its text: every line, value and property is in it.
         let text = serde_json::to_string(item).unwrap_or_default();
         let key = item_key(&text, options, self.target_league().as_deref());
+        if let Some(found) = lock(&self.item_results).get(&key).cloned() {
+            return found.into_result();
+        }
+        // In press order; a press of the same item that waited behind this one's search is
+        // answered from its result, not searched again.
+        let _turn = self.trade_queue.lock().await;
         if let Some(found) = lock(&self.item_results).get(&key).cloned() {
             return found.into_result();
         }
@@ -1743,10 +1749,21 @@ mod tests {
             ));
         }
         assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Two presses at once of a new item: the second waits its turn and reuses the first.
+        let other = item(&EQUIPPED.replace("+30", "+31"));
+        let (a, b) = tokio::join!(
+            pricer.price_rare(&other, RareOptions::default()),
+            pricer.price_rare(&other, RareOptions::default())
+        );
+        assert!(matches!(
+            (a, b),
+            (Err(Error::NoListings), Err(Error::NoListings))
+        ));
+        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 2);
         // Another league is another search.
         pricer.set_league(Some("Hardcore".into()));
         let _ = pricer.price_rare(&ring, RareOptions::default()).await;
-        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
     /// B3: a check behind the rate limit waits (and says how long) instead of failing; an
