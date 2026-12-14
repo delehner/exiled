@@ -554,7 +554,10 @@ pub const CHAT_FOR: Duration = Duration::from_secs(20);
 ///   it returns to the panel. This bounds an icon left over a panel closed in a way exiled
 ///   cannot observe (another panel's key): it shows only while the cursor is over where the
 ///   panel was, until the next click or close key.
-/// - A Select item press never changes it.
+/// - A Select item press that copied an item from the panel's equipment or grid proves the
+///   panel is open (the item was under the cursor there): it opens a panel believed closed
+///   (a key exiled missed, a zone line that came after the open) and brings the icons back
+///   (change `independent-overlay-windows`). It never closes it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
     state: PanelState,
@@ -596,6 +599,9 @@ pub enum Signal {
     Foreground(bool),
     /// Where the cursor is: on the inventory panel (`true`) or not.
     Cursor(bool),
+    /// A Select item press copied an item from the panel's equipment or grid, with the game
+    /// in front: the panel is open.
+    PressOnPanel,
 }
 
 /// What the icons do after a [`Signal`].
@@ -650,6 +656,11 @@ impl Panel {
                 state
             }
             (state, Signal::InventoryKey | Signal::Space) if chat => state,
+            // The item under the cursor was on the panel: it is open, whatever exiled believed.
+            (_, Signal::PressOnPanel) => PanelState::Open {
+                near: now,
+                hidden: false,
+            },
             (PanelState::Closed, Signal::InventoryKey) => PanelState::Open {
                 near: now,
                 hidden: false,
@@ -1605,5 +1616,26 @@ mod tests {
                 PressPlace::Unknown
             );
         }
+    }
+
+    #[test]
+    fn a_press_on_the_panel_proves_it_open() {
+        let t0 = Instant::now();
+        // A key exiled missed: believed closed while open in the game.
+        let mut panel = Panel::default();
+        assert_eq!(panel.signal(Signal::PressOnPanel, t0), Change::Show);
+        assert!(panel.shows());
+        assert!(panel.watches_clicks());
+        // Already open: nothing changes on the screen, and the press never closes it.
+        assert_eq!(panel.signal(Signal::PressOnPanel, t0), Change::Keep);
+        assert!(panel.is_open());
+        // Hidden by the cursor rule: the press (the cursor is on the panel) shows them again.
+        let later = t0 + AWAY_FOR + Duration::from_secs(1);
+        panel.signal(Signal::Cursor(false), later);
+        assert!(!panel.shows());
+        assert_eq!(panel.signal(Signal::PressOnPanel, later), Change::Show);
+        // The next inventory key closes it, as the game does.
+        assert_eq!(panel.signal(Signal::InventoryKey, later), Change::Hide);
+        assert!(!panel.is_open());
     }
 }

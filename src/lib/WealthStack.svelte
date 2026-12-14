@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { saveSettings } from "./settingsSave";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { formatNumber, t } from "./i18n/index.svelte";
@@ -98,7 +99,7 @@
   async function setMode(add: boolean) {
     if (settings.wealth_add_stacks === add) return;
     try {
-      onsettings(await invoke<Settings>("set_settings", { settings: { ...settings, wealth_add_stacks: add } }));
+      onsettings(await saveSettings(settings, { ...settings, wealth_add_stacks: add }));
     } catch (e) {
       error = commandErrorText(e);
     }

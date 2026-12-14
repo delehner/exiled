@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { saveSettings } from "./lib/settingsSave";
   import { applyTextSize, followTextSize } from "./lib/textSize";
   import { i18n, setLocale, t, type MessageKey } from "./lib/i18n/index.svelte";
   import IconAction from "./lib/ui/IconAction.svelte";
@@ -17,6 +18,7 @@
     type LogStatus,
     type Rarity,
     type Settings,
+    SETTINGS_EVENT,
   } from "./lib/types";
   import {
     activeTab,
@@ -198,6 +200,13 @@
   });
 
   $effect(followTextSize);
+  // Every save on the Settings screen: this copy follows, so a save from here (the notice, the
+  // item view's stacks) starts from the saved settings, never from the ones read at start.
+  $effect(() => {
+    const onSettings = (e: Event) => (settings = (e as CustomEvent<Settings>).detail);
+    window.addEventListener(SETTINGS_EVENT, onSettings);
+    return () => window.removeEventListener(SETTINGS_EVENT, onSettings);
+  });
 
   // Registered at startup; later changes come with the `hotkey-issues` event.
   $effect(() => {
@@ -264,10 +273,11 @@
 
   /** Hides the one-time "Copy the item for me is on" notice for good. */
   async function dismissCopyNotice() {
+    const base = settings;
     const next = { ...settings, copy_item_notice_seen: true };
     settings = next;
     try {
-      settings = await invoke<Settings>("set_settings", { settings: next });
+      settings = await saveSettings(base, next);
     } catch (e) {
       console.warn("could not save the notice as seen", e);
     }

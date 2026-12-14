@@ -105,8 +105,11 @@ pub struct Inventory {
     /// Held while the hook is started or stopped, so the last game start, game end or
     /// settings save always wins (`apply`).
     applying: Mutex<()>,
-    /// Whether the panel is believed open ([`Panel`]). A Select item press never touches it.
+    /// Whether the panel is believed open ([`Panel`]). A Select item press only ever opens
+    /// it (`Signal::PressOnPanel`: the item was copied from the panel).
     panel: Mutex<Panel>,
+    /// The inventory key watched now (virtual-key code): a new key starts the panel over.
+    key: Mutex<Option<u16>>,
     /// Bumped by each start of the panel poll, so an older poll stops.
     poll: AtomicU64,
     /// Bumped by every change of the remembered items, so the poll tries to show them
@@ -275,6 +278,16 @@ pub fn remember(
             slot.pob_name()
         ),
     }
+    // The item was copied from the panel: it is open, even when exiled missed its key or a
+    // zone line closed it after the open (change `independent-overlay-windows`).
+    if inv.watching.load(Ordering::SeqCst) {
+        let change = lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now());
+        if change == Change::Show {
+            log::info!("inventory: panel open (an item was pressed on it)");
+            show(app);
+            watch_panel(app);
+        }
+    }
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
     tauri::async_runtime::spawn(async move {
         if let Some(v) = hud::verdict(&state, &item).await {
@@ -380,6 +393,20 @@ pub fn apply(app: &AppHandle) {
                 "unusable key"
             }
         ),
+    }
+    // Another key: what was believed of the panel came from the old key's presses, and the
+    // new key's first press must not be read against it (it would invert open and closed).
+    // The panel starts over as closed; a press on it (F2) or the key's next open put it right.
+    let previous = std::mem::replace(&mut *lock(&inv.key), key);
+    if previous.is_some() && key.is_some() && previous != key {
+        log::info!("inventory: the inventory key changed, the panel starts over as closed");
+        lock(&inv.panel).reset();
+        inv.poll.fetch_add(1, Ordering::SeqCst);
+        game::watch_clicks(false);
+        forget_bag(app);
+        if hud::shows(app, hud::Showing::Inventory) {
+            hud::hide(app, Surface::Icons);
+        }
     }
     match key {
         Some(vk) => game::watch(app, vk),
@@ -494,6 +521,16 @@ fn on_key(app: &AppHandle, key: KeyDown) {
     }
     let change = lock(&inv.panel).signal(Signal::InventoryKey, now);
     log::debug!("inventory key event: icons {change:?}");
+    if change != Change::Keep {
+        log::info!(
+            "inventory: panel {} (inventory key)",
+            if lock(&inv.panel).is_open() {
+                "open"
+            } else {
+                "closed"
+            }
+        );
+    }
     match change {
         Change::Hide | Change::Keep => {
             if !lock(&inv.panel).is_open() {
@@ -514,6 +551,9 @@ fn on_key(app: &AppHandle, key: KeyDown) {
 /// them, and keeps the mouse hook in step (on only while the panel is open).
 fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
     log::debug!("inventory: {what}, icons {change:?}");
+    if change == Change::Hide && !lock(&inv.panel).is_open() {
+        log::info!("inventory: panel closed ({what})");
+    }
     let (shows, clicks, open) = {
         let panel = lock(&inv.panel);
         (panel.shows(), panel.watches_clicks(), panel.is_open())

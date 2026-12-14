@@ -883,6 +883,28 @@ mod tests {
     }
 
     #[test]
+    fn an_older_file_keeps_its_inventory_key() {
+        // A 1.0.1 file (no field added since) with the player's own inventory key and hotkey:
+        // loading, saving and loading again keeps them (Denilson's B went back to I).
+        let dir = temp_dir("older-key");
+        let file = dir.join("settings.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"inventory_key":"B","inventory_icons":true,"hotkeys":{"price_check":"F2","toggle_overlay":"F9"}}"#,
+        )
+        .unwrap();
+        let loaded = load(&file);
+        assert_eq!(loaded.inventory_key, "B");
+        assert_eq!(loaded.hotkeys.toggle_overlay.as_deref(), Some("F9"));
+        save(&file, &loaded).unwrap();
+        let again = load(&file);
+        assert_eq!(again.inventory_key, "B");
+        assert_eq!(again.hotkeys.toggle_overlay.as_deref(), Some("F9"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn inventory_key_falls_back_to_i() {
         let s: Settings = serde_json::from_str(r#"{"inventory_key":"Ctrl+Q"}"#).unwrap();
         assert_eq!(s.validated().inventory_key, "I");

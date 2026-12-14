@@ -140,6 +140,8 @@ const VIEWS = [
   ["hud-values", "view=hud&hud=values-on&locale=en"],
   // F10 with the inventory open: the icons and "Values: on" over them at once.
   ["hud-inventory-values", "view=hud&hud=inventory-values-on&locale=pt-BR"],
+  // Another HUD window hears the same event and must draw nothing (change independent-overlay-windows).
+  ["hud-other-window", "view=hud&hud=guide-zone-full&window=hud-icons&locale=en"],
   ["update-banner", "view=character&gear=saved&update=available&locale=pt-BR"],
   ["settings-about-uptodate", "view=settings&section=about&update=uptodate&locale=en"],
 ].filter(([name]) => ONLY.length === 0 || ONLY.includes(name));

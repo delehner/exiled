@@ -82,11 +82,11 @@ Os ícones SHALL seguir o painel que o exiled acredita estar aberto (`domain::in
 - Uma troca de zona no log do jogo (entrar numa área, voltar à seleção de personagem) SHALL fechar o painel; as linhas antigas lidas na partida MUST NOT.
 - O jogo sair do primeiro plano (alt-tab, clique em outra janela, minimizar) SHALL esconder os ícones na hora; a volta do jogo SHALL mostrá-los de novo se o painel estava aberto (o jogo o mantém aberto).
 - O cursor fora da área do painel (cabeçalho, equipamento, grade e moldura) por 4 s SHALL esconder os ícones até ele voltar à área; o painel continua aberto, e a tecla o fecha.
-- O F2 MUST NOT mudar o estado. Os ícones têm janela própria: o selo do F2, um toast, o aviso do guia ativo, a pergunta "Qual personagem?" e o overlay MUST NOT escondê-los nem atrasá-los, e eles MUST NOT esconder nem atrasar nenhum desses; só a calibração usa a mesma janela.
+- Um F2 que copiou um item do equipamento ou da grade do painel SHALL ter o painel como aberto (o item estava sob o cursor nele), corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário nas configurações SHALL recomeçar o painel como fechado (o que se sabia vinha da tecla antiga). Os ícones têm janela própria: o selo do F2, um toast, o aviso do guia ativo, a pergunta "Qual personagem?" e o overlay MUST NOT escondê-los nem atrasá-los, e eles MUST NOT esconder nem atrasar nenhum desses; só a calibração usa a mesma janela.
 
 Outros painéis (mapa, social, opções) abrem com teclas que o exiled não conhece e MUST NOT ser adivinhados: um fechamento que o exiled não vê deixa os ícones só enquanto o cursor está sobre onde o painel estava, até o próximo clique fora do painel, Esc ou Espaço. Nada MUST ser enviado ao jogo e nada lido da tela.
 
-Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSpot`, `Grid::click_at`, `Grid::close_button_area`, `AWAY_FOR`, testes), `src-tauri/src/inventory.rs` (`on_key`, `on_click`, `on_log_events`, `watch_panel`, `reconcile`, `show`), `src-tauri/src/hud.rs` (`Surface::Icons`, `show_icons`), `src-tauri/src/game_log.rs` (`pass_on`), `src/Hud.svelte`
+Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSpot`, `Grid::click_at`, `Grid::close_button_area`, `AWAY_FOR`, testes), `src-tauri/src/inventory.rs` (`on_key`, `on_click`, `on_log_events`, `watch_panel`, `reconcile`, `show`), `src-tauri/src/hud.rs` (`Surface::Icons`, `show_icons`), `src-tauri/src/inventory.rs` (`remember`, `apply`), `Signal::PressOnPanel`, `src-tauri/src/game_log.rs` (`pass_on`), `src/Hud.svelte`
 
 #### Scenario: Abrir e fechar com a tecla
 
@@ -162,6 +162,16 @@ Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSp
 
 - **WHEN** o item lembrado não tem preço (busca falhou ou desligada) nem seta (sem build)
 - **THEN** a célula mostra um ponto neutro, para o jogador ver que o item foi lembrado
+
+#### Scenario: F2 num inventário que o exiled tinha como fechado
+
+- **WHEN** o inventário está aberto no jogo, o exiled o tem como fechado (a tecla não foi vista) e o jogador aperta F2 sobre um item equipado
+- **THEN** o painel passa a aberto e os ícones aparecem; o próximo B o fecha e os esconde
+
+#### Scenario: Tecla trocada com o inventário aberto
+
+- **WHEN** o jogador troca a tecla do inventário de I para B com o inventário aberto e depois aperta F2 sobre um item do painel e B
+- **THEN** a troca deixa o painel como fechado, o F2 o abre de novo com os ícones e o B o fecha, sem inverter
 
 #### Scenario: F2 com os ícones na tela
 
