@@ -1544,6 +1544,20 @@ pub fn why_empty(copy_item: bool, game_in_front: bool) -> EmptyCause {
     }
 }
 
+/// Whether a press may use the clipboard text it read (R-INV-001). With "Copy the item for
+/// me" on, only the text this press's own Ctrl+C put there (`copied`) says what is under the
+/// cursor: text left over from an earlier copy (an empty slot, the game ignoring the copy,
+/// the copy's timeout, or the game not in front) would be priced, saved as gear and drawn
+/// at the cursor as if it were there, so the press is empty instead ([`why_empty`]). With it
+/// off (the two-key flow) the player's own Ctrl+C made the text: it is used as it is.
+pub fn press_text(copy_item: bool, copied: bool, game_in_front: bool) -> Result<(), EmptyCause> {
+    if !copy_item || copied {
+        Ok(())
+    } else {
+        Err(why_empty(copy_item, game_in_front))
+    }
+}
+
 /// Where a hotkey press went.
 #[derive(Debug, PartialEq)]
 pub enum Routed<T, E> {
@@ -2148,6 +2162,23 @@ mod tests {
         assert_eq!(why_empty(true, true), EmptyCause::NoItem);
         // Copy off: the player copies by hand, so the foreground window tells nothing.
         assert_eq!(why_empty(false, false), EmptyCause::NoItem);
+    }
+
+    #[test]
+    fn a_press_never_reuses_an_older_clipboard_item() {
+        // "Copy the item for me" on: only this press's own copy is read.
+        assert_eq!(press_text(true, true, true), Ok(()));
+        // The copy changed nothing (an empty slot, ignored, timed out): nothing is there, so
+        // the item copied before is neither priced, saved as gear nor drawn at the cursor.
+        assert_eq!(press_text(true, false, true), Err(EmptyCause::NoItem));
+        // The game was not in front: no copy was sent.
+        assert_eq!(
+            press_text(true, false, false),
+            Err(EmptyCause::GameNotInFront)
+        );
+        // The two-key flow: the player's own Ctrl+C made the text.
+        assert_eq!(press_text(false, false, true), Ok(()));
+        assert_eq!(press_text(false, false, false), Ok(()));
     }
 
     #[test]

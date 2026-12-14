@@ -66,7 +66,8 @@ pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<(String, bool)> {
 
 /// Sends one Ctrl+C to Path of Exile 2 if it is the foreground window, and waits for the
 /// clipboard to change; true when it changed. Without a change (nothing under the cursor, or
-/// the game ignored the input) the clipboard is read as it is, as in the two-key flow.
+/// the game ignored the input) the press is empty: the text left in the clipboard is never
+/// used (`domain::capture::press_text`, R-INV-001).
 #[cfg(windows)]
 fn copy_from_game() -> bool {
     if !win::game_is_foreground() {

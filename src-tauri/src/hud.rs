@@ -123,7 +123,7 @@ const PILL_MIN: (f64, f64) = (20.0, 16.0);
 const PILL_MAX: (f64, f64) = (240.0, 40.0);
 /// The guide pill's size until the page reports its drawn one (`hud_guide_fit`); the window
 /// stays hidden until then (or [`GUIDE_SHOW_ANYWAY`]), so the player never sees a resize.
-/// A zone pill as drawn at 1080p (QA S5: rendered 366-688 × 85-179 in every language; the
+/// A zone pill as drawn at 1080p (QA S5: rendered 366-808 × 85-179 in every language; the
 /// old 440 × 40 cut a pill shown before its size arrived). At least the pill's CSS
 /// `min-width` (`scripts/hud-window-start.test.mjs`).
 const GUIDE_SIZE: (f64, f64) = (580.0, 180.0);

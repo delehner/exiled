@@ -33,6 +33,7 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **Inventory icons drawn once per change:** the icons were redrawn twice in the same moment (the badge fading, then the price) and each draw wrote an info line to the log; an unchanged set is no longer redrawn and the line is debug only.
 - **Toasts are no longer cut off:** a hotkey toast in a longer language (Russian, Spanish, Portuguese) was cut with "…" in its small one-line window; the words now wrap in a larger box near the cursor.
 - **The guide window and "Which character?" are never cut:** shown before their size was known, they opened at an old, smaller size; they now start at the size they are drawn.
+- **Select item never reuses an older copied item:** when its copy did not change the clipboard (an empty slot, the game ignoring the copy), the item copied before was priced, saved to the equipment slot under the cursor and drawn there. Only this press's own copy is used now; otherwise it says no item was found.
 
 ## [1.0.1] - 2026-12-12
 

@@ -1415,9 +1415,22 @@ fn price_check(app: &AppHandle) {
     let effect = std::cell::RefCell::new(Vec::new());
     let copied = std::cell::Cell::new(false);
     let routed = state.gear.route(app, place, || {
-        let (text, fresh) =
-            capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
+        let copy_item = state.settings().copy_item;
+        let (text, fresh) = capture::item_text(app, copy_item).ok_or(gear::PressError::NoText)?;
         copied.set(fresh);
+        // Only this press's own copy says what is under the cursor: text left over from an
+        // earlier copy is never priced, saved as gear nor drawn (R-INV-001).
+        if let Err(cause) =
+            domain::capture::press_text(copy_item, fresh, capture::game_is_foreground())
+        {
+            drop(text);
+            return Err(match cause {
+                domain::capture::EmptyCause::GameNotInFront => gear::PressError::GameNotInFront,
+                domain::capture::EmptyCause::NoItem => {
+                    gear::PressError::Parse(item_parser::ParseError::Empty)
+                }
+            });
+        }
         let preferred = state.settings().game_language;
         let mut item = state.item_text.parse(&text, preferred);
         // Another language without its dictionary yet: download it (our site only) and read
