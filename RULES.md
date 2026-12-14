@@ -53,7 +53,7 @@ Tests: `node:scripts/rules-guards.test.mjs::guard: every low-level hook is passi
 ### R-POL-007
 exiled never steals focus from the game: hotkeys, the HUD and the item view show without activation; only the tray's own menu may focus the overlay.
 Source: spec `overlay-shell` (Mostrar sem tirar o foco do jogo); spec `price-check` (Overlay aparece sem roubar o foco).
-Tests: `node:scripts/rules-guards.test.mjs::guard: the overlay never takes focus from the game, except when opened from the tray`
+Tests: `node:scripts/rules-guards.test.mjs::guard: the overlay never takes focus from the game, except when opened from the tray`, `node:scripts/shell-guards.test.mjs::show_without_focus gives the previous focusable state back`
 
 ### R-POL-008
 No price server: every price is fetched by the app itself from poe.ninja, poe2scout or the official trade site; nothing goes through a server of ours.
@@ -120,7 +120,7 @@ Tests: `rust:crates/domain/src/placement.rs::just_below_right_of_the_cursor`, `r
 ### R-F2-005
 The search can always be edited, even when it found no listing or no price.
 Source: Denilson 2026-11-30 ("só me deixa alterar a busca se o item tiver sido encontrado... burro").
-Tests: `rust:crates/pricing/src/trade/mod.rs::no_listings_still_gives_the_editable_search`, `rust:crates/pricing/src/trade/query.rs::default_filters_are_editable_and_prefilled`
+Tests: `rust:crates/pricing/src/trade/mod.rs::no_listings_still_gives_the_editable_search`, `rust:crates/pricing/src/trade/query.rs::default_filters_are_editable_and_prefilled`, `rust:crates/pricing/src/trade/query.rs::all_lines_unknown_still_gives_an_editable_search`, `node:scripts/shell-guards.test.mjs::no matching mods still offers the editable search`
 
 ### R-F2-006
 Uniques are priced by their rolls, with editable filters like any other item.
@@ -137,6 +137,11 @@ The player's own price ("seu preço") wins over every source and belongs to one 
 Source: ADR 0011; spec `price-check` (Preço do jogador).
 Tests: `rust:crates/pricing/src/lib.rs::a_pin_wins_and_belongs_to_one_league`
 
+### R-F2-009
+F2 never runs into the trade rate limit by repetition: the same item pressed again reuses its trade answer (10 min for a price, 2 min for "no listings" or an error, a rate limit never kept) and shows its age; a press behind the rate limit waits its turn and says how long, on the item view and the F2 badge.
+Source: Denilson 2026-12-14 (1.0.2 test: "trade rate limit reached" on every press over the equipped gear); QA B3.
+Tests: `rust:crates/pricing/src/lib.rs::item_results_expire`, `node:scripts/shell-guards.test.mjs::the trade wait reaches the item view and the badge`, `node:scripts/shell-guards.test.mjs::a cached trade quote shows its age`
+
 ## League
 
 ### R-LEA-001
@@ -147,7 +152,7 @@ Tests: `rust:crates/pricing/src/leagues.rs::the_one_softcore_current_league_is_t
 ### R-LEA-002
 The league list is automatic and always up to date (trade site, poe.ninja and poe2scout merged; a new league needs no restart); SSF and private leagues are never listed.
 Source: Denilson 2026-12-01 ("A GENTE PRECISA AUTOMATIZAR AS LIGAS").
-Tests: `rust:crates/pricing/src/leagues.rs::sources_merge_without_repeats_and_past_leagues_drop_out`, `rust:crates/pricing/src/leagues.rs::ssf_and_private_leagues_are_never_listed`, `rust:crates/pricing/src/lib.rs::picks_up_a_new_current_league_without_restart`, `rust:crates/pricing/src/lib.rs::the_trade_site_gives_every_league_even_when_poe2scout_lags`
+Tests: `rust:crates/pricing/src/leagues.rs::sources_merge_without_repeats_and_past_leagues_drop_out`, `rust:crates/pricing/src/leagues.rs::ssf_and_private_leagues_are_never_listed`, `rust:crates/pricing/src/lib.rs::picks_up_a_new_current_league_without_restart`, `rust:crates/pricing/src/lib.rs::the_trade_site_gives_every_league_even_when_poe2scout_lags`, `rust:crates/pricing/src/ninja.rs::league_list_failures_back_off_up_to_a_cap`
 
 ### R-LEA-003
 A selected league that ended goes back to the current league and is never searched.
@@ -159,12 +164,12 @@ Tests: `rust:crates/pricing/src/lib.rs::an_ended_league_in_settings_goes_back_to
 ### R-INV-001
 Only an equipped item is ever saved as the character's gear; an item pressed in the bag or off the panel is priced but never saved.
 Source: Denilson 2026-12-12 ("a ideia é que salve apenas os itens que estão equipados"); change `gear-equipped-only`.
-Tests: `rust:crates/domain/src/capture.rs::a_bag_press_or_an_unknown_place_never_saves`, `rust:crates/domain/src/inventory.rs::a_press_on_the_bag_or_off_the_panel_is_not_equipped`
+Tests: `rust:crates/domain/src/capture.rs::a_bag_press_or_an_unknown_place_never_saves`, `rust:crates/domain/src/inventory.rs::a_press_on_the_bag_or_off_the_panel_is_not_equipped`, `rust:crates/domain/src/capture.rs::a_press_never_reuses_an_older_clipboard_item`
 
 ### R-INV-002
-Where exiled cannot tell (no calibration for this game size, game not in front) nothing is saved; with no active character nothing is saved either.
-Source: change `gear-equipped-only`.
-Tests: `rust:crates/domain/src/inventory.rs::without_a_calibration_or_the_game_nothing_is_known`, `rust:crates/domain/src/capture.rs::an_equipped_press_without_an_active_character_saves_nothing`
+Where exiled cannot tell (the game not in front, no cursor) nothing is saved; without a calibration the default layout (the icons' own geometry) decides; with no active character the item goes to the last active (or the only) character, and waits for a pick only when truly ambiguous (several characters, none ever active).
+Source: change `gear-equipped-only`.; Denilson 2026-12-14 (change `f2-equipped-always-saves`: "o F2 sobre um item equipado SEMPRE entra no equipamento")
+Tests: `rust:crates/domain/src/inventory.rs::without_a_calibration_the_default_layout_finds_the_equipped_slot`, `rust:crates/domain/src/capture.rs::an_equipped_press_without_an_active_character_saves_nothing`, `rust:crates/domain/src/capture.rs::an_equipped_press_saves_to_the_only_profile_and_asks_only_when_ambiguous`
 
 ### R-INV-003
 Bag icons vanish (next F2, badge fading, panel closing); the equipped items' icons stay.
@@ -174,7 +179,7 @@ Tests: `rust:crates/domain/src/inventory.rs::a_bag_icon_lives_only_until_the_nex
 ### R-INV-004
 The icons follow the inventory panel: the inventory key opens and closes it (not while typing in the chat), Escape, Space, the X button, a click off the panel and a zone change close it; nothing stays floating after a close.
 Source: Denilson 2026-12-02 and 2026-12-12 ("fecho o inventário e o olho fica flutuando"; "fechei no botão X"); ADRs 0013, 0014, 0015.
-Tests: `rust:crates/domain/src/inventory.rs::key_then_key_opens_and_closes`, `rust:crates/domain/src/inventory.rs::the_close_button_closes_the_panel`, `rust:crates/domain/src/inventory.rs::a_click_off_the_panel_closes_it`, `rust:crates/domain/src/inventory.rs::space_closes_all_panels_but_is_a_letter_in_the_chat`, `rust:crates/domain/src/inventory.rs::a_zone_change_closes_it_even_in_the_background`, `rust:crates/domain/src/inventory.rs::letters_typed_in_the_chat_are_not_the_key`, `rust:crates/domain/src/inventory.rs::an_unseen_close_shows_only_over_the_panel_and_escape_resyncs`
+Tests: `rust:crates/domain/src/inventory.rs::key_then_key_opens_and_closes`, `rust:crates/domain/src/inventory.rs::the_close_button_closes_the_panel`, `rust:crates/domain/src/inventory.rs::a_click_off_the_panel_closes_it`, `rust:crates/domain/src/inventory.rs::space_closes_all_panels_but_is_a_letter_in_the_chat`, `rust:crates/domain/src/inventory.rs::a_zone_change_closes_it_even_in_the_background`, `rust:crates/domain/src/inventory.rs::letters_typed_in_the_chat_are_not_the_key`, `rust:crates/domain/src/inventory.rs::an_unseen_close_shows_only_over_the_panel_and_escape_resyncs`, `rust:crates/domain/src/inventory.rs::after_a_key_change_the_key_alone_never_inverts_the_panel`, `rust:crates/domain/src/inventory.rs::after_a_key_change_a_close_sign_makes_the_key_work_again`, `node:scripts/shell-guards.test.mjs::a key change forgets the panel instead of guessing it closed`
 
 ### R-INV-005
 The icons hide when the game leaves the foreground or is minimized, and come back with it.
@@ -189,12 +194,12 @@ Tests: `rust:crates/domain/src/inventory.rs::press_place_follows_the_game_window
 ### R-INV-007
 The inventory key is the player's (any letter, digit, F-key or Tab), and no settings save ever puts an old key back.
 Source: Denilson 2026-12-01 and 2026-12-14 (his key is B; it was reset to I).
-Tests: `node:src/lib/settingsMerge.test.mjs::a stale copy never puts back the old inventory key`, `node:src/lib/inventoryKey.test.mjs::letters are accepted, upper case`, `rust:src-tauri/src/settings.rs::an_older_file_keeps_its_inventory_key`
+Tests: `node:src/lib/settingsMerge.test.mjs::a stale copy never puts back the old inventory key`, `node:src/lib/inventoryKey.test.mjs::letters are accepted, upper case`, `rust:src-tauri/src/settings.rs::an_older_file_keeps_its_inventory_key`, `node:src/lib/latestOnly.test.mjs::the first of two quick saves never shows its answer`, `node:src/lib/latestOnly.test.mjs::every settings save caller skips a superseded (null) answer`
 
 ### R-INV-008
 F10 shows or hides the equipped items' values at once, both ways, and the choice survives a restart.
 Source: Denilson 2026-12-12 ("tecla de toggle"; "se eu clico novamente pra exibir, ele não exibe na hora").
-Tests: `rust:crates/domain/src/inventory.rs::the_equipped_values_toggle_hides_only_the_equipment_icons`, `rust:crates/domain/src/inventory.rs::equipped_values_off_stays_off_on_every_refresh_and_two_toggles_restore_them`, `rust:crates/hotkey/src/lib.rs::the_equipped_values_toggle_has_a_free_default_and_moves_when_taken`, `rust:src-tauri/src/inventory.rs::values_off_then_on_brings_the_equipped_icons_back`
+Tests: `rust:crates/domain/src/inventory.rs::the_equipped_values_toggle_hides_only_the_equipment_icons`, `rust:crates/domain/src/inventory.rs::equipped_values_off_stays_off_on_every_refresh_and_two_toggles_restore_them`, `rust:crates/hotkey/src/lib.rs::the_equipped_values_toggle_has_a_free_default_and_moves_when_taken`, `rust:src-tauri/src/inventory.rs::values_off_then_on_brings_the_equipped_icons_back`, `node:scripts/shell-guards.test.mjs::a draw with nothing left hides the icons window`
 
 ### R-INV-009
 An F2 that copied an item from the panel proves the panel is open and brings its icons back.
@@ -203,13 +208,18 @@ Tests: `rust:crates/domain/src/inventory.rs::a_press_on_the_panel_proves_it_open
 
 ### R-INV-010
 F2 on an equipped item (inventory open) adds it, with its price, to the active character's equipped items, with no click.
-Source: Denilson 2026-12-12 ("pode automaticamente já adicioná-lo aos meus itens equipados"); regressed in the 1.0.2 test build (2026-12-14).
-Tests: `node:scripts/rules-pending.test.mjs::R-INV-010: F2 on an equipped item in the 1.0.2 test build adds it to the equipped items again (root cause in the shell, not reproduced by the domain test; fix pending in agent/fix-summary-loading)`, `rust:crates/domain/src/capture.rs::rule_f2_on_an_equipped_item_adds_it_to_the_equipped_items`, `rust:crates/domain/src/capture.rs::a_press_on_an_equipment_slot_saves_to_the_active_character`, `rust:crates/domain/src/inventory.rs::a_press_on_an_equipment_slot_is_equipped_there`
+Source: Denilson 2026-12-12 ("pode automaticamente já adicioná-lo aos meus itens equipados"); regressed in the 1.0.2 test build (2026-12-14), fixed by change `f2-equipped-always-saves` (default layout, unsure log, the 1.0.2 migration keeping every field).
+Tests: `rust:crates/domain/src/capture.rs::rule_f2_on_an_equipped_item_adds_it_to_the_equipped_items`, `rust:crates/domain/src/capture.rs::a_press_on_an_equipment_slot_saves_to_the_active_character`, `rust:crates/domain/src/inventory.rs::a_press_on_an_equipment_slot_is_equipped_there`, `rust:crates/domain/src/inventory.rs::without_a_calibration_the_default_layout_finds_the_equipped_slot`, `rust:crates/domain/src/inventory.rs::presses_in_the_gaps_of_the_default_layout_find_the_slot_next_to_them`, `rust:crates/domain/src/capture.rs::an_equipped_press_while_the_log_is_unsure_saves_to_the_last_active_character`, `rust:crates/domain/src/capture.rs::an_equipped_press_saves_to_the_only_profile_and_asks_only_when_ambiguous`, `rust:crates/domain/src/capture.rs::a_waiting_press_keeps_its_price_and_goes_once_or_never_when_stale`, `rust:src-tauri/src/settings.rs::save_and_load_round_trip`, `node:src/lib/settingsMerge.test.mjs::a screen's save keeps the calibration and every field it did not change`
 
 ### R-INV-011
 Exactly one price icon per item: an item is remembered at one place, a place shows one icon, and the item under the F2 badge shows no second pill while the badge is up.
 Source: Denilson 2026-12-14 ("ele fica com dois ícones em cima!!! arruma esse bug").
-Tests: `rust:crates/domain/src/inventory.rs::an_item_priced_by_the_badge_on_screen_gets_one_pill_not_two`, `node:scripts/rules-guards.test.mjs::guard: the inventory icons are drawn through domain::inventory::drawn with the badge on screen`, `rust:crates/domain/src/inventory.rs::a_press_replaces_the_cell_and_the_same_item_elsewhere`, `rust:crates/domain/src/inventory.rs::an_equipped_item_leaves_its_old_cell`
+Tests: `rust:crates/domain/src/inventory.rs::an_item_priced_by_the_badge_on_screen_gets_one_pill_not_two`, `node:scripts/rules-guards.test.mjs::guard: the inventory icons are drawn through domain::inventory::drawn with the badge on screen`, `rust:crates/domain/src/inventory.rs::a_press_replaces_the_cell_and_the_same_item_elsewhere`, `rust:crates/domain/src/inventory.rs::an_equipped_item_leaves_its_old_cell`, `rust:crates/domain/src/hud_windows.rs::the_same_icons_at_the_same_place_are_drawn_once`
+
+### R-INV-012
+An equipped press is saved as gear only while the panel is believed open, or when this press's own Ctrl+C copied the item from a cell or a slot itself; something copyable in the game world where the closed panel would be is never saved as gear (only priced).
+Source: coordinator decision for 1.0.2 (2026-12-14), from QA S1 and R-INV-001/R-INV-009.
+Tests: `rust:crates/domain/src/inventory.rs::rule_gear_is_saved_only_with_the_panel_open_or_proven_open`, `rust:crates/domain/src/inventory.rs::only_a_press_on_a_cell_or_a_slot_proves_the_panel_open`
 
 ## Game log and characters
 
@@ -241,7 +251,7 @@ Tests: `node:src/lib/logCharacter.test.mjs::a typed character is saved with its 
 ### R-LOG-006
 A build belongs to one character: another character's build (or an older league's) is never shown or priced as this one's.
 Source: Denilson 2026-12-12 ("a build salva é sempre uma build antiga, de outro personagem").
-Tests: `node:src/lib/buildLink.test.mjs::another profile's build is never rendered`, `node:src/lib/buildLink.test.mjs::a switch A → B with a stale A payload still in flight renders nothing`, `rust:crates/log_watcher/tests/profile_harness.rs::an_early_access_character_never_bleeds_into_the_new_league`
+Tests: `node:src/lib/buildLink.test.mjs::another profile's build is never rendered`, `node:src/lib/buildLink.test.mjs::a switch A → B with a stale A payload still in flight renders nothing`, `rust:crates/log_watcher/tests/profile_harness.rs::an_early_access_character_never_bleeds_into_the_new_league`, `node:src/lib/buildLink.test.mjs::a same-name character's build of another league is never rendered`, `node:src/lib/buildLink.test.mjs::every view passes the league to buildForActive`
 
 ### R-LOG-007
 The log is fast: a new line is seen in under a second, starting at the end of the file with a bounded backfill, never the whole history.
@@ -263,7 +273,7 @@ Tests: `rust:crates/guide/src/active/tests.rs::a_boss_death_line_checks_the_to_d
 ### R-GUI-003
 The guide's marks survive a restart and a reinstall, per character.
 Source: Denilson 2026-12-12 ("sempre que eu reinstalo, parece que ele reseta o meu guia").
-Tests: `rust:crates/guide/src/active/tests.rs::a_restart_keeps_the_marks_and_the_place_and_brings_the_window_back`, `rust:crates/guide/src/active/tests.rs::marks_persist_per_character_through_the_store`, `rust:crates/guide/src/active/tests.rs::a_zone_marked_by_one_character_is_not_marked_for_another`
+Tests: `rust:crates/guide/src/active/tests.rs::a_restart_keeps_the_marks_and_the_place_and_brings_the_window_back`, `rust:crates/guide/src/active/tests.rs::marks_persist_per_character_through_the_store`, `rust:crates/guide/src/active/tests.rs::a_zone_marked_by_one_character_is_not_marked_for_another`, `rust:crates/guide/src/build_marks.rs::marks_are_per_character_even_on_the_same_build`, `rust:crates/guide/src/build_marks.rs::marks_survive_a_restart_through_the_file_format`, `rust:crates/guide/src/build_marks.rs::legacy_marks_move_to_the_active_character_without_losing_any`
 
 ### R-GUI-004
 The guide can be checked and unchecked both in the Guide tab and in the in-game window, and each shows the other's change; a click wins over the log.
@@ -283,7 +293,12 @@ Tests: `rust:crates/guide/src/active/tests.rs::a_closed_zone_guide_comes_back_fo
 ### R-GUI-007
 Maps show all their notes and content-area reminders, in every language; chat lines never trigger the guide.
 Source: Denilson 2026-12-02 ("por que não faz o highlight de TUDO?"), 2026-12-01 (alerts for mapping).
-Tests: `rust:crates/guide/src/active/tests.rs::a_map_shows_its_notes_and_content_areas_their_reminder`, `rust:crates/guide/src/active/tests.rs::a_map_tip_comes_in_every_language`, `rust:crates/guide/src/active/tests.rs::chat_lines_never_trigger_anything`
+Tests: `rust:crates/guide/src/active/tests.rs::a_map_shows_its_notes_and_content_areas_their_reminder`, `rust:crates/guide/src/active/tests.rs::a_map_tip_comes_in_every_language`, `rust:crates/guide/src/active/tests.rs::chat_lines_never_trigger_anything`, `rust:crates/guide/src/active/data.rs::every_guide_highlight_is_in_all_seven_languages`
+
+### R-GUI-008
+One guide prompt at a time: two guide checks at the same moment never both show a prompt, so ✓ and ✕ always act on the pill on screen.
+Source: Denilson's 1.0.2 test log (2026-12-14, two prompts shown in the same millisecond); QA B15.
+Tests: `rust:crates/guide/src/active/screen.rs::two_pumps_at_once_run_one_after_the_other`
 
 ## Overlay windows
 
@@ -378,7 +393,7 @@ Tests: `rust:crates/domain/src/telemetry.rs::terms_v1_consent_asks_again`, `rust
 ### R-TEL-004
 Telemetry events are enums and numbers only: never account or character names, chat, item text, clipboard text or player names.
 Source: CLAUDE.md non-negotiables; Denilson 2026-12-01 ("trackear tudo... quando as telemetrias estão habilitadas").
-Tests: `rust:crates/domain/src/telemetry/events.rs::events_are_enums_and_numbers_only`, `rust:crates/domain/src/telemetry/events.rs::the_allowlist_rejects_text`, `rust:crates/telemetry/src/record.rs::rare_record_has_no_name_and_no_values`, `rust:crates/telemetry/src/lib.rs::events_batch_with_their_consent_and_never_the_character_name`, `rust:crates/telemetry/src/gameplay.rs::nothing_that_comes_out_holds_a_name_or_zone_text`
+Tests: `rust:crates/domain/src/telemetry/events.rs::events_are_enums_and_numbers_only`, `rust:crates/domain/src/telemetry/events.rs::the_allowlist_rejects_text`, `rust:crates/telemetry/src/record.rs::rare_record_has_no_name_and_no_values`, `rust:crates/telemetry/src/lib.rs::events_batch_with_their_consent_and_never_the_character_name`, `rust:crates/telemetry/src/gameplay.rs::nothing_that_comes_out_holds_a_name_or_zone_text`, `node:src/lib/i18n/consentText.test.mjs::the English consent is pseudonymous and names the per-character ID`
 
 ### R-TEL-005
 The player can turn telemetry off and ask for deletion by the pseudonymous installation id; turning off drops the queue.
@@ -405,22 +420,37 @@ Tests: `monkey:scripts/monkey.mjs::visible text has`, `monkey:scripts/monkey.mjs
 ### R-UI-003
 Every user-facing string goes through `t()` and exists in all 7 languages (en, pt-BR, es, ru, zh-CN, ja, ko).
 Source: Denilson 2026-11-30 ("vamos incluir multi idiomas").
-Tests: `node:src/lib/i18n/i18n.test.mjs::${code} has exactly the English keys`, `node:src/lib/i18n/i18n.test.mjs::${code} keeps every placeholder`, `node:src/lib/i18n/i18n.test.mjs::${code} has no empty text`
+Tests: `node:src/lib/i18n/i18n.test.mjs::${code} has exactly the English keys`, `node:src/lib/i18n/i18n.test.mjs::${code} keeps every placeholder`, `node:src/lib/i18n/i18n.test.mjs::${code} has no empty text`, `node:src/lib/i18n/reasonCodes.test.mjs::every pricing error text has a catalog code`, `node:src/lib/i18n/reasonCodes.test.mjs::a failed build cost tier and the craft amounts go through t()`
 
 ### R-UI-004
 One visual standard in every screen (DESIGN.md v2): theme tokens only, Lucide icons only, no hard-coded colours or legacy sizes.
 Source: Denilson 2026-12-01 ("todo o UI do overlay tivesse o mesmo padrão"), 2026-12-12 ("declarar regras de design... para os futuros agentes").
 Tests: `node:scripts/design-lint.test.mjs::the repository passes with no finding and no stale allowlist entry`, `node:scripts/design-lint.test.mjs::hard-coded colours are caught; tokens, entities and comments are not`
 
+### R-UI-005
+In-game text is never cut: a toast wraps in a box larger than one line in every language, and the guide window and the "Which character?" question start at the size they are drawn; the Settings tabs fit every language.
+Source: Denilson 2026-12-12 ("fonte minúscula") and the 1.0.2 test (2026-12-14, cut toasts in ru/es/pt-BR); QA B12, B14, S5.
+Tests: `node:scripts/hud-toast-fit.test.mjs::the toast is drawn at its own size and its words wrap, never cut`, `node:scripts/hud-toast-fit.test.mjs::the longest toast of every language fits the box on three lines`, `node:scripts/hud-window-start.test.mjs::the question starts as wide as it is drawn`, `node:scripts/hud-window-start.test.mjs::the guide pill and panel start at least as wide as their CSS`, `node:src/lib/settings/tabsFit.test.mjs::no section label has a word longer than a tab, in any language`
+
+### R-UI-006
+Nothing loads forever: the summary, upgrades and Character tab reads have a time limit and show the failure with "Try again".
+Source: Denilson 2026-12-12 ("Loading..." forever); QA blocker #25.
+Tests: `node:src/lib/bounded.test.mjs::a call that never answers ends in a timeout`, `node:src/lib/gearLoad.test.mjs::a get_gear that never answers ends in a timeout the tab can show`, `node:src/lib/gearLoad.test.mjs::the Character tab shows the failure with Try again before Loading`
+
+### R-UI-007
+The consent screen keeps the keyboard: Tab stays inside it and the overlay behind it cannot be reached while it shows.
+Source: 1.0.2 blocker review (2026-12-14, consent focus not trapped).
+Tests: `node:src/lib/focusTrap.test.mjs::Tab wraps from the last control to the first, Shift+Tab from the first to the last`, `node:src/lib/focusTrap.test.mjs::everything beside the modal is inert while it shows, and gets its own state back`, `node:src/lib/focusTrap.test.mjs::the consent screen uses the modal and sits beside the overlay's content`
+
 ### R-DESIGN-001
 Every overlay surface follows the main window's design system, the in-game HUD included (guide window, inventory price icons, eye badge, toast, character picker): same tokens, components, fonts, header and eye logo, pill and icon buttons, and cards.
 Source: Denilson 2026-12-13 ("EM HIPÓTESE ALGUMA QUEBRE O DESIGN"); 2026-12-14 ("a telinha de guia não segue os padrões das demais telas").
-Tests: `node:scripts/rules-pending.test.mjs::R-DESIGN-001: every HUD surface uses the main window's design system (provided by agent/hud-design-v2)`
+Tests: `node:scripts/hud-design.test.mjs::the shared primitives exist in theme.css and the main window uses them`, `node:scripts/hud-design.test.mjs::every HUD surface uses the main window's primitives, not a lookalike`, `node:scripts/hud-design.test.mjs::the eye is never clipped to a circle and no HUD panel hand-rolls the card surface`
 
 ### R-DESIGN-002
 Overlay text is legible and never below the minimum font size; the inventory price icons are readable at game resolution.
 Source: Denilson 2026-12-13 ("EM HIPÓTESE ALGUMA QUEBRE O DESIGN"); 2026-12-12 ("fonte minúscula").
-Tests: `node:scripts/rules-pending.test.mjs::R-DESIGN-002: no overlay text below the minimum size, inventory price icons readable at game resolution (provided by agent/hud-design-v2)`
+Tests: `node:scripts/hud-design.test.mjs::HUD text is never below 14 px and only uses the shared type tokens`, `node:scripts/hud-design.test.mjs::the guide window's body is at the main window's body size`, `node:scripts/hud-design.test.mjs::the guide window measures at its own width and tinted badges stay opaque over the game`
 
 ### R-SITE-001
 Any visual change to the app (UI, HUD, icons, windows, layouts, on-screen text) updates the site (delehner/exiled-site, exiledoverlay.com) in the same release package: guides, screenshots in all 7 languages and every affected page. The release PR names the site PR as `Site: delehner/exiled-site#<n>`.
