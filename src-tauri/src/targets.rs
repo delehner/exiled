@@ -269,7 +269,8 @@ pub fn use_as_current(
 ) -> Result<(), String> {
     let check = state.last_checked().ok_or_else(|| "no_item".to_string())?;
     domain::capture::equipped_in(check.place, &slot).map_err(|e| match e {
-        domain::capture::NotEquipped::Unknown => "uncalibrated".to_string(),
+        // Unknown: the game was not in front at the press (change `f2-equipped-always-saves`).
+        domain::capture::NotEquipped::Unknown => "not_game".to_string(),
         domain::capture::NotEquipped::Elsewhere => "not_equipped".to_string(),
     })?;
     // The check's own price (of the league in use; `last_checked` drops another league's)

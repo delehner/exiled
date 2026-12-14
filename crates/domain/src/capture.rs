@@ -1304,8 +1304,8 @@ pub enum Offer {
     /// The press produced no item (not an item, or an unsupported client): same slot.
     NotAnItem,
     /// The item was not pressed on `slot` of the equipment (the bag, elsewhere, another
-    /// slot), or exiled cannot tell (`uncalibrated`: no calibration for this client size,
-    /// or the game was not in front): nothing stored, same slot (change
+    /// slot), or exiled cannot tell (`uncalibrated`, a historic name: the game was not in
+    /// front at the press; a calibration is no longer needed, change `f2-equipped-always-saves`): nothing stored, same slot (change
     /// `gear-equipped-only`).
     NotEquipped { slot: String, uncalibrated: bool },
     /// The session was already finished or cancelled.
@@ -1601,6 +1601,78 @@ pub fn commit_press(
         true
     } else {
         false
+    }
+}
+
+/// How long a press on an equipped item waits for the player to name the character (change
+/// `f2-equipped-always-saves`): past that, the equipment may have changed.
+pub const WAIT_FOR: u64 = 10 * 60;
+
+/// Most presses that wait at once (one per slot).
+const WAITING_KEPT: usize = 32;
+
+/// A press on an equipped item that had no character to go to (several profiles, none ever
+/// active), with the price that arrived meanwhile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaitingPress {
+    pub check_id: u64,
+    pub at: PressPlace,
+    pub item: Item,
+    pub price: Option<crate::Price>,
+    /// Seconds of the press.
+    pub pressed_at: u64,
+}
+
+/// The presses waiting for the character (change `f2-equipped-always-saves`). They are saved
+/// the moment a profile becomes active (the player's pick, the log's proof, a finished
+/// capture) and dropped when that slot is saved again meanwhile or after [`WAIT_FOR`], so a
+/// press never lands on a character long after, or over a newer item.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Waiting(Vec<WaitingPress>);
+
+impl Waiting {
+    /// Keeps `press`; an older one of the same slot goes.
+    pub fn push(&mut self, press: WaitingPress) {
+        self.0.retain(|p| p.at != press.at);
+        self.0.push(press);
+        let extra = self.0.len().saturating_sub(WAITING_KEPT);
+        self.0.drain(..extra);
+    }
+
+    /// The slot at `at` was saved by a newer press: what waited for it goes.
+    pub fn saved(&mut self, at: PressPlace) {
+        self.0.retain(|p| p.at != at);
+    }
+
+    /// The price of press `check_id` arrived while it waits. `true` when it waits.
+    pub fn set_price(&mut self, check_id: u64, price: crate::Price) -> bool {
+        match self.0.iter_mut().find(|p| p.check_id == check_id) {
+            Some(p) => {
+                p.price = Some(price);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A press shown again under a new check id.
+    pub fn repoint(&mut self, old: u64, new: u64) {
+        if let Some(p) = self.0.iter_mut().find(|p| p.check_id == old) {
+            p.check_id = new;
+        }
+    }
+
+    /// A profile became active at `now`: every press still fresh, oldest first; the queue is
+    /// empty afterwards.
+    pub fn take_fresh(&mut self, now: u64) -> Vec<WaitingPress> {
+        std::mem::take(&mut self.0)
+            .into_iter()
+            .filter(|p| now.saturating_sub(p.pressed_at) <= WAIT_FOR)
+            .collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -2364,6 +2436,56 @@ mod tests {
             .unwrap()
             .sanitized();
         assert_eq!(back.last_active.as_deref(), Some("Testchar"));
+    }
+
+    #[test]
+    fn a_waiting_press_keeps_its_price_and_goes_once_or_never_when_stale() {
+        let helmet = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        let boots = PressPlace::Equipped {
+            slot: EquipSlot::Boots,
+        };
+        let press = |check_id, at, pressed_at| WaitingPress {
+            check_id,
+            at,
+            item: item("Helmets", "Visor"),
+            price: None,
+            pressed_at,
+        };
+        let price = crate::Price {
+            origin: crate::PriceOrigin::Trade,
+            league: Some("Standard".into()),
+            value: 3.0,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            base_value: Some(3.0),
+            listings: None,
+            url: None,
+        };
+        let mut w = Waiting::default();
+        w.push(press(1, helmet, 100));
+        w.push(press(2, boots, 100));
+        // The helmet pressed again: only the newer one waits.
+        w.push(press(3, helmet, 110));
+        // Its price arrives before the pick, under the id it was shown again with.
+        w.repoint(3, 30);
+        assert!(w.set_price(30, price.clone()));
+        assert!(!w.set_price(3, price.clone()));
+        // The boots were saved by a newer press meanwhile (someone became active).
+        w.saved(boots);
+        let taken = w.take_fresh(200);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(
+            (taken[0].check_id, taken[0].price.clone()),
+            (30, Some(price))
+        );
+        assert!(w.is_empty(), "taken once");
+        // A press older than the wait is dropped, never saved on a later pick.
+        w.push(press(4, helmet, 100));
+        assert!(w.take_fresh(100 + WAIT_FOR + 1).is_empty());
+        assert!(w.is_empty());
     }
 
     #[test]

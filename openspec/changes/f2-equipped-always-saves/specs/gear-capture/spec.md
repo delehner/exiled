@@ -38,7 +38,7 @@ Código: `domain::inventory::press_place`, `domain::capture::route_press`
 
 ### Requirement: F2 sobre um item equipado salva sozinho
 
-Um F2 sobre um slot do equipamento SHALL sempre salvar o item naquele slot, sem clique, com o preço quando chegar ("Salvo em <slot>"). Destino: o personagem ativo; senão o último ativo da liga; senão o único perfil. Salvar MUST NOT ativar ninguém. Com vários perfis e nenhum ativo antes, o item SHALL esperar a escolha do personagem e ser salvo nela; a view SHALL pedir a escolha.
+Um F2 sobre um slot do equipamento SHALL sempre salvar o item naquele slot, sem clique, com o preço quando chegar ("Salvo em <slot>"). Destino: o personagem ativo; senão o último ativo da liga; senão o único perfil. Salvar MUST NOT ativar ninguém. Com vários perfis e nenhum ativo antes, o item SHALL esperar (com o preço) até alguém ficar ativo e ser salvo nele, salvo se passar de 10 min ou o slot for salvo de novo.
 
 Código: `ProfileStore::save_pressed`, `gear.rs` (`pick`)
 
@@ -60,7 +60,12 @@ Código: `ProfileStore::save_pressed`, `gear.rs` (`pick`)
 #### Scenario: Sem personagem ativo
 
 - **WHEN** a liga tem dois perfis, nenhum foi ativo, e o jogador aperta F2 sobre as botas equipadas e depois escolhe Lyra
-- **THEN** nada é salvo no aperto, a view diz para escolher um personagem, e as botas entram no equipamento de Lyra na escolha
+- **THEN** nada é salvo no aperto, a view diz que espera o personagem, e as botas entram no equipamento de Lyra na escolha, com o preço que chegou antes
+
+#### Scenario: O log prova o personagem depois
+
+- **WHEN** as botas esperam o personagem e o log prova Fenrir (subida de nível) cinco minutos depois
+- **THEN** as botas entram no equipamento de Fenrir; uma escolha posterior de outro personagem não as leva
 
 #### Scenario: Bolsa continua sem salvar
 

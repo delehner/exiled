@@ -1471,7 +1471,7 @@ export const es: Catalog = {
   "gear.notEquipped": "No guardado: pulsa sobre esta ranura del equipo (inventario abierto). Los objetos de la bolsa nunca se guardan.",
   "gear.uncalibrated": "No guardado: exiled no sabe dónde están las ranuras del equipo. Calibra el inventario en Ajustes y vuelve a pulsar.",
   "hub.gearSaved": "Guardado en {slot}",
-  "hub.gearNoCharacter": "No guardado: no hay personaje activo. Elige uno en Build.",
+  "hub.gearNoCharacter": "Esperando al personaje: elige a quién juegas (¿Qué personaje? o Shift+F3) y se guarda en ese momento.",
   "gear.removeCaptured": "Quitar objeto capturado",
   "gear.banner": "Captura activa: el atajo Seleccionar objeto ahora rellena las casillas.",
   "gear.bannerHide": "Ocultar el overlay ({key}) la cancela.",

@@ -1471,7 +1471,7 @@ export const ko: Catalog = {
   "gear.notEquipped": "저장 안 됨: 장비의 이 슬롯 위에서 누르세요(인벤토리 열림). 가방의 아이템은 저장되지 않습니다.",
   "gear.uncalibrated": "저장 안 됨: exiled가 장비 슬롯 위치를 알 수 없습니다. 설정에서 인벤토리를 보정한 뒤 다시 누르세요.",
   "hub.gearSaved": "{slot}에 저장됨",
-  "hub.gearNoCharacter": "저장 안 됨: 활성 캐릭터가 없습니다. Build에서 선택하세요.",
+  "hub.gearNoCharacter": "캐릭터를 기다리는 중: 플레이 중인 캐릭터를 고르면(어떤 캐릭터? 또는 Shift+F3) 그때 저장됩니다.",
   "gear.removeCaptured": "저장된 아이템 제거",
   "gear.banner": "기록 중: 아이템 선택 단축키가 슬롯을 채웁니다.",
   "gear.bannerHide": "오버레이를 숨기면({key}) 취소됩니다.",

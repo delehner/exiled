@@ -5,7 +5,7 @@
 
 ## 2. App
 
-- [x] 2.1 `Gear::save_pressed` guarda o aperto ambíguo e `Gear::pick` o salva; aviso de jogo fora de foco na captura guiada
+- [x] 2.1 `domain::capture::Waiting` (preço, 10 min, slot salvo de novo; testes); `Gear::save_waiting` na escolha, na prova do log e no fim da captura; aviso de jogo fora de foco na captura guiada e em "Usar como meu item atual"; texto "espera o personagem" nos 7 idiomas
 - [x] 2.2 Teste de que a migração do 1.0.2 e a mesclagem dos salvamentos mantêm a calibração e todo campo do jogador
 
 ## 3. Docs

@@ -8,7 +8,7 @@ Regra do Denilson, explícita: o F2 sobre um item equipado SEMPRE entra no equip
 
 - **Sem calibração também salva:** `press_place` usa a mesma geometria dos ícones, ou seja, a calibração do tamanho atual e, sem ela, o layout padrão. A calibração só refina onde ficam os slots. Lugar desconhecido passa a ser só o jogo fora de foco (ou sem cursor), e aí nada é salvo.
 - **Personagem em dúvida também salva:** o item vai para o personagem ativo. Sem ativo, vai para o último ativo (`ProfileStore::last_active`, guardado em `profiles.json` e mantido quando a dúvida do log tira o ativo). Sem esse, vai para o único perfil da liga. Salvar não torna ninguém ativo: o estado neutro continua até a prova do log ou a escolha do jogador.
-- **Só pergunta quando é ambíguo de verdade** (vários perfis e nenhum ativo antes): o item espera, e é salvo assim que o jogador escolhe o personagem (pergunta "Qual personagem?", seletor ou atalho).
+- **Só espera quando é ambíguo de verdade** (vários perfis e nenhum ativo antes): o item espera com o preço que chegar e é salvo assim que um perfil fica ativo (escolha na pergunta "Qual personagem?", no seletor ou no atalho, prova do log, fim de uma captura). Ele é descartado depois de 10 min ou se o slot for salvo de novo, então nunca cai num personagem horas depois. A view diz que espera o personagem.
 - Durante a captura guiada, um aperto com o jogo fora de foco mostra o aviso de "jogo fora de foco" no lugar do aviso de calibrar.
 - Nada muda nas regras do jogo: um Ctrl+C por aperto, cursor lido passivamente, nada lido da tela, nenhuma entrada simulada.
 

@@ -1471,7 +1471,7 @@ export const ja: Catalog = {
   "gear.notEquipped": "保存されません: 装備のこのスロットの上で押してください（インベントリを開いた状態）。バッグのアイテムは保存されません。",
   "gear.uncalibrated": "保存されません: exiled は装備スロットの位置がわかりません。設定でインベントリを調整してから、もう一度押してください。",
   "hub.gearSaved": "{slot} に保存しました",
-  "hub.gearNoCharacter": "保存されません: アクティブなキャラクターがいません。Build で選んでください。",
+  "hub.gearNoCharacter": "キャラクター待ち: プレイ中のキャラクターを選ぶと(どのキャラクター? または Shift+F3)その時に保存されます。",
   "gear.removeCaptured": "保存したアイテムを削除",
   "gear.banner": "装備の記録中：「アイテムを選択」のホットキーでスロットを埋めます。",
   "gear.bannerHide": "オーバーレイを隠す（{key}）と中止されます。",

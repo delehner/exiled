@@ -201,7 +201,8 @@ pub fn press_spot(app: &AppHandle) -> Option<PressSpot> {
 }
 
 /// Where the press was for saving gear (`domain::inventory::press_place`): an equipment slot
-/// only with a calibration of this client size; unknown without the game in front.
+/// by the calibration of this client size, else the default layout (change
+/// `f2-equipped-always-saves`); unknown without the game in front.
 pub fn press_place(spot: Option<PressSpot>, calibrations: &[Calibration]) -> geo::PressPlace {
     let place = geo::press_place(spot.map(|s| s.client), spot.map(|s| s.cursor), calibrations);
     log::debug!("inventory: press place {place:?}");
