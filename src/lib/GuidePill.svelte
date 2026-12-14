@@ -287,9 +287,12 @@
     letter-spacing: normal;
     line-height: 1.2;
     white-space: nowrap;
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-pill);
+    /* The v2 card (.x-card), compact: card gradient, --line-strong, --card-radius and the
+       inner frame. */
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--card-radius);
+    box-shadow: var(--frame-sm);
     animation: in var(--dur) ease-out;
     transition: opacity 0.25s ease-in;
   }
@@ -302,7 +305,6 @@
     height: auto;
     min-height: 38px;
     padding: 5px 6px 5px 5px;
-    border-radius: var(--ui-radius);
   }
   .pill.list .eye {
     margin-top: 1px;
@@ -517,7 +519,7 @@
     color: var(--text-muted);
     background: transparent;
     border: 1px solid transparent;
-    border-radius: var(--ui-radius-pill);
+    border-radius: 50%;
     cursor: pointer;
   }
   .act.ok:hover {
@@ -561,7 +563,6 @@
     min-height: 38px;
     padding: 6px 6px 8px 6px;
     white-space: normal;
-    border-radius: var(--ui-radius);
   }
   .pill.vertical.fitted {
     height: 100vh;
@@ -594,7 +595,7 @@
     gap: 3px;
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid var(--ui-border);
+    border-top: 1px solid var(--line);
   }
   .vertical.fitted .rows {
     flex: 1;

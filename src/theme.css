@@ -191,6 +191,10 @@
   --amber-bg: rgb(240 192 112 / 0.12);
   --red-bg: rgb(239 138 122 / 0.12);
   --gold-bg: rgb(201 162 90 / 0.15);
+  /* A status badge's border (.x-badge.good/amber/red, the in-game badges). */
+  --good-line: rgb(159 208 166 / 0.6);
+  --amber-line: rgb(240 192 112 / 0.6);
+  --red-line: rgb(239 138 122 / 0.6);
   --toast-bg: #2a2119;
   --gold-glow: rgb(201 162 90 / 0.22); /* active tab, hot backgrounds */
   --gold-wash: rgb(201 162 90 / 0.16); /* the character strip */
@@ -534,17 +538,17 @@ code {
   }
   .x-badge.good {
     color: var(--good);
-    border-color: rgb(159 208 166 / 0.6);
+    border-color: var(--good-line);
     background: var(--good-bg);
   }
   .x-badge.amber {
     color: var(--amber);
-    border-color: rgb(240 192 112 / 0.6);
+    border-color: var(--amber-line);
     background: var(--amber-bg);
   }
   .x-badge.red {
     color: var(--red);
-    border-color: rgb(239 138 122 / 0.6);
+    border-color: var(--red-line);
     background: var(--red-bg);
   }
   .x-badge.gold {

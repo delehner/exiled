@@ -138,7 +138,7 @@
 {#if view?.kind === "item"}
   <button
     bind:this={pill}
-    class="pill"
+    class="pill {view.verdict?.trend ?? ''}"
     class:fading
     title={`${label}\n${t("hud.open")}`}
     aria-label={`${label}. ${t("hud.open")}`}
@@ -154,7 +154,7 @@
       {#if view.price}
         <span class="price">{@render amount(view.price.each.amount, view.price.each.unit)}</span>
       {:else}
-        <span class="none" aria-hidden="true">—</span>
+        <span class="none" aria-hidden="true"><LucideIcon name="minus" size={14} /></span>
       {/if}
     {/if}
   </button>
@@ -178,7 +178,7 @@
           <img class="eye" src={APP_ICON} alt="" width="12" height="12" draggable="false" />
           {#if icon.trend}<b class="ti"><LucideIcon name={TREND_ICON[icon.trend]} size={11} stroke={2.75} /></b>{/if}
           {#if icon.price}<span class="price">{@render amount(icon.price.amount, icon.price.unit)}</span>{/if}
-          {#if !icon.trend && !icon.price}<b class="none" aria-hidden="true">·</b>{/if}
+          {#if !icon.trend && !icon.price}<b class="none" aria-hidden="true"><LucideIcon name="minus" size={11} /></b>{/if}
         </button>
       </span>
     {/each}
@@ -255,14 +255,27 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: 1;
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-pill);
+    /* The v2 badge (.x-badge), compact: round, --surface, --line-strong, tinted by the
+       verdict like .x-badge.good / .amber. Opaque over the game. */
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    box-shadow: var(--frame-sm);
     cursor: pointer;
   }
+  .pill.upgrade,
+  .tag.upgrade {
+    border-color: var(--good-line);
+    background: linear-gradient(var(--good-bg), var(--good-bg)), var(--surface);
+  }
+  .pill.worse,
+  .tag.worse {
+    border-color: var(--amber-line);
+    background: linear-gradient(var(--amber-bg), var(--amber-bg)), var(--surface);
+  }
   .pill:hover {
-    border-color: var(--ui-border-hot);
-    box-shadow: inset 0 0 6px -1px var(--glow);
+    border-color: var(--primary);
+    box-shadow: var(--frame-sm), inset 0 0 6px -1px var(--glow);
   }
   .pill:focus-visible {
     outline: 2px solid var(--focus);
@@ -304,7 +317,8 @@
     align-items: center;
     gap: 2px;
     font-variant-numeric: tabular-nums;
-    color: var(--r-currency);
+    font-weight: 600;
+    color: var(--primary-strong);
   }
   .price abbr {
     text-decoration: none;
@@ -312,6 +326,7 @@
     color: var(--text-muted);
   }
   .none {
+    display: inline-grid;
     color: var(--text-muted);
   }
   /* The toast: the look of the overlay's undo toast (--toast-bg, a Lucide icon), compact. */
@@ -414,16 +429,17 @@
     white-space: nowrap;
     font-size: var(--hud-fs-sm);
     line-height: 1;
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-pill);
+    /* The same v2 badge as the F2 pill, smaller. */
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
   }
   .tag .eye {
     width: 12px;
     height: 12px;
   }
   .tag:hover {
-    border-color: var(--ui-border-hot);
+    border-color: var(--primary);
     box-shadow: inset 0 0 6px -1px var(--glow);
   }
   .tag:focus-visible {
@@ -438,14 +454,8 @@
   .tag b {
     font-weight: 700;
   }
-  .tag.upgrade {
-    border-color: var(--good);
-  }
   .tag b.none {
     color: var(--text-muted);
-  }
-  .tag.worse {
-    border-color: var(--amber);
   }
   /* A 1080p cell (about 53 px) has room for the arrow and the price only. */
   @container (max-width: 66px) {
