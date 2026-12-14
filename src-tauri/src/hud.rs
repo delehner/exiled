@@ -987,6 +987,19 @@ pub fn hide(app: &AppHandle, surface: Surface) {
         // The next guide prompt, or the guide waiting for the question's answer, may show.
         crate::active_guide::hud_free(app);
     }
+    if surface == Surface::Badge {
+        // The badge's item gets its own inventory icon back (one pill per item).
+        crate::inventory::redraw(app);
+    }
+}
+
+/// The press whose F2 badge is on the screen: its item is drawn by the badge alone, never
+/// also by an inventory icon under it (`domain::inventory::drawn`).
+pub fn badge_id(app: &AppHandle) -> Option<u64> {
+    match lock(&hud_state(app)?.views).get(Surface::Badge)? {
+        View::Item(badge) => Some(badge.id),
+        _ => None,
+    }
 }
 
 fn hide_window(app: &AppHandle, surface: Surface) {
@@ -1446,6 +1459,8 @@ pub fn item(
         place_pill(app, placed);
     }
     emit(app, &view);
+    // The icons are drawn again by `inventory::remember`, right after, once this press's
+    // item is in place (an earlier badge's item gets its icon back then).
     // Only while Path of Exile 2 runs (`lifecycle`).
     if in_game && let Some(window) = window(app, Surface::Badge) {
         if placed.is_none() {

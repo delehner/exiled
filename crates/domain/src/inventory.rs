@@ -487,6 +487,35 @@ pub fn icon_shows(place: Place, gear_values: bool) -> bool {
     gear_values || matches!(place, Place::Cell(_))
 }
 
+/// The remembered items drawn as icons, with the equipped values `gear_values` and the
+/// press `badge` whose F2 badge is on the screen (`press`: an entry's press id), and every
+/// equipment slot a press remembered (the captured gear's price never covers one).
+///
+/// One pill per item: the badge is drawn at the cursor, over the item it priced, so that
+/// item's own icon waits for the badge to go (a click, its timer, the next press) instead
+/// of showing a second pill with the same price on it. Its slot still counts as pressed:
+/// the captured gear's price for that slot does not stand in for it either. Every other
+/// icon stays (change `independent-overlay-windows`).
+pub fn drawn<T>(
+    entries: &[Remembered<T>],
+    gear_values: bool,
+    badge: Option<u64>,
+    press: impl Fn(&T) -> u64,
+) -> (Vec<&Remembered<T>>, Vec<EquipSlot>) {
+    let icons = entries
+        .iter()
+        .filter(|e| icon_shows(e.place, gear_values) && badge != Some(press(&e.data)))
+        .collect();
+    let pressed = entries
+        .iter()
+        .filter_map(|e| match e.place {
+            Place::Slot { slot } => Some(slot),
+            Place::Cell(_) => None,
+        })
+        .collect();
+    (icons, pressed)
+}
+
 /// A remembered item at a place (a cell or an equipment slot).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Remembered<T> {
@@ -1536,6 +1565,46 @@ mod tests {
             ),
         );
         assert_eq!(list.iter().map(|e| e.data).collect::<Vec<_>>(), vec![1, 4]);
+    }
+
+    #[test]
+    fn an_item_priced_by_the_badge_on_screen_gets_one_pill_not_two() {
+        // F2 on the equipped helmet (press 7) with the inventory open: the badge at the
+        // cursor already shows its price, so the helmet's slot icon waits for the badge.
+        let helmet = Place::Slot {
+            slot: EquipSlot::Helmet,
+        };
+        let boots = Place::Slot {
+            slot: EquipSlot::Boots,
+        };
+        let cell = Place::Cell(Cell { column: 2, row: 1 });
+        let mut list = Vec::new();
+        remember(&mut list, entry(boots, 3));
+        remember(&mut list, entry(cell, 5));
+        remember_press(&mut list, entry(helmet, 7));
+        let places = |badge: Option<u64>| -> Vec<Place> {
+            drawn(&list, true, badge, |id| *id)
+                .0
+                .into_iter()
+                .map(|e| e.place)
+                .collect()
+        };
+        assert_eq!(places(Some(7)), vec![boots]);
+        // The helmet stays pressed: its captured gear price does not take the icon's place.
+        let (_, pressed) = drawn(&list, true, Some(7), |id| *id);
+        assert!(pressed.contains(&EquipSlot::Helmet) && pressed.contains(&EquipSlot::Boots));
+        // The badge went: the helmet's icon comes back, once.
+        assert_eq!(places(None), vec![boots, helmet]);
+        // The badge of another press (off the panel) covers nothing here.
+        assert_eq!(places(Some(99)), vec![boots, helmet]);
+        // Equipped values off: only the bag, and the bag item of the badge waits too.
+        remember(&mut list, entry(cell, 8));
+        assert_eq!(
+            drawn(&list, false, Some(8), |id| *id).0.len(),
+            0,
+            "the bag item under the badge is drawn by the badge alone"
+        );
+        assert_eq!(drawn(&list, false, None, |id| *id).0.len(), 1);
     }
 
     #[test]

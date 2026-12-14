@@ -25,6 +25,7 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **Your settings stay as you saved them:** a save from one screen (the item view's stacks, a one-time notice) could put back older values of other settings, such as the inventory key going back to I. Each save now changes only what that screen changed.
 - **Inventory prices come back on their own:** pressing Select item on an item of your inventory or equipment now tells exiled the inventory is open, so the prices show even if exiled missed the key. Changing the inventory key while the inventory is open no longer swaps open and closed.
 - **Every in-game window is independent:** the guide window (the map guide too), the inventory price icons, the F2 badge, the toasts, the "Which character?" question and the overlay each open and close on their own and can all be on screen together; opening one no longer hides or blocks another.
+- **One price badge per item:** pressing Select item on an item of your equipment or inventory with the price icons on screen showed two badges on it (the F2 badge and its inventory icon, same price). The item's icon now waits for the F2 badge to go; the other icons stay.
 
 ## [1.0.1] - 2026-12-12
 

@@ -223,6 +223,9 @@ pub fn remember(
 ) {
     let settings = state.settings();
     let (Some(spot), true) = (spot, settings.inventory_icons) else {
+        // Not remembered: the icons still follow the new badge (an earlier badge's item
+        // gets its icon back).
+        redraw(app);
         return;
     };
     let Some(inv) = inventory(app) else {
@@ -250,6 +253,7 @@ pub fn remember(
                 "default layout"
             }
         );
+        redraw(app);
         return;
     };
     let entry = Remembered {
@@ -269,7 +273,6 @@ pub fn remember(
         geo::remember_press(list, entry);
         list.len()
     };
-    inv.entries_gen.fetch_add(1, Ordering::SeqCst);
     match place {
         Place::Cell(cell) => log::info!(
             "inventory: item remembered at cell ({}, {}); {count} remembered",
@@ -285,13 +288,18 @@ pub fn remember(
     // key or a zone line closed it after the open (change `independent-overlay-windows`).
     // Only a press whose Ctrl+C changed the clipboard counts: text left over from an earlier
     // copy says nothing about what is under the cursor.
-    if inv.watching.load(Ordering::SeqCst) && copied {
-        let change = lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now());
-        if change == Change::Show {
-            log::info!("inventory: panel open (an item was pressed on it)");
-            show(app);
-            watch_panel(app);
-        }
+    let opened = inv.watching.load(Ordering::SeqCst)
+        && copied
+        && lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now()) == Change::Show;
+    if opened {
+        log::info!("inventory: panel open (an item was pressed on it)");
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        show(app);
+        watch_panel(app);
+    } else {
+        // Icons on the screen drop the item this press replaced; the press's own item waits
+        // for its badge (one pill per item).
+        redraw(app);
     }
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
     tauri::async_runtime::spawn(async move {
@@ -314,12 +322,27 @@ fn update(app: &AppHandle, id: u64, change: impl FnOnce(&mut Entry)) {
             .map(|e| change(&mut e.data))
             .is_some()
     };
-    if found {
-        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
-    }
     // Icons on the screen show the new arrow or price.
-    if found && hud::shows(app, hud::Showing::Inventory) {
-        show(app);
+    if found {
+        redraw(app);
+    }
+}
+
+/// Something the icons draw from changed (the remembered items, a new F2 press, the F2 badge
+/// going): icons on the screen are drawn again at once, and hidden when nothing is left to
+/// draw (the only item is the one under the badge); a panel poll that found nothing to draw
+/// tries again.
+pub fn redraw(app: &AppHandle) {
+    let Some(inv) = inventory(app) else {
+        return;
+    };
+    inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+    // A panel closed meanwhile: its own signal hides the icons, never drawn again here.
+    if !lock(&inv.panel).shows() || !hud::shows(app, hud::Showing::Inventory) {
+        return;
+    }
+    if draw(app) == Drawn::Nothing {
+        hud::hide(app, Surface::Icons);
     }
 }
 
@@ -697,9 +720,11 @@ fn draw(app: &AppHandle) -> Drawn {
     // The equipped values hotkey hides the equipment slots' icons (change
     // `gear-equipped-only`).
     let values = settings.show_gear_values;
+    // The item of the F2 badge on the screen is drawn by the badge alone (one pill per item).
+    let badge = hud::badge_id(app);
     let (mut icons, pressed) = lock(&inv.entries)
         .get(&key(&state))
-        .map(|entries| remembered_icons(entries, values, &grid, area))
+        .map(|entries| remembered_icons(entries, values, badge, &grid, area))
         .unwrap_or_default();
     if values {
         icons.extend(gear_icons(&state, &grid, area, &pressed));
@@ -715,17 +740,19 @@ fn draw(app: &AppHandle) -> Drawn {
 }
 
 /// The icons of the remembered places that show with the equipped values `values` (the bag
-/// always, the equipment slots only with the values on), and every equipment slot an F2
-/// press remembered (the captured gear's price never covers one).
+/// always, the equipment slots only with the values on), except the item of the F2 badge
+/// on the screen (`badge`), and every equipment slot an F2 press remembered (the captured
+/// gear's price never covers one): `domain::inventory::drawn`.
 fn remembered_icons(
     entries: &[Remembered<Entry>],
     values: bool,
+    badge: Option<u64>,
     grid: &Grid,
     area: ScreenRect,
 ) -> (Vec<hud::Icon>, Vec<EquipSlot>) {
-    let icons = entries
-        .iter()
-        .filter(|e| geo::icon_shows(e.place, values))
+    let (drawn, pressed) = geo::drawn(entries, values, badge, |e| e.id);
+    let icons = drawn
+        .into_iter()
         .map(|e| hud::Icon {
             id: Some(e.data.id),
             slot: None,
@@ -733,13 +760,6 @@ fn remembered_icons(
             equipped: matches!(e.place, Place::Slot { .. }),
             trend: e.data.trend,
             price: e.data.price.clone(),
-        })
-        .collect();
-    let pressed = entries
-        .iter()
-        .filter_map(|e| match e.place {
-            Place::Slot { slot } => Some(slot),
-            Place::Cell(_) => None,
         })
         .collect();
     (icons, pressed)
@@ -1356,13 +1376,21 @@ mod tests {
             remembered(2, Place::Cell(geo::Cell { column: 3, row: 1 })),
         ];
         let ids = |values| {
-            let (icons, pressed) = remembered_icons(&entries, values, &grid, area);
+            let (icons, pressed) = remembered_icons(&entries, values, None, &grid, area);
             assert_eq!(pressed, vec![EquipSlot::Helmet]);
             icons.into_iter().map(|i| i.id).collect::<Vec<_>>()
         };
         assert_eq!(ids(true), vec![Some(1), Some(2)]);
         assert_eq!(ids(false), vec![Some(2)]);
         assert_eq!(ids(true), vec![Some(1), Some(2)]);
+        // The helmet's F2 badge on the screen: the badge is its one pill, and its slot stays
+        // pressed (no captured gear price in its place).
+        let (icons, pressed) = remembered_icons(&entries, true, Some(1), &grid, area);
+        assert_eq!(
+            icons.into_iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![Some(2)]
+        );
+        assert_eq!(pressed, vec![EquipSlot::Helmet]);
     }
 
     /// The regression: a draw that could not run (no client rect for a moment) after F10

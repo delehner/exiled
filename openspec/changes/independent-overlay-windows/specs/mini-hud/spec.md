@@ -82,7 +82,7 @@ Os ícones SHALL seguir o painel que o exiled acredita estar aberto (`domain::in
 - Uma troca de zona no log do jogo (entrar numa área, voltar à seleção de personagem) SHALL fechar o painel; as linhas antigas lidas na partida MUST NOT.
 - O jogo sair do primeiro plano (alt-tab, clique em outra janela, minimizar) SHALL esconder os ícones na hora; a volta do jogo SHALL mostrá-los de novo se o painel estava aberto (o jogo o mantém aberto).
 - O cursor fora da área do painel (cabeçalho, equipamento, grade e moldura) por 4 s SHALL esconder os ícones até ele voltar à área; o painel continua aberto, e a tecla o fecha.
-- Um F2 que copiou um item do equipamento ou da grade do painel SHALL ter o painel como aberto (o item estava sob o cursor nele), corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário nas configurações SHALL recomeçar o painel como fechado (o que se sabia vinha da tecla antiga). Os ícones têm janela própria: o selo do F2, um toast, o aviso do guia ativo, a pergunta "Qual personagem?" e o overlay MUST NOT escondê-los nem atrasá-los, e eles MUST NOT esconder nem atrasar nenhum desses; só a calibração usa a mesma janela.
+- Um F2 que copiou um item do equipamento ou da grade do painel SHALL ter o painel como aberto (o item estava sob o cursor nele), corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário nas configurações SHALL recomeçar o painel como fechado (o que se sabia vinha da tecla antiga). Os ícones têm janela própria: o selo do F2 (salvo o ícone do próprio item dele, abaixo), um toast, o aviso do guia ativo, a pergunta "Qual personagem?" e o overlay MUST NOT escondê-los nem atrasá-los, e eles MUST NOT esconder nem atrasar nenhum desses; só a calibração usa a mesma janela. Um item SHALL ter uma pílula só: o item do selo do F2 na tela (o selo fica perto do cursor, sobre ele) MUST NOT ter também o seu ícone; o ícone dele SHALL voltar quando o selo some (tempo, clique, próximo F2), e o preço do equipamento capturado MUST NOT ocupar o slot dele nesse meio tempo. Os outros ícones continuam.
 
 Outros painéis (mapa, social, opções) abrem com teclas que o exiled não conhece e MUST NOT ser adivinhados: um fechamento que o exiled não vê deixa os ícones só enquanto o cursor está sobre onde o painel estava, até o próximo clique fora do painel, Esc ou Espaço. Nada MUST ser enviado ao jogo e nada lido da tela.
 
@@ -176,7 +176,12 @@ Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSp
 #### Scenario: F2 com os ícones na tela
 
 - **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre um item da grade
-- **THEN** o selo aparece perto do cursor e os ícones continuam na tela
+- **THEN** o selo aparece perto do cursor e os outros ícones continuam na tela; o da célula apertada volta quando o selo some
+
+#### Scenario: F2 num item equipado com os ícones na tela
+
+- **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre o elmo equipado
+- **THEN** o selo aparece perto do cursor, sobre o elmo, e o slot do elmo fica sem ícone enquanto o selo está na tela; os outros ícones continuam, e quando o selo some o elmo volta a ter um ícone, um só
 
 ### Requirement: Pergunta de personagem no jogo
 
