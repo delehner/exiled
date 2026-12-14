@@ -561,6 +561,17 @@ fn pump(app: &AppHandle) {
     if !g.lock().gate.enter() {
         return;
     }
+    // A panic in a run must not leave the gate shut for good (the guide would never show
+    // again until a restart): the gate opens on the way out, whatever happens.
+    struct Open<'a>(&'a ActiveGuideState);
+    impl Drop for Open<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                self.0.lock().gate = PumpGate::default();
+            }
+        }
+    }
+    let _open = Open(&g);
     loop {
         pump_once(app, &g);
         if !g.lock().gate.leave() {

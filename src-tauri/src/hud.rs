@@ -1262,7 +1262,9 @@ fn set_guide_view(app: &AppHandle, view: View, place: GuidePlace) -> bool {
 /// (nothing shown) when the HUD is not ready or the game is not on screen; whatever else the
 /// HUD or the overlay shows does not matter (the guide has its own window).
 pub fn guide(app: &AppHandle, id: u64, prompt: guide::active::Prompt) -> bool {
-    if !crate::lifecycle::shown(app) {
+    // Never over the open overlay, even for a new place replacing the pill on screen while
+    // it fades (the pump tries again when it closes; `domain::hud_windows`).
+    if !crate::lifecycle::shown(app) || !Surface::Guide.rules().may_show(overlay_open(app)) {
         return false;
     }
     let Some(window) = window(app, Surface::Guide) else {
@@ -1396,7 +1398,7 @@ fn show_guide_window(app: &AppHandle, id: u64) {
 /// `false` when the game is not on screen or the HUD is not ready; the question has its own
 /// window, so the badge, the icons, a toast or the guide never keep it away.
 pub fn pick(app: &AppHandle, prompt: PickPrompt) -> bool {
-    if !crate::lifecycle::shown(app) {
+    if !crate::lifecycle::shown(app) || !Surface::Pick.rules().may_show(overlay_open(app)) {
         return false;
     }
     let (Some(hud), Some(window)) = (hud_state(app), window(app, Surface::Pick)) else {

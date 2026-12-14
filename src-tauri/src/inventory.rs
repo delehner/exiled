@@ -718,6 +718,18 @@ pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: b
     let Some(inv) = inventory(app) else {
         return;
     };
+    // A new login: what was pressed while nobody was known belongs to the login before, so
+    // it is never adopted by the character proven in this one ([`list_for`]).
+    let login = events.iter().any(|e| {
+        matches!(
+            e,
+            log_watcher::Event::CharacterSelect | log_watcher::Event::ClientOpened
+        )
+    });
+    if login && geo::drop_unknown(&mut lock(&inv.entries)) {
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        log::debug!("inventory: a new login drops the items of an unknown character");
+    }
     let change = lock(&inv.panel).signal(Signal::ZoneChange, Instant::now());
     after_signal(app, &inv, change, "zone change");
 }

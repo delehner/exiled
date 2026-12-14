@@ -247,8 +247,8 @@ const SLOTS: [(EquipSlot, [f64; 4]); 15] = [
 
 /// How far (in cells) a press in a gap between equipment slots may be from the slot it is
 /// taken for ([`Grid::place_for`]): the widest gap a real press fell in at 2560x1440 was
-/// 0.29 cell; the gaps between slots are at least 0.15 cell, so a press is never taken for a
-/// slot it is not next to.
+/// 0.29 cell. Only slots the pressed item's class fits are candidates, so a press is never
+/// taken for a slot of another kind.
 pub const SNAP: f64 = 0.35;
 
 /// The equipment panel's top edge, in cells above the grid.
@@ -591,6 +591,19 @@ pub fn adopt<T>(unsure: Vec<Remembered<T>>, into: &mut Vec<Remembered<T>>) {
     for entry in unsure {
         remember(into, entry);
     }
+}
+
+/// A new login: the lists of a character nobody knew (`(league, None)`) belong to the login
+/// before, so the character proven in the new one never adopts them ([`adopt`]). `true` when
+/// one was dropped.
+pub fn drop_unknown<L, C, V>(lists: &mut std::collections::HashMap<(L, Option<C>), V>) -> bool
+where
+    L: Eq + std::hash::Hash,
+    C: Eq + std::hash::Hash,
+{
+    let before = lists.len();
+    lists.retain(|(_, character), _| character.is_some());
+    lists.len() != before
 }
 
 /// Forgets the bag's items (change `gear-equipped-only`): a bag icon lives only for its own
@@ -1797,6 +1810,18 @@ mod tests {
         let mut ids: Vec<_> = known.iter().map(|e| e.data).collect();
         ids.sort_unstable();
         assert_eq!(ids, vec![2, 3, 4], "the newer helmet wins, nothing is lost");
+    }
+
+    #[test]
+    fn a_new_login_drops_only_the_unknown_characters_items() {
+        let mut lists = std::collections::HashMap::new();
+        lists.insert(("Dawn", Some("Fenrir")), vec![1]);
+        lists.insert(("Dawn", None), vec![2]);
+        lists.insert(("Standard", None), vec![3]);
+        assert!(drop_unknown(&mut lists));
+        assert_eq!(lists.len(), 1);
+        assert!(lists.contains_key(&("Dawn", Some("Fenrir"))));
+        assert!(!drop_unknown(&mut lists), "nothing left to drop");
     }
 
     #[test]
