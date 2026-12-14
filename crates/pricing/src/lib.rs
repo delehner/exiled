@@ -202,7 +202,8 @@ pub struct Quote {
     /// Icon of the item on GGG's CDN (trade `item.icon`, poe2scout `IconUrl`), when the
     /// source names one. The app fetches it through the icon cache, never directly.
     pub icon: Option<String>,
-    /// Unix time the price was fetched from the price cache (`poe.ninja` quotes only).
+    /// Unix time the price was fetched: a `poe.ninja` quote from its price cache, a trade
+    /// quote answered again from `Pricer::price_rare`'s item results.
     pub fetched_at: Option<u64>,
     /// A stackable shown from poe2scout as an estimate because poe.ninja could not be reached.
     pub ninja_unreachable: bool,
@@ -513,10 +514,12 @@ pub struct Pricer {
     leagues: std::sync::Mutex<LeagueState>,
     /// One league list fetch at a time.
     leagues_lock: tokio::sync::Mutex<()>,
-    /// What each item's price check found this session (`item_key`): a quote, or no
-    /// listings. The same item pressed again is answered from here, never searched again
-    /// (B3 of the 1.0.2 QA: F2 over the equipped gear ran into the trade rate limit).
-    item_results: std::sync::Mutex<HashMap<u64, ItemResult>>,
+    /// What each item's price check found (`item_key`), with when: a quote for
+    /// [`ITEM_PRICED_TTL`], no listings or an error for [`ITEM_FAILED_TTL`]. The same item
+    /// pressed again within that is answered from here, with the quote's age; after it, a
+    /// press searches again (B3 of the 1.0.2 QA: F2 over the equipped gear ran into the
+    /// trade rate limit).
+    item_results: std::sync::Mutex<HashMap<u64, (Instant, ItemResult)>>,
     /// Item price checks wait for the trade rate limit one at a time, in press order.
     trade_queue: tokio::sync::Mutex<()>,
     /// Told how many seconds a price check waits for the trade rate limit (0 = done).
@@ -541,32 +544,37 @@ struct LeagueState {
 /// Longest an item price check waits for the trade rate limit before it says so as an
 /// error (the limiter's longest window is a minute).
 const TRADE_QUEUE_MAX: Duration = Duration::from_secs(60);
-/// Most item results kept per session (all dropped past it).
+/// How long an item's quote answers the same item again (B3; coordinator, 2026-12-14).
+const ITEM_PRICED_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long an item's "no listings" or error answers the same item again.
+const ITEM_FAILED_TTL: Duration = Duration::from_secs(2 * 60);
+/// Most item results kept (the stale ones dropped past it, then all).
 const ITEM_RESULTS_CAP: usize = 512;
 
 type TradeWaitHook = Arc<dyn Fn(u64) + Send + Sync>;
 
-/// What a price check of one item found, kept for the session.
+/// What a price check of one item found, kept for its TTL.
 #[derive(Debug, Clone)]
 enum ItemResult {
     Quote(Box<Quote>),
-    NoListings,
+    /// No listings, or an error.
+    Failed(Error),
 }
 
 impl ItemResult {
-    /// Only answers about the item itself are kept: an outage or a rate limit is not.
+    /// A rate limit is not kept: the queue waits it out (`Pricer::queued`).
     fn of(result: &Result<Quote, Error>) -> Option<Self> {
         match result {
             Ok(q) => Some(Self::Quote(Box::new(q.clone()))),
-            Err(Error::NoListings) => Some(Self::NoListings),
-            Err(_) => None,
+            Err(Error::RateLimited { .. } | Error::Cooldown { .. }) => None,
+            Err(e) => Some(Self::Failed(e.clone())),
         }
     }
 
-    fn into_result(self) -> Result<Quote, Error> {
+    fn ttl(&self) -> Duration {
         match self {
-            Self::Quote(q) => Ok(*q),
-            Self::NoListings => Err(Error::NoListings),
+            Self::Quote(_) => ITEM_PRICED_TTL,
+            Self::Failed(_) => ITEM_FAILED_TTL,
         }
     }
 }
@@ -1111,8 +1119,8 @@ impl Pricer {
 
     /// Price of a normal, magic or rare item from the rare source (one search and one
     /// fetch at most). The poe2scout snapshot, when available, converts currencies.
-    /// The same item (same text, options and league) is searched once per session: pressed
-    /// again, the first answer (a quote, or no listings) comes back without a request.
+    /// The same item (same text, options and league) pressed again within the TTL of its
+    /// last answer gets that answer back without a request (a quote with its age).
     /// Behind the rate limit it waits its turn ([`Pricer::queued`]) instead of failing.
     pub async fn price_rare(&self, item: &Item, options: RareOptions) -> Result<Quote, Error> {
         if !matches!(
@@ -1124,14 +1132,14 @@ impl Pricer {
         // The parsed item stands for its text: every line, value and property is in it.
         let text = serde_json::to_string(item).unwrap_or_default();
         let key = item_key(&text, options, self.target_league().as_deref());
-        if let Some(found) = lock(&self.item_results).get(&key).cloned() {
-            return found.into_result();
+        if let Some(found) = self.item_result(key) {
+            return found;
         }
         // In press order; a press of the same item that waited behind this one's search is
         // answered from its result, not searched again.
         let _turn = self.trade_queue.lock().await;
-        if let Some(found) = lock(&self.item_results).get(&key).cloned() {
-            return found.into_result();
+        if let Some(found) = self.item_result(key) {
+            return found;
         }
         let result = self
             .queued(Box::pin(self.rare_quote(RareSearch::Item(item), options)))
@@ -1139,11 +1147,32 @@ impl Pricer {
         if let Some(found) = ItemResult::of(&result) {
             let mut results = lock(&self.item_results);
             if results.len() >= ITEM_RESULTS_CAP {
-                results.clear();
+                results.retain(|_, (at, r)| at.elapsed() < r.ttl());
+                if results.len() >= ITEM_RESULTS_CAP {
+                    results.clear();
+                }
             }
-            results.insert(key, found);
+            results.insert(key, (Instant::now(), found));
         }
         result
+    }
+
+    /// The item's last answer while it is fresh; a quote says when it was fetched.
+    fn item_result(&self, key: u64) -> Option<Result<Quote, Error>> {
+        let (at, found) = lock(&self.item_results).get(&key).cloned()?;
+        let age = at.elapsed();
+        if age >= found.ttl() {
+            return None;
+        }
+        Some(match found {
+            ItemResult::Quote(q) => Ok(Quote {
+                fetched_at: q
+                    .fetched_at
+                    .or_else(|| Some(build_cost::now_secs().saturating_sub(age.as_secs()))),
+                ..*q
+            }),
+            ItemResult::Failed(e) => Err(e),
+        })
     }
 
     /// Price of a base with `item`'s fractured mod (base type, the mod in the trade
@@ -1736,9 +1765,9 @@ mod tests {
 
     const EQUIPPED: &str = "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n+30 to maximum Life";
 
-    /// B3 of the 1.0.2 QA: F2 over the same equipped item searches once per session.
+    /// B3 of the 1.0.2 QA: F2 over the same equipped item searches once within the TTL.
     #[tokio::test]
-    async fn the_same_item_is_searched_once_per_session() {
+    async fn the_same_item_is_searched_once_within_its_ttl() {
         let source = scripted(vec![Err(Error::NoListings)]);
         let pricer = scripted_pricer(&source);
         let ring = item(EQUIPPED);
@@ -1764,6 +1793,54 @@ mod tests {
         pricer.set_league(Some("Hardcore".into()));
         let _ = pricer.price_rare(&ring, RareOptions::default()).await;
         assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    /// B3: a quote answers the same item for 10 minutes (with its age), no listings or an
+    /// error for 2; after that a press searches again.
+    #[test]
+    fn item_results_expire() {
+        let pricer = scripted_pricer(&scripted(Vec::new()));
+        let quote = Quote {
+            icon: None,
+            fetched_at: None,
+            ninja_unreachable: false,
+            ninja_pair: None,
+            samples: Vec::new(),
+            source: "trade".into(),
+            source_url: None,
+            league: "Standard".into(),
+            value: 3.0,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            volume: None,
+            skipped_mods: Vec::new(),
+            filters: None,
+        };
+        let ago = |secs| Instant::now() - Duration::from_secs(secs);
+        let put = |key, secs, r| {
+            lock(&pricer.item_results).insert(key, (ago(secs), r));
+        };
+        put(1, 9 * 60, ItemResult::Quote(Box::new(quote.clone())));
+        put(2, 11 * 60, ItemResult::Quote(Box::new(quote)));
+        put(3, 60, ItemResult::Failed(Error::NoListings));
+        put(4, 3 * 60, ItemResult::Failed(Error::NoListings));
+        put(
+            5,
+            3 * 60,
+            ItemResult::Failed(Error::TradeUnavailable("down".into())),
+        );
+        let fresh = pricer.item_result(1).unwrap().unwrap();
+        let age = build_cost::now_secs() - fresh.fetched_at.unwrap();
+        assert!((9 * 60..=9 * 60 + 2).contains(&age), "{age}");
+        assert!(pricer.item_result(2).is_none());
+        assert!(matches!(
+            pricer.item_result(3),
+            Some(Err(Error::NoListings))
+        ));
+        assert!(pricer.item_result(4).is_none());
+        assert!(pricer.item_result(5).is_none());
+        assert!(ItemResult::of(&Err(Error::RateLimited { wait_secs: 5 })).is_none());
     }
 
     /// B3: a check behind the rate limit waits (and says how long) instead of failing; an

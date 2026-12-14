@@ -53,3 +53,8 @@ test("the trade wait reaches the item view and the badge", () => {
   const lib = read("crates/pricing/src/lib.rs");
   assert.match(lib, /\.queued\(Box::pin\(self\.rare_quote\(RareSearch::Item\(item\), options\)\)\)/);
 });
+
+// B3: a trade quote answered again from the item results shows its age.
+test("a cached trade quote shows its age", () => {
+  assert.match(read("src/lib/PriceHero.svelte"), /\{#if \(ninja \|\| trade\) && minutes !== null\}\{" · "\}\{t\("quote\.ago", \{ minutes \}\)\}/);
+});

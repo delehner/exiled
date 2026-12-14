@@ -18,14 +18,19 @@ Código: `crates/pricing/src/trade/rate_limit.rs`, `crates/pricing/src/lib.rs` (
 
 ### Requirement: Cache e lista de stats do trade
 
-Resultados de trade SHALL ser reaproveitados por 5 minutos por (liga, anúncios, corpo da busca). A checagem de um item (cotação ou sem anúncios) SHALL valer pela sessão por (item, opções, liga): o mesmo item MUST NOT ser buscado de novo; falhas não são guardadas. A lista `data/stats` SHALL ser baixada no máximo uma vez por dia, e uma falha MUST NOT ser repetida por 60 s.
+Buscas de trade SHALL ser reaproveitadas por 5 min. A checagem de um item SHALL valer 10 min se cotada e 2 min se não (o limite não conta): nesse tempo o mesmo item MUST NOT ser buscado de novo. `data/stats` SHALL ser baixada no máximo uma vez por dia; uma falha MUST NOT ser repetida por 60 s.
 
 Código: `crates/pricing/src/trade/mod.rs` (`cached`), `crates/pricing/src/lib.rs` (`item_results`)
 
 #### Scenario: Mesmo item duas vezes
 
-- **WHEN** o jogador checa o mesmo raro duas vezes na mesma sessão
-- **THEN** a segunda cotação vem da memória, sem requisição ao trade
+- **WHEN** o jogador checa o mesmo raro duas vezes em 2 minutos
+- **THEN** a segunda cotação vem da memória, sem requisição ao trade, com "2 min ago"
+
+#### Scenario: Depois da validade
+
+- **WHEN** o jogador checa de novo um raro cotado há mais de 10 minutos, ou sem anúncios há mais de 2
+- **THEN** sai uma busca nova
 
 ### Requirement: Edit search quando a busca não achou preço
 
