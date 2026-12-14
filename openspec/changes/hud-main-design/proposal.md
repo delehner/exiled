@@ -22,7 +22,7 @@ Pedida explicitamente por ele, esta change conta como aprovada (ADR 0008 do hand
 
 ### Modified Capabilities
 
-- `overlay-shell`: requisito novo "HUD com o design da janela principal".
+- `overlay-shell`: requisito novo "HUD com o design da janela principal"; "Uma linguagem visual no overlay e no HUD" passa a apontar para as primitivas da janela principal em vez da pílula `--ui-*`.
 
 ## Impact
 

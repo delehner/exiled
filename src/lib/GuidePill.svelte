@@ -279,7 +279,6 @@
     flex-direction: column;
     width: max-content;
     min-width: 360px;
-    max-width: 100vw;
     margin: 0;
     overflow: hidden;
     color: var(--text);

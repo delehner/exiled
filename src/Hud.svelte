@@ -255,6 +255,15 @@
     box-shadow: var(--frame-sm);
     cursor: pointer;
   }
+  /* The badge's tint over an opaque --surface: the window is transparent over the game. */
+  .pill.good,
+  .tag.good {
+    background: linear-gradient(var(--good-bg), var(--good-bg)), var(--surface);
+  }
+  .pill.amber,
+  .tag.amber {
+    background: linear-gradient(var(--amber-bg), var(--amber-bg)), var(--surface);
+  }
   .pill:hover,
   .tag:hover {
     border-color: var(--primary);
@@ -426,6 +435,21 @@
     }
     .tag {
       padding-left: 6px;
+    }
+  }
+  /* A 1080p cell or ring (about 53 px): with a price, the trend shows in the badge's tint only,
+     the price and its currency keep their size; without one, the arrow stays. */
+  @container (max-width: 62px) {
+    .tag:has(.price) .ti {
+      display: none;
+    }
+    .tag {
+      gap: 2px;
+      padding: 0 4px;
+      right: 1px;
+    }
+    .equipped .tag {
+      right: 2px;
     }
   }
   .calibrate {

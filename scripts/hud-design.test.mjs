@@ -97,3 +97,13 @@ test("the eye is never clipped to a circle and no HUD panel hand-rolls the card 
     assert.doesNotMatch(css, /var\(--ui-surface\)|linear-gradient\(180deg, var\(--surface-2\), var\(--surface\)\)/, `${file}: use .x-panel / .x-badge`);
   }
 });
+
+test("the guide window measures at its own width and tinted badges stay opaque over the game", () => {
+  const guide = style(read("src/lib/GuidePill.svelte"));
+  const pill = guide.match(/\.pill \{([^}]*)\}/)[1];
+  assert.doesNotMatch(pill, /max-width:[^;]*vw/, "the guide is measured before Rust sizes its window: no width tied to it");
+  const hud = style(read("src/Hud.svelte"));
+  for (const tone of ["good", "amber"]) {
+    assert.match(hud, new RegExp(`\\.tag\\.${tone} \\{\\s*background: linear-gradient\\(var\\(--${tone}-bg\\)[^;]*var\\(--surface\\);`), `.tag.${tone} keeps the --surface underlay`);
+  }
+});
