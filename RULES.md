@@ -168,7 +168,7 @@ Tests: `rust:crates/domain/src/capture.rs::a_bag_press_or_an_unknown_place_never
 
 ### R-INV-002
 Where exiled cannot tell (the game not in front, no cursor) nothing is saved; without a calibration the default layout (the icons' own geometry) decides; with no active character the item goes to the last active (or the only) character, and waits for a pick only when truly ambiguous (several characters, none ever active).
-Source: change `gear-equipped-only`.; Denilson 2026-12-14 (change `f2-equipped-always-saves`: "o F2 sobre um item equipado SEMPRE entra no equipamento")
+Source: change `gear-equipped-only`; Denilson 2026-12-13 ("o f2 no item equipado tambem nao esta mais adicionando ele aos itens equipados!!!!"), change `f2-equipped-always-saves`.
 Tests: `rust:crates/domain/src/inventory.rs::without_a_calibration_the_default_layout_finds_the_equipped_slot`, `rust:crates/domain/src/capture.rs::an_equipped_press_without_an_active_character_saves_nothing`, `rust:crates/domain/src/capture.rs::an_equipped_press_saves_to_the_only_profile_and_asks_only_when_ambiguous`
 
 ### R-INV-003

@@ -2,7 +2,7 @@
 
 No teste do pacote 1.0.2, o F2 sobre um item equipado não salvou nada no equipamento do personagem. No log, todo aperto foi lido no layout padrão (2560x1440, sem calibração), e o `profiles.json` ficou com o personagem ativo sem nenhum slot. A regra antiga (`gear-equipped-only`) só salvava com uma calibração daquele tamanho de janela, mesmo com os ícones do inventário já desenhados certinho sobre os slots pelo layout padrão. Ela também só salvava no personagem ATIVO, e com o log ligado por padrão no 1.0.2 cada login novo deixa o app sem personagem ativo até o log provar quem joga.
 
-Regra do Denilson, explícita: o F2 sobre um item equipado SEMPRE entra no equipamento. Ele pediu explicitamente; a change conta como aprovada (ADR 0008 do handbook).
+Pedido do Denilson (2026-12-13): "o f2 no item equipado tambem nao esta mais adicionando ele aos itens equipados!!!!". O F2 sobre um item equipado volta a entrar no equipamento. Ele pediu explicitamente; a change conta como aprovada (ADR 0008 do handbook).
 
 ## What Changes
 
