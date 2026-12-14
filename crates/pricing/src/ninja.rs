@@ -53,6 +53,16 @@ const TOTAL_CAP: Duration = Duration::from_secs(8);
 const DETAILS_CAP: Duration = Duration::from_secs(4);
 /// The league list request never waits longer than this.
 const LEAGUES_CAP: Duration = Duration::from_secs(4);
+/// The longest pause after repeated league list failures (see [`leagues_pause`]).
+const LEAGUES_MAX_PAUSE: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How long the league list is left alone after `failures` failed requests in a row:
+/// `retry_pause`, doubled per failure, at most [`LEAGUES_MAX_PAUSE`]. A poe.ninja that never
+/// answers (blocked on the player's network) costs a few requests, not one per refresh.
+pub(crate) fn leagues_pause(retry_pause: Duration, failures: u32) -> Duration {
+    let doubled = retry_pause.saturating_mul(1u32 << failures.saturating_sub(1).min(16));
+    doubled.min(LEAGUES_MAX_PAUSE)
+}
 /// Details cached per league at most (oldest dropped first).
 const MAX_DETAILS: usize = 256;
 
@@ -357,6 +367,8 @@ struct State {
     /// The economy league list as last downloaded, and when.
     leagues: Option<(Instant, Arc<Vec<String>>)>,
     leagues_failed_at: Option<Instant>,
+    /// League list requests failed in a row (reset by a good answer).
+    leagues_failures: u32,
 }
 
 pub(crate) struct Client {
@@ -365,6 +377,8 @@ pub(crate) struct Client {
     refresh: Duration,
     retry_pause: Duration,
     state: Mutex<State>,
+    /// One league list request at a time: a second caller waits for it and takes its answer.
+    leagues_fetch: tokio::sync::Mutex<()>,
 }
 
 pub(crate) enum Answer {
@@ -403,6 +417,7 @@ impl Client {
             refresh,
             retry_pause,
             state: Mutex::new(State::default()),
+            leagues_fetch: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -509,21 +524,14 @@ impl Client {
     /// `retry_pause` of a failed one (the last list is kept then). `None` when there is no
     /// list at all.
     pub(crate) async fn leagues(&self) -> Option<Arc<Vec<String>>> {
-        {
-            let state = lock(&self.state);
-            let cached = state.leagues.as_ref();
-            if let Some((at, list)) = cached
-                && at.elapsed() < self.refresh
-            {
-                return Some(list.clone());
-            }
-            let paused = Self::blocked(&state)
-                || state
-                    .leagues_failed_at
-                    .is_some_and(|at| at.elapsed() < self.retry_pause);
-            if paused {
-                return cached.map(|(_, list)| list.clone());
-            }
+        if let Some(answer) = self.leagues_without_request() {
+            return answer;
+        }
+        // One request at a time: a caller that waited here takes the answer just fetched
+        // (or the pause after a failure) instead of asking again.
+        let _one = self.leagues_fetch.lock().await;
+        if let Some(answer) = self.leagues_without_request() {
+            return answer;
         }
         let url = format!("{}/poe2/api/data/index-state", self.base);
         let fetched = tokio::time::timeout(LEAGUES_CAP, Self::one(&self.http, &url, "leagues"))
@@ -556,13 +564,38 @@ impl Client {
                 let list = Arc::new(list);
                 state.leagues = Some((Instant::now(), list.clone()));
                 state.leagues_failed_at = None;
+                state.leagues_failures = 0;
                 Some(list)
             }
             None => {
                 state.leagues_failed_at = Some(Instant::now());
+                state.leagues_failures = state.leagues_failures.saturating_add(1);
+                log::info!(
+                    "poe.ninja leagues: not asked again for {} min",
+                    leagues_pause(self.retry_pause, state.leagues_failures).as_secs() / 60
+                );
                 state.leagues.as_ref().map(|(_, list)| list.clone())
             }
         }
+    }
+
+    /// The league list when no request is due: `Some(answer)` from the fresh cache, or the
+    /// last list while poe.ninja is left alone or within the pause after failures; `None`
+    /// when a request is due.
+    fn leagues_without_request(&self) -> Option<Option<Arc<Vec<String>>>> {
+        let state = lock(&self.state);
+        let cached = state.leagues.as_ref();
+        if let Some((at, list)) = cached
+            && at.elapsed() < self.refresh
+        {
+            return Some(Some(list.clone()));
+        }
+        let pause = leagues_pause(self.retry_pause, state.leagues_failures);
+        let paused = Self::blocked(&state)
+            || state
+                .leagues_failed_at
+                .is_some_and(|at| at.elapsed() < pause);
+        paused.then(|| cached.map(|(_, list)| list.clone()))
     }
 
     /// The Exalted Orb pair of one item (`details` from [`Loaded::details_of`]): one
@@ -812,6 +845,54 @@ mod tests {
         assert!(parse_leagues(br#"{"economyLeagues":[]}"#).is_none());
         assert!(parse_leagues(CURRENCY.as_bytes()).is_none(), "an overview");
         assert!(parse_leagues(b"<html>").is_none());
+    }
+
+    #[test]
+    fn league_list_failures_back_off_up_to_a_cap() {
+        let pause = Duration::from_secs(60);
+        assert_eq!(leagues_pause(pause, 0), pause);
+        assert_eq!(leagues_pause(pause, 1), pause);
+        assert_eq!(leagues_pause(pause, 2), pause * 2);
+        assert_eq!(leagues_pause(pause, 4), pause * 8);
+        assert_eq!(leagues_pause(pause, 30), LEAGUES_MAX_PAUSE);
+    }
+
+    /// B18 of the 1.0.2 QA: two refreshes at once asked poe.ninja twice, and a poe.ninja
+    /// that never answers was asked (and waited for) on every refresh.
+    #[tokio::test]
+    async fn concurrent_league_requests_share_one_and_failures_back_off() {
+        let server = crate::test_server::TestServer::start(|_, _| {
+            (
+                200,
+                r#"{"economyLeagues":[{"name":"Standard"}]}"#.to_string(),
+            )
+        });
+        let client = Client::new(
+            &server.url,
+            "exiled-test",
+            Duration::from_secs(1800),
+            Duration::from_secs(60),
+        );
+        let (a, b) = tokio::join!(client.leagues(), client.leagues());
+        assert_eq!(a.unwrap().as_slice(), ["Standard"]);
+        assert_eq!(b.unwrap().as_slice(), ["Standard"]);
+        assert_eq!(server.count("/poe2/api/data/index-state"), 1);
+
+        let down = crate::test_server::TestServer::start(|_, _| (500, String::new()));
+        let client = Client::new(
+            &down.url,
+            "exiled-test",
+            Duration::from_secs(1800),
+            Duration::from_secs(60),
+        );
+        let (a, b) = tokio::join!(client.leagues(), client.leagues());
+        assert!(a.is_none() && b.is_none());
+        assert!(client.leagues().await.is_none());
+        assert_eq!(
+            down.count("/poe2/api/data/index-state"),
+            1,
+            "one try, then a pause"
+        );
     }
 
     #[tokio::test]
