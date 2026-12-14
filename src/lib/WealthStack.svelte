@@ -99,7 +99,9 @@
   async function setMode(add: boolean) {
     if (settings.wealth_add_stacks === add) return;
     try {
-      onsettings(await saveSettings(settings, { ...settings, wealth_add_stacks: add }));
+      const saved = await saveSettings(settings, { ...settings, wealth_add_stacks: add });
+      // A newer save started meanwhile: its answer is the one shown (the latest wins).
+      if (saved !== null) onsettings(saved);
     } catch (e) {
       error = commandErrorText(e);
     }

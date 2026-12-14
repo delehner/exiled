@@ -55,6 +55,27 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
+  // A press waiting for the trade rate limit (`trade-wait`, seconds left; 0 = over): the
+  // loading pill counts it down instead of failing (B3; queued by Pricer::queued).
+  let waitUntil = $state(0);
+  let nowMs = $state(Date.now());
+  const waitSecs = $derived(Math.max(0, Math.ceil((waitUntil - nowMs) / 1000)));
+  $effect(() => {
+    const unlisten = listen<number>("trade-wait", (e) => {
+      waitUntil = e.payload > 0 ? Date.now() + e.payload * 1000 : 0;
+      nowMs = Date.now();
+    });
+    return () => void unlisten.then((f) => f());
+  });
+  $effect(() => {
+    if (waitUntil <= Date.now()) return;
+    const timer = setInterval(() => {
+      nowMs = Date.now();
+      if (nowMs >= waitUntil) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  });
+
   // The currency icons come with the rates; answered from memory while they are fresh.
   $effect(() => {
     loadMoney();
@@ -151,6 +172,9 @@
     <img class="x-logo eye" class:pulse={view.loading} src={APP_ICON} alt="" width="20" height="20" draggable="false" />
     {#if view.verdict}
       <span class="trend {view.verdict.trend}"><LucideIcon name={TREND_ICON[view.verdict.trend]} size={16} stroke={2.5} /></span>
+    {/if}
+    {#if view.loading && waitSecs > 0}
+      <span class="wait" title={t("trade.waiting", { seconds: waitSecs })}>{t("hud.wait", { seconds: waitSecs })}</span>
     {/if}
     {#if !view.loading}
       {#if view.price}
@@ -305,6 +329,11 @@
   .worse > b,
   .trend.worse {
     color: var(--amber);
+  }
+  .wait {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--text-2);
   }
   .price {
     display: inline-flex;

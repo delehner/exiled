@@ -593,6 +593,8 @@ export interface GearInfo {
 export interface BuildSummary {
   /** The profile this build belongs to (change character-profiles); rendered only for the active one. */
   owner?: string | null;
+  /** The league of that profile: rendered only in the app's league (R-LOG-006). */
+  league?: string | null;
   class_name: string | null;
   ascendancy: string | null;
   level: number | null;

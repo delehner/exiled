@@ -589,6 +589,8 @@ pub fn run() {
             vendor::set_vendor_selection,
             guide::get_guide,
             guide::set_guide_level,
+            guide::get_build_guide_marks,
+            guide::set_build_guide_marks,
             guide::save_build_file,
             build_export::copy_build_code,
             build_export::export_build_file,
@@ -1372,13 +1374,13 @@ fn no_price(
 }
 
 /// Whether a failed rare check got as far as building a trade search worth editing
-/// (no listings, rate limit, a rejected or failed request). Not when the item can't be
-/// searched at all, or the trade API can't be used.
+/// (no listings, rate limit, a rejected or failed request, or no mod matching a trade stat:
+/// the search can always be edited, R-F2-005). Not when the item can't be searched at all,
+/// or the trade API can't be used.
 fn search_was_built(e: &pricing::Error) -> bool {
     !matches!(
         e,
         pricing::Error::NotTradeable
-            | pricing::Error::NoMatchingMods { .. }
             | pricing::Error::NoLeague
             | pricing::Error::LoginRequired
             // A wrong or missing league: editing the filters can't fix it; the league

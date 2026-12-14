@@ -11,7 +11,8 @@
   import Chooser from "../character/Chooser.svelte";
   import Switcher from "../character/Switcher.svelte";
   import Summary from "../character/Summary.svelte";
-  import { gear } from "../gear.svelte";
+  import { gear, refreshGear } from "../gear.svelte";
+  import IconAction from "../ui/IconAction.svelte";
   import { picker } from "../pickerState.svelte";
   import { CHARACTER_TABS, characterTab, nav, navigate, type CharacterTab } from "../nav.svelte";
   import type { LogProgress } from "../types";
@@ -38,7 +39,13 @@
   const route = $derived(nav.route.view === "character" ? nav.route : null);
 </script>
 
-{#if !gear.info}
+{#if !gear.info && gear.failed}
+  <!-- The gear did not answer in time (bounded.ts): said, with a retry, never "Loading…" forever. -->
+  <section class="x-card empty" role="alert" data-testid="character-failed">
+    <p>{t(gear.failed === "timeout" ? "char.gearTimedOut" : "char.gearFailed")}</p>
+    <IconAction icon="refresh-cw" label={t("common.retry")} onclick={() => void refreshGear()} data-testid="character-retry" />
+  </section>
+{:else if !gear.info}
   <p class="x-sec">{t("common.loading")}</p>
 {:else if neutral}
   <Chooser {progress} />
@@ -76,6 +83,16 @@
 {/if}
 
 <style>
+  .empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-2);
+  }
+  .empty p {
+    margin: 0;
+  }
   .actions {
     display: flex;
     justify-content: flex-end;

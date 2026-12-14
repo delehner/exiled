@@ -41,7 +41,7 @@
   let received = $state<BuildSummary | null>(null);
   // Never another character's build (change character-profiles): the payload's owner is checked.
   const active = $derived(gear.info?.active ?? null);
-  const build = $derived(buildForActive(received, active));
+  const build = $derived(buildForActive(received, active, gear.info?.league ?? null));
   let loaded = $state(false);
   let importing = $state(false);
   let changing = $state(false);

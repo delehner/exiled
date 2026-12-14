@@ -44,7 +44,7 @@
   let attempt = $state(0);
 
   const active = $derived(gear.info?.active ?? null);
-  const build = $derived(buildForActive(received, active));
+  const build = $derived(buildForActive(received, active, gear.info?.league ?? null));
   // The gear in use: a capture or another character reloads everything.
   const gearKey = $derived.by(() => {
     const info = gear.info;

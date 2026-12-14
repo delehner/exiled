@@ -15,6 +15,7 @@
   import LucideIcon from "./ui/LucideIcon.svelte";
   import Toggle from "./settings/Toggle.svelte";
   import { consentWanted, markConsentAsked, readConsentAsked } from "./consent";
+  import { modal } from "./focusTrap";
 
   const KINDS: Record<TelemetryDataType, { title: MessageKey; text: MessageKey; icon: LucideName }> = {
     crafting_outcomes: { title: "terms.craft.title", text: "consent.kind.craft", icon: "hammer" },
@@ -91,7 +92,8 @@
 </script>
 
 {#if shown && status}
-  <div class="scrim" data-testid="consent-screen">
+  <!-- A modal: the overlay behind is inert and Tab stays in the sheet until the player answers. -->
+  <div class="scrim" data-testid="consent-screen" use:modal>
     <div class="x-card sheet" role="dialog" aria-modal="true" tabindex="-1" use:focusFirst aria-labelledby="consent-title" aria-describedby="consent-lead consent-notice">
       <h2 id="consent-title" class="x-title"><LucideIcon name="shield-check" size={24} />{t("consent.title")}</h2>
       <p id="consent-lead" class="lead">{t("consent.lead")}</p>

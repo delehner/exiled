@@ -468,11 +468,12 @@ pub fn apply(app: &AppHandle) {
     }
     // Another key: what was believed of the panel came from the old key's presses, and the
     // new key's first press must not be read against it (it would invert open and closed).
-    // The panel starts over as closed; a press on it (F2) or the key's next open put it right.
+    // The panel is unknown until proven: an F2 that copied an item from it (open), or Escape,
+    // Space or a zone change (closed); the new key's presses alone never guess (R-INV-004).
     let previous = std::mem::replace(&mut *lock(&inv.key), key);
     if previous.is_some() && key.is_some() && previous != key {
-        log::info!("inventory: the inventory key changed, the panel starts over as closed");
-        lock(&inv.panel).reset();
+        log::info!("inventory: the inventory key changed, the panel is unknown until proven");
+        lock(&inv.panel).forget();
         inv.poll.fetch_add(1, Ordering::SeqCst);
         game::watch_clicks(false);
         forget_bag(app);
@@ -790,6 +791,11 @@ fn draw(app: &AppHandle) -> Drawn {
     }
     if icons.is_empty() {
         log::debug!("inventory: nothing remembered, no icon to show");
+        // Nothing left to draw (F10 turned the equipped values off, the bag was forgotten):
+        // what the window still shows goes too, so no old value stays on screen (R-INV-008).
+        if hud::shows(app, hud::Showing::Inventory) {
+            hud::hide(app, Surface::Icons);
+        }
         return Drawn::Nothing;
     }
     let notice = live_notice(*lock(&inv.notice), Instant::now());

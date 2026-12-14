@@ -401,9 +401,20 @@ pub trait RarePriceSource: Send + Sync {
         Box::pin(async { Err(Error::NotTradeable) })
     }
 
-    /// Same as [`RarePriceSource::filters`], but only from data already loaded: never a
-    /// request and never a wait. `None` when it can't be built (no stat list loaded, no
-    /// matching mods) or the source has no editable search. For the "Edit search" panel
+    /// [`RarePriceSource::filters`] for the player to edit (the "Filters" button): the
+    /// search can always be edited (R-F2-005), so an item whose mods all fail to match still
+    /// gets one (its base and category, no stat). Never used to price.
+    fn editable_filters<'a>(
+        &'a self,
+        item: &'a Item,
+        options: RareOptions,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        self.filters(item, options)
+    }
+
+    /// Same as [`RarePriceSource::editable_filters`], but only from data already loaded: never a
+    /// request and never a wait. `None` when it can't be built (no stat list loaded) or the
+    /// source has no editable search. For the "Edit search" panel
     /// when a check found no price (e.g. no listings).
     fn editable_search(&self, _item: &Item, _options: RareOptions) -> Option<ItemSearch> {
         None
@@ -502,6 +513,14 @@ pub struct Pricer {
     leagues: std::sync::Mutex<LeagueState>,
     /// One league list fetch at a time.
     leagues_lock: tokio::sync::Mutex<()>,
+    /// What each item's price check found this session (`item_key`): a quote, or no
+    /// listings. The same item pressed again is answered from here, never searched again
+    /// (B3 of the 1.0.2 QA: F2 over the equipped gear ran into the trade rate limit).
+    item_results: std::sync::Mutex<HashMap<u64, ItemResult>>,
+    /// Item price checks wait for the trade rate limit one at a time, in press order.
+    trade_queue: tokio::sync::Mutex<()>,
+    /// Told how many seconds a price check waits for the trade rate limit (0 = done).
+    trade_wait_hook: std::sync::Mutex<Option<TradeWaitHook>>,
     /// The league the player had set until the trade site stopped listing it (it ended);
     /// the setting went back to the current league. Cleared by the next league change.
     ended: std::sync::Mutex<Option<String>>,
@@ -517,6 +536,51 @@ struct LeagueState {
     refreshed_at: Option<Instant>,
     /// The list saved to disk, for when no source answers.
     saved: Vec<String>,
+}
+
+/// Longest an item price check waits for the trade rate limit before it says so as an
+/// error (the limiter's longest window is a minute).
+const TRADE_QUEUE_MAX: Duration = Duration::from_secs(60);
+/// Most item results kept per session (all dropped past it).
+const ITEM_RESULTS_CAP: usize = 512;
+
+type TradeWaitHook = Arc<dyn Fn(u64) + Send + Sync>;
+
+/// What a price check of one item found, kept for the session.
+#[derive(Debug, Clone)]
+enum ItemResult {
+    Quote(Box<Quote>),
+    NoListings,
+}
+
+impl ItemResult {
+    /// Only answers about the item itself are kept: an outage or a rate limit is not.
+    fn of(result: &Result<Quote, Error>) -> Option<Self> {
+        match result {
+            Ok(q) => Some(Self::Quote(Box::new(q.clone()))),
+            Err(Error::NoListings) => Some(Self::NoListings),
+            Err(_) => None,
+        }
+    }
+
+    fn into_result(self) -> Result<Quote, Error> {
+        match self {
+            Self::Quote(q) => Ok(*q),
+            Self::NoListings => Err(Error::NoListings),
+        }
+    }
+}
+
+/// The key of one item's price check: its text (the parsed item, serialized), the options
+/// and the league.
+fn item_key(text: &str, options: RareOptions, league: Option<&str>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    options.range_pct.hash(&mut h);
+    options.listings.hash(&mut h);
+    league.map(str::to_lowercase).hash(&mut h);
+    h.finish()
 }
 
 /// The picker's view of a merged list.
@@ -581,8 +645,53 @@ impl Pricer {
             pins: std::sync::RwLock::new(HashMap::new()),
             leagues: std::sync::Mutex::new(LeagueState::default()),
             leagues_lock: tokio::sync::Mutex::new(()),
+            item_results: std::sync::Mutex::new(HashMap::new()),
+            trade_queue: tokio::sync::Mutex::new(()),
+            trade_wait_hook: std::sync::Mutex::new(None),
             ended: std::sync::Mutex::new(None),
         }
+    }
+
+    /// `hook` is told, while a price check waits for the trade rate limit, how many seconds
+    /// are left (`0` when the wait is over), so the overlay says "waiting" instead of failing.
+    pub fn on_trade_wait(&self, hook: impl Fn(u64) + Send + Sync + 'static) {
+        *lock(&self.trade_wait_hook) = Some(Arc::new(hook));
+    }
+
+    fn tell_wait(&self, secs: u64) {
+        let hook = lock(&self.trade_wait_hook).clone();
+        if let Some(hook) = hook {
+            hook(secs);
+        }
+    }
+
+    /// `run` (one search and one fetch, or none from a cache), queued behind the trade rate
+    /// limit: while the limiter (fed by the trade site's `X-Rate-Limit-*` headers and the
+    /// backoff after a failure) says to wait, this waits its turn and says so, up to
+    /// [`TRADE_QUEUE_MAX`]; nothing is sent while waiting, and `run` runs once (one search
+    /// and one fetch at most, never a retry). One check at a time, in press order.
+    async fn queued<'a>(
+        &'a self,
+        run: BoxFuture<'a, Result<Quote, Error>>,
+    ) -> Result<Quote, Error> {
+        // The caller holds its turn (`trade_queue`).
+        let started = Instant::now();
+        let mut waited = false;
+        loop {
+            let wait = self.rare.ready_in();
+            if wait.is_zero() || started.elapsed() + wait > TRADE_QUEUE_MAX {
+                break;
+            }
+            let secs = wait.as_secs_f64().ceil() as u64;
+            log::info!("trade: waiting {secs}s for the rate limit");
+            self.tell_wait(secs);
+            waited = true;
+            tokio::time::sleep(wait).await;
+        }
+        if waited {
+            self.tell_wait(0);
+        }
+        run.await
     }
 
     /// Sets the league to price in (`None` or blank = poe2scout's current league). Takes
@@ -756,7 +865,16 @@ impl Pricer {
     /// per source fetched, with its count or its failure. `Ok` with the list when at least
     /// one source answered (worth saving); `Err` when none did, the last list kept.
     pub async fn refresh_leagues(&self, with_trade: bool) -> Result<Vec<LeagueInfo>, Error> {
+        let asked = Instant::now();
         let _one = self.leagues_lock.lock().await;
+        // A refresh that ran while this one waited (two callers at once: the game starting
+        // and Settings opening) already has the answer: no second round of requests.
+        {
+            let state = lock(&self.leagues);
+            if state.refreshed_at.is_some_and(|at| at >= asked) && !state.merged.is_empty() {
+                return Ok(infos(state.merged.clone()));
+            }
+        }
         if with_trade {
             match self.rare.leagues().await {
                 Ok(list) => {
@@ -796,8 +914,8 @@ impl Pricer {
         ),
         Error,
     > {
-        let ninja = self.ninja.leagues().await;
-        let scout = self.scout.leagues().await;
+        // Both at once: a poe.ninja that does not answer never adds its wait to poe2scout's.
+        let (ninja, scout) = tokio::join!(self.ninja.leagues(), self.scout.leagues());
         match &scout {
             Ok(list) => log::info!("league list from poe2scout: {} leagues", list.len()),
             Err(e) => log::warn!("league list from poe2scout failed: {e}"),
@@ -993,6 +1111,9 @@ impl Pricer {
 
     /// Price of a normal, magic or rare item from the rare source (one search and one
     /// fetch at most). The poe2scout snapshot, when available, converts currencies.
+    /// The same item (same text, options and league) is searched once per session: pressed
+    /// again, the first answer (a quote, or no listings) comes back without a request.
+    /// Behind the rate limit it waits its turn ([`Pricer::queued`]) instead of failing.
     pub async fn price_rare(&self, item: &Item, options: RareOptions) -> Result<Quote, Error> {
         if !matches!(
             item.rarity,
@@ -1000,7 +1121,29 @@ impl Pricer {
         ) {
             return Err(Error::NotTradeable);
         }
-        self.rare_quote(RareSearch::Item(item), options).await
+        // The parsed item stands for its text: every line, value and property is in it.
+        let text = serde_json::to_string(item).unwrap_or_default();
+        let key = item_key(&text, options, self.target_league().as_deref());
+        if let Some(found) = lock(&self.item_results).get(&key).cloned() {
+            return found.into_result();
+        }
+        // In press order; a press of the same item that waited behind this one's search is
+        // answered from its result, not searched again.
+        let _turn = self.trade_queue.lock().await;
+        if let Some(found) = lock(&self.item_results).get(&key).cloned() {
+            return found.into_result();
+        }
+        let result = self
+            .queued(Box::pin(self.rare_quote(RareSearch::Item(item), options)))
+            .await;
+        if let Some(found) = ItemResult::of(&result) {
+            let mut results = lock(&self.item_results);
+            if results.len() >= ITEM_RESULTS_CAP {
+                results.clear();
+            }
+            results.insert(key, found);
+        }
+        result
     }
 
     /// Price of a base with `item`'s fractured mod (base type, the mod in the trade
@@ -1068,7 +1211,7 @@ impl Pricer {
         ) {
             return Err(Error::NotTradeable);
         }
-        self.rare.filters(item, options.clamped()).await
+        self.rare.editable_filters(item, options.clamped()).await
     }
 
     /// The listings of the item's default search, or of the filters the player edited:
@@ -1546,6 +1689,146 @@ mod tests {
             }
         }
         Pricer::with_rare_source(config, Box::new(Shared(rare)))
+    }
+
+    /// Answers from a script (one entry per request), counting the requests.
+    struct Scripted {
+        answers: std::sync::Mutex<std::collections::VecDeque<Result<Quote, Error>>>,
+        asked: std::sync::atomic::AtomicUsize,
+        /// What `ready_in` answers, one per call (then zero).
+        ready: std::sync::Mutex<std::collections::VecDeque<Duration>>,
+    }
+
+    impl RarePriceSource for std::sync::Arc<Scripted> {
+        fn quote<'a>(&'a self, _req: RareRequest<'a>) -> BoxFuture<'a, Result<Quote, Error>> {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let next = self.answers.lock().unwrap().pop_front();
+            Box::pin(async move { next.unwrap_or(Err(Error::NoListings)) })
+        }
+        fn warm_up(&self) -> BoxFuture<'_, Result<(), Error>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn ready_in(&self) -> Duration {
+            self.ready
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Duration::ZERO)
+        }
+    }
+
+    fn scripted(answers: Vec<Result<Quote, Error>>) -> std::sync::Arc<Scripted> {
+        std::sync::Arc::new(Scripted {
+            answers: std::sync::Mutex::new(answers.into()),
+            asked: std::sync::atomic::AtomicUsize::new(0),
+            ready: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        })
+    }
+
+    fn scripted_pricer(source: &std::sync::Arc<Scripted>) -> Pricer {
+        let config = Config {
+            league: Some("Standard".into()),
+            scout_url: test_server::closed_url(),
+            ..Config::default()
+        };
+        Pricer::with_rare_source(config, Box::new(source.clone()))
+    }
+
+    const EQUIPPED: &str = "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n+30 to maximum Life";
+
+    /// B3 of the 1.0.2 QA: F2 over the same equipped item searches once per session.
+    #[tokio::test]
+    async fn the_same_item_is_searched_once_per_session() {
+        let source = scripted(vec![Err(Error::NoListings)]);
+        let pricer = scripted_pricer(&source);
+        let ring = item(EQUIPPED);
+        for _ in 0..5 {
+            assert!(matches!(
+                pricer.price_rare(&ring, RareOptions::default()).await,
+                Err(Error::NoListings)
+            ));
+        }
+        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Two presses at once of a new item: the second waits its turn and reuses the first.
+        let other = item(&EQUIPPED.replace("+30", "+31"));
+        let (a, b) = tokio::join!(
+            pricer.price_rare(&other, RareOptions::default()),
+            pricer.price_rare(&other, RareOptions::default())
+        );
+        assert!(matches!(
+            (a, b),
+            (Err(Error::NoListings), Err(Error::NoListings))
+        ));
+        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // Another league is another search.
+        pricer.set_league(Some("Hardcore".into()));
+        let _ = pricer.price_rare(&ring, RareOptions::default()).await;
+        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    /// B3: a check behind the rate limit waits (and says how long) instead of failing; an
+    /// outage is never kept as the item's answer.
+    #[tokio::test]
+    async fn a_rate_limited_check_waits_its_turn_and_says_so() {
+        let quote = || Quote {
+            icon: None,
+            fetched_at: None,
+            ninja_unreachable: false,
+            ninja_pair: None,
+            samples: Vec::new(),
+            source: "fake".into(),
+            source_url: None,
+            league: "Standard".into(),
+            value: 3.0,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            volume: None,
+            skipped_mods: Vec::new(),
+            filters: None,
+        };
+        let source = scripted(vec![Ok(quote())]);
+        source
+            .ready
+            .lock()
+            .unwrap()
+            .push_back(Duration::from_millis(300));
+        let pricer = scripted_pricer(&source);
+        let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = told.clone();
+        pricer.on_trade_wait(move |s| seen.lock().unwrap().push(s));
+        let q = pricer
+            .price_rare(&item(EQUIPPED), RareOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(q.value, 3.0);
+        assert_eq!(*told.lock().unwrap(), vec![1, 0]);
+        // One search for the press: waiting sent nothing.
+        assert_eq!(source.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // A wait longer than the queue allows is told as the error it is, and not kept.
+        let source = scripted(vec![
+            Err(Error::RateLimited { wait_secs: 600 }),
+            Ok(quote()),
+        ]);
+        source
+            .ready
+            .lock()
+            .unwrap()
+            .push_back(Duration::from_secs(600));
+        let pricer = scripted_pricer(&source);
+        assert!(matches!(
+            pricer
+                .price_rare(&item(EQUIPPED), RareOptions::default())
+                .await,
+            Err(Error::RateLimited { wait_secs: 600 })
+        ));
+        assert!(
+            pricer
+                .price_rare(&item(EQUIPPED), RareOptions::default())
+                .await
+                .is_ok()
+        );
     }
 
     fn fake_rare() -> std::sync::Arc<FakeRare> {

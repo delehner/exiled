@@ -149,6 +149,17 @@ impl StatIndex {
     /// searched within ±`range_pct`; item level, quality and corrupted off. Errors when
     /// the item has mods but none of them match.
     pub(crate) fn filters(&self, item: &Item, options: RareOptions) -> Result<Search, Error> {
+        self.search(item, options, false)
+    }
+
+    /// [`StatIndex::filters`] for the player to edit: the search can always be edited
+    /// (R-F2-005), so an item whose mods all fail to match still gets one, by its base type
+    /// and category with no stat, and the mods left out in `skipped`. Never used to price.
+    pub(crate) fn editable(&self, item: &Item, options: RareOptions) -> Result<Search, Error> {
+        self.search(item, options, true)
+    }
+
+    fn search(&self, item: &Item, options: RareOptions, editable: bool) -> Result<Search, Error> {
         let category = category(item.item_class.as_deref());
         let local = Local::of(category);
 
@@ -203,7 +214,8 @@ impl StatIndex {
         }
 
         // A unique is found by its name, so none of its lines matching is no reason to fail.
-        if lines > 0 && pseudo.is_empty() && stats.is_empty() && !unique {
+        let unmatched = lines > 0 && pseudo.is_empty() && stats.is_empty() && !unique;
+        if unmatched && !editable {
             return Err(Error::NoMatchingMods { skipped });
         }
 
@@ -280,6 +292,7 @@ impl StatIndex {
                 // category and mods. A magic base is only searched once known: from simple
                 // text without the base list its line still carries the affix names.
                 base_type: ((lines == 0
+                    || unmatched
                     || unique
                     || (typed_by_base(category)
                         && matches!(item.rarity, Rarity::Normal | Rarity::Magic)))
@@ -1196,6 +1209,25 @@ mod tests {
             vec!["Grants a made up bonus of 3".to_string()]
         );
         assert_eq!(filters(&built).len(), 1);
+    }
+
+    /// R-F2-005: the search can always be edited, even when no mod matched a trade stat.
+    #[test]
+    fn all_lines_unknown_still_gives_an_editable_search() {
+        let item = with_mods("Rings", "Rare", "Grants a made up bonus of 3");
+        let built = index().editable(&item, RareOptions::default()).unwrap();
+        assert!(built.filters.stats.is_empty());
+        assert_eq!(
+            built.skipped,
+            vec!["Grants a made up bonus of 3".to_string()]
+        );
+        assert_eq!(built.filters.base_type, Some(item.base_type.clone()));
+        assert_eq!(built.filters.category.as_deref(), Some("accessory.ring"));
+        // Pricing still refuses it: a rare is never priced by its base alone.
+        assert!(matches!(
+            index().filters(&item, RareOptions::default()),
+            Err(Error::NoMatchingMods { .. })
+        ));
     }
 
     #[test]

@@ -48,7 +48,7 @@ Código: `src/lib/ConsentScreen.svelte`, `src/lib/consent.ts`
 #### Scenario: Primeira execução
 
 - **WHEN** o jogador abre o app pela primeira vez
-- **THEN** a tela de consentimento aparece com a telemetria desligada e a linha "só contagens e categorias, nunca nomes ou chat, para um servidor nos Estados Unidos, revogável em Ajustes › Privacidade", e nada é enviado até ele apertar "Aceitar tudo" ou "Salvar escolhas"
+- **THEN** a tela de consentimento aparece com a telemetria desligada e o texto "dados pseudônimos, ligados a um ID aleatório da instalação (Jogatina também a um ID aleatório por personagem), nunca aos seus nomes; cada tipo envia só o que “Escolher” lista; nunca nomes de conta ou de personagem, chat ou o que você digita; para um servidor nos Estados Unidos, revogável em Ajustes › Privacidade", e em “Escolher” cada tipo diz exatamente o que envia (B6 do QA 1.0.2), e nada é enviado até ele apertar "Aceitar tudo" ou "Salvar escolhas"
 
 #### Scenario: Escolher e salvar escolhas
 
