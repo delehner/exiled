@@ -1471,7 +1471,7 @@ export const ptBR: Catalog = {
   "gear.notEquipped": "Não salvo: aperte sobre este slot do equipamento (inventário aberto). Itens da bolsa nunca são salvos.",
   "gear.uncalibrated": "Não salvo: o exiled não sabe onde ficam os slots do equipamento. Calibre o inventário nas Configurações e aperte de novo.",
   "hub.gearSaved": "Salvo em {slot}",
-  "hub.gearNoCharacter": "Aguardando o personagem: escolha quem você está jogando (Qual personagem? ou Shift+F3) e ele é salvo na hora.",
+  "hub.gearNoCharacter": "Aguardando o personagem: escolha quem você está jogando (Qual personagem?) e ele é salvo na hora.",
   "gear.removeCaptured": "Remover item capturado",
   "gear.banner": "Captura ativa: o atalho Selecionar item agora preenche os slots.",
   "gear.bannerHide": "Esconder o overlay ({key}) cancela.",

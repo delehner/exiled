@@ -1471,7 +1471,7 @@ export const zhCN: Catalog = {
   "gear.notEquipped": "未保存：请在装备的这个栏位上按键（背包打开时）。背包里的物品永远不会保存。",
   "gear.uncalibrated": "未保存：exiled 不知道装备栏位的位置。请在设置中校准背包，然后再按一次。",
   "hub.gearSaved": "已保存到 {slot}",
-  "hub.gearNoCharacter": "等待选择角色：选择你正在玩的角色（哪个角色？或 Shift+F3），选择后即会保存。",
+  "hub.gearNoCharacter": "等待选择角色：选择你正在玩的角色（哪个角色？），选择后即会保存。",
   "gear.removeCaptured": "移除已保存的物品",
   "gear.banner": "装备记录已开启：选择物品快捷键现在会填入栏位。",
   "gear.bannerHide": "隐藏悬浮窗（{key}）即可取消。",

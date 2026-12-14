@@ -1471,7 +1471,7 @@ export const en = {
   "gear.notEquipped": "Not saved: press on this slot of the equipment (inventory open). Items in the bag are never saved.",
   "gear.uncalibrated": "Not saved: exiled can't tell where the equipment slots are. Calibrate the inventory in Settings, then press again.",
   "hub.gearSaved": "Saved in {slot}",
-  "hub.gearNoCharacter": "Waiting for the character: pick who you play (Which character? or Shift+F3) and it is saved then.",
+  "hub.gearNoCharacter": "Waiting for the character: pick who you play (Which character?) and it is saved then.",
   "gear.removeCaptured": "Remove captured item",
   "gear.banner": "Gear capture is on: the Select item hotkey now fills slots.",
   "gear.bannerHide": "Hiding the overlay ({key}) cancels it.",
