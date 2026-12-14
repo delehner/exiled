@@ -278,9 +278,11 @@ pub fn remember(
             slot.pob_name()
         ),
     }
-    // The item was copied from the panel: it is open, even when exiled missed its key or a
-    // zone line closed it after the open (change `independent-overlay-windows`).
-    if inv.watching.load(Ordering::SeqCst) {
+    // The item was copied from the panel just now: it is open, even when exiled missed its
+    // key or a zone line closed it after the open (change `independent-overlay-windows`).
+    // Only a press whose Ctrl+C changed the clipboard counts: text left over from an earlier
+    // copy says nothing about what is under the cursor.
+    if inv.watching.load(Ordering::SeqCst) && crate::capture::last_press_copied() {
         let change = lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now());
         if change == Change::Show {
             log::info!("inventory: panel open (an item was pressed on it)");

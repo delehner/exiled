@@ -21,7 +21,9 @@ export function mergeChanges<T>(current: T, base: T, next: T): T {
   for (const key of new Set([...Object.keys(base), ...Object.keys(next)])) {
     const b = base[key];
     const n = next[key];
-    if (same(b, n)) continue;
+    // A key the screen's copy lacks is not a change (JSON would drop it, and Rust would
+    // put back its default).
+    if (n === undefined || same(b, n)) continue;
     out[key] = plain(b) && plain(n) && plain(current[key]) ? mergeChanges(current[key], b, n) : n;
   }
   return out as T;

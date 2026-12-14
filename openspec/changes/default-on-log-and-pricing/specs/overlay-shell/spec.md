@@ -2,7 +2,7 @@
 
 ### Requirement: Padrões do 1.0.2 aplicados uma vez
 
-O `settings.json` SHALL gravar `defaults_version` (versão atual: 1). Um arquivo sem o campo, ou abaixo da versão atual, SHALL ter "Ler o log do jogo", "Ver o preço automaticamente" e "Precificar raros pelo site de trade" ligados uma vez ao carregar. Ele SHALL ser regravado na hora com a versão atual, e nenhum outro campo MUST mudar. Depois disso, a escolha do jogador MUST valer.
+O `settings.json` SHALL gravar `defaults_version` (versão atual: 1). Um arquivo sem o campo, ou abaixo da versão atual, SHALL ter "Ler o log do jogo", "Ver o preço automaticamente" e "Precificar raros pelo site de trade" ligados uma vez ao carregar. Ele SHALL ser regravado na hora com a versão atual. Nenhuma outra escolha do jogador MUST mudar; só a normalização que a carga já faz (atalhos, limites) é gravada junto. Depois disso, a escolha do jogador MUST valer.
 
 Código: `src-tauri/src/settings.rs` (`DEFAULTS_VERSION`, `migrate_defaults`, `load`, testes)
 

@@ -12,6 +12,7 @@
 //! vendor search hotkey (`vendor_hotkey.rs`), which sends Ctrl+F, Ctrl+A and Ctrl+V the same
 //! way.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::AppHandle;
@@ -58,40 +59,53 @@ pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<String> {
         log::debug!("price check pressed while another key press is running; ignored");
         return None;
     };
-    if copy_item {
-        copy_from_game();
-    }
+    let copied = copy_item && copy_from_game();
+    COPIED.store(copied, Ordering::SeqCst);
     // Exactly one clipboard read per key press.
     Some(app.clipboard().read_text().unwrap_or_default())
 }
 
+/// The last price-check press really copied from the game (its Ctrl+C changed the
+/// clipboard). False when the text read was left over from before (nothing under the cursor,
+/// the copy off, the game not in front), so it proves nothing about where the cursor is.
+static COPIED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the last [`item_text`] press copied fresh text from the game. Presses run one at
+/// a time (`INPUT`), so this is the press being handled.
+pub fn last_press_copied() -> bool {
+    COPIED.load(Ordering::SeqCst)
+}
+
 /// Sends one Ctrl+C to Path of Exile 2 if it is the foreground window, and waits for the
-/// clipboard to change. Without a change (nothing under the cursor, or the game ignored the
-/// input) the clipboard is read as it is, as in the two-key flow.
+/// clipboard to change; true when it changed. Without a change (nothing under the cursor, or
+/// the game ignored the input) the clipboard is read as it is, as in the two-key flow.
 #[cfg(windows)]
-fn copy_from_game() {
+fn copy_from_game() -> bool {
     if !win::game_is_foreground() {
         log::debug!("Path of Exile 2 is not the foreground window; reading the clipboard only");
-        return;
+        return false;
     }
     let before = win::clipboard_sequence();
     if let Err(e) = win::send_chord(b'C') {
         log::warn!("could not send Ctrl+C to the game: {e}");
-        return;
+        return false;
     }
     let start = std::time::Instant::now();
     while win::clipboard_sequence() == before {
         if start.elapsed() >= COPY_TIMEOUT {
             log::debug!("the clipboard did not change after Ctrl+C; reading it as it is");
-            return;
+            return false;
         }
         std::thread::sleep(COPY_POLL);
     }
+    true
 }
 
 /// Only Windows can send the copy: elsewhere the hotkey reads the clipboard only.
 #[cfg(not(windows))]
-fn copy_from_game() {}
+fn copy_from_game() -> bool {
+    false
+}
 
 /// Changes whenever anything writes the clipboard (not its content); 0 outside Windows.
 pub fn clipboard_sequence() -> u32 {
