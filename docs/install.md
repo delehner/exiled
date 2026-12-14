@@ -159,14 +159,14 @@ The **Settings** tab (or **Settings** in the tray menu) has six sections. **Rese
 - **League**: the league prices come from, picked from the list of leagues running now (from the trade site when trade is on, else poe.ninja and poe2scout; Standard and Hardcore last; refreshed when the game starts, every 30 minutes while it runs and when Settings open). **Current league** (default) follows the only league running: when a new league starts, exiled switches by itself within about 10 minutes, without a restart; with two leagues running at once (on 1.0 the Early Access league stays playable beside the new one), the trade site's newest (poe2scout's current one when trade is off; if poe2scout has no prices for it yet, currency and unique checks say so instead of showing another league's); Standard when only Standard and Hardcore are listed; a hardcore league only when nothing else is listed, and Settings says so. **Other…** takes any name typed as the trade site shows it: rare prices from the trade site use it right away, currency and unique prices come back once poe2scout has them.
 - **Language** (the overlay's) and **Game client language** (**Auto** detects it from the item text), **Currency** (the default unit for prices and budgets), **Text size** (90% to 130%) and **Start with Windows** (on by default).
 - **UI scale**: makes the overlay's text and controls bigger (90% to 150%, default 100%). Try 125% on 1440p and 150% on 4K.
-- **Read game log (Client.txt)**: off by default. See [Game log](#game-log).
+- **Read game log (Client.txt)**: on by default (since 1.0.2; an update from an older version turns it on once). See [Game log](#game-log).
 - **Client.txt path**: the path to `Client.txt`, used when the game log is on. Leave it empty to look in the default folders.
 
 **Hotkeys**
 
 - Each hotkey's key: Select item, show/hide overlay, click-through, switch character, vendor search, show/hide zone guide and show/hide equipped values. See [Hotkeys](#hotkeys).
-- **F2 opens**: **Mini badge** (default) or **Full overlay**: what the Select item hotkey shows. With the mini badge, currency and other stackables are priced on the press (poe2scout or poe.ninja, never the trade site); gear shows a price only with **Check the price automatically** on. A guided gear capture always uses the overlay.
-- **When I press the Select item hotkey**: by default the key only selects the item. Turn on, each on its own (all off by default): **Check the price automatically**, **Show the trade listings**, **Update Wealth when I select a currency**. Opening the craft guide is never one of them: it is always a click on the item view's **Craft guide** button. A rare's trade search happens on the press only with the price or the listings on.
+- **F2 opens**: **Mini badge** (default) or **Full overlay**: what the Select item hotkey shows. With the mini badge, currency and other stackables are priced on the press (poe2scout or poe.ninja, never the trade site); gear is priced on the press too while **Check the price automatically** is on (the default). A guided gear capture always uses the overlay.
+- **When I press the Select item hotkey**: by default the key selects the item and checks its price. **Check the price automatically** is on by default (since 1.0.2; an update from an older version turns it on once) and is the only way to stop the press from pricing; **Show the trade listings** and **Update Wealth when I select a currency** are off by default. Opening the craft guide is never one of them: it is always a click on the item view's **Craft guide** button. A rare's trade search happens on the press only with the price or the listings on.
 
 **In game**
 
@@ -176,7 +176,7 @@ The **Settings** tab (or **Settings** in the tray menu) has six sections. **Rese
 
 **Privacy** (every setting here that sends something says what and when)
 
-- **Price rares with the trade site**: off by default. Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited. Searches only happen when you click (**Price**, **Listings**, **Search again**, **Price this build**) or, if you turned it on in **When I press the Select item hotkey**, when you press the Select item hotkey; the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
+- **Price rares with the trade site**: on by default (since 1.0.2; an update from an older version turns it on once). Uses the Path of Exile 2 trade site's unofficial API, which is rate-limited: one search and one fetch per press, and exiled waits when the site asks it to. Searches happen when you press the Select item hotkey (while **Check the price automatically** is on) and when you click (**Price**, **Listings**, **Search again**, **Price this build**); the stat list is downloaded once when you turn it on ([ADR 0002](adr/0002-trade-api-optional.md)).
 - **Value range ±%**: how far each mod value can vary in the trade search (1 to 50, default 10).
 - **Copy the item for me**: on by default. See [Hotkeys](#hotkeys).
 - **Vendor search hotkey**: off by default. See [Hotkeys](#hotkeys).

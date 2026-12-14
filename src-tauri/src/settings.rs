@@ -9,12 +9,16 @@ const FILE: &str = "settings.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Price normal/magic/rare items with the PoE 2 trade API. Off by default (ADR 0002).
+    /// Price normal/magic/rare (and unique) items with the PoE 2 trade API: one search and
+    /// one fetch per press, behind the trade client's rate limits. On by default since 1.0.2
+    /// (change `default-on-log-and-pricing`); the player turns it off in Settings › Privacy.
     pub trade_enabled: bool,
     /// ± range around each mod value in trade searches, in percent (1..=50).
     pub trade_range_pct: u8,
-    /// Read the game log (`Client.txt`) for the current level and zone. Off by default:
-    /// the player turns it on knowing what is read (policy, CLAUDE.md).
+    /// Read the game log (`Client.txt`) for the current level and zone: opened read-only with
+    /// shared access, never copied, nothing from it leaves the machine (policy, CLAUDE.md).
+    /// On by default since 1.0.2 (change `default-on-log-and-pricing`); the settings say
+    /// what is read, and the player turns it off there.
     pub log_enabled: bool,
     /// `Client.txt` set by the player; `None` = look in the default Steam and standalone
     /// locations.
@@ -30,14 +34,14 @@ pub struct Settings {
     /// The overlay told the player once that "Copy the item for me" is on (shown after an
     /// update or a first install, until dismissed), so they know exiled presses Ctrl+C.
     pub copy_item_notice_seen: bool,
-    /// "When I press the price-check hotkey": by default the key only copies and selects
-    /// the item; each of these runs one more action on the press. All off by default,
-    /// also for installs from before them (the file has no such fields). None of them
-    /// takes the press away from the item view: the 1.0 `hotkey_open_craft` (open the
-    /// craft screen on the press) is gone, and a file that still has it loads with the
-    /// field ignored (change f2-item-overview).
+    /// "When I press the price-check hotkey": the key copies and selects the item and, by
+    /// default, checks its price; the other two run one more action on the press and are
+    /// off by default. None of them takes the press away from the item view: the 1.0
+    /// `hotkey_open_craft` (open the craft screen on the press) is gone, and a file that
+    /// still has it loads with the field ignored (change f2-item-overview).
     ///
-    /// Check the price (one trade search and fetch, or the poe2scout lookup).
+    /// Check the price (one trade search and fetch, or the poe2scout lookup). On by default
+    /// since 1.0.2 (change `default-on-log-and-pricing`).
     pub hotkey_check_price: bool,
     /// Show the trade listings (the same search as the price).
     pub hotkey_show_listings: bool,
@@ -84,6 +88,13 @@ pub struct Settings {
     /// defaults when loaded, unless the player changed them.
     #[serde(default = "legacy_defaults_version")]
     pub hotkey_defaults_version: u32,
+    /// Defaults version the rest of the settings were saved under ([`DEFAULTS_VERSION`]).
+    /// Missing = 0 (before 1.0.2): the file cannot tell a setting the player never touched
+    /// from one turned off, so loading it turns the game log and the automatic price check
+    /// (trade site included) on once ([`Settings::migrate_defaults`]); the file is written
+    /// back with the current version and the player's choices stand from then on.
+    #[serde(default)]
+    pub defaults_version: u32,
     /// The assistant's AI provider. The player's own key (BYOK) is kept in the OS keyring,
     /// never here.
     #[serde(deserialize_with = "provider_or_default")]
@@ -328,14 +339,14 @@ fn valid_model(model: &str) -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            trade_enabled: false,
+            trade_enabled: true,
             trade_range_pct: 10,
-            log_enabled: false,
+            log_enabled: true,
             log_path: None,
             league: None,
             copy_item: true,
             copy_item_notice_seen: false,
-            hotkey_check_price: false,
+            hotkey_check_price: true,
             hotkey_show_listings: false,
             hotkey_update_wealth: false,
             wealth_add_stacks: false,
@@ -349,6 +360,7 @@ impl Default for Settings {
             inventory_calibration: Vec::new(),
             hotkeys: hotkey::Hotkeys::default(),
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            defaults_version: DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
             assistant_model: DEFAULT_ASSISTANT_MODEL.to_string(),
             assistant_trade: false,
@@ -369,7 +381,32 @@ impl Default for Settings {
     }
 }
 
+/// The settings' defaults version ([`Settings::defaults_version`]): 1 = 1.0.2, the game log
+/// and the automatic price check (trade site included) on by default.
+pub const DEFAULTS_VERSION: u32 = 1;
+
 impl Settings {
+    /// Settings saved under an older defaults version get the new defaults once: before
+    /// 1.0.2 (version 0) the game log and the automatic price check were off by default, and
+    /// the file has no way to tell "never chosen" from "turned off", so they are turned on
+    /// (change `default-on-log-and-pricing`). The current version afterwards. `true` when it
+    /// changed something.
+    pub fn migrate_defaults(&mut self) -> bool {
+        if self.defaults_version >= DEFAULTS_VERSION {
+            return false;
+        }
+        let before = (
+            self.log_enabled,
+            self.hotkey_check_price,
+            self.trade_enabled,
+        );
+        self.log_enabled = true;
+        self.hotkey_check_price = true;
+        self.trade_enabled = true;
+        self.defaults_version = DEFAULTS_VERSION;
+        before != (true, true, true)
+    }
+
     /// The equipped values hotkey's change (change `gear-equipped-only`): the values flip,
     /// shown <-> hidden, and nothing else changes.
     pub fn with_gear_values_toggled(self) -> Self {
@@ -442,6 +479,8 @@ impl Settings {
             hotkeys: checked.hotkeys,
             // Hotkeys saved from the UI are the player's choice under the current defaults.
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            // So are the other settings: no migration turns them on again.
+            defaults_version: DEFAULTS_VERSION,
             ..self.validated()
         })
     }
@@ -449,7 +488,13 @@ impl Settings {
     /// [`Settings::validated`] for settings read from disk: hotkeys still on the defaults of
     /// an older version move to the current ones, then unusable ones go back to their
     /// defaults (or off). Each change is logged.
-    fn loaded(self) -> Self {
+    fn loaded(mut self) -> Self {
+        if self.migrate_defaults() {
+            log::info!(
+                "settings: 1.0.2 defaults applied once: game log, automatic price check and \
+                 trade pricing on"
+            );
+        }
         let migrated = self.hotkeys.migrate_defaults(self.hotkey_defaults_version);
         if migrated != self.hotkeys {
             log::info!(
@@ -474,15 +519,26 @@ pub fn path(config_dir: &Path) -> PathBuf {
     config_dir.join(FILE)
 }
 
-/// Reads the settings file; defaults when it is missing or unreadable.
+/// Reads the settings file; defaults when it is missing or unreadable. A file from before
+/// the current defaults version is written back once migrated
+/// ([`Settings::migrate_defaults`]), so the one-time change is never applied again over a
+/// choice the player makes later.
 pub fn load(file: &Path) -> Settings {
     match std::fs::read_to_string(file) {
-        Ok(text) => serde_json::from_str::<Settings>(&text)
-            .map(Settings::loaded)
-            .unwrap_or_else(|e| {
+        Ok(text) => match serde_json::from_str::<Settings>(&text) {
+            Ok(read) => {
+                let older = read.defaults_version < DEFAULTS_VERSION;
+                let loaded = read.loaded();
+                if older && let Err(e) = save(file, &loaded) {
+                    log::warn!("settings: could not save the migrated settings: {e}");
+                }
+                loaded
+            }
+            Err(e) => {
                 log::warn!("settings file is invalid, using defaults: {e}");
                 Settings::default()
-            }),
+            }
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
         Err(e) => {
             log::warn!("settings file unreadable, using defaults: {e}");
@@ -519,14 +575,14 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({
-                "trade_enabled": false,
+                "trade_enabled": true,
                 "trade_range_pct": 10,
-                "log_enabled": false,
+                "log_enabled": true,
                 "log_path": null,
                 "league": null,
                 "copy_item": true,
                 "copy_item_notice_seen": false,
-                "hotkey_check_price": false,
+                "hotkey_check_price": true,
                 "hotkey_show_listings": false,
                 "hotkey_update_wealth": false,
                 "wealth_add_stacks": false,
@@ -545,6 +601,7 @@ mod tests {
                     "zone_guide": "F7"
                 },
                 "hotkey_defaults_version": 2,
+                "defaults_version": 1,
                 "assistant_provider": "anthropic",
                 "assistant_model": "claude-sonnet-5-5",
                 "assistant_trade": false,
@@ -592,8 +649,12 @@ mod tests {
         assert!(s.copy_item);
         assert!(!s.copy_item_notice_seen, "the update shows the notice once");
         assert!(
-            !s.hotkey_check_price && !s.hotkey_show_listings && !s.hotkey_update_wealth,
-            "an old file gets the hotkey that only selects the item"
+            s.hotkey_check_price && !s.hotkey_show_listings && !s.hotkey_update_wealth,
+            "an old file gets the 1.0.2 defaults: the press checks the price, nothing more"
+        );
+        assert!(
+            s.log_enabled,
+            "an old file gets the game log on once (1.0.2)"
         );
         assert!(!s.vendor_hotkey, "the vendor hotkey is opt-in");
         assert_eq!(s.f2_opens, F2Opens::Mini, "an old file gets the mini HUD");
@@ -608,6 +669,83 @@ mod tests {
             "no telemetry field = off"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_from_before_1_0_2_gets_the_log_and_pricing_on_once() {
+        let dir = temp_dir("defaults-1-0-2");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Saved by 1.0.1: every field written, the three off (never chosen or turned off,
+        // the file cannot tell), no `defaults_version`.
+        std::fs::write(
+            &file,
+            r#"{"trade_enabled":false,"log_enabled":false,"hotkey_check_price":false,"copy_item":false,"hotkey_defaults_version":2}"#,
+        )
+        .unwrap();
+        let s = load(&file);
+        assert!(s.log_enabled && s.hotkey_check_price && s.trade_enabled);
+        assert!(!s.copy_item, "only the three migrated settings change");
+        assert_eq!(s.defaults_version, DEFAULTS_VERSION);
+        // Written back at once: the next start does not migrate again.
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"defaults_version\": 1"), "{saved}");
+        // The player turns them off after the update: that choice stands.
+        let off = Settings {
+            log_enabled: false,
+            hotkey_check_price: false,
+            trade_enabled: false,
+            ..s
+        }
+        .validated_from_ui()
+        .unwrap();
+        save(&file, &off).unwrap();
+        let again = load(&file);
+        assert!(!again.log_enabled && !again.hotkey_check_price && !again.trade_enabled);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_1_0_2_defaults_touch_only_their_own_fields() {
+        let dir = temp_dir("defaults-own-fields");
+        let file = path(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"inventory_key":"B","hotkeys":{"price_check":"Alt+S","toggle_overlay":"F3","click_through":"F4","vendor_search":"F6","gear_values":"F11","zone_guide":"F7"},"hotkey_defaults_version":2,"log_enabled":false,"show_gear_values":false,"f2_opens":"overlay"}"#,
+        )
+        .unwrap();
+        let first = load(&file);
+        assert_eq!(first.inventory_key, "B");
+        assert_eq!(first.hotkeys.price_check.as_deref(), Some("Alt+S"));
+        assert_eq!(first.hotkeys.gear_values.as_deref(), Some("F11"));
+        assert!(!first.show_gear_values);
+        assert_eq!(first.f2_opens, F2Opens::Overlay);
+        assert!(first.log_enabled && first.hotkey_check_price && first.trade_enabled);
+        // Idempotent: a restart (or a reinstall over the same file) changes nothing more.
+        let second = load(&file);
+        assert_eq!(first, second);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrate_defaults_runs_once_and_reports_a_change() {
+        let mut s = Settings {
+            defaults_version: 0,
+            log_enabled: false,
+            ..Settings::default()
+        };
+        assert!(s.migrate_defaults());
+        assert!(s.log_enabled);
+        s.log_enabled = false;
+        assert!(!s.migrate_defaults(), "already on the current version");
+        assert!(!s.log_enabled);
+        let mut on = Settings {
+            defaults_version: 0,
+            ..Settings::default()
+        };
+        assert!(!on.migrate_defaults(), "already on: nothing changed");
+        assert_eq!(on.defaults_version, DEFAULTS_VERSION);
     }
 
     #[test]
@@ -1020,6 +1158,7 @@ mod tests {
                 pick_character: Some("Shift+F4".into()),
             },
             hotkey_defaults_version: hotkey::DEFAULTS_VERSION,
+            defaults_version: DEFAULTS_VERSION,
             assistant_provider: AssistantProvider::Anthropic,
             assistant_model: "claude-haiku-5-5".into(),
             assistant_trade: true,
