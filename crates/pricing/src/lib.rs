@@ -1817,11 +1817,7 @@ mod tests {
             skipped_mods: Vec::new(),
             filters: None,
         };
-        // A machine up for less than 11 minutes cannot go that far back (Windows): skip.
-        let Some(eleven) = Instant::now().checked_sub(Duration::from_secs(11 * 60)) else {
-            return;
-        };
-        let ago = |secs| eleven + Duration::from_secs(11 * 60 - secs);
+        let ago = |secs| Instant::now() - Duration::from_secs(secs);
         let put = |key, secs, r| {
             lock(&pricer.item_results).insert(key, (ago(secs), r));
         };
