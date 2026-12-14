@@ -31,6 +31,7 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **Answering "Which character?" keeps your inventory icons:** the items you priced while exiled did not know the character yet are now that character's, instead of disappearing (and their equipped items are saved to it).
 - **One guide prompt at a time:** two guide checks running at the same moment could both show the same prompt, so ✓ or ✕ on the visible pill could act on the wrong one. They now run one after the other.
 - **Inventory icons drawn once per change:** the icons were redrawn twice in the same moment (the badge fading, then the price) and each draw wrote an info line to the log; an unchanged set is no longer redrawn and the line is debug only.
+- **Toasts are no longer cut off:** a hotkey toast in a longer language (Russian, Spanish, Portuguese) was cut with "…" in its small one-line window; the words now wrap in a larger box near the cursor.
 
 ## [1.0.1] - 2026-12-12
 

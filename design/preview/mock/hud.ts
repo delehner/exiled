@@ -102,5 +102,7 @@ const VIEWS: Record<string, HudView> = {
 };
 
 export function hudFixture(name: string | null, locale: string | null): HudShown {
+  // `toast:<kind>`: any hotkey toast (HudToast), to check every one fits its window.
+  if (name?.startsWith("toast:")) return { view: { kind: "toast", toast: name.slice(6) } as HudView, locale };
   return { view: VIEWS[name ?? "upgrade"] ?? VIEWS.upgrade, locale };
 }

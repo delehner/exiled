@@ -229,9 +229,13 @@
     animation: in var(--dur) ease-out;
     transition: opacity 0.25s ease-in;
   }
+  /* The toast: drawn at its own size in the top-left corner of its window (hud.rs
+     TOAST_BOX, the largest toast), its words wrapping instead of being cut (QA B12). */
   .toast {
-    width: 100vw;
-    height: 100vh;
+    display: inline-flex;
+    max-width: 100vw;
+    max-height: 100vh;
+    min-height: 40px;
     border: 1px solid var(--line-strong);
     box-shadow: var(--frame-sm);
   }
@@ -320,7 +324,7 @@
   }
   /* The toast: the overlay's undo toast (--toast-bg, a Lucide icon), compact. */
   .toast {
-    padding: 0 var(--gap-3);
+    padding: var(--gap-1) var(--gap-3);
     font-size: var(--hud-fs);
     background: var(--toast-bg);
     border-color: var(--amber-line);
@@ -338,9 +342,7 @@
     color: var(--good);
   }
   .toast .t {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
   .sr {
     position: absolute;
