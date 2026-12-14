@@ -27,7 +27,7 @@ Código: `src/lib/ItemHub.svelte`, `src/lib/itemHub.svelte.ts`
 - **WHEN** o jogador clica em "Ver preço" com o item só selecionado
 - **THEN** uma consulta é feita (uma busca e um fetch para um raro) e o preço aparece
 
-#### Scenario: Craftar
+#### Scenario: Guia de craft
 
 - **WHEN** o jogador clica em "Craftar" sobre um item raro
 - **THEN** a sub-tela de craft abre com o item checado como origem, sem busca no trade

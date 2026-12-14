@@ -23,9 +23,9 @@ Código: `src-tauri/src/lib.rs` (`price_check`, `spawn_price`), `src-tauri/src/c
 - **WHEN** o jogador aperta F2 sobre um anel raro numa instalação nova
 - **THEN** a tela do item (ou o selo) mostra o anel e o preço do trade, de uma busca e um fetch, sem outro clique
 
-#### Scenario: Aperto com o preço desligado
+#### Scenario: Aperto com tudo desligado
 
-- **WHEN** o jogador desligou "Ver o preço automaticamente" e aperta F2 sobre um anel raro
+- **WHEN** o jogador desligou "Ver o preço automaticamente" (e as outras ações do aperto) e aperta F2 sobre um anel raro
 - **THEN** a tela do item mostra o anel e os botões, nenhuma requisição vai ao trade ou ao poe2scout e o evento `check` é só `parsed` com `pricing` falso
 
 #### Scenario: Uma só tecla

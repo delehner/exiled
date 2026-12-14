@@ -362,7 +362,7 @@ Tests: `rust:crates/crafting/tests/flexible.rs::a_broader_target_is_never_more_e
 
 ### R-TEL-001
 Nothing is sent before the player's explicit click: installing is never consent; the first-run screen offers one-click "Aceitar tudo", plus "Escolher" and "Agora não"; telemetry and every sharing setting of the assistant are off until then.
-Source: Denilson 2026-11-30 ("Fazemos opcional"), 2026-12-14 ("deixe sempre tudo marcado como sim"), kept as one-click consent under the "law" exception of his rules (LGPD/GDPR: consent must be a click, never the install); his explicit confirmation is pending; change `one-click-consent`.
+Source: Denilson 2026-11-30 ("Fazemos opcional"), 2026-12-14 ("deixe sempre tudo marcado como sim"), confirmed by Denilson 2026-12-13 in a structured question ("Um clique, Aceitar tudo (Recomendado)"): one-click consent, never the install (LGPD/GDPR); change `one-click-consent` (archived 2026-12-13).
 Tests: `rust:crates/domain/src/telemetry.rs::off_by_default`, `rust:crates/domain/src/telemetry.rs::enabled_without_acceptance_sends_nothing`, `rust:crates/domain/src/telemetry.rs::accept_all_turns_on_every_offered_type_with_the_terms_version`, `rust:crates/domain/src/telemetry.rs::accepting_nothing_is_not_consent`, `rust:crates/telemetry/src/lib.rs::enabled_without_accepting_the_terms_sends_nothing`, `node:src/lib/consent.test.mjs::first run with telemetry off: asked`, `node:scripts/rules-guards.test.mjs::guard: installing is never consent; telemetry waits for the click`, `node:scripts/rules-guards.test.mjs::guard: telemetry and every assistant sharing setting are off by default`
 
 ### R-TEL-002

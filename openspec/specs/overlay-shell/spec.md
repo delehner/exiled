@@ -95,14 +95,24 @@ Código: `src-tauri/src/lib.rs` (`set_settings`, `warm_up_trade`), `src-tauri/sr
 
 ### Requirement: Painel de configurações
 
-O painel SHALL oferecer: preço de raros pelo trade (com nota de API não oficial), faixa ±%, liga (seletor com a lista de ligas e "Outra…"), ler o log do jogo (com nota do que é lido), caminho do `Client.txt`, os atalhos e "Copy the item for me" (com nota do Ctrl+C único). Uma falha ao salvar MUST restaurar os valores anteriores e mostrar o erro.
+O painel SHALL oferecer: trade, faixa ±%, liga, log do jogo, os atalhos, "Copy the item for me", "Vendor search hotkey" (desligada por padrão, com a tecla e a nota do que envia), "F2 abre" e "Ícones no inventário". Uma falha ao salvar MUST restaurar os valores anteriores e mostrar o erro.
 
-Código: `src/lib/SettingsPanel.svelte`, `src/lib/HotkeyField.svelte`, `src/lib/types.ts`
+Código: `src/lib/SettingsPanel.svelte`, `src-tauri/src/hud.rs` (`toast`), `src-tauri/src/lib.rs` (`set_settings`)
 
 #### Scenario: Salvamento recusado
 
 - **WHEN** o backend recusa a gravação
 - **THEN** o painel volta aos valores anteriores e mostra `Could not save settings: <motivo>`
+
+#### Scenario: Ligar o atalho do vendedor
+
+- **WHEN** o jogador marca "Vendor search hotkey"
+- **THEN** `vendor_hotkey` é salvo como verdadeiro e os atalhos são registrados de novo, com F6
+
+#### Scenario: Toast do aperto
+
+- **WHEN** o jogador aperta F6 e a busca é enviada, ou não há build, ou não há termos ligados, ou o envio falha
+- **THEN** o mini HUD mostra por 2–3 s, perto do cursor e sem tirar o foco do jogo, o toast que diz qual desses casos foi, e o overlay não abre
 
 ### Requirement: Aviso único do Copy the item for me
 
@@ -128,7 +138,7 @@ Código: `src/App.svelte` (`<footer>`), `README.md`
 
 ### Requirement: Rotas da UI
 
-A UI SHALL ser Svelte 5 sem SvelteKit. As rotas entre features SHALL ser definidas em `src/lib/nav.svelte.ts` (`price`, `build`, `guide`, `upgrades`, `craft`, `agent`, `settings`), e navegar MUST NOT disparar ação de servidor. Hoje o `App.svelte` ainda não lê `nav`: alterna price check, Build e configurações por flags.
+A UI SHALL ser Svelte 5 sem SvelteKit. As rotas entre features SHALL ser definidas em `src/lib/nav.svelte.ts` (`price`, `build`, `guide`, `upgrades`, `craft`, `wealth`, `agent`, `settings`), e navegar MUST NOT disparar ação de servidor. A rota `craft` SHALL ter aba própria na barra de abas e alvo opcional: sem alvo mostra a tela para escolher o que craftar, com alvo abre o plano.
 
 Código: `src/lib/nav.svelte.ts`, `src/App.svelte`
 
@@ -136,6 +146,11 @@ Código: `src/lib/nav.svelte.ts`, `src/App.svelte`
 
 - **WHEN** a visão Build está aberta e chega um evento `check`
 - **THEN** a visão Build fecha e o resultado do price check aparece
+
+#### Scenario: Aba Craft sem alvo
+
+- **WHEN** o jogador clica na aba Craft sem estar num plano
+- **THEN** a tela mostra as origens (último item checado, espaço da build, item personalizado) e nenhum plano roda até ele escolher
 
 ### Requirement: Identidade visual do site
 
@@ -800,3 +815,35 @@ Código: `DESIGN.md`, `scripts/design-lint.mjs`, `package.json`
 
 - **WHEN** uma tela da lista de exceções é corrigida e o achado some
 - **THEN** o `npm run check` falha pedindo para tirar a entrada da lista
+
+### Requirement: Primeira execução pergunta a telemetria numa tela própria
+
+Na primeira execução, o overlay SHALL mostrar a tela de consentimento de um clique (spec `usage-telemetry`, "Consentimento de um clique") sobre o conteúdo, no lugar da antiga pergunta no fim da tela, que MUST NOT existir mais. A resposta SHALL ser lembrada nesta máquina (uma resposta à pergunta antiga conta), e a telemetria SHALL continuar em Ajustes › Privacidade, com um toggle por tipo.
+
+Código: `src/App.svelte`, `src/lib/ConsentScreen.svelte`, `src/lib/consent.ts`
+
+#### Scenario: Ajustes depois do Agora não
+
+- **WHEN** o jogador aperta "Agora não" e abre Ajustes › Privacidade
+- **THEN** a telemetria aparece desligada, com o toggle que abre os termos com um toggle por tipo
+
+#### Scenario: Já respondeu a pergunta antiga
+
+- **WHEN** quem respondeu a pergunta antiga ("Agora não") atualiza para esta versão, com a telemetria desligada
+- **THEN** a tela de consentimento não aparece
+
+### Requirement: Padrões do 1.0.2 aplicados uma vez
+
+Um `settings.json` sem `defaults_version`, ou abaixo da versão atual (1), SHALL ter "Ler o log do jogo", "Ver o preço automaticamente" e "Precificar raros pelo site de trade" ligados uma vez ao carregar. Ele SHALL ser regravado na hora com a versão atual. Nenhuma outra escolha do jogador MUST mudar. Depois disso, a escolha do jogador MUST valer.
+
+Código: `src-tauri/src/settings.rs` (`migrate_defaults`)
+
+#### Scenario: Atualização do 1.0.1
+
+- **WHEN** o jogador atualiza do 1.0.1 com o log desligado, a tecla do inventário B e um atalho próprio
+- **THEN** o log e a checagem de preço ficam ligados, e a tecla B e o atalho continuam iguais
+
+#### Scenario: Desligar depois da atualização
+
+- **WHEN** depois da atualização o jogador desliga o log e reinicia o app
+- **THEN** o log continua desligado, também depois de reinstalar

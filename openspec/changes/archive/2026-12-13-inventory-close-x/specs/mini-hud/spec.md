@@ -43,7 +43,7 @@ Outros painéis (mapa, social, opções) abrem com teclas que o exiled não conh
 
 Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSpot`, `Grid::click_at`, `Grid::close_button_area`, `AWAY_FOR`, testes), `src-tauri/src/inventory.rs` (`on_key`, `on_click`, `on_log_events`, `watch_panel`, `reconcile`, `show`), `src-tauri/src/game_log.rs` (`pass_on`), `src/Hud.svelte`
 
-#### Scenario: Abrir e fechar com a tecla
+#### Scenario: Abrir e fechar
 
 - **WHEN** o jogador aperta B (sua tecla do inventário) com três itens lembrados e depois aperta B de novo
 - **THEN** os três ícones aparecem e depois somem
@@ -117,6 +117,16 @@ Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSp
 
 - **WHEN** o item lembrado não tem preço (busca falhou ou desligada) nem seta (sem build)
 - **THEN** a célula mostra um ponto neutro, para o jogador ver que o item foi lembrado
+
+#### Scenario: Estado fora de passo
+
+- **WHEN** o jogador fechou o inventário de um jeito que o exiled não vê (a tecla de outro painel) com os ícones visíveis
+- **THEN** os ícones só aparecem enquanto o cursor está sobre onde o painel estava, até o próximo clique ou tecla de fechar; Esc volta o estado para fechado
+
+#### Scenario: Esquiva com Espaço
+
+- **WHEN** o jogador aperta Espaço (a esquiva) com o inventário aberto e fora do chat
+- **THEN** o jogo fecha todos os painéis, o exiled considera o inventário fechado e os ícones somem (ADR 0015)
 
 ## ADDED Requirements
 
