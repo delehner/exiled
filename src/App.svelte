@@ -277,7 +277,7 @@
     const next = { ...settings, copy_item_notice_seen: true };
     settings = next;
     try {
-      settings = await saveSettings(base, next);
+      settings = (await saveSettings(base, next)) ?? settings;
     } catch (e) {
       console.warn("could not save the notice as seen", e);
     }
