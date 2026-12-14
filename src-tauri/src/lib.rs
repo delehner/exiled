@@ -1497,6 +1497,15 @@ fn price_check(app: &AppHandle) {
         }
     };
 
+    // A press in a gap between equipment slots goes to the slot next to it that the item
+    // fits (the default layout is an estimate).
+    let place = match place {
+        domain::inventory::PressPlace::Equipped { .. }
+        | domain::inventory::PressPlace::Elsewhere => {
+            inventory::press_place_for(spot, &state.settings().inventory_calibration, &item)
+        }
+        other => other,
+    };
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check_at(Some(item.clone()), place);
     let settings = state.settings();

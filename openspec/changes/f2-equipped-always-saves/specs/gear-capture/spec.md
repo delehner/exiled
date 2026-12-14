@@ -16,6 +16,11 @@ Código: `domain::inventory::press_place`, `domain::capture::route_press`
 - **WHEN** não há calibração para 2560x1440 e o jogador aperta F2 sobre o anel equipado, num lugar onde o layout padrão desenha o ícone do Anel 1
 - **THEN** o anel é salvo no Anel 1, como num inventário calibrado
 
+#### Scenario: Aperto no vão entre dois slots
+
+- **WHEN** sem calibração, o jogador aperta F2 sobre as luvas equipadas num ponto que fica no vão de poucos pixels entre o desenho do Anel 1 e o das luvas
+- **THEN** o aperto vale para o slot mais próximo em que a classe do item cabe (as luvas) e o item é salvo ali; um aperto longe de qualquer slot continua fora do equipamento
+
 #### Scenario: Célula da bolsa não é salva, mas é precificada
 
 - **WHEN** sem captura guiada, o jogador aperta F2 sobre um item numa célula da bolsa

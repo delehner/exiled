@@ -209,6 +209,26 @@ pub fn press_place(spot: Option<PressSpot>, calibrations: &[Calibration]) -> geo
     place
 }
 
+/// [`press_place`] once the press's `item` is known: a press in a gap between slots goes to
+/// the nearest slot the item's class fits (`domain::inventory::press_place_for`).
+pub fn press_place_for(
+    spot: Option<PressSpot>,
+    calibrations: &[Calibration],
+    item: &Item,
+) -> geo::PressPlace {
+    geo::press_place_for(
+        spot.map(|s| s.client),
+        spot.map(|s| s.cursor),
+        calibrations,
+        |slot| fits(slot, item),
+    )
+}
+
+/// Whether `item` can go in equipment slot `slot` (its class).
+fn fits(slot: EquipSlot, item: &Item) -> bool {
+    domain::capture::slot_fits(slot.pob_name(), item.item_class.as_deref())
+}
+
 /// The F2 press `id` read `item`: remembers it at the inventory cell or equipment slot under
 /// the cursor at the press (`spot`). Its arrow is computed from memory right after; its
 /// price and result come with the press's price lookup ([`set_price`], [`set_result`]).
@@ -233,7 +253,7 @@ pub fn remember(
         return;
     };
     let grid = geo::grid(spot.client, &settings.inventory_calibration);
-    let Some(place) = grid.place_at(spot.cursor.0, spot.cursor.1) else {
+    let Some(place) = grid.place_for(spot.cursor.0, spot.cursor.1, |slot| fits(slot, item)) else {
         // Where it was, relative to the client area, so a layout or calibration that does
         // not line up shows in the log.
         log::info!(

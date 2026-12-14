@@ -2,6 +2,7 @@
 
 - [x] 1.1 `press_place` com a calibração do tamanho ou o layout padrão; testes (2560x1440 e 1920x1080 sem calibração, calibração de outro tamanho, jogo fora de foco)
 - [x] 1.2 `ProfileStore::last_active` e `save_target`; `save_pressed` no ativo, senão no último ativo, senão no único perfil, sem ativar ninguém; testes (log em dúvida, perfil único, ambíguo, perfil esquecido)
+- [x] 1.3 Aperto no vão entre slots vai para o slot vizinho em que o item cabe (`Grid::place_for`, `SNAP`); testes com os apertos reais em 2560x1440
 
 ## 2. App
 

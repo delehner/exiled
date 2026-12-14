@@ -245,6 +245,12 @@ const SLOTS: [(EquipSlot, [f64; 4]); 15] = [
     (EquipSlot::Charm3, [6.40, -2.11, 1.00, 1.04]),
 ];
 
+/// How far (in cells) a press in a gap between equipment slots may be from the slot it is
+/// taken for ([`Grid::place_for`]): the widest gap a real press fell in at 2560x1440 was
+/// 0.29 cell; the gaps between slots are at least 0.15 cell, so a press is never taken for a
+/// slot it is not next to.
+pub const SNAP: f64 = 0.35;
+
 /// The equipment panel's top edge, in cells above the grid.
 const EQUIPMENT_TOP: f64 = -9.65;
 /// The panel's header (its title and close button) above the equipment, up to the client
@@ -351,11 +357,40 @@ impl Grid {
             .find(|s| self.slot_area(*s).contains(x, y))
     }
 
-    /// The cell or the equipment slot under the screen point (`x`, `y`).
+    /// The cell or the equipment slot under the screen point (`x`, `y`): see
+    /// [`Grid::place_for`], with any slot.
     pub fn place_at(&self, x: f64, y: f64) -> Option<Place> {
-        self.cell_at(x, y)
-            .map(Place::Cell)
-            .or_else(|| self.slot_at(x, y).map(|slot| Place::Slot { slot }))
+        self.place_for(x, y, |_| true)
+    }
+
+    /// The cell or the equipment slot under the screen point (`x`, `y`). A point in the
+    /// equipment area but in a gap between slots (the layout is an estimate: real presses
+    /// on the belt, a ring or the gloves landed a few pixels outside) goes to the nearest
+    /// slot within [`SNAP`] of a cell that `fits` (the pressed item's class, when known), so
+    /// an F2 on an equipped item is never "off the grid" for a gap.
+    pub fn place_for(&self, x: f64, y: f64, fits: impl Fn(EquipSlot) -> bool) -> Option<Place> {
+        if let Some(cell) = self.cell_at(x, y) {
+            return Some(Place::Cell(cell));
+        }
+        if let Some(slot) = self.slot_at(x, y) {
+            return Some(Place::Slot { slot });
+        }
+        if !self.icons_area().contains(x, y) {
+            return None;
+        }
+        let gap = |slot: EquipSlot| {
+            let a = self.slot_area(slot);
+            let dx = (a.left - x).max(x - (a.left + a.width)).max(0.0) / self.cell_width;
+            let dy = (a.top - y).max(y - (a.top + a.height)).max(0.0) / self.cell_height;
+            dx.hypot(dy)
+        };
+        EquipSlot::ALL
+            .into_iter()
+            .filter(|s| fits(*s))
+            .map(|s| (gap(s), s))
+            .filter(|(d, _)| *d <= SNAP)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, slot)| Place::Slot { slot })
     }
 
     /// Where a place is on the screen.
@@ -464,11 +499,22 @@ pub fn press_place(
     cursor: Option<(f64, f64)>,
     calibrations: &[Calibration],
 ) -> PressPlace {
+    press_place_for(client, cursor, calibrations, |_| true)
+}
+
+/// [`press_place`] for an item that `fits` some slots only (its class): a press in a gap
+/// goes to the nearest slot it fits ([`Grid::place_for`]).
+pub fn press_place_for(
+    client: Option<ScreenRect>,
+    cursor: Option<(f64, f64)>,
+    calibrations: &[Calibration],
+    fits: impl Fn(EquipSlot) -> bool,
+) -> PressPlace {
     let (Some(client), Some((x, y))) = (client, cursor) else {
         return PressPlace::Unknown;
     };
     let grid = grid(client, calibrations);
-    match grid.place_at(x, y) {
+    match grid.place_for(x, y, fits) {
         Some(Place::Slot { slot }) => PressPlace::Equipped { slot },
         Some(Place::Cell(_)) => PressPlace::Bag,
         None => PressPlace::Elsewhere,
@@ -1469,6 +1515,76 @@ mod tests {
             PressPlace::Elsewhere
         );
         assert_eq!(PressPlace::Bag.equipped(), None);
+    }
+
+    #[test]
+    fn presses_in_the_gaps_of_the_default_layout_find_the_slot_next_to_them() {
+        // Real F2 presses at 2560x1440 (client pixels, no calibration) that were "off the
+        // grid and the equipment" before: each lands in a gap next to an equipped item.
+        let c = client(2560, 1440);
+        let presses = [
+            (2016.0, 421.0),
+            (1982.0, 434.0),
+            (2115.0, 609.0),
+            (2137.0, 593.0),
+        ];
+        for p in presses {
+            assert!(
+                matches!(
+                    press_place(Some(c), Some(p), &[]),
+                    PressPlace::Equipped { .. }
+                ),
+                "{p:?}"
+            );
+        }
+        // Below the belt, above the charms: the belt.
+        assert_eq!(
+            press_place(Some(c), Some((2137.0, 593.0)), &[]),
+            PressPlace::Equipped {
+                slot: EquipSlot::Belt
+            }
+        );
+        // Between the ring and the gloves: the one the pressed item fits.
+        let gloves = |s: EquipSlot| s == EquipSlot::Gloves;
+        let ring = |s: EquipSlot| s == EquipSlot::Ring1;
+        for p in [(2016.0, 421.0), (1982.0, 434.0)] {
+            assert_eq!(
+                press_place_for(Some(c), Some(p), &[], gloves),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Gloves
+                },
+                "{p:?}"
+            );
+            assert_eq!(
+                press_place_for(Some(c), Some(p), &[], ring),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Ring1
+                },
+                "{p:?}"
+            );
+        }
+        // Far from every slot (the panel's frame, the stash side): still nothing.
+        let g = default_grid(c);
+        let frame = (g.left - 0.6 * g.cell_width, g.top - 5.0 * g.cell_height);
+        assert_eq!(
+            press_place(Some(c), Some(frame), &[]),
+            PressPlace::Elsewhere
+        );
+        assert_eq!(
+            press_place(Some(c), Some((300.0, 500.0)), &[]),
+            PressPlace::Elsewhere
+        );
+        // The slots never overlap: a press on a slot is that slot, never a neighbour.
+        for a in EquipSlot::ALL {
+            for b in EquipSlot::ALL.into_iter().filter(|b| *b != a) {
+                let (ra, rb) = (g.slot_area(a), g.slot_area(b));
+                let overlap = ra.left < rb.left + rb.width
+                    && rb.left < ra.left + ra.width
+                    && ra.top < rb.top + rb.height
+                    && rb.top < ra.top + ra.height;
+                assert!(!overlap, "{a:?} {b:?}");
+            }
+        }
     }
 
     #[test]

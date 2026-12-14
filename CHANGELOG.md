@@ -27,6 +27,7 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **Every in-game window is independent:** the guide window (the map guide too), the inventory price icons, the F2 badge, the toasts, the "Which character?" question and the overlay each open and close on their own and can all be on screen together; opening one no longer hides or blocks another.
 - **One price badge per item:** pressing Select item on an item of your equipment or inventory with the price icons on screen showed two badges on it (the F2 badge and its inventory icon, same price). The item's icon now waits for the F2 badge to go; the other icons stay.
 - **Select item on an equipped item always saves it to your equipment again:** it no longer needs an inventory calibration (the default layout the price icons use is enough; calibrating only refines it), and after a new login, before exiled knows who plays, the item goes to the character you played last (or your only one). Only with several characters and none chosen before does it wait (up to 10 minutes, with its price) until a character is picked or confirmed by the game log, and it is saved then.
+- **No more "off the grid" on the belt, a ring or the gloves:** a Select item press a few pixels outside where exiled draws an equipment slot (between the ring and the gloves, under the belt) now counts for the slot next to it that the item fits.
 
 ## [1.0.1] - 2026-12-12
 
