@@ -26,6 +26,18 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **Inventory prices come back on their own:** pressing Select item on an item of your inventory or equipment now tells exiled the inventory is open, so the prices show even if exiled missed the key. Changing the inventory key while the inventory is open no longer swaps open and closed.
 - **Every in-game window is independent:** the guide window (the map guide too), the inventory price icons, the F2 badge, the toasts, the "Which character?" question and the overlay each open and close on their own and can all be on screen together; opening one no longer hides or blocks another.
 - **One price badge per item:** pressing Select item on an item of your equipment or inventory with the price icons on screen showed two badges on it (the F2 badge and its inventory icon, same price). The item's icon now waits for the F2 badge to go; the other icons stay.
+- **F2 over your gear no longer runs into the trade rate limit:** the same item is searched once per session (pressed again, the first answer comes back with no request), and a press behind the trade site's rate limit waits its turn and says "Waiting for the trade rate limit: N s" (on the F2 badge too) instead of failing. Every press still checks the price.
+- **League list:** concurrent lookups share one request, a failing league list backs off (up to 6 hours) instead of being asked on every lookup, and the two price sites are asked at the same time.
+- **Price search with no recognized mod:** when none of an item's lines match a trade stat, the editable search (base type) still opens, so you can pick the filters yourself, instead of a dead end.
+- **A build of another league is never shown:** a character of the same name in another league no longer shows the imported build, the guide marks or the build cost of the other one. Build guide marks are now saved per character and league (marks saved before are kept for the character in play).
+- **Settings saves in a row:** quickly changing two settings no longer lets the older save overwrite the newer one.
+- **The consent screen keeps the keyboard:** Tab stays inside it, and the overlay behind it can no longer be reached.
+- **Character tab:** when the gear cannot be read, it says so (timed out or failed) with a "Try again" button instead of staying empty.
+- **Translated messages:** build cost and craft errors, and the craft money lines, now follow the overlay language.
+- **Inventory icons:** an inventory with no priced item now hides the icons left from before; after the inventory key changes, the key alone no longer toggles the icons the wrong way until exiled sees the panel close.
+- **The F2 badge no longer makes the overlay take the focus** when it was opened without it.
+- **Consent text says exactly what is sent:** pseudonymous data (a random install ID, plus a random ID per character for Gameplay), never names, chat or what you type, and for each kind the exact list of what it sends, in all seven languages.
+- **Texts:** the trade note in Settings points to Settings › Hotkeys; the guide reminders and map notes are translated to every overlay language; the Settings tabs fit in every language (Russian included) without cutting words.
 
 ## [1.0.1] - 2026-12-12
 
