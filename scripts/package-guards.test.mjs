@@ -28,7 +28,8 @@ test("price_check gates the gear save by the panel", () => {
   const save = check.indexOf("state.gear.save_pressed(");
   assert.ok(gate >= 0 && gate < save, "gear_place runs before save_pressed");
   const inv = fnBody(read("src-tauri/src/inventory.rs"), "pub fn gear_place(");
-  assert.match(inv, /lock\(&inv\.panel\)\.is_open\(\)/);
+  // Only a tracked panel (inventory icons on, a key watched) gates; untracked, it always saves.
+  assert.match(inv, /\.is_none_or\(\|inv\| !inv\.watching\.load\(Ordering::SeqCst\) \|\| lock\(&inv\.panel\)\.is_open\(\)\)/);
   assert.match(inv, /geo::gear_place\(/);
 });
 

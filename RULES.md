@@ -217,9 +217,9 @@ Source: Denilson 2026-12-14 ("ele fica com dois ícones em cima!!! arruma esse b
 Tests: `rust:crates/domain/src/inventory.rs::an_item_priced_by_the_badge_on_screen_gets_one_pill_not_two`, `node:scripts/rules-guards.test.mjs::guard: the inventory icons are drawn through domain::inventory::drawn with the badge on screen`, `rust:crates/domain/src/inventory.rs::a_press_replaces_the_cell_and_the_same_item_elsewhere`, `rust:crates/domain/src/inventory.rs::an_equipped_item_leaves_its_old_cell`, `rust:crates/domain/src/hud_windows.rs::the_same_icons_at_the_same_place_are_drawn_once`
 
 ### R-INV-012
-An equipped press is saved as gear only while the panel is believed open, or when this press's own Ctrl+C copied the item from a cell or a slot itself; something copyable in the game world where the closed panel would be is never saved as gear (only priced).
-Source: coordinator decision for 1.0.2 (2026-12-14), from QA S1 and R-INV-001/R-INV-009.
-Tests: `rust:crates/domain/src/inventory.rs::rule_gear_is_saved_only_with_the_panel_open_or_proven_open`, `rust:crates/domain/src/inventory.rs::only_a_press_on_a_cell_or_a_slot_proves_the_panel_open`
+With the inventory panel tracked (inventory icons on), an equipped press is saved as gear only while the panel is believed open, or when this press's own Ctrl+C copied the item from a cell or a slot itself; something copyable in the game world where the closed panel would be is never saved as gear (only priced). With the icons off, exiled knows nothing of the panel and an equipped press always saves.
+Source: Denilson 2026-12-14 ("Autorizo a trava (Recomendado)"), from QA S1 and R-INV-001/R-INV-009.
+Tests: `rust:crates/domain/src/inventory.rs::rule_gear_is_saved_only_with_the_panel_open_or_proven_open`, `rust:crates/domain/src/inventory.rs::only_a_press_on_a_cell_or_a_slot_proves_the_panel_open`, `node:scripts/package-guards.test.mjs::price_check gates the gear save by the panel`
 
 ## Game log and characters
 
