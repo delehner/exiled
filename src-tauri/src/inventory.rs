@@ -240,7 +240,8 @@ pub fn press_place_for(
 }
 
 /// `place` for saving gear, gated by the panel (R-INV-012, `domain::inventory::gear_place`):
-/// an equipped press saves only while the panel is believed open, or when this press's own
+/// with the panel tracked (inventory icons on), an equipped press saves only while it is
+/// believed open, or when this press's own
 /// Ctrl+C (`copied`) copied the item from a cell or a slot itself; otherwise it is only
 /// priced, so something copyable in the game world where the closed panel would be is
 /// never saved as gear.
@@ -251,8 +252,10 @@ pub fn gear_place(
     place: geo::PressPlace,
     copied: bool,
 ) -> geo::PressPlace {
+    // Only a tracked panel can be believed closed: with the inventory icons off (no key
+    // watched) exiled knows nothing of the panel, and the press saves as before.
     let open = inventory(app)
-        .is_some_and(|inv| inv.watching.load(Ordering::SeqCst) && lock(&inv.panel).is_open());
+        .is_none_or(|inv| !inv.watching.load(Ordering::SeqCst) || lock(&inv.panel).is_open());
     let gated = geo::gear_place(
         place,
         spot.map(|s| s.client),

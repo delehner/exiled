@@ -1817,7 +1817,11 @@ mod tests {
             skipped_mods: Vec::new(),
             filters: None,
         };
-        let ago = |secs| Instant::now() - Duration::from_secs(secs);
+        // A machine up for less than 11 minutes cannot go that far back (Windows): skip.
+        let Some(eleven) = Instant::now().checked_sub(Duration::from_secs(11 * 60)) else {
+            return;
+        };
+        let ago = |secs| eleven + Duration::from_secs(11 * 60 - secs);
         let put = |key, secs, r| {
             lock(&pricer.item_results).insert(key, (ago(secs), r));
         };
@@ -1843,8 +1847,8 @@ mod tests {
         assert!(ItemResult::of(&Err(Error::RateLimited { wait_secs: 5 })).is_none());
     }
 
-    /// B3: a check behind the rate limit waits (and says how long) instead of failing; an
-    /// outage is never kept as the item's answer.
+    /// B3: a check behind the rate limit waits (and says how long) instead of failing; a rate
+    /// limit is never kept as the item's answer (an outage is, for 2 minutes).
     #[tokio::test]
     async fn a_rate_limited_check_waits_its_turn_and_says_so() {
         let quote = || Quote {

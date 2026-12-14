@@ -44,7 +44,7 @@ Código: `src-tauri/src/hud.rs` (`show_icons`)
 
 ### Requirement: Equipamento só com o painel aberto
 
-Um F2 sobre um item equipado SHALL salvá-lo como equipamento só com o painel tido como aberto, ou provado aberto por esse F2 (a própria cópia pegou o item de uma célula ou de um slot); senão o item é só precificado.
+Com o painel acompanhado (ícones do inventário ligados), um F2 sobre um item equipado SHALL salvá-lo como equipamento só com o painel tido como aberto, ou provado aberto por esse F2 (a própria cópia pegou o item de uma célula ou de um slot); senão o item é só precificado. Com os ícones desligados, o exiled não sabe do painel e o F2 salva como antes.
 
 Código: `domain::inventory` (`saves_gear`, `gear_place`), `src-tauri/src/inventory.rs` (`gear_place`)
 

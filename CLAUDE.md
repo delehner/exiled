@@ -18,7 +18,7 @@ What the app does is specified with [OpenSpec](https://github.com/Fission-AI/Ope
 [`RULES.md`](RULES.md) lists every rule Denilson has defined for exiled, each with the automated tests that enforce it. Read it before any task.
 
 - **No rule may be changed, weakened or removed without Denilson's explicit authorization**, never by an agent's deduction and never as a side effect of another change. Every commit that changes or removes a rule, or changes, turns off or removes a test RULES.md lists, carries the trailer `Rule-change-authorized-by: Denilson (YYYY-MM-DD: <short quote of his order>)`; CI (**Rules**, `rules.yml`, `scripts/check-rules.mjs`) fails without it.
-- **No change may ship if any rule test fails**, and no test build goes to Denilson without the rule suite green (`npm test`, `cargo test --workspace --exclude exiled`, the monkey test).
+- **No change may ship if any rule test fails**, and no test build goes to Denilson without the rule suite green (`npm test`, `cargo test --workspace --exclude exiled`, `cargo test -p exiled` on Windows CI, the monkey test).
 - **A new rule Denilson states goes into RULES.md with its test in the same PR** (a new `### R-<AREA>-<NNN>` entry, its source and a `Tests:` line). `node scripts/check-rules.mjs registry` checks that every rule has tests that exist.
 
 ## Non-negotiable (GGG third-party policy)
@@ -79,6 +79,7 @@ Read-only, always. Any change that breaks one of these is out of scope, no matte
 cargo fmt --all --check
 cargo clippy --workspace --exclude exiled --all-targets -- -D warnings
 cargo test --workspace --exclude exiled
+# Windows only (App: Build runs it): cargo test -p exiled
 npm run check && npm run build && npm test   # check includes the design lint (DESIGN.md)
 npx --yes @fission-ai/openspec@2.2.0 validate --all --strict --no-interactive
 ```
