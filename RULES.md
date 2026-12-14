@@ -303,9 +303,9 @@ Tests: `rust:crates/guide/src/active/screen.rs::two_pumps_at_once_run_one_after_
 ## Overlay windows
 
 ### R-WIN-001
-Every overlay window (badge, toast, inventory icons, guide, character question, main overlay) shows and hides on its own; none hides another.
-Source: Denilson 2026-12-13 ("Ideal seria que tudo fosse independente"); change `independent-overlay-windows`.
-Tests: `node:src/lib/hudWindows.test.mjs::the HUD windows are Rust's surfaces`, `node:src/lib/hudWindows.test.mjs::each HUD window is declared like the first one`, `rust:src-tauri/src/hud.rs::every_window_opens_and_closes_on_its_own`
+Every overlay window (badge, toast, inventory icons, guide, character question, main overlay) shows and hides on its own; none hides another, with one exception: the open main overlay (F3) hides the guide window, the "Which character?" question and the F2 badge, and the guide and the question come back when it closes; the toasts and the inventory icons stay independent of it.
+Source: Denilson 2026-12-13 ("Ideal seria que tudo fosse independente"); 2026-12-14 ("Autorizo a exceção (Recomendado)": overlay principal aberto esconde guia pequeno, pergunta e badge do F2); change `independent-overlay-windows`.
+Tests: `node:src/lib/hudWindows.test.mjs::the HUD windows are Rust's surfaces`, `node:src/lib/hudWindows.test.mjs::each HUD window is declared like the first one`, `rust:src-tauri/src/hud.rs::every_window_opens_and_closes_on_its_own`, `rust:crates/domain/src/hud_windows.rs::the_open_overlay_hides_the_badge_the_guide_and_the_question_only`, `rust:crates/domain/src/hud_windows.rs::the_guide_waits_for_the_overlay_and_the_question`, `node:scripts/package-guards.test.mjs::opening the overlay hides only the windows that give way to it`
 
 ### R-WIN-002
 The overlay follows the game: it shows only while the game runs, hides on minimize and brings back only what was showing, without focus.

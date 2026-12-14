@@ -38,3 +38,14 @@ test("the character question is logged once per login", () => {
   assert.match(src, /let already = hud::asks\(app, prompt\.id\);/);
   assert.match(src, /if !already \{\s*log::info!\("character: asked in game which character plays"\);/);
 });
+
+// R-WIN-001 (exception authorized 2026-12-14): opening the overlay hides exactly the windows
+// that give way to it (the F2 badge, the guide and the question, `domain::hud_windows`), never
+// the toasts or the inventory icons.
+test("opening the overlay hides only the windows that give way to it", () => {
+  const opened = fnBody(read("src-tauri/src/hud.rs"), "pub fn overlay_opened(app: &AppHandle) {");
+  assert.match(opened, /if !surface\.rules\(\)\.gives_way_to_overlay\(\) \{\s*continue;\s*\}/);
+  const rules = read("crates/domain/src/hud_windows.rs");
+  assert.match(rules, /matches!\(self, HudWindow::Badge \| HudWindow::Guide \| HudWindow::Pick\)/);
+  assert.match(read("src-tauri/src/overlay.rs"), /hud::overlay_opened\(/);
+});
