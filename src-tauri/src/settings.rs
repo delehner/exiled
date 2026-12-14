@@ -598,7 +598,22 @@ mod tests {
                     "click_through": "F4",
                     "vendor_search": "F6",
                     "gear_values": "F10",
-                    "zone_guide": "F7"
+                    "zone_guide": "F7",
+                    "pick_character": "Shift+F3"
+                },
+                "active_guide": {
+                    "enabled": true,
+                    "zone": true,
+                    "level": true,
+                    "reminders": true,
+                    "maps": true,
+                    "cooldown_secs": 90
+                },
+                "guide_window": {
+                    "layout": "horizontal",
+                    "horizontal": null,
+                    "vertical": null,
+                    "vertical_height": null
                 },
                 "hotkey_defaults_version": 2,
                 "defaults_version": 1,
