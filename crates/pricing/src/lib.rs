@@ -1843,8 +1843,8 @@ mod tests {
         assert!(ItemResult::of(&Err(Error::RateLimited { wait_secs: 5 })).is_none());
     }
 
-    /// B3: a check behind the rate limit waits (and says how long) instead of failing; a rate
-    /// limit is never kept as the item's answer (an outage is, for 2 minutes).
+    /// B3: a check behind the rate limit waits (and says how long) instead of failing; an
+    /// outage is never kept as the item's answer.
     #[tokio::test]
     async fn a_rate_limited_check_waits_its_turn_and_says_so() {
         let quote = || Quote {
