@@ -38,8 +38,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use guide::active::{
-    ActiveGuide, Body, CampaignView, Click, HighlightMarks, MarkStore, MemoryMarks, Pump, Signal,
-    Step,
+    ActiveGuide, Body, CampaignView, Click, HighlightMarks, MarkStore, MemoryMarks, Pump, PumpGate,
+    Signal, Step,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -208,6 +208,8 @@ struct Inner {
     pump: Pump,
     /// A retry is scheduled; another one is not needed.
     retrying: bool,
+    /// One pump at a time (`guide::active::PumpGate`).
+    gate: PumpGate,
     /// The character whose marks the guide holds (`None`: none known yet).
     character: Option<String>,
     /// `character` is only recognized by its zone after a login (change
@@ -228,6 +230,7 @@ impl Default for ActiveGuideState {
                 },
                 pump: Pump::default(),
                 retrying: false,
+                gate: PumpGate::default(),
                 character: None,
                 provisional: None,
             }),
@@ -553,6 +556,20 @@ fn pump(app: &AppHandle) {
     let Some(g) = guide_state(app) else {
         return;
     };
+    // One at a time: a call while one runs makes it run once more (QA B15: two pumps showed
+    // the same prompt twice, and the pill on screen and the pump disagreed).
+    if !g.lock().gate.enter() {
+        return;
+    }
+    loop {
+        pump_once(app, &g);
+        if !g.lock().gate.leave() {
+            break;
+        }
+    }
+}
+
+fn pump_once(app: &AppHandle, g: &ActiveGuideState) {
     if !crate::lifecycle::in_game(app) {
         return;
     }
