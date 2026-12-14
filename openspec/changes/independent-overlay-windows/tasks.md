@@ -6,6 +6,7 @@
 - [x] 1.4 `tauri.conf.json` e `capabilities/hud.json` com as janelas `hud-toast`, `hud-icons`, `hud-guide` e `hud-pick`
 - [x] 1.5 Uma pílula por item: o ícone do item do selo do F2 na tela espera o selo sumir (`domain::inventory::drawn`, `hud::badge_id`, `inventory::redraw`)
 - [x] 1.6 O overlay aberto esconde o selo, o guia e a pergunta (regra do 1.0.1, `domain::hud_windows`, `hud::overlay_opened`); o guia e a pergunta esperam o overlay fechar; "ver no guia" esconde a pílula
+- [x] 1.7 Trocar a tecla deixa o painel desconhecido até uma prova; o F2 salva equipamento só com o painel aberto ou provado aberto por ele (`domain::inventory::gear_place`, R-INV-012)
 
 ## 2. Página
 

@@ -42,6 +42,22 @@ Código: `src-tauri/src/hud.rs` (`show_icons`)
 - **WHEN** o inventário está aberto com os ícones e o jogador aperta F2 sobre o elmo equipado
 - **THEN** o selo aparece perto do cursor, sobre o elmo, e o slot do elmo fica sem ícone enquanto o selo está na tela; os outros ícones continuam, e quando o selo some o elmo volta a ter um ícone, um só
 
+### Requirement: Equipamento só com o painel aberto
+
+Um F2 sobre um item equipado SHALL salvá-lo como equipamento só com o painel tido como aberto, ou provado aberto por esse F2 (a própria cópia pegou o item de uma célula ou de um slot); senão o item é só precificado.
+
+Código: `domain::inventory` (`saves_gear`, `gear_place`), `src-tauri/src/inventory.rs` (`gear_place`)
+
+#### Scenario: Algo copiável no mundo onde o painel fechado estaria
+
+- **WHEN** o inventário está fechado e o jogador aperta F2 sobre um item no chão, num vão entre onde ficariam dois slots
+- **THEN** o item é só precificado e MUST NOT ser salvo como equipamento
+
+#### Scenario: Painel fechado para o exiled, F2 sobre o slot
+
+- **WHEN** o exiled tem o inventário como fechado e o jogador aperta F2 bem sobre o elmo equipado
+- **THEN** a cópia prova o painel aberto e o elmo é salvo no equipamento
+
 ## MODIFIED Requirements
 
 ### Requirement: Janela do mini HUD
@@ -78,9 +94,9 @@ Código: `src-tauri/src/hud.rs` (`hide_after`, `hud_hold`), `src/Hud.svelte`
 
 ### Requirement: Abrir o overlay a partir do selo
 
-Um clique no selo SHALL esconder o selo e abrir o overlay na tela do item do aperto, sem tirar o foco do jogo. O atalho de mostrar/ocultar (F3) SHALL abrir o overlay na mesma tela, também sem foco. Os toasts e os ícones continuam; o guia e a pergunta esperam o overlay fechar. O overlay SHALL guardar o resumo do selo numa região `aria-live` e anunciá-lo quando for aberto.
+Um clique no selo SHALL escondê-lo e abrir o overlay na tela do item, sem tirar o foco do jogo; o F3 SHALL abrir a mesma tela, também sem foco. Toasts e ícones continuam; guia e pergunta esperam o overlay fechar. O resumo do selo SHALL ir para uma região `aria-live`, anunciado na abertura.
 
-Código: `src-tauri/src/hud.rs` (`hud_open`), `src-tauri/src/overlay.rs` (`show`), `src/App.svelte` (`onHud`), `src/lib/hud.ts` (`summary`)
+Código: `hud.rs` (`hud_open`), `overlay.rs` (`show`), `App.svelte` (`onHud`), `lib/hud.ts` (`summary`)
 
 #### Scenario: Clique no selo
 
@@ -120,9 +136,9 @@ Código: `crates/domain/src/inventory.rs` (`Panel`), `src-tauri/src/inventory.rs
 
 ### Requirement: O F2 e o painel
 
-Um F2 que copiou um item do equipamento ou da grade do painel SHALL ter o painel como aberto (o item estava sob o cursor nele), corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário nas configurações SHALL recomeçar o painel como fechado (o que se sabia vinha da tecla antiga).
+Um F2 cuja própria cópia pegou um item de uma célula ou de um slot do painel SHALL ter o painel como aberto, corrigindo uma abertura que o exiled não viu; ele MUST NOT fechá-lo. Trocar a tecla do inventário SHALL deixar o painel desconhecido (sem ícones) até um F2 no painel provar que está aberto ou Esc, Espaço ou troca de zona provarem que fechou; a tecla sozinha MUST NOT decidir.
 
-Código: `src-tauri/src/inventory.rs` (`remember`, `apply`), `Signal::PressOnPanel`
+Código: `src-tauri/src/inventory.rs` (`remember`, `apply`), `Panel::forget`
 
 #### Scenario: F2 com o inventário aberto
 
@@ -137,7 +153,7 @@ Código: `src-tauri/src/inventory.rs` (`remember`, `apply`), `Signal::PressOnPan
 #### Scenario: Tecla trocada com o inventário aberto
 
 - **WHEN** o jogador troca a tecla do inventário de I para B com o inventário aberto e depois aperta F2 sobre um item do painel e B
-- **THEN** a troca deixa o painel como fechado, o F2 o abre de novo com os ícones e o B o fecha, sem inverter
+- **THEN** a troca deixa o painel desconhecido e sem ícones, o B sozinho não muda nada, o F2 o abre de novo com os ícones e o B seguinte o fecha, sem inverter
 
 ### Requirement: Pergunta de personagem no jogo
 

@@ -530,6 +530,39 @@ pub fn press_place_for(
     }
 }
 
+/// Whether an equipped press may be saved as gear (coordinator decision for 1.0.2, R-INV-012):
+/// only while the panel is believed open (`panel_open`, [`Panel::is_open`]), or when this
+/// press itself proves it open: its own Ctrl+C changed the clipboard (`copied`) and the
+/// cursor (`x`, `y`) is on a cell or a slot itself ([`Grid::proves_open`]). With the panel
+/// closed, something copyable in the game world where the panel would be (a gap the press
+/// was snapped across, the frame) is never saved as gear.
+pub fn saves_gear(panel_open: bool, copied: bool, grid: &Grid, x: f64, y: f64) -> bool {
+    panel_open || (copied && grid.proves_open(x, y))
+}
+
+/// [`press_place_for`] gated by [`saves_gear`]: an equipped place that may not be saved is
+/// [`PressPlace::Elsewhere`] (priced, never saved); every other place is unchanged.
+pub fn gear_place(
+    place: PressPlace,
+    client: Option<ScreenRect>,
+    cursor: Option<(f64, f64)>,
+    calibrations: &[Calibration],
+    panel_open: bool,
+    copied: bool,
+) -> PressPlace {
+    match (place, client, cursor) {
+        (PressPlace::Equipped { .. }, Some(client), Some((x, y)))
+            if !saves_gear(panel_open, copied, &grid(client, calibrations), x, y) =>
+        {
+            PressPlace::Elsewhere
+        }
+        (PressPlace::Equipped { .. }, None, _) | (PressPlace::Equipped { .. }, _, None) => {
+            PressPlace::Unknown
+        }
+        _ => place,
+    }
+}
+
 /// Whether an icon at `place` shows, with the equipped values on or off (the equipped
 /// values hotkey, change `gear-equipped-only`): the bag's icons always show; the equipment
 /// slots' only while the values are on.
@@ -1667,6 +1700,46 @@ mod tests {
                 assert!(!overlap, "{a:?} {b:?}");
             }
         }
+    }
+
+    /// RULES.md R-INV-012: gear is saved only with the panel believed open or proven open
+    /// by this press itself; a copyable thing in the game world where the closed panel
+    /// would be is never saved as gear.
+    #[test]
+    fn rule_gear_is_saved_only_with_the_panel_open_or_proven_open() {
+        let c = client(2560, 1440);
+        let g = default_grid(c);
+        let helmet = g.slot_area(EquipSlot::Helmet);
+        let on_slot = (
+            helmet.left + helmet.width / 2.0,
+            helmet.top + helmet.height / 2.0,
+        );
+        let gap = (2016.0, 421.0);
+        let equipped = |at| press_place(Some(c), Some(at), &[]);
+        assert!(
+            equipped(gap).equipped().is_some(),
+            "the gap snaps to a slot"
+        );
+        let place =
+            |at, open, copied| gear_place(equipped(at), Some(c), Some(at), &[], open, copied);
+        // Believed open: saved, on the slot and in a gap next to it (snapped).
+        assert_eq!(place(on_slot, true, true), equipped(on_slot));
+        assert_eq!(place(gap, true, false), equipped(gap));
+        // Believed closed, but this press copied the item from the slot itself: proven.
+        assert_eq!(place(on_slot, false, true), equipped(on_slot));
+        // Believed closed and no proof: never saved (a ground label in a gap, an old
+        // clipboard), only priced.
+        assert_eq!(place(gap, false, true), PressPlace::Elsewhere);
+        assert_eq!(place(on_slot, false, false), PressPlace::Elsewhere);
+        // Not equipped places are left as they are; no cursor is unknown.
+        assert_eq!(
+            gear_place(PressPlace::Bag, Some(c), Some(gap), &[], false, false),
+            PressPlace::Bag
+        );
+        assert_eq!(
+            gear_place(equipped(on_slot), None, None, &[], true, true),
+            PressPlace::Unknown
+        );
     }
 
     #[test]

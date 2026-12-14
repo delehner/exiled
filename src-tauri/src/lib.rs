@@ -1513,6 +1513,15 @@ fn price_check(app: &AppHandle) {
         }
         other => other,
     };
+    // Saved as gear only with the panel believed open, or proven open by this press's own
+    // copy from a cell or a slot itself (R-INV-012).
+    let place = inventory::gear_place(
+        app,
+        spot,
+        &state.settings().inventory_calibration,
+        place,
+        copied.get(),
+    );
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check_at(Some(item.clone()), place);
     let settings = state.settings();

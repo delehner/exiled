@@ -239,6 +239,37 @@ pub fn press_place_for(
     )
 }
 
+/// `place` for saving gear, gated by the panel (R-INV-012, `domain::inventory::gear_place`):
+/// an equipped press saves only while the panel is believed open, or when this press's own
+/// Ctrl+C (`copied`) copied the item from a cell or a slot itself; otherwise it is only
+/// priced, so something copyable in the game world where the closed panel would be is
+/// never saved as gear.
+pub fn gear_place(
+    app: &AppHandle,
+    spot: Option<PressSpot>,
+    calibrations: &[Calibration],
+    place: geo::PressPlace,
+    copied: bool,
+) -> geo::PressPlace {
+    let open = inventory(app)
+        .is_some_and(|inv| inv.watching.load(Ordering::SeqCst) && lock(&inv.panel).is_open());
+    let gated = geo::gear_place(
+        place,
+        spot.map(|s| s.client),
+        spot.map(|s| s.cursor),
+        calibrations,
+        open,
+        copied,
+    );
+    if gated != place {
+        log::info!(
+            "inventory: equipped press not saved as gear: the panel is not known open \
+             (believed open: {open}, own copy: {copied})"
+        );
+    }
+    gated
+}
+
 /// Whether `item` can go in equipment slot `slot` (its class).
 fn fits(slot: EquipSlot, item: &Item) -> bool {
     domain::capture::slot_fits(slot.pob_name(), item.item_class.as_deref())
@@ -779,13 +810,11 @@ fn draw(app: &AppHandle) -> Drawn {
     let values = settings.show_gear_values;
     // The item of the F2 badge on the screen is drawn by the badge alone (one pill per item).
     let badge = hud::badge_id(app);
-    let (mut icons, pressed) = remembered_icons(
-        list_for(&mut lock(&inv.entries), key(&state)),
-        values,
-        badge,
-        &grid,
-        area,
-    );
+    let (mut icons, pressed) = {
+        let mut entries = lock(&inv.entries);
+        let list = list_for(&mut entries, key(&state));
+        remembered_icons(list, values, badge, &grid, area)
+    };
     if values {
         icons.extend(gear_icons(&state, &grid, area, &pressed));
     }
