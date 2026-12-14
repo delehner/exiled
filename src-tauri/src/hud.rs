@@ -664,6 +664,9 @@ impl Hud {
 struct IconHits {
     window: Option<ScreenRect>,
     hits: Vec<Area>,
+    /// The per-second budget dropped the window's last move: the next draw of the same icons
+    /// is not skipped (`show_icons`).
+    misplaced: bool,
 }
 
 impl IconHits {
@@ -895,13 +898,16 @@ fn show_over(app: &AppHandle, rect: ScreenRect, clickable: bool) {
     let Some(window) = window(app, Surface::Icons) else {
         return;
     };
-    move_window(
+    let moved = move_window(
         app,
         Surface::Icons,
         &window,
         (rect.x, rect.y),
         (rect.width, rect.height),
     );
+    if let Some(hud) = hud_state(app) {
+        lock(&hud.icons).misplaced = !moved;
+    }
     let _ = window.set_ignore_cursor_events(!clickable);
     let _ = window.show();
 }
@@ -928,12 +934,36 @@ pub fn shows(app: &AppHandle, what: Showing) -> bool {
 /// grid). No timer: `inventory.rs` hides them when the panel closes. The window lets clicks
 /// through until the page reports where its icons are (`hud_icons_fit`); then only a cursor
 /// on an icon makes it take clicks ([`set_icons_clickable`]).
-pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>, notice: Option<Toast>) {
+/// `false` when the icons window already shows exactly these icons there (drawn once,
+/// `domain::hud_windows::redraw_needed`).
+pub fn show_icons(
+    app: &AppHandle,
+    area: ScreenRect,
+    icons: Vec<Icon>,
+    notice: Option<Toast>,
+) -> bool {
     if !crate::lifecycle::shown(app) {
-        return;
+        return false;
     }
-    if !set_view(app, View::Inventory { icons, notice }) {
-        return;
+    let view = View::Inventory { icons, notice };
+    if let Some(hud) = hud_state(app) {
+        let window = {
+            let icons = lock(&hud.icons);
+            icons.window.filter(|_| !icons.misplaced)
+        };
+        let visible =
+            self::window(app, Surface::Icons).is_some_and(|w| w.is_visible().unwrap_or(false));
+        let views = lock(&hud.views);
+        let shown = views
+            .get(Surface::Icons)
+            .zip(window.as_ref())
+            .filter(|_| visible);
+        if !domain::hud_windows::redraw_needed(shown, (&view, &area)) {
+            return false;
+        }
+    }
+    if !set_view(app, view) {
+        return false;
     }
     if let Some(hud) = hud_state(app) {
         // No older view's timer hides the icons.
@@ -942,6 +972,7 @@ pub fn show_icons(app: &AppHandle, area: ScreenRect, icons: Vec<Icon>, notice: O
         hud.clickable.store(false, Ordering::SeqCst);
     }
     show_over(app, area, false);
+    true
 }
 
 /// Whether the screen point (`x`, `y`, physical pixels) is on one of the icons shown.
@@ -1154,9 +1185,9 @@ fn hide_after(app: &AppHandle, surface: Surface, after: Duration) {
         if still(&app) {
             // The badge fading ends its F2 result: a bag icon goes with it (change
             // `gear-equipped-only`). Before the view is cleared, so the panel poll never
-            // draws the old bag icon in between.
+            // draws the old bag icon in between; the badge's hide draws the icons once.
             if surface == Surface::Badge && shows(&app, Showing::Item) {
-                crate::inventory::forget_bag(&app);
+                crate::inventory::drop_bag(&app);
             }
             hide(&app, surface);
         }
@@ -2362,6 +2393,7 @@ mod tests {
         let hits = IconHits {
             window: Some(window),
             hits: areas,
+            misplaced: false,
         };
         // CSS (10, 20) → physical (1015, 130); 60×18 px.
         assert!(hits.hit(1015.0, 130.0) && hits.hit(1074.0, 147.0));

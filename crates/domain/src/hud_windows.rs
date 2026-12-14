@@ -43,9 +43,35 @@ pub const fn guide_may_show(overlay_open: bool, question_pending: bool) -> bool 
     HudWindow::Guide.may_show(overlay_open) && !question_pending
 }
 
+/// Whether a window must be drawn again for `next` (its view and its place): not when it
+/// shows exactly that already (QA B17: the inventory icons were drawn twice in the same
+/// millisecond, the badge's fade and the press's price both redrawing, each draw a move of a
+/// topmost window counted against the per-second budget).
+pub fn redraw_needed<V: PartialEq, A: PartialEq>(shown: Option<(&V, &A)>, next: (&V, &A)) -> bool {
+    shown != Some(next)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_icons_at_the_same_place_are_drawn_once() {
+        let icons = vec!["helmet 12c", "ring 3c"];
+        let area = (100, 200, 640, 480);
+        assert!(redraw_needed(None, (&icons, &area)), "nothing on screen");
+        assert!(!redraw_needed(Some((&icons, &area)), (&icons, &area)));
+        let priced = vec!["helmet 12c", "ring 4c"];
+        assert!(
+            redraw_needed(Some((&icons, &area)), (&priced, &area)),
+            "a price"
+        );
+        let moved = (100, 200, 800, 600);
+        assert!(
+            redraw_needed(Some((&icons, &area)), (&icons, &moved)),
+            "a resize"
+        );
+    }
 
     #[test]
     fn the_open_overlay_hides_the_badge_the_guide_and_the_question_only() {

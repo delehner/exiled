@@ -402,8 +402,16 @@ pub fn set_result(app: &AppHandle, id: u64, event: &CheckEvent) {
 /// badge fading, the overlay hidden) and the panel closing drop it. The equipment slots'
 /// items stay.
 pub fn forget_bag(app: &AppHandle) {
+    if drop_bag(app) && hud::shows(app, hud::Showing::Inventory) && !show(app) {
+        hud::hide(app, Surface::Icons);
+    }
+}
+
+/// [`forget_bag`] without drawing: for the badge's fade, whose hide draws right after
+/// ([`redraw`]), so the icons are drawn once (QA B17). `true` when a bag item was dropped.
+pub fn drop_bag(app: &AppHandle) -> bool {
     let Some(inv) = inventory(app) else {
-        return;
+        return false;
     };
     let dropped = lock(&inv.entries)
         .values_mut()
@@ -411,10 +419,8 @@ pub fn forget_bag(app: &AppHandle) {
     if dropped {
         inv.entries_gen.fetch_add(1, Ordering::SeqCst);
         log::debug!("inventory: bag icons forgotten");
-        if hud::shows(app, hud::Showing::Inventory) && !show(app) {
-            hud::hide(app, Surface::Icons);
-        }
     }
+    dropped
 }
 
 /// Forgets every remembered item (**Clear**, and when the game closes).
@@ -773,8 +779,10 @@ fn draw(app: &AppHandle) -> Drawn {
         return Drawn::Nothing;
     }
     let notice = live_notice(*lock(&inv.notice), Instant::now());
-    log::info!("inventory: icons shown on {} places", icons.len());
-    hud::show_icons(app, area, icons, notice);
+    let places = icons.len();
+    if hud::show_icons(app, area, icons, notice) {
+        log::debug!("inventory: icons shown on {places} places");
+    }
     Drawn::Icons
 }
 
