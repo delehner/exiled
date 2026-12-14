@@ -73,6 +73,18 @@ impl Surface {
         Self::Pick,
     ];
 
+    /// The same window in the domain's rules (`domain::hud_windows`).
+    pub const fn rules(self) -> domain::hud_windows::HudWindow {
+        use domain::hud_windows::HudWindow;
+        match self {
+            Self::Badge => HudWindow::Badge,
+            Self::Toast => HudWindow::Toast,
+            Self::Icons => HudWindow::Icons,
+            Self::Guide => HudWindow::Guide,
+            Self::Pick => HudWindow::Pick,
+        }
+    }
+
     /// The window's label in `tauri.conf.json` (and `capabilities/hud.json`).
     pub const fn label(self) -> &'static str {
         match self {
@@ -1018,6 +1030,41 @@ fn hide_window(app: &AppHandle, surface: Surface) {
     }
 }
 
+/// The overlay opened (`overlay::show`): the badge, the guide window and the "Which
+/// character?" question give way to it (`domain::hud_windows`, change
+/// `independent-overlay-windows`); the toasts and the inventory icons stay. The guide and the
+/// question come back when it closes (their pumps wait for it).
+pub fn overlay_opened(app: &AppHandle) {
+    for surface in Surface::ALL {
+        if !surface.rules().gives_way_to_overlay() {
+            continue;
+        }
+        let shown = hud_state(app).is_some_and(|h| lock(&h.views).get(surface).is_some());
+        if !shown {
+            continue;
+        }
+        match surface {
+            Surface::Guide => {
+                if let Some(id) = guide_id(app) {
+                    hide_guide(app, id);
+                }
+            }
+            Surface::Pick => {
+                hide_pick(app);
+                // Its pump waits for the overlay to close, then asks again.
+                crate::character_prompt::refresh(app);
+            }
+            _ => hide(app, surface),
+        }
+    }
+}
+
+/// Whether the overlay is open now (the badge, the guide and the question wait for it).
+pub fn overlay_open(app: &AppHandle) -> bool {
+    app.get_webview_window(OVERLAY)
+        .is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
 /// Hides every HUD window (the game closed).
 pub fn hide_all(app: &AppHandle) {
     for surface in Surface::ALL {
@@ -1672,6 +1719,11 @@ pub fn hud_icons_fit(app: AppHandle, rects: Vec<[f64; 4]>) {
 /// is independent of the overlay).
 #[tauri::command]
 pub fn hud_open_guide(app: AppHandle) {
+    // The overlay's Guide tab takes over: the pill goes (it comes back when the overlay
+    // closes, change `independent-overlay-windows`).
+    if let Some(id) = guide_id(&app) {
+        hide_guide(&app, id);
+    }
     if let (Some(window), Some(state)) = (
         app.get_webview_window(OVERLAY),
         app.try_state::<Arc<State>>(),

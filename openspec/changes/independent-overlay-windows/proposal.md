@@ -31,3 +31,7 @@ Ele pediu explicitamente que cada janela do overlay seja independente; esta chan
 - `src-tauri/tauri.conf.json` (quatro janelas novas), `src-tauri/capabilities/hud.json` (as cinco janelas).
 - `src/main.ts`, `src/Hud.svelte` (desenha só os eventos da própria janela), `src/lib/types.ts` (`HudShown.window`).
 - Memória: quatro WebViews a mais, no mesmo processo do WebView2.
+
+## Depois do teste do pacote (B1, B2, B11)
+
+O overlay aberto volta a esconder o selo do F2, a janela do guia e a pergunta "Qual personagem?", como no 1.0.1: sempre no topo e mostradas por último, elas ficavam por cima do overlay e tomavam os cliques, e a pergunta aparecia junto com o seletor do próprio overlay. O guia e a pergunta voltam quando o overlay fecha; o selo não (o overlay mostra o mesmo item). Os toasts e os ícones do inventário continuam independentes. Regra em `domain::hud_windows`.

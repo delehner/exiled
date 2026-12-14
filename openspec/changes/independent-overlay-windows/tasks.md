@@ -5,6 +5,7 @@
 - [x] 1.3 Minimizar, restaurar e fechar o jogo valem para todas as janelas do HUD
 - [x] 1.4 `tauri.conf.json` e `capabilities/hud.json` com as janelas `hud-toast`, `hud-icons`, `hud-guide` e `hud-pick`
 - [x] 1.5 Uma pílula por item: o ícone do item do selo do F2 na tela espera o selo sumir (`domain::inventory::drawn`, `hud::badge_id`, `inventory::redraw`)
+- [x] 1.6 O overlay aberto esconde o selo, o guia e a pergunta (regra do 1.0.1, `domain::hud_windows`, `hud::overlay_opened`); o guia e a pergunta esperam o overlay fechar; "ver no guia" esconde a pílula
 
 ## 2. Página
 

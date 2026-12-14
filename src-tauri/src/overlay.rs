@@ -262,8 +262,10 @@ pub fn show(window: &WebviewWindow, state: &State) {
     if let Err(e) = show_without_focus(window) {
         log::warn!("could not show the overlay: {e}");
     }
-    // The mini HUD's windows stay as they are (change `independent-overlay-windows`): each
-    // opens and closes on its own, and the overlay is one more independent window.
+    // The badge, the guide window and the question give way to the overlay (they would sit
+    // on top of it and take its clicks); the toasts and the inventory icons stay (change
+    // `independent-overlay-windows`).
+    crate::hud::overlay_opened(window.app_handle());
     let _ = window.emit_to(LAUNCHER, "overlay-visible", true);
 }
 

@@ -127,8 +127,11 @@ pub fn pump(app: &AppHandle) -> bool {
         return false;
     };
     let on_screen = crate::lifecycle::shown(app);
+    // The overlay has its own picker: one question at a time, and never on top of the
+    // overlay taking its clicks (change `independent-overlay-windows`).
+    let overlay = hud::overlay_open(app);
     if showing {
-        if !on_screen {
+        if !on_screen || !domain::hud_windows::HudWindow::Pick.may_show(overlay) {
             hud::hide_pick(app);
             retry(app);
             return false;
@@ -137,6 +140,11 @@ pub fn pump(app: &AppHandle) -> bool {
     }
     if !on_screen {
         // The game's start or restore brings it back (`lifecycle` frees the HUD).
+        return false;
+    }
+    if !domain::hud_windows::HudWindow::Pick.may_show(overlay) {
+        // Back when the overlay closes.
+        retry(app);
         return false;
     }
     let Some(state) = app.try_state::<Arc<State>>() else {

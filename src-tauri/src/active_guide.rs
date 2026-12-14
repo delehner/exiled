@@ -568,10 +568,14 @@ fn pump(app: &AppHandle) {
         return;
     };
     let on_screen = hud::guide_id(app);
-    // The guide's window is its own: only the "which character?" question makes it wait
-    // (change `auto-reconfirm-character`: the marks would be the wrong character's), never
-    // another HUD window or the overlay (change `independent-overlay-windows`).
-    let free = !crate::character_prompt::pending(app);
+    // The guide's window is its own, but it waits for the open overlay (it would sit on top
+    // and take its clicks; the overlay has the Guide tab, change `independent-overlay-windows`)
+    // and for the "which character?" question (change `auto-reconfirm-character`: the marks
+    // would be the wrong character's).
+    let free = domain::hud_windows::guide_may_show(
+        hud::overlay_open(app),
+        crate::character_prompt::pending(app),
+    );
     let now = g.now();
     let next = {
         let mut inner = g.lock();

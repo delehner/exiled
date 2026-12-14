@@ -2,9 +2,9 @@
 
 ### Requirement: Janelas do overlay independentes
 
-Cada janela do overlay SHALL abrir e fechar sozinha, junto com as outras: o overlay, o selo do F2, os toasts, os ícones do inventário (e a calibração), a janela do guia e a pergunta "Qual personagem?". Mostrar ou esconder uma MUST NOT esconder, substituir ou atrasar outra; uma vista nova só substitui a anterior da mesma janela. Nenhuma MUST tirar o foco do jogo.
+Cada janela (overlay, selo do F2, toasts, ícones do inventário e calibração, guia, pergunta "Qual personagem?") SHALL abrir e fechar sozinha; mostrar ou esconder uma MUST NOT esconder ou atrasar outra, e uma vista nova só substitui a da mesma janela. Exceção (1.0.1): o overlay aberto SHALL esconder o selo, o guia e a pergunta, que tomariam os cliques dele; o guia e a pergunta voltam quando ele fecha. Nenhuma MUST tirar o foco do jogo.
 
-Código: `src-tauri/src/hud.rs` (`Surface`, `Views`, testes), `src-tauri/src/overlay.rs` (`show`), `src/Hud.svelte`
+Código: `hud.rs` (`overlay_opened`), `domain::hud_windows`
 
 #### Scenario: Guia do mapa com os ícones de preço
 
@@ -18,8 +18,8 @@ Código: `src-tauri/src/hud.rs` (`Surface`, `Views`, testes), `src-tauri/src/ove
 
 #### Scenario: Overlay aberto
 
-- **WHEN** o selo do F2, a janela do guia e os ícones estão na tela e o jogador abre o overlay com F3
-- **THEN** o overlay abre sem tirar o foco do jogo e as três janelas continuam como estavam
+- **WHEN** o selo do F2, a janela do guia, um toast e os ícones estão na tela e o jogador abre o overlay com F3
+- **THEN** o overlay abre sem tirar o foco do jogo, o selo e o guia somem e o toast e os ícones continuam; ao fechar o overlay o guia volta
 
 #### Scenario: Uma fecha, as outras ficam
 
@@ -46,7 +46,7 @@ Código: `src-tauri/tauri.conf.json`, `src-tauri/capabilities/hud.json`, `src-ta
 
 ### Requirement: Tempo de vida do selo
 
-Enquanto o preço carrega, o olho do selo SHALL pulsar de leve (sem spinner; mais devagar com movimento reduzido). Ele SHALL sumir cerca de 4 s depois de completo, no próximo aperto (que o substitui) ou num clique nele, e MUST ficar enquanto o ponteiro está sobre ele. Abrir o overlay, um toast, os ícones, o guia ou a pergunta MUST NOT escondê-lo.
+Enquanto o preço carrega, o olho do selo SHALL pulsar de leve (sem spinner; mais devagar com movimento reduzido). Ele SHALL sumir cerca de 4 s depois de completo, no próximo aperto (que o substitui) ou num clique nele, e MUST ficar enquanto o ponteiro está sobre ele. Um toast, os ícones, o guia ou a pergunta MUST NOT escondê-lo; abrir o overlay SHALL escondê-lo (o overlay mostra o mesmo item).
 
 Código: `src-tauri/src/hud.rs` (`hide_after`, `hud_hold`), `src/Hud.svelte`
 
@@ -58,18 +58,18 @@ Código: `src-tauri/src/hud.rs` (`hide_after`, `hud_hold`), `src/Hud.svelte`
 #### Scenario: Overlay aberto com o selo na tela
 
 - **WHEN** o selo está na tela e o jogador abre o overlay com F3
-- **THEN** o overlay abre na tela do item e o selo segue até o tempo dele
+- **THEN** o overlay abre na tela do item e o selo some na hora
 
 ### Requirement: Abrir o overlay a partir do selo
 
-Um clique no selo SHALL esconder o selo e abrir o overlay na tela do item do aperto, sem tirar o foco do jogo. O atalho de mostrar/ocultar (F3) SHALL abrir o overlay na mesma tela, também sem foco. Nenhum dos dois MUST esconder as outras janelas do mini HUD. O overlay SHALL guardar o resumo do selo numa região `aria-live` e anunciá-lo quando for aberto.
+Um clique no selo SHALL esconder o selo e abrir o overlay na tela do item do aperto, sem tirar o foco do jogo. O atalho de mostrar/ocultar (F3) SHALL abrir o overlay na mesma tela, também sem foco. Os toasts e os ícones continuam; o guia e a pergunta esperam o overlay fechar. O overlay SHALL guardar o resumo do selo numa região `aria-live` e anunciá-lo quando for aberto.
 
 Código: `src-tauri/src/hud.rs` (`hud_open`), `src-tauri/src/overlay.rs` (`show`), `src/App.svelte` (`onHud`), `src/lib/hud.ts` (`summary`)
 
 #### Scenario: Clique no selo
 
 - **WHEN** o jogador clica no selo de um anel com a janela do guia na tela
-- **THEN** o selo some, o overlay abre na tela do item com esse anel e a janela do guia continua
+- **THEN** o selo some, o overlay abre na tela do item com esse anel e a janela do guia some até o overlay fechar
 
 ### Requirement: Ícones ao abrir o inventário
 
@@ -185,7 +185,7 @@ Código: `crates/domain/src/inventory.rs` (`Panel`, `Signal`, `Change`, `ClickSp
 
 ### Requirement: Pergunta de personagem no jogo
 
-A pergunta "Qual personagem?" SHALL ser uma janela compacta própria do mini HUD (`hud-pick`, 13–14 px) no alto do jogo: personagens da liga (mais recente primeiro, até 6), "Outro / novo personagem" e ✕. MUST NOT ser focável; só com o jogo rodando, aberto o overlay ou não. O selo, os ícones, um toast e o overlay MUST NOT escondê-la, nem ela a eles. O aviso do guia espera a resposta (as marcas seriam de outro personagem). MUST listar só perfis do jogador.
+A pergunta "Qual personagem?" SHALL ser uma janela compacta própria do mini HUD (`hud-pick`, 13–14 px) no alto do jogo: personagens da liga (mais recente primeiro, até 6), "Outro / novo personagem" e ✕. MUST NOT ser focável; só com o jogo rodando e o overlay fechado (o overlay tem o próprio seletor: uma pergunta por vez). O selo, os ícones e um toast MUST NOT escondê-la, nem ela a eles. O aviso do guia espera a resposta (as marcas seriam de outro personagem). MUST listar só perfis do jogador.
 
 Código: `src-tauri/src/hud.rs` (`pick`), `src-tauri/src/character_prompt.rs` (`pump`), `src/lib/PickPrompt.svelte`
 
@@ -202,7 +202,7 @@ Código: `src-tauri/src/hud.rs` (`pick`), `src-tauri/src/character_prompt.rs` (`
 #### Scenario: Pergunta com o overlay aberto
 
 - **WHEN** o overlay está aberto e o log pede a pergunta
-- **THEN** a pergunta aparece no jogo sem esperar o overlay fechar
+- **THEN** a pergunta espera e aparece no jogo quando o overlay fecha; abrir o overlay com a pergunta na tela a esconde
 
 #### Scenario: Dispensar
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Pílula no mini HUD
 
-O aviso SHALL aparecer como uma pílula centrada a 20% da altura do jogo (abaixo do nome da zona), numa janela própria do mini HUD (`hud-guide`), não focável, só com o jogo rodando. Todo tipo SHALL ter o mesmo layout, altura, fontes, cores e largura máxima: o olho, um título claro e um detalhe esmaecido, e ✓ "Feito" e ✕ "Dispensar" à direita. Clicar no texto abre a aba Guia e a pílula continua na tela. A janela SHALL cobrir só a pílula.
+O aviso SHALL aparecer como uma pílula centrada a 20% da altura do jogo (abaixo do nome da zona), numa janela própria do mini HUD (`hud-guide`), não focável, só com o jogo rodando. Todo tipo SHALL ter o mesmo layout, altura, fontes, cores e largura máxima: o olho, um título claro e um detalhe esmaecido, e ✓ "Feito" e ✕ "Dispensar" à direita. Clicar no texto abre a aba Guia e a pílula some até o overlay fechar. A janela SHALL cobrir só a pílula.
 
 Código: `src-tauri/src/hud.rs` (`guide`, `Surface::Guide`, `hud_open_guide`, `hud_guide_fit`), `src/lib/GuidePill.svelte`
 
@@ -19,11 +19,11 @@ Código: `src-tauri/src/hud.rs` (`guide`, `Surface::Guide`, `hud_open_guide`, `h
 #### Scenario: Ver no guia
 
 - **WHEN** o jogador clica no texto da pílula (dica "Abrir na aba Guia")
-- **THEN** o overlay abre na aba Guia, a pílula continua na tela e o jogo continua em primeiro plano
+- **THEN** o overlay abre na aba Guia, a pílula some (volta quando o overlay fecha) e o jogo continua em primeiro plano
 
 ### Requirement: Substituição e avisos abertos
 
-Um aviso de lugar novo SHALL substituir o aviso na tela; o substituído MUST continuar na lista "Avisos abertos" da aba Guia (com ✓ e ✕) enquanto for relevante. Lembretes SHALL esperar atrás do aviso na tela. O selo do F2, um toast, os ícones do inventário, a calibração e o overlay têm janelas próprias e MUST NOT cobrir, esconder nem substituir o aviso.
+Um aviso de lugar novo SHALL substituir o aviso na tela; o substituído MUST continuar na lista "Avisos abertos" da aba Guia (com ✓ e ✕) enquanto for relevante. Lembretes SHALL esperar atrás do aviso na tela. O selo do F2, um toast, os ícones do inventário e a calibração têm janelas próprias e MUST NOT cobrir, esconder nem substituir o aviso; o overlay aberto o esconde até fechar.
 
 Código: `crates/guide/src/active/screen.rs` (`step`), `src-tauri/src/hud.rs` (`Surface`), `src/lib/CampaignStep.svelte`
 
@@ -39,7 +39,7 @@ Código: `crates/guide/src/active/screen.rs` (`step`), `src-tauri/src/hud.rs` (`
 
 ### Requirement: Fila de avisos
 
-Só um aviso SHALL ficar visível; até 3 esperam, e um aviso sobre o lugar novo substitui os de lugares antigos. O aviso SHALL aparecer na hora mesmo com o selo do F2, um toast, os ícones do inventário, a calibração ou o overlay na tela (cada um na sua janela). Ele SHALL esperar só enquanto o jogo não está na tela ou a pergunta "Qual personagem?" espera resposta (as marcas seriam do personagem errado): fica no início da fila e é tentado de novo; um aviso de lugar é descartado depois de 30 s, um lembrete espera enquanto for relevante.
+Só um aviso SHALL ficar visível; até 3 esperam, e um aviso sobre o lugar novo substitui os de lugares antigos. O aviso SHALL aparecer na hora mesmo com o selo do F2, um toast, os ícones do inventário ou a calibração na tela (cada um na sua janela). Ele SHALL esperar enquanto o jogo não está na tela, o overlay está aberto (ficaria por cima dele) ou a pergunta "Qual personagem?" espera resposta (as marcas seriam do personagem errado): fica no início da fila e é tentado de novo; um aviso de lugar é descartado depois de 30 s, um lembrete espera enquanto for relevante.
 
 Código: `crates/guide/src/active/queue.rs`, `src-tauri/src/active_guide.rs` (`pump`)
 
