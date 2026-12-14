@@ -32,6 +32,7 @@ Faster upgrades and a character summary that no longer gets stuck.
 - **One guide prompt at a time:** two guide checks running at the same moment could both show the same prompt, so ✓ or ✕ on the visible pill could act on the wrong one. They now run one after the other.
 - **Inventory icons drawn once per change:** the icons were redrawn twice in the same moment (the badge fading, then the price) and each draw wrote an info line to the log; an unchanged set is no longer redrawn and the line is debug only.
 - **Toasts are no longer cut off:** a hotkey toast in a longer language (Russian, Spanish, Portuguese) was cut with "…" in its small one-line window; the words now wrap in a larger box near the cursor.
+- **The guide window and "Which character?" are never cut:** shown before their size was known, they opened at an old, smaller size; they now start at the size they are drawn.
 
 ## [1.0.1] - 2026-12-12
 

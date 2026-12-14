@@ -123,15 +123,21 @@ const PILL_MIN: (f64, f64) = (20.0, 16.0);
 const PILL_MAX: (f64, f64) = (240.0, 40.0);
 /// The guide pill's size until the page reports its drawn one (`hud_guide_fit`); the window
 /// stays hidden until then (or [`GUIDE_SHOW_ANYWAY`]), so the player never sees a resize.
-const GUIDE_SIZE: (f64, f64) = (440.0, 40.0);
-/// The vertical panel's size until the page reports its drawn one.
-const PANEL_SIZE: (f64, f64) = (300.0, 240.0);
+/// A zone pill as drawn at 1080p (QA S5: rendered 366-688 × 85-179 in every language; the
+/// old 440 × 40 cut a pill shown before its size arrived). At least the pill's CSS
+/// `min-width` (`scripts/hud-window-start.test.mjs`).
+const GUIDE_SIZE: (f64, f64) = (580.0, 180.0);
+/// The vertical panel's size until the page reports its drawn one: its CSS width (360 px)
+/// and the slack.
+const PANEL_SIZE: (f64, f64) = (366.0, 320.0);
 /// The largest guide pill the page may report (logical pixels): a long line, and the
 /// title with every highlight of a busy zone (the vertical panel lists them all).
 const GUIDE_MAX: (f64, f64) = (1200.0, gw::MAX_VERTICAL_HEIGHT);
 /// The "which character?" question's size until the page reports its drawn one
 /// (`hud_pick_fit`), and the largest it may report (change `auto-reconfirm-character`).
-const PICK_SIZE: (f64, f64) = (280.0, 220.0);
+/// The start is the question as drawn at 1080p (its CSS width, 340 px; 271-277 px tall in
+/// every language, QA S5), so one shown before its size arrives is not cut.
+const PICK_SIZE: (f64, f64) = (340.0, 280.0);
 const PICK_MAX: (f64, f64) = (420.0, 480.0);
 /// Where the question's top edge goes, as a share of the game's height (below the zone
 /// name banner, like the guide pill).
