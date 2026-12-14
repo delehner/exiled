@@ -1041,7 +1041,10 @@ pub fn hide(app: &AppHandle, surface: Surface) {
         crate::active_guide::hud_free(app);
     }
     if surface == Surface::Badge {
-        // The badge's item gets its own inventory icon back (one pill per item).
+        // The press's result ends with its badge, however it goes (its fade, a click that
+        // opens the overlay, the overlay opening): a bag item's icon goes with it (R-INV-003,
+        // QA B19), and an equipped item gets its own inventory icon back (one pill per item).
+        crate::inventory::drop_bag(app);
         crate::inventory::redraw(app);
     }
 }
@@ -1388,6 +1391,14 @@ fn show_guide_window(app: &AppHandle, id: u64) {
         let _ = window.set_ignore_cursor_events(!clickable);
         let _ = window.show();
     }
+}
+
+/// Whether the "Which character?" question about login `id` is already on its window (a
+/// second pump asking again only keeps it: QA B16, logged once).
+pub fn asks(app: &AppHandle, id: u64) -> bool {
+    hud_state(app).is_some_and(
+        |hud| matches!(lock(&hud.views).get(Surface::Pick), Some(View::Pick(p)) if p.id == id),
+    )
 }
 
 /// Shows the "which character?" question (change `auto-reconfirm-character`) until the

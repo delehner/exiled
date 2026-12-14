@@ -154,8 +154,11 @@ pub fn pump(app: &AppHandle) -> bool {
         id: u64::from(login),
         choices: choices(state.gear.recent_roster(), here.as_deref()),
     };
+    let already = hud::asks(app, prompt.id);
     if hud::pick(app, prompt) {
-        log::info!("character: asked in game which character plays");
+        if !already {
+            log::info!("character: asked in game which character plays");
+        }
         true
     } else {
         retry(app);
