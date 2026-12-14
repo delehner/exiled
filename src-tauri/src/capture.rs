@@ -12,7 +12,6 @@
 //! vendor search hotkey (`vendor_hotkey.rs`), which sends Ctrl+F, Ctrl+A and Ctrl+V the same
 //! way.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::AppHandle;
@@ -51,29 +50,18 @@ pub fn empty_cause(fg: &dyn Foreground, copy_item: bool) -> domain::capture::Emp
 }
 
 /// The clipboard text for one price-check key press, after one Ctrl+C to the game when
-/// `copy_item` is on and the game is in front. `None` when another press that uses the
+/// `copy_item` is on and the game is in front, and whether that Ctrl+C changed the clipboard
+/// (false: the text was left over from before, so it says nothing about the cursor). `None` when another press that uses the
 /// clipboard or the keyboard is still running. Blocks up to [`COPY_TIMEOUT`]: call it off
 /// the main thread.
-pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<String> {
+pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<(String, bool)> {
     let Ok(_busy) = INPUT.try_acquire(std::time::Instant::now(), Duration::ZERO) else {
         log::debug!("price check pressed while another key press is running; ignored");
         return None;
     };
     let copied = copy_item && copy_from_game();
-    COPIED.store(copied, Ordering::SeqCst);
     // Exactly one clipboard read per key press.
-    Some(app.clipboard().read_text().unwrap_or_default())
-}
-
-/// The last price-check press really copied from the game (its Ctrl+C changed the
-/// clipboard). False when the text read was left over from before (nothing under the cursor,
-/// the copy off, the game not in front), so it proves nothing about where the cursor is.
-static COPIED: AtomicBool = AtomicBool::new(false);
-
-/// Whether the last [`item_text`] press copied fresh text from the game. Presses run one at
-/// a time (`INPUT`), so this is the press being handled.
-pub fn last_press_copied() -> bool {
-    COPIED.load(Ordering::SeqCst)
+    Some((app.clipboard().read_text().unwrap_or_default(), copied))
 }
 
 /// Sends one Ctrl+C to Path of Exile 2 if it is the foreground window, and waits for the

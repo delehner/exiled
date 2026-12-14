@@ -82,13 +82,17 @@
     done();
   }
 
+  // Keyboard focus starts in the dialog, not on the overlay under the scrim.
+  const focusFirst = (node: HTMLElement) => {
+    node.focus();
+  };
   const openPage = (page: "privacy" | "terms") =>
     invoke("open_legal_page", { page, locale: i18n.locale }).catch((e) => console.warn("could not open the page", e));
 </script>
 
 {#if shown && status}
   <div class="scrim" data-testid="consent-screen">
-    <div class="x-card sheet" role="dialog" aria-modal="true" aria-labelledby="consent-title" aria-describedby="consent-lead consent-notice">
+    <div class="x-card sheet" role="dialog" aria-modal="true" tabindex="-1" use:focusFirst aria-labelledby="consent-title" aria-describedby="consent-lead consent-notice">
       <h2 id="consent-title" class="x-title"><LucideIcon name="shield-check" size={24} />{t("consent.title")}</h2>
       <p id="consent-lead" class="lead">{t("consent.lead")}</p>
       <p id="consent-notice" class="notice"><LucideIcon name="eye-off" size={20} /><span>{t("consent.notice")}</span></p>
@@ -150,6 +154,9 @@
     padding: var(--gap-3);
     overflow-y: auto;
     background: color-mix(in srgb, var(--bg-solid) 82%, transparent);
+  }
+  .sheet:focus {
+    outline: none;
   }
   .sheet {
     display: grid;
@@ -252,7 +259,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--gap-1);
-    min-height: 32px;
+    min-height: var(--tap);
     padding: 0 var(--gap-2);
     font: inherit;
     font-size: var(--fs-secondary);

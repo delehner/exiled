@@ -1413,9 +1413,11 @@ fn price_check(app: &AppHandle) {
     // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
     // view, or the slot a guided gear capture is waiting for (`gear.rs`).
     let effect = std::cell::RefCell::new(Vec::new());
+    let copied = std::cell::Cell::new(false);
     let routed = state.gear.route(app, place, || {
-        let text =
+        let (text, fresh) =
             capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
+        copied.set(fresh);
         let preferred = state.settings().game_language;
         let mut item = state.item_text.parse(&text, preferred);
         // Another language without its dictionary yet: download it (our site only) and read
@@ -1514,7 +1516,7 @@ fn price_check(app: &AppHandle) {
         );
     }
     // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
-    inventory::remember(app, &state, spot, &item, check_id);
+    inventory::remember(app, &state, spot, &item, check_id, copied.get());
     let _ = window.emit(
         "check",
         CheckEvent::Parsed {

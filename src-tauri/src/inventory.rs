@@ -211,12 +211,15 @@ pub fn press_place(spot: Option<PressSpot>, calibrations: &[Calibration]) -> geo
 /// The F2 press `id` read `item`: remembers it at the inventory cell or equipment slot under
 /// the cursor at the press (`spot`). Its arrow is computed from memory right after; its
 /// price and result come with the press's price lookup ([`set_price`], [`set_result`]).
+/// `copied`: this press's Ctrl+C changed the clipboard (only then does it prove the panel
+/// open).
 pub fn remember(
     app: &AppHandle,
     state: &Arc<State>,
     spot: Option<PressSpot>,
     item: &Item,
     id: u64,
+    copied: bool,
 ) {
     let settings = state.settings();
     let (Some(spot), true) = (spot, settings.inventory_icons) else {
@@ -282,7 +285,7 @@ pub fn remember(
     // key or a zone line closed it after the open (change `independent-overlay-windows`).
     // Only a press whose Ctrl+C changed the clipboard counts: text left over from an earlier
     // copy says nothing about what is under the cursor.
-    if inv.watching.load(Ordering::SeqCst) && crate::capture::last_press_copied() {
+    if inv.watching.load(Ordering::SeqCst) && copied {
         let change = lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now());
         if change == Change::Show {
             log::info!("inventory: panel open (an item was pressed on it)");
