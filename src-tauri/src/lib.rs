@@ -1443,14 +1443,6 @@ fn price_check(app: &AppHandle) {
         if item.is_ok() {
             *effect.borrow_mut() = item_parser::effect_lines(&text);
         }
-        // Nothing usable came back and the game was not in front, so no Ctrl+C was sent:
-        // say that instead of "not an item".
-        if item.is_err()
-            && capture::empty_cause(&capture::SystemForeground, state.settings().copy_item)
-                == domain::capture::EmptyCause::GameNotInFront
-        {
-            return Err(gear::PressError::GameNotInFront);
-        }
         drop(text);
         item.map_err(gear::PressError::Parse)
     });

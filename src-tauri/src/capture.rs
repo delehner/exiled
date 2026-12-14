@@ -5,8 +5,10 @@
 //! price-check hotkey sends exactly one Ctrl+C (key down/up, in one `SendInput` call) so the
 //! game copies the hovered item, waits up to [`COPY_TIMEOUT`] for the clipboard to change and
 //! then reads it once. Nothing else is ever sent: no other key, no repetition, no click, no
-//! cursor movement, and nothing outside a manual key press. Otherwise (setting off, game not
-//! in front, or not Windows) the hotkey only reads the clipboard once, as before.
+//! cursor movement, and nothing outside a manual key press. Only the text that Ctrl+C put
+//! there is used: when the clipboard did not change, or the game was not in front, the press
+//! is empty (`domain::capture::press_text`, R-INV-001). With the setting off (the two-key
+//! flow) the hotkey only reads the clipboard once, as the player's own copy left it.
 //!
 //! The key events of that Ctrl+C come from `hotkey::press::chord`, shared with the opt-in
 //! vendor search hotkey (`vendor_hotkey.rs`), which sends Ctrl+F, Ctrl+A and Ctrl+V the same
@@ -29,29 +31,10 @@ const COPY_POLL: Duration = Duration::from_millis(10);
 /// (`vendor_hotkey.rs`). Whichever starts second is dropped, so two never overlap.
 pub static INPUT: hotkey::press::Busy = hotkey::press::Busy::new();
 
-/// Which window is in front. A trait so the decision "why was the press empty" is tested
-/// without a desktop; the real one asks Windows.
-pub trait Foreground {
-    fn game_in_front(&self) -> bool;
-}
-
-/// The real foreground window.
-pub struct SystemForeground;
-
-impl Foreground for SystemForeground {
-    fn game_in_front(&self) -> bool {
-        game_is_foreground()
-    }
-}
-
-/// Why a press produced no item, asked of `fg`.
-pub fn empty_cause(fg: &dyn Foreground, copy_item: bool) -> domain::capture::EmptyCause {
-    domain::capture::why_empty(copy_item, fg.game_in_front())
-}
-
 /// The clipboard text for one price-check key press, after one Ctrl+C to the game when
 /// `copy_item` is on and the game is in front, and whether that Ctrl+C changed the clipboard
-/// (false: the text was left over from before, so it says nothing about the cursor). `None` when another press that uses the
+/// (false: the text was left over from before and the caller must not use it,
+/// `domain::capture::press_text`). `None` when another press that uses the
 /// clipboard or the keyboard is still running. Blocks up to [`COPY_TIMEOUT`]: call it off
 /// the main thread.
 pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<(String, bool)> {
@@ -71,7 +54,7 @@ pub fn item_text(app: &AppHandle, copy_item: bool) -> Option<(String, bool)> {
 #[cfg(windows)]
 fn copy_from_game() -> bool {
     if !win::game_is_foreground() {
-        log::debug!("Path of Exile 2 is not the foreground window; reading the clipboard only");
+        log::debug!("Path of Exile 2 is not the foreground window; no copy, the press is empty");
         return false;
     }
     let before = win::clipboard_sequence();
@@ -82,7 +65,7 @@ fn copy_from_game() -> bool {
     let start = std::time::Instant::now();
     while win::clipboard_sequence() == before {
         if start.elapsed() >= COPY_TIMEOUT {
-            log::debug!("the clipboard did not change after Ctrl+C; reading it as it is");
+            log::debug!("the clipboard did not change after Ctrl+C; the press is empty");
             return false;
         }
         std::thread::sleep(COPY_POLL);
@@ -314,21 +297,6 @@ pub(crate) mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Fake(bool);
-    impl Foreground for Fake {
-        fn game_in_front(&self) -> bool {
-            self.0
-        }
-    }
-
-    #[test]
-    fn the_cause_of_an_empty_press_follows_the_foreground_window() {
-        use domain::capture::EmptyCause::*;
-        assert_eq!(empty_cause(&Fake(false), true), GameNotInFront);
-        assert_eq!(empty_cause(&Fake(true), true), NoItem);
-        assert_eq!(empty_cause(&Fake(false), false), NoItem);
-    }
 
     #[test]
     fn only_the_game_client_counts_as_the_game_window() {
