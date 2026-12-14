@@ -203,6 +203,39 @@ mod tests {
     }
 
     #[test]
+    fn accept_all_turns_on_every_offered_type_with_the_terms_version() {
+        // The consent screen's "Accept all" (change one-click-consent): every offered type.
+        let all = accepted(OFFERED_DATA_TYPES);
+        assert_eq!(all.state(), TelemetryState::On);
+        assert_eq!(all.accepted_version, Some(TERMS_VERSION));
+        assert_eq!(all.data_types, OFFERED_DATA_TYPES);
+    }
+
+    #[test]
+    fn not_now_then_one_type_in_settings_allows_only_that_type() {
+        // "Not now" under changed terms clears the old acceptance (v1, crafting) ...
+        let mut consent: TelemetryConsent = serde_json::from_str(
+            r#"{"enabled":true,"accepted_version":1,"data_types":["crafting_outcomes"],
+                "accepted_at":"2026-12-11T00:00:00Z","install_id":"0123456789abcdef0123456789abcdef"}"#,
+        )
+        .unwrap();
+        consent.turn_off();
+        assert_eq!(consent.state(), TelemetryState::Off);
+        assert!(ALL.iter().all(|t| !consent.allows(*t)));
+        // ... and turning on only Gameplay later in Settings › Privacy records that consent,
+        // with the same installation id, and allows nothing else.
+        let id = consent.install_id.clone().unwrap();
+        let later =
+            TelemetryConsent::accept("t2".into(), id.clone(), &[TelemetryDataType::Gameplay]);
+        assert_eq!(later.state(), TelemetryState::On);
+        assert_eq!(later.accepted_version, Some(TERMS_VERSION));
+        assert_eq!(later.install_id.as_deref(), Some(id.as_str()));
+        assert!(later.allows(TelemetryDataType::Gameplay));
+        assert!(!later.allows(TelemetryDataType::AppUsage));
+        assert!(!later.allows(TelemetryDataType::CraftingOutcomes));
+    }
+
+    #[test]
     fn accepting_nothing_is_not_consent() {
         let consent = accepted(&[]);
         assert_eq!(consent.state(), TelemetryState::Off);

@@ -626,6 +626,7 @@ pub fn run() {
             updater::install_update,
             telemetry::get_telemetry,
             telemetry::accept_telemetry_terms,
+            telemetry::open_legal_page,
             telemetry::turn_off_telemetry,
             telemetry::request_telemetry_deletion,
             telemetry::get_crafting_weights,

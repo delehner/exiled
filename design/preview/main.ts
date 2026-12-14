@@ -4,7 +4,8 @@
 // &sub=summary|build|gear|upgrades (view=character) &section=general|hotkeys|… (view=settings)
 // &step=<id> (view=guide) &undo=1 (shows the "Desfazer" toast)
 // &picker=1 (view=character: the "Trocar personagem" switcher) &seen=1|new (with &gear=neutral: the
-//   character the log sees) &telemetry=ask (the first-run telemetry question; off otherwise)
+//   character the log sees) &telemetry=ask (the first-run one-click consent screen; off otherwise)
+//   |changed (the consent screen after the terms changed under an older consent)|on
 // &window=hud|hud-toast|hud-icons|hud-guide|hud-pick (view=hud: which HUD window the page stands for;
 //   by default the view's own, as in the app)
 // &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|inventory-values-on|calibrate (view=hud: the mini
@@ -37,7 +38,7 @@ import { picker } from "../../src/lib/pickerState.svelte";
 
 const q = new URLSearchParams(location.search);
 localStorage.setItem("exiled.preview", "1");
-// The first-run telemetry question shows only when asked for, so the other screens stay as they are.
+// The first-run consent screen shows only when asked for, so the other screens stay as they are.
 if (q.get("telemetry") === "ask") localStorage.removeItem("exiled.telemetry.asked");
 else localStorage.setItem("exiled.telemetry.asked", "1");
 

@@ -40,7 +40,7 @@
   import CraftPanel from "./lib/CraftPanel.svelte";
   import CraftSources from "./lib/CraftSources.svelte";
   import AgentPanel from "./lib/AgentPanel.svelte";
-  import TelemetryToggle from "./lib/TelemetryToggle.svelte";
+  import ConsentScreen from "./lib/ConsentScreen.svelte";
   import { trackView, trackVisible } from "./lib/telemetry";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { APP_ICON } from "./lib/appIcon";
@@ -445,12 +445,12 @@
       />
     {/if}
 
-    <!-- Telemetry left the footer: asked once, on the first run (Ajustes › Privacidade has the toggle). -->
-    {#if nav.route.view !== "settings"}<TelemetryToggle prompt />{/if}
-
     <footer>{t("app.notAffiliated")}</footer>
   </div>
   <UndoToast />
+  <!-- Telemetry consent: one click, on the first run and when the terms change (change
+       one-click-consent); Ajustes › Privacidade keeps a switch per kind. -->
+  <ConsentScreen />
 </main>
 <div class="grip" aria-hidden="true" title={t("app.dragToResize")} onpointerdown={startResize}></div>
 

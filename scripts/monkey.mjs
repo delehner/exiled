@@ -55,8 +55,11 @@ const VIEWS = [
   // A running gear capture shows in Equip.
   ["character-capture", "view=character&sub=gear&gear=walk&locale=pt-BR"],
   ["character-both", "view=character&sub=gear&gear=both&locale=zh-CN"],
-  // The first-run telemetry question (no longer in every footer).
+  // The one-click telemetry consent (change one-click-consent): first run, terms changed, long text.
   ["telemetry-ask", "view=character&gear=saved&telemetry=ask&locale=pt-BR"],
+  ["consent-changed", "view=price&telemetry=changed&locale=en"],
+  ["consent-pseudo", "view=price&telemetry=ask&locale=pseudo"],
+  ["consent-ru", "view=settings&telemetry=ask&locale=ru"],
   // The old routes still open their place in Personagem.
   ["legacy-build", "view=build&gear=saved&locale=ko"],
   // Sub-screens: craft (from Equip. or Preço), the assistant (header "IA"), the loot filter.

@@ -154,6 +154,7 @@ permissions = [
   "allow-install-update",
   "allow-get-telemetry",
   "allow-accept-telemetry-terms",
+  "allow-open-legal-page",
   "allow-turn-off-telemetry",
   "allow-request-telemetry-deletion",
   "allow-get-crafting-weights",

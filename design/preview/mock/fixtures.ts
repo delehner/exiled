@@ -903,11 +903,13 @@ export const COMMANDS: Record<string, unknown> = {
   },
   has_api_key: false,
   get_agent_history: [],
-  // ?telemetry=on shows the state after accepting the terms with Craft and App usage on.
+  // ?telemetry=on shows the state after accepting the terms with Craft and App usage on;
+  // ?telemetry=changed an older consent the new terms ask again for (the consent screen).
   get_telemetry: () => {
-    const on = new URLSearchParams(location.search).get("telemetry") === "on";
+    const mode = new URLSearchParams(location.search).get("telemetry");
+    const on = mode === "on";
     return {
-      state: on ? "on" : "off",
+      state: on ? "on" : mode === "changed" ? "needs_consent" : "off",
       terms_version: 2,
       offered_data_types: ["crafting_outcomes", "app_usage", "gameplay"],
       data_types: on ? ["crafting_outcomes", "app_usage"] : [],
@@ -928,6 +930,39 @@ export const COMMANDS: Record<string, unknown> = {
     { kind: "craft", at: null, json: '{"type":"check","item_class":"Rings","base":"Ruby Ring","item_level":75,"rarity":"rare","mods":[{"key":"+# to maximum Life","affix":"prefix","tier":2,"fractured":false}]}' },
   ] },
   copy_telemetry_id: null,
+  // The consent screen's answers: every kind on, or everything off; the links open nothing here.
+  accept_telemetry_terms: (args: unknown) => {
+    const dataTypes = (args as { dataTypes?: string[] })?.dataTypes ?? [];
+    return {
+      state: "on",
+      terms_version: 2,
+      offered_data_types: ["crafting_outcomes", "app_usage", "gameplay"],
+      data_types: dataTypes,
+      accepted_at: "2026-12-13T18:00:00Z",
+      has_install_id: true,
+      install_id: "3f9a1c5e7b2d4086a1f3c9e5d7b20486",
+      queued: 0,
+      queued_events: 0,
+      last_sent_at: null,
+      last_error: null,
+      weights_origin: "data",
+    };
+  },
+  turn_off_telemetry: {
+    state: "off",
+    terms_version: 2,
+    offered_data_types: ["crafting_outcomes", "app_usage", "gameplay"],
+    data_types: [],
+    accepted_at: null,
+    has_install_id: true,
+    install_id: "3f9a1c5e7b2d4086a1f3c9e5d7b20486",
+    queued: 0,
+    queued_events: 0,
+    last_sent_at: null,
+    last_error: null,
+    weights_origin: "data",
+  },
+  open_legal_page: null,
   pending_update: null,
   get_wealth: WEALTH,
   get_currency_rates: {
