@@ -15,6 +15,7 @@
 pub mod active;
 pub mod agent;
 pub mod build_file;
+pub mod build_marks;
 mod gear;
 mod gems;
 pub mod live;

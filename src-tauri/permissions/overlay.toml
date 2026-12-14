@@ -117,6 +117,8 @@ permissions = [
   "allow-set-vendor-selection",
   "allow-get-guide",
   "allow-set-guide-level",
+  "allow-get-build-guide-marks",
+  "allow-set-build-guide-marks",
   "allow-save-build-file",
   "allow-copy-build-code",
   "allow-export-build-file",

@@ -269,14 +269,37 @@ pub fn show(window: &WebviewWindow, state: &State) {
 
 /// Shows the overlay without activating it, so the game keeps the focus: a plain show of a
 /// focusable window activates it, so it is made not focusable (`WS_EX_NOACTIVATE`) for the
-/// show and focusable again right after. Only the player's own click inside the overlay
-/// then gives it the focus. Used by every show the player did not start by clicking the
-/// overlay (a hotkey, a click on the mini HUD or an inventory icon, the game's restore).
+/// show and given its previous state back right after: focusable again, unless it was not
+/// focusable before (a guided gear capture keeps it so, `gear::set_hud`, and a click on
+/// Skip or Back must not take the game's focus, R-POL-007). Only the player's own click
+/// inside a focusable overlay then gives it the focus. Used by every show the player did not
+/// start by clicking the overlay (a hotkey, a click on the mini HUD or an inventory icon,
+/// the game's restore).
 pub fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    let focusable = is_focusable(window);
     let _ = window.set_focusable(false);
     let shown = window.show();
-    let _ = window.set_focusable(true);
+    if focusable {
+        let _ = window.set_focusable(true);
+    }
     shown
+}
+
+/// Whether the window may take the focus now (no `WS_EX_NOACTIVATE`, which is what
+/// `set_focusable(false)` sets); `true` where that cannot be read.
+fn is_focusable<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_NOACTIVATE,
+        };
+        // SAFETY: `hwnd` is this window's handle; a stale one makes the call return 0.
+        let style = unsafe { GetWindowLongPtrW(hwnd.0 as _, GWL_EXSTYLE) };
+        return (style as u32) & WS_EX_NOACTIVATE == 0;
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    true
 }
 
 /// Hides the overlay and tells the launcher.

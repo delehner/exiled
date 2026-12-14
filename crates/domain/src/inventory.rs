@@ -583,6 +583,9 @@ pub const CHAT_FOR: Duration = Duration::from_secs(20);
 ///   it returns to the panel. This bounds an icon left over a panel closed in a way exiled
 ///   cannot observe (another panel's key): it shows only while the cursor is over where the
 ///   panel was, until the next click or close key.
+/// - After the inventory key changed, the panel is unknown ([`Panel::forget`]): its presses
+///   alone decide nothing (they would toggle against a state that came from the old key),
+///   until a Select item press on the panel proves it open, or a close sign proves it closed.
 /// - A Select item press that copied an item from the panel's equipment or grid proves the
 ///   panel is open (the item was under the cursor there): it opens a panel believed closed
 ///   (a key exiled missed, a zone line that came after the open) and brings the icons back
@@ -603,6 +606,10 @@ enum PanelState {
     Open { near: Instant, hidden: bool },
     /// Open in the game, but the game is not the foreground window.
     Background,
+    /// Not known (the inventory key just changed): no icon until a sign proves it open (a
+    /// Select item press on the panel) or closed (Escape, Space, a zone change); the key's
+    /// presses alone never decide, so open and closed are never inverted.
+    Unknown,
 }
 
 /// What the player or the game did, as exiled observes it.
@@ -690,6 +697,8 @@ impl Panel {
                 near: now,
                 hidden: false,
             },
+            // Unknown: the key toggles a panel whose state nobody knows; only a proof decides.
+            (PanelState::Unknown, Signal::InventoryKey) => PanelState::Unknown,
             (PanelState::Closed, Signal::InventoryKey) => PanelState::Open {
                 near: now,
                 hidden: false,
@@ -730,6 +739,14 @@ impl Panel {
     /// The game closed, or the icons were turned off: closed, no chat.
     pub fn reset(&mut self) {
         self.state = PanelState::Closed;
+        self.chat = None;
+    }
+
+    /// The inventory key changed: what was believed came from the old key, so the panel is
+    /// unknown until a Select item press on it proves it open or Escape, Space or a zone change
+    /// prove it closed (no icon meanwhile).
+    pub fn forget(&mut self) {
+        self.state = PanelState::Unknown;
         self.chat = None;
     }
 }
@@ -987,6 +1004,40 @@ mod tests {
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
+    }
+
+    /// A key change while the game's inventory is open (#6): the new key's first press closes
+    /// it in the game; it must never be read as an open (inverted icons).
+    #[test]
+    fn after_a_key_change_the_key_alone_never_inverts_the_panel() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        p.forget();
+        assert!(!p.shows() && !p.is_open() && !p.watches_clicks());
+        // The game's panel was open: this press closed it. Nothing shows.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(1)), Change::Keep);
+        assert!(!p.shows());
+        // And the next one (an open in the game) does not guess either.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Keep);
+        // An F2 that copied an item from the panel proves it open.
+        assert_eq!(p.signal(Signal::PressOnPanel, t + secs(3)), Change::Show);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(4)), Change::Hide);
+    }
+
+    #[test]
+    fn after_a_key_change_a_close_sign_makes_the_key_work_again() {
+        let t = Instant::now();
+        for close in [Signal::Escape, Signal::Space, Signal::ZoneChange] {
+            let mut p = Panel::default();
+            p.forget();
+            assert_eq!(p.signal(close, t), Change::Keep);
+            assert_eq!(
+                p.signal(Signal::InventoryKey, t + secs(1)),
+                Change::Show,
+                "{close:?}"
+            );
+        }
     }
 
     #[test]

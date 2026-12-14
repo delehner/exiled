@@ -30,7 +30,7 @@
   onMount(() => {
     // Only the active profile's build (change character-profiles).
     Promise.all([invoke<BuildSummary | null>("get_build"), gear.info ? null : refreshGear()])
-      .then(([b]) => (build = buildForActive(b, gear.info?.active)))
+      .then(([b]) => (build = buildForActive(b, gear.info?.active, gear.info?.league ?? null)))
       .catch((e) => console.warn("could not read the build", e))
       .finally(() => (buildRead = true));
   });

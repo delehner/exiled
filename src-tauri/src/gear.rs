@@ -389,6 +389,11 @@ impl Gear {
         lock(&self.inner).store.active.clone()
     }
 
+    /// The active character's name and league (`get_build` tells the overlay whose build).
+    pub(crate) fn active_key(&self) -> Option<domain::capture::ProfileKey> {
+        lock(&self.inner).store.active_key()
+    }
+
     /// Puts the active character's gear on the build; call after a change of the store
     /// and once at start.
     pub fn push_to_builds(&self, state: &State) {

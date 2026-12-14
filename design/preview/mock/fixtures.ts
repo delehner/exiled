@@ -614,6 +614,8 @@ const listingsPage = (shown: number) => ({
   skipped_mods: ["+18 to Dexterity"],
 });
 
+const PREVIEW_BUILD_MARKS: Record<string, string[]> = {};
+
 export const COMMANDS: Record<string, unknown> = {
   get_wealth_target: new URLSearchParams(location.search).get("item") === "omen"
     ? { currency: "Omen of Amelioration", stack: 10, held: { count: 10, at: 1_790_000_000 }, check_id: 1 }
@@ -823,6 +825,16 @@ export const COMMANDS: Record<string, unknown> = {
   active_guide_show: null,
   active_guide_tick: null,
   active_guide_mark_zone: null,
+  // The Guide tab's marks, per character (R-GUI-003): kept in memory in the preview.
+  get_build_guide_marks: (a: { build: string; character?: string | null }) => ({
+    character: a.character ?? "Rise of the Abyssal\u0000Fenrir",
+    marks: PREVIEW_BUILD_MARKS[a.build] ?? [],
+  }),
+  set_build_guide_marks: (a: { build: string; marks: string[]; adopt?: boolean }) => {
+    const now = a.adopt ? [...new Set([...(PREVIEW_BUILD_MARKS[a.build] ?? []), ...a.marks])] : a.marks;
+    PREVIEW_BUILD_MARKS[a.build] = now;
+    return now;
+  },
   get_guide: {
     steps: GUIDE_STEPS,
     position: { level: 87, area: "Kingsmarch", done: 0, next: GUIDE_STEPS },
