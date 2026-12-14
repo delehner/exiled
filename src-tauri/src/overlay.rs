@@ -282,12 +282,14 @@ pub fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Resul
 }
 
 /// Hides the overlay and tells the launcher.
-pub fn hide<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+pub fn hide(window: &WebviewWindow) -> tauri::Result<()> {
     window.hide()?;
     // Closed while the game is minimized: the restore leaves it closed.
     crate::lifecycle::overlay_closed(window.app_handle());
     // A hidden overlay is not a place to walk the gear: the hotkey goes back to the item view.
     crate::gear::cancel(window.app_handle());
+    // The guide window and the question waited for the overlay: they come back now.
+    crate::active_guide::hud_free(window.app_handle());
     let _ = window.emit_to(LAUNCHER, "overlay-visible", false);
     Ok(())
 }
