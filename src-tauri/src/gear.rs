@@ -83,6 +83,10 @@ struct Inner {
     /// The recent presses saved from an equipment slot (check id, character, slot), for
     /// their prices when they arrive; the newest last, at most [`PRESSED_KEPT`].
     pressed: Vec<(u64, String, String)>,
+    /// Presses on an equipment slot that found no character to save to (several profiles,
+    /// none ever active): saved once the player answers "Which character?" (change
+    /// `f2-equipped-always-saves`). One per slot, the newest.
+    waiting: Vec<(u64, PressPlace, item_parser::Item)>,
 }
 
 /// How many saved presses wait for their price (a walk over the whole equipment).
@@ -191,11 +195,13 @@ impl Gear {
                 }
                 // Not pressed on the slot's place in the equipment: nothing stored (change
                 // `gear-equipped-only`).
+                // An unknown place is a press with the game not in front (the default layout
+                // places every other one, change `f2-equipped-always-saves`).
                 Offer::NotEquipped { uncalibrated, .. } => {
                     let _ = app.emit(
                         NOTICE_EVENT,
                         if *uncalibrated {
-                            "uncalibrated"
+                            "not_game"
                         } else {
                             "not_equipped"
                         },
@@ -298,7 +304,15 @@ impl Gear {
                 })
             }
             Err(SaveSkip::NoCharacter) => {
-                log::info!("gear: equipped item not saved: no active character");
+                log::info!(
+                    "gear: equipped item waits for the character: several profiles, none \
+                     active before"
+                );
+                let mut inner = lock(&self.inner);
+                inner.waiting.retain(|(_, place, _)| *place != at);
+                inner.waiting.push((check_id, at, item.clone()));
+                let extra = inner.waiting.len().saturating_sub(PRESSED_KEPT);
+                inner.waiting.drain(..extra);
                 Some(GearNote::NoCharacter)
             }
             Err(SaveSkip::Misfit) => {
@@ -573,6 +587,11 @@ impl Gear {
         self.commit();
         self.push_to_builds(&state);
         let _ = app.emit(GEAR_EVENT, self.info(&state));
+        // The equipped items pressed while nobody could be chosen go to this character now.
+        let waiting = std::mem::take(&mut lock(&self.inner).waiting);
+        for (check_id, at, item) in waiting {
+            self.save_pressed(app, &state, at, &item, check_id);
+        }
         Ok(())
     }
 

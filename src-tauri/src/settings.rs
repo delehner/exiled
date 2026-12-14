@@ -1198,6 +1198,22 @@ mod tests {
         };
         save(&file, &s).unwrap();
         assert_eq!(load(&file), s);
+        // The same file saved by 1.0.1 (no `defaults_version`, the three settings off): the
+        // one-time 1.0.2 defaults change only those three; the calibration and every other
+        // field the player set come back as they were, and the migrated file says so too.
+        let mut old = serde_json::to_value(Settings {
+            trade_enabled: false,
+            log_enabled: false,
+            hotkey_check_price: false,
+            ..s.clone()
+        })
+        .unwrap();
+        old.as_object_mut().unwrap().remove("defaults_version");
+        std::fs::write(&file, old.to_string()).unwrap();
+        let migrated = load(&file);
+        assert_eq!(migrated, s, "only the three 1.0.2 defaults change");
+        assert_eq!(migrated.inventory_calibration.len(), 1);
+        assert_eq!(load(&file), s, "written back as migrated, nothing lost");
         std::fs::write(&file, "not json").unwrap();
         assert_eq!(load(&file), Settings::default());
         let _ = std::fs::remove_dir_all(&dir);

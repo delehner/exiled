@@ -303,6 +303,11 @@ pub struct ProfileStore {
     /// a restart) that is not newer does not undo the choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_login: Option<String>,
+    /// The last profile of `league` that was active, kept when the log's doubt (a new login
+    /// not yet proven) leaves none active: an F2 on an equipped item still saves to it
+    /// (Denilson's rule, change `f2-equipped-always-saves`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active: Option<String>,
 }
 
 /// The format of `profiles.json` written by this version.
@@ -342,6 +347,16 @@ impl ProfileStore {
         if self.active.as_ref().is_some_and(|a| self.pos(a).is_none()) {
             self.active = None;
         }
+        if self.active.is_some() {
+            self.last_active.clone_from(&self.active);
+        }
+        if self
+            .last_active
+            .as_ref()
+            .is_some_and(|a| self.pos(a).is_none())
+        {
+            self.last_active = None;
+        }
         self.archive.retain(|b| valid_code(&b.code));
         self.archive.truncate(MAX_ARCHIVE);
         self.version = PROFILES_VERSION;
@@ -372,6 +387,13 @@ impl ProfileStore {
         let gone = self.active.as_ref().is_some_and(|a| self.pos(a).is_none());
         if gone {
             self.active = None;
+        }
+        if self
+            .last_active
+            .as_ref()
+            .is_some_and(|a| self.pos(a).is_none())
+        {
+            self.last_active = None;
         }
         gone
     }
@@ -460,6 +482,7 @@ impl ProfileStore {
             }
             Some(n) if self.pos(n).is_some() => {
                 self.active = Some(n.to_string());
+                self.last_active = Some(n.to_string());
                 true
             }
             Some(_) => false,
@@ -587,6 +610,9 @@ impl ProfileStore {
         }
         if self.active.as_deref() == Some(name) {
             self.active = None;
+        }
+        if self.last_active.as_deref() == Some(name) {
+            self.last_active = None;
         }
     }
 
@@ -767,6 +793,7 @@ impl ProfileStore {
         }
         gear.updated_at = now;
         self.active = Some(gear.name.clone());
+        self.last_active = Some(gear.name.clone());
         self.characters.push(gear);
         while self.characters.len() > MAX_CHARACTERS {
             // The least recently updated bare one that is not the active character, else the
@@ -1047,10 +1074,30 @@ impl ProfileStore {
         self.use_item_for(&id, slot, item, now)
     }
 
+    /// Whose gear an F2 on an equipped item goes to (change `f2-equipped-always-saves`):
+    /// the active profile; with none active (the log's doubt after a new login), the last
+    /// one that was active; with none, the league's only profile. `None` only when that is
+    /// truly ambiguous (several profiles, none ever active) or there is no profile.
+    pub fn save_target(&self) -> Option<&Profile> {
+        if let Some(active) = self.active_gear() {
+            return Some(active);
+        }
+        if let Some(last) = self.last_active.as_deref().and_then(|n| self.character(n)) {
+            return Some(last);
+        }
+        let mut roster = self.roster();
+        match (roster.next(), roster.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        }
+    }
+
     /// A price-check press on an equipment slot (change `gear-equipped-only`): the item
-    /// replaces that slot's item in the ACTIVE character's gear, with no click. Returns the
+    /// replaces that slot's item in the gear of [`ProfileStore::save_target`] (the active
+    /// character, else the last active one, else the only one), with no click. Returns the
     /// character's name and the slot. Never creates a character, and never saves an item
-    /// pressed on the bag, off the inventory, or where exiled cannot tell.
+    /// pressed on the bag, off the inventory, or where exiled cannot tell (the game not in
+    /// front).
     pub fn save_pressed(
         &mut self,
         at: PressPlace,
@@ -1059,11 +1106,16 @@ impl ProfileStore {
     ) -> Result<(String, &'static str), SaveSkip> {
         let slot = capture_slot(at.equipped().ok_or(SaveSkip::NotEquipped)?);
         let id = self
-            .active_gear()
+            .save_target()
             .map(Profile::id)
             .ok_or(SaveSkip::NoCharacter)?;
+        // Saving into the last active (or only) profile does not make it active: the log's
+        // doubt stands until it proves who plays or the player answers.
+        let (active, active_login) = (self.active.clone(), self.active_login.clone());
         self.use_item_for(&id, slot, item.clone(), now)
             .map_err(|_| SaveSkip::Misfit)?;
+        self.active = active;
+        self.active_login = active_login;
         Ok((id.name, slot))
     }
 
@@ -2271,5 +2323,90 @@ mod tests {
             Err(SaveSkip::Misfit)
         );
         assert_eq!(store, before);
+    }
+
+    #[test]
+    fn an_equipped_press_while_the_log_is_unsure_saves_to_the_last_active_character() {
+        // Two characters, Testchar played last; a new login not yet proven leaves none active.
+        let mut store = ProfileStore::default();
+        store.apply(
+            &walk(CharacterId::new("Other", "Monk").unwrap())
+                .result()
+                .unwrap(),
+            None,
+            1,
+        );
+        store.apply(&walk(me()).result().unwrap(), None, 2);
+        assert!(store.follow_log(
+            LogSeen::Unsure {
+                login_at: Some("2026/12/13 21:12:24")
+            },
+            3
+        ));
+        assert_eq!(store.active, None);
+        let at = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        let visor = item("Helmets", "Visor");
+        assert_eq!(
+            store.save_pressed(at, &visor, 9),
+            Ok(("Testchar".to_string(), "Helmet"))
+        );
+        assert_eq!(
+            store.character("Testchar").unwrap().slots["Helmet"].item,
+            visor
+        );
+        // The doubt stands: saving does not make anyone active.
+        assert_eq!(store.active, None);
+        // Kept across a write and a read of profiles.json.
+        let text = serde_json::to_string(&store).unwrap();
+        let back: ProfileStore = serde_json::from_str::<ProfileStore>(&text)
+            .unwrap()
+            .sanitized();
+        assert_eq!(back.last_active.as_deref(), Some("Testchar"));
+    }
+
+    #[test]
+    fn an_equipped_press_saves_to_the_only_profile_and_asks_only_when_ambiguous() {
+        let at = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        // A file from before `last_active`: one profile, none active.
+        let mut one: ProfileStore = serde_json::from_str(
+            r#"{"version":1,"active":null,"characters":[{"name":"Testchar","class":"Witch Hunter","slots":{},"empty":[],"updated_at":1}]}"#,
+        )
+        .unwrap();
+        one = one.sanitized();
+        assert_eq!(
+            one.save_pressed(at, &item("Helmets", "Visor"), 9),
+            Ok(("Testchar".to_string(), "Helmet"))
+        );
+        // Two profiles, none ever active: truly ambiguous, nothing saved (the question asks).
+        let mut two: ProfileStore = serde_json::from_str(
+            r#"{"version":1,"characters":[{"name":"Testchar","class":"Witch Hunter","slots":{},"empty":[],"updated_at":1},{"name":"Other","class":"Monk","slots":{},"empty":[],"updated_at":2}]}"#,
+        )
+        .unwrap();
+        two = two.sanitized();
+        assert_eq!(
+            two.save_pressed(at, &item("Helmets", "Visor"), 9),
+            Err(SaveSkip::NoCharacter)
+        );
+        // Forgetting the last active one drops it as a target.
+        let mut store = ProfileStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        store.apply(
+            &walk(CharacterId::new("Other", "Monk").unwrap())
+                .result()
+                .unwrap(),
+            None,
+            2,
+        );
+        store.forget("Other");
+        store.activate(None);
+        assert_eq!(store.last_active, None);
+        assert_eq!(
+            store.save_target().map(|p| p.name.as_str()),
+            Some("Testchar")
+        );
     }
 }

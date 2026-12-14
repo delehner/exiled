@@ -432,15 +432,14 @@ pub enum ClickSpot {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PressPlace {
-    /// On this equipment slot of a calibrated panel: the item is equipped there.
+    /// On this equipment slot (the player's calibration of this client size, else the
+    /// default layout): the item is equipped there.
     Equipped { slot: EquipSlot },
     /// On a cell of the bag grid: priced, never saved as gear.
     Bag,
     /// Off the inventory (the stash, a vendor, the ground, another window's area).
     Elsewhere,
-    /// Not known: the game was not in front, no cursor, or no calibration for this client
-    /// size (the default layout is an estimate, so it never decides that an item is
-    /// equipped). Nothing is saved.
+    /// Not known: the game was not in front or no cursor. Nothing is saved.
     #[default]
     Unknown,
 }
@@ -456,8 +455,10 @@ impl PressPlace {
 }
 
 /// Where a press at `cursor` was, in the game's client area `client` (both `None` when not
-/// known: the game not in front), with the player's `calibrations`. Only a calibration of
-/// this exact client size counts; without one the place is [`PressPlace::Unknown`].
+/// known: the game not in front): the same geometry the inventory icons are drawn with, the
+/// player's calibration of this exact client size, else the default layout (change
+/// `f2-equipped-always-saves`: an F2 on an equipped item always saves it; a calibration only
+/// refines where the slots are).
 pub fn press_place(
     client: Option<ScreenRect>,
     cursor: Option<(f64, f64)>,
@@ -466,12 +467,6 @@ pub fn press_place(
     let (Some(client), Some((x, y))) = (client, cursor) else {
         return PressPlace::Unknown;
     };
-    if !calibrations
-        .iter()
-        .any(|c| c.client_width == client.width && c.client_height == client.height)
-    {
-        return PressPlace::Unknown;
-    }
     let grid = grid(client, calibrations);
     match grid.place_at(x, y) {
         Some(Place::Slot { slot }) => PressPlace::Equipped { slot },
@@ -1427,7 +1422,11 @@ mod tests {
 
     /// A calibration of 1920x1080 that matches the default layout's first and last cells.
     fn calibrated() -> Vec<Calibration> {
-        let c = client(1920, 1080);
+        calibrated_for(client(1920, 1080))
+    }
+
+    /// A calibration of client `c`, clicked on its default layout's corner cells.
+    fn calibrated_for(c: ScreenRect) -> Vec<Calibration> {
         let g = default_grid(c);
         let centre = |col: f64, row: f64| {
             (
@@ -1473,21 +1472,37 @@ mod tests {
     }
 
     #[test]
-    fn without_a_calibration_or_the_game_nothing_is_known() {
+    fn without_a_calibration_the_default_layout_finds_the_equipped_slot() {
+        // Denilson's 2560x1440 with no calibration: the icons sit on the slots, so an F2 on
+        // the helmet is a press on the helmet (it saves), as on a calibrated panel.
+        for c in [client(2560, 1440), client(1920, 1080)] {
+            let g = default_grid(c);
+            for slot in [EquipSlot::Helmet, EquipSlot::Ring1, EquipSlot::Weapon1] {
+                assert_eq!(
+                    press_place(Some(c), Some(centre_of(g.slot_area(slot))), &[]),
+                    PressPlace::Equipped { slot },
+                    "{c:?}"
+                );
+            }
+            let cell = centre_of(g.cell_area(Cell { column: 3, row: 2 }));
+            assert_eq!(press_place(Some(c), Some(cell), &[]), PressPlace::Bag);
+            // A calibration of another client size leaves this one on the default layout.
+            assert_eq!(
+                press_place(
+                    Some(c),
+                    Some(centre_of(g.slot_area(EquipSlot::Helmet))),
+                    &calibrated_for(client(3440, 1440))
+                ),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Helmet
+                }
+            );
+        }
+        // The game not in front, or no cursor: unknown, nothing saved.
         let c = client(1920, 1080);
-        let g = default_grid(c);
-        let helmet = centre_of(g.slot_area(EquipSlot::Helmet));
-        // The default layout is an estimate: never trusted for gear.
-        assert_eq!(press_place(Some(c), Some(helmet), &[]), PressPlace::Unknown);
-        // A calibration of another client size does not count.
-        let other = calibrated();
-        assert_eq!(
-            press_place(Some(client(2560, 1440)), Some(helmet), &other),
-            PressPlace::Unknown
-        );
-        // The game not in front, or no cursor.
-        assert_eq!(press_place(None, Some(helmet), &other), PressPlace::Unknown);
-        assert_eq!(press_place(Some(c), None, &other), PressPlace::Unknown);
+        let helmet = centre_of(default_grid(c).slot_area(EquipSlot::Helmet));
+        assert_eq!(press_place(None, Some(helmet), &[]), PressPlace::Unknown);
+        assert_eq!(press_place(Some(c), None, &[]), PressPlace::Unknown);
     }
 
     #[test]
@@ -1675,14 +1690,18 @@ mod tests {
                 PressPlace::Bag,
                 "{c:?}"
             );
-            // The same window at another size: that calibration is not reused.
+            // The same window at another size: that calibration is not reused; the default
+            // layout of that size places the press.
             let other = ScreenRect {
                 width: c.width + 100,
                 ..c
             };
+            let default_helmet = centre_of(default_grid(other).slot_area(EquipSlot::Helmet));
             assert_eq!(
-                press_place(Some(other), Some(helmet), &cal),
-                PressPlace::Unknown
+                press_place(Some(other), Some(default_helmet), &cal),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Helmet
+                }
             );
         }
     }
