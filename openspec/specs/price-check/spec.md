@@ -19,19 +19,29 @@ Código: `src-tauri/src/lib.rs` (`on_price_check`, `price_check`), `src-tauri/sr
 
 ### Requirement: Um único Ctrl+C só com o jogo em primeiro plano
 
-Com **Copy the item for me** ligado (padrão) e no Windows, o app SHALL enviar exatamente um Ctrl+C num único `SendInput`, só se a janela em primeiro plano tiver o título exato "Path of Exile 2" e a classe `POEWindowClass` ou um executável `PathOfExile*.exe`. Nenhuma outra tecla, repetição, clique ou movimento do cursor MUST ser enviado.
+Com **Copy the item for me** ligado (padrão) e no Windows, o app SHALL enviar exatamente um Ctrl+C num único `SendInput`, só com o título exato "Path of Exile 2" em primeiro plano e a classe `POEWindowClass` ou um `PathOfExile*.exe`. Nenhuma outra tecla, repetição, clique ou movimento do cursor MUST ser enviado. Só o texto desse Ctrl+C SHALL valer.
 
-Código: `src-tauri/src/capture.rs` (`copy_from_game`, `is_game_window`, `win::send_ctrl_c`)
+Código: `src-tauri/src/capture.rs` (`copy_from_game`, `is_game_window`, `win::send_ctrl_c`), `domain::capture::press_text`
 
 #### Scenario: Pasta com o título do jogo
 
 - **WHEN** a janela em primeiro plano é uma pasta do Explorer chamada "Path of Exile 2" e o jogador aperta F2
-- **THEN** nenhum Ctrl+C é enviado e a área de transferência é lida uma vez, como está
+- **THEN** nenhum Ctrl+C é enviado, a área de transferência é lida uma vez e o aperto mostra o aviso de jogo fora de foco, sem usar o texto que estava lá
 
 #### Scenario: Opção desligada
 
 - **WHEN** **Copy the item for me** está desligado e o jogador aperta F2 com o jogo em primeiro plano
 - **THEN** nenhuma tecla é enviada ao jogo e a área de transferência é lida uma vez
+
+#### Scenario: Texto antigo na área de transferência
+
+- **WHEN** com a cópia automática ligada, o Ctrl+C do aperto não muda a área de transferência ou não é enviado
+- **THEN** o texto que já estava lá MUST NOT ser precificado, salvo como equipamento nem desenhado no inventário
+
+#### Scenario: Cópia que não mudou nada
+
+- **WHEN** um anel foi copiado antes e o jogador aperta F2 sobre o slot vazio das luvas, e o Ctrl+C não muda a área de transferência
+- **THEN** o aperto mostra "Nenhum item encontrado"; o anel não é precificado, não é salvo nas luvas e nenhum ícone é desenhado ali
 
 ### Requirement: Ctrl+C limpo apesar dos modificadores do atalho
 
@@ -148,25 +158,35 @@ Código: `crates/pricing/src/trade/mod.rs` (`TradeSource::new`, `quote_inner`, `
 
 ### Requirement: Limite de requisições do nosso lado
 
-Antes de cada busca, o app SHALL reservar busca e fetch juntos no limitador alimentado por `X-Rate-Limit-Rules`, `X-Rate-Limit-<regra>`, `-State` e `Retry-After`; se não couberem ou houver penalidade, SHALL recusar localmente com `RateLimited { wait_secs }` sem enviar nada. Um 429 sem `Retry-After` SHALL bloquear por 60 s.
+Antes de cada busca, o app SHALL reservar busca e fetch juntos no limitador alimentado pelos cabeçalhos `X-Rate-Limit-*` e `Retry-After`; sem vaga, nada MUST ser enviado. A checagem de um item SHALL esperar a vez numa fila, em ordem, até 60 s, dizendo quanto falta (`trade-wait`); acima disso SHALL recusar com `RateLimited { wait_secs }`. Um 429 sem `Retry-After` SHALL bloquear por 60 s.
 
-Código: `crates/pricing/src/trade/rate_limit.rs`, `crates/pricing/src/trade/mod.rs` (`acquire`, `DEFAULT_BACKOFF`)
+Código: `crates/pricing/src/trade/rate_limit.rs`, `crates/pricing/src/lib.rs` (`queued`)
 
 #### Scenario: Teclas rápidas demais
 
 - **WHEN** o jogador checa raros mais rápido do que a regra anunciada pelo servidor permite
-- **THEN** a checagem que excede mostra "trade rate limit reached; try again in Ns" e nenhuma requisição é enviada
+- **THEN** a checagem que excede mostra "Aguardando o limite de buscas do trade: N s", nenhuma requisição é enviada enquanto espera, e depois sai uma busca e um fetch
+
+#### Scenario: Espera longa demais
+
+- **WHEN** o limitador pede mais de 60 s
+- **THEN** a checagem mostra "trade rate limit reached; try again in Ns" sem enviar nada
 
 ### Requirement: Cache e lista de stats do trade
 
-Resultados de trade SHALL ser reaproveitados por 5 minutos por (liga, quantidade de anúncios, corpo da busca). A lista pública `data/stats` SHALL ser baixada no máximo uma vez por dia, e uma falha nesse download MUST NOT ser repetida por 60 s.
+Buscas de trade SHALL ser reaproveitadas por 5 min. A checagem de um item SHALL valer 10 min se cotada e 2 min se não (o limite não conta): nesse tempo o mesmo item MUST NOT ser buscado de novo. `data/stats` SHALL ser baixada no máximo uma vez por dia; uma falha MUST NOT ser repetida por 60 s.
 
-Código: `crates/pricing/src/trade/mod.rs` (`STATS_REFRESH`, `STATS_BACKOFF`, `cached`, `remember`), `crates/pricing/src/lib.rs` (`trade_cache_ttl`)
+Código: `crates/pricing/src/trade/mod.rs` (`cached`), `crates/pricing/src/lib.rs` (`item_results`)
 
 #### Scenario: Mesmo item duas vezes
 
 - **WHEN** o jogador checa o mesmo raro duas vezes em 2 minutos
-- **THEN** a segunda cotação vem do cache, sem requisição ao trade
+- **THEN** a segunda cotação vem da memória, sem requisição ao trade, com "2 min ago"
+
+#### Scenario: Depois da validade
+
+- **WHEN** o jogador checa de novo um raro cotado há mais de 10 minutos, ou sem anúncios há mais de 2
+- **THEN** sai uma busca nova
 
 ### Requirement: Busca padrão a partir dos mods
 
@@ -218,14 +238,19 @@ Código: `crates/pricing/src/filters.rs` (`validate`), `src-tauri/src/lib.rs` (`
 
 ### Requirement: Edit search quando a busca não achou preço
 
-Quando a checagem de um raro montou a busca mas não obteve preço (sem anúncios, limite, busca rejeitada, trade fora), o evento `no_price` SHALL trazer a busca editável, feita só com dados em memória, e o overlay SHALL mostrar o motivo e "Edit search". Sem busca montável (sem mods casados, sem liga, login, liga desconhecida), MUST NOT oferecer o painel.
+Quando a checagem de um raro não obteve preço (sem anúncios, nenhum mod casado, limite, busca rejeitada, trade fora), o evento `no_price` SHALL trazer a busca editável, feita só com dados em memória (sem mod casado, pelo tipo base), e o overlay SHALL mostrar o motivo e "Edit search". Sem liga, sem login ou com liga desconhecida, MUST NOT oferecer o painel.
 
-Código: `src-tauri/src/lib.rs` (`search_was_built`), `crates/pricing/src/lib.rs` (`editable_search`), `src/App.svelte`
+Código: `src-tauri/src/lib.rs` (`search_was_built`), `crates/pricing/src/trade/query.rs` (`editable`)
 
 #### Scenario: Nenhum anúncio
 
 - **WHEN** a busca de um raro não encontra anúncios
 - **THEN** o overlay mostra "no listings found on trade for this item" e o painel "Edit search" para afrouxar os filtros
+
+#### Scenario: Nenhum mod reconhecido
+
+- **WHEN** nenhuma linha do item casa com um stat do trade
+- **THEN** o overlay mostra o motivo e "Edit search" com a busca pelo tipo base
 
 ### Requirement: Liga atual seguida sem reiniciar
 
