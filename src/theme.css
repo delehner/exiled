@@ -182,6 +182,12 @@
   --header-h: 50px;
   --tabbar-h: 62px;
   --card-radius: 6px;
+  /* In-game windows (Hud.svelte, GuidePill.svelte, PickPrompt.svelte; change hud-main-design):
+     the main window's scale, never under 14 px. Badges and chips 15 px, small print 14 px. */
+  --hud-fs: 0.9375rem; /* 15 px: badges, toasts, the inventory icons' price */
+  --hud-fs-sm: 0.875rem; /* 14 px: the floor of any in-game text */
+  --hud-badge-h: 26px; /* the inventory icons: a v2 badge, compact enough for a ring slot */
+  --hud-eye: 20px; /* exiled's eye on the in-game badges */
 
   /* Status colours (icon, badge, bar); text on them stays --text. */
   --good: #9fd0a6;
@@ -669,4 +675,73 @@ code {
     justify-content: space-between;
     gap: var(--gap-3);
   }
+
+  /* The main window's frame (src/App.svelte <main>): stone panel, gold haze, double rule and the
+     gold corner marks. Shared by the overlay and the in-game windows (change hud-main-design). */
+  .x-panel {
+    position: relative;
+    background: radial-gradient(120% 50% at 50% 0%, var(--gold-haze), transparent 70%),
+      radial-gradient(90% 40% at 50% 105%, var(--ember-haze), transparent 70%),
+      var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--frame);
+  }
+  .x-panel::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    pointer-events: none;
+    --c: var(--primary);
+    background: linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 1px 14px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 14px 1px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 1px 14px no-repeat;
+  }
+  /* The main window's header bar: dark band, bottom rule with the gold fade under it. */
+  .x-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .x-head::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  /* exiled's eye as the header draws it: the app icon whole (its own gold-edged square), never
+     clipped to a circle. */
+  .x-logo {
+    flex: none;
+    display: block;
+    border-radius: 0;
+  }
+  /* The header's title: Cinzel, bold, gold (the brand adds caps and wide tracking). */
+  .x-display {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--primary-strong);
+  }
+  .x-brand {
+    font-size: var(--fs-heading);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
 }
+

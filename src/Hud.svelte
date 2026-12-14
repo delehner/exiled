@@ -114,6 +114,8 @@
   });
   const openIcon = (icon: HudIcon) =>
     invoke("inventory_open", { id: icon.id, slot: icon.slot }).catch((e) => console.warn("could not open the item", e));
+  // The verdict's tone on the v2 badge (.x-badge.good / .amber), as in the overlay's chips.
+  const TONE: Record<string, string> = { upgrade: "good", same: "", worse: "amber" };
   const iconLabel = (icon: HudIcon) => `${iconSummary(icon)}. ${t("hud.open")}`;
 
   // Calibration: the window covers the game's client area exactly, so a click's offset in
@@ -138,7 +140,7 @@
 {#if view?.kind === "item"}
   <button
     bind:this={pill}
-    class="pill {view.verdict?.trend ?? ''}"
+    class="pill x-badge {TONE[view.verdict?.trend ?? 'same']} {view.verdict?.trend ?? ''}"
     class:fading
     title={`${label}\n${t("hud.open")}`}
     aria-label={`${label}. ${t("hud.open")}`}
@@ -146,21 +148,21 @@
     onpointerenter={() => hold(true)}
     onpointerleave={() => hold(false)}
   >
-    <img class="eye" class:pulse={view.loading} src={APP_ICON} alt="" width="18" height="18" draggable="false" />
+    <img class="x-logo eye" class:pulse={view.loading} src={APP_ICON} alt="" width="20" height="20" draggable="false" />
     {#if view.verdict}
-      <span class="trend {view.verdict.trend}"><LucideIcon name={TREND_ICON[view.verdict.trend]} size={14} stroke={2.5} /></span>
+      <span class="trend {view.verdict.trend}"><LucideIcon name={TREND_ICON[view.verdict.trend]} size={16} stroke={2.5} /></span>
     {/if}
     {#if !view.loading}
       {#if view.price}
         <span class="price">{@render amount(view.price.each.amount, view.price.each.unit)}</span>
       {:else}
-        <span class="none" aria-hidden="true"><LucideIcon name="minus" size={14} /></span>
+        <span class="none" aria-hidden="true"><LucideIcon name="minus" size={16} /></span>
       {/if}
     {/if}
   </button>
 {:else if view?.kind === "toast"}
   <div class="toast" class:fading class:good={view.toast === "filled" || view.toast === "calibrated" || view.toast === "open_inventory" || view.toast === "values_on" || view.toast === "values_off"}>
-    <span class="g"><LucideIcon name={toastIcon(view.toast)} size={16} /></span>
+    <span class="g"><LucideIcon name={toastIcon(view.toast)} size={18} /></span>
     <span class="t">{t(TOAST_KEYS[view.toast])}</span>
   </div>
 {:else if view?.kind === "inventory"}
@@ -174,18 +176,18 @@
         style:width="{icon.area[2]}%"
         style:height="{icon.area[3]}%"
       >
-        <button class="tag {icon.trend ?? ''}" title={iconLabel(icon)} aria-label={iconLabel(icon)} onclick={() => openIcon(icon)}>
-          <img class="eye" src={APP_ICON} alt="" width="12" height="12" draggable="false" />
-          {#if icon.trend}<b class="ti"><LucideIcon name={TREND_ICON[icon.trend]} size={11} stroke={2.75} /></b>{/if}
+        <button class="tag x-badge {TONE[icon.trend ?? 'same']} {icon.trend ?? ''}" title={iconLabel(icon)} aria-label={iconLabel(icon)} onclick={() => openIcon(icon)}>
+          <img class="x-logo eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
+          {#if icon.trend}<b class="ti"><LucideIcon name={TREND_ICON[icon.trend]} size={14} stroke={2.75} /></b>{/if}
           {#if icon.price}<span class="price">{@render amount(icon.price.amount, icon.price.unit)}</span>{/if}
-          {#if !icon.trend && !icon.price}<b class="none" aria-hidden="true"><LucideIcon name="minus" size={11} /></b>{/if}
+          {#if !icon.trend && !icon.price}<b class="none" aria-hidden="true"><LucideIcon name="minus" size={14} /></b>{/if}
         </button>
       </span>
     {/each}
     {#if view.notice}
       <!-- F10 with the panel open: the icons are drawn again at once, the words over them. -->
       <div class="notice" aria-hidden="true">
-        <span class="g"><LucideIcon name={toastIcon(view.notice)} size={15} /></span>
+        <span class="g"><LucideIcon name={toastIcon(view.notice)} size={18} /></span>
         <span class="t">{t(TOAST_KEYS[view.notice])}</span>
       </div>
     {/if}
@@ -207,12 +209,9 @@
 <p class="sr" role="status" aria-live="polite">{label}</p>
 
 <style>
-  /* In-game windows stay compact (Denilson's call for the v2 sweep): 13–14 px text, the v2
-     icons, colours and badges, and never a bigger window than before. */
-  :global(:root) {
-    --hud-fs: 0.875rem;
-    --hud-fs-sm: 0.8125rem;
-  }
+  /* In-game windows use the overlay's own primitives (change hud-main-design): the F2 pill and
+     the inventory icons are the v2 badge (.x-badge, tinted .good / .amber by the verdict), with
+     exiled's eye as the header draws it (.x-logo); text never under --hud-fs-sm (14 px). */
   :global(html, body) {
     margin: 0;
     background: transparent;
@@ -224,7 +223,7 @@
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--gap-2);
     color: var(--text);
     font-family: var(--font-ui);
     animation: in var(--dur) ease-out;
@@ -233,9 +232,7 @@
   .toast {
     width: 100vw;
     height: 100vh;
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius);
+    border: 1px solid var(--line-strong);
     box-shadow: var(--frame-sm);
   }
   /* The pill: drawn at its own size in the top-left corner, and the window takes exactly
@@ -245,48 +242,41 @@
     top: 0;
     left: 0;
     width: max-content;
-    height: 24px;
-    gap: 5px;
+    height: var(--badge-h);
+    min-height: 0;
+    gap: 6px;
     margin: 0;
-    padding: 0 8px 0 2px;
-    white-space: nowrap;
+    padding: 0 10px 0 3px;
     font-size: var(--hud-fs);
-    /* The HUD keeps its own type (hud_fit measures it): not the site's button font of theme.css. */
     font-weight: 400;
     letter-spacing: normal;
     line-height: 1;
-    /* The v2 badge (.x-badge), compact: round, --surface, --line-strong, tinted by the
-       verdict like .x-badge.good / .amber. Opaque over the game. */
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    color: var(--text);
     box-shadow: var(--frame-sm);
     cursor: pointer;
   }
-  .pill.upgrade,
-  .tag.upgrade {
-    border-color: var(--good-line);
+  /* The badge's tint over an opaque --surface: the window is transparent over the game. */
+  .pill.good,
+  .tag.good {
     background: linear-gradient(var(--good-bg), var(--good-bg)), var(--surface);
   }
-  .pill.worse,
-  .tag.worse {
-    border-color: var(--amber-line);
+  .pill.amber,
+  .tag.amber {
     background: linear-gradient(var(--amber-bg), var(--amber-bg)), var(--surface);
   }
-  .pill:hover {
+  .pill:hover,
+  .tag:hover {
     border-color: var(--primary);
     box-shadow: var(--frame-sm), inset 0 0 6px -1px var(--glow);
   }
-  .pill:focus-visible {
+  .pill:focus-visible,
+  .tag:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
   .eye {
-    flex: none;
-    display: block;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
+    width: var(--hud-eye);
+    height: var(--hud-eye);
   }
   .eye.pulse {
     animation: pulse 1.1s ease-in-out infinite;
@@ -315,27 +305,25 @@
   .price {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--primary-strong);
   }
   .price abbr {
     text-decoration: none;
-    font-size: 0.85em;
     color: var(--text-muted);
   }
   .none {
     display: inline-grid;
     color: var(--text-muted);
   }
-  /* The toast: the look of the overlay's undo toast (--toast-bg, a Lucide icon), compact. */
+  /* The toast: the overlay's undo toast (--toast-bg, a Lucide icon), compact. */
   .toast {
-    padding: 0 var(--space-3);
+    padding: 0 var(--gap-3);
     font-size: var(--hud-fs);
-    color: var(--text);
     background: var(--toast-bg);
-    border-color: var(--amber);
+    border-color: var(--amber-line);
     border-radius: var(--card-radius);
   }
   .toast.good {
@@ -378,9 +366,9 @@
     transform: translateX(-50%);
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    height: 24px;
-    padding: 0 var(--space-3);
+    gap: var(--gap-2);
+    min-height: var(--badge-h);
+    padding: 0 var(--gap-3);
     white-space: nowrap;
     pointer-events: none;
     font-family: var(--font-ui);
@@ -405,51 +393,33 @@
     container-type: inline-size;
     pointer-events: none;
   }
-  /* The inventory icon: the same pill, smaller, in the cell's bottom-right corner; a
-     button (only the icons take clicks: Rust hit-tests them). */
+  /* The inventory icon: the same v2 badge as the F2 pill, a little lower, in the cell's
+     bottom-right corner; a button (only the icons take clicks: Rust hit-tests them). */
   .tag {
     position: absolute;
-    right: 1px;
-    bottom: 1px;
+    right: 2px;
+    bottom: 2px;
     margin: 0;
-    color: var(--text);
+    gap: 3px;
+    max-width: calc(100% - 4px);
+    min-height: 0;
+    height: var(--hud-badge-h);
+    padding: 0 7px 0 3px;
+    overflow: hidden;
     font-family: var(--font-ui);
+    font-size: var(--hud-fs);
     font-weight: 400;
     letter-spacing: normal;
+    line-height: 1;
+    color: var(--text);
     cursor: pointer;
     pointer-events: auto;
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    max-width: calc(100% - 2px);
-    height: 17px;
-    padding: 0 4px 0 2px;
-    overflow: hidden;
-    white-space: nowrap;
-    font-size: var(--hud-fs-sm);
-    line-height: 1;
-    /* The same v2 badge as the F2 pill, smaller. */
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: 9px;
-  }
-  .tag .eye {
-    width: 12px;
-    height: 12px;
-  }
-  .tag:hover {
-    border-color: var(--primary);
-    box-shadow: inset 0 0 6px -1px var(--glow);
-  }
-  .tag:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
+    box-shadow: var(--frame-sm);
   }
   /* An equipped slot's icon: a little inset from the slot's frame. */
   .equipped .tag {
-    right: 4px;
-    bottom: 4px;
+    right: 5px;
+    bottom: 5px;
   }
   .tag b {
     font-weight: 700;
@@ -457,13 +427,29 @@
   .tag b.none {
     color: var(--text-muted);
   }
-  /* A 1080p cell (about 53 px) has room for the arrow and the price only. */
-  @container (max-width: 66px) {
+  /* A 1080p cell or a ring (about 53–60 px) has room for the arrow and the price only: the
+     eye goes, the text keeps its size. */
+  @container (max-width: 74px) {
     .tag .eye {
       display: none;
     }
     .tag {
-      padding-left: 4px;
+      padding-left: 6px;
+    }
+  }
+  /* A 1080p cell or ring (about 53 px): with a price, the trend shows in the badge's tint only,
+     the price and its currency keep their size; without one, the arrow stays. */
+  @container (max-width: 62px) {
+    .tag:has(.price) .ti {
+      display: none;
+    }
+    .tag {
+      gap: 2px;
+      padding: 0 4px;
+      right: 1px;
+    }
+    .equipped .tag {
+      right: 2px;
     }
   }
   .calibrate {
@@ -474,14 +460,14 @@
   }
   .ask {
     position: absolute;
-    top: var(--space-4);
+    top: var(--gap-4);
     left: 50%;
     transform: translateX(-50%);
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--hud-fs);
+    gap: var(--gap-3);
+    padding: var(--gap-1) var(--gap-1) var(--gap-1) var(--gap-3);
+    font-size: var(--fs-body);
     color: var(--text);
     background: var(--toast-bg);
     border: 1px solid var(--primary);
@@ -490,6 +476,7 @@
     cursor: default;
   }
   .step {
+    font-family: var(--font-display);
     color: var(--primary-strong);
     font-weight: 700;
   }

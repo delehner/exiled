@@ -312,16 +312,16 @@
 
 <svelte:window onkeydown={onKey} />
 
-<main data-tauri-drag-region>
-  <header data-tauri-drag-region>
+<main class="x-panel" data-tauri-drag-region>
+  <header class="x-head" data-tauri-drag-region>
     {#if subScreen}
       <button class="icon-btn" onclick={back} aria-label={t("app.back")} title={t("app.back")} data-testid="back"
         ><LucideIcon name="chevron-left" size={24} /></button
       >
     {:else}
-      <img class="logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
+      <img class="x-logo" src={APP_ICON} alt="" width="26" height="26" draggable="false" data-tauri-drag-region />
     {/if}
-    <h1 class="brand" data-tauri-drag-region>exiled</h1>
+    <h1 class="x-display x-brand brand" data-tauri-drag-region>exiled</h1>
     {#if toggleKey}<span class="hint" data-tauri-drag-region><Rich text={t("app.toggleHint")}>{#snippet key()}<kbd>{toggleKey}</kbd>{/snippet}</Rich></span>{/if}
     {#if clickThrough}<span class="badge"><LucideIcon name="mouse-pointer-2" size={14} />{t("app.clickThrough")}</span>{/if}
     <button
@@ -457,69 +457,21 @@
 <style>
   /* The panel: site frame (double rule, gold corner marks); header and tabs stay, the content scrolls. */
   main {
-    position: relative;
     display: flex;
     flex-direction: column;
     height: calc(100vh - 16px);
     margin: 8px;
-    background: radial-gradient(120% 50% at 50% 0%, var(--gold-haze), transparent 70%),
-      radial-gradient(90% 40% at 50% 105%, var(--ember-haze), transparent 70%),
-      var(--bg);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
     box-shadow: var(--frame), var(--shadow), 0 0 40px -24px var(--glow);
     overflow: hidden;
   }
-  main::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    z-index: 2;
-    pointer-events: none;
-    --c: var(--primary);
-    background: linear-gradient(var(--c), var(--c)) top left / 14px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) top left / 1px 14px no-repeat,
-      linear-gradient(var(--c), var(--c)) top right / 14px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) top right / 1px 14px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom left / 14px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom left / 1px 14px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom right / 14px 1px no-repeat,
-      linear-gradient(var(--c), var(--c)) bottom right / 1px 14px no-repeat;
-  }
   main > header {
     container-type: inline-size;
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--gap-2);
     min-height: var(--header-h);
     padding: 4px var(--screen-pad);
-    background: var(--header-bg);
-    border-bottom: 1px solid var(--line);
     cursor: move;
-  }
-  main > header::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -1px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--primary), transparent);
-    opacity: 0.5;
-  }
-  .logo {
-    flex: none;
   }
   .brand {
     flex: 1 0 auto;
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--fs-heading);
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--primary-strong);
   }
   .hint {
     flex: 0 100 auto;
