@@ -676,10 +676,14 @@ pub const CHAT_FOR: Duration = Duration::from_secs(20);
 ///   A chat left open is believed closed after [`CHAT_FOR`].
 /// - Escape or Space (the game's "close all panels"), outside the chat, always close the
 ///   panel; Space typed in a chat line is a letter.
-/// - A left click on the panel's close button (X) closes it, and so does a left click off
-///   the panel (the game world, the stash, another panel: the player moved on), observed
-///   by a passive mouse hook only while the panel is believed open (change
-///   `inventory-close-x`). A click elsewhere on the panel (an item, a slot) keeps it.
+/// - A left click on the panel's close button (X) closes it, observed by a passive mouse
+///   hook only while the panel is believed open (change `inventory-close-x`). A left click
+///   off the panel (the game world, the stash, another panel: the player moved on) hides
+///   the icons, but the game keeps its inventory open on such a click (walking with it
+///   open, a stash, a vendor): the panel is then dismissed, not closed, so the next
+///   inventory key is read as the close it is in the game and never shows the icons over
+///   a closed panel (test37: B after a click on the world drew the icons over the game).
+///   A click elsewhere on the panel (an item, a slot) keeps it.
 /// - A zone change (the game log) closes it.
 /// - The game leaving the foreground (alt-tab, a click on another window, minimize) hides
 ///   the icons at once; the panel stays open in the game, so they come back when the game
@@ -711,6 +715,11 @@ enum PanelState {
     Open { near: Instant, hidden: bool },
     /// Open in the game, but the game is not the foreground window.
     Background,
+    /// A click off the panel hid the icons (R-INV-004), and the game, which keeps its
+    /// inventory open on such a click, most likely still shows it: no icon, the next
+    /// inventory key is its close (never an open, which would draw the icons over the closed
+    /// panel), its X still closes it, and a press on it proves it open again.
+    Dismissed,
     /// Not known (the inventory key just changed): no icon until a sign proves it open (a
     /// Select item press on the panel) or closed (Escape, Space, a zone change); the key's
     /// presses alone never decide, so open and closed are never inverted.
@@ -763,7 +772,7 @@ impl Panel {
     /// The left clicks matter (the panel is open with the game in front): the mouse hook
     /// runs only then.
     pub fn watches_clicks(&self) -> bool {
-        matches!(self.state, PanelState::Open { .. })
+        matches!(self.state, PanelState::Open { .. } | PanelState::Dismissed)
     }
 
     /// The icons should be on the screen.
@@ -808,13 +817,18 @@ impl Panel {
                 near: now,
                 hidden: false,
             },
+            // Open, hidden, in the background or dismissed by a click off it: the key closes
+            // it, as the game does.
             (_, Signal::InventoryKey | Signal::Escape | Signal::Space | Signal::ZoneChange) => {
                 PanelState::Closed
             }
             (
-                PanelState::Open { .. },
-                Signal::Click(ClickSpot::CloseButton | ClickSpot::Outside),
+                PanelState::Open { .. } | PanelState::Dismissed,
+                Signal::Click(ClickSpot::CloseButton),
             ) => PanelState::Closed,
+            // The game keeps its inventory open on a click off it: dismissed, not closed,
+            // so the next key is read as its close (never shows the icons over the world).
+            (PanelState::Open { .. }, Signal::Click(ClickSpot::Outside)) => PanelState::Dismissed,
             (PanelState::Open { .. }, Signal::Click(ClickSpot::Panel)) => PanelState::Open {
                 near: now,
                 hidden: false,
@@ -2051,5 +2065,139 @@ mod tests {
         // The next inventory key closes it, as the game does.
         assert_eq!(panel.signal(Signal::InventoryKey, later), Change::Hide);
         assert!(!panel.is_open());
+    }
+
+    /// Every signal but the two that can show the icons (the key on a closed panel, a press
+    /// that copied an item from the panel).
+    fn quiet_signals() -> Vec<Signal> {
+        vec![
+            Signal::Escape,
+            Signal::Space,
+            Signal::ZoneChange,
+            Signal::Enter { alt: false },
+            Signal::Enter { alt: true },
+            Signal::Foreground(true),
+            Signal::Foreground(false),
+            Signal::Cursor(true),
+            Signal::Cursor(false),
+            Signal::Click(ClickSpot::Panel),
+            Signal::Click(ClickSpot::CloseButton),
+            Signal::Click(ClickSpot::Outside),
+        ]
+    }
+
+    #[test]
+    fn rule_a_key_after_a_click_off_never_shows_the_icons_over_the_closed_panel() {
+        // test37 (1.0.2): B opens the inventory, a click on the game world (walking) hides
+        // the icons while the game keeps the inventory open, and the next B closes it in the
+        // game. That B used to be read as an open: the icons were drawn over the world with
+        // the inventory closed, and every later B stayed inverted.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        assert_eq!(p.signal(Signal::InventoryKey, t), Change::Show);
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(1)),
+            Change::Hide
+        );
+        assert!(!p.shows() && !p.is_open());
+        // The game closes its inventory: nothing shows.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Keep);
+        assert!(!p.shows() && !p.is_open());
+        // In step with the game again: the next B opens it, the one after closes it.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Show);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(4)), Change::Hide);
+        // Hidden by the cursor rule, then a click off: the same.
+        p.signal(Signal::InventoryKey, t + secs(5));
+        p.signal(Signal::Cursor(false), t + secs(5) + AWAY_FOR);
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(20)),
+            Change::Keep
+        );
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(21)), Change::Keep);
+        assert!(!p.shows());
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(22)), Change::Show);
+    }
+
+    #[test]
+    fn a_dismissed_panel_is_closed_by_its_x_and_every_close_sign_and_opened_by_a_press() {
+        let t = Instant::now();
+        let dismissed = || {
+            let mut p = Panel::default();
+            p.signal(Signal::InventoryKey, t);
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(1));
+            p
+        };
+        // Still watched: its X is a real close, so the next key opens.
+        for close in [
+            Signal::Click(ClickSpot::CloseButton),
+            Signal::Escape,
+            Signal::Space,
+            Signal::ZoneChange,
+        ] {
+            let mut p = dismissed();
+            assert!(p.watches_clicks() && !p.is_open());
+            assert_eq!(p.signal(close, t + secs(2)), Change::Keep, "{close:?}");
+            assert!(!p.watches_clicks(), "{close:?}");
+            assert_eq!(
+                p.signal(Signal::InventoryKey, t + secs(3)),
+                Change::Show,
+                "{close:?}"
+            );
+        }
+        // More clicks off it, on it, the cursor, the focus: no icon, still dismissed.
+        let mut p = dismissed();
+        for s in [
+            Signal::Click(ClickSpot::Outside),
+            Signal::Click(ClickSpot::Panel),
+            Signal::Cursor(true),
+            Signal::Foreground(false),
+            Signal::Foreground(true),
+        ] {
+            assert_eq!(p.signal(s, t + secs(2)), Change::Keep, "{s:?}");
+            assert!(!p.shows() && p.watches_clicks(), "{s:?}");
+        }
+        // An F2 that copied an item from it proves it open.
+        assert_eq!(p.signal(Signal::PressOnPanel, t + secs(3)), Change::Show);
+        assert!(p.is_open());
+    }
+
+    #[test]
+    fn rule_no_icon_shows_on_a_panel_nobody_opened() {
+        // The start (the app or the hook started, a login, a zone, the game back in front,
+        // the overlay closed, a settings save): without the inventory key on a closed panel or
+        // a press that copied an item from it, no sequence of signals ever shows the icons.
+        let t = Instant::now();
+        let starts: Vec<(&str, Panel)> = vec![
+            ("fresh", Panel::default()),
+            ("reset", {
+                let mut p = Panel::default();
+                p.signal(Signal::InventoryKey, t);
+                p.reset();
+                p
+            }),
+            ("forgotten", {
+                let mut p = Panel::default();
+                p.forget();
+                p
+            }),
+            ("dismissed", {
+                let mut p = Panel::default();
+                p.signal(Signal::InventoryKey, t);
+                p.signal(Signal::Click(ClickSpot::Outside), t);
+                p
+            }),
+        ];
+        for (name, start) in starts {
+            for first in quiet_signals() {
+                for second in quiet_signals() {
+                    let mut p = start;
+                    for (i, s) in [first, second, first].into_iter().enumerate() {
+                        let change = p.signal(s, t + secs(i as u64 + 1));
+                        assert_ne!(change, Change::Show, "{name}: {first:?} then {second:?}");
+                        assert!(!p.shows(), "{name}: {first:?} then {second:?}");
+                    }
+                }
+            }
+        }
     }
 }

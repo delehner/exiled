@@ -20,6 +20,46 @@ test("a draw with nothing left hides the icons window", () => {
   assert.ok(hide >= 0 && hide < ret, "the icons window is hidden before returning Nothing");
 });
 
+// R-INV-004 (test37): a draw that checked the panel before a close came in never leaves the
+// icons over the closed panel: draw looks at the panel before reading the game window and
+// again after the show, and hides them when it no longer shows them.
+test("the icons are never drawn over a panel that stopped showing them", () => {
+  const draw = fnBody(read("src-tauri/src/inventory.rs"), "fn draw(app: &AppHandle) -> Drawn {");
+  const before = draw.indexOf("if !lock(&inv.panel).shows() {");
+  const client = draw.indexOf("game::client_rect()");
+  const show = draw.indexOf("hud::show_icons(");
+  const after = draw.indexOf("if !lock(&inv.panel).shows() {", show);
+  assert.ok(before >= 0 && before < client, "the panel is checked before the draw");
+  assert.ok(show >= 0 && after > show, "the panel is checked again after the show");
+  assert.match(draw.slice(after, after + 200), /hide_unless_shown_by_panel\(app, &inv\);/);
+  const hide = fnBody(read("src-tauri/src/inventory.rs"), "fn hide_unless_shown_by_panel(");
+  assert.match(hide, /hud::hide\(app, Surface::Icons\);/);
+});
+
+// R-INV-004 (test37): the panel poll that stops because the panel closed takes the icons
+// with it, and keeps a dismissed panel watched for its X.
+test("the panel poll hides the icons when the panel closes", () => {
+  const poll = fnBody(read("src-tauri/src/inventory.rs"), "fn watch_panel(app: &AppHandle) {");
+  const from = poll.indexOf("|| !lock(&inv.panel).is_open()");
+  assert.ok(from >= 0, "the poll stops when the panel is not open");
+  const stop = poll.slice(from, poll.indexOf("return;\n                }", from));
+  assert.match(stop, /hud::hide\(&app, Surface::Icons\);/);
+  assert.doesNotMatch(stop, /game::watch_clicks\(false\)/);
+  assert.match(stop, /lock\(&inv\.panel\)\.watches_clicks\(\)/);
+});
+
+// R-INV-004 (test37): after a click off the panel only its X still matters, and the key that
+// follows syncs the mouse hook (no poll runs for a dismissed panel).
+test("a dismissed panel waits only for its X and the key stops its mouse hook", () => {
+  const src = read("src-tauri/src/inventory.rs");
+  const click = fnBody(src, "fn on_click(app: &AppHandle, x: f64, y: f64) {");
+  const early = click.indexOf("if !lock(&inv.panel).is_open() && spot != ClickSpot::CloseButton {");
+  assert.ok(early >= 0 && early < click.indexOf("on_own_window(app, x, y)"));
+  const key = fnBody(src, "fn on_key(app: &AppHandle, key: KeyDown) {");
+  const signal = key.indexOf("let change = lock(&inv.panel).signal(Signal::InventoryKey, now);");
+  assert.match(key.slice(signal, signal + 300), /game::watch_clicks\(lock\(&inv\.panel\)\.watches_clicks\(\)\);/);
+});
+
 // R-INV-004 / R-INV-007: a key change leaves the panel unknown, never closed-by-guess.
 test("a key change forgets the panel instead of guessing it closed", () => {
   const apply = fnBody(read("src-tauri/src/inventory.rs"), "pub fn apply(app: &AppHandle) {");

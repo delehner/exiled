@@ -583,6 +583,7 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         // Escape closes the chat when one is typed, else the game's panels.
         let change = lock(&inv.panel).signal(Signal::Escape, now);
         log::debug!("inventory key event: close signal, icons {change:?}");
+        game::watch_clicks(lock(&inv.panel).watches_clicks());
         // The panel closed: the bag's icons go with it.
         if !lock(&inv.panel).is_open() {
             forget_bag(app);
@@ -628,6 +629,8 @@ fn on_key(app: &AppHandle, key: KeyDown) {
     }
     let change = lock(&inv.panel).signal(Signal::InventoryKey, now);
     log::debug!("inventory key event: icons {change:?}");
+    // The key closed a dismissed panel (no poll runs for it): its mouse hook stops.
+    game::watch_clicks(lock(&inv.panel).watches_clicks());
     if change != Change::Keep {
         log::info!(
             "inventory: panel {} (inventory key)",
@@ -659,7 +662,11 @@ fn on_key(app: &AppHandle, key: KeyDown) {
 fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
     log::debug!("inventory: {what}, icons {change:?}");
     if change == Change::Hide && !lock(&inv.panel).is_open() {
-        log::info!("inventory: panel closed ({what})");
+        if lock(&inv.panel).watches_clicks() {
+            log::info!("inventory: icons hidden, the panel left open in the game ({what})");
+        } else {
+            log::info!("inventory: panel closed ({what})");
+        }
     }
     let (shows, clicks, open) = {
         let panel = lock(&inv.panel);
@@ -698,14 +705,19 @@ fn on_click(app: &AppHandle, x: f64, y: f64) {
     let Some(client) = game::foreground_client_rect() else {
         return;
     };
-    if on_own_window(app, x, y) {
-        log::debug!("inventory: click on an exiled window, not the game's");
-        return;
-    }
     let grid = geo::grid(client, &state.settings().inventory_calibration);
     let Some(spot) = grid.click_at(client, x, y) else {
         return;
     };
+    // A dismissed panel (a click off it hid the icons) only waits for its X: the player's
+    // other clicks in the game cost no window look.
+    if !lock(&inv.panel).is_open() && spot != ClickSpot::CloseButton {
+        return;
+    }
+    if on_own_window(app, x, y) {
+        log::debug!("inventory: click on an exiled window, not the game's");
+        return;
+    }
     let change = lock(&inv.panel).signal(Signal::Click(spot), Instant::now());
     let what = match spot {
         ClickSpot::CloseButton => "click on the close button",
@@ -802,6 +814,12 @@ fn draw(app: &AppHandle) -> Drawn {
     let (Some(inv), Some(state)) = (inventory(app), app.try_state::<Arc<State>>()) else {
         return Drawn::NotNow;
     };
+    // Only over a panel that shows them: a caller that checked before a close came in
+    // (the key, a click, a zone change on another thread) never draws them back.
+    if !lock(&inv.panel).shows() {
+        hide_unless_shown_by_panel(app, &inv);
+        return Drawn::NotNow;
+    }
     let Some(client) = game::client_rect() else {
         return Drawn::NotNow;
     };
@@ -835,7 +853,23 @@ fn draw(app: &AppHandle) -> Drawn {
     if hud::show_icons(app, area, icons, notice) {
         log::debug!("inventory: icons shown on {places} places");
     }
+    // A close that came in while they were drawn (its hide may have run before this show):
+    // they go now, so nothing stays floating over a closed panel (R-INV-004).
+    if !lock(&inv.panel).shows() {
+        hide_unless_shown_by_panel(app, &inv);
+        return Drawn::NotNow;
+    }
     Drawn::Icons
+}
+
+/// Hides the icons window unless the panel shows the icons or a calibration uses the window:
+/// called after the panel was found not showing them, whatever the HUD believes is on screen
+/// (a hide that raced a show left the window up with no view).
+fn hide_unless_shown_by_panel(app: &AppHandle, inv: &Inventory) {
+    if lock(&inv.panel).shows() || hud::shows(app, hud::Showing::Calibrate) {
+        return;
+    }
+    hud::hide(app, Surface::Icons);
 }
 
 /// The icons of the remembered places that show with the equipped values `values` (the bag
@@ -966,7 +1000,16 @@ fn watch_panel(app: &AppHandle) {
                 {
                     hud::set_icons_clickable(&app, false);
                     if inv.poll.load(Ordering::SeqCst) == id {
-                        game::watch_clicks(false);
+                        // A dismissed panel (a click off it) is still watched for its X.
+                        game::watch_clicks(
+                            inv.watching.load(Ordering::SeqCst)
+                                && lock(&inv.panel).watches_clicks(),
+                        );
+                        // The panel closed: nothing of it stays on the screen, even when a
+                        // draw raced the close's hide.
+                        if !lock(&inv.panel).shows() && hud::shows(&app, hud::Showing::Inventory) {
+                            hud::hide(&app, Surface::Icons);
+                        }
                     }
                     return;
                 }
