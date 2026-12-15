@@ -1,5 +1,6 @@
 <script lang="ts">
   import Hint from "./Hint.svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { t } from "./i18n/index.svelte";
   import { reasonText } from "./i18n/errors";
   import { GAME_LANGUAGE_NAMES, slotName } from "./i18n/names";
@@ -101,6 +102,26 @@
     return () => clearInterval(timer);
   });
 
+  // A price check waiting for the trade rate limit (`trade-wait`, seconds left; 0 = over):
+  // said with a countdown instead of an error (B3; the backend queues it, Pricer::queued).
+  let tradeWaitUntil = $state(0);
+  const tradeWaiting = $derived(Math.max(0, Math.ceil((tradeWaitUntil - nowMs) / 1000)));
+  $effect(() => {
+    const unlisten = listen<number>("trade-wait", (e) => {
+      tradeWaitUntil = e.payload > 0 ? Date.now() + e.payload * 1000 : 0;
+      nowMs = Date.now();
+    });
+    return () => void unlisten.then((f) => f());
+  });
+  $effect(() => {
+    if (tradeWaitUntil <= Date.now()) return;
+    const timer = setInterval(() => {
+      nowMs = Date.now();
+      if (nowMs >= tradeWaitUntil) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  });
+
   /** Listing prices in the quote's unit, for the dots of the range bar (only when they share it). */
   const points = $derived.by(() => {
     if (stored || !quote || !hub.page) return [];
@@ -172,7 +193,9 @@
     <p class="stored" role="status" data-testid="price-stored"><LucideIcon name="lock" size={18} /> {t("price.stored.hint", { key: pressKey })}</p>
   {/if}
 
-  {#if lookingUp}
+  {#if !stored && check.status === "parsed" && tradeWaiting > 0}
+    <p class="muted" role="status" data-testid="trade-wait">{t("trade.waiting", { seconds: tradeWaiting })}</p>
+  {:else if lookingUp}
     <p class="muted" role="status">{t("app.price.lookingUp")}</p>
   {:else if quote}
     <PriceHero {quote} {points} edited={!stored && isEdited(hub)} stack={item.stack_size?.current ?? 1} stackable={!!item.stack_size}>
@@ -191,7 +214,7 @@
   {:else if check.status === "no_price"}
     <div class="x-card none">
       <p>{reasonText(check.reason, check.code)}</p>
-      {#if check.code?.code === "no_listings" && search && hub.panel !== "filters" && can("filters")}<button class="x-chip" disabled={!tradable} onclick={toggleFilters}><LucideIcon name="funnel" size={18} />{t("quote.relax")}</button>{/if}
+      {#if (check.code?.code === "no_listings" || check.code?.code === "no_matching_mods") && search && hub.panel !== "filters" && can("filters")}<button class="x-chip" disabled={!tradable} onclick={toggleFilters}><LucideIcon name="funnel" size={18} />{t("quote.relax")}</button>{/if}
     </div>
   {:else}
     <p class="muted">{t("hub.selected")}</p>

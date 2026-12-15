@@ -245,6 +245,12 @@ const SLOTS: [(EquipSlot, [f64; 4]); 15] = [
     (EquipSlot::Charm3, [6.40, -2.11, 1.00, 1.04]),
 ];
 
+/// How far (in cells) a press in a gap between equipment slots may be from the slot it is
+/// taken for ([`Grid::place_for`]): the widest gap a real press fell in at 2560x1440 was
+/// 0.29 cell. Only slots the pressed item's class fits are candidates, so a press is never
+/// taken for a slot of another kind.
+pub const SNAP: f64 = 0.35;
+
 /// The equipment panel's top edge, in cells above the grid.
 const EQUIPMENT_TOP: f64 = -9.65;
 /// The panel's header (its title and close button) above the equipment, up to the client
@@ -351,11 +357,49 @@ impl Grid {
             .find(|s| self.slot_area(*s).contains(x, y))
     }
 
-    /// The cell or the equipment slot under the screen point (`x`, `y`).
+    /// Whether a press at the screen point (`x`, `y`) that copied an item proves the panel
+    /// open ([`Signal::PressOnPanel`]): only on a grid cell or an equipment slot itself,
+    /// never in a gap the press was snapped across ([`Grid::place_for`]) nor anywhere else
+    /// in the panel's area (QA S1: with the panel closed, something copyable in the game
+    /// world where the panel would be must not open it).
+    pub fn proves_open(&self, x: f64, y: f64) -> bool {
+        self.cell_at(x, y).is_some() || self.slot_at(x, y).is_some()
+    }
+
+    /// The cell or the equipment slot under the screen point (`x`, `y`): see
+    /// [`Grid::place_for`], with any slot.
     pub fn place_at(&self, x: f64, y: f64) -> Option<Place> {
-        self.cell_at(x, y)
-            .map(Place::Cell)
-            .or_else(|| self.slot_at(x, y).map(|slot| Place::Slot { slot }))
+        self.place_for(x, y, |_| true)
+    }
+
+    /// The cell or the equipment slot under the screen point (`x`, `y`). A point in the
+    /// equipment area but in a gap between slots (the layout is an estimate: real presses
+    /// on the belt, a ring or the gloves landed a few pixels outside) goes to the nearest
+    /// slot within [`SNAP`] of a cell that `fits` (the pressed item's class, when known), so
+    /// an F2 on an equipped item is never "off the grid" for a gap.
+    pub fn place_for(&self, x: f64, y: f64, fits: impl Fn(EquipSlot) -> bool) -> Option<Place> {
+        if let Some(cell) = self.cell_at(x, y) {
+            return Some(Place::Cell(cell));
+        }
+        if let Some(slot) = self.slot_at(x, y) {
+            return Some(Place::Slot { slot });
+        }
+        if !self.icons_area().contains(x, y) {
+            return None;
+        }
+        let gap = |slot: EquipSlot| {
+            let a = self.slot_area(slot);
+            let dx = (a.left - x).max(x - (a.left + a.width)).max(0.0) / self.cell_width;
+            let dy = (a.top - y).max(y - (a.top + a.height)).max(0.0) / self.cell_height;
+            dx.hypot(dy)
+        };
+        EquipSlot::ALL
+            .into_iter()
+            .filter(|s| fits(*s))
+            .map(|s| (gap(s), s))
+            .filter(|(d, _)| *d <= SNAP)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, slot)| Place::Slot { slot })
     }
 
     /// Where a place is on the screen.
@@ -432,15 +476,14 @@ pub enum ClickSpot {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PressPlace {
-    /// On this equipment slot of a calibrated panel: the item is equipped there.
+    /// On this equipment slot (the player's calibration of this client size, else the
+    /// default layout): the item is equipped there.
     Equipped { slot: EquipSlot },
     /// On a cell of the bag grid: priced, never saved as gear.
     Bag,
     /// Off the inventory (the stash, a vendor, the ground, another window's area).
     Elsewhere,
-    /// Not known: the game was not in front, no cursor, or no calibration for this client
-    /// size (the default layout is an estimate, so it never decides that an item is
-    /// equipped). Nothing is saved.
+    /// Not known: the game was not in front or no cursor. Nothing is saved.
     #[default]
     Unknown,
 }
@@ -456,27 +499,67 @@ impl PressPlace {
 }
 
 /// Where a press at `cursor` was, in the game's client area `client` (both `None` when not
-/// known: the game not in front), with the player's `calibrations`. Only a calibration of
-/// this exact client size counts; without one the place is [`PressPlace::Unknown`].
+/// known: the game not in front): the same geometry the inventory icons are drawn with, the
+/// player's calibration of this exact client size, else the default layout (change
+/// `f2-equipped-always-saves`: an F2 on an equipped item always saves it; a calibration only
+/// refines where the slots are).
 pub fn press_place(
     client: Option<ScreenRect>,
     cursor: Option<(f64, f64)>,
     calibrations: &[Calibration],
 ) -> PressPlace {
+    press_place_for(client, cursor, calibrations, |_| true)
+}
+
+/// [`press_place`] for an item that `fits` some slots only (its class): a press in a gap
+/// goes to the nearest slot it fits ([`Grid::place_for`]).
+pub fn press_place_for(
+    client: Option<ScreenRect>,
+    cursor: Option<(f64, f64)>,
+    calibrations: &[Calibration],
+    fits: impl Fn(EquipSlot) -> bool,
+) -> PressPlace {
     let (Some(client), Some((x, y))) = (client, cursor) else {
         return PressPlace::Unknown;
     };
-    if !calibrations
-        .iter()
-        .any(|c| c.client_width == client.width && c.client_height == client.height)
-    {
-        return PressPlace::Unknown;
-    }
     let grid = grid(client, calibrations);
-    match grid.place_at(x, y) {
+    match grid.place_for(x, y, fits) {
         Some(Place::Slot { slot }) => PressPlace::Equipped { slot },
         Some(Place::Cell(_)) => PressPlace::Bag,
         None => PressPlace::Elsewhere,
+    }
+}
+
+/// Whether an equipped press may be saved as gear (coordinator decision for 1.0.2, R-INV-012):
+/// only while the panel is believed open (`panel_open`, [`Panel::is_open`]), or when this
+/// press itself proves it open: its own Ctrl+C changed the clipboard (`copied`) and the
+/// cursor (`x`, `y`) is on a cell or a slot itself ([`Grid::proves_open`]). With the panel
+/// closed, something copyable in the game world where the panel would be (a gap the press
+/// was snapped across, the frame) is never saved as gear.
+pub fn saves_gear(panel_open: bool, copied: bool, grid: &Grid, x: f64, y: f64) -> bool {
+    panel_open || (copied && grid.proves_open(x, y))
+}
+
+/// [`press_place_for`] gated by [`saves_gear`]: an equipped place that may not be saved is
+/// [`PressPlace::Elsewhere`] (priced, never saved); every other place is unchanged.
+pub fn gear_place(
+    place: PressPlace,
+    client: Option<ScreenRect>,
+    cursor: Option<(f64, f64)>,
+    calibrations: &[Calibration],
+    panel_open: bool,
+    copied: bool,
+) -> PressPlace {
+    match (place, client, cursor) {
+        (PressPlace::Equipped { .. }, Some(client), Some((x, y)))
+            if !saves_gear(panel_open, copied, &grid(client, calibrations), x, y) =>
+        {
+            PressPlace::Elsewhere
+        }
+        (PressPlace::Equipped { .. }, None, _) | (PressPlace::Equipped { .. }, _, None) => {
+            PressPlace::Unknown
+        }
+        _ => place,
     }
 }
 
@@ -485,6 +568,35 @@ pub fn press_place(
 /// slots' only while the values are on.
 pub fn icon_shows(place: Place, gear_values: bool) -> bool {
     gear_values || matches!(place, Place::Cell(_))
+}
+
+/// The remembered items drawn as icons, with the equipped values `gear_values` and the
+/// press `badge` whose F2 badge is on the screen (`press`: an entry's press id), and every
+/// equipment slot a press remembered (the captured gear's price never covers one).
+///
+/// One pill per item: the badge is drawn at the cursor, over the item it priced, so that
+/// item's own icon waits for the badge to go (a click, its timer, the next press) instead
+/// of showing a second pill with the same price on it. Its slot still counts as pressed:
+/// the captured gear's price for that slot does not stand in for it either. Every other
+/// icon stays (change `independent-overlay-windows`).
+pub fn drawn<T>(
+    entries: &[Remembered<T>],
+    gear_values: bool,
+    badge: Option<u64>,
+    press: impl Fn(&T) -> u64,
+) -> (Vec<&Remembered<T>>, Vec<EquipSlot>) {
+    let icons = entries
+        .iter()
+        .filter(|e| icon_shows(e.place, gear_values) && badge != Some(press(&e.data)))
+        .collect();
+    let pressed = entries
+        .iter()
+        .filter_map(|e| match e.place {
+            Place::Slot { slot } => Some(slot),
+            Place::Cell(_) => None,
+        })
+        .collect();
+    (icons, pressed)
 }
 
 /// A remembered item at a place (a cell or an equipment slot).
@@ -503,6 +615,28 @@ pub struct Remembered<T> {
 pub fn remember<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
     entries.retain(|e| e.place != new.place && e.identity != new.identity);
     entries.push(new);
+}
+
+/// The character became known (the log's proof or the player's answer to "Which
+/// character?"): the items remembered while it was not (`unsure`) are that character's, so
+/// they join its list, newer than what it had at the same place or of the same item.
+pub fn adopt<T>(unsure: Vec<Remembered<T>>, into: &mut Vec<Remembered<T>>) {
+    for entry in unsure {
+        remember(into, entry);
+    }
+}
+
+/// A new login: the lists of a character nobody knew (`(league, None)`) belong to the login
+/// before, so the character proven in the new one never adopts them ([`adopt`]). `true` when
+/// one was dropped.
+pub fn drop_unknown<L, C, V>(lists: &mut std::collections::HashMap<(L, Option<C>), V>) -> bool
+where
+    L: Eq + std::hash::Hash,
+    C: Eq + std::hash::Hash,
+{
+    let before = lists.len();
+    lists.retain(|(_, character), _| character.is_some());
+    lists.len() != before
 }
 
 /// Forgets the bag's items (change `gear-equipped-only`): a bag icon lives only for its own
@@ -542,10 +676,14 @@ pub const CHAT_FOR: Duration = Duration::from_secs(20);
 ///   A chat left open is believed closed after [`CHAT_FOR`].
 /// - Escape or Space (the game's "close all panels"), outside the chat, always close the
 ///   panel; Space typed in a chat line is a letter.
-/// - A left click on the panel's close button (X) closes it, and so does a left click off
-///   the panel (the game world, the stash, another panel: the player moved on), observed
-///   by a passive mouse hook only while the panel is believed open (change
-///   `inventory-close-x`). A click elsewhere on the panel (an item, a slot) keeps it.
+/// - A left click on the panel's close button (X) closes it, observed by a passive mouse
+///   hook only while the panel is believed open (change `inventory-close-x`). A left click
+///   off the panel (the game world, the stash, another panel: the player moved on) hides
+///   the icons, but the game keeps its inventory open on such a click (walking with it
+///   open, a stash, a vendor): the panel is then dismissed, not closed, so the next
+///   inventory key is read as the close it is in the game and never shows the icons over
+///   a closed panel (test37: B after a click on the world drew the icons over the game).
+///   A click elsewhere on the panel (an item, a slot) keeps it.
 /// - A zone change (the game log) closes it.
 /// - The game leaving the foreground (alt-tab, a click on another window, minimize) hides
 ///   the icons at once; the panel stays open in the game, so they come back when the game
@@ -554,7 +692,13 @@ pub const CHAT_FOR: Duration = Duration::from_secs(20);
 ///   it returns to the panel. This bounds an icon left over a panel closed in a way exiled
 ///   cannot observe (another panel's key): it shows only while the cursor is over where the
 ///   panel was, until the next click or close key.
-/// - A Select item press never changes it.
+/// - After the inventory key changed, the panel is unknown ([`Panel::forget`]): its presses
+///   alone decide nothing (they would toggle against a state that came from the old key),
+///   until a Select item press on the panel proves it open, or a close sign proves it closed.
+/// - A Select item press that copied an item from the panel's equipment or grid proves the
+///   panel is open (the item was under the cursor there): it opens a panel believed closed
+///   (a key exiled missed, a zone line that came after the open) and brings the icons back
+///   (change `independent-overlay-windows`). It never closes it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Panel {
     state: PanelState,
@@ -571,6 +715,15 @@ enum PanelState {
     Open { near: Instant, hidden: bool },
     /// Open in the game, but the game is not the foreground window.
     Background,
+    /// A click off the panel hid the icons (R-INV-004), and the game, which keeps its
+    /// inventory open on such a click, most likely still shows it: no icon, the next
+    /// inventory key is its close (never an open, which would draw the icons over the closed
+    /// panel), its X still closes it, and a press on it proves it open again.
+    Dismissed,
+    /// Not known (the inventory key just changed): no icon until a sign proves it open (a
+    /// Select item press on the panel) or closed (Escape, Space, a zone change); the key's
+    /// presses alone never decide, so open and closed are never inverted.
+    Unknown,
 }
 
 /// What the player or the game did, as exiled observes it.
@@ -596,6 +749,9 @@ pub enum Signal {
     Foreground(bool),
     /// Where the cursor is: on the inventory panel (`true`) or not.
     Cursor(bool),
+    /// A Select item press copied an item from the panel's equipment or grid, with the game
+    /// in front: the panel is open.
+    PressOnPanel,
 }
 
 /// What the icons do after a [`Signal`].
@@ -616,7 +772,7 @@ impl Panel {
     /// The left clicks matter (the panel is open with the game in front): the mouse hook
     /// runs only then.
     pub fn watches_clicks(&self) -> bool {
-        matches!(self.state, PanelState::Open { .. })
+        matches!(self.state, PanelState::Open { .. } | PanelState::Dismissed)
     }
 
     /// The icons should be on the screen.
@@ -650,17 +806,29 @@ impl Panel {
                 state
             }
             (state, Signal::InventoryKey | Signal::Space) if chat => state,
+            // The item under the cursor was on the panel: it is open, whatever exiled believed.
+            (_, Signal::PressOnPanel) => PanelState::Open {
+                near: now,
+                hidden: false,
+            },
+            // Unknown: the key toggles a panel whose state nobody knows; only a proof decides.
+            (PanelState::Unknown, Signal::InventoryKey) => PanelState::Unknown,
             (PanelState::Closed, Signal::InventoryKey) => PanelState::Open {
                 near: now,
                 hidden: false,
             },
+            // Open, hidden, in the background or dismissed by a click off it: the key closes
+            // it, as the game does.
             (_, Signal::InventoryKey | Signal::Escape | Signal::Space | Signal::ZoneChange) => {
                 PanelState::Closed
             }
             (
-                PanelState::Open { .. },
-                Signal::Click(ClickSpot::CloseButton | ClickSpot::Outside),
+                PanelState::Open { .. } | PanelState::Dismissed,
+                Signal::Click(ClickSpot::CloseButton),
             ) => PanelState::Closed,
+            // The game keeps its inventory open on a click off it: dismissed, not closed,
+            // so the next key is read as its close (never shows the icons over the world).
+            (PanelState::Open { .. }, Signal::Click(ClickSpot::Outside)) => PanelState::Dismissed,
             (PanelState::Open { .. }, Signal::Click(ClickSpot::Panel)) => PanelState::Open {
                 near: now,
                 hidden: false,
@@ -690,6 +858,14 @@ impl Panel {
     /// The game closed, or the icons were turned off: closed, no chat.
     pub fn reset(&mut self) {
         self.state = PanelState::Closed;
+        self.chat = None;
+    }
+
+    /// The inventory key changed: what was believed came from the old key, so the panel is
+    /// unknown until a Select item press on it proves it open or Escape, Space or a zone change
+    /// prove it closed (no icon meanwhile).
+    pub fn forget(&mut self) {
+        self.state = PanelState::Unknown;
         self.chat = None;
     }
 }
@@ -947,6 +1123,40 @@ mod tests {
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
+    }
+
+    /// A key change while the game's inventory is open (#6): the new key's first press closes
+    /// it in the game; it must never be read as an open (inverted icons).
+    #[test]
+    fn after_a_key_change_the_key_alone_never_inverts_the_panel() {
+        let t = Instant::now();
+        let mut p = Panel::default();
+        p.signal(Signal::InventoryKey, t);
+        p.forget();
+        assert!(!p.shows() && !p.is_open() && !p.watches_clicks());
+        // The game's panel was open: this press closed it. Nothing shows.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(1)), Change::Keep);
+        assert!(!p.shows());
+        // And the next one (an open in the game) does not guess either.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Keep);
+        // An F2 that copied an item from the panel proves it open.
+        assert_eq!(p.signal(Signal::PressOnPanel, t + secs(3)), Change::Show);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(4)), Change::Hide);
+    }
+
+    #[test]
+    fn after_a_key_change_a_close_sign_makes_the_key_work_again() {
+        let t = Instant::now();
+        for close in [Signal::Escape, Signal::Space, Signal::ZoneChange] {
+            let mut p = Panel::default();
+            p.forget();
+            assert_eq!(p.signal(close, t), Change::Keep);
+            assert_eq!(
+                p.signal(Signal::InventoryKey, t + secs(1)),
+                Change::Show,
+                "{close:?}"
+            );
+        }
     }
 
     #[test]
@@ -1387,7 +1597,11 @@ mod tests {
 
     /// A calibration of 1920x1080 that matches the default layout's first and last cells.
     fn calibrated() -> Vec<Calibration> {
-        let c = client(1920, 1080);
+        calibrated_for(client(1920, 1080))
+    }
+
+    /// A calibration of client `c`, clicked on its default layout's corner cells.
+    fn calibrated_for(c: ScreenRect) -> Vec<Calibration> {
         let g = default_grid(c);
         let centre = |col: f64, row: f64| {
             (
@@ -1433,21 +1647,169 @@ mod tests {
     }
 
     #[test]
-    fn without_a_calibration_or_the_game_nothing_is_known() {
-        let c = client(1920, 1080);
-        let g = default_grid(c);
-        let helmet = centre_of(g.slot_area(EquipSlot::Helmet));
-        // The default layout is an estimate: never trusted for gear.
-        assert_eq!(press_place(Some(c), Some(helmet), &[]), PressPlace::Unknown);
-        // A calibration of another client size does not count.
-        let other = calibrated();
+    fn presses_in_the_gaps_of_the_default_layout_find_the_slot_next_to_them() {
+        // Real F2 presses at 2560x1440 (client pixels, no calibration) that were "off the
+        // grid and the equipment" before: each lands in a gap next to an equipped item.
+        let c = client(2560, 1440);
+        let presses = [
+            (2016.0, 421.0),
+            (1982.0, 434.0),
+            (2115.0, 609.0),
+            (2137.0, 593.0),
+        ];
+        for p in presses {
+            assert!(
+                matches!(
+                    press_place(Some(c), Some(p), &[]),
+                    PressPlace::Equipped { .. }
+                ),
+                "{p:?}"
+            );
+        }
+        // Below the belt, above the charms: the belt.
         assert_eq!(
-            press_place(Some(client(2560, 1440)), Some(helmet), &other),
+            press_place(Some(c), Some((2137.0, 593.0)), &[]),
+            PressPlace::Equipped {
+                slot: EquipSlot::Belt
+            }
+        );
+        // Between the ring and the gloves: the one the pressed item fits.
+        let gloves = |s: EquipSlot| s == EquipSlot::Gloves;
+        let ring = |s: EquipSlot| s == EquipSlot::Ring1;
+        for p in [(2016.0, 421.0), (1982.0, 434.0)] {
+            assert_eq!(
+                press_place_for(Some(c), Some(p), &[], gloves),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Gloves
+                },
+                "{p:?}"
+            );
+            assert_eq!(
+                press_place_for(Some(c), Some(p), &[], ring),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Ring1
+                },
+                "{p:?}"
+            );
+        }
+        // Far from every slot (the panel's frame, the stash side): still nothing.
+        let g = default_grid(c);
+        let frame = (g.left - 0.6 * g.cell_width, g.top - 5.0 * g.cell_height);
+        assert_eq!(
+            press_place(Some(c), Some(frame), &[]),
+            PressPlace::Elsewhere
+        );
+        assert_eq!(
+            press_place(Some(c), Some((300.0, 500.0)), &[]),
+            PressPlace::Elsewhere
+        );
+        // The slots never overlap: a press on a slot is that slot, never a neighbour.
+        for a in EquipSlot::ALL {
+            for b in EquipSlot::ALL.into_iter().filter(|b| *b != a) {
+                let (ra, rb) = (g.slot_area(a), g.slot_area(b));
+                let overlap = ra.left < rb.left + rb.width
+                    && rb.left < ra.left + ra.width
+                    && ra.top < rb.top + rb.height
+                    && rb.top < ra.top + ra.height;
+                assert!(!overlap, "{a:?} {b:?}");
+            }
+        }
+    }
+
+    /// RULES.md R-INV-012: gear is saved only with the panel believed open or proven open
+    /// by this press itself; a copyable thing in the game world where the closed panel
+    /// would be is never saved as gear.
+    #[test]
+    fn rule_gear_is_saved_only_with_the_panel_open_or_proven_open() {
+        let c = client(2560, 1440);
+        let g = default_grid(c);
+        let helmet = g.slot_area(EquipSlot::Helmet);
+        let on_slot = (
+            helmet.left + helmet.width / 2.0,
+            helmet.top + helmet.height / 2.0,
+        );
+        let gap = (2016.0, 421.0);
+        let equipped = |at| press_place(Some(c), Some(at), &[]);
+        assert!(
+            equipped(gap).equipped().is_some(),
+            "the gap snaps to a slot"
+        );
+        let place =
+            |at, open, copied| gear_place(equipped(at), Some(c), Some(at), &[], open, copied);
+        // Believed open: saved, on the slot and in a gap next to it (snapped).
+        assert_eq!(place(on_slot, true, true), equipped(on_slot));
+        assert_eq!(place(gap, true, false), equipped(gap));
+        // Believed closed, but this press copied the item from the slot itself: proven.
+        assert_eq!(place(on_slot, false, true), equipped(on_slot));
+        // Believed closed and no proof: never saved (a ground label in a gap, an old
+        // clipboard), only priced.
+        assert_eq!(place(gap, false, true), PressPlace::Elsewhere);
+        assert_eq!(place(on_slot, false, false), PressPlace::Elsewhere);
+        // Not equipped places are left as they are; no cursor is unknown.
+        assert_eq!(
+            gear_place(PressPlace::Bag, Some(c), Some(gap), &[], false, false),
+            PressPlace::Bag
+        );
+        assert_eq!(
+            gear_place(equipped(on_slot), None, None, &[], true, true),
             PressPlace::Unknown
         );
-        // The game not in front, or no cursor.
-        assert_eq!(press_place(None, Some(helmet), &other), PressPlace::Unknown);
-        assert_eq!(press_place(Some(c), None, &other), PressPlace::Unknown);
+    }
+
+    #[test]
+    fn only_a_press_on_a_cell_or_a_slot_proves_the_panel_open() {
+        let c = client(2560, 1440);
+        let g = default_grid(c);
+        // On a cell and on a slot: the item was on the panel.
+        let cell = (g.left + 0.5 * g.cell_width, g.top + 0.5 * g.cell_height);
+        assert!(g.proves_open(cell.0, cell.1));
+        let helmet = g.slot_area(EquipSlot::Helmet);
+        assert!(g.proves_open(
+            helmet.left + helmet.width / 2.0,
+            helmet.top + helmet.height / 2.0
+        ));
+        // In a gap between slots (saved as the slot next to it, but no proof), on the
+        // panel's frame and in the game world: no.
+        for (x, y) in [(2016.0, 421.0), (1982.0, 434.0), (2137.0, 593.0)] {
+            assert!(g.place_at(x, y).is_some(), "{x}, {y} is still saved");
+            assert!(!g.proves_open(x, y), "{x}, {y}");
+        }
+        assert!(!g.proves_open(g.left - 0.6 * g.cell_width, g.top - 5.0 * g.cell_height));
+        assert!(!g.proves_open(300.0, 500.0));
+    }
+
+    #[test]
+    fn without_a_calibration_the_default_layout_finds_the_equipped_slot() {
+        // Denilson's 2560x1440 with no calibration: the icons sit on the slots, so an F2 on
+        // the helmet is a press on the helmet (it saves), as on a calibrated panel.
+        for c in [client(2560, 1440), client(1920, 1080)] {
+            let g = default_grid(c);
+            for slot in [EquipSlot::Helmet, EquipSlot::Ring1, EquipSlot::Weapon1] {
+                assert_eq!(
+                    press_place(Some(c), Some(centre_of(g.slot_area(slot))), &[]),
+                    PressPlace::Equipped { slot },
+                    "{c:?}"
+                );
+            }
+            let cell = centre_of(g.cell_area(Cell { column: 3, row: 2 }));
+            assert_eq!(press_place(Some(c), Some(cell), &[]), PressPlace::Bag);
+            // A calibration of another client size leaves this one on the default layout.
+            assert_eq!(
+                press_place(
+                    Some(c),
+                    Some(centre_of(g.slot_area(EquipSlot::Helmet))),
+                    &calibrated_for(client(3440, 1440))
+                ),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Helmet
+                }
+            );
+        }
+        // The game not in front, or no cursor: unknown, nothing saved.
+        let c = client(1920, 1080);
+        let helmet = centre_of(default_grid(c).slot_area(EquipSlot::Helmet));
+        assert_eq!(press_place(None, Some(helmet), &[]), PressPlace::Unknown);
+        assert_eq!(press_place(Some(c), None, &[]), PressPlace::Unknown);
     }
 
     #[test]
@@ -1528,6 +1890,79 @@ mod tests {
     }
 
     #[test]
+    fn an_item_priced_by_the_badge_on_screen_gets_one_pill_not_two() {
+        // F2 on the equipped helmet (press 7) with the inventory open: the badge at the
+        // cursor already shows its price, so the helmet's slot icon waits for the badge.
+        let helmet = Place::Slot {
+            slot: EquipSlot::Helmet,
+        };
+        let boots = Place::Slot {
+            slot: EquipSlot::Boots,
+        };
+        let cell = Place::Cell(Cell { column: 2, row: 1 });
+        let mut list = Vec::new();
+        remember(&mut list, entry(boots, 3));
+        remember(&mut list, entry(cell, 5));
+        remember_press(&mut list, entry(helmet, 7));
+        let places = |badge: Option<u64>| -> Vec<Place> {
+            drawn(&list, true, badge, |id| *id)
+                .0
+                .into_iter()
+                .map(|e| e.place)
+                .collect()
+        };
+        assert_eq!(places(Some(7)), vec![boots]);
+        // The helmet stays pressed: its captured gear price does not take the icon's place.
+        let (_, pressed) = drawn(&list, true, Some(7), |id| *id);
+        assert!(pressed.contains(&EquipSlot::Helmet) && pressed.contains(&EquipSlot::Boots));
+        // The badge went: the helmet's icon comes back, once.
+        assert_eq!(places(None), vec![boots, helmet]);
+        // The badge of another press (off the panel) covers nothing here.
+        assert_eq!(places(Some(99)), vec![boots, helmet]);
+        // Equipped values off: only the bag, and the bag item of the badge waits too.
+        remember(&mut list, entry(cell, 8));
+        assert_eq!(
+            drawn(&list, false, Some(8), |id| *id).0.len(),
+            0,
+            "the bag item under the badge is drawn by the badge alone"
+        );
+        assert_eq!(drawn(&list, false, None, |id| *id).0.len(), 1);
+    }
+
+    #[test]
+    fn answering_which_character_keeps_the_items_pressed_while_unsure() {
+        let helmet = Place::Slot {
+            slot: EquipSlot::Helmet,
+        };
+        let boots = Place::Slot {
+            slot: EquipSlot::Boots,
+        };
+        let ring = Place::Slot {
+            slot: EquipSlot::Ring1,
+        };
+        // Known before: helmet 1 and boots 2. Pressed while unsure: a new helmet (3) and
+        // the ring (4).
+        let mut known = vec![entry(helmet, 1), entry(boots, 2)];
+        let unsure = vec![entry(helmet, 3), entry(ring, 4)];
+        adopt(unsure, &mut known);
+        let mut ids: Vec<_> = known.iter().map(|e| e.data).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![2, 3, 4], "the newer helmet wins, nothing is lost");
+    }
+
+    #[test]
+    fn a_new_login_drops_only_the_unknown_characters_items() {
+        let mut lists = std::collections::HashMap::new();
+        lists.insert(("Dawn", Some("Fenrir")), vec![1]);
+        lists.insert(("Dawn", None), vec![2]);
+        lists.insert(("Standard", None), vec![3]);
+        assert!(drop_unknown(&mut lists));
+        assert_eq!(lists.len(), 1);
+        assert!(lists.contains_key(&("Dawn", Some("Fenrir"))));
+        assert!(!drop_unknown(&mut lists), "nothing left to drop");
+    }
+
+    #[test]
     fn closing_or_dismissing_forgets_only_the_bag() {
         let mut list = vec![
             entry(
@@ -1595,15 +2030,174 @@ mod tests {
                 PressPlace::Bag,
                 "{c:?}"
             );
-            // The same window at another size: that calibration is not reused.
+            // The same window at another size: that calibration is not reused; the default
+            // layout of that size places the press.
             let other = ScreenRect {
                 width: c.width + 100,
                 ..c
             };
+            let default_helmet = centre_of(default_grid(other).slot_area(EquipSlot::Helmet));
             assert_eq!(
-                press_place(Some(other), Some(helmet), &cal),
-                PressPlace::Unknown
+                press_place(Some(other), Some(default_helmet), &cal),
+                PressPlace::Equipped {
+                    slot: EquipSlot::Helmet
+                }
             );
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_panel_proves_it_open() {
+        let t0 = Instant::now();
+        // A key exiled missed: believed closed while open in the game.
+        let mut panel = Panel::default();
+        assert_eq!(panel.signal(Signal::PressOnPanel, t0), Change::Show);
+        assert!(panel.shows());
+        assert!(panel.watches_clicks());
+        // Already open: nothing changes on the screen, and the press never closes it.
+        assert_eq!(panel.signal(Signal::PressOnPanel, t0), Change::Keep);
+        assert!(panel.is_open());
+        // Hidden by the cursor rule: the press (the cursor is on the panel) shows them again.
+        let later = t0 + AWAY_FOR + Duration::from_secs(1);
+        panel.signal(Signal::Cursor(false), later);
+        assert!(!panel.shows());
+        assert_eq!(panel.signal(Signal::PressOnPanel, later), Change::Show);
+        // The next inventory key closes it, as the game does.
+        assert_eq!(panel.signal(Signal::InventoryKey, later), Change::Hide);
+        assert!(!panel.is_open());
+    }
+
+    /// Every signal but the two that can show the icons (the key on a closed panel, a press
+    /// that copied an item from the panel).
+    fn quiet_signals() -> Vec<Signal> {
+        vec![
+            Signal::Escape,
+            Signal::Space,
+            Signal::ZoneChange,
+            Signal::Enter { alt: false },
+            Signal::Enter { alt: true },
+            Signal::Foreground(true),
+            Signal::Foreground(false),
+            Signal::Cursor(true),
+            Signal::Cursor(false),
+            Signal::Click(ClickSpot::Panel),
+            Signal::Click(ClickSpot::CloseButton),
+            Signal::Click(ClickSpot::Outside),
+        ]
+    }
+
+    #[test]
+    fn rule_a_key_after_a_click_off_never_shows_the_icons_over_the_closed_panel() {
+        // test37 (1.0.2): B opens the inventory, a click on the game world (walking) hides
+        // the icons while the game keeps the inventory open, and the next B closes it in the
+        // game. That B used to be read as an open: the icons were drawn over the world with
+        // the inventory closed, and every later B stayed inverted.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        assert_eq!(p.signal(Signal::InventoryKey, t), Change::Show);
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(1)),
+            Change::Hide
+        );
+        assert!(!p.shows() && !p.is_open());
+        // The game closes its inventory: nothing shows.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(2)), Change::Keep);
+        assert!(!p.shows() && !p.is_open());
+        // In step with the game again: the next B opens it, the one after closes it.
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(3)), Change::Show);
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(4)), Change::Hide);
+        // Hidden by the cursor rule, then a click off: the same.
+        p.signal(Signal::InventoryKey, t + secs(5));
+        p.signal(Signal::Cursor(false), t + secs(5) + AWAY_FOR);
+        assert_eq!(
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(20)),
+            Change::Keep
+        );
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(21)), Change::Keep);
+        assert!(!p.shows());
+        assert_eq!(p.signal(Signal::InventoryKey, t + secs(22)), Change::Show);
+    }
+
+    #[test]
+    fn a_dismissed_panel_is_closed_by_its_x_and_every_close_sign_and_opened_by_a_press() {
+        let t = Instant::now();
+        let dismissed = || {
+            let mut p = Panel::default();
+            p.signal(Signal::InventoryKey, t);
+            p.signal(Signal::Click(ClickSpot::Outside), t + secs(1));
+            p
+        };
+        // Still watched: its X is a real close, so the next key opens.
+        for close in [
+            Signal::Click(ClickSpot::CloseButton),
+            Signal::Escape,
+            Signal::Space,
+            Signal::ZoneChange,
+        ] {
+            let mut p = dismissed();
+            assert!(p.watches_clicks() && !p.is_open());
+            assert_eq!(p.signal(close, t + secs(2)), Change::Keep, "{close:?}");
+            assert!(!p.watches_clicks(), "{close:?}");
+            assert_eq!(
+                p.signal(Signal::InventoryKey, t + secs(3)),
+                Change::Show,
+                "{close:?}"
+            );
+        }
+        // More clicks off it, on it, the cursor, the focus: no icon, still dismissed.
+        let mut p = dismissed();
+        for s in [
+            Signal::Click(ClickSpot::Outside),
+            Signal::Click(ClickSpot::Panel),
+            Signal::Cursor(true),
+            Signal::Foreground(false),
+            Signal::Foreground(true),
+        ] {
+            assert_eq!(p.signal(s, t + secs(2)), Change::Keep, "{s:?}");
+            assert!(!p.shows() && p.watches_clicks(), "{s:?}");
+        }
+        // An F2 that copied an item from it proves it open.
+        assert_eq!(p.signal(Signal::PressOnPanel, t + secs(3)), Change::Show);
+        assert!(p.is_open());
+    }
+
+    #[test]
+    fn rule_no_icon_shows_on_a_panel_nobody_opened() {
+        // The start (the app or the hook started, a login, a zone, the game back in front,
+        // the overlay closed, a settings save): without the inventory key on a closed panel or
+        // a press that copied an item from it, no sequence of signals ever shows the icons.
+        let t = Instant::now();
+        let starts: Vec<(&str, Panel)> = vec![
+            ("fresh", Panel::default()),
+            ("reset", {
+                let mut p = Panel::default();
+                p.signal(Signal::InventoryKey, t);
+                p.reset();
+                p
+            }),
+            ("forgotten", {
+                let mut p = Panel::default();
+                p.forget();
+                p
+            }),
+            ("dismissed", {
+                let mut p = Panel::default();
+                p.signal(Signal::InventoryKey, t);
+                p.signal(Signal::Click(ClickSpot::Outside), t);
+                p
+            }),
+        ];
+        for (name, start) in starts {
+            for first in quiet_signals() {
+                for second in quiet_signals() {
+                    let mut p = start;
+                    for (i, s) in [first, second, first].into_iter().enumerate() {
+                        let change = p.signal(s, t + secs(i as u64 + 1));
+                        assert_ne!(change, Change::Show, "{name}: {first:?} then {second:?}");
+                        assert!(!p.shows(), "{name}: {first:?} then {second:?}");
+                    }
+                }
+            }
         }
     }
 }

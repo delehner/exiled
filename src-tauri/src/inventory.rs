@@ -63,7 +63,7 @@ use domain::inventory::{
 use item_parser::Item;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::hud::{self, Amount};
+use crate::hud::{self, Amount, Surface};
 use crate::{CheckEvent, OVERLAY, State, settings};
 
 /// How long a calibration waits for the inventory key and then for the two clicks.
@@ -105,8 +105,11 @@ pub struct Inventory {
     /// Held while the hook is started or stopped, so the last game start, game end or
     /// settings save always wins (`apply`).
     applying: Mutex<()>,
-    /// Whether the panel is believed open ([`Panel`]). A Select item press never touches it.
+    /// Whether the panel is believed open ([`Panel`]). A Select item press only ever opens
+    /// it (`Signal::PressOnPanel`: the item was copied from the panel).
     panel: Mutex<Panel>,
+    /// The inventory key watched now (virtual-key code): a new key starts the panel over.
+    key: Mutex<Option<u16>>,
     /// Bumped by each start of the panel poll, so an older poll stops.
     poll: AtomicU64,
     /// Bumped by every change of the remembered items, so the poll tries to show them
@@ -135,6 +138,21 @@ fn key(state: &State) -> Key {
         _ => None,
     };
     (state.pricer.current_league(), character)
+}
+
+/// The remembered items of `key`. Once the character is known, the items remembered while it
+/// was not (the log unsure, before "Which character?" was answered) are moved to it
+/// (`domain::inventory::adopt`), so answering never drops the icons pressed meanwhile.
+fn list_for(
+    entries: &mut HashMap<Key, Vec<Remembered<Entry>>>,
+    key: Key,
+) -> &mut Vec<Remembered<Entry>> {
+    if key.1.is_some()
+        && let Some(unsure) = entries.remove(&(key.0.clone(), None))
+    {
+        geo::adopt(unsure, entries.entry(key.clone()).or_default());
+    }
+    entries.entry(key).or_default()
 }
 
 /// Same value for the same item. Stackables also by place: two stacks of the same currency
@@ -198,32 +216,93 @@ pub fn press_spot(app: &AppHandle) -> Option<PressSpot> {
 }
 
 /// Where the press was for saving gear (`domain::inventory::press_place`): an equipment slot
-/// only with a calibration of this client size; unknown without the game in front.
+/// by the calibration of this client size, else the default layout (change
+/// `f2-equipped-always-saves`); unknown without the game in front.
 pub fn press_place(spot: Option<PressSpot>, calibrations: &[Calibration]) -> geo::PressPlace {
     let place = geo::press_place(spot.map(|s| s.client), spot.map(|s| s.cursor), calibrations);
     log::debug!("inventory: press place {place:?}");
     place
 }
 
+/// [`press_place`] once the press's `item` is known: a press in a gap between slots goes to
+/// the nearest slot the item's class fits (`domain::inventory::press_place_for`).
+pub fn press_place_for(
+    spot: Option<PressSpot>,
+    calibrations: &[Calibration],
+    item: &Item,
+) -> geo::PressPlace {
+    geo::press_place_for(
+        spot.map(|s| s.client),
+        spot.map(|s| s.cursor),
+        calibrations,
+        |slot| fits(slot, item),
+    )
+}
+
+/// `place` for saving gear, gated by the panel (R-INV-012, `domain::inventory::gear_place`):
+/// with the panel tracked (inventory icons on), an equipped press saves only while it is
+/// believed open, or when this press's own
+/// Ctrl+C (`copied`) copied the item from a cell or a slot itself; otherwise it is only
+/// priced, so something copyable in the game world where the closed panel would be is
+/// never saved as gear.
+pub fn gear_place(
+    app: &AppHandle,
+    spot: Option<PressSpot>,
+    calibrations: &[Calibration],
+    place: geo::PressPlace,
+    copied: bool,
+) -> geo::PressPlace {
+    // Only a tracked panel can be believed closed: with the inventory icons off (no key
+    // watched) exiled knows nothing of the panel, and the press saves as before.
+    let open = inventory(app)
+        .is_none_or(|inv| !inv.watching.load(Ordering::SeqCst) || lock(&inv.panel).is_open());
+    let gated = geo::gear_place(
+        place,
+        spot.map(|s| s.client),
+        spot.map(|s| s.cursor),
+        calibrations,
+        open,
+        copied,
+    );
+    if gated != place {
+        log::info!(
+            "inventory: equipped press not saved as gear: the panel is not known open \
+             (believed open: {open}, own copy: {copied})"
+        );
+    }
+    gated
+}
+
+/// Whether `item` can go in equipment slot `slot` (its class).
+fn fits(slot: EquipSlot, item: &Item) -> bool {
+    domain::capture::slot_fits(slot.pob_name(), item.item_class.as_deref())
+}
+
 /// The F2 press `id` read `item`: remembers it at the inventory cell or equipment slot under
 /// the cursor at the press (`spot`). Its arrow is computed from memory right after; its
 /// price and result come with the press's price lookup ([`set_price`], [`set_result`]).
+/// `copied`: this press's Ctrl+C changed the clipboard (only then does it prove the panel
+/// open).
 pub fn remember(
     app: &AppHandle,
     state: &Arc<State>,
     spot: Option<PressSpot>,
     item: &Item,
     id: u64,
+    copied: bool,
 ) {
     let settings = state.settings();
     let (Some(spot), true) = (spot, settings.inventory_icons) else {
+        // Not remembered: the icons still follow the new badge (an earlier badge's item
+        // gets its icon back).
+        redraw(app);
         return;
     };
     let Some(inv) = inventory(app) else {
         return;
     };
     let grid = geo::grid(spot.client, &settings.inventory_calibration);
-    let Some(place) = grid.place_at(spot.cursor.0, spot.cursor.1) else {
+    let Some(place) = grid.place_for(spot.cursor.0, spot.cursor.1, |slot| fits(slot, item)) else {
         // Where it was, relative to the client area, so a layout or calibration that does
         // not line up shows in the log.
         log::info!(
@@ -244,6 +323,7 @@ pub fn remember(
                 "default layout"
             }
         );
+        redraw(app);
         return;
     };
     let entry = Remembered {
@@ -259,11 +339,10 @@ pub fn remember(
     };
     let count = {
         let mut entries = lock(&inv.entries);
-        let list = entries.entry(key(state)).or_default();
+        let list = list_for(&mut entries, key(state));
         geo::remember_press(list, entry);
         list.len()
     };
-    inv.entries_gen.fetch_add(1, Ordering::SeqCst);
     match place {
         Place::Cell(cell) => log::info!(
             "inventory: item remembered at cell ({}, {}); {count} remembered",
@@ -274,6 +353,25 @@ pub fn remember(
             "inventory: item remembered at equipment slot {}; {count} remembered",
             slot.pob_name()
         ),
+    }
+    // The item was copied from the panel just now: it is open, even when exiled missed its
+    // key or a zone line closed it after the open (change `independent-overlay-windows`).
+    // Only a press whose Ctrl+C changed the clipboard counts: text left over from an earlier
+    // copy says nothing about what is under the cursor.
+    // Only a press on a cell or a slot itself proves it (`Grid::proves_open`, QA S1).
+    let opened = inv.watching.load(Ordering::SeqCst)
+        && copied
+        && grid.proves_open(spot.cursor.0, spot.cursor.1)
+        && lock(&inv.panel).signal(Signal::PressOnPanel, Instant::now()) == Change::Show;
+    if opened {
+        log::info!("inventory: panel open (an item was pressed on it)");
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        show(app);
+        watch_panel(app);
+    } else {
+        // Icons on the screen drop the item this press replaced; the press's own item waits
+        // for its badge (one pill per item).
+        redraw(app);
     }
     let (app, state, item) = (app.clone(), state.clone(), item.clone());
     tauri::async_runtime::spawn(async move {
@@ -296,12 +394,27 @@ fn update(app: &AppHandle, id: u64, change: impl FnOnce(&mut Entry)) {
             .map(|e| change(&mut e.data))
             .is_some()
     };
-    if found {
-        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
-    }
     // Icons on the screen show the new arrow or price.
-    if found && hud::showing(app) == Some(hud::Showing::Inventory) {
-        show(app);
+    if found {
+        redraw(app);
+    }
+}
+
+/// Something the icons draw from changed (the remembered items, a new F2 press, the F2 badge
+/// going): icons on the screen are drawn again at once, and hidden when nothing is left to
+/// draw (the only item is the one under the badge); a panel poll that found nothing to draw
+/// tries again.
+pub fn redraw(app: &AppHandle) {
+    let Some(inv) = inventory(app) else {
+        return;
+    };
+    inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+    // A panel closed meanwhile: its own signal hides the icons, never drawn again here.
+    if !lock(&inv.panel).shows() || !hud::shows(app, hud::Showing::Inventory) {
+        return;
+    }
+    if draw(app) == Drawn::Nothing {
+        hud::hide(app, Surface::Icons);
     }
 }
 
@@ -325,8 +438,16 @@ pub fn set_result(app: &AppHandle, id: u64, event: &CheckEvent) {
 /// badge fading, the overlay hidden) and the panel closing drop it. The equipment slots'
 /// items stay.
 pub fn forget_bag(app: &AppHandle) {
+    if drop_bag(app) && hud::shows(app, hud::Showing::Inventory) && !show(app) {
+        hud::hide(app, Surface::Icons);
+    }
+}
+
+/// [`forget_bag`] without drawing: for the badge's fade, whose hide draws right after
+/// ([`redraw`]), so the icons are drawn once (QA B17). `true` when a bag item was dropped.
+pub fn drop_bag(app: &AppHandle) -> bool {
     let Some(inv) = inventory(app) else {
-        return;
+        return false;
     };
     let dropped = lock(&inv.entries)
         .values_mut()
@@ -334,10 +455,8 @@ pub fn forget_bag(app: &AppHandle) {
     if dropped {
         inv.entries_gen.fetch_add(1, Ordering::SeqCst);
         log::debug!("inventory: bag icons forgotten");
-        if hud::showing(app) == Some(hud::Showing::Inventory) && !show(app) {
-            hud::hide(app);
-        }
     }
+    dropped
 }
 
 /// Forgets every remembered item (**Clear**, and when the game closes).
@@ -380,6 +499,21 @@ pub fn apply(app: &AppHandle) {
                 "unusable key"
             }
         ),
+    }
+    // Another key: what was believed of the panel came from the old key's presses, and the
+    // new key's first press must not be read against it (it would invert open and closed).
+    // The panel is unknown until proven: an F2 that copied an item from it (open), or Escape,
+    // Space or a zone change (closed); the new key's presses alone never guess (R-INV-004).
+    let previous = std::mem::replace(&mut *lock(&inv.key), key);
+    if previous.is_some() && key.is_some() && previous != key {
+        log::info!("inventory: the inventory key changed, the panel is unknown until proven");
+        lock(&inv.panel).forget();
+        inv.poll.fetch_add(1, Ordering::SeqCst);
+        game::watch_clicks(false);
+        forget_bag(app);
+        if hud::shows(app, hud::Showing::Inventory) {
+            hud::hide(app, Surface::Icons);
+        }
     }
     match key {
         Some(vk) => game::watch(app, vk),
@@ -428,7 +562,9 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         log::debug!("inventory key event: ignored, the game is not in front");
         return;
     }
-    let showing = hud::showing(app);
+    // The icons' window shows the icons or the calibration (never another window's view).
+    let icons_shown = hud::shows(app, hud::Showing::Inventory);
+    let calibration_shown = hud::shows(app, hud::Showing::Calibrate);
     let now = Instant::now();
     if key.vk == hotkey::watch::VK_RETURN {
         // Enter opens or sends the chat line: no panel change, only whether the keys that
@@ -447,17 +583,18 @@ fn on_key(app: &AppHandle, key: KeyDown) {
         // Escape closes the chat when one is typed, else the game's panels.
         let change = lock(&inv.panel).signal(Signal::Escape, now);
         log::debug!("inventory key event: close signal, icons {change:?}");
+        game::watch_clicks(lock(&inv.panel).watches_clicks());
         // The panel closed: the bag's icons go with it.
         if !lock(&inv.panel).is_open() {
             forget_bag(app);
         }
-        if showing == Some(hud::Showing::Calibrate) {
+        if calibration_shown {
             *lock(&inv.calibrating) = None;
             *lock(&inv.first_click) = None;
-            hud::hide(app);
+            hud::hide(app, Surface::Icons);
         }
-        if showing == Some(hud::Showing::Inventory) && !lock(&inv.panel).shows() {
-            hud::hide(app);
+        if icons_shown && !lock(&inv.panel).shows() {
+            hud::hide(app, Surface::Icons);
         }
         return;
     }
@@ -484,7 +621,7 @@ fn on_key(app: &AppHandle, key: KeyDown) {
             panel.signal(Signal::InventoryKey, now);
         }
         drop(panel);
-        if showing != Some(hud::Showing::Calibrate) {
+        if !calibration_shown {
             *lock(&inv.first_click) = None;
             hud::show_calibration(app, client, 0);
         }
@@ -492,13 +629,25 @@ fn on_key(app: &AppHandle, key: KeyDown) {
     }
     let change = lock(&inv.panel).signal(Signal::InventoryKey, now);
     log::debug!("inventory key event: icons {change:?}");
+    // The key closed a dismissed panel (no poll runs for it): its mouse hook stops.
+    game::watch_clicks(lock(&inv.panel).watches_clicks());
+    if change != Change::Keep {
+        log::info!(
+            "inventory: panel {} (inventory key)",
+            if lock(&inv.panel).is_open() {
+                "open"
+            } else {
+                "closed"
+            }
+        );
+    }
     match change {
         Change::Hide | Change::Keep => {
             if !lock(&inv.panel).is_open() {
                 forget_bag(app);
             }
-            if showing == Some(hud::Showing::Inventory) && !lock(&inv.panel).shows() {
-                hud::hide(app);
+            if icons_shown && !lock(&inv.panel).shows() {
+                hud::hide(app, Surface::Icons);
             }
         }
         Change::Show => {
@@ -512,6 +661,13 @@ fn on_key(app: &AppHandle, key: KeyDown) {
 /// them, and keeps the mouse hook in step (on only while the panel is open).
 fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
     log::debug!("inventory: {what}, icons {change:?}");
+    if change == Change::Hide && !lock(&inv.panel).is_open() {
+        if lock(&inv.panel).watches_clicks() {
+            log::info!("inventory: icons hidden, the panel left open in the game ({what})");
+        } else {
+            log::info!("inventory: panel closed ({what})");
+        }
+    }
     let (shows, clicks, open) = {
         let panel = lock(&inv.panel);
         (panel.shows(), panel.watches_clicks(), panel.is_open())
@@ -520,8 +676,8 @@ fn after_signal(app: &AppHandle, inv: &Inventory, change: Change, what: &str) {
     if !open {
         forget_bag(app);
     }
-    if !shows && hud::showing(app) == Some(hud::Showing::Inventory) {
-        hud::hide(app);
+    if !shows && hud::shows(app, hud::Showing::Inventory) {
+        hud::hide(app, Surface::Icons);
     }
     game::watch_clicks(clicks);
 }
@@ -540,7 +696,7 @@ fn on_click(app: &AppHandle, x: f64, y: f64) {
         return;
     }
     // The calibration view takes its own clicks.
-    if lock(&inv.calibrating).is_some() || hud::showing(app) == Some(hud::Showing::Calibrate) {
+    if lock(&inv.calibrating).is_some() || hud::shows(app, hud::Showing::Calibrate) {
         return;
     }
     if !crate::capture::game_is_foreground() {
@@ -549,14 +705,19 @@ fn on_click(app: &AppHandle, x: f64, y: f64) {
     let Some(client) = game::foreground_client_rect() else {
         return;
     };
-    if on_own_window(app, x, y) {
-        log::debug!("inventory: click on an exiled window, not the game's");
-        return;
-    }
     let grid = geo::grid(client, &state.settings().inventory_calibration);
     let Some(spot) = grid.click_at(client, x, y) else {
         return;
     };
+    // A dismissed panel (a click off it hid the icons) only waits for its X: the player's
+    // other clicks in the game cost no window look.
+    if !lock(&inv.panel).is_open() && spot != ClickSpot::CloseButton {
+        return;
+    }
+    if on_own_window(app, x, y) {
+        log::debug!("inventory: click on an exiled window, not the game's");
+        return;
+    }
     let change = lock(&inv.panel).signal(Signal::Click(spot), Instant::now());
     let what = match spot {
         ClickSpot::CloseButton => "click on the close button",
@@ -604,6 +765,18 @@ pub fn on_log_events(app: &AppHandle, events: &[log_watcher::Event], backfill: b
     let Some(inv) = inventory(app) else {
         return;
     };
+    // A new login: what was pressed while nobody was known belongs to the login before, so
+    // it is never adopted by the character proven in this one ([`list_for`]).
+    let login = events.iter().any(|e| {
+        matches!(
+            e,
+            log_watcher::Event::CharacterSelect | log_watcher::Event::ClientOpened
+        )
+    });
+    if login && geo::drop_unknown(&mut lock(&inv.entries)) {
+        inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+        log::debug!("inventory: a new login drops the items of an unknown character");
+    }
     let change = lock(&inv.panel).signal(Signal::ZoneChange, Instant::now());
     after_signal(app, &inv, change, "zone change");
 }
@@ -641,6 +814,12 @@ fn draw(app: &AppHandle) -> Drawn {
     let (Some(inv), Some(state)) = (inventory(app), app.try_state::<Arc<State>>()) else {
         return Drawn::NotNow;
     };
+    // Only over a panel that shows them: a caller that checked before a close came in
+    // (the key, a click, a zone change on another thread) never draws them back.
+    if !lock(&inv.panel).shows() {
+        hide_unless_shown_by_panel(app, &inv);
+        return Drawn::NotNow;
+    }
     let Some(client) = game::client_rect() else {
         return Drawn::NotNow;
     };
@@ -650,35 +829,63 @@ fn draw(app: &AppHandle) -> Drawn {
     // The equipped values hotkey hides the equipment slots' icons (change
     // `gear-equipped-only`).
     let values = settings.show_gear_values;
-    let (mut icons, pressed) = lock(&inv.entries)
-        .get(&key(&state))
-        .map(|entries| remembered_icons(entries, values, &grid, area))
-        .unwrap_or_default();
+    // The item of the F2 badge on the screen is drawn by the badge alone (one pill per item).
+    let badge = hud::badge_id(app);
+    let (mut icons, pressed) = {
+        let mut entries = lock(&inv.entries);
+        let list = list_for(&mut entries, key(&state));
+        remembered_icons(list, values, badge, &grid, area)
+    };
     if values {
         icons.extend(gear_icons(&state, &grid, area, &pressed));
     }
     if icons.is_empty() {
         log::debug!("inventory: nothing remembered, no icon to show");
+        // Nothing left to draw (F10 turned the equipped values off, the bag was forgotten):
+        // what the window still shows goes too, so no old value stays on screen (R-INV-008).
+        if hud::shows(app, hud::Showing::Inventory) {
+            hud::hide(app, Surface::Icons);
+        }
         return Drawn::Nothing;
     }
     let notice = live_notice(*lock(&inv.notice), Instant::now());
-    log::info!("inventory: icons shown on {} places", icons.len());
-    hud::show_icons(app, area, icons, notice);
+    let places = icons.len();
+    if hud::show_icons(app, area, icons, notice) {
+        log::debug!("inventory: icons shown on {places} places");
+    }
+    // A close that came in while they were drawn (its hide may have run before this show):
+    // they go now, so nothing stays floating over a closed panel (R-INV-004).
+    if !lock(&inv.panel).shows() {
+        hide_unless_shown_by_panel(app, &inv);
+        return Drawn::NotNow;
+    }
     Drawn::Icons
 }
 
+/// Hides the icons window unless the panel shows the icons or a calibration uses the window:
+/// called after the panel was found not showing them, whatever the HUD believes is on screen
+/// (a hide that raced a show left the window up with no view).
+fn hide_unless_shown_by_panel(app: &AppHandle, inv: &Inventory) {
+    if lock(&inv.panel).shows() || hud::shows(app, hud::Showing::Calibrate) {
+        return;
+    }
+    hud::hide(app, Surface::Icons);
+}
+
 /// The icons of the remembered places that show with the equipped values `values` (the bag
-/// always, the equipment slots only with the values on), and every equipment slot an F2
-/// press remembered (the captured gear's price never covers one).
+/// always, the equipment slots only with the values on), except the item of the F2 badge
+/// on the screen (`badge`), and every equipment slot an F2 press remembered (the captured
+/// gear's price never covers one): `domain::inventory::drawn`.
 fn remembered_icons(
     entries: &[Remembered<Entry>],
     values: bool,
+    badge: Option<u64>,
     grid: &Grid,
     area: ScreenRect,
 ) -> (Vec<hud::Icon>, Vec<EquipSlot>) {
-    let icons = entries
-        .iter()
-        .filter(|e| geo::icon_shows(e.place, values))
+    let (drawn, pressed) = geo::drawn(entries, values, badge, |e| e.id);
+    let icons = drawn
+        .into_iter()
         .map(|e| hud::Icon {
             id: Some(e.data.id),
             slot: None,
@@ -686,13 +893,6 @@ fn remembered_icons(
             equipped: matches!(e.place, Place::Slot { .. }),
             trend: e.data.trend,
             price: e.data.price.clone(),
-        })
-        .collect();
-    let pressed = entries
-        .iter()
-        .filter_map(|e| match e.place {
-            Place::Slot { slot } => Some(slot),
-            Place::Cell(_) => None,
         })
         .collect();
     (icons, pressed)
@@ -800,7 +1000,16 @@ fn watch_panel(app: &AppHandle) {
                 {
                     hud::set_icons_clickable(&app, false);
                     if inv.poll.load(Ordering::SeqCst) == id {
-                        game::watch_clicks(false);
+                        // A dismissed panel (a click off it) is still watched for its X.
+                        game::watch_clicks(
+                            inv.watching.load(Ordering::SeqCst)
+                                && lock(&inv.panel).watches_clicks(),
+                        );
+                        // The panel closed: nothing of it stays on the screen, even when a
+                        // draw raced the close's hide.
+                        if !lock(&inv.panel).shows() && hud::shows(&app, hud::Showing::Inventory) {
+                            hud::hide(&app, Surface::Icons);
+                        }
                     }
                     return;
                 }
@@ -859,24 +1068,25 @@ fn watch_panel(app: &AppHandle) {
     }
 }
 
-/// Puts the screen in step with the panel: the icons show while the panel shows them and
-/// the HUD is free (a badge or a toast keeps its place until it fades; a guide prompt or the
-/// "which character?" question waits behind the icons), hide when it does not, and take
-/// clicks only under the cursor. A show is tried only when `may_show`; `false` when one was
-/// tried and showed nothing.
+/// Puts the screen in step with the panel: the icons show in their own window while the
+/// panel shows them (whatever the other windows show: the F2 badge, a toast, the guide, the
+/// question or the overlay; change `independent-overlay-windows`), except during the
+/// calibration, which uses that window; they hide when the panel does not show them, and
+/// take clicks only under the cursor. A show is tried only when `may_show`; `false` when one
+/// was tried and showed nothing.
 fn reconcile(app: &AppHandle, inv: &Inventory, cursor: Option<(f64, f64)>, may_show: bool) -> bool {
     let shows = lock(&inv.panel).shows();
+    let icons_shown = hud::shows(app, hud::Showing::Inventory);
+    let calibration_shown = hud::shows(app, hud::Showing::Calibrate);
     let mut shown = true;
-    match (shows, hud::showing(app)) {
-        // Nothing to show leaves the HUD free (the panel stays open).
-        (true, None | Some(hud::Showing::Guide | hud::Showing::Pick))
-            if may_show && crate::lifecycle::shown(app) =>
-        {
+    match (shows, icons_shown || calibration_shown) {
+        // Nothing to show leaves the window hidden (the panel stays open).
+        (true, false) if may_show && crate::lifecycle::shown(app) => {
             // Only "nothing to draw" waits for a change; a try the game's focus or
             // window blocked is tried again on the next tick.
             shown = !draw(app).waits_for_change();
         }
-        (false, Some(hud::Showing::Inventory)) => hud::hide(app),
+        (false, true) if icons_shown => hud::hide(app, Surface::Icons),
         _ => {}
     }
     let over_icon = shows && cursor.is_some_and(|(x, y)| hud::icon_hit(app, x, y));
@@ -910,8 +1120,8 @@ pub fn inventory_calibrate_start(app: AppHandle) -> Result<(), String> {
         {
             *lock(&inv.calibrating) = None;
             *lock(&inv.first_click) = None;
-            if hud::showing(&app2) == Some(hud::Showing::Calibrate) {
-                hud::hide(&app2);
+            if hud::shows(&app2, hud::Showing::Calibrate) {
+                hud::hide(&app2, Surface::Icons);
             }
         }
     });
@@ -944,10 +1154,13 @@ pub async fn inventory_calibrate_click(
     *lock(&inv.calibrating) = None;
     if let Err(e) = save_calibration(state.inner(), Some(calibration), client).await {
         // The view must not stay over the game waiting for clicks that do nothing.
-        hud::hide(&app);
+        hud::hide(&app, Surface::Icons);
         log::warn!("could not save the inventory calibration: {e}");
         return Err(e);
     }
+    // The calibration view leaves the game (the toast has its own window now): the panel
+    // poll draws the icons again with the new calibration.
+    hud::hide(&app, Surface::Icons);
     hud::toast(&app, hud::Toast::Calibrated);
     Ok(true)
 }
@@ -959,8 +1172,8 @@ pub fn inventory_calibrate_cancel(app: AppHandle) {
         *lock(&inv.calibrating) = None;
         *lock(&inv.first_click) = None;
     }
-    if hud::showing(&app) == Some(hud::Showing::Calibrate) {
-        hud::hide(&app);
+    if hud::shows(&app, hud::Showing::Calibrate) {
+        hud::hide(&app, Surface::Icons);
     }
 }
 
@@ -1027,15 +1240,12 @@ pub fn on_gear_values_hotkey(app: &AppHandle) {
 }
 
 /// The equipped values hotkey draws the icons again in place (the panel shows them and the
-/// HUD is free or already shows them) rather than a toast.
+/// icons' window is not calibrating) rather than a toast.
 fn values_redraw(inv: &Inventory, app: &AppHandle) -> bool {
     inv.watching.load(Ordering::SeqCst)
         && crate::lifecycle::shown(app)
         && lock(&inv.panel).shows()
-        && matches!(
-            hud::showing(app),
-            None | Some(hud::Showing::Inventory | hud::Showing::Toast | hud::Showing::Guide)
-        )
+        && !hud::shows(app, hud::Showing::Calibrate)
 }
 
 /// Draws the icons again without the notice once it ends (`until`), unless a newer press
@@ -1058,8 +1268,8 @@ fn clear_notice_after(app: &AppHandle, until: Instant) {
         if !lock(&inv.panel).shows() {
             return;
         }
-        if hud::showing(&app) == Some(hud::Showing::Inventory) && !show(&app) {
-            hud::hide(&app);
+        if hud::shows(&app, hud::Showing::Inventory) && !show(&app) {
+            hud::hide(&app, Surface::Icons);
         }
     });
 }
@@ -1068,8 +1278,8 @@ fn clear_notice_after(app: &AppHandle, until: Instant) {
 #[tauri::command]
 pub fn inventory_clear(app: AppHandle) {
     forget_all(&app);
-    if hud::showing(&app) == Some(hud::Showing::Inventory) {
-        hud::hide(&app);
+    if hud::shows(&app, hud::Showing::Inventory) {
+        hud::hide(&app, Surface::Icons);
     }
 }
 
@@ -1091,10 +1301,10 @@ pub fn inventory_open(
     if let Some(id) = id {
         let inv = inventory(&app).ok_or("not ready")?;
         let (item, result) = {
-            let entries = lock(&inv.entries);
-            let entry = entries
-                .get(&key(&state))
-                .and_then(|list| list.iter().find(|e| e.data.id == id))
+            let mut entries = lock(&inv.entries);
+            let entry = list_for(&mut entries, key(&state))
+                .iter()
+                .find(|e| e.data.id == id)
                 .ok_or("this item is no longer remembered")?;
             (entry.data.item.clone(), entry.data.result.clone())
         };
@@ -1141,10 +1351,8 @@ pub fn inventory_open(
     } else {
         return Err("nothing to open".into());
     }
-    // The overlay's show hid the HUD; the icons come back while the panel is open.
-    if inventory(&app).is_some_and(|inv| lock(&inv.panel).shows()) {
-        show(&app);
-    }
+    // The icons stay: the overlay's show hides no HUD window (change
+    // `independent-overlay-windows`).
     Ok(())
 }
 
@@ -1310,13 +1518,21 @@ mod tests {
             remembered(2, Place::Cell(geo::Cell { column: 3, row: 1 })),
         ];
         let ids = |values| {
-            let (icons, pressed) = remembered_icons(&entries, values, &grid, area);
+            let (icons, pressed) = remembered_icons(&entries, values, None, &grid, area);
             assert_eq!(pressed, vec![EquipSlot::Helmet]);
             icons.into_iter().map(|i| i.id).collect::<Vec<_>>()
         };
         assert_eq!(ids(true), vec![Some(1), Some(2)]);
         assert_eq!(ids(false), vec![Some(2)]);
         assert_eq!(ids(true), vec![Some(1), Some(2)]);
+        // The helmet's F2 badge on the screen: the badge is its one pill, and its slot stays
+        // pressed (no captured gear price in its place).
+        let (icons, pressed) = remembered_icons(&entries, true, Some(1), &grid, area);
+        assert_eq!(
+            icons.into_iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![Some(2)]
+        );
+        assert_eq!(pressed, vec![EquipSlot::Helmet]);
     }
 
     /// The regression: a draw that could not run (no client rect for a moment) after F10

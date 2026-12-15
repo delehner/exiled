@@ -83,7 +83,7 @@
 </div>
 
 <div class="source">
-  <span class="x-sec">{sourceName}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if ninja && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</span>
+  <span class="x-sec">{sourceName}{" · "}{quote.league}{#if !trade && !pinned && quote.volume !== null}{" · "}{t(ninja ? "quote.volumeHour" : "quote.volume", { volume: quote.volume })}{/if}{#if (ninja || trade) && minutes !== null}{" · "}{t("quote.ago", { minutes })}{/if}</span>
   <Hint name={t("hub.price.why")}>
     {#if estimate && quote.low !== null && quote.high !== null}<p>{t("quote.range", { low: quote.low.toFixed(2), high: quote.high.toFixed(2), unit: quote.unit })}</p>{/if}
     <p>{trade ? t("hub.price.explainTrade") : estimate ? t("quote.scoutEstimateTip") : t("hub.price.explainScout")}</p>

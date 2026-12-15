@@ -303,6 +303,11 @@ pub struct ProfileStore {
     /// a restart) that is not newer does not undo the choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_login: Option<String>,
+    /// The last profile of `league` that was active, kept when the log's doubt (a new login
+    /// not yet proven) leaves none active: an F2 on an equipped item still saves to it
+    /// (Denilson's rule, change `f2-equipped-always-saves`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active: Option<String>,
 }
 
 /// The format of `profiles.json` written by this version.
@@ -342,6 +347,16 @@ impl ProfileStore {
         if self.active.as_ref().is_some_and(|a| self.pos(a).is_none()) {
             self.active = None;
         }
+        if self.active.is_some() {
+            self.last_active.clone_from(&self.active);
+        }
+        if self
+            .last_active
+            .as_ref()
+            .is_some_and(|a| self.pos(a).is_none())
+        {
+            self.last_active = None;
+        }
         self.archive.retain(|b| valid_code(&b.code));
         self.archive.truncate(MAX_ARCHIVE);
         self.version = PROFILES_VERSION;
@@ -372,6 +387,13 @@ impl ProfileStore {
         let gone = self.active.as_ref().is_some_and(|a| self.pos(a).is_none());
         if gone {
             self.active = None;
+        }
+        if self
+            .last_active
+            .as_ref()
+            .is_some_and(|a| self.pos(a).is_none())
+        {
+            self.last_active = None;
         }
         gone
     }
@@ -460,6 +482,7 @@ impl ProfileStore {
             }
             Some(n) if self.pos(n).is_some() => {
                 self.active = Some(n.to_string());
+                self.last_active = Some(n.to_string());
                 true
             }
             Some(_) => false,
@@ -587,6 +610,9 @@ impl ProfileStore {
         }
         if self.active.as_deref() == Some(name) {
             self.active = None;
+        }
+        if self.last_active.as_deref() == Some(name) {
+            self.last_active = None;
         }
     }
 
@@ -767,6 +793,7 @@ impl ProfileStore {
         }
         gear.updated_at = now;
         self.active = Some(gear.name.clone());
+        self.last_active = Some(gear.name.clone());
         self.characters.push(gear);
         while self.characters.len() > MAX_CHARACTERS {
             // The least recently updated bare one that is not the active character, else the
@@ -1047,10 +1074,30 @@ impl ProfileStore {
         self.use_item_for(&id, slot, item, now)
     }
 
+    /// Whose gear an F2 on an equipped item goes to (change `f2-equipped-always-saves`):
+    /// the active profile; with none active (the log's doubt after a new login), the last
+    /// one that was active; with none, the league's only profile. `None` only when that is
+    /// truly ambiguous (several profiles, none ever active) or there is no profile.
+    pub fn save_target(&self) -> Option<&Profile> {
+        if let Some(active) = self.active_gear() {
+            return Some(active);
+        }
+        if let Some(last) = self.last_active.as_deref().and_then(|n| self.character(n)) {
+            return Some(last);
+        }
+        let mut roster = self.roster();
+        match (roster.next(), roster.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        }
+    }
+
     /// A price-check press on an equipment slot (change `gear-equipped-only`): the item
-    /// replaces that slot's item in the ACTIVE character's gear, with no click. Returns the
+    /// replaces that slot's item in the gear of [`ProfileStore::save_target`] (the active
+    /// character, else the last active one, else the only one), with no click. Returns the
     /// character's name and the slot. Never creates a character, and never saves an item
-    /// pressed on the bag, off the inventory, or where exiled cannot tell.
+    /// pressed on the bag, off the inventory, or where exiled cannot tell (the game not in
+    /// front).
     pub fn save_pressed(
         &mut self,
         at: PressPlace,
@@ -1059,11 +1106,16 @@ impl ProfileStore {
     ) -> Result<(String, &'static str), SaveSkip> {
         let slot = capture_slot(at.equipped().ok_or(SaveSkip::NotEquipped)?);
         let id = self
-            .active_gear()
+            .save_target()
             .map(Profile::id)
             .ok_or(SaveSkip::NoCharacter)?;
+        // Saving into the last active (or only) profile does not make it active: the log's
+        // doubt stands until it proves who plays or the player answers.
+        let (active, active_login) = (self.active.clone(), self.active_login.clone());
         self.use_item_for(&id, slot, item.clone(), now)
             .map_err(|_| SaveSkip::Misfit)?;
+        self.active = active;
+        self.active_login = active_login;
         Ok((id.name, slot))
     }
 
@@ -1252,8 +1304,8 @@ pub enum Offer {
     /// The press produced no item (not an item, or an unsupported client): same slot.
     NotAnItem,
     /// The item was not pressed on `slot` of the equipment (the bag, elsewhere, another
-    /// slot), or exiled cannot tell (`uncalibrated`: no calibration for this client size,
-    /// or the game was not in front): nothing stored, same slot (change
+    /// slot), or exiled cannot tell (`uncalibrated`, a historic name: the game was not in
+    /// front at the press; a calibration is no longer needed, change `f2-equipped-always-saves`): nothing stored, same slot (change
     /// `gear-equipped-only`).
     NotEquipped { slot: String, uncalibrated: bool },
     /// The session was already finished or cancelled.
@@ -1492,6 +1544,20 @@ pub fn why_empty(copy_item: bool, game_in_front: bool) -> EmptyCause {
     }
 }
 
+/// Whether a press may use the clipboard text it read (R-INV-001). With "Copy the item for
+/// me" on, only the text this press's own Ctrl+C put there (`copied`) says what is under the
+/// cursor: text left over from an earlier copy (an empty slot, the game ignoring the copy,
+/// the copy's timeout, or the game not in front) would be priced, saved as gear and drawn
+/// at the cursor as if it were there, so the press is empty instead ([`why_empty`]). With it
+/// off (the two-key flow) the player's own Ctrl+C made the text: it is used as it is.
+pub fn press_text(copy_item: bool, copied: bool, game_in_front: bool) -> Result<(), EmptyCause> {
+    if !copy_item || copied {
+        Ok(())
+    } else {
+        Err(why_empty(copy_item, game_in_front))
+    }
+}
+
 /// Where a hotkey press went.
 #[derive(Debug, PartialEq)]
 pub enum Routed<T, E> {
@@ -1549,6 +1615,78 @@ pub fn commit_press(
         true
     } else {
         false
+    }
+}
+
+/// How long a press on an equipped item waits for the player to name the character (change
+/// `f2-equipped-always-saves`): past that, the equipment may have changed.
+pub const WAIT_FOR: u64 = 10 * 60;
+
+/// Most presses that wait at once (one per slot).
+const WAITING_KEPT: usize = 32;
+
+/// A press on an equipped item that had no character to go to (several profiles, none ever
+/// active), with the price that arrived meanwhile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaitingPress {
+    pub check_id: u64,
+    pub at: PressPlace,
+    pub item: Item,
+    pub price: Option<crate::Price>,
+    /// Seconds of the press.
+    pub pressed_at: u64,
+}
+
+/// The presses waiting for the character (change `f2-equipped-always-saves`). They are saved
+/// the moment a profile becomes active (the player's pick, the log's proof, a finished
+/// capture) and dropped when that slot is saved again meanwhile or after [`WAIT_FOR`], so a
+/// press never lands on a character long after, or over a newer item.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Waiting(Vec<WaitingPress>);
+
+impl Waiting {
+    /// Keeps `press`; an older one of the same slot goes.
+    pub fn push(&mut self, press: WaitingPress) {
+        self.0.retain(|p| p.at != press.at);
+        self.0.push(press);
+        let extra = self.0.len().saturating_sub(WAITING_KEPT);
+        self.0.drain(..extra);
+    }
+
+    /// The slot at `at` was saved by a newer press: what waited for it goes.
+    pub fn saved(&mut self, at: PressPlace) {
+        self.0.retain(|p| p.at != at);
+    }
+
+    /// The price of press `check_id` arrived while it waits. `true` when it waits.
+    pub fn set_price(&mut self, check_id: u64, price: crate::Price) -> bool {
+        match self.0.iter_mut().find(|p| p.check_id == check_id) {
+            Some(p) => {
+                p.price = Some(price);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A press shown again under a new check id.
+    pub fn repoint(&mut self, old: u64, new: u64) {
+        if let Some(p) = self.0.iter_mut().find(|p| p.check_id == old) {
+            p.check_id = new;
+        }
+    }
+
+    /// A profile became active at `now`: every press still fresh, oldest first; the queue is
+    /// empty afterwards.
+    pub fn take_fresh(&mut self, now: u64) -> Vec<WaitingPress> {
+        std::mem::take(&mut self.0)
+            .into_iter()
+            .filter(|p| now.saturating_sub(p.pressed_at) <= WAIT_FOR)
+            .collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -2027,6 +2165,23 @@ mod tests {
     }
 
     #[test]
+    fn a_press_never_reuses_an_older_clipboard_item() {
+        // "Copy the item for me" on: only this press's own copy is read.
+        assert_eq!(press_text(true, true, true), Ok(()));
+        // The copy changed nothing (an empty slot, ignored, timed out): nothing is there, so
+        // the item copied before is neither priced, saved as gear nor drawn at the cursor.
+        assert_eq!(press_text(true, false, true), Err(EmptyCause::NoItem));
+        // The game was not in front: no copy was sent.
+        assert_eq!(
+            press_text(true, false, false),
+            Err(EmptyCause::GameNotInFront)
+        );
+        // The two-key flow: the player's own Ctrl+C made the text.
+        assert_eq!(press_text(false, false, true), Ok(()));
+        assert_eq!(press_text(false, false, false), Ok(()));
+    }
+
+    #[test]
     fn a_capture_without_its_panel_does_not_take_the_key() {
         assert!(panel_alive(100, 100));
         assert!(panel_alive(100, 100 + ALIVE_SECS));
@@ -2271,5 +2426,166 @@ mod tests {
             Err(SaveSkip::Misfit)
         );
         assert_eq!(store, before);
+    }
+
+    #[test]
+    fn an_equipped_press_while_the_log_is_unsure_saves_to_the_last_active_character() {
+        // Two characters, Testchar played last; a new login not yet proven leaves none active.
+        let mut store = ProfileStore::default();
+        store.apply(
+            &walk(CharacterId::new("Other", "Monk").unwrap())
+                .result()
+                .unwrap(),
+            None,
+            1,
+        );
+        store.apply(&walk(me()).result().unwrap(), None, 2);
+        assert!(store.follow_log(
+            LogSeen::Unsure {
+                login_at: Some("2026/12/13 21:12:24")
+            },
+            3
+        ));
+        assert_eq!(store.active, None);
+        let at = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        let visor = item("Helmets", "Visor");
+        assert_eq!(
+            store.save_pressed(at, &visor, 9),
+            Ok(("Testchar".to_string(), "Helmet"))
+        );
+        assert_eq!(
+            store.character("Testchar").unwrap().slots["Helmet"].item,
+            visor
+        );
+        // The doubt stands: saving does not make anyone active.
+        assert_eq!(store.active, None);
+        // Kept across a write and a read of profiles.json.
+        let text = serde_json::to_string(&store).unwrap();
+        let back: ProfileStore = serde_json::from_str::<ProfileStore>(&text)
+            .unwrap()
+            .sanitized();
+        assert_eq!(back.last_active.as_deref(), Some("Testchar"));
+    }
+
+    #[test]
+    fn a_waiting_press_keeps_its_price_and_goes_once_or_never_when_stale() {
+        let helmet = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        let boots = PressPlace::Equipped {
+            slot: EquipSlot::Boots,
+        };
+        let press = |check_id, at, pressed_at| WaitingPress {
+            check_id,
+            at,
+            item: item("Helmets", "Visor"),
+            price: None,
+            pressed_at,
+        };
+        let price = crate::Price {
+            origin: crate::PriceOrigin::Trade,
+            league: Some("Standard".into()),
+            value: 3.0,
+            unit: "Exalted Orb".into(),
+            low: None,
+            high: None,
+            base_value: Some(3.0),
+            listings: None,
+            url: None,
+        };
+        let mut w = Waiting::default();
+        w.push(press(1, helmet, 100));
+        w.push(press(2, boots, 100));
+        // The helmet pressed again: only the newer one waits.
+        w.push(press(3, helmet, 110));
+        // Its price arrives before the pick, under the id it was shown again with.
+        w.repoint(3, 30);
+        assert!(w.set_price(30, price.clone()));
+        assert!(!w.set_price(3, price.clone()));
+        // The boots were saved by a newer press meanwhile (someone became active).
+        w.saved(boots);
+        let taken = w.take_fresh(200);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(
+            (taken[0].check_id, taken[0].price.clone()),
+            (30, Some(price))
+        );
+        assert!(w.is_empty(), "taken once");
+        // A press older than the wait is dropped, never saved on a later pick.
+        w.push(press(4, helmet, 100));
+        assert!(w.take_fresh(100 + WAIT_FOR + 1).is_empty());
+        assert!(w.is_empty());
+    }
+
+    #[test]
+    fn an_equipped_press_saves_to_the_only_profile_and_asks_only_when_ambiguous() {
+        let at = PressPlace::Equipped {
+            slot: EquipSlot::Helmet,
+        };
+        // A file from before `last_active`: one profile, none active.
+        let mut one: ProfileStore = serde_json::from_str(
+            r#"{"version":1,"active":null,"characters":[{"name":"Testchar","class":"Witch Hunter","slots":{},"empty":[],"updated_at":1}]}"#,
+        )
+        .unwrap();
+        one = one.sanitized();
+        assert_eq!(
+            one.save_pressed(at, &item("Helmets", "Visor"), 9),
+            Ok(("Testchar".to_string(), "Helmet"))
+        );
+        // Two profiles, none ever active: truly ambiguous, nothing saved (the question asks).
+        let mut two: ProfileStore = serde_json::from_str(
+            r#"{"version":1,"characters":[{"name":"Testchar","class":"Witch Hunter","slots":{},"empty":[],"updated_at":1},{"name":"Other","class":"Monk","slots":{},"empty":[],"updated_at":2}]}"#,
+        )
+        .unwrap();
+        two = two.sanitized();
+        assert_eq!(
+            two.save_pressed(at, &item("Helmets", "Visor"), 9),
+            Err(SaveSkip::NoCharacter)
+        );
+        // Forgetting the last active one drops it as a target.
+        let mut store = ProfileStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        store.apply(
+            &walk(CharacterId::new("Other", "Monk").unwrap())
+                .result()
+                .unwrap(),
+            None,
+            2,
+        );
+        store.forget("Other");
+        store.activate(None);
+        assert_eq!(store.last_active, None);
+        assert_eq!(
+            store.save_target().map(|p| p.name.as_str()),
+            Some("Testchar")
+        );
+    }
+
+    /// RULES.md R-INV-010: the domain half of "F2 on an equipped item adds it". The 1.0.2
+    /// regression is not reproduced here (this passes); its pending test is in
+    /// `scripts/rules-pending.test.mjs`.
+    #[test]
+    fn rule_f2_on_an_equipped_item_adds_it_to_the_equipped_items() {
+        let mut store = ProfileStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        for (slot, class, base) in [
+            (EquipSlot::Helmet, "Helmets", "Visor"),
+            (EquipSlot::Ring1, "Rings", "Doom Loop"),
+            (EquipSlot::Boots, "Boots", "Stride"),
+        ] {
+            let item = item(class, base);
+            let at = PressPlace::Equipped { slot };
+            let (name, saved) = store
+                .save_pressed(at, &item, 9)
+                .expect("an equipped press saves");
+            assert_eq!(name, "Testchar");
+            assert_eq!(
+                store.active_gear().unwrap().slots[saved].item,
+                item,
+                "{slot:?}"
+            );
+        }
     }
 }

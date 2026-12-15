@@ -32,7 +32,7 @@ use serde::Serialize;
 
 pub use data::{Gift, Highlight, HighlightKind, Layout, Mechanic, Task, normalize};
 pub use queue::Queue;
-pub use screen::{Pump, Step, step};
+pub use screen::{Pump, PumpGate, Step, step};
 
 use data::{Campaign, Maps};
 

@@ -30,7 +30,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::capture::{
     CaptureSession, CharacterId, LogSeen, MAX_FILE_BYTES, Offer, Profile, ProfileStore, SaveSkip,
-    SessionView, commit_press, idle_expired, panel_alive, route_press,
+    SessionView, Waiting, WaitingPress, commit_press, idle_expired, panel_alive, route_press,
 };
 use domain::inventory::PressPlace;
 use serde::Serialize;
@@ -83,6 +83,10 @@ struct Inner {
     /// The recent presses saved from an equipment slot (check id, character, slot), for
     /// their prices when they arrive; the newest last, at most [`PRESSED_KEPT`].
     pressed: Vec<(u64, String, String)>,
+    /// Presses on an equipment slot that found no character to save to (several profiles,
+    /// none ever active): saved as soon as a profile becomes active (change
+    /// `f2-equipped-always-saves`, [`Gear::save_waiting`]).
+    waiting: Waiting,
 }
 
 /// How many saved presses wait for their price (a walk over the whole equipment).
@@ -191,11 +195,13 @@ impl Gear {
                 }
                 // Not pressed on the slot's place in the equipment: nothing stored (change
                 // `gear-equipped-only`).
+                // An unknown place is a press with the game not in front (the default layout
+                // places every other one, change `f2-equipped-always-saves`).
                 Offer::NotEquipped { uncalibrated, .. } => {
                     let _ = app.emit(
                         NOTICE_EVENT,
                         if *uncalibrated {
-                            "uncalibrated"
+                            "not_game"
                         } else {
                             "not_equipped"
                         },
@@ -277,6 +283,8 @@ impl Gear {
             let mut inner = lock(&self.inner);
             let saved = inner.store.save_pressed(at, item, now());
             if let Ok((name, slot)) = &saved {
+                // A newer press saved that slot: an older one waiting for it never lands.
+                inner.waiting.saved(at);
                 // A newer press on the same slot takes its place.
                 inner.pressed.retain(|(_, n, s)| !(n == name && s == slot));
                 inner
@@ -289,7 +297,7 @@ impl Gear {
         };
         match saved {
             Ok((_, slot)) => {
-                log::info!("gear: the item pressed on {slot} saved to the active character");
+                log::info!("gear: the item pressed on {slot} saved to the character's gear");
                 self.commit();
                 self.push_to_builds(state);
                 let _ = app.emit(GEAR_EVENT, self.info(state));
@@ -298,7 +306,17 @@ impl Gear {
                 })
             }
             Err(SaveSkip::NoCharacter) => {
-                log::info!("gear: equipped item not saved: no active character");
+                log::info!(
+                    "gear: equipped item waits for the character: several profiles, none \
+                     active before"
+                );
+                lock(&self.inner).waiting.push(WaitingPress {
+                    check_id,
+                    at,
+                    item: item.clone(),
+                    price: None,
+                    pressed_at: now(),
+                });
                 Some(GearNote::NoCharacter)
             }
             Err(SaveSkip::Misfit) => {
@@ -321,7 +339,11 @@ impl Gear {
                 .cloned()
             {
                 Some((_, name, slot)) => inner.store.set_price_of(&name, &slot, item, price),
-                None => false,
+                // Still waiting for the character: the price goes with it.
+                None => {
+                    inner.waiting.set_price(check_id, price);
+                    false
+                }
             }
         };
         if changed {
@@ -335,6 +357,26 @@ impl Gear {
         let mut inner = lock(&self.inner);
         if let Some(p) = inner.pressed.iter_mut().find(|(id, ..)| *id == old) {
             p.0 = new;
+        }
+        inner.waiting.repoint(old, new);
+    }
+
+    /// A profile is active now (the player's pick, the log's proof, a finished capture):
+    /// the equipped items pressed while nobody could be chosen go into its gear, with their
+    /// prices, unless too old (`domain::capture::Waiting`).
+    fn save_waiting(&self, app: &AppHandle, state: &Arc<State>) {
+        let waiting = {
+            let mut inner = lock(&self.inner);
+            if inner.waiting.is_empty() || inner.store.active.is_none() {
+                return;
+            }
+            inner.waiting.take_fresh(now())
+        };
+        for press in waiting {
+            self.save_pressed(app, state, press.at, &press.item, press.check_id);
+            if let Some(price) = press.price {
+                self.price_pressed(press.check_id, &press.item, price);
+            }
         }
     }
 
@@ -387,6 +429,11 @@ impl Gear {
     /// The active character's name (`passives.rs` keys the live tree by it).
     pub(crate) fn active_name(&self) -> Option<String> {
         lock(&self.inner).store.active.clone()
+    }
+
+    /// The active character's name and league (`get_build` tells the overlay whose build).
+    pub(crate) fn active_key(&self) -> Option<domain::capture::ProfileKey> {
+        lock(&self.inner).store.active_key()
     }
 
     /// Puts the active character's gear on the build; call after a change of the store
@@ -520,6 +567,8 @@ impl Gear {
             self.push_to_builds(&state);
             let _ = app.emit(GEAR_EVENT, self.info(&state));
         }
+        // The log proved who plays: what waited for a character goes to them.
+        self.save_waiting(app, &state);
     }
 
     /// Who a pick names: a profile of the league (a league-less one of that name is
@@ -573,6 +622,8 @@ impl Gear {
         self.commit();
         self.push_to_builds(&state);
         let _ = app.emit(GEAR_EVENT, self.info(&state));
+        // The equipped items pressed while nobody could be chosen go to this character now.
+        self.save_waiting(app, &state);
         Ok(())
     }
 
@@ -932,6 +983,8 @@ fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
     set_hud(app, false);
     let _ = app.emit(SESSION_EVENT, None::<SessionView>);
     let _ = app.emit(GEAR_EVENT, gear.info(state));
+    // The capture's character is active now: what waited for a character goes to them.
+    gear.save_waiting(app, state);
 }
 
 /// One slot of the Build view's "current vs build" comparison.
