@@ -1509,6 +1509,29 @@ mod tests {
     }
 
     #[test]
+    fn rule_the_mouse_hook_runs_only_while_the_panel_is_open_in_the_game() {
+        // R-POL-016: the low-level mouse hook is installed only when `watches_clicks` is true
+        // (`inventory.rs`, `sync_clicks`); outside that it is gone.
+        let t = Instant::now();
+        let mut p = Panel::default();
+        assert!(!p.watches_clicks(), "closed: no hook");
+        p.signal(Signal::InventoryKey, t);
+        assert!(p.watches_clicks(), "open with the game in front: hook");
+        p.signal(Signal::Foreground(false), t + secs(1));
+        assert!(!p.watches_clicks(), "the game left the front: no hook");
+        p.signal(Signal::Foreground(true), t + secs(2));
+        assert!(p.watches_clicks(), "back in front: hook again");
+        p.signal(Signal::Escape, t + secs(3));
+        assert!(!p.watches_clicks(), "closed by Escape: no hook");
+        p.signal(Signal::InventoryKey, t + secs(4));
+        p.signal(Signal::ZoneChange, t + secs(5));
+        assert!(!p.watches_clicks(), "a zone change closes it: no hook");
+        p.signal(Signal::InventoryKey, t + secs(6));
+        p.signal(Signal::Click(ClickSpot::CloseButton), t + secs(7));
+        assert!(!p.watches_clicks(), "closed by its X: no hook");
+    }
+
+    #[test]
     fn a_click_off_the_panel_closes_it() {
         let t = Instant::now();
         let mut p = Panel::default();

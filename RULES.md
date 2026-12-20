@@ -95,6 +95,11 @@ The log file keeps no clipboard text that is not an item, no tokens or keys, and
 Source: spec `logging` (O que nunca vai para o log).
 Tests: `rust:crates/file_log/src/lib.rs::redacts_quoted_text_from_panic_messages`, `rust:crates/file_log/src/lib.rs::panic_line_has_context_location_and_no_quoted_text`
 
+### R-POL-016
+exiled never freezes the PC: nothing it installs into the system's input path or leaves running can stall the machine. The input hook callbacks never block (no lock, no I/O, no wait, a non-blocking send, the event always passed on); the mouse hook exists only while the inventory panel is open in the game; a slow disk never holds up a thread that logs; the diagnostic sampler never waits for the main thread (a stuck main thread is reported as `main=STUCK`, and pings do not pile up). Automated tests cannot prove the absence of a whole-PC freeze: they keep the known ways of causing one out. The freezes of 2026-12-19/20 (test38; sound kept playing while every task stopped responding, power button needed) are still unexplained, and the `diag:` line of `exiled.log` (change `resource-diagnostics`) exists to show what happened next time.
+Source: Denilson 2026-12-20, approved ("aprovado") on the sentence "o exiled nunca pode travar o PC", proposed after his report: "o overlay crashou o meu PC algumas vezes desde o ultimo update [...] ARRUMA!!!".
+Tests: `node:scripts/freeze-guards.test.mjs::guard: the input hook callbacks never block and always pass the event on`, `node:scripts/freeze-guards.test.mjs::guard: the blocking-call detector catches what it is meant to catch`, `node:scripts/freeze-guards.test.mjs::guard: the mouse hook is installed in one place, only on request, and removed when not wanted`, `rust:crates/domain/src/inventory.rs::rule_the_mouse_hook_runs_only_while_the_panel_is_open_in_the_game`, `rust:crates/file_log/src/lib.rs::a_slow_durable_sync_never_holds_up_another_thread_that_logs`, `node:scripts/freeze-guards.test.mjs::guard: the diagnostics sampler never waits for the main thread`, `rust:crates/sysmon/src/lib.rs::a_ping_the_main_thread_never_answers_makes_the_line_say_stuck`, `rust:crates/sysmon/src/lib.rs::an_answered_ping_gives_its_round_trip_and_frees_the_next`
+
 ## F2 (select item) and price check
 
 ### R-F2-001
