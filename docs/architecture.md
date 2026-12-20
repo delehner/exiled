@@ -21,7 +21,7 @@ Scope of the PoE 2 1.0 launch (Denilson, 2026-11-30): price check, build guide, 
                                    │
                               item_parser (the item model, the foundation)
 
-  log_watcher, hotkey, file_log: standalone, used by the shell only.
+  log_watcher, hotkey, file_log, sysmon: standalone, used by the shell only.
 ```
 
 Dependency rules:

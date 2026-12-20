@@ -36,6 +36,7 @@ mod builds;
 mod capture;
 mod character_prompt;
 mod crafting;
+mod diagnostics;
 mod filter;
 mod fs_save;
 mod game_icons;
@@ -462,6 +463,7 @@ pub fn run() {
             updater::init(app.handle());
             // Last: arms the hotkeys and shows the launcher when the game runs.
             lifecycle::start(app.handle(), background);
+            diagnostics::start(app.handle());
             Ok(())
         })
         // The UI scale is the overlay's webview zoom; set again on each load.

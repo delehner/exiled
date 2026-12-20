@@ -21,6 +21,7 @@ build_export = { path = "../crates/build_export" }
 crafting = { path = "../crates/crafting" }
 domain = { path = "../crates/domain" }
 file_log = { path = "../crates/file_log" }
+sysmon = { path = "../crates/sysmon" }
 filter = { path = "../crates/filter" }
 guide = { path = "../crates/guide" }
 hotkey = { path = "../crates/hotkey" }

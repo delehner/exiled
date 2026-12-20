@@ -26,6 +26,11 @@ use log::{LevelFilter, Log, Metadata, Record};
 /// `debug`, `trace` or `off`).
 pub const LEVEL_ENV: &str = "EXILED_LOG";
 
+/// Target of the records that must be on the disk when `log` returns (the periodic
+/// resource line, `sysmon`): the machine may be powered off right after, and an unbuffered
+/// write still sits in the system's cache. Only these records pay for the sync.
+pub const DURABLE_TARGET: &str = "exiled_lib::diag";
+
 /// Default size cap of each log file: 1 MiB.
 pub const DEFAULT_MAX_BYTES: u64 = 1024 * 1024;
 
@@ -277,7 +282,7 @@ impl FileLogger {
         }
     }
 
-    fn write_line(&self, line: &str) {
+    fn write_line(&self, line: &str, durable: bool) {
         let mut out = self.out.lock().unwrap_or_else(PoisonError::into_inner);
         let len = line.len() as u64;
         if out.size > 0 && out.size + len > self.max_bytes {
@@ -306,6 +311,9 @@ impl FileLogger {
         if let Some(file) = out.file.as_mut()
             && file.write_all(line.as_bytes()).is_ok()
         {
+            if durable {
+                let _ = file.sync_data();
+            }
             out.size += len;
         }
     }
@@ -327,7 +335,7 @@ impl Log for FileLogger {
             record.target(),
             record.args()
         );
-        self.write_line(&line);
+        self.write_line(&line, record.target() == DURABLE_TARGET);
     }
 
     fn flush(&self) {
@@ -414,6 +422,21 @@ mod tests {
                 .args(format_args!("{msg}"))
                 .build(),
         );
+    }
+
+    #[test]
+    fn a_durable_record_is_written_like_any_other() {
+        let dir = temp_dir("durable");
+        let logger = FileLogger::new(config(&dir, 1 << 20, LevelFilter::Info)).unwrap();
+        emit(&logger, Level::Info, DURABLE_TARGET, "diag: main_ms=1");
+        emit(&logger, Level::Info, "exiled_lib", "plain");
+        let text = fs::read_to_string(logger.path()).unwrap();
+        assert!(
+            text.contains("exiled_lib::diag: diag: main_ms=1\n"),
+            "{text}"
+        );
+        assert!(text.contains("exiled_lib: plain\n"), "{text}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
