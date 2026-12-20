@@ -4,6 +4,12 @@ All notable changes to exiled are documented here. The format is based on [Keep 
 
 The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` heading) is the fallback for the update notes shown in the app when the release tag has no message ([`docs/release.md`](docs/release.md)). Keep it player-facing, and keep link reference definitions out of this file: they would end up in the notes of the last section.
 
+## [Unreleased]
+
+### Added
+
+- A local diagnostic in `exiled.log`: every 10 seconds while the game runs, one line with what the app holds (handles, threads, memory, sockets, windows) and whether its main thread still answers, and the startup line now names the build. It stays on your PC, and it is **not** a fix for the whole-PC freezes some players saw; it only shows what was happening the next time.
+
 ## [1.0.2] - 2026-12-14
 
 Faster upgrades and a character summary that no longer gets stuck.

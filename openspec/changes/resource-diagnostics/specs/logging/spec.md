@@ -37,11 +37,16 @@ Código: `crates/sysmon/src/lib.rs` (`Ping`, `main_label`, `STUCK_AFTER`), `src-
 
 ### Requirement: Linha de recursos em disco ao ser escrita
 
-A linha `diag:` SHALL ser sincronizada com o disco antes de o registro retornar (`DURABLE_TARGET`), porque o PC pode ser desligado logo em seguida; os demais registros seguem sem sincronia.
+A linha `diag:` SHALL ser sincronizada com o disco antes de o registro retornar (`DURABLE_TARGET`), porque o PC pode ser desligado logo em seguida; a sincronia SHALL rodar fora do lock do arquivo, na thread que a pediu, de modo que um disco lento nunca atrase outra thread que registra. Os demais registros seguem sem sincronia.
 
-Código: `crates/file_log/src/lib.rs` (`DURABLE_TARGET`, `write_line`)
+Código: `crates/file_log/src/lib.rs` (`DURABLE_TARGET`, `write_line`, `write_locked`)
 
 #### Scenario: Linha em disco
 
 - **WHEN** a linha `diag:` é escrita
 - **THEN** o arquivo é sincronizado com o disco antes de o registro retornar
+
+#### Scenario: Disco lento
+
+- **WHEN** a sincronia da linha `diag:` demora
+- **THEN** o registro de outra thread é escrito sem esperar por ela
