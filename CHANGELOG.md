@@ -4,6 +4,55 @@ All notable changes to exiled are documented here. The format is based on [Keep 
 
 The section of a release (`## [X.Y.Z] - YYYY-MM-DD`, up to the next `## ` heading) is the fallback for the update notes shown in the app when the release tag has no message ([`docs/release.md`](docs/release.md)). Keep it player-facing, and keep link reference definitions out of this file: they would end up in the notes of the last section.
 
+## [Unreleased]
+
+### Added
+
+- A local diagnostic in `exiled.log`: every 10 seconds while the game runs, one line with what the app holds (handles, threads, memory, sockets, windows) and whether its main thread still answers, and the startup line now names the build. It stays on your PC, and it is **not** a fix for the whole-PC freezes some players saw; it only shows what was happening the next time.
+
+## [1.0.2] - 2026-12-14
+
+Faster upgrades and a character summary that no longer gets stuck.
+
+### Changed
+
+- **In-game windows in the v2 look:** the F2 badge and the inventory price icons are now the round v2 badges (green or amber tint for a better or worse item, the price in gold, a Lucide dash in place of a text glyph), and the guide window uses the v2 card (rounded corners, inner frame, round buttons). Same sizes as before, still click-through outside their buttons.
+- **F2 prices every item by default:** pressing the Select item hotkey over any item now checks its price with no extra click (currency and uniques with poe2scout or poe.ninja; normal, magic, rare and unique gear with one trade search and one fetch per item (pressed again within 10 minutes, its answer comes back with no request), within the trade site's rate limits, in the selected league). **Check the price automatically** (Settings → Hotkeys) and **Price rares with the trade site** (Settings → Privacy) are on by default and are the way to turn it off ([ADR 0016](docs/adr/0016-game-log-and-price-check-on-by-default.md)).
+- **Read game log is on by default:** the level, zone and passive tree from `Client.txt` work from the first start. The file is still read-only, never copied, and nothing from it leaves your PC; turn it off in Settings.
+- **One-time change on update:** an install updated from 1.0.1 or earlier gets these three settings (game log, automatic price check, trade pricing) turned on once, because older settings files cannot tell "never chosen" from "turned off". Nothing else in your settings changes (hotkeys, inventory key...), and if you turn any of them off again, that choice stays.
+- **One-click telemetry consent:** the first run (and a terms change) shows a short consent screen with **Accept all**, **Choose** (one switch per kind, then **Save choices**) and **Not now**, plus links to the Terms and the Privacy policy; it replaces the small question at the bottom of the overlay. Telemetry stays off until you click, and each kind of data stays revocable in Settings › Privacy.
+- The README and the install and architecture guides describe what 1.0.2 ships, with the 1.0.2 installer link.
+
+### Fixed
+
+- **The character summary no longer stays on "Loading…":** it shows right away, and the next-upgrade card loads on its own, with its own "Planning the next upgrade…" line.
+- **Faster crafting plans for upgrades:** the crafting planner's time budget now also covers the exact evaluation of a plan, so each slot takes about 1.5 s; the full upgrades report of a real character went from 33 s to 13 s, with the same best plans.
+- **Summary, Upgrades and the Character tab never wait forever:** each has a time limit on loading and a "Try again" button when something fails or takes too long.
+- **Your settings stay as you saved them:** a save from one screen (the item view's stacks, a one-time notice) could put back older values of other settings, such as the inventory key going back to I. Each save now changes only what that screen changed.
+- **Inventory prices come back on their own:** pressing Select item on an item of your inventory or equipment now tells exiled the inventory is open, so the prices show even if exiled missed the key. Only a press right on an inventory cell or an equipment slot counts, so something copyable in the game world where the panel would be no longer draws the icons over the game.
+- **Every in-game window is independent:** the guide window (the map guide too), the inventory price icons, the F2 badge, the toasts, the "Which character?" question and the overlay each open and close on their own; opening one no longer hides or blocks another, with one exception: as in 1.0.1, opening the overlay hides the F2 badge, the guide window and the "Which character?" question (they sat on top of it and took its clicks, and the question showed next to the overlay's own picker); the guide and the question come back when it closes, and "See in the guide" no longer leaves the pill over the overlay.
+- **One price badge per item:** pressing Select item on an item of your equipment or inventory with the price icons on screen showed two badges on it (the F2 badge and its inventory icon, same price). The item's icon now waits for the F2 badge to go; the other icons stay.
+- **Select item on an equipped item always saves it to your equipment again:** it no longer needs an inventory calibration (the default layout the price icons use is enough; calibrating only refines it), and after a new login, before exiled knows who plays, the item goes to the character you played last (or your only one). Only with several characters and none chosen before does it wait (up to 10 minutes, with its price) until a character is picked or confirmed by the game log, and it is saved then. It is saved only while exiled knows the inventory is open, or when the press itself copied the item right from an equipment slot, so an item on the ground where the closed inventory would be is never saved as gear.
+- **No more "off the grid" on the belt, a ring or the gloves:** a Select item press a few pixels outside where exiled draws an equipment slot (between the ring and the gloves, under the belt) now counts for the slot next to it that the item fits.
+- **Answering "Which character?" keeps your inventory icons:** the items you priced while exiled did not know the character yet are now that character's, instead of disappearing (and their equipped items are saved to it).
+- **One guide prompt at a time:** two guide checks running at the same moment could both show the same prompt, so ✓ or ✕ on the visible pill could act on the wrong one. They now run one after the other.
+- **Inventory price icons no longer show with the inventory closed:** after a click on the game world with the inventory open (walking, a stash, a vendor), the game keeps the inventory open but the icons hid, so the next inventory key, which closes it in the game, drew the icons over the game and every later press stayed inverted. That key now counts as the close it is, and an icon drawn while the inventory was closing is taken off at once.
+- **Inventory icons drawn once per change:** the icons were redrawn twice in the same moment (the badge fading, then the price) and each draw wrote an info line to the log; an unchanged set is no longer redrawn and the line is debug only.
+- **Toasts are no longer cut off:** a hotkey toast in a longer language (Russian, Spanish, Portuguese) was cut with "…" in its small one-line window; the words now wrap in a larger box near the cursor.
+- **The guide window and "Which character?" are never cut:** shown before their size was known, they opened at an old, smaller size; they now start at the size they are drawn.
+- **Select item never reuses an older copied item:** when its copy did not change the clipboard (an empty slot, the game ignoring the copy), the item copied before was priced, saved to the equipment slot under the cursor and drawn there. Only this press's own copy is used now; otherwise it says no item was found.
+- **F2 over your gear no longer runs into the trade rate limit:** the same item pressed again within 10 minutes shows its price with its age ("2 min ago") with no request (within 2 minutes for "no listings" or an error; two presses at once share one search), and a press behind the trade site's rate limit waits its turn and says "Waiting for the trade rate limit: N s" (on the F2 badge too) instead of failing. Every press still shows the price.
+- **League list:** concurrent lookups share one request, a failing league list backs off (up to 30 minutes) instead of being asked on every lookup, and the two price sites are asked at the same time.
+- **Price search with no recognized mod:** when none of an item's lines match a trade stat, the editable search (base type) still opens, so you can pick the filters yourself, instead of a dead end.
+- **A build of another league is never shown:** a character of the same name in another league no longer shows the imported build, the guide marks or the build cost of the other one. Build guide marks are now saved per character and league (marks saved before are kept for the character in play).
+- **Settings saves in a row:** quickly changing two settings no longer lets the older save overwrite the newer one.
+- **The consent screen keeps the keyboard:** Tab stays inside it, and the overlay behind it can no longer be reached.
+- **Translated messages:** build cost and craft errors, and the craft money lines, now follow the overlay language.
+- **Inventory icons:** an inventory with no priced item now hides the icons left from before; after the inventory key changes, the key alone no longer toggles the icons the wrong way until exiled sees the panel close. A bag item's icon now goes with its F2 badge however the badge goes (its timer, a click on it, the overlay opening).
+- **The F2 badge no longer makes the overlay take the focus** when it was opened without it.
+- **Consent text says exactly what is sent:** pseudonymous data (a random install ID, plus a random ID per character for Gameplay), never names, chat or what you type, and for each kind the exact list of what it sends, in all seven languages.
+- **Texts:** the trade note in Settings points to Settings › Hotkeys; the guide reminders and map notes are translated to every overlay language; the Settings tabs fit in every language (Russian included) without cutting words.
+
 ## [1.0.1] - 2026-12-12
 
 Fixes and polish for the Path of Exile 2 1.0 league.

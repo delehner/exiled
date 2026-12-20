@@ -23,7 +23,7 @@ Use the names, never the values. Full list and comments in `src/theme.css`.
 |---|---|---|
 | Type | `--fs-body` (16), `--fs-label` (17), `--fs-heading` (20), `--fs-title` (22), `--fs-secondary` (14, rare) | running text and inputs; row labels; card titles; a screen's one title; the rare second line |
 | Numbers | `--fs-num-sm` (28), `--fs-num` (34), `--fs-num-lg` (40), `--fs-num-xl` (56) | secondary figure; a card's figure; a screen's hero; the one huge number (price, wealth total) |
-| In game | `--hud-fs` (14), `--hud-fs-sm` (13), set in `Hud.svelte` | mini HUD, inventory icons, toasts, guide pill, pick prompt only |
+| In game | `--hud-fs` (15), `--hud-fs-sm` (14, the floor), `--hud-badge-h`, `--hud-eye` | mini HUD badges, inventory icons, toasts; the guide window's body uses `--fs-body` |
 | Fonts | `--font-display` (Cinzel: headings, buttons, numbers), `--font-ui` (serif body), `--font-mono` | per-locale fallbacks are already set in `theme.css` |
 | Space | `--gap-1` … `--gap-5` (4/8/12/16/24), `--screen-pad` (14) | gaps and padding; every tab's content padding |
 | Sizes | `--tap` (44), `--btn-primary-h` (52), `--chip-h` (36), `--badge-h` (28), `--header-h`, `--tabbar-h` | minimum heights |
@@ -79,11 +79,13 @@ The reference screens are views of the design preview (`design/preview/main.ts` 
 
 ## In-game windows (HUD)
 
-`Hud.svelte` (mini HUD, inventory icons, toasts, calibration), `GuidePill.svelte` (zone guide window) and `PickPrompt.svelte` sit over the game, so they stay **compact** (Denilson's decision for the v2 sweep):
+`Hud.svelte` (F2 pill, inventory icons, toasts, calibration), `GuidePill.svelte` (zone guide window), `PickPrompt.svelte` and `Launcher.svelte` sit over the game. They are **the main window in small, never a lookalike** (Denilson's order, change `hud-main-design`: "em hipótese alguma quebre o design"):
 
-- Text 13–14 px via `--hud-fs` / `--hud-fs-sm`, not `--fs-body`; no `.x-btn`, no 52 px or 44 px controls; compact controls (≥ 28 px where clickable, with `aria-label`).
-- Same language otherwise: Lucide icons, palette and status tokens, badges, toasts on `--toast-bg` with an icon.
-- **Never make a window bigger** than it is; a change that grows a HUD window is out of scope unless Denilson asks.
+- Same primitives as `App.svelte`: the panel is `.x-panel` (frame and gold corners), the header is `.x-head` with the eye as `.x-logo` (whole, never clipped to a circle) and the title in `.x-display`; actions are `IconAction`; prices and states are `.x-badge` (`.good` / `.amber` by the verdict); secondary actions `.x-chip`.
+- Text never under 14 px: `--hud-fs` (15) for badges and toasts, `--hud-fs-sm` (14) for small print, the guide window's body at `--fs-body`. Tokens live in `theme.css` (`--hud-fs`, `--hud-fs-sm`, `--hud-badge-h`, `--hud-eye`); components never redefine them.
+- Inventory icons stay inside their slot: on a narrow slot (ring, amulet, flask, 1080p cell) the eye goes first, the text keeps its size.
+- A window may grow as much as this needs (Rust sizes guide, pick and pill windows to what the page measures); no `.x-btn` in game.
+- `npm test` runs `scripts/hud-design.test.mjs` (rule `R-DESIGN-HUD`), which fails when a HUD surface stops using these primitives or tokens, or has text under 14 px.
 
 ## Languages (i18n)
 
@@ -132,5 +134,5 @@ Today's legitimate exceptions are in `ALLOWLIST` at the top of the script, each 
 - Let anything scroll sideways or clip between 340 and 520 px, in any locale.
 - Add a colour, size or radius outside the tokens, or a new icon set, font or UI dependency.
 - Hard-code text, or join translated pieces with punctuation in code.
-- Grow an in-game window, or use the overlay's 16 px / 52 px scale there.
+- Hand-roll a lookalike of the main window in an in-game window, or put text under 14 px there.
 - Explain with a paragraph what an icon, a badge or a number can show.

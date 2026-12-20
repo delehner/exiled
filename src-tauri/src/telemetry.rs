@@ -746,6 +746,33 @@ pub fn get_telemetry(state: tauri::State<'_, Arc<State>>) -> TelemetryStatus {
     current_status(&state)
 }
 
+/// A legal page on the site, linked from the consent screen (change `one-click-consent`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegalPage {
+    Privacy,
+    Terms,
+}
+
+/// The page's fixed URL: the Brazilian Portuguese version for `pt-BR`, the English one for
+/// every other language (the site has its legal pages in those two only). Never a URL from
+/// the webview.
+pub fn legal_url(page: LegalPage, locale: Option<&str>) -> &'static str {
+    let pt = locale.is_some_and(|l| l.eq_ignore_ascii_case("pt-BR"));
+    match (page, pt) {
+        (LegalPage::Privacy, true) => "https://exiledoverlay.com/pt-br/privacy/",
+        (LegalPage::Privacy, false) => "https://exiledoverlay.com/privacy/",
+        (LegalPage::Terms, true) => "https://exiledoverlay.com/pt-br/terms/",
+        (LegalPage::Terms, false) => "https://exiledoverlay.com/terms/",
+    }
+}
+
+/// Opens the site's privacy policy or terms in the browser, on the player's click.
+#[tauri::command]
+pub fn open_legal_page(page: LegalPage, locale: Option<String>) -> Result<(), String> {
+    crate::agent::open_in_browser(legal_url(page, locale.as_deref()))
+}
+
 /// The player accepted the terms screen for `version`. Refused when the app ships other
 /// terms (the screen was stale): the UI shows the current ones again.
 #[tauri::command]
@@ -1060,6 +1087,28 @@ mod tests {
     use super::*;
 
     const RING: &str = "Item Class: Rings\nRarity: Rare\nDoom Loop\nRuby Ring\n--------\nItem Level: 75\n--------\n+52 to maximum Life\n";
+
+    #[test]
+    fn legal_pages_are_fixed_site_urls_per_language() {
+        assert_eq!(
+            legal_url(LegalPage::Privacy, Some("pt-BR")),
+            "https://exiledoverlay.com/pt-br/privacy/"
+        );
+        assert_eq!(
+            legal_url(LegalPage::Terms, Some("pt-br")),
+            "https://exiledoverlay.com/pt-br/terms/"
+        );
+        for other in [None, Some("en"), Some("ja"), Some("zh-CN")] {
+            assert_eq!(
+                legal_url(LegalPage::Privacy, other),
+                "https://exiledoverlay.com/privacy/"
+            );
+            assert_eq!(
+                legal_url(LegalPage::Terms, other),
+                "https://exiledoverlay.com/terms/"
+            );
+        }
+    }
 
     #[test]
     fn local_learning_without_telemetry_and_files_round_trip() {

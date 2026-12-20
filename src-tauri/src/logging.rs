@@ -46,7 +46,10 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
                 app.package_info().version,
                 file_log::os_description()
             );
-            log::info!("{context} started, log level {level}");
+            log::info!(
+                "{context} started, log level {level}, build {}",
+                env!("EXILED_BUILD")
+            );
             file_log::install_panic_hook(context);
         }
         Err(e) => eprintln!("exiled: could not start the file logger: {e}"),

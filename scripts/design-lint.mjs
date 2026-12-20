@@ -41,18 +41,6 @@ export const ALLOWLIST = [
     why: "pure black drop shadow lifting the toast off the panel; not a palette colour",
   },
   {
-    rule: "hard-coded-color",
-    file: "src/lib/guide/Campaign.svelte",
-    line: "border: 1px solid rgb(159 208 166 / 0.6);",
-    why: "the .x-badge.good border (--good at 60%), as theme.css draws it; no token for it yet",
-  },
-  {
-    rule: "hard-coded-color",
-    file: "src/lib/guide/Campaign.svelte",
-    line: "border-color: rgb(159 208 166 / 0.6);",
-    why: "same .x-badge.good border on the done act ring",
-  },
-  {
     rule: "glyph-icon",
     file: "src/lib/ui/Chip.svelte",
     line: /^"[^"]+": "[a-z0-9-]+",$/,

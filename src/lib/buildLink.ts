@@ -19,11 +19,19 @@ export interface BuildSource {
 /**
  * The build to render for the active profile: only one whose `owner` is the active profile.
  * No active profile, no owner, or another owner (e.g. a stale payload from before a switch)
- * → null, so another character's build is never shown.
+ * → null, so another character's build is never shown. With `league` (the app's league,
+ * `GearInfo.league`; the active profile is always of it), the build's `league` must be the
+ * same too: a same-name character of an older league is another character (R-LOG-006).
  */
-export function buildForActive<B extends { owner?: string | null }>(build: B | null | undefined, active: string | null | undefined): B | null {
+export function buildForActive<B extends { owner?: string | null; league?: string | null }>(
+  build: B | null | undefined,
+  active: string | null | undefined,
+  league?: string | null,
+): B | null {
   if (!build || !active || !build.owner) return null;
-  return build.owner === active ? build : null;
+  if (build.owner !== active) return null;
+  if (league !== undefined && (build.league ?? null) !== league) return null;
+  return build;
 }
 
 /** The sources in the order shown: other characters' builds newest first, then the archived ones. */

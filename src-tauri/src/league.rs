@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use crate::State;
 
@@ -89,6 +89,12 @@ fn list_file(state: &State) -> PathBuf {
 /// with the app. With the game closed nothing is fetched: the saved list (and Settings,
 /// [`get_leagues`]) covers that time, and [`on_game_start`] catches up when it opens.
 pub(crate) fn start(app: AppHandle, state: Arc<State>) {
+    // A price check waiting for the trade rate limit (`Pricer::queued`) says so in every
+    // window (`trade-wait`: seconds left, 0 when over) instead of failing (B3).
+    let to = app.clone();
+    state.pricer.on_trade_wait(move |secs| {
+        let _ = to.emit("trade-wait", secs);
+    });
     let spawned = std::thread::Builder::new()
         .name("league-list".into())
         .spawn(move || {

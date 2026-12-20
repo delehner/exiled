@@ -26,6 +26,11 @@ use log::{LevelFilter, Log, Metadata, Record};
 /// `debug`, `trace` or `off`).
 pub const LEVEL_ENV: &str = "EXILED_LOG";
 
+/// Target of the records that must be on the disk when `log` returns (the periodic
+/// resource line, `sysmon`): the machine may be powered off right after, and an unbuffered
+/// write still sits in the system's cache. Only these records pay for the sync.
+pub const DURABLE_TARGET: &str = "exiled_lib::diag";
+
 /// Default size cap of each log file: 1 MiB.
 pub const DEFAULT_MAX_BYTES: u64 = 1024 * 1024;
 
@@ -227,7 +232,11 @@ pub struct FileLogger {
     path: PathBuf,
     rotated: PathBuf,
     out: Mutex<Output>,
+    /// Puts a record on the disk ([`DURABLE_TARGET`]); a field so a test can hold it.
+    sync: Box<SyncStep>,
 }
+
+type SyncStep = dyn Fn(&File) + Send + Sync;
 
 struct Output {
     file: Option<File>,
@@ -250,7 +259,17 @@ impl FileLogger {
                 file: Some(file),
                 size,
             }),
+            sync: Box::new(|file| {
+                let _ = file.sync_data();
+            }),
         })
+    }
+
+    /// Replaces the step that syncs a durable record (tests).
+    #[cfg(test)]
+    fn with_sync(mut self, sync: impl Fn(&File) + Send + Sync + 'static) -> Self {
+        self.sync = Box::new(sync);
+        self
     }
 
     pub fn path(&self) -> &Path {
@@ -277,7 +296,19 @@ impl FileLogger {
         }
     }
 
-    fn write_line(&self, line: &str) {
+    fn write_line(&self, line: &str, durable: bool) {
+        // The disk sync of a durable record runs on a clone of the handle after the lock
+        // is released: a slow disk delays the thread that asked for the sync, never the
+        // others that log. A rotation in between renames the file the clone points to,
+        // which the sync does not mind; a failed clone or sync only skips the sync.
+        let to_sync = self.write_locked(line, durable);
+        if let Some(file) = to_sync {
+            (self.sync)(&file);
+        }
+    }
+
+    /// Writes `line` under the lock; for a `durable` one, a clone of the handle it went to.
+    fn write_locked(&self, line: &str, durable: bool) -> Option<File> {
         let mut out = self.out.lock().unwrap_or_else(PoisonError::into_inner);
         let len = line.len() as u64;
         if out.size > 0 && out.size + len > self.max_bytes {
@@ -289,7 +320,7 @@ impl FileLogger {
                 match truncate(&self.path) {
                     Ok(file) => out.file = Some(file),
                     // Nowhere to report it; try again on the next record.
-                    Err(_) => return,
+                    Err(_) => return None,
                 }
             }
         }
@@ -300,14 +331,14 @@ impl FileLogger {
                     out.size = size;
                 }
                 // Nowhere to report it; try again on the next record.
-                Err(_) => return,
+                Err(_) => return None,
             }
         }
-        if let Some(file) = out.file.as_mut()
-            && file.write_all(line.as_bytes()).is_ok()
-        {
-            out.size += len;
-        }
+        let file = out.file.as_mut()?;
+        file.write_all(line.as_bytes()).ok()?;
+        let clone = if durable { file.try_clone().ok() } else { None };
+        out.size += len;
+        clone
     }
 }
 
@@ -327,7 +358,7 @@ impl Log for FileLogger {
             record.target(),
             record.args()
         );
-        self.write_line(&line);
+        self.write_line(&line, record.target() == DURABLE_TARGET);
     }
 
     fn flush(&self) {
@@ -414,6 +445,62 @@ mod tests {
                 .args(format_args!("{msg}"))
                 .build(),
         );
+    }
+
+    #[test]
+    fn a_slow_durable_sync_never_holds_up_another_thread_that_logs() {
+        use std::sync::Arc;
+        use std::sync::mpsc::{channel, sync_channel};
+        let dir = temp_dir("slow-sync");
+        let (entered_tx, entered) = sync_channel::<()>(1);
+        let (release, release_rx) = channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let logger = Arc::new(
+            FileLogger::new(config(&dir, 1 << 20, LevelFilter::Info))
+                .unwrap()
+                .with_sync(move |_| {
+                    let _ = entered_tx.try_send(());
+                    // The disk is "slow": this sync ends only when the test says so.
+                    let _ = release_rx.lock().unwrap().recv();
+                }),
+        );
+        let diag = {
+            let logger = logger.clone();
+            std::thread::spawn(move || emit(&logger, Level::Info, DURABLE_TARGET, "diag: slow"))
+        };
+        entered.recv().unwrap();
+        // The sync is running now. Another thread's record must still be written.
+        let (done_tx, done) = channel::<()>();
+        let other = {
+            let logger = logger.clone();
+            std::thread::spawn(move || {
+                emit(&logger, Level::Info, "exiled_lib", "from another thread");
+                let _ = done_tx.send(());
+            })
+        };
+        let finished = done.recv_timeout(Duration::from_secs(5)).is_ok();
+        release.send(()).unwrap();
+        diag.join().unwrap();
+        other.join().unwrap();
+        assert!(finished, "a log call waited for another thread's disk sync");
+        let text = fs::read_to_string(logger.path()).unwrap();
+        assert!(text.contains("diag: slow\n") && text.contains("from another thread\n"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_durable_record_is_written_like_any_other() {
+        let dir = temp_dir("durable");
+        let logger = FileLogger::new(config(&dir, 1 << 20, LevelFilter::Info)).unwrap();
+        emit(&logger, Level::Info, DURABLE_TARGET, "diag: main_ms=1");
+        emit(&logger, Level::Info, "exiled_lib", "plain");
+        let text = fs::read_to_string(logger.path()).unwrap();
+        assert!(
+            text.contains("exiled_lib::diag: diag: main_ms=1\n"),
+            "{text}"
+        );
+        assert!(text.contains("exiled_lib: plain\n"), "{text}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

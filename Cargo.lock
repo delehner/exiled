@@ -904,7 +904,7 @@ dependencies = [
 
 [[package]]
 name = "exiled"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "agent",
  "build",
@@ -925,6 +925,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sysmon",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -3849,6 +3850,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sysmon"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

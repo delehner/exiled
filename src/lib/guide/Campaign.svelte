@@ -333,7 +333,7 @@
     font-size: var(--fs-body);
     color: var(--good);
     background: var(--good-bg);
-    border: 1px solid rgb(159 208 166 / 0.6);
+    border: 1px solid var(--good-line);
     border-radius: 50%;
   }
   .donebtn[aria-expanded="true"] .donebadge {
@@ -567,7 +567,7 @@
     width: 100%;
     justify-content: center;
     color: var(--good);
-    border-color: rgb(159 208 166 / 0.6);
+    border-color: var(--good-line);
     background: var(--good-bg);
   }
   .prompts {

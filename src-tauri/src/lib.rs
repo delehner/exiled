@@ -36,6 +36,7 @@ mod builds;
 mod capture;
 mod character_prompt;
 mod crafting;
+mod diagnostics;
 mod filter;
 mod fs_save;
 mod game_icons;
@@ -462,6 +463,7 @@ pub fn run() {
             updater::init(app.handle());
             // Last: arms the hotkeys and shows the launcher when the game runs.
             lifecycle::start(app.handle(), background);
+            diagnostics::start(app.handle());
             Ok(())
         })
         // The UI scale is the overlay's webview zoom; set again on each load.
@@ -589,6 +591,8 @@ pub fn run() {
             vendor::set_vendor_selection,
             guide::get_guide,
             guide::set_guide_level,
+            guide::get_build_guide_marks,
+            guide::set_build_guide_marks,
             guide::save_build_file,
             build_export::copy_build_code,
             build_export::export_build_file,
@@ -626,6 +630,7 @@ pub fn run() {
             updater::install_update,
             telemetry::get_telemetry,
             telemetry::accept_telemetry_terms,
+            telemetry::open_legal_page,
             telemetry::turn_off_telemetry,
             telemetry::request_telemetry_deletion,
             telemetry::get_crafting_weights,
@@ -1371,13 +1376,13 @@ fn no_price(
 }
 
 /// Whether a failed rare check got as far as building a trade search worth editing
-/// (no listings, rate limit, a rejected or failed request). Not when the item can't be
-/// searched at all, or the trade API can't be used.
+/// (no listings, rate limit, a rejected or failed request, or no mod matching a trade stat:
+/// the search can always be edited, R-F2-005). Not when the item can't be searched at all,
+/// or the trade API can't be used.
 fn search_was_built(e: &pricing::Error) -> bool {
     !matches!(
         e,
         pricing::Error::NotTradeable
-            | pricing::Error::NoMatchingMods { .. }
             | pricing::Error::NoLeague
             | pricing::Error::LoginRequired
             // A wrong or missing league: editing the filters can't fix it; the league
@@ -1412,9 +1417,24 @@ fn price_check(app: &AppHandle) {
     // The one Ctrl+C and clipboard read of the press, whatever the press feeds: the item
     // view, or the slot a guided gear capture is waiting for (`gear.rs`).
     let effect = std::cell::RefCell::new(Vec::new());
+    let copied = std::cell::Cell::new(false);
     let routed = state.gear.route(app, place, || {
-        let text =
-            capture::item_text(app, state.settings().copy_item).ok_or(gear::PressError::NoText)?;
+        let copy_item = state.settings().copy_item;
+        let (text, fresh) = capture::item_text(app, copy_item).ok_or(gear::PressError::NoText)?;
+        copied.set(fresh);
+        // Only this press's own copy says what is under the cursor: text left over from an
+        // earlier copy is never priced, saved as gear nor drawn (R-INV-001).
+        if let Err(cause) =
+            domain::capture::press_text(copy_item, fresh, capture::game_is_foreground())
+        {
+            drop(text);
+            return Err(match cause {
+                domain::capture::EmptyCause::GameNotInFront => gear::PressError::GameNotInFront,
+                domain::capture::EmptyCause::NoItem => {
+                    gear::PressError::Parse(item_parser::ParseError::Empty)
+                }
+            });
+        }
         let preferred = state.settings().game_language;
         let mut item = state.item_text.parse(&text, preferred);
         // Another language without its dictionary yet: download it (our site only) and read
@@ -1426,14 +1446,6 @@ fn price_check(app: &AppHandle) {
         }
         if item.is_ok() {
             *effect.borrow_mut() = item_parser::effect_lines(&text);
-        }
-        // Nothing usable came back and the game was not in front, so no Ctrl+C was sent:
-        // say that instead of "not an item".
-        if item.is_err()
-            && capture::empty_cause(&capture::SystemForeground, state.settings().copy_item)
-                == domain::capture::EmptyCause::GameNotInFront
-        {
-            return Err(gear::PressError::GameNotInFront);
         }
         drop(text);
         item.map_err(gear::PressError::Parse)
@@ -1494,6 +1506,24 @@ fn price_check(app: &AppHandle) {
         }
     };
 
+    // A press in a gap between equipment slots goes to the slot next to it that the item
+    // fits (the default layout is an estimate).
+    let place = match place {
+        domain::inventory::PressPlace::Equipped { .. }
+        | domain::inventory::PressPlace::Elsewhere => {
+            inventory::press_place_for(spot, &state.settings().inventory_calibration, &item)
+        }
+        other => other,
+    };
+    // Saved as gear only with the panel believed open, or proven open by this press's own
+    // copy from a cell or a slot itself (R-INV-012).
+    let place = inventory::gear_place(
+        app,
+        spot,
+        &state.settings().inventory_calibration,
+        place,
+        copied.get(),
+    );
     // Before the `check` event, so a view opened from it already reads this item.
     let check_id = state.set_last_check_at(Some(item.clone()), place);
     let settings = state.settings();
@@ -1513,7 +1543,7 @@ fn price_check(app: &AppHandle) {
         );
     }
     // Its inventory cell, when the cursor is on the inventory grid (icons on, from memory).
-    inventory::remember(app, &state, spot, &item, check_id);
+    inventory::remember(app, &state, spot, &item, check_id, copied.get());
     let _ = window.emit(
         "check",
         CheckEvent::Parsed {

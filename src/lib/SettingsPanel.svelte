@@ -3,6 +3,7 @@
   // Atalhos, No jogo, Privacidade, IA, Sobre) tied to the route's `section`, one section on
   // screen at a time. This file holds the settings, loads them once and saves each change at
   // once (`set_settings`); the sections (src/lib/settings/) only call `save` and `restore`.
+  import { saveSettings } from "./settingsSave";
   import { t } from "./i18n/index.svelte";
   import { setLocale } from "./i18n/index.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -59,7 +60,10 @@
     const previous = settings;
     settings = next;
     try {
-      settings = await invoke<Settings>("set_settings", { settings: next });
+      const saved = await saveSettings(previous, next);
+      // A newer save started meanwhile: its answer is the one shown (the latest wins).
+      if (saved === null) return true;
+      settings = saved;
       trackSettingsChange(previous as unknown as Record<string, unknown>, settings as unknown as Record<string, unknown>);
       window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_EVENT, { detail: $state.snapshot(settings) }));
       error = null;
@@ -171,11 +175,12 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--card-radius);
   }
+  /* A long label (ru "Горячие клавиши") wraps to a second line instead of being cut (B14). */
   .tile span {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: center;
+    line-height: 1.2;
+    overflow-wrap: break-word;
   }
   .tile[aria-current="page"] {
     color: var(--primary-strong);
