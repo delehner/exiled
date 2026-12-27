@@ -1247,8 +1247,8 @@ fn simulate_budget(
         } else {
             hits as f64 / attempts as f64
         },
-        mean_attempts: (hits > 0).then(|| attempts as f64 / hits as f64),
-        mean_cost: (hits > 0).then(|| spent / hits as f64),
+        mean_attempts: (hits > 0).then_some(attempts as f64 / hits as f64),
+        mean_cost: (hits > 0).then_some(spent / hits as f64),
         cost_std_dev,
         p10_cost: pct(0.10),
         p50_cost: pct(0.50),

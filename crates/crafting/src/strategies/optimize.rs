@@ -649,7 +649,7 @@ impl Engine {
                             (
                                 flow,
                                 cut || crate::flow::policy_is_rough(t),
-                                (t.hits > 0).then(|| t.hits as f64 / t.attempts as f64),
+                                (t.hits > 0).then_some(t.hits as f64 / t.attempts as f64),
                             )
                         }
                         None => (Vec::new(), false, None),

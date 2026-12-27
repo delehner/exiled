@@ -875,14 +875,16 @@ fn draw(app: &AppHandle) -> Drawn {
 /// last price, and its arrow is computed again. Nothing is searched. Once per character
 /// and run: **Clear** stays cleared, and an F2 press always wins over what was saved.
 fn restore_saved_gear(app: &AppHandle, inv: &Inventory, state: &Arc<State>) {
+    let key = key(state);
+    // Checked before the saved gear is copied: this runs on every draw.
+    if lock(&inv.restored).contains(&key) {
+        return;
+    }
     let saved = state.gear.equipped_items();
     if saved.is_empty() {
         return;
     }
-    let key = key(state);
-    if !lock(&inv.restored).insert(key.clone()) {
-        return;
-    }
+    lock(&inv.restored).insert(key.clone());
     let league = state.pricer.current_league();
     let priced: HashMap<EquipSlot, Amount> = state
         .builds

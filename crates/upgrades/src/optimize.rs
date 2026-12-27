@@ -537,7 +537,7 @@ pub(crate) fn known(stats: &StatVec) -> Option<&StatVec> {
 /// price.
 pub(crate) fn per_divine(gain: f64, cost: f64, divine_price: Option<f64>) -> Option<f64> {
     let divine = divine_price.filter(|d| *d > 0.0)?;
-    (cost > 0.0).then(|| gain / (cost / divine))
+    (cost > 0.0).then_some(gain / (cost / divine))
 }
 
 /// Chance that `fixed` plus the crafts' random costs is at most `budget`.

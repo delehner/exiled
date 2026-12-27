@@ -141,9 +141,13 @@ impl Walk<'_> {
             pool: Vec::new(),
             reach: share(reach),
             uses: (reach > 0)
-                .then(|| (if locks > 0 { locks } else { applied }) as f64 / reach as f64),
-            taken: (locks > 0).then(|| applied as f64 / locks as f64),
-            progress: (applied > 0).then(|| t.progress[i] as f64 / applied as f64),
+                .then_some((if locks > 0 { locks } else { applied }) as f64 / reach as f64),
+            taken: (locks > 0).then_some(applied as f64 / locks as f64),
+            progress: if applied > 0 {
+                Some(t.progress[i] as f64 / applied as f64)
+            } else {
+                None
+            },
             cost: (t.attempts > 0 && t.spent[i] > 0.0).then(|| t.spent[i] / attempts),
             ends_hit: share(t.ends_hit.get(i).copied().unwrap_or(0)),
             ends_miss: share(t.ends_miss.get(i).copied().unwrap_or(0)),
@@ -449,10 +453,10 @@ impl PolicyWalk<'_> {
         match n.kind {
             NodeKind::Action(a) => {
                 let (mid, name) = &self.trie.actions[a as usize];
-                s.uses = (n.reach > 0).then(|| n.uses as f64 / n.reach as f64);
-                s.progress = (n.uses > 0).then(|| n.progress as f64 / n.uses as f64);
-                s.cost = (n.spent > 0.0).then(|| n.spent / self.trie.attempts.max(1) as f64);
-                s.unit_cost = (n.uses > 0 && n.spent > 0.0).then(|| n.spent / n.uses as f64);
+                s.uses = (n.reach > 0).then_some(n.uses as f64 / n.reach as f64);
+                s.progress = (n.uses > 0).then_some(n.progress as f64 / n.uses as f64);
+                s.cost = (n.spent > 0.0).then_some(n.spent / self.trie.attempts.max(1) as f64);
+                s.unit_cost = (n.uses > 0 && n.spent > 0.0).then_some(n.spent / n.uses as f64);
                 s.method = Some(name.clone());
                 match self.engine.method(mid) {
                     Ok(mi) => {
