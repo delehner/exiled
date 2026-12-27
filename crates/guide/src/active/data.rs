@@ -433,6 +433,26 @@ mod tests {
         }
     }
 
+    /// The guide lines (zone notes, reminders, map notes) are in every overlay language
+    /// (R-UI-003, B13 of the 1.0.2 QA: es, ru, zh-CN, ja and ko showed them in English).
+    #[test]
+    fn every_guide_highlight_is_in_all_seven_languages() {
+        const LANGS: [&str; 7] = ["en", "pt-BR", "es", "ru", "zh-CN", "ja", "ko"];
+        let c = Campaign::parse(CAMPAIGN).expect("campaign.json");
+        let m = Maps::parse(MAPS).expect("maps.json");
+        let places = c.zones.iter().map(|z| &z.highlights);
+        let places = places
+            .chain(m.maps.iter().map(|n| &n.highlights))
+            .chain(m.content.iter().map(|x| &x.highlights));
+        for list in places {
+            for h in list {
+                for lang in LANGS {
+                    assert!(h.text.contains_key(lang), "{}: no {lang}", h.id);
+                }
+            }
+        }
+    }
+
     /// Every zone of the route, every map and every content area has highlights; texts are
     /// not empty, short, in en and pt-BR; ids are unique; kinds are known (an unknown kind
     /// fails the parse above); an exit or side highlight points to a zone of the data.

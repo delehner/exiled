@@ -37,3 +37,30 @@ test("copy sources: other characters newest first, archived last", () => {
     ["p2", "p1", "a2", "a1"],
   );
 });
+
+// R-LOG-006: a build belongs to one character, and a same-name character of an older league is
+// another one: its build is never shown as this one's.
+test("a same-name character's build of another league is never rendered", () => {
+  const old = { owner: "Fenrir", league: "Dawn of the Hunt", class_name: "Ranger", level: 90 };
+  assert.equal(buildForActive(old, "Fenrir", "Rise of the Abyssal"), null);
+  const own = { owner: "Fenrir", league: "Rise of the Abyssal", class_name: "Ranger", level: 90 };
+  assert.equal(buildForActive(own, "Fenrir", "Rise of the Abyssal"), own);
+});
+
+test("a build without a league is not shown once the league is known", () => {
+  const legacy = { owner: "Fenrir", class_name: "Ranger", level: 90 };
+  assert.equal(buildForActive(legacy, "Fenrir", "Rise of the Abyssal"), null);
+  // League not known yet (offline start): both unknown, the owner decides.
+  assert.equal(buildForActive(legacy, "Fenrir", null), legacy);
+});
+
+test("every view passes the league to buildForActive", async () => {
+  const { readFileSync } = await import("node:fs");
+  const views = ["character/Summary.svelte", "BuildPanel.svelte", "tabs/PriceTab.svelte", "CraftSources.svelte"];
+  for (const v of views) {
+    const src = readFileSync(new URL(`./${v}`, import.meta.url), "utf8");
+    const calls = [...src.matchAll(/buildForActive\(([^)]*)\)/g)].map((m) => m[1]);
+    assert.ok(calls.length > 0, v);
+    for (const args of calls) assert.equal(args.split(",").length, 3, `${v}: buildForActive(${args})`);
+  }
+});

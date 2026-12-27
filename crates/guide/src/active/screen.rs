@@ -51,9 +51,10 @@ impl Pump {
         }
     }
 
-    /// The next step for the HUD. `on_screen`: the guide pill the HUD shows; `free`: the
-    /// HUD shows nothing and the overlay is closed. A prompt to show has its highlights
-    /// refreshed (what is done may have changed since it was made).
+    /// The next step for the HUD. `on_screen`: the guide pill the HUD shows; `free`: a prompt
+    /// may show now (the guide has its own window, so only the shell's "which character?"
+    /// question holds it back). A prompt to show has its highlights refreshed (what is done
+    /// may have changed since it was made).
     pub fn next(
         &mut self,
         guide: &ActiveGuide,
@@ -141,7 +142,7 @@ impl Pump {
 pub enum Step {
     /// Nothing to show, or the prompt is already on screen.
     Idle,
-    /// The HUD is busy (badge, toast, icons, calibration, the overlay): look again soon.
+    /// A prompt may not show yet (the shell said it is not `free`): look again soon.
     Wait,
     /// Close the pill `id` (its prompt is done); the HUD's hide brings the next one.
     Close(u64),
@@ -150,8 +151,8 @@ pub enum Step {
 }
 
 /// The next step for the prompt on screen `current`, the queue's head and the HUD.
-/// `on_screen`: the pill id the HUD shows; `free`: the HUD shows nothing and the overlay is
-/// closed; `relevant`: the current prompt still asks for something.
+/// `on_screen`: the pill id the HUD shows; `free`: a prompt may show now; `relevant`: the
+/// current prompt still asks for something.
 pub fn step(
     current: Option<&(u64, Prompt)>,
     relevant: bool,
@@ -194,9 +195,56 @@ pub fn step(
     }
 }
 
+/// One pump at a time (QA B15): two pumps running together (the HUD freed, a retry, the
+/// start) both read "nothing on screen" and both showed the queue's head, so the pill on
+/// screen and [`Pump::current`] disagreed. A pump that finds another running asks it to run
+/// once more instead ([`PumpGate::enter`]); the running one loops ([`PumpGate::leave`]).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PumpGate {
+    running: bool,
+    again: bool,
+}
+
+impl PumpGate {
+    /// `true`: run the pump now. `false`: one is running and will run again for this call.
+    pub fn enter(&mut self) -> bool {
+        if self.running {
+            self.again = true;
+            return false;
+        }
+        self.running = true;
+        true
+    }
+
+    /// The pump ended: `true` when it must run once more (another call came meanwhile);
+    /// otherwise the gate is open again.
+    pub fn leave(&mut self) -> bool {
+        if self.again {
+            self.again = false;
+            return true;
+        }
+        self.running = false;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_pumps_at_once_run_one_after_the_other() {
+        let mut gate = PumpGate::default();
+        // The HUD freed and a retry call the pump in the same millisecond.
+        assert!(gate.enter(), "the first runs");
+        assert!(!gate.enter(), "the second does not run alongside it");
+        assert!(!gate.enter(), "a third folds into the same rerun");
+        // The first ends: it runs once more for the others, then the gate opens.
+        assert!(gate.leave());
+        assert!(!gate.leave());
+        assert!(gate.enter(), "a later call runs again");
+        assert!(!gate.leave());
+    }
     use crate::active::Body;
 
     fn prompt(key: &str, place: bool) -> crate::active::Prompt {
@@ -252,11 +300,11 @@ mod tests {
     }
 
     #[test]
-    fn a_covered_prompt_comes_back_when_the_hud_is_free() {
+    fn a_held_back_prompt_comes_back_when_it_may_show() {
         let cur = (7, prompt("zone:a", true));
-        // The F2 badge is up: wait.
+        // The character question is up: wait.
         assert_eq!(step(Some(&cur), true, None, false, None, false), Step::Wait);
-        // The badge went (or the game started again): the same prompt shows again.
+        // It was answered (or the game started again): the same prompt shows again.
         assert_eq!(
             step(Some(&cur), true, None, false, None, true),
             Step::Show(cur.1.clone())

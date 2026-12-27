@@ -590,8 +590,8 @@
     const unit = view?.plans.base_unit ?? "Exalted Orb";
     if (units.rates) return fmtIn(v, unitOf("craft"), unit);
     const div = view?.divine_price;
-    if (div && v / div > UNREALISTIC_DIV) return `> ${formatNumber(UNREALISTIC_DIV)} div`;
-    if (div && v >= div) return `${fmtNum(v / div)} div`;
+    if (div && v / div > UNREALISTIC_DIV) return t("craft.money.overDiv", { amount: formatNumber(UNREALISTIC_DIV) });
+    if (div && v >= div) return t("craft.money.div", { amount: fmtNum(v / div) });
     return `${fmtNum(v)} ${short(unit)}`;
   }
 

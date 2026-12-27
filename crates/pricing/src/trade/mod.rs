@@ -640,6 +640,18 @@ impl RarePriceSource for TradeSource {
         })
     }
 
+    fn editable_filters<'a>(
+        &'a self,
+        item: &'a Item,
+        options: RareOptions,
+    ) -> BoxFuture<'a, Result<ItemSearch, Error>> {
+        Box::pin(async move {
+            let index = self.stat_index().await?;
+            let item = self.with_base(item).await;
+            editable_item_search(&index, &item, options)
+        })
+    }
+
     fn editable_search(&self, item: &Item, options: RareOptions) -> Option<ItemSearch> {
         // Only a stat list already in memory: no download, no wait on one in progress.
         let index = self.stats.try_lock().ok()?.as_ref()?.1.clone();
@@ -647,7 +659,7 @@ impl RarePriceSource for TradeSource {
             Some(list) => resolved(item, &list),
             None => Cow::Borrowed(item),
         };
-        item_search(&index, &item, options).ok()
+        editable_item_search(&index, &item, options).ok()
     }
 
     fn resolve_base(&self, item: &mut Item) -> bool {
@@ -753,10 +765,24 @@ fn resolved<'a>(item: &'a Item, list: &HashSet<String>) -> Cow<'a, Item> {
     }
 }
 
-/// The default search of an item from a stat list, shared by `filters` (build cost) and
-/// `editable_search` (the no-price "Edit search" panel).
+/// The default search of an item from a stat list, for `filters` (build cost): an item
+/// with mods none of which match is an error.
 fn item_search(index: &StatIndex, item: &Item, options: RareOptions) -> Result<ItemSearch, Error> {
     let search = index.filters(item, options)?;
+    Ok(ItemSearch {
+        filters: search.filters,
+        skipped: search.skipped,
+    })
+}
+
+/// The search the player edits (`editable_filters`, `editable_search`): always one, even
+/// when no mod matched (R-F2-005, [`StatIndex::editable`]).
+fn editable_item_search(
+    index: &StatIndex,
+    item: &Item,
+    options: RareOptions,
+) -> Result<ItemSearch, Error> {
+    let search = index.editable(item, options)?;
     Ok(ItemSearch {
         filters: search.filters,
         skipped: search.skipped,

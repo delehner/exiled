@@ -1,0 +1,81 @@
+name: Rules
+
+# The rule registry's harness (RULES.md): every rule has tests that exist and pass on Linux, a
+# rule or a listed test changes only with Denilson's authorization (commit trailer), and a
+# release with a visual change names the site's PR (R-SITE-001). The Rust rule tests run in
+# "Rust: Libraries" (rust.yml) and the monkey checks in "App: Monkey" (monkey.yml).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "RULES.md"
+      - "scripts/**"
+      - "src/**"
+      - "src-tauri/**"
+      - "crates/**"
+      - "xtask/**"
+      - "README.md"
+      - "CLAUDE.md"
+      - "CHANGELOG.md"
+      - "docs/release.md"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/rules.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+    paths:
+      - "RULES.md"
+      - "scripts/**"
+      - "src/**"
+      - "src-tauri/**"
+      - "crates/**"
+      - "xtask/**"
+      - "README.md"
+      - "CLAUDE.md"
+      - "CHANGELOG.md"
+      - "docs/release.md"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/rules.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rules-${{ github.ref }}
+  # A push to main is never cancelled: the next push's `before` would skip its commits.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rules:
+    name: Rule suite (Linux)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Every rule has tests that exist
+        run: node scripts/check-rules.mjs registry
+      - name: Rules change only with Denilson's authorization
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/check-rules.mjs changes "$BASE" "$HEAD"
+      - name: A release with a visual change updates the site (R-SITE-001)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/check-site-update.mjs "$BASE" "$HEAD"
+      - name: Node tests (rule guards, meta-test, UI logic)
+        run: npm test

@@ -51,11 +51,11 @@
   }
 </script>
 
-<section class="ask" class:fading bind:this={box} aria-label={t("hud.pick.title")} data-testid="hud-pick">
-  <header>
-    <img class="eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
-    <span class="title">{t("hud.pick.title")}</span>
-    <IconAction icon="close" size={16} label={t("hud.pick.dismiss")} disabled={busy} onclick={() => run("hud_pick_dismiss", { id })} />
+<section class="ask x-panel" class:fading bind:this={box} aria-label={t("hud.pick.title")} data-testid="hud-pick">
+  <header class="x-head">
+    <img class="x-logo" src={APP_ICON} alt="" width="24" height="24" draggable="false" />
+    <span class="x-display title">{t("hud.pick.title")}</span>
+    <IconAction icon="close" size={20} label={t("hud.pick.dismiss")} disabled={busy} onclick={() => run("hud_pick_dismiss", { id })} />
   </header>
   <ul>
     {#each choices as c (c.name)}
@@ -69,24 +69,25 @@
           aria-label={pickChoiceLabel(c)}
           onclick={() => run("hud_pick_character", { name: c.name })}
         >
-          <Emblem text={monogram(c.class, c.name)} size={28} />
+          <Emblem text={monogram(c.class, c.name)} size={34} />
           <span class="text">
             <span class="name">{c.name}</span>
             <span class="meta">{c.level ? `${c.class} · ${t("hud.pick.level", { level: c.level })}` : c.class}</span>
           </span>
-          {#if c.here}<span class="x-badge gold here-tag"><LucideIcon name="map" size={12} />{t("hud.pick.here")}</span>{/if}
+          {#if c.here}<span class="x-badge gold here-tag"><LucideIcon name="map" size={14} />{t("hud.pick.here")}</span>{/if}
         </button>
       </li>
     {/each}
   </ul>
   <button type="button" class="other" disabled={busy} onclick={() => run("hud_pick_other", { id })}>
-    <LucideIcon name="user-round-plus" size={16} /><span>{t("hud.pick.other")}</span>
+    <LucideIcon name="user-round-plus" size={18} /><span>{t("hud.pick.other")}</span>
   </button>
 </section>
 
 <style>
-  /* In-game windows stay compact (13–14 px, v2 colours and badges). Drawn at its own size in
-     the top-left corner; the window takes exactly that size. */
+  /* The main window in small (change hud-main-design): .x-panel, the .x-head bar with the eye
+     and a Cinzel title, IconAction; body at --fs-body, never under 14 px. Drawn at its own size
+     in the top-left corner; the window takes exactly that size. */
   .ask {
     position: fixed;
     top: 0;
@@ -94,20 +95,16 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    width: 260px;
+    gap: var(--gap-1);
+    width: 340px;
     margin: 0;
-    padding: 6px;
+    padding: 0 0 var(--gap-1);
     color: var(--text);
     font-family: var(--font-ui);
-    font-size: var(--hud-fs, 0.875rem);
+    font-size: var(--fs-body);
     font-weight: 400;
     letter-spacing: normal;
-    line-height: 1.2;
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius);
-    box-shadow: var(--frame-sm);
+    line-height: 1.3;
     animation: in var(--dur) ease-out;
     transition: opacity 0.25s ease-in;
   }
@@ -115,29 +112,19 @@
     opacity: 0;
   }
   header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding-left: 2px;
-  }
-  .eye {
-    flex: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
+    padding: 2px 4px 2px var(--gap-3);
   }
   .title {
     flex: 1;
     min-width: 0;
-    font-weight: 600;
-    color: var(--primary-strong);
+    font-size: var(--fs-label);
   }
   ul {
     display: flex;
     flex-direction: column;
     gap: 2px;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--gap-1);
     list-style: none;
   }
   button.who,
@@ -185,7 +172,7 @@
     text-overflow: ellipsis;
   }
   .meta {
-    font-size: var(--hud-fs-sm, 0.8125rem);
+    font-size: var(--hud-fs-sm);
     color: var(--text-muted);
   }
   .here-tag {

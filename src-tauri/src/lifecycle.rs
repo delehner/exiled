@@ -161,7 +161,7 @@ fn exited(app: &AppHandle) {
     {
         log::warn!("could not hide the launcher: {e}");
     }
-    crate::hud::hide(app);
+    crate::hud::hide_all(app);
     crate::inventory::exited(app);
     crate::active_guide::exited(app);
 }
@@ -229,7 +229,7 @@ pub(crate) fn sync_minimized(app: &AppHandle) {
     }
 }
 
-/// The exiled windows on screen now; the HUD's window is hidden on the way, keeping its
+/// The exiled windows on screen now; the HUD's windows are hidden on the way, each keeping its
 /// view for the restore (`hud::suspend`).
 fn on_screen(app: &AppHandle) -> Windows {
     let visible = |label: &str| {

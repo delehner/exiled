@@ -294,6 +294,8 @@ export interface Settings {
   hotkeys: Hotkeys;
   /** Defaults version the hotkeys were saved under (hotkey::DEFAULTS_VERSION). */
   hotkey_defaults_version: number;
+  /** `settings::DEFAULTS_VERSION` the file was saved under (1 = 1.0.2: log and price check on). */
+  defaults_version: number;
   /** League to price in; null = poe2scout's current league. */
   league: string | null;
   /** The assistant's AI provider (BYOK; the key is in the OS keyring, never here). */
@@ -350,14 +352,14 @@ export interface LeagueList {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  trade_enabled: false,
+  trade_enabled: true,
   trade_range_pct: 10,
-  log_enabled: false,
+  log_enabled: true,
   log_path: null,
   league: null,
   copy_item: true,
   copy_item_notice_seen: false,
-  hotkey_check_price: false,
+  hotkey_check_price: true,
   hotkey_show_listings: false,
   hotkey_update_wealth: false,
   wealth_add_stacks: false,
@@ -371,6 +373,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inventory_calibration: [],
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkey_defaults_version: 2,
+  defaults_version: 1,
   assistant_provider: "anthropic",
   assistant_model: "claude-sonnet-5-5",
   assistant_trade: false,
@@ -590,6 +593,8 @@ export interface GearInfo {
 export interface BuildSummary {
   /** The profile this build belongs to (change character-profiles); rendered only for the active one. */
   owner?: string | null;
+  /** The league of that profile: rendered only in the app's league (R-LOG-006). */
+  league?: string | null;
   class_name: string | null;
   ascendancy: string | null;
   level: number | null;
@@ -904,6 +909,8 @@ export interface HudPickChoice {
 
 /** `hud::Shown`: the `hud` event and `get_hud`. */
 export interface HudShown {
+  /** The HUD window the view is for (`hud::Surface::label`); every window hears every event. */
+  window?: string;
   view: HudView;
   locale: string | null;
 }

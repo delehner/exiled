@@ -1,8 +1,8 @@
 <script lang="ts" module>
-  /** A "Recomeçar o guia" still in its "Desfazer" window: the build's storage key and the
-   * marks it cleared (not ticked again since). They stay in storage until `commit`, hidden.
+  /** A "Recomeçar o guia" still in its "Desfazer" window: the character, the build's key and
+   * the marks it cleared (not ticked again since). They stay saved until `commit`, hidden.
    * Module-level, so a remount (Campanha/Níveis, a character switch and back) keeps them hidden. */
-  let pendingReset: { key: string; cleared: Set<string> } | null = null;
+  let pendingReset: { character: string; key: string; cleared: Set<string> } | null = null;
 </script>
 
 <script lang="ts">
@@ -14,7 +14,9 @@
   // gear of the imported build at the character's level. The level is the one the player
   // types here, else the game log's (only with "Read game log" on; local), else the
   // build's. Gear steps link to upgrades and crafting; navigating never searches trade nor
-  // reads the clipboard. "Done" marks stay on this machine (localStorage); a mark can be
+  // reads the clipboard. "Done" marks stay on this machine, per character and build, in the
+  // app's config folder (`get_build_guide_marks`, R-GUI-003; the WebView's localStorage held
+  // them by build only before 1.0.2 and is moved once to the character that opens it); a mark can be
   // undone from the "Done" list, and "Recomeçar o guia" clears them all after the "Desfazer"
   // toast closes (`offerUndo` with `commit`).
   // Gear for your level (upgrades::progression): per slot, an item the character can wear
@@ -115,6 +117,7 @@
     }
   }
 
+  /** The pre-1.0.2 marks of a build, kept in the WebView by build only. */
   function readMarks(key: string): Set<string> {
     try {
       const raw = localStorage.getItem(key);
@@ -124,32 +127,53 @@
     }
   }
 
-  function writeMarks(key: string, marks: Set<string>) {
-    try {
-      if (marks.size === 0) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify([...marks]));
-    } catch (e) {
-      console.warn("could not save the guide marks", e);
-    }
+  /** The character the marks on screen belong to (from `get_build_guide_marks`). */
+  let marksOwner: string | null = null;
+
+  type Marks = { character: string; marks: string[] };
+
+  async function storedMarks(key: string, character?: string): Promise<Marks | null> {
+    return invoke<Marks | null>("get_build_guide_marks", { build: key, character: character ?? null });
   }
 
+  async function writeMarks(character: string, key: string, marks: Set<string>, adopt = false): Promise<Set<string>> {
+    return new Set(await invoke<string[]>("set_build_guide_marks", { character, build: key, marks: [...marks], adopt }));
+  }
 
-  function loadDone(steps: GuideStep[]) {
+  /** The active character's marks on this build; the WebView's pre-1.0.2 marks of the build
+   * move to it once (added, never removing one), then leave the WebView. */
+  async function loadDone(steps: GuideStep[]) {
     const key = buildKey(steps);
-    const marks = readMarks(key);
-    if (pendingReset?.key === key) for (const id of pendingReset.cleared) marks.delete(id);
-    done = marks;
+    try {
+      const stored = await storedMarks(key);
+      if (!stored) {
+        marksOwner = null;
+        done = new Set();
+        return;
+      }
+      let marks = new Set(stored.marks);
+      const legacy = readMarks(key);
+      if (legacy.size > 0) {
+        marks = await writeMarks(stored.character, key, legacy, true);
+        try {
+          localStorage.removeItem(key);
+        } catch {
+          // Storage off: the next open adopts the same marks again (a union, harmless).
+        }
+      }
+      if (guide && buildKey(guide.steps) !== key) return;
+      if (pendingReset?.key === key && pendingReset.character === stored.character) for (const id of pendingReset.cleared) marks.delete(id);
+      marksOwner = stored.character;
+      done = marks;
+    } catch (e) {
+      console.warn("could not read the guide marks", e);
+    }
   }
 
   function saveDone(next: Set<string>) {
-    if (!guide) return;
+    if (!guide || !marksOwner) return;
     done = next;
-    try {
-      if (next.size === 0) localStorage.removeItem(buildKey(guide.steps));
-      else localStorage.setItem(buildKey(guide.steps), JSON.stringify([...next]));
-    } catch (e) {
-      console.warn("could not save the guide marks", e);
-    }
+    writeMarks(marksOwner, buildKey(guide.steps), next).catch((e) => console.warn("could not save the guide marks", e));
   }
 
   /** Marks a step done, or undoes the mark: both ways, saved right away. */
@@ -168,21 +192,27 @@
    * the build they belong to whoever is active; if that profile is gone, "Desfazer" does nothing.
    */
   function resetProgress() {
-    if (!guide) return;
+    if (!guide || !marksOwner) return;
     const key = buildKey(guide.steps);
-    const reset = { key, cleared: new Set(done) };
+    const character = marksOwner;
+    const reset = { character, key, cleared: new Set(done) };
     // The marks are this character's build's (the key); "Desfazer" restores them for that
     // character even after a switch, and does nothing once the profile is gone.
     const owner = characterKey(gear.info);
     pendingReset = reset;
     showDone = false;
     done = new Set();
-    const finish = (apply: (stored: Set<string>) => Set<string>) => {
+    const finish = async (apply: (stored: Set<string>) => Set<string>) => {
       if (pendingReset !== reset) return;
       pendingReset = null;
-      const marks = apply(readMarks(key));
-      writeMarks(key, marks);
-      if (guide && buildKey(guide.steps) === key) done = marks;
+      try {
+        // The marks of the character the reset was for, whoever is active now.
+        const stored = await storedMarks(key, character);
+        const marks = await writeMarks(character, key, apply(new Set(stored?.marks ?? [])));
+        if (guide && buildKey(guide.steps) === key && marksOwner === character) done = marks;
+      } catch (e) {
+        console.warn("could not save the guide marks", e);
+      }
     };
     const clear = (stored: Set<string>) => {
       for (const id of reset.cleared) stored.delete(id);
@@ -201,6 +231,12 @@
       },
     );
   }
+
+  // Another character became active with the same build on screen: its own marks.
+  $effect(() => {
+    const who = characterKey(gear.info);
+    if (guide && who !== null && who !== marksOwner) void loadDone(guide.steps);
+  });
 
   /** Bumped whenever the level changes: a "Price it" answer for an older level is dropped. */
   let priceGeneration = 0;

@@ -1,0 +1,4 @@
+# Every text file is checked out with LF, on Windows too: the static guards in scripts/
+# (RULES.md harness) read the sources with "\n" and fail on CRLF (App: Build on Windows).
+# Fixtures that must keep CRLF set -text in their own .gitattributes.
+* text=auto eol=lf

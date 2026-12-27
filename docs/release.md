@@ -31,6 +31,7 @@ Releases are cut by the `release-manager` agent (delehner-core plugin), authoriz
    - `src-tauri/tauri.conf.json` (`version`: what the updater compares),
    - `src-tauri/Cargo.toml` (`version`), then `cargo update -p exiled` so `Cargo.lock` follows,
    - `package.json` (`version`), then `npm install --package-lock-only`.
+   Before it leaves draft: the rule suite is green (`RULES.md`, workflow **Rules**), and if anything visual changed since the last tag (UI, HUD, icons, windows, layouts, on-screen text), the site (`delehner/exiled-site`) is updated in the same release package (guides, screenshots in all 7 languages, every affected page) and the PR body or the new CHANGELOG section has a line `Site: delehner/exiled-site#<n>` (rule R-SITE-001, checked by `scripts/check-site-update.mjs`).
 2. **Merge (Denilson):** he marks the PR ready for review and merges it.
 3. **Tag (agent):** on the merge commit on `main`, create an annotated tag with the release notes and push only that tag:
 

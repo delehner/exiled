@@ -600,11 +600,13 @@ pub async fn get_build(
     let state = state.inner().clone();
     state.gear.resync(&state);
     let owner = state.builds.character();
+    let league = owner_league(&state, owner.as_deref());
     let Some(b) = state.builds.active().await? else {
         return Ok(None);
     };
     // The profile changed while the build was decoded: not this one's.
-    if state.builds.character() != owner {
+    if state.builds.character() != owner || state.gear.active_key().and_then(|k| k.league) != league
+    {
         return Ok(None);
     }
     let mut summary = b.summary();
@@ -614,14 +616,29 @@ pub async fn get_build(
             .targets
             .gem_group(&state.builds.build_key().unwrap_or_default()),
     );
-    Ok(Some(OwnedSummary { owner, summary }))
+    Ok(Some(OwnedSummary {
+        owner,
+        league,
+        summary,
+    }))
 }
 
-/// A build summary with the profile it belongs to (`owner`), so the overlay shows it only
-/// for that profile (change `character-profiles`).
+/// The league of the active profile `owner` (`None` when another profile is active now):
+/// a same-name character of another league is another character (R-LOG-006).
+fn owner_league(state: &State, owner: Option<&str>) -> Option<String> {
+    state
+        .gear
+        .active_key()
+        .filter(|k| Some(k.name.as_str()) == owner)
+        .and_then(|k| k.league)
+}
+
+/// A build summary with the profile it belongs to (`owner`, `league`), so the overlay shows
+/// it only for that profile (change `character-profiles`, R-LOG-006).
 #[derive(Debug, Serialize)]
 pub struct OwnedSummary {
     pub owner: Option<String>,
+    pub league: Option<String>,
     #[serde(flatten)]
     pub summary: build::BuildSummary,
 }
@@ -699,6 +716,7 @@ pub async fn import_build(
     // The same build imported again gets its saved price of the current league back.
     after_switch(&state, Some(character.as_deref()));
     Ok(OwnedSummary {
+        league: owner_league(&state, character.as_deref()),
         owner: character,
         summary,
     })
@@ -754,8 +772,10 @@ pub async fn choose_build(
     // A new build for this character: its live tree starts over, as on an import.
     after_switch(&state, Some(Some(name.as_str())));
     let owner = builds.character();
+    let league = owner_league(&state, owner.as_deref());
     Ok(builds.active().await?.map(|b| OwnedSummary {
         owner,
+        league,
         summary: b.summary(),
     }))
 }

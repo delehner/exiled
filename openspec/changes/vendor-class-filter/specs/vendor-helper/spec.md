@@ -2,9 +2,9 @@
 
 ### Requirement: Preset de upgrades
 
-O preset `upgrades` SHALL usar as linhas de prefixo, sufixo e explícitas dos itens do build e as bases dos itens não únicos como alternativas e, em grupo separado que todo item MUST casar, as classes de item do build (`class: (crossbows|rings|...)`, casada com a linha `Item Class:` ou, sem ela, deduzida do nome da base). O filtro MUST ficar na string quando o limite obriga a tirar alternativas; se nem ele cabe, nenhuma alternativa entra. Com a classe de algum slot desconhecida, o filtro SHALL ser omitido, com uma nota. Linhas implícitas, de runa, de encantamento e de único MUST NOT entrar.
+O preset `upgrades` SHALL usar as linhas de prefixo, sufixo e explícitas e as bases não únicas do build como alternativas e, num grupo que todo item MUST casar, as classes do build (`class: (...)`, por `Item Class:` ou pela base). O filtro MUST ficar quando o limite corta alternativas (se nem ele cabe, nenhuma entra); com classe desconhecida, sai com uma nota. Linhas implícitas, de runa, de encantamento e de único MUST NOT entrar.
 
-Código: `crates/upgrades/src/vendor.rs` (`upgrade_terms`, `class_filter`, `assemble`)
+Código: `crates/upgrades/src/vendor.rs` (`class_filter`)
 
 #### Scenario: Upgrades do build
 

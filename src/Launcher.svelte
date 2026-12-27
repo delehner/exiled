@@ -75,7 +75,7 @@
   onpointerup={onPointerUp}
   onkeydown={onKey}
 >
-  <img src={APP_ICON} alt="" width="30" height="30" draggable="false" />
+  <img class="x-logo" src={APP_ICON} alt="" width="30" height="30" draggable="false" />
 </button>
 
 <style>

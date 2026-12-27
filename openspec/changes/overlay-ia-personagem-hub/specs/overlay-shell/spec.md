@@ -21,6 +21,11 @@ Código: `src/lib/routes.ts`, `src/lib/nav.svelte.ts`, `src/App.svelte`
 - **WHEN** o jogador clica em "Craftar" no resultado do preço
 - **THEN** a sub-tela de craft abre com "Voltar", a aba Preço continua acesa, e "Voltar" retorna ao resultado
 
+#### Scenario: Aba Craft sem alvo
+
+- **WHEN** o jogador clica na aba Craft sem estar num plano
+- **THEN** a tela mostra as origens (último item checado, espaço da build, item personalizado) e nenhum plano roda até ele escolher
+
 ## ADDED Requirements
 
 ### Requirement: Cinco abas

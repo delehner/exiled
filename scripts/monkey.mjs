@@ -38,6 +38,12 @@ const VIEWS = [
   ["character-build", "view=character&sub=build&gear=saved&locale=en"],
   ["character-gear", "view=character&sub=gear&gear=saved&undo=1&locale=pt-BR"],
   ["character-upgrades", "view=character&sub=upgrades&locale=es"],
+  // Bounded waits (bounded.ts): the upgrades report still running, failed, or no context.
+  ["character-planning", "view=character&gear=saved&upgrades=slow&locale=en"],
+  ["character-plan-failed", "view=character&gear=saved&upgrades=fail&locale=pt-BR"],
+  ["character-context-failed", "view=character&gear=saved&upgrades=ctxfail&locale=es"],
+  ["character-upgrades-planning", "view=character&sub=upgrades&upgrades=slow&locale=en"],
+  ["character-upgrades-failed", "view=character&sub=upgrades&upgrades=ctxfail&locale=pt-BR"],
   // Personagem with no character confirmed (change character-profiles): only the
   // "which character?" block, the picker's choices and the "new character" form.
   ["character-neutral", "view=character&gear=neutral&locale=pt-BR"],
@@ -49,8 +55,11 @@ const VIEWS = [
   // A running gear capture shows in Equip.
   ["character-capture", "view=character&sub=gear&gear=walk&locale=pt-BR"],
   ["character-both", "view=character&sub=gear&gear=both&locale=zh-CN"],
-  // The first-run telemetry question (no longer in every footer).
+  // The one-click telemetry consent (change one-click-consent): first run, terms changed, long text.
   ["telemetry-ask", "view=character&gear=saved&telemetry=ask&locale=pt-BR"],
+  ["consent-changed", "view=price&telemetry=changed&locale=en"],
+  ["consent-pseudo", "view=price&telemetry=ask&locale=pseudo"],
+  ["consent-ru", "view=settings&telemetry=ask&locale=ru"],
   // The old routes still open their place in Personagem.
   ["legacy-build", "view=build&gear=saved&locale=ko"],
   // Sub-screens: craft (from Equip. or Preço), the assistant (header "IA"), the loot filter.
@@ -134,6 +143,8 @@ const VIEWS = [
   ["hud-values", "view=hud&hud=values-on&locale=en"],
   // F10 with the inventory open: the icons and "Values: on" over them at once.
   ["hud-inventory-values", "view=hud&hud=inventory-values-on&locale=pt-BR"],
+  // Another HUD window hears the same event and must draw nothing (change independent-overlay-windows).
+  ["hud-other-window", "view=hud&hud=guide-zone-full&window=hud-icons&locale=en"],
   ["update-banner", "view=character&gear=saved&update=available&locale=pt-BR"],
   ["settings-about-uptodate", "view=settings&section=about&update=uptodate&locale=en"],
 ].filter(([name]) => ONLY.length === 0 || ONLY.includes(name));

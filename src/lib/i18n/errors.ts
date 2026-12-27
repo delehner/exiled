@@ -2,6 +2,7 @@
 // overlay's language when the catalog has `error.<code>`, else as they came.
 import { t, type MessageKey } from "./index.svelte";
 import { en } from "./locales/en";
+import { reasonCode } from "./reasonCodes";
 
 export interface ErrorCode {
   code: string;
@@ -9,7 +10,10 @@ export interface ErrorCode {
 }
 
 export function reasonText(message: string, code?: ErrorCode | null): string {
-  if (!code) return message === "No price data for this item yet" ? t("error.no_price_data") : message;
+  // English text without a code (a build cost tier, "No price data for this item yet"): its
+  // code when we know the text (reasonCodes.ts), else the text as it came.
+  code ??= reasonCode(message);
+  if (!code) return message;
   const key = `error.${code.code}`;
   return key in en ? t(key as MessageKey, code.params) : message;
 }

@@ -30,7 +30,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::capture::{
     CaptureSession, CharacterId, LogSeen, MAX_FILE_BYTES, Offer, Profile, ProfileStore, SaveSkip,
-    SessionView, commit_press, idle_expired, panel_alive, route_press,
+    SessionView, Waiting, WaitingPress, commit_press, idle_expired, panel_alive, route_press,
 };
 use domain::inventory::PressPlace;
 use serde::Serialize;
@@ -53,6 +53,88 @@ const SESSION_EVENT: &str = "capture-state";
 const NOTICE_EVENT: &str = "capture-notice";
 /// Event with the [`GearInfo`] when the saved gear or the active character changed.
 const GEAR_EVENT: &str = "gear-changed";
+
+/// One saved equipped item with what was kept of its F2 press.
+pub(crate) struct SavedEquipped {
+    pub slot: String,
+    pub item: item_parser::Item,
+    pub price: Option<domain::Price>,
+    pub result: Option<domain::capture::SavedResult>,
+}
+
+/// The part of an F2 result kept with the gear (R-INV-013): the quote without its search
+/// filters and listings, or why there was no price. Anything else is not kept.
+pub(crate) fn saved_result(event: &crate::CheckEvent) -> Option<domain::capture::SavedResult> {
+    use domain::capture::{SavedQuote, SavedResult};
+    let (quote, no_price) = match event {
+        crate::CheckEvent::Priced { quote, .. } => (
+            Some(SavedQuote {
+                source: quote.source.clone(),
+                source_url: quote.source_url.clone(),
+                league: quote.league.clone(),
+                value: quote.value,
+                unit: quote.unit.clone(),
+                low: quote.low,
+                high: quote.high,
+                volume: quote.volume,
+                skipped_mods: quote.skipped_mods.clone(),
+                icon: quote.icon.clone(),
+                fetched_at: quote.fetched_at,
+                ninja_unreachable: quote.ninja_unreachable,
+                ninja_pair: quote.ninja_pair.clone(),
+            }),
+            None,
+        ),
+        crate::CheckEvent::NoPrice { reason, .. } => (None, Some(reason.clone())),
+        _ => return None,
+    };
+    Some(
+        SavedResult {
+            at: now(),
+            quote,
+            no_price,
+        }
+        .trimmed(),
+    )
+}
+
+/// The F2 result of a saved item shown again (a click on its restored icon): no search
+/// filters, so the view offers none; the stored view runs no search anyway.
+pub(crate) fn restored_event(
+    item: &item_parser::Item,
+    saved: &domain::capture::SavedResult,
+) -> crate::CheckEvent {
+    match &saved.quote {
+        Some(q) => crate::CheckEvent::Priced {
+            item: item.clone(),
+            quote: Box::new(pricing::Quote {
+                source: q.source.clone(),
+                source_url: q.source_url.clone(),
+                league: q.league.clone(),
+                value: q.value,
+                unit: q.unit.clone(),
+                low: q.low,
+                high: q.high,
+                volume: q.volume,
+                skipped_mods: q.skipped_mods.clone(),
+                filters: None,
+                icon: q.icon.clone(),
+                fetched_at: q.fetched_at.or(Some(saved.at)),
+                ninja_unreachable: q.ninja_unreachable,
+                ninja_pair: q.ninja_pair.clone(),
+                samples: Vec::new(),
+            }),
+            base_price: None,
+        },
+        None => crate::CheckEvent::NoPrice {
+            item: item.clone(),
+            reason: saved.no_price.clone().unwrap_or_default(),
+            code: None,
+            search: None,
+            base_price: None,
+        },
+    }
+}
 
 /// Gear state kept by the app.
 pub struct Gear {
@@ -83,6 +165,10 @@ struct Inner {
     /// The recent presses saved from an equipment slot (check id, character, slot), for
     /// their prices when they arrive; the newest last, at most [`PRESSED_KEPT`].
     pressed: Vec<(u64, String, String)>,
+    /// Presses on an equipment slot that found no character to save to (several profiles,
+    /// none ever active): saved as soon as a profile becomes active (change
+    /// `f2-equipped-always-saves`, [`Gear::save_waiting`]).
+    waiting: Waiting,
 }
 
 /// How many saved presses wait for their price (a walk over the whole equipment).
@@ -191,11 +277,13 @@ impl Gear {
                 }
                 // Not pressed on the slot's place in the equipment: nothing stored (change
                 // `gear-equipped-only`).
+                // An unknown place is a press with the game not in front (the default layout
+                // places every other one, change `f2-equipped-always-saves`).
                 Offer::NotEquipped { uncalibrated, .. } => {
                     let _ = app.emit(
                         NOTICE_EVENT,
                         if *uncalibrated {
-                            "uncalibrated"
+                            "not_game"
                         } else {
                             "not_equipped"
                         },
@@ -277,6 +365,8 @@ impl Gear {
             let mut inner = lock(&self.inner);
             let saved = inner.store.save_pressed(at, item, now());
             if let Ok((name, slot)) = &saved {
+                // A newer press saved that slot: an older one waiting for it never lands.
+                inner.waiting.saved(at);
                 // A newer press on the same slot takes its place.
                 inner.pressed.retain(|(_, n, s)| !(n == name && s == slot));
                 inner
@@ -289,7 +379,7 @@ impl Gear {
         };
         match saved {
             Ok((_, slot)) => {
-                log::info!("gear: the item pressed on {slot} saved to the active character");
+                log::info!("gear: the item pressed on {slot} saved to the character's gear");
                 self.commit();
                 self.push_to_builds(state);
                 let _ = app.emit(GEAR_EVENT, self.info(state));
@@ -298,7 +388,17 @@ impl Gear {
                 })
             }
             Err(SaveSkip::NoCharacter) => {
-                log::info!("gear: equipped item not saved: no active character");
+                log::info!(
+                    "gear: equipped item waits for the character: several profiles, none \
+                     active before"
+                );
+                lock(&self.inner).waiting.push(WaitingPress {
+                    check_id,
+                    at,
+                    item: item.clone(),
+                    price: None,
+                    pressed_at: now(),
+                });
                 Some(GearNote::NoCharacter)
             }
             Err(SaveSkip::Misfit) => {
@@ -321,6 +421,35 @@ impl Gear {
                 .cloned()
             {
                 Some((_, name, slot)) => inner.store.set_price_of(&name, &slot, item, price),
+                // Still waiting for the character: the price goes with it.
+                None => {
+                    inner.waiting.set_price(check_id, price);
+                    false
+                }
+            }
+        };
+        if changed {
+            self.commit();
+        }
+    }
+
+    /// The F2 result of press `check_id` arrived: the trimmed result goes on the item that
+    /// press saved, while the slot still holds it, and saves (R-INV-013).
+    pub fn result_pressed(
+        &self,
+        check_id: u64,
+        item: &item_parser::Item,
+        result: domain::capture::SavedResult,
+    ) {
+        let changed = {
+            let mut inner = lock(&self.inner);
+            match inner
+                .pressed
+                .iter()
+                .find(|(id, ..)| *id == check_id)
+                .cloned()
+            {
+                Some((_, name, slot)) => inner.store.set_result_of(&name, &slot, item, result),
                 None => false,
             }
         };
@@ -335,6 +464,26 @@ impl Gear {
         let mut inner = lock(&self.inner);
         if let Some(p) = inner.pressed.iter_mut().find(|(id, ..)| *id == old) {
             p.0 = new;
+        }
+        inner.waiting.repoint(old, new);
+    }
+
+    /// A profile is active now (the player's pick, the log's proof, a finished capture):
+    /// the equipped items pressed while nobody could be chosen go into its gear, with their
+    /// prices, unless too old (`domain::capture::Waiting`).
+    fn save_waiting(&self, app: &AppHandle, state: &Arc<State>) {
+        let waiting = {
+            let mut inner = lock(&self.inner);
+            if inner.waiting.is_empty() || inner.store.active.is_none() {
+                return;
+            }
+            inner.waiting.take_fresh(now())
+        };
+        for press in waiting {
+            self.save_pressed(app, state, press.at, &press.item, press.check_id);
+            if let Some(price) = press.price {
+                self.price_pressed(press.check_id, &press.item, price);
+            }
         }
     }
 
@@ -384,9 +533,34 @@ impl Gear {
         }
     }
 
+    /// The active character's saved equipped items with the price and the F2 result each
+    /// one has (the inventory icons come back from them after a restart, R-INV-013).
+    pub(crate) fn equipped_items(&self) -> Vec<SavedEquipped> {
+        lock(&self.inner)
+            .store
+            .active_gear()
+            .map(|p| {
+                p.slots
+                    .iter()
+                    .map(|(slot, c)| SavedEquipped {
+                        slot: slot.clone(),
+                        item: c.item.clone(),
+                        price: c.price.clone(),
+                        result: c.result.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The active character's name (`passives.rs` keys the live tree by it).
     pub(crate) fn active_name(&self) -> Option<String> {
         lock(&self.inner).store.active.clone()
+    }
+
+    /// The active character's name and league (`get_build` tells the overlay whose build).
+    pub(crate) fn active_key(&self) -> Option<domain::capture::ProfileKey> {
+        lock(&self.inner).store.active_key()
     }
 
     /// Puts the active character's gear on the build; call after a change of the store
@@ -520,6 +694,8 @@ impl Gear {
             self.push_to_builds(&state);
             let _ = app.emit(GEAR_EVENT, self.info(&state));
         }
+        // The log proved who plays: what waited for a character goes to them.
+        self.save_waiting(app, &state);
     }
 
     /// Who a pick names: a profile of the league (a league-less one of that name is
@@ -573,6 +749,8 @@ impl Gear {
         self.commit();
         self.push_to_builds(&state);
         let _ = app.emit(GEAR_EVENT, self.info(&state));
+        // The equipped items pressed while nobody could be chosen go to this character now.
+        self.save_waiting(app, &state);
         Ok(())
     }
 
@@ -932,6 +1110,8 @@ fn finish(app: &AppHandle, state: &Arc<State>, early: bool) {
     set_hud(app, false);
     let _ = app.emit(SESSION_EVENT, None::<SessionView>);
     let _ = app.emit(GEAR_EVENT, gear.info(state));
+    // The capture's character is active now: what waited for a character goes to them.
+    gear.save_waiting(app, state);
 }
 
 /// One slot of the Build view's "current vs build" comparison.
@@ -1270,5 +1450,82 @@ pub fn gear_restore(app: AppHandle, state: tauri::State<'_, Arc<State>>, slot: S
 pub fn on_log_progress(app: &AppHandle, progress: &log_watcher::Progress) {
     if let Some(state) = app.try_state::<Arc<State>>() {
         state.gear.follow_log(app, progress);
+    }
+}
+
+#[cfg(test)]
+mod saved_result_tests {
+    use super::*;
+
+    fn quote() -> pricing::Quote {
+        pricing::Quote {
+            source: "trade".into(),
+            source_url: Some("https://example.test/search".into()),
+            league: "Standard".into(),
+            value: 12.5,
+            unit: "Exalted Orb".into(),
+            low: Some(10.0),
+            high: Some(20.0),
+            volume: Some(7),
+            skipped_mods: vec!["+# to something".into()],
+            filters: None,
+            icon: None,
+            fetched_at: Some(40),
+            ninja_unreachable: false,
+            ninja_pair: None,
+            samples: vec![1.0, 2.0],
+        }
+    }
+
+    fn ring() -> item_parser::Item {
+        item_parser::parse(
+            "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 80\n",
+        )
+        .expect("fixture parses")
+    }
+
+    #[test]
+    fn rule_a_saved_f2_result_brings_back_the_price_and_the_details() {
+        // R-INV-013: what the F2 result kept on disk rebuilds, without a search, the event the
+        // details view shows for the restored icon.
+        let item = ring();
+        let event = crate::CheckEvent::Priced {
+            item: item.clone(),
+            quote: Box::new(quote()),
+            base_price: None,
+        };
+        let saved = saved_result(&event).expect("a priced result is kept");
+        let back = restored_event(&item, &saved);
+        let crate::CheckEvent::Priced {
+            quote: q, item: i, ..
+        } = back
+        else {
+            panic!("a priced result comes back priced");
+        };
+        assert_eq!(i, item);
+        assert_eq!(
+            (q.value, q.unit.as_str(), q.volume),
+            (12.5, "Exalted Orb", Some(7))
+        );
+        assert_eq!(q.skipped_mods, vec!["+# to something".to_string()]);
+        assert!(
+            q.filters.is_none() && q.samples.is_empty(),
+            "no search data is kept"
+        );
+        // A press that found no price comes back as such.
+        let none = crate::CheckEvent::NoPrice {
+            item: item.clone(),
+            reason: "no listings found on trade for this item".into(),
+            code: None,
+            search: None,
+            base_price: None,
+        };
+        let saved = saved_result(&none).unwrap();
+        assert!(matches!(
+            restored_event(&item, &saved),
+            crate::CheckEvent::NoPrice { reason, .. } if reason.starts_with("no listings")
+        ));
+        // Other results (parsed, not an item) are never kept.
+        assert!(saved_result(&crate::CheckEvent::NotAnItem).is_none());
     }
 }

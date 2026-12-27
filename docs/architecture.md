@@ -21,7 +21,7 @@ Scope of the PoE 2 1.0 launch (Denilson, 2026-11-30): price check, build guide, 
                                    │
                               item_parser (the item model, the foundation)
 
-  log_watcher, hotkey, file_log: standalone, used by the shell only.
+  log_watcher, hotkey, file_log, sysmon: standalone, used by the shell only.
 ```
 
 Dependency rules:
@@ -63,14 +63,14 @@ Server actions are marked **[trade]** (one search + one fetch through the trade 
 
 1. Hotkey → one Ctrl+C (ADR 0007) → one clipboard read → `item_parser::parse` → price: **[scout]** for currency/uniques/gems, **[trade]** for normal/magic/rare when trade is on (ADR 0002). The shell keeps the parsed item as `last_check` (never the clipboard text).
 2. With a build imported, the result offers **Compare to my slot** when `slots_for_item_class(item.item_class)` is not empty (rings: choose Ring 1 or Ring 2). → `navigate({view: "upgrades", compare: {kind: "last_checked"}, slot})` → `upgrades::compare(profile.slot(slot), item)` → `SlotComparison`, ranked with the price from step 1. No new request.
-3. For a non-unique, **Craft this** → `navigate({view: "craft", target: {kind: "last_checked"}})` → `CraftTarget` from the item → `CraftPlanner::plan(target, rates, base_price)` with **[scout]** rates → buy (the step 1 price) vs craft (mean, p50, p90). A new buy search only on the player's click ("Search buy price": **[trade]**, ADR 0005).
+3. For a non-unique, **Craft guide** → `navigate({view: "craft", target: {kind: "last_checked"}})` → `CraftTarget` from the item → `CraftPlanner::plan(target, rates, base_price)` with **[scout]** rates → buy (the step 1 price) vs craft (mean, p50, p90). A new buy search only on the player's click ("Search buy price": **[trade]**, ADR 0005).
 
 ### 3.2 Build import → guide + cost + targets → craft plan → upgrades
 
 1. Paste a PoB code → `build::decode` → `Build` (kept in the shell) → `Build::profile()` → `BuildProfile` with one `SlotTarget` per equipped item.
 2. **Guide:** `guide` turns the `Build` (tree specs as levelling stages, skill sets, item sets) into `GuideStep`s; gear steps carry their `SlotTarget`, and the last item set is the long-term goal. The shell adds the gear for the player's level: `upgrades::progression::plan(profile, …, level, pricing::progression_fraction(level, build level), last BuildCostSummary)`; "Price it" runs `Pricer::price_progression` (one trade search per click).
 3. **Cost:** "Price this build" (click only, ADR 0006) → N × **[trade]** in sequence + **[scout]** → `BuildCost` → `summary()` → `BuildCostSummary` kept in the shell.
-4. **Craft plan for a slot:** Build view → slot → **Craft** → `CraftTarget::from_slot` (none for uniques) → `CraftPlanner::plan(target, rates, None)` with **[scout]** rates.
+4. **Craft plan for a slot:** Character → Gear (or Summary, Upgrades) → slot → **Craft** → `CraftTarget::from_slot` (none for uniques) → `CraftPlanner::plan(target, rates, None)` with **[scout]** rates.
 5. **Upgrades:** `upgrades::report(profile, build cost summary, last check, craft plans, rates, budget)` → `UpgradeSuggestion`s ranked by `gain_per_divine` (score per divine spent) and the build-wide `InvestmentPlan` (one option per slot within the budget, knapsack with resistance/attribute caps; `crates/upgrades/src/optimize.rs`). Only cached data: without a build cost the view asks for the "Price this build" click.
 
 ### 3.3 Log progress → guide position
@@ -134,7 +134,7 @@ Events (Rust → UI):
 
 | Event | Payload | When |
 |---|---|---|
-| `check` | `CheckEvent` | price check press (`parsed` first; `priced`/`no_price` only with the price automatic or after "Check price") |
+| `check` | `CheckEvent` | price check press (`parsed` first; `priced`/`no_price` only with the price automatic or after the **Price** button) |
 | `wealth-updated` | `StackApplied` | the press, with "Update Wealth when I check a currency" on |
 | `build-price`, `build-price-done` | `BuildProgress` + `set`, `{set, cost}` | build or current-gear pricing (`set` is `build` or `gear`) |
 | `log-status` | `LogStatus` | log watcher (exists) |
@@ -147,14 +147,14 @@ Rules: commands return data; events only notify. A view opened in the middle of 
 
 ## 6. UI navigation
 
-`src/lib/nav.svelte.ts`: `nav.route` is one of `price`, `build`, `guide`, `upgrades` (`slot?`, `compare?`), `filter` (a sub-view of Upgrades, opened from its **Loot filter** button; the Upgrades tab stays lit), `craft` (`target`), `agent` (`prompt?`, pre-filled, never auto-sent) and `settings`, with a short back stack. A new price check always shows `price` and clears the stack (as today).
+`src/lib/nav.svelte.ts` (types in `src/lib/routes.ts`): `nav.route` is one of the five tabs, `character` (`tab?`: `summary`, `build`, `gear` or `upgrades`; `slot?`, `compare?`), `price`, `guide` (`stepId?`), `wealth` and `settings` (`section?`), or a sub-screen: `craft` (`target`), `agent` (`prompt?`, pre-filled, never auto-sent) and `filter` (opened from Upgrades' **Loot filter** button), with a short back stack. The old `build` and `upgrades` routes in the table below are still accepted and mapped into the Character tab (`LegacyRoute`). A new price check always shows `price` (the item overview, never `craft`) and clears the stack.
 
 | From | Link | To |
 |---|---|---|
 | Price check result (item with a slot, build imported) | Compare to my slot | `upgrades` with `compare: last_checked` |
-| Price check result (normal/magic/rare) | Craft this | `craft` with `target: last_checked` |
+| Price check result (normal/magic/rare) | Craft guide | `craft` with `target: last_checked` |
 | Price check result | Ask the assistant | `agent` with a pre-filled prompt |
-| Build view, a slot | Upgrades / Craft (not uniques) | `upgrades` with `slot` / `craft` with `target: slot` |
+| Character → Gear, a slot | Upgrades / Craft (not uniques) | `upgrades` with `slot` / `craft` with `target: slot` |
 | Build cost, a slot | Craft vs buy | `craft` with `target: slot` |
 | Guide, gear step | Find an upgrade / Craft it | `upgrades` / `craft` with the step's slot |
 | Upgrades, a craft suggestion | Open plan | `craft` with `target: slot` |
@@ -166,7 +166,7 @@ Navigating never sends a request to the trade API or reads the clipboard: a view
 
 ### How the features feed each other (1.0 integration)
 
-- **Crafting → upgrades.** When crafting's league data loads (and each time its weights change), `crafting.rs` hands `upgrades::PlannerOptions` over the shared planner to the upgrades (`SlotPlanner`: best plan per slot with a 1.5 s search), so the build-wide plan weighs crafting each non-unique slot. The upgrades report loads the data the first time.
+- **Crafting → upgrades.** When crafting's league data loads (and each time its weights change), `crafting.rs` hands `upgrades::PlannerOptions` over the shared planner to the upgrades (`SlotPlanner`: best plan per slot with a 1.5 s search; the deadline also bounds each candidate's exact evaluation, so a slot never runs far past it), so the build-wide plan weighs crafting each non-unique slot. The upgrades report loads the data the first time. The UI never waits on it unbounded: Character → Summary shows once the memory reads arrive (15 s limit) and fills the next-upgrade card on its own (90 s limit), and Upgrades waits at most 15 s for its context and 90 s for the report, each with **Try again** (`src/lib/bounded.ts`, `settleWithin`).
 - **Telemetry ↔ crafting.** The planner uses `get_crafting_weights`' weights (server aggregates only with telemetry on, else this machine's own counts) through `crafting::TemplateWeights` (keyed by stat template, a factor over the data weight), re-weighted when they change; without weights, the data's own. With real league data (published or cached, not the bundled synthetic league), telemetry's craft detector explains crafts with `EngineInference` (`Engine::from_parsed` + `Engine::infer`, grouped into the record's currencies), falling back to the rules for items the data can't map. Consent rules are unchanged: nothing is sent without telemetry on.
 - **Agent → everything.** `suggest_upgrades` is the upgrades `report` (truncated to `limit`), `craft_plan` is crafting's `craft_plan_for_agent`, `guide_next_steps` is `guide::agent::next_steps` (progress only through the message's `ProgressPermit`), `price_item` of `last_checked` reuses the check's quote (no new search), `build_cost` returns the last build price.
 
@@ -229,4 +229,4 @@ Denilson's rule (2026-11-30), also in CLAUDE.md; implementation in #68:
 
 - ~~**Passive tree data source** (#64)~~: decided: GGG's official `poe2-skilltree-export`, reduced by a generator, published on our CDN and verified by hash ([`research/passive-tree-data.md`](research/passive-tree-data.md)). PoB's data is not copied.
 - **Stat weights** for upgrades: v1 in `crates/upgrades/src/stats.rs` (1.0; life 1.5; 125% cap; resistances and attributes up to the build's total); a data file if they grow.
-- **Equipped gear**: the "current" item of a slot is the PoB item until the player can register their own gear (Ctrl+C per piece, plan Phase 3); the OAuth API is still closed.
+- ~~**Equipped gear**~~: decided: the player captures their own gear, one F2 press per equipped slot (`gear.rs`, change `guided-character-capture`), saved per character profile; in the upgrades, slots without captured gear count as empty. GGG's OAuth API is still closed (`CharacterSource` is ready for it).

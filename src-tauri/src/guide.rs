@@ -515,6 +515,103 @@ pub async fn set_guide_level(
     Ok(())
 }
 
+/// The Guide tab's "build levels" marks (R-GUI-003): per character and per build, in
+/// `build-guide-marks.json` in the app config folder (`guide::build_marks`), so they survive
+/// a restart and a reinstall. Step ids only, local only, never sent anywhere.
+static BUILD_MARKS: std::sync::OnceLock<Mutex<(Option<PathBuf>, guide::build_marks::BuildMarks)>> =
+    std::sync::OnceLock::new();
+
+fn build_marks(
+    app: &AppHandle,
+) -> &'static Mutex<(Option<PathBuf>, guide::build_marks::BuildMarks)> {
+    BUILD_MARKS.get_or_init(|| {
+        let file = app
+            .path()
+            .app_config_dir()
+            .ok()
+            .map(|d| d.join("build-guide-marks.json"));
+        let marks = file
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        Mutex::new((file, marks))
+    })
+}
+
+/// The active character as the marks key: its league and name (a same-name character of
+/// another league is another one), the same key as the overlay's `characterKey`.
+fn marks_character(state: &State) -> Option<String> {
+    let key = state.gear.active_key()?;
+    Some(format!(
+        "{}\u{0}{}",
+        key.league.unwrap_or_default(),
+        key.name
+    ))
+}
+
+/// One character's marks on one build.
+#[derive(Debug, Serialize)]
+pub struct BuildGuideMarks {
+    /// The character they belong to (opaque; given back to `set_build_guide_marks`).
+    pub character: String,
+    pub marks: Vec<String>,
+}
+
+/// The marks of `character` (default: the active one) on `build` (the overlay's hash of the
+/// build's step ids). `None` without an active character.
+#[tauri::command]
+pub fn get_build_guide_marks(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<State>>,
+    build: String,
+    character: Option<String>,
+) -> Option<BuildGuideMarks> {
+    let character = character.or_else(|| marks_character(&state))?;
+    let marks = lock(build_marks(&app)).1.get(&character, &build);
+    Some(BuildGuideMarks {
+        character,
+        marks: marks.into_iter().collect(),
+    })
+}
+
+/// Saves the marks of `character` on `build`. With `adopt`, the marks the WebView kept
+/// before 1.0.2 (by build only) are added to that character's, never removing one. Returns
+/// the marks now.
+#[tauri::command]
+pub fn set_build_guide_marks(
+    app: AppHandle,
+    character: String,
+    build: String,
+    marks: Vec<String>,
+    adopt: Option<bool>,
+) -> Result<Vec<String>, String> {
+    let marks: std::collections::BTreeSet<String> = marks.into_iter().collect();
+    let mut guard = lock(build_marks(&app));
+    let (file, all) = &mut *guard;
+    let now = if adopt.unwrap_or(false) {
+        all.adopt(&character, &build, marks)
+    } else {
+        all.set(&character, &build, marks.clone()).then_some(marks)
+    }
+    .ok_or("invalid guide marks")?;
+    if let Some(file) = file {
+        let written = serde_json::to_vec(&*all)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                let tmp = file.with_extension("json.tmp");
+                std::fs::write(&tmp, bytes)
+                    .and_then(|()| std::fs::rename(&tmp, file))
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = written {
+            log::warn!("guide: could not save the build guide marks: {e}");
+            return Err("could not save the guide marks".into());
+        }
+    }
+    Ok(now.into_iter().collect())
+}
+
 /// Saves the build's passive tree as a `.build` file for the in-game Build Planner
 /// (`guide::build_file`), only on the guide's "Save .build" click and only where the
 /// player confirms a native Save dialog. The dialog starts in

@@ -287,6 +287,50 @@ fn impossible_targets_and_time_budgets() {
     );
 }
 
+/// A budget that runs out part-way (upgrades give each slot 1.5 s) keeps what was priced: every
+/// ranked plan has the same figures as with all the time, every other candidate is listed as
+/// skipped (none silently dropped), and `timed_out` says the search stopped early.
+#[test]
+fn a_short_budget_keeps_the_plans_priced_so_far() {
+    let e = engine();
+    let full = e.optimize(&request(), &prices()).unwrap();
+    assert!(!full.timed_out);
+    for ms in [1, 5, 20, 80] {
+        let mut req = request();
+        req.time_budget = Some(Duration::from_millis(ms));
+        let out = e.optimize(&req, &prices()).unwrap();
+        let ran_out = out
+            .skipped
+            .iter()
+            .any(|s| s.reason == "time budget ran out");
+        assert_eq!(out.timed_out, ran_out, "{ms} ms");
+        for r in &out.ranked {
+            let cost = r.expected_cost.expect("a ranked plan has a cost");
+            assert!(cost.is_finite() && cost > 0.0, "{ms} ms: {}", r.id);
+            if r.exact {
+                let same = full
+                    .ranked
+                    .iter()
+                    .find(|f| f.id == r.id)
+                    .expect("ranked with all the time");
+                assert_eq!(same.expected_cost, r.expected_cost, "{ms} ms: {}", r.id);
+            }
+        }
+        assert!(
+            out.ranked
+                .windows(2)
+                .all(|w| w[0].expected_cost.unwrap() <= w[1].expected_cost.unwrap()),
+            "{ms} ms: cheapest first"
+        );
+        let seen = out.ranked.len() + out.skipped.len();
+        assert!(
+            seen >= full.ranked.len(),
+            "{ms} ms: {seen} of {} candidates accounted for",
+            full.ranked.len()
+        );
+    }
+}
+
 #[test]
 fn the_policy_falls_back_to_lumped_states() {
     let e = engine();

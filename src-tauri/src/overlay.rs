@@ -262,32 +262,57 @@ pub fn show(window: &WebviewWindow, state: &State) {
     if let Err(e) = show_without_focus(window) {
         log::warn!("could not show the overlay: {e}");
     }
-    // The overlay shows the item itself: the mini HUD's badge is not needed. After the show,
-    // so what the HUD's hide lets run (the guide, the "which character?" question) already
-    // sees the overlay open.
-    crate::hud::hide(window.app_handle());
+    // The badge, the guide window and the question give way to the overlay (they would sit
+    // on top of it and take its clicks); the toasts and the inventory icons stay (change
+    // `independent-overlay-windows`).
+    crate::hud::overlay_opened(window.app_handle());
     let _ = window.emit_to(LAUNCHER, "overlay-visible", true);
 }
 
 /// Shows the overlay without activating it, so the game keeps the focus: a plain show of a
 /// focusable window activates it, so it is made not focusable (`WS_EX_NOACTIVATE`) for the
-/// show and focusable again right after. Only the player's own click inside the overlay
-/// then gives it the focus. Used by every show the player did not start by clicking the
-/// overlay (a hotkey, a click on the mini HUD or an inventory icon, the game's restore).
+/// show and given its previous state back right after: focusable again, unless it was not
+/// focusable before (a guided gear capture keeps it so, `gear::set_hud`, and a click on
+/// Skip or Back must not take the game's focus, R-POL-007). Only the player's own click
+/// inside a focusable overlay then gives it the focus. Used by every show the player did not
+/// start by clicking the overlay (a hotkey, a click on the mini HUD or an inventory icon,
+/// the game's restore).
 pub fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    let focusable = is_focusable(window);
     let _ = window.set_focusable(false);
     let shown = window.show();
-    let _ = window.set_focusable(true);
+    if focusable {
+        let _ = window.set_focusable(true);
+    }
     shown
 }
 
+/// Whether the window may take the focus now (no `WS_EX_NOACTIVATE`, which is what
+/// `set_focusable(false)` sets); `true` where that cannot be read.
+fn is_focusable<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_NOACTIVATE,
+        };
+        // SAFETY: `hwnd` is this window's handle; a stale one makes the call return 0.
+        let style = unsafe { GetWindowLongPtrW(hwnd.0 as _, GWL_EXSTYLE) };
+        return (style as u32) & WS_EX_NOACTIVATE == 0;
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    true
+}
+
 /// Hides the overlay and tells the launcher.
-pub fn hide<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+pub fn hide(window: &WebviewWindow) -> tauri::Result<()> {
     window.hide()?;
     // Closed while the game is minimized: the restore leaves it closed.
     crate::lifecycle::overlay_closed(window.app_handle());
     // A hidden overlay is not a place to walk the gear: the hotkey goes back to the item view.
     crate::gear::cancel(window.app_handle());
+    // The guide window and the question waited for the overlay: they come back now.
+    crate::active_guide::hud_free(window.app_handle());
     let _ = window.emit_to(LAUNCHER, "overlay-visible", false);
     Ok(())
 }

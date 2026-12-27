@@ -1,5 +1,6 @@
 <script lang="ts">
   import LucideIcon from "./ui/LucideIcon.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import { slotIcon } from "./character/slots";
   import { formatNumber, t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
@@ -14,6 +15,7 @@
   // poe2scout rates. Nothing here starts a trade search or reads the clipboard; without a
   // build price the view sends the player to the Build view to click "Price this build".
   import { invoke } from "@tauri-apps/api/core";
+  import { READ_TIMEOUT_MS, UPGRADES_TIMEOUT_MS, settleWithin } from "./bounded";
   import type { InvestmentPlan, RiskView, UpgradeReport, UpgradeSuggestion } from "./domain";
   import { navigate, type ItemSource } from "./nav.svelte";
   import SlotCompare from "./SlotCompare.svelte";
@@ -48,6 +50,10 @@
   let report = $state<UpgradeReport | null>(null);
   let error = $state<string | null>(null);
   let loading = $state(false);
+  /** The upgrades context did not answer in time ("timeout") or failed ("error"): the panel offers to try again. */
+  let contextFailed = $state<"timeout" | "error" | null>(null);
+  /** Bumped by "Try again" on the context. */
+  let attempt = $state(0);
   let budget = $state<number | null>(null);
   let view = $state<RiskView>("expected");
   // svelte-ignore state_referenced_locally
@@ -55,33 +61,45 @@
 
   const plan = $derived<InvestmentPlan | null>(report ? (view === "expected" ? report.expected : report.conservative) : null);
 
+  // Every wait is bounded (bounded.ts): the context with READ_TIMEOUT_MS, the report with
+  // UPGRADES_TIMEOUT_MS. Past either the panel says so and offers to try again.
   $effect(() => {
-    invoke<UpgradeContext>("get_upgrade_context")
-      .then((c) => {
-        context = c;
-        if (c.has_build) refresh();
-      })
-      .catch((e) => (error = String(e)));
+    void attempt;
+    let stale = false;
+    contextFailed = null;
+    void settleWithin(invoke<UpgradeContext>("get_upgrade_context"), READ_TIMEOUT_MS).then((r) => {
+      if (stale) return;
+      if (!r.ok) {
+        console.warn("could not read the upgrades context", r.reason, r.error);
+        contextFailed = r.reason;
+        return;
+      }
+      context = r.value;
+      if (r.value.has_build) refresh();
+    });
+    return () => (stale = true);
   });
 
   async function refresh() {
+    // One report at a time: a timed-out one frees the button (its late answer is dropped).
     if (loading) return;
     loading = true;
     error = null;
-    try {
-      // The budget goes with its unit; the backend converts it once to divines (the
-      // planner's unit) at the current poe2scout rates.
-      report = await invoke<UpgradeReport>("suggest_upgrades", {
+    // The budget goes with its unit; the backend converts it once to divines (the
+    // planner's unit) at the current poe2scout rates.
+    const r = await settleWithin(
+      invoke<UpgradeReport>("suggest_upgrades", {
         budgetDivines: null,
         budget,
         budgetUnit: budget === null ? null : unitOf("upgrades"),
         slot: slotFilter || null,
-      });
-    } catch (e) {
-      error = String(e);
-    } finally {
-      loading = false;
-    }
+      }),
+      UPGRADES_TIMEOUT_MS,
+    );
+    loading = false;
+    if (r.ok) report = r.value;
+    else if (r.reason === "timeout") error = t("upgrades.timedOut");
+    else error = String(r.error);
   }
 
   function money(base: number | null | undefined, divine: number | null, unit: string): string {
@@ -185,7 +203,12 @@
 <section class="upgrades" aria-labelledby="upgrades-title">
   <h2 id="upgrades-title" class="sr-only">{t("upgrades.title")}</h2>
 
-  {#if !context}
+  {#if contextFailed}
+    <div class="x-card none" role="alert">
+      <span>{t(contextFailed === "timeout" ? "upgrades.loadFailed" : "upgrades.loadError")}</span>
+      <IconAction icon="refresh-cw" label={t("common.retry")} onclick={() => attempt++} data-testid="upgrades-retry" />
+    </div>
+  {:else if !context}
     <p class="x-sec">{t("common.loading")}</p>
   {:else if !context.has_build}
     <div class="x-card none">
@@ -238,6 +261,7 @@
       {/if}
     </form>
     {#if Number.isNaN(budget)}<p class="error">{t("upgrades.budgetError", { unit: shortUnit(unitOf("upgrades")) })}</p>{/if}
+    {#if loading && !report}<p class="x-sec" role="status">{t("upgrades.planning")}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
     {#if report}

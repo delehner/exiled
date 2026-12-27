@@ -4,7 +4,10 @@
 // &sub=summary|build|gear|upgrades (view=character) &section=general|hotkeys|… (view=settings)
 // &step=<id> (view=guide) &undo=1 (shows the "Desfazer" toast)
 // &picker=1 (view=character: the "Trocar personagem" switcher) &seen=1|new (with &gear=neutral: the
-//   character the log sees) &telemetry=ask (the first-run telemetry question; off otherwise)
+//   character the log sees) &telemetry=ask (the first-run one-click consent screen; off otherwise)
+//   |changed (the consent screen after the terms changed under an older consent)|on
+// &window=hud|hud-toast|hud-icons|hud-guide|hud-pick (view=hud: which HUD window the page stands for;
+//   by default the view's own, as in the app)
 // &hud=upgrade|same|worse|stack|loading|noprice|toast|toast-fail|inventory|inventory-values-on|calibrate (view=hud: the mini
 //   HUD at its real size; the pill is drawn in the top-left corner at its own size, as in the app)
 // &layout=vertical &unlocked=1 (a guide pill: the vertical panel, unlocked to move)
@@ -16,14 +19,17 @@ import App from "../../src/App.svelte";
 import Launcher from "../../src/Launcher.svelte";
 import Hud from "../../src/Hud.svelte";
 import { COMMANDS } from "./mock/fixtures";
-import { extend as extendCharacter } from "./mock/chunk-character";
+import { extendBounded, extend as extendCharacter } from "./mock/chunk-character";
 import { extend as extendPriceWealth } from "./mock/chunk-priceWealth";
 import { extend as extendGuideSettings } from "./mock/chunk-guideSettings";
 import { extend as extendSweepCraft } from "./mock/sweep-craft";
 import { extend as extendSweepPrice } from "./mock/sweep-price";
 import { extend as extendSweepRest } from "./mock/sweep-rest";
 import { hudFixture } from "./mock/hud";
+import type { HudShown } from "../../src/lib/types";
 import { mockEmit } from "./mock/event";
+import { previewWindow } from "./mock/window";
+import { HUD_WINDOW_OF, pageOf } from "../../src/lib/hudWindows";
 import { navigate, CHARACTER_TABS, type CharacterTab, type SettingsSection } from "../../src/lib/nav.svelte";
 import { offerUndo } from "../../src/lib/undo.svelte";
 import { hub, loadListings } from "../../src/lib/itemHubStore.svelte";
@@ -32,7 +38,7 @@ import { picker } from "../../src/lib/pickerState.svelte";
 
 const q = new URLSearchParams(location.search);
 localStorage.setItem("exiled.preview", "1");
-// The first-run telemetry question shows only when asked for, so the other screens stay as they are.
+// The first-run consent screen shows only when asked for, so the other screens stay as they are.
 if (q.get("telemetry") === "ask") localStorage.removeItem("exiled.telemetry.asked");
 else localStorage.setItem("exiled.telemetry.asked", "1");
 
@@ -44,9 +50,18 @@ extendGuideSettings(COMMANDS, q);
 extendSweepCraft(COMMANDS, q);
 extendSweepPrice(COMMANDS, q);
 extendSweepRest(COMMANDS, q);
+extendBounded(COMMANDS, q);
 const locale = q.get("locale");
 if (locale) setLocale(locale === "pseudo" ? "en" : locale, { pseudo: locale === "pseudo" });
-if (view === "hud") COMMANDS.get_hud = hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
+if (view === "hud") {
+  // As in the app (src/main.ts, change independent-overlay-windows): the view is drawn by its own
+  // window (its label from src/lib/hudWindows.ts, the event names it) running the HUD page.
+  // `&window=<label>` stands for another HUD window, which must draw nothing of it.
+  const shown = hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
+  const own = HUD_WINDOW_OF[shown.view.kind as keyof typeof HUD_WINDOW_OF];
+  previewWindow.label = q.get("window") ?? own;
+  COMMANDS.get_hud = previewWindow.label === own ? { ...shown, window: own } : null;
+}
 if (view === "hud") COMMANDS.hud_fit = null;
 // The guide window (change `guide-window`): `&layout=vertical` and `&unlocked=1`; its Move
 // and layout buttons answer as Rust does (the same pill redrawn, or a new pill).
@@ -78,8 +93,15 @@ if (view === "hud" && q.get("hud")?.startsWith("inventory"))
   document.documentElement.style.background = q.get("backdrop")
     ? `url(${JSON.stringify(q.get("backdrop"))}) 0 0 / 100% 100% no-repeat, #13100d`
     : "repeating-linear-gradient(90deg, #3a3026 0 1px, transparent 1px calc(100% / 12)) 0 100% / 100% calc(100% * 5 / 14.65) no-repeat, repeating-linear-gradient(0deg, #3a3026 0 1px, transparent 1px calc(100% / 5)) 0 100% / 100% calc(100% * 5 / 14.65) no-repeat, #13100d";
-mount(view === "launcher" ? Launcher : view === "hud" ? Hud : App, { target: document.getElementById("app")! });
+// The page of the window, chosen as the app does (src/main.ts).
+const page = view === "launcher" ? "launcher" : view === "hud" ? pageOf(previewWindow.label) : "overlay";
+mount(page === "launcher" ? Launcher : page === "hud" ? Hud : App, { target: document.getElementById("app")! });
 await tick();
+// The view's event, heard by every window as in the app: only its own window draws it.
+if (view === "hud") {
+  const shown = (COMMANDS.get_hud as HudShown | null) ?? hudFixture(q.get("hud"), locale === "pseudo" ? "en" : locale);
+  mockEmit("hud", structuredClone({ ...shown, window: HUD_WINDOW_OF[shown.view.kind as keyof typeof HUD_WINDOW_OF] }));
+}
 if (view === "craft-start") navigate({ view: "craft" });
 else if (view === "craft") navigate({ view: "craft", target: { kind: "slot", slot: "Weapon 1" } });
 else if (view === "upgrades") navigate({ view: "upgrades" });

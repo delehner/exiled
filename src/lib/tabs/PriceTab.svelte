@@ -58,10 +58,11 @@
   // Read each time the price tab mounts, so a build imported meanwhile counts.
   $effect(() => {
     const active = gear.info?.active;
+    const league = gear.info?.league ?? null;
     let stale = false;
     invoke<BuildSummary | null>("get_build")
       .then((b) => {
-        const own = buildForActive(b, active);
+        const own = buildForActive(b, active, league);
         if (!stale) buildSlots = own ? own.equipment.flatMap((eq) => eq.slots) : null;
       })
       .catch((e) => console.warn("could not read the build", e));

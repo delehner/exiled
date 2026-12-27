@@ -1,6 +1,7 @@
 <script lang="ts">
   import Hint from "./Hint.svelte";
   import { textOf } from "./i18n/text";
+  import { reasonText } from "./i18n/errors";
   import { withoutFinalStop } from "./sentence";
   import { t, type MessageKey } from "./i18n/index.svelte";
   import Rich from "./i18n/Rich.svelte";
@@ -352,7 +353,7 @@
         return parts.join(" · ");
       }
       case "failed":
-        return o.reason;
+        return reasonText(o.reason);
       case "trade_disabled":
         return t("trade.off");
       case "pending":

@@ -24,7 +24,7 @@ Código: `crates/domain/src/kind.rs` (`classify`), `src-tauri/src/targets.rs` (`
 
 ### Requirement: Ações por tipo
 
-A view do item SHALL mostrar só as ações do tipo do item, e as ações automáticas do aperto MUST continuar desligadas por padrão.
+A view do item SHALL mostrar só as ações do tipo do item, e, no aperto, ver o preço SHALL vir ligado por padrão desde o 1.0.2 (ADR 0016), para qualquer tipo de item; as outras ações automáticas do aperto MUST continuar desligadas por padrão.
 
 Código: `crates/domain/src/kind.rs` (`ItemKind::actions`), `src/lib/ItemHub.svelte`, `src/lib/KindActions.svelte`
 

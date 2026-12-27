@@ -33,3 +33,16 @@ export function extend(commands: Record<string, unknown>, q: URLSearchParams): v
     };
   }
 }
+
+/**
+ * Bounded waits (src/lib/bounded.ts), applied after every other mock so no wrapper sees a promise:
+ * &upgrades=slow: the upgrades report never answers (Resumo shows "Planning the next upgrade…",
+ * Melhorias "Planning the upgrades…"); &upgrades=fail: it fails; &upgrades=ctxfail: the upgrades
+ * context fails (Resumo's next-upgrade card and Melhorias offer "Try again").
+ */
+export function extendBounded(commands: Record<string, unknown>, q: URLSearchParams): void {
+  const upgrades = q.get("upgrades");
+  if (upgrades === "slow") commands.suggest_upgrades = () => new Promise(() => {});
+  if (upgrades === "fail") commands.suggest_upgrades = () => Promise.reject("could not plan the crafts");
+  if (upgrades === "ctxfail") commands.get_upgrade_context = () => Promise.reject("could not read the build");
+}

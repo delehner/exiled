@@ -5,6 +5,7 @@
   import { HIGHLIGHT_KEYS, highlightText, pillRows, promptLines, type GuidePrompt } from "./activeGuide";
   import { HIGHLIGHT_ICON } from "./hud";
   import LucideIcon from "./ui/LucideIcon.svelte";
+  import IconAction from "./ui/IconAction.svelte";
   import type { GuideLayout } from "./types";
 
   // One prompt of the active guide (change `active-guide`) in the mini HUD, the same layout
@@ -173,15 +174,18 @@
       aria-pressed={h.done}
       tabindex={more && !expanded ? -1 : undefined}
     >
-      <span class="glyph {h.kind}" role="img" aria-label={t(HIGHLIGHT_KEYS[h.kind])}><LucideIcon name={h.done ? "check" : HIGHLIGHT_ICON[h.kind]} size={12} stroke={2.5} /></span>
+      <span class="glyph {h.kind}" role="img" aria-label={t(HIGHLIGHT_KEYS[h.kind])}><LucideIcon name={h.done ? "check" : HIGHLIGHT_ICON[h.kind]} size={16} stroke={2.25} /></span>
       <span class="text">{highlightText(h)}</span>
     </button>
   </li>
 {/snippet}
 
+<!-- The guide window is a compact sibling of the overlay (change hud-main-design): the main
+     window's panel (.x-panel), its header bar (.x-head) with the eye (.x-logo) and a Cinzel
+     title (.x-display), the header's icon buttons (IconAction), and body text at --fs-body. -->
 <div
   bind:this={pill}
-  class="pill {prompt.category}"
+  class="pill x-panel {prompt.category}"
   class:list={rows.shown.length > 0}
   class:vertical
   class:fitted={vertical && fitted}
@@ -196,16 +200,40 @@
   onpointerup={endDrag}
   onpointercancel={endDrag}
 >
-  <img class="eye" src={APP_ICON} alt="" width="18" height="18" draggable="false" />
-  {#if rows.shown.length > 0 || vertical}
+  <div class="bar x-head">
+    <img class="x-logo eye" src={APP_ICON} alt="" width="24" height="24" draggable="false" />
+    {#if prompt.guide}
+      <button class="x-display head open" onclick={openGuide} title={t("activeGuide.openGuide")} aria-label={`${lines.filter(Boolean).join(". ")}. ${t("activeGuide.openGuide")}`}>{lines[0]}</button>
+    {:else}
+      <span class="x-display head">{lines[0]}</span>
+    {/if}
+    <span class="acts">
+      <IconAction
+        icon={vertical ? "arrow-left-right" : "list"}
+        size={20}
+        label={vertical ? t("activeGuide.horizontal") : t("activeGuide.vertical")}
+        onclick={switchLayout}
+      />
+      <IconAction
+        icon={unlocked ? "unlock" : "move"}
+        size={20}
+        pressed={unlocked}
+        label={unlocked ? t("activeGuide.lock") : t("activeGuide.move")}
+        tip={unlocked ? t("activeGuide.lock") : `${t("activeGuide.move")}: ${t("activeGuide.moveHint")}`}
+        onclick={toggleMove}
+      />
+      <IconAction icon="check" tone="ok" size={20} label={t("activeGuide.done")} tip={t("activeGuide.doneHint")} onclick={done} />
+      <IconAction icon="x" size={20} label={t("activeGuide.dismiss")} tip={t("activeGuide.dismissHint")} onclick={dismiss} />
+    </span>
+  </div>
+  {#if lines[1] || rows.shown.length > 0}
     <div class="copy">
-      {#if prompt.guide}
-        <button class="line head open" onclick={openGuide} title={t("activeGuide.openGuide")} aria-label={`${lines[0]}. ${t("activeGuide.openGuide")}`}>{lines[0]}</button>
-      {:else}
-        <span class="line head">{lines[0]}</span>
-      {/if}
-      {#if vertical && lines[1]}
-        <span class="line sub detail">{lines[1]}</span>
+      {#if lines[1] && (vertical || rows.shown.length === 0)}
+        {#if prompt.guide}
+          <button class="line sub open" tabindex="-1" aria-hidden="true" onclick={openGuide}>{lines[1]}</button>
+        {:else}
+          <span class="line sub">{lines[1]}</span>
+        {/if}
       {/if}
       {#if rows.shown.length > 0}
         <ul class="rows" aria-label={allDone ? t("activeGuide.allDone") : lines[0]}>
@@ -214,36 +242,12 @@
         </ul>
       {/if}
       {#if rows.more.length > 0}
-        <button class="toggle" onclick={toggle} aria-expanded={expanded}>
-          {expanded ? t("activeGuide.less") : t("activeGuide.more", { count: rows.more.length })}
+        <button class="x-chip toggle" onclick={toggle} aria-expanded={expanded}>
+          <LucideIcon name={expanded ? "minus" : "plus"} size={16} />{expanded ? t("activeGuide.less") : t("activeGuide.more", { count: rows.more.length })}
         </button>
       {/if}
     </div>
-  {:else if prompt.guide}
-    <button class="copy open" onclick={openGuide} title={t("activeGuide.openGuide")} aria-label={`${lines.filter(Boolean).join(". ")}. ${t("activeGuide.openGuide")}`}>
-      <span class="line">{lines[0]}</span>
-      <span class="line sub">{lines[1] || "\u00a0"}</span>
-    </button>
-  {:else}
-    <span class="copy">
-      <span class="line">{lines[0]}</span>
-      <span class="line sub">{lines[1] || "\u00a0"}</span>
-    </span>
   {/if}
-  <span class="acts">
-    <button class="act tool" onclick={switchLayout} title={vertical ? t("activeGuide.horizontal") : t("activeGuide.vertical")} aria-label={vertical ? t("activeGuide.horizontal") : t("activeGuide.vertical")}>
-      <LucideIcon name={vertical ? "arrow-left-right" : "list"} size={14} />
-    </button>
-    <button class="act tool" class:on={unlocked} onclick={toggleMove} aria-pressed={unlocked} title={unlocked ? t("activeGuide.lock") : `${t("activeGuide.move")}: ${t("activeGuide.moveHint")}`} aria-label={unlocked ? t("activeGuide.lock") : t("activeGuide.move")}>
-      <LucideIcon name={unlocked ? "unlock" : "move"} size={14} />
-    </button>
-    <button class="act ok" onclick={done} title={t("activeGuide.doneHint")} aria-label={t("activeGuide.done")}>
-      <LucideIcon name="check" size={15} stroke={2.5} />
-    </button>
-    <button class="act no" onclick={dismiss} title={t("activeGuide.dismissHint")} aria-label={t("activeGuide.dismiss")}>
-      <LucideIcon name="x" size={14} />
-    </button>
-  </span>
   {#if vertical && unlocked}
     <!-- The panel's bottom edge: drag to resize (only while unlocked). -->
     <span
@@ -263,60 +267,47 @@
 </div>
 
 <style>
-  /* The eye pill (same shape as the F2 badge), one layout for every kind: the same
-     height, padding, fonts, colours and widest line (longer lines end in an ellipsis; the
-     tooltip has them whole). Drawn at its own size in the top-left corner; the window
-     takes exactly that size. */
+  /* The main window in small (change hud-main-design): .x-panel frame, .x-head bar with the
+     eye and a Cinzel title, IconAction buttons, body at --fs-body. Drawn at its own size in the
+     top-left corner; the window takes exactly that size (hud_guide_fit). */
   .pill {
     position: fixed;
     top: 0;
     left: 0;
     box-sizing: border-box;
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
     width: max-content;
-    min-width: 300px;
-    height: 38px;
+    min-width: 360px;
     margin: 0;
-    padding: 3px 4px 3px 3px;
+    overflow: hidden;
     color: var(--text);
     font-family: var(--font-ui);
-    font-size: var(--hud-fs, 0.875rem);
+    font-size: var(--fs-body);
     font-weight: 400;
     letter-spacing: normal;
-    line-height: 1.2;
+    line-height: var(--line-height);
     white-space: nowrap;
-    background: var(--ui-surface);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-pill);
     animation: in var(--dur) ease-out;
     transition: opacity 0.25s ease-in;
   }
   .fading {
     opacity: 0;
   }
-  /* A place with highlights: title, rows, "+N"; the acts stay at the top right. */
-  .pill.list {
-    align-items: flex-start;
-    height: auto;
-    min-height: 38px;
-    padding: 5px 6px 5px 5px;
-    border-radius: var(--ui-radius);
-  }
-  .pill.list .eye {
-    margin-top: 1px;
-  }
-  .pill.list .acts {
-    margin-top: -1px;
+  .bar {
+    flex: none;
+    gap: var(--gap-2);
+    padding: 2px 4px 2px var(--gap-3);
   }
   .head {
-    margin: 0;
+    flex: 1;
+    min-width: 0;
+    max-width: 60ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: 0;
-    font: inherit;
-    font-weight: 600;
-    letter-spacing: inherit;
-    color: inherit;
+    font-size: var(--fs-label);
+    line-height: 1.3;
     text-align: left;
     background: none;
     border: 0;
@@ -326,15 +317,52 @@
     cursor: pointer;
   }
   .head.open:hover {
+    color: var(--primary-strong);
     text-decoration: underline;
     text-decoration-color: var(--line-strong);
-    text-underline-offset: 2px;
+    text-underline-offset: 3px;
+    box-shadow: none;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    gap: 0;
+  }
+  .copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--gap-1);
+    min-height: 0;
+    padding: var(--gap-2) var(--screen-pad) var(--gap-3);
+  }
+  .line {
+    max-width: 60ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sub {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: var(--text-muted);
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .sub.open {
+    cursor: pointer;
+  }
+  .sub.open:hover {
+    color: var(--text);
     box-shadow: none;
   }
   .rows {
     display: flex;
     flex-direction: column;
-    margin: 2px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -344,16 +372,16 @@
   .row {
     display: flex;
     white-space: nowrap;
-    height: 16px;
-    line-height: 16px;
-    font-size: var(--hud-fs-sm, 0.8125rem);
+    height: 26px;
+    line-height: 26px;
+    font-size: var(--fs-body);
     color: var(--text);
   }
   /* The whole row is the tick button (change `guide-window`). */
   .tick {
     display: flex;
     align-items: baseline;
-    gap: 5px;
+    gap: var(--gap-2);
     min-width: 0;
     min-height: 0;
     margin: 0;
@@ -371,15 +399,17 @@
   .tick:hover .text {
     text-decoration: underline;
     text-decoration-color: var(--line-strong);
-    text-underline-offset: 2px;
+    text-underline-offset: 3px;
   }
   .tick:hover {
+    color: inherit;
     box-shadow: none;
   }
-  .tick:focus-visible {
+  .tick:focus-visible,
+  .head.open:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 1px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
   }
   /* Laid out from the start for the width; zero height and hidden until opened. */
   .row.more {
@@ -388,7 +418,7 @@
     visibility: hidden;
   }
   .expanded .row.more {
-    height: auto;
+    height: 26px;
     visibility: visible;
   }
   .row.done {
@@ -403,8 +433,8 @@
     display: inline-grid;
     place-items: center;
     align-self: center;
-    width: 12px;
-    color: var(--primary-strong, var(--text-muted));
+    width: 16px;
+    color: var(--primary-strong);
   }
   .glyph.reward,
   .glyph.trial {
@@ -424,124 +454,19 @@
     text-overflow: ellipsis;
     max-width: 90ch;
   }
+  /* "+N": the main window's chip, compact. */
   .toggle {
-    margin: 1px 0 0 17px;
-    padding: 0;
-    min-height: 0;
-    font: inherit;
-    font-size: var(--hud-fs-sm, 0.8125rem);
-    letter-spacing: inherit;
-    color: var(--text-muted);
-    background: none;
-    border: 0;
-    cursor: pointer;
-  }
-  .toggle:hover {
-    color: var(--text);
-    box-shadow: none;
-  }
-  .toggle:focus-visible,
-  .head.open:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
-    border-radius: 4px;
-  }
-  .eye {
-    flex: none;
-    display: block;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-  }
-  .copy {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0;
-    min-width: 0;
-    margin: 0;
-    padding: 0 4px 0 0;
-    font: inherit;
-    letter-spacing: inherit;
-    line-height: inherit;
-    color: inherit;
-    text-align: left;
-    background: none;
-    border: 0;
-    border-radius: 0;
-  }
-  .copy.open:hover {
-    color: inherit;
-    box-shadow: none;
-  }
-  .copy.open {
-    cursor: pointer;
-  }
-  .copy.open:hover .line:first-child {
-    text-decoration: underline;
-    text-decoration-color: var(--line-strong);
-    text-underline-offset: 2px;
-  }
-  .copy.open:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
-    border-radius: 4px;
-  }
-  .line {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 60ch;
-  }
-  .sub {
-    color: var(--text-muted);
-    font-size: var(--hud-fs-sm, 0.8125rem);
-  }
-  .acts {
-    flex: none;
-    display: flex;
-    gap: 2px;
-  }
-  /* Compact controls (in-game windows stay small), each with its aria-label and tooltip. */
-  .act {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    margin: 0;
-    padding: 0;
-    min-height: 0;
-    font: inherit;
-    letter-spacing: inherit;
-    color: var(--text-muted);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--ui-radius-pill);
-    cursor: pointer;
-  }
-  .act.ok:hover {
-    color: var(--good);
-    border-color: currentColor;
-  }
-  .act.no:hover {
-    color: var(--text);
-    border-color: var(--line-strong);
-  }
-  .act:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
-  }
-  .act.tool:hover,
-  .act.tool.on {
-    color: var(--primary-strong, var(--text));
-    border-color: currentColor;
+    min-height: 30px;
+    margin-top: var(--gap-1);
+    padding: 0 10px;
+    font-size: var(--fs-secondary);
+    color: var(--text-2);
   }
   /* Unlocked (change `guide-window`): a gold dashed edge and the move cursor; the buttons
      keep theirs. */
   .pill.unlocked {
-    outline: 1px dashed var(--primary-strong, var(--line-strong));
-    outline-offset: -3px;
+    outline: 1px dashed var(--primary-strong);
+    outline-offset: -4px;
     cursor: move;
     touch-action: none;
     user-select: none;
@@ -553,48 +478,25 @@
      title and the detail wrapping too. Measured at its content's height; once Rust sized the
      window (the player's height, or the content's), it fills it and the rows scroll. */
   .pill.vertical {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    width: 300px;
+    width: 360px;
     min-width: 0;
-    height: auto;
-    min-height: 38px;
-    padding: 6px 6px 8px 6px;
     white-space: normal;
-    border-radius: var(--ui-radius);
   }
   .pill.vertical.fitted {
     height: 100vh;
-    flex-wrap: nowrap;
   }
-  .vertical .eye {
-    margin-top: 1px;
-  }
-  .vertical .copy {
-    flex: 1;
-    align-self: stretch;
-    min-height: 0;
-  }
+  .vertical .head,
   .vertical .line {
     max-width: none;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .vertical .head {
-    font-family: var(--font-display, var(--font-ui));
-  }
-  .vertical .glyph {
-    align-self: flex-start;
-    margin-top: 3px;
-  }
-  .vertical .detail {
-    margin-top: 1px;
+  .vertical .copy {
+    flex: 1;
   }
   .vertical .rows {
-    gap: 3px;
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--ui-border);
+    gap: var(--gap-1);
+    align-self: stretch;
   }
   .vertical.fitted .rows {
     flex: 1;
@@ -603,8 +505,12 @@
   }
   .vertical .row {
     height: auto;
-    line-height: 1.3;
+    line-height: 1.35;
     white-space: normal;
+  }
+  .vertical .glyph {
+    align-self: flex-start;
+    margin-top: 3px;
   }
   .vertical .text {
     max-width: none;
@@ -612,18 +518,15 @@
     overflow: visible;
     overflow-wrap: anywhere;
   }
-  .vertical .acts {
-    flex-direction: column;
-  }
   .grip {
     position: absolute;
     left: 50%;
-    bottom: 1px;
+    bottom: 2px;
     width: 40px;
     height: 6px;
     margin-left: -20px;
-    border-top: 2px solid var(--primary-strong, var(--line-strong));
-    border-bottom: 2px solid var(--primary-strong, var(--line-strong));
+    border-top: 2px solid var(--primary-strong);
+    border-bottom: 2px solid var(--primary-strong);
     cursor: ns-resize;
     touch-action: none;
   }

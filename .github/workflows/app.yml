@@ -1,5 +1,5 @@
 # Checks the frontend and builds the overlay app on Windows: svelte-check,
-# Vite build, clippy on the Tauri crate and an unsigned NSIS installer
+# Vite build, clippy and the tests of the Tauri crate and an unsigned NSIS installer
 # attached to the run (docs/install.md). Needs both the frontend and the Rust
 # sources (the app depends on crates/). Runs only when those change
 # (docs-only changes trigger nothing), or by hand (workflow_dispatch) to get
@@ -82,6 +82,9 @@ jobs:
       # generate_context! needs the built frontend (frontendDist) to exist.
       - run: npm run build
       - run: cargo clippy -p exiled --all-targets -- -D warnings
+      # The Tauri crate's own tests (src-tauri/src, the RULES.md `rust:src-tauri/...` ids)
+      # only build on Windows: they run here, before the installer.
+      - run: cargo test -p exiled
       # Unsigned NSIS installer for testing, attached to the run as an artifact.
       # --no-sign: updater artifacts are only signed by release.yml (docs/release.md).
       - run: npm run tauri build -- --no-sign

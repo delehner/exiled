@@ -96,7 +96,7 @@ Código: `crates/pricing/src/build_cost.rs` (`CACHE_TTL`, `Cache`), `src-tauri/s
 
 ### Requirement: Trade desligado precifica só únicos
 
-Com `trade_enabled` desligado (padrão), o clique SHALL precificar só os únicos pelo poe2scout, os demais slots SHALL ficar `trade_disabled` e nada MUST ser enviado ao trade.
+Com `trade_enabled` desligado pelo jogador (o padrão é ligado desde o 1.0.2, ADR 0016), o clique SHALL precificar só os únicos pelo poe2scout, os demais slots SHALL ficar `trade_disabled` e nada MUST ser enviado ao trade.
 
 Código: `crates/pricing/src/build_cost.rs` (`BuildCostOptions`, `TierOutcome::TradeDisabled`), `src/lib/BuildCostPanel.svelte`
 

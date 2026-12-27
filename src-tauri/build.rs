@@ -24,7 +24,32 @@ fn handler_commands(lib: &str) -> Vec<String> {
         .collect()
 }
 
+/// What the log says about this build besides the version: the CI run and commit
+/// (`run 412 abc1234`) or, on a developer machine, `git describe`. Every test build has the
+/// same version, so this is what tells two of them apart in a log.
+fn build_id() -> String {
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    if let (Ok(run), Ok(sha)) = (
+        std::env::var("GITHUB_RUN_NUMBER"),
+        std::env::var("GITHUB_SHA"),
+    ) {
+        return format!("run {run} {}", short(&sha));
+    }
+    std::process::Command::new("git")
+        .args(["describe", "--tags", "--always", "--dirty"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".into())
+}
+
 fn main() {
+    println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    println!("cargo:rustc-env=EXILED_BUILD={}", build_id());
     println!("cargo:rerun-if-changed=src/lib.rs");
     println!("cargo:rerun-if-changed=permissions/overlay.toml");
     let lib = std::fs::read_to_string("src/lib.rs").expect("read src/lib.rs");
