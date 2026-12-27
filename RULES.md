@@ -226,6 +226,11 @@ With the inventory panel tracked (inventory icons on), an equipped press is save
 Source: Denilson 2026-12-14 ("Autorizo a trava (Recomendado)"), from QA S1 and R-INV-001/R-INV-009.
 Tests: `rust:crates/domain/src/inventory.rs::rule_gear_is_saved_only_with_the_panel_open_or_proven_open`, `rust:crates/domain/src/inventory.rs::only_a_press_on_a_cell_or_a_slot_proves_the_panel_open`, `node:scripts/package-guards.test.mjs::price_check gates the gear save by the panel`
 
+### R-INV-013
+Equipped items saved for a character survive closing exiled, the game and a reboot; when the inventory opens again their icons, price tags and details come back. They come from the saved gear (`profiles.json`) the first time the icons draw for the character in a run of the game, with the saved price (else the captured gear's last price) and nothing searched; an F2 press of the run wins over what was saved, **Clear** stays cleared, and the bag is never restored.
+Source: Denilson 2026-12-27 ("sempre que eu fecho o exiled e o jogo, reinicio o pc e abro de novo, parece que ele nao mantem salvo os itens que eu tenho no inventario e nao abre eles novamente (com a tag de precos e a possibilidade de abrir os detalhes delas)").
+Tests: `rust:crates/domain/src/inventory.rs::rule_equipped_items_saved_for_a_character_come_back_after_a_restart`, `node:scripts/restore-guards.test.mjs::guard: the icons draw the saved equipment back once per character and run`
+
 ## Game log and characters
 
 ### R-LOG-001

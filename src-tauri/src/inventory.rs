@@ -117,6 +117,9 @@ pub struct Inventory {
     entries_gen: AtomicU64,
     /// The equipped values hotkey's "Values: on/off" drawn over the icons, until then.
     notice: Mutex<Option<(hud::Toast, Instant)>>,
+    /// The (league, character) lists already filled from the saved gear in this run of the
+    /// game: the saved equipment comes back once, so **Clear** stays cleared (R-INV-013).
+    restored: Mutex<std::collections::HashSet<Key>>,
 }
 
 /// Bumped by every settings save and calibration change: the panel poll reads the
@@ -532,6 +535,8 @@ pub fn exited(app: &AppHandle) {
     apply(app);
     forget_all(app);
     if let Some(inv) = inventory(app) {
+        // The next run of the game gets the saved equipment back (R-INV-013).
+        lock(&inv.restored).clear();
         *lock(&inv.calibrating) = None;
         *lock(&inv.first_click) = None;
         lock(&inv.panel).reset();
@@ -831,6 +836,7 @@ fn draw(app: &AppHandle) -> Drawn {
     let values = settings.show_gear_values;
     // The item of the F2 badge on the screen is drawn by the badge alone (one pill per item).
     let badge = hud::badge_id(app);
+    restore_saved_gear(app, &inv, &state);
     let (mut icons, pressed) = {
         let mut entries = lock(&inv.entries);
         let list = list_for(&mut entries, key(&state));
@@ -860,6 +866,80 @@ fn draw(app: &AppHandle) -> Drawn {
         return Drawn::NotNow;
     }
     Drawn::Icons
+}
+
+/// The first time the icons draw for a character in this run of the game, puts back the
+/// equipped items saved for it (`profiles.json`): they were remembered in memory only, so
+/// closing exiled or the game (or a reboot) lost the icons, their price tags and their
+/// details (R-INV-013). Each comes back with its saved price, else the captured gear's
+/// last price, and its arrow is computed again. Nothing is searched. Once per character
+/// and run: **Clear** stays cleared, and an F2 press always wins over what was saved.
+fn restore_saved_gear(app: &AppHandle, inv: &Inventory, state: &Arc<State>) {
+    let saved = state.gear.equipped_items();
+    if saved.is_empty() {
+        return;
+    }
+    let key = key(state);
+    if !lock(&inv.restored).insert(key.clone()) {
+        return;
+    }
+    let league = state.pricer.current_league();
+    let priced: HashMap<EquipSlot, Amount> = state
+        .builds
+        .with_gear_cost(league.as_deref(), gear_prices)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let entries: Vec<Remembered<Entry>> = saved
+        .into_iter()
+        .filter_map(|(name, item, price)| {
+            let slot = EquipSlot::from_pob_name(&name)?;
+            let place = Place::Slot { slot };
+            let amount = price
+                .map(|p| Amount {
+                    amount: p.value,
+                    unit: p.unit,
+                })
+                .or_else(|| priced.get(&slot).cloned());
+            Some(Remembered {
+                place,
+                identity: identity(&item, place),
+                data: Entry {
+                    id: state.check_seq.fetch_add(1, Ordering::SeqCst) + 1,
+                    item,
+                    result: None,
+                    trend: None,
+                    price: amount,
+                },
+            })
+        })
+        .collect();
+    let back: Vec<(u64, Item)> = {
+        let mut remembered = lock(&inv.entries);
+        let list = list_for(&mut remembered, key);
+        let before: Vec<u64> = list.iter().map(|e| e.data.id).collect();
+        geo::restore_equipped(list, entries);
+        list.iter()
+            .filter(|e| !before.contains(&e.data.id))
+            .map(|e| (e.data.id, e.data.item.clone()))
+            .collect()
+    };
+    if back.is_empty() {
+        return;
+    }
+    log::info!(
+        "inventory: {} equipped items put back from the saved gear",
+        back.len()
+    );
+    inv.entries_gen.fetch_add(1, Ordering::SeqCst);
+    for (id, item) in back {
+        let (app, state) = (app.clone(), state.clone());
+        tauri::async_runtime::spawn(async move {
+            if let Some(v) = hud::verdict(&state, &item).await {
+                update(&app, id, |e| e.trend = Some(v.trend));
+            }
+        });
+    }
 }
 
 /// Hides the icons window unless the panel shows the icons or a calibration uses the window:

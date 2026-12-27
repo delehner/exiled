@@ -648,6 +648,26 @@ pub fn forget_bag<T>(entries: &mut Vec<Remembered<T>>) -> bool {
     entries.len() != before
 }
 
+/// Puts back the equipped items a character saved (`profiles.json`) when the remembered
+/// items start empty (a new run of exiled or of the game, R-INV-013): each `saved` entry on
+/// an equipment slot that has none, and whose item is not already remembered elsewhere. A
+/// press of this run always wins: it is never replaced. The bag is never restored (its
+/// icons live only for their own F2 result). Returns how many were put back.
+pub fn restore_equipped<T>(entries: &mut Vec<Remembered<T>>, saved: Vec<Remembered<T>>) -> usize {
+    let mut put = 0;
+    for entry in saved {
+        let free = matches!(entry.place, Place::Slot { .. })
+            && !entries
+                .iter()
+                .any(|e| e.place == entry.place || e.identity == entry.identity);
+        if free {
+            entries.push(entry);
+            put += 1;
+        }
+    }
+    put
+}
+
 /// Remembers the item of a new F2 press: the bag's earlier items go first ([`forget_bag`]),
 /// then [`remember`].
 pub fn remember_press<T>(entries: &mut Vec<Remembered<T>>, new: Remembered<T>) {
@@ -1506,6 +1526,42 @@ mod tests {
             p.signal(Signal::Click(ClickSpot::Panel), t + secs(31)),
             Change::Show
         );
+    }
+
+    #[test]
+    fn rule_equipped_items_saved_for_a_character_come_back_after_a_restart() {
+        // R-INV-013: after closing exiled and the game, the remembered items start empty;
+        // the equipped items saved for the character are put back, so the icons draw again.
+        let slot = |slot| Place::Slot { slot };
+        let saved = |id: u64, place| Remembered {
+            place,
+            identity: id,
+            data: id,
+        };
+        let mut entries: Vec<Remembered<u64>> = Vec::new();
+        let put = restore_equipped(
+            &mut entries,
+            vec![
+                saved(1, slot(EquipSlot::Helmet)),
+                saved(2, slot(EquipSlot::Amulet)),
+                saved(3, Place::Cell(Cell { column: 0, row: 0 })),
+            ],
+        );
+        assert_eq!(put, 2, "the equipment comes back, never the bag");
+        let (icons, pressed) = drawn(&entries, true, None, |d| *d);
+        assert_eq!(icons.len(), 2, "both equipped icons are drawn again");
+        assert!(pressed.contains(&EquipSlot::Helmet) && pressed.contains(&EquipSlot::Amulet));
+        // A press of this run on a slot wins over what was saved there.
+        let mut entries = vec![saved(9, slot(EquipSlot::Helmet))];
+        let put = restore_equipped(
+            &mut entries,
+            vec![
+                saved(1, slot(EquipSlot::Helmet)),
+                saved(2, slot(EquipSlot::Amulet)),
+            ],
+        );
+        assert_eq!(put, 1);
+        assert_eq!(entries[0].data, 9, "the newer press is kept");
     }
 
     #[test]

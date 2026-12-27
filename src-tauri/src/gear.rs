@@ -426,6 +426,21 @@ impl Gear {
         }
     }
 
+    /// The active character's saved equipped items with the price each one has (the
+    /// inventory icons come back from them after a restart, R-INV-017).
+    pub(crate) fn equipped_items(&self) -> Vec<(String, item_parser::Item, Option<domain::Price>)> {
+        lock(&self.inner)
+            .store
+            .active_gear()
+            .map(|p| {
+                p.slots
+                    .iter()
+                    .map(|(slot, c)| (slot.clone(), c.item.clone(), c.price.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The active character's name (`passives.rs` keys the live tree by it).
     pub(crate) fn active_name(&self) -> Option<String> {
         lock(&self.inner).store.active.clone()
