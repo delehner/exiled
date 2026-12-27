@@ -54,6 +54,88 @@ const NOTICE_EVENT: &str = "capture-notice";
 /// Event with the [`GearInfo`] when the saved gear or the active character changed.
 const GEAR_EVENT: &str = "gear-changed";
 
+/// One saved equipped item with what was kept of its F2 press.
+pub(crate) struct SavedEquipped {
+    pub slot: String,
+    pub item: item_parser::Item,
+    pub price: Option<domain::Price>,
+    pub result: Option<domain::capture::SavedResult>,
+}
+
+/// The part of an F2 result kept with the gear (R-INV-013): the quote without its search
+/// filters and listings, or why there was no price. Anything else is not kept.
+pub(crate) fn saved_result(event: &crate::CheckEvent) -> Option<domain::capture::SavedResult> {
+    use domain::capture::{SavedQuote, SavedResult};
+    let (quote, no_price) = match event {
+        crate::CheckEvent::Priced { quote, .. } => (
+            Some(SavedQuote {
+                source: quote.source.clone(),
+                source_url: quote.source_url.clone(),
+                league: quote.league.clone(),
+                value: quote.value,
+                unit: quote.unit.clone(),
+                low: quote.low,
+                high: quote.high,
+                volume: quote.volume,
+                skipped_mods: quote.skipped_mods.clone(),
+                icon: quote.icon.clone(),
+                fetched_at: quote.fetched_at,
+                ninja_unreachable: quote.ninja_unreachable,
+                ninja_pair: quote.ninja_pair.clone(),
+            }),
+            None,
+        ),
+        crate::CheckEvent::NoPrice { reason, .. } => (None, Some(reason.clone())),
+        _ => return None,
+    };
+    Some(
+        SavedResult {
+            at: now(),
+            quote,
+            no_price,
+        }
+        .trimmed(),
+    )
+}
+
+/// The F2 result of a saved item shown again (a click on its restored icon): no search
+/// filters, so the view offers none; the stored view runs no search anyway.
+pub(crate) fn restored_event(
+    item: &item_parser::Item,
+    saved: &domain::capture::SavedResult,
+) -> crate::CheckEvent {
+    match &saved.quote {
+        Some(q) => crate::CheckEvent::Priced {
+            item: item.clone(),
+            quote: Box::new(pricing::Quote {
+                source: q.source.clone(),
+                source_url: q.source_url.clone(),
+                league: q.league.clone(),
+                value: q.value,
+                unit: q.unit.clone(),
+                low: q.low,
+                high: q.high,
+                volume: q.volume,
+                skipped_mods: q.skipped_mods.clone(),
+                filters: None,
+                icon: q.icon.clone(),
+                fetched_at: q.fetched_at.or(Some(saved.at)),
+                ninja_unreachable: q.ninja_unreachable,
+                ninja_pair: q.ninja_pair.clone(),
+                samples: Vec::new(),
+            }),
+            base_price: None,
+        },
+        None => crate::CheckEvent::NoPrice {
+            item: item.clone(),
+            reason: saved.no_price.clone().unwrap_or_default(),
+            code: None,
+            search: None,
+            base_price: None,
+        },
+    }
+}
+
 /// Gear state kept by the app.
 pub struct Gear {
     file: PathBuf,
@@ -351,6 +433,31 @@ impl Gear {
         }
     }
 
+    /// The F2 result of press `check_id` arrived: the trimmed result goes on the item that
+    /// press saved, while the slot still holds it, and saves (R-INV-013).
+    pub fn result_pressed(
+        &self,
+        check_id: u64,
+        item: &item_parser::Item,
+        result: domain::capture::SavedResult,
+    ) {
+        let changed = {
+            let mut inner = lock(&self.inner);
+            match inner
+                .pressed
+                .iter()
+                .find(|(id, ..)| *id == check_id)
+                .cloned()
+            {
+                Some((_, name, slot)) => inner.store.set_result_of(&name, &slot, item, result),
+                None => false,
+            }
+        };
+        if changed {
+            self.commit();
+        }
+    }
+
     /// A stored press shown again under a new check id (`inventory::inventory_open`): a
     /// "Check price" there still prices the item that press saved.
     pub fn repoint_pressed(&self, old: u64, new: u64) {
@@ -426,16 +533,21 @@ impl Gear {
         }
     }
 
-    /// The active character's saved equipped items with the price each one has (the
-    /// inventory icons come back from them after a restart, R-INV-017).
-    pub(crate) fn equipped_items(&self) -> Vec<(String, item_parser::Item, Option<domain::Price>)> {
+    /// The active character's saved equipped items with the price and the F2 result each
+    /// one has (the inventory icons come back from them after a restart, R-INV-013).
+    pub(crate) fn equipped_items(&self) -> Vec<SavedEquipped> {
         lock(&self.inner)
             .store
             .active_gear()
             .map(|p| {
                 p.slots
                     .iter()
-                    .map(|(slot, c)| (slot.clone(), c.item.clone(), c.price.clone()))
+                    .map(|(slot, c)| SavedEquipped {
+                        slot: slot.clone(),
+                        item: c.item.clone(),
+                        price: c.price.clone(),
+                        result: c.result.clone(),
+                    })
                     .collect()
             })
             .unwrap_or_default()
@@ -1338,5 +1450,82 @@ pub fn gear_restore(app: AppHandle, state: tauri::State<'_, Arc<State>>, slot: S
 pub fn on_log_progress(app: &AppHandle, progress: &log_watcher::Progress) {
     if let Some(state) = app.try_state::<Arc<State>>() {
         state.gear.follow_log(app, progress);
+    }
+}
+
+#[cfg(test)]
+mod saved_result_tests {
+    use super::*;
+
+    fn quote() -> pricing::Quote {
+        pricing::Quote {
+            source: "trade".into(),
+            source_url: Some("https://example.test/search".into()),
+            league: "Standard".into(),
+            value: 12.5,
+            unit: "Exalted Orb".into(),
+            low: Some(10.0),
+            high: Some(20.0),
+            volume: Some(7),
+            skipped_mods: vec!["+# to something".into()],
+            filters: None,
+            icon: None,
+            fetched_at: Some(40),
+            ninja_unreachable: false,
+            ninja_pair: None,
+            samples: vec![1.0, 2.0],
+        }
+    }
+
+    fn ring() -> item_parser::Item {
+        item_parser::parse(
+            "Item Class: Rings\nRarity: Rare\nGrim Coil\nSapphire Ring\n--------\nItem Level: 80\n",
+        )
+        .expect("fixture parses")
+    }
+
+    #[test]
+    fn rule_a_saved_f2_result_brings_back_the_price_and_the_details() {
+        // R-INV-013: what the F2 result kept on disk rebuilds, without a search, the event the
+        // details view shows for the restored icon.
+        let item = ring();
+        let event = crate::CheckEvent::Priced {
+            item: item.clone(),
+            quote: Box::new(quote()),
+            base_price: None,
+        };
+        let saved = saved_result(&event).expect("a priced result is kept");
+        let back = restored_event(&item, &saved);
+        let crate::CheckEvent::Priced {
+            quote: q, item: i, ..
+        } = back
+        else {
+            panic!("a priced result comes back priced");
+        };
+        assert_eq!(i, item);
+        assert_eq!(
+            (q.value, q.unit.as_str(), q.volume),
+            (12.5, "Exalted Orb", Some(7))
+        );
+        assert_eq!(q.skipped_mods, vec!["+# to something".to_string()]);
+        assert!(
+            q.filters.is_none() && q.samples.is_empty(),
+            "no search data is kept"
+        );
+        // A press that found no price comes back as such.
+        let none = crate::CheckEvent::NoPrice {
+            item: item.clone(),
+            reason: "no listings found on trade for this item".into(),
+            code: None,
+            search: None,
+            base_price: None,
+        };
+        let saved = saved_result(&none).unwrap();
+        assert!(matches!(
+            restored_event(&item, &saved),
+            crate::CheckEvent::NoPrice { reason, .. } if reason.starts_with("no listings")
+        ));
+        // Other results (parsed, not an item) are never kept.
+        assert!(saved_result(&crate::CheckEvent::NotAnItem).is_none());
     }
 }

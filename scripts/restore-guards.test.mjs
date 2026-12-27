@@ -27,3 +27,15 @@ test("guard: the icons draw the saved equipment back once per character and run"
   const clear = text.slice(text.indexOf("pub fn inventory_clear("), text.indexOf("pub fn inventory_open("));
   assert.doesNotMatch(clear, /restored/);
 });
+
+test("guard: the F2 result is saved with the gear and rebuilds the icon, tag and details", () => {
+  const lib = read("src-tauri/src/lib.rs");
+  const spawn = lib.slice(lib.indexOf("fn spawn_price("), lib.indexOf("fn spawn_price(") + 2500);
+  assert.match(spawn, /gear::saved_result\(&event\)/, "the press's result is saved");
+  assert.match(spawn, /state\.gear\.result_pressed\(/);
+  const inv = read("src-tauri/src/inventory.rs");
+  const body = inv.slice(inv.indexOf("fn restore_saved_gear("), inv.indexOf("fn hide_unless_shown_by_panel"));
+  assert.match(body, /crate::gear::restored_event\(/, "the details come from the saved result");
+  assert.match(body, /\.or_else\(\|\| \{\s*saved\.price/, "an old file falls back to the saved price");
+  assert.match(body, /result,\s*trend: None/);
+});

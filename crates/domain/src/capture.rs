@@ -151,6 +151,81 @@ pub struct CapturedItem {
     /// item: a new item in the slot starts without one. A capture press never prices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<crate::Price>,
+    /// The F2 result of the press that saved this item, kept so its inventory icon, price tag
+    /// and details come back after a restart (R-INV-013). Trimmed ([`SavedResult`]); old files
+    /// without it load as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<SavedResult>,
+}
+
+/// Most `skipped_mods` lines and characters per line a [`SavedResult`] keeps.
+pub const SAVED_MODS_MAX: usize = 8;
+pub const SAVED_TEXT_MAX: usize = 160;
+
+/// What of an F2 result is kept on disk with the gear: the price and what the details view
+/// needs, without the editable search filters, the listings or the item text again (the item
+/// is the captured one). No clipboard text and no player or account names: only the quote's
+/// numbers, its source and the mod lines of the item left out of the search.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedResult {
+    /// Unix time the result was saved.
+    pub at: u64,
+    /// The price, when the press found one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<SavedQuote>,
+    /// Why there was no price (the result's own reason, never clipboard text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_price: Option<String>,
+}
+
+/// A trimmed price answer (`pricing::Quote` without filters and samples).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedQuote {
+    pub source: String,
+    #[serde(default)]
+    pub source_url: Option<String>,
+    pub league: String,
+    pub value: f64,
+    pub unit: String,
+    #[serde(default)]
+    pub low: Option<f64>,
+    #[serde(default)]
+    pub high: Option<f64>,
+    #[serde(default)]
+    pub volume: Option<u32>,
+    #[serde(default)]
+    pub skipped_mods: Vec<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub fetched_at: Option<u64>,
+    #[serde(default)]
+    pub ninja_unreachable: bool,
+    #[serde(default)]
+    pub ninja_pair: Option<String>,
+}
+
+impl SavedResult {
+    /// Cuts the result down to what is kept: at most [`SAVED_MODS_MAX`] mod lines and
+    /// [`SAVED_TEXT_MAX`] characters per text.
+    pub fn trimmed(mut self) -> Self {
+        let cut = |t: &mut String| {
+            if t.chars().count() > SAVED_TEXT_MAX {
+                *t = t.chars().take(SAVED_TEXT_MAX).collect();
+            }
+        };
+        if let Some(q) = &mut self.quote {
+            q.skipped_mods.truncate(SAVED_MODS_MAX);
+            q.skipped_mods.iter_mut().for_each(cut);
+            cut(&mut q.source);
+            cut(&mut q.league);
+            cut(&mut q.unit);
+        }
+        if let Some(r) = &mut self.no_price {
+            cut(r);
+        }
+        self
+    }
 }
 
 /// The gear captured for one character.
@@ -777,12 +852,18 @@ impl ProfileStore {
                 .get(slot)
                 .filter(|old| old.item == *item)
                 .and_then(|old| old.price.clone());
+            let result = gear
+                .slots
+                .get(slot)
+                .filter(|old| old.item == *item)
+                .and_then(|old| old.result.clone());
             gear.slots.insert(
                 slot.clone(),
                 CapturedItem {
                     item: item.clone(),
                     captured_at: now,
                     price,
+                    result,
                 },
             );
             gear.empty.remove(slot);
@@ -1131,6 +1212,24 @@ impl ProfileStore {
         match self.get_mut(name).and_then(|g| g.slots.get_mut(slot)) {
             Some(c) if c.item == *item => {
                 c.price = Some(price);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Records the F2 result of the item pressed on a slot of `name`'s gear, while the slot
+    /// still holds that item (R-INV-013). `false` when it does not.
+    pub fn set_result_of(
+        &mut self,
+        name: &str,
+        slot: &str,
+        item: &Item,
+        result: SavedResult,
+    ) -> bool {
+        match self.get_mut(name).and_then(|g| g.slots.get_mut(slot)) {
+            Some(c) if c.item == *item => {
+                c.result = Some(result.trimmed());
                 true
             }
             _ => false,
@@ -1977,6 +2076,70 @@ mod tests {
         store.forget("Testchar");
         assert!(store.characters.is_empty());
         assert_eq!(store.active, None);
+    }
+
+    #[test]
+    fn rule_the_f2_result_is_saved_with_the_gear_and_old_files_load() {
+        // R-INV-013: the F2 result of an equipped item is kept in profiles.json, so its price
+        // tag and details come back after a restart; a file without it still loads.
+        let mut store = ProfileStore::default();
+        store.apply(&walk(me()).result().unwrap(), None, 1);
+        let (slot, captured) = {
+            let (k, v) = store.characters[0].slots.iter().next().unwrap();
+            (k.clone(), v.clone())
+        };
+        assert!(captured.result.is_none(), "a capture press never prices");
+        let saved = SavedResult {
+            at: 42,
+            quote: Some(SavedQuote {
+                source: "trade".into(),
+                source_url: None,
+                league: "Standard".into(),
+                value: 12.5,
+                unit: "Exalted Orb".into(),
+                low: Some(10.0),
+                high: Some(20.0),
+                volume: Some(7),
+                skipped_mods: (0..50)
+                    .map(|i| format!("mod {i} {}", "x".repeat(400)))
+                    .collect(),
+                icon: None,
+                fetched_at: Some(40),
+                ninja_unreachable: false,
+                ninja_pair: None,
+            }),
+            no_price: None,
+        };
+        assert!(store.set_result_of("Testchar", &slot, &captured.item, saved));
+        // Another item in the slot never takes it.
+        assert!(!store.set_result_of(
+            "Testchar",
+            &slot,
+            &item("Rings", "Other"),
+            SavedResult {
+                at: 1,
+                quote: None,
+                no_price: Some("no listings".into()),
+            }
+        ));
+        // Saved and loaded again (a restart): the price and the details data are there, trimmed.
+        let text = serde_json::to_string(&store).unwrap();
+        let back: ProfileStore = serde_json::from_str(&text).unwrap();
+        let kept = back.characters[0].slots[&slot].result.clone().unwrap();
+        let quote = kept.quote.unwrap();
+        assert_eq!((kept.at, quote.value, quote.volume), (42, 12.5, Some(7)));
+        assert_eq!(quote.skipped_mods.len(), SAVED_MODS_MAX);
+        assert!(quote.skipped_mods[0].chars().count() <= SAVED_TEXT_MAX);
+        assert!(text.len() < 20_000, "the file stays small: {}", text.len());
+        // An old file without the field loads, with no result.
+        let mut value: serde_json::Value = serde_json::to_value(&back).unwrap();
+        for c in value["characters"].as_array_mut().unwrap() {
+            for (_, s) in c["slots"].as_object_mut().unwrap() {
+                s.as_object_mut().unwrap().remove("result");
+            }
+        }
+        let old: ProfileStore = serde_json::from_value(value).unwrap();
+        assert!(old.characters[0].slots.values().all(|c| c.result.is_none()));
     }
 
     #[test]

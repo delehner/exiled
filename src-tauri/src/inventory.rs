@@ -892,13 +892,29 @@ fn restore_saved_gear(app: &AppHandle, inv: &Inventory, state: &Arc<State>) {
         .collect();
     let entries: Vec<Remembered<Entry>> = saved
         .into_iter()
-        .filter_map(|(name, item, price)| {
-            let slot = EquipSlot::from_pob_name(&name)?;
+        .filter_map(|saved| {
+            let slot = EquipSlot::from_pob_name(&saved.slot)?;
             let place = Place::Slot { slot };
-            let amount = price
-                .map(|p| Amount {
-                    amount: p.value,
-                    unit: p.unit,
+            let item = saved.item;
+            // The saved result gives the tag and the details; without it (a file from
+            // before it was kept) the saved price, else the captured gear's last price.
+            let result = saved
+                .result
+                .as_ref()
+                .map(|r| crate::gear::restored_event(&item, r));
+            let amount = saved
+                .result
+                .as_ref()
+                .and_then(|r| r.quote.as_ref())
+                .map(|q| Amount {
+                    amount: q.value,
+                    unit: q.unit.clone(),
+                })
+                .or_else(|| {
+                    saved.price.map(|p| Amount {
+                        amount: p.value,
+                        unit: p.unit,
+                    })
                 })
                 .or_else(|| priced.get(&slot).cloned());
             Some(Remembered {
@@ -907,7 +923,7 @@ fn restore_saved_gear(app: &AppHandle, inv: &Inventory, state: &Arc<State>) {
                 data: Entry {
                     id: state.check_seq.fetch_add(1, Ordering::SeqCst) + 1,
                     item,
-                    result: None,
+                    result,
                     trend: None,
                     price: amount,
                 },

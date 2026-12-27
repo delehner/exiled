@@ -4,7 +4,8 @@ Em 2026-12-27 o Denilson relatou: "sempre que eu fecho o exiled e o jogo, reinic
 
 ## What Changes
 
-- Na primeira vez em que os ícones são desenhados para um personagem numa execução do jogo, o equipamento salvo do personagem ativo volta como itens lembrados nos slots: ícone, etiqueta de preço (o preço salvo no item, senão o último preço do equipamento capturado) e detalhes ao clicar (o item salvo, sem preço novo). Nenhuma busca.
+- O resultado do F2 de um item equipado passa a ser salvo em disco com o equipamento (`profiles.json`, campo `result` de cada item): preço, fonte, faixa, volume, linhas de mod fora da busca e hora, sem os filtros de busca nem as listagens; no máximo 8 linhas de 160 caracteres, sem texto de chat nem nomes de jogadores.
+- Na primeira vez em que os ícones são desenhados para um personagem numa execução do jogo, o equipamento salvo do personagem ativo volta como itens lembrados nos slots: ícone, etiqueta de preço e detalhes ao clicar, reconstruídos desse resultado, sem busca nova. Arquivo antigo sem `result` volta como antes: preço salvo no item, senão o último preço do equipamento capturado, e detalhes sem preço.
 - Um F2 da execução sempre vale mais que o salvo; **Clear** continua limpando (não volta até a próxima execução do jogo); a mochila nunca volta.
 - Nova regra `R-INV-013`.
 

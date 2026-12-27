@@ -2,7 +2,7 @@
 
 ### Requirement: Equipamento salvo volta após reiniciar
 
-O equipamento salvo do personagem ativo SHALL voltar como itens lembrados nos slots, com o preço salvo e sem busca nova, na primeira vez em que os ícones são desenhados para ele numa execução do jogo.
+O equipamento salvo do personagem ativo SHALL voltar como itens lembrados nos slots, com a etiqueta de preço e os detalhes reconstruídos do resultado do F2 salvo com o equipamento (aparado, sem filtros de busca) e sem busca nova, na primeira vez em que os ícones são desenhados para ele numa execução do jogo.
 
 Código: `crates/domain/src/inventory.rs` (`restore_equipped`), `src-tauri/src/inventory.rs` (`restore_saved_gear`)
 
@@ -20,3 +20,8 @@ Código: `crates/domain/src/inventory.rs` (`restore_equipped`), `src-tauri/src/i
 
 - **WHEN** o jogador aperta F2 num slot depois de o equipamento salvo voltar
 - **THEN** o item do F2 vale mais que o salvo, e a mochila nunca volta
+
+#### Scenario: Arquivo antigo
+
+- **WHEN** o `profiles.json` não tem o resultado do F2 de um item
+- **THEN** o ícone volta com o preço salvo no item (ou o do equipamento capturado) e os detalhes abrem sem preço

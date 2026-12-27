@@ -1604,6 +1604,10 @@ fn spawn_price(state: &Arc<State>, window: &WebviewWindow, item: item_parser::It
                 .gear
                 .price_pressed(check_id, &priced, quote.to_price(None));
         }
+        // The result stays with the item this press saved as gear (R-INV-013).
+        if let Some(saved) = gear::saved_result(&event) {
+            state.gear.result_pressed(check_id, &priced, saved);
+        }
         // The mini HUD's badge of this press, if it shows one.
         hud::price(window.app_handle(), &state, check_id, quote, stack);
         // Kept with the press's inventory icon, for a click on it.
